@@ -28,15 +28,29 @@
 //!   range and use, a name in use, a member number that does not exist)
 //!   run at validation, so a failure while applying is not caused by the
 //!   request's own input.
-//! - **One undo step.** `undo: { label, mode: Auto }` is required, and the
-//!   label must not be empty: a request that creates anything opens exactly
-//!   one labeled step through the host's undo group functions and reports
-//!   it as `undo_step`; a request whose items are all refused creates
-//!   nothing and opens none. `mode: JoinExisting` is refused while this
-//!   version does not support it, and a request is refused while the plugin
-//!   has an undo scope open. The op is served on the active tab: the
+//! - **One undo step.** `undo: { label, mode }` is required, and the label
+//!   must not be empty: a request whose mode is `Auto` and that has no undo
+//!   group open creates inside exactly one labeled step of its own through
+//!   the host's undo group functions and reports it as `undo_step`; a
+//!   request whose items are all refused creates nothing and opens none.
+//!   With `mode: JoinExisting`, or with `Auto` while the plugin's undo
+//!   group is open, the request joins that group instead: it opens no step,
+//!   its creations land in the group's single step — which the plugin
+//!   closes with `end_undo_group` — and the answer's `undo_step` names that
+//!   step (the identifier the host allocates to the group when a request
+//!   that applies something joins it; a counter of the host process, like
+//!   every step id, and the same id for every request of the gesture). The
+//!   host holds one open undo group per drawing tab and binds it to the
+//!   plugin that opened it; teardown closes the group when the plugin's
+//!   command ends, is cancelled, or its process goes away. `JoinExisting`
+//!   without an open group is refused with `NoOpenGroup`, and so is a join
+//!   of a group another plugin owns. A group is bound to the document of
+//!   the tab it was opened on; a request that owns its group rolls back
+//!   into its own step alone. The op is served on the active tab: the
 //!   request's undo step and its rollback ride the app's undo machinery,
-//!   which undoes the active tab.
+//!   which undoes the active tab. (A gradient operation for alignments
+//!   does not exist: the host has no function that changes an existing
+//!   profile's grade points.)
 //! - **Identity fields are host-assigned.** The host assigns handles; the
 //!   item carries no identity field, and a params key naming a handle or
 //!   owner path is refused with the boundary's `HostAssignedField` code.
@@ -72,6 +86,7 @@ use serde_json::Value;
 
 use super::kinds::{find_kind, CivilKind};
 use super::ops::OpContext;
+use crate::app::plugin_host::HostSession;
 
 /// The capability a plugin's declarations must list so the host creates a
 /// kind for it.
@@ -187,9 +202,10 @@ pub(crate) fn install_test_declarations(
 }
 
 /// Serves a well-formed `entity.create@1` request: the registry rules
-/// first, then the request's undo rules, then the items — all validated,
-/// and only a request whose every item passes is applied, inside one undo
-/// step. `Err` refuses the request as a whole.
+/// first, then the request's undo plan, then the items — all validated, and
+/// only a request whose every item passes is applied, inside one undo step
+/// (or inside the plugin's open group it joins). `Err` refuses the request
+/// as a whole.
 pub(crate) fn entity_create(
     context: &mut OpContext<'_, '_>,
     request: &OpRequest,
@@ -201,25 +217,24 @@ pub(crate) fn entity_create(
     }
     // A rule that makes the request unappliable answers every item the same
     // way; nothing runs and no undo step opens.
-    if let Some((code, message)) = undo_blocker(context, request) {
-        return Ok(OpResponse {
-            request_id: request.request_id,
-            results: request
-                .items
-                .iter()
-                .map(|item| OpItemResult {
-                    item_id: item.item_id,
-                    outcome: refused(code, message, Vec::new()),
-                })
-                .collect(),
-            undo_step: None,
-        });
-    }
-    let label = request
-        .undo
-        .as_ref()
-        .map(|undo| undo.label.clone())
-        .unwrap_or_default();
+    let join = match undo_plan(context, request) {
+        UndoPlan::Refuse(code, message) => {
+            return Ok(OpResponse {
+                request_id: request.request_id,
+                results: request
+                    .items
+                    .iter()
+                    .map(|item| OpItemResult {
+                        item_id: item.item_id,
+                        outcome: refused(code, message, Vec::new()),
+                    })
+                    .collect(),
+                undo_step: None,
+            });
+        }
+        UndoPlan::Own => None,
+        UndoPlan::Join => Some(()),
+    };
     // Every item is validated before anything is created: the request is
     // all-or-nothing per request.
     let unrun = || refused("InternalError", "the item did not run", Vec::new());
@@ -260,12 +275,30 @@ pub(crate) fn entity_create(
     }
     // Every item passed: create inside the undo group, in request order. A
     // creation that fails anyway (the checks above make an input-caused
-    // failure impossible) rolls the group back, so nothing of the request
-    // is left.
-    context.session.begin_undo_group(&label);
+    // failure impossible) is answered as a failure on the items that did
+    // not apply; a request that owns its group is rolled back first, so
+    // nothing of it is left, while a request that joined the plugin's open
+    // group cannot roll back without undoing the whole gesture's step and
+    // keeps the creations that applied.
+    // The gesture's step identifier is allocated now that the request is
+    // known to apply something: a request refused in full must not use one
+    // up.
+    let join_step = join.as_ref().and_then(|()| {
+        allocate_join_step(context.session).map(|step_id| {
+            (step_id, open_group_label(context.session).unwrap_or_default())
+        })
+    });
     let mut applied: Vec<(usize, &'static str, Handle)> = Vec::new();
     let mut changes: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
     let mut failure: Option<String> = None;
+    if join.is_none() {
+        let label = request
+            .undo
+            .as_ref()
+            .map(|undo| undo.label.clone())
+            .unwrap_or_default();
+        context.session.begin_undo_group(&label);
+    }
     for (index, (_, outcome)) in judged.iter_mut().enumerate() {
         let Ok(args) = outcome.as_mut() else {
             continue;
@@ -286,25 +319,84 @@ pub(crate) fn entity_create(
         }
     }
     if let Some(message) = failure {
-        context.session.op_write_rollback();
+        let joined = join.is_some();
+        if !joined {
+            // The request owns its group: the rollback below undid its
+            // creations, so every item is refused.
+            context.session.op_write_rollback();
+            return Ok(OpResponse {
+                request_id: request.request_id,
+                results: request
+                    .items
+                    .iter()
+                    .map(|item| OpItemResult {
+                        item_id: item.item_id,
+                        outcome: refused(
+                            "CreationFailed",
+                            &format!(
+                                "the request was rolled back and nothing was applied: \
+                                 {message}"
+                            ),
+                            Vec::new(),
+                        ),
+                    })
+                    .collect(),
+                undo_step: None,
+            });
+        }
+        // The request joined the plugin's open group: the items applied
+        // before the failure keep their changes in the group's step.
+        let revision = context.session.revision();
+        let applied_summary = |index: usize| {
+            applied
+                .iter()
+                .find(|(made, _, _)| *made == index)
+                .map(|(_, kind_id, handle)| {
+                    serde_json::json!({
+                        "ref": format!("{:X}", handle.value()),
+                        "kind": kind_id,
+                        "rev": revision,
+                    })
+                    .to_string()
+                })
+        };
+        // The creations applied before the failure are real changes on the
+        // tab: the tab hears about them like on the success path.
+        context.session.op_write_refresh(&changes);
+        let step = match (&join, &join_step) {
+            (Some(()), Some((step_id, label))) if !applied.is_empty() => Some(OpUndoStep {
+                step_id: *step_id,
+                label: label.clone(),
+            }),
+            _ => None,
+        };
         return Ok(OpResponse {
             request_id: request.request_id,
             results: request
                 .items
                 .iter()
-                .map(|item| OpItemResult {
+                .enumerate()
+                .map(|(index, item)| OpItemResult {
                     item_id: item.item_id,
-                    outcome: refused(
-                        "CreationFailed",
-                        &format!("the request was rolled back and nothing was applied: {message}"),
-                        Vec::new(),
-                    ),
+                    outcome: match applied_summary(index) {
+                        Some(summary_json) => OpItemOutcome::Applied { summary_json },
+                        None => refused(
+                            "CreationFailed",
+                            &format!(
+                                "the write failed while it was applied and the request \
+                                 keeps the items applied before it: {message}"
+                            ),
+                            Vec::new(),
+                        ),
+                    },
                 })
                 .collect(),
-            undo_step: None,
+            undo_step: step,
         });
     }
-    context.session.end_undo_group();
+    if join.is_none() {
+        context.session.end_undo_group();
+    }
     context.session.op_write_refresh(&changes);
     // The revision the summaries report is the drawing's after the step
     // closed: the value a following `entity.get` answers with.
@@ -335,10 +427,18 @@ pub(crate) fn entity_create(
             }
         })
         .collect();
-    let undo_step = (!applied.is_empty()).then(|| OpUndoStep {
-        step_id: next_step_id(),
-        label: label.clone(),
-    });
+    let undo_step = match (&join, &join_step) {
+        // A joined request names the open group's single step: it lands
+        // when the plugin ends the group.
+        (Some(()), Some((step_id, label))) => Some(OpUndoStep {
+            step_id: *step_id,
+            label: label.clone(),
+        }),
+        _ => (!applied.is_empty()).then(|| OpUndoStep {
+            step_id: next_step_id(),
+            label: request.undo.as_ref().map(|u| u.label.clone()).unwrap_or_default(),
+        }),
+    };
     Ok(OpResponse {
         request_id: request.request_id,
         results,
@@ -359,55 +459,253 @@ pub(crate) fn next_step_id() -> u64 {
     STEP_COUNTER.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// Why the request cannot apply anything, checked once for all items: undo
-/// settings with a label are required (a write that applies opens one
-/// labeled step), `JoinExisting` is refused while this version does not
-/// support it, a request is refused while an undo scope is open on the tab
-/// (a plugin group or a running command — closing or joining another
-/// scope's group here would change what its gesture undoes), and the op is
-/// served on the active tab, whose undo the rollback can drive. The write
-/// ops (`entity.create@1`, `entity.update@1`, `entity.delete@1`) share the
-/// rules.
-pub(crate) fn undo_blocker(
-    context: &OpContext<'_, '_>,
-    request: &OpRequest,
-) -> Option<(&'static str, &'static str)> {
-    let Some(undo) = &request.undo else {
-        return Some((
-            "UndoRequired",
-            "a write that applies opens one undo step; send undo { label, mode: \"Auto\" }",
-        ));
+/// Why the request cannot apply anything, or where its undo step goes,
+/// checked once for all items. The write ops (`entity.create@1`,
+/// `entity.update@1`, `entity.delete@1`) share the rules: undo settings
+/// with a label are required (a write that applies lands one labeled step),
+/// and the op is served on the active tab, whose undo the rollback can
+/// drive. The mode decides the rest:
+///
+/// - `JoinExisting` without the plugin's open undo group is refused with
+///   `NoOpenGroup`;
+/// - `JoinExisting` with it — or `Auto` with it, since the host holds one
+///   open group per drawing tab and binds it to the plugin that opened it —
+///   joins the group: the request opens no step of its own, its changes
+///   land in the group's single step, and the answer's `undo_step` names
+///   that step when the group lands one;
+/// - `Auto` without an open group opens the request's own step, as before;
+/// - `Auto` while a scope that is not the plugin's group is open (a
+///   command's pending step) is refused with `UndoGroupOpen` — joining that
+///   scope's pending here would change what its gesture undoes.
+pub(crate) enum UndoPlan {
+    /// Open this request's own undo group with the request's label.
+    Own,
+    /// Join the plugin's open undo group. The gesture's step identifier is
+    /// allocated only when the request is known to apply something (see
+    /// [`allocate_join_step`]); the answer's `undo_step` names the group's
+    /// step under the group's label — the label the step carries when the
+    /// plugin ends the group.
+    Join,
+    /// Refuse the request with a reason for every item; nothing runs.
+    Refuse(&'static str, &'static str),
+}
+
+/// The plugin undo group open on one drawing tab: the owner the opening
+/// named (the host's dispatch knows the calling plugin when the group
+/// opens; a group opened by a host path that carries no id is bound by the
+/// request that joins it first), the identity of the open undo record, and
+/// the step identifier the joined requests name once a request is known to
+/// apply something.
+pub(crate) struct OpenGroup {
+    owner: Option<String>,
+    identity: (u64, usize),
+    step_id: Option<u64>,
+}
+
+/// The open plugin groups, one entry per drawing tab at most (the host
+/// holds one open undo group per tab). Host-process state, like the step
+/// counter; the entry is removed when the group closes, by the plugin or by
+/// teardown, and replaced when a new group opens, so a new group never
+/// inherits an old binding or identifier.
+static OPEN_GROUPS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<u64, OpenGroup>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Why a request cannot join the open group.
+pub(crate) enum JoinBlock {
+    /// No plugin group is open on this tab.
+    NoGroup,
+    /// A group is open, but another plugin owns it: a group stays bound to
+    /// the plugin that opened it.
+    ForeignGroup,
+}
+
+/// Records the group the calling plugin opened on this tab (the bound open
+/// path; an unbound host path passes `None` and the first joining request
+/// binds the group).
+pub(crate) fn op_group_opened(plugin_id: Option<&str>, session: &HostSession<'_>) {
+    let Some(identity) = session.op_open_group_identity() else {
+        return;
     };
-    if undo.label.trim().is_empty() {
-        return Some((
-            "UndoLabelRequired",
-            "the undo label is empty or blank; name the step the request opens",
-        ));
+    let mut groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    groups.insert(
+        identity.0,
+        OpenGroup {
+            owner: plugin_id.map(str::to_owned),
+            identity,
+            step_id: None,
+        },
+    );
+}
+
+/// Removes the entry of this tab's group — called when the group closes,
+/// by the plugin or by teardown, whether or not the closing landed a step.
+pub(crate) fn op_group_closed(session: &HostSession<'_>) {
+    let tab_id = session
+        .op_open_group_identity()
+        .map(|(tab_id, _)| tab_id)
+        .unwrap_or_else(|| session.tab_id());
+    OPEN_GROUPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&tab_id);
+}
+
+/// Whether the open group of this tab is bound to `plugin_id` — the
+/// teardown's check before it closes a group it did not open.
+pub(crate) fn op_group_owned_by(plugin_id: &str, session: &HostSession<'_>) -> bool {
+    let Some(identity) = session.op_open_group_identity() else {
+        return false;
+    };
+    let groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    groups
+        .get(&identity.0)
+        .is_some_and(|entry| entry.owner.as_deref() == Some(plugin_id))
+}
+
+/// Resolves whether `plugin_id` may join the open group on this tab: the
+/// entry must exist (the live pending is the group), the owner, when the
+/// opening named one, must be the calling plugin. Allocates nothing: the
+/// gesture's step identifier is allocated only when a request is known to
+/// apply something.
+pub(crate) fn resolve_join(
+    plugin_id: &str,
+    session: &HostSession<'_>,
+) -> Result<(), JoinBlock> {
+    let Some(identity) = session.op_open_group_identity() else {
+        // No live pending: any entry is a closed group's leftover.
+        OPEN_GROUPS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&session.tab_id());
+        return Err(JoinBlock::NoGroup);
+    };
+    let mut groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    if groups
+        .get(&identity.0)
+        .is_some_and(|entry| entry.identity != identity)
+    {
+        // The entry names another undo record: a stale leftover of a group
+        // that closed without this module seeing it — drop it.
+        groups.remove(&identity.0);
     }
-    match undo.mode {
-        ops::OpUndoMode::Auto => {}
-        ops::OpUndoMode::JoinExisting => {
-            return Some((
-                "UndoModeJoinUnsupported",
-                "joining an open undo group arrives with a later rung; send mode \"Auto\"",
-            ));
+    let entry = groups.get_mut(&identity.0);
+    match entry {
+        Some(entry) if entry.owner.as_deref().is_some_and(|own| own != plugin_id) => {
+            Err(JoinBlock::ForeignGroup)
+        }
+        Some(entry) => {
+            entry.identity = identity;
+            Ok(())
+        }
+        // A group whose opening carried no id: the first join binds it.
+        None => {
+            groups.insert(
+                identity.0,
+                OpenGroup {
+                    owner: Some(plugin_id.to_owned()),
+                    identity,
+                    step_id: None,
+                },
+            );
+            Ok(())
         }
     }
-    if context.session.op_undo_scope_open() {
-        return Some((
-            "UndoGroupOpen",
-            "an undo scope is open on this tab (a command or a plugin group); close it \
-             first — joining arrives with a later rung",
-        ));
+}
+
+/// The step identifier the joined requests of the open group name,
+/// allocated when the calling request is known to apply something; the
+/// first allocation binds it to the group, later joins of the same group
+/// reuse it. `None` when no plugin group is open on this tab.
+pub(crate) fn allocate_join_step(session: &HostSession<'_>) -> Option<u64> {
+    let identity = session.op_open_group_identity()?;
+    let mut groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = groups.get_mut(&identity.0)?;
+    Some(*entry.step_id.get_or_insert_with(next_step_id))
+}
+
+/// The label of the tab's open group, as the pending undo record carries
+/// it — the label the group's step carries when it lands.
+pub(crate) fn open_group_label(session: &HostSession<'_>) -> Option<String> {
+    session.op_open_group_label()
+}
+
+/// The step identifier the tab's open group has allocated, for tests: a
+/// request refused in full must not use one up.
+#[cfg(test)]
+pub(crate) fn open_group_step_id_for_test(
+    session: &HostSession<'_>,
+) -> Option<Option<u64>> {
+    let identity = session.op_open_group_identity()?;
+    let groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    groups.get(&identity.0).map(|entry| entry.step_id)
+}
+
+/// The undo plan of one write request (see [`UndoPlan`]).
+pub(crate) fn undo_plan(context: &OpContext<'_, '_>, request: &OpRequest) -> UndoPlan {
+    let Some(undo) = &request.undo else {
+        return UndoPlan::Refuse(
+            "UndoRequired",
+            "a write that applies opens one undo step; send undo { label, mode: \"Auto\" }",
+        );
+    };
+    if undo.label.trim().is_empty() {
+        return UndoPlan::Refuse(
+            "UndoLabelRequired",
+            "the undo label is empty or blank; name the step the request opens",
+        );
     }
     if !context.session.op_tab_is_active() {
-        return Some((
+        return UndoPlan::Refuse(
             "InactiveTab",
             "this write op is served on the drawing in front; this version's undo \
              cannot roll a background tab back",
-        ));
+        );
     }
-    None
+    let group_open = context.session.op_open_group_identity().is_some();
+    match undo.mode {
+        ops::OpUndoMode::JoinExisting => match resolve_join(context.plugin_id, context.session) {
+            Ok(()) => UndoPlan::Join,
+            Err(JoinBlock::NoGroup) => UndoPlan::Refuse(
+                "NoOpenGroup",
+                "mode JoinExisting joins the calling plugin's open undo group; \
+                 none is open on this drawing — open one with begin_undo_group, \
+                 or send mode \"Auto\"",
+            ),
+            Err(JoinBlock::ForeignGroup) => UndoPlan::Refuse(
+                "NoOpenGroup",
+                "mode JoinExisting joins the calling plugin's open undo group, but the \
+                 group open on this drawing is bound to another plugin; a group stays \
+                 bound to the plugin that opened it",
+            ),
+        },
+        ops::OpUndoMode::Auto if group_open => {
+            // The host holds one open undo group per drawing tab and binds
+            // it to the plugin that opened it: a request that lands while
+            // the group is open joins it, so the gesture still lands one
+            // undo step.
+            match resolve_join(context.plugin_id, context.session) {
+                Ok(()) => UndoPlan::Join,
+                Err(JoinBlock::ForeignGroup) => UndoPlan::Refuse(
+                    "UndoGroupOpen",
+                    "an undo group bound to another plugin is open on this tab; close \
+                     it first — a request joins only its own plugin's group",
+                ),
+                Err(JoinBlock::NoGroup) => unreachable!("the open group resolved above"),
+            }
+        }
+        ops::OpUndoMode::Auto => {
+            if context.session.op_undo_scope_open() {
+                return UndoPlan::Refuse(
+                    "UndoGroupOpen",
+                    "an undo scope that is not a plugin group is open on this tab (a \
+                     command's step); close it first — joining it would change what \
+                     its gesture undoes",
+                );
+            }
+            UndoPlan::Own
+        }
+    }
 }
 
 // ------------------------------------------------------------- item rules
@@ -1205,6 +1503,10 @@ mod tests {
         f(&mut host);
     }
 
+    /// A second caller with its own declarations, for the rule that a join
+    /// names the calling plugin's own group.
+    const OTHER_CALLER: &str = "test.other.plugin";
+
     fn context<'a, 'h>(session: &'a mut HostSession<'h>) -> OpContext<'a, 'h> {
         OpContext {
             plugin_id: CALLER,
@@ -1368,14 +1670,16 @@ mod tests {
                 assert_eq!(code, "UndoLabelRequired", "label {label:?}");
                 assert!(message.contains("label"), "{message}");
             }
-            // Joining an open group arrives with a later rung.
+            // Joining without an open group is refused with a reason.
             let mut request = create_request(&[&args]);
             request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
             let response = run(host, &request);
-            let (code, _, _) = rejection_of(&response, 0);
-            assert_eq!(code, "UndoModeJoinUnsupported");
+            let (code, message, _) = rejection_of(&response, 0);
+            assert_eq!(code, "NoOpenGroup", "{message}");
+            assert!(message.contains("none is open"), "{message}");
             assert_eq!(host.document().entities().count(), 0);
-            // Best effort is refused by the registry rule, not this op.
+            // Best effort is refused by the registry rule, not this op:
+            // the plan names create atomic.
             let mut request = create_request(&[&args]);
             request.apply = OpApply::BestEffort;
             let response = run(host, &request);
@@ -2015,6 +2319,211 @@ mod tests {
             assert_eq!(value[0], serde_json::json!(3.0));
             assert_eq!(value[1], serde_json::json!(4.0));
             assert_eq!(value[2], Value::Null);
+        });
+    }
+
+    // ------------------------------------------------------------ joining
+
+    /// The plugin's open group takes the request's creations: no second
+    /// step opens while the group is held, the answer names the group's
+    /// step, and the group's step lands once when the plugin ends the
+    /// group.
+    #[test]
+    fn a_joined_create_lands_in_the_open_group() {
+        with_capable_caller(|host| {
+            // The point first: a group's member number must exist when the
+            // group item is validated.
+            let made = run(host, &create_request(&[&point_args(Some(1))]));
+            assert!(made.undo_step.is_some(), "the point's own step");
+            host.begin_undo_group("Grouped gesture");
+            let steps_open = host.undo_stack_len();
+            let mut request = create_request(&[
+                group_args("Joined", &[1]).as_str(),
+                surface_args("Joined Surface").as_str(),
+            ]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = run(host, &request);
+            for (index, result) in response.results.iter().enumerate() {
+                assert!(
+                    matches!(&result.outcome, OpItemOutcome::Applied { .. }),
+                    "item {index} applies: {:?}",
+                    result.outcome
+                );
+            }
+            let step = response.undo_step.as_ref().expect("the group's step");
+            assert_eq!(step.label, "Grouped gesture");
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open,
+                "no step opens while the group is held"
+            );
+            // A request with mode Auto joins the same group: one open group
+            // per plugin is the host's rule.
+            let auto = run(host, &create_request(&[&surface_args("Auto Joined")]));
+            assert_eq!(
+                auto.undo_step.as_ref().map(|s| s.step_id),
+                Some(step.step_id),
+                "Auto joins the open group"
+            );
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open + 1,
+                "the gesture lands exactly one step"
+            );
+            assert_eq!(named_group_like_count(host, "Joined"), 1);
+        });
+    }
+
+    /// The number of records whose decoded first text is `name` — the
+    /// point-group count the join test reads back.
+    fn named_group_like_count(host: &HostSession<'_>, name: &str) -> usize {
+        host.document()
+            .objects
+            .values()
+            .filter_map(|object| match object {
+                document::objects::ObjectType::Arch(record)
+                    if record.dxf_name == "AECC_POINT_PG" =>
+                {
+                    record.decode().strings.first().cloned()
+                }
+                _ => None,
+            })
+            .filter(|taken| taken == name)
+            .count()
+    }
+
+    /// A `JoinExisting` request without an open group is refused with
+    /// `NoOpenGroup`. The group is bound to the plugin that opened it: the
+    /// bound open names the owner, and another plugin's join is refused
+    /// with a reason that names the binding. The entry goes when the group
+    /// closes, so a new group never inherits an old binding or identifier,
+    /// and a request refused in full uses up no step identifier.
+    #[test]
+    fn a_join_binds_the_group_to_its_plugin() {
+        use ocs_plugin_api::host::HostApi as _;
+        with_capable_caller(|host| {
+            // Without an open group: refused with a reason, nothing created.
+            let mut request = create_request(&[&point_args(Some(4))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = run(host, &request);
+            assert_eq!(rejection_of(&response, 0).0, "NoOpenGroup");
+            assert_eq!(host.document().entities().count(), 0);
+            assert_eq!(response.undo_step, None);
+            // The bound open names the owner: the owner's join applies, a
+            // different plugin's join is refused.
+            host.begin_undo_group_for_plugin(CALLER, "Owner's group");
+            let mut request = create_request(&[&point_args(Some(5))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let bound = run(host, &request);
+            assert!(
+                matches!(
+                    &bound.results[0].outcome,
+                    OpItemOutcome::Applied { .. }
+                ),
+                "the owner's join applies: {:?}",
+                bound.results[0].outcome
+            );
+            assert_eq!(
+                bound.undo_step.as_ref().map(|s| s.label.as_str()),
+                Some("Owner's group")
+            );
+            let _guard = install_test_declarations(
+                OTHER_CALLER,
+                r#"{"capabilities":["entity.write.cogo_point@1"]}"#,
+            );
+            let mut context = OpContext {
+                plugin_id: OTHER_CALLER,
+                session: host,
+            };
+            let mut request = create_request(&[&point_args(Some(6))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = entity_create(&mut context, &request).unwrap();
+            let (code, message, _) = rejection_of(&response, 0);
+            assert_eq!(code, "NoOpenGroup", "{message}");
+            assert!(message.contains("bound to another plugin"), "{message}");
+            assert_eq!(response.undo_step, None);
+        });
+    }
+
+    /// Teardown: a group closed by the host lands one step when the gesture
+    /// changed something and is discarded when nothing did; the entry goes
+    /// with it, so a join after the close is refused for having no group
+    /// and a new group binds and identifies freshly.
+    #[test]
+    fn teardown_closes_the_open_group_and_frees_the_binding() {
+        use ocs_plugin_api::host::HostApi as _;
+        with_capable_caller(|host| {
+            let made = run(host, &create_request(&[&point_args(Some(1))]));
+            assert!(made.undo_step.is_some());
+            host.begin_undo_group_for_plugin(CALLER, "Abandoned gesture");
+            let steps_open = host.undo_stack_len();
+            let mut request = create_request(&[&point_args(Some(2))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = run(host, &request);
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(host.undo_stack_len(), steps_open, "nothing lands yet");
+            // Teardown closes the group: its step lands.
+            host.close_plugin_undo_groups(CALLER);
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open + 1,
+                "the changed group lands one step"
+            );
+            // The binding is gone: a join is refused for having no group,
+            // and the next group binds and identifies freshly.
+            let mut request = create_request(&[&point_args(Some(3))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = run(host, &request);
+            assert_eq!(rejection_of(&response, 0).0, "NoOpenGroup");
+            let fresh = host.undo_stack_len();
+            host.begin_undo_group_for_plugin(CALLER, "Fresh gesture");
+            // A fresh group that saw nothing is discarded by the teardown,
+            // and its entry went with the close.
+            host.close_plugin_undo_groups(CALLER);
+            assert_eq!(
+                host.undo_stack_len(),
+                fresh,
+                "no step for the empty gesture"
+            );
+            let mut request = create_request(&[&point_args(Some(4))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = run(host, &request);
+            assert_eq!(rejection_of(&response, 0).0, "NoOpenGroup");
+        });
+    }
+
+    /// A join request that is refused in full binds the group but uses up
+    /// no step identifier: the next request that applies allocates the
+    /// group's first one.
+    #[test]
+    fn a_refused_join_uses_up_no_step_identifier() {
+        use ocs_plugin_api::host::HostApi as _;
+        with_capable_caller(|host| {
+            host.begin_undo_group_for_plugin(CALLER, "Late id");
+            // A join whose items are all refused.
+            let mut request = create_request(&[r#"{"kind":"cogo_point","params":{"/civil/position":[1,2]}}"#]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let refused = run(host, &request);
+            assert_eq!(rejection_of(&refused, 0).0, "InvalidParams");
+            assert_eq!(refused.undo_step, None);
+            assert_eq!(
+                crate::plugin::writes::open_group_step_id_for_test(host),
+                Some(None),
+                "no identifier was allocated for the refused request"
+            );
+            // The request that applies allocates the group's first id.
+            let mut request = create_request(&[&point_args(Some(5))]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let applied = run(host, &request);
+            assert!(applied.undo_step.is_some());
+            assert!(matches!(
+                crate::plugin::writes::open_group_step_id_for_test(host),
+                Some(Some(_))
+            ));
         });
     }
 }

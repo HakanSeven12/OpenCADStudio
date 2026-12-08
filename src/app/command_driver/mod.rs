@@ -1933,6 +1933,18 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = None;
             self.tabs[i].snap_result = None;
             self.restore_pre_cmd_tangent();
+            // The command ended: a plugin undo group the tab still holds is
+            // closed as its own end would close it (the step lands when the
+            // gesture changed something, an unchanged group is discarded) —
+            // but not when a plugin request is driving this command
+            // (`plugin_request_active`): that request's batch opened the
+            // group and ends it itself across its own commands, so one
+            // command's end inside it must not close it. The web build has
+            // no plugin host to hold a group.
+            #[cfg(not(target_arch = "wasm32"))]
+            if !self.plugins.plugin_request_active {
+                crate::app::plugin_host::HostSession::new(self, i).op_close_tab_group();
+            }
         }
     }
 
@@ -2007,6 +2019,17 @@ impl OpenCADStudio {
                 })
                 .as_ref(),
             );
+            // The cancelled command's gesture is over: a plugin undo group
+            // the tab still holds is closed as its own end would close it,
+            // so a later write is not refused for an open group — unless a
+            // plugin request is driving this command (`plugin_request_active`):
+            // that request's batch opened the group and ends it itself, so a
+            // command of its own it cancels must not close it. The web
+            // build has no plugin host to hold a group.
+            #[cfg(not(target_arch = "wasm32"))]
+            if !self.plugins.plugin_request_active {
+                crate::app::plugin_host::HostSession::new(self, i).op_close_tab_group();
+            }
         }
     }
 

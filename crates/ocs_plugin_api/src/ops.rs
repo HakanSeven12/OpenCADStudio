@@ -41,8 +41,13 @@
 //! `entity.delete@1` (stage S05b), which change and remove the served kinds
 //! through the host's own change and removal functions. The undo fields are
 //! part of the frame: a read refuses
-//! them, and a mutating request that applied an item opens exactly one undo
-//! step, named in the response.
+//! them, and a mutating request that applied an item names one undo step in
+//! the response — its own step (`mode: Auto`), or the open undo group's
+//! single step (`mode: JoinExisting`, or `Auto` while the plugin's group is
+//! open), which lands when the plugin ends the group. The host holds one
+//! open undo group per drawing tab and binds it to the plugin that opened
+//! it; teardown closes the group when the plugin's command ends, is
+//! cancelled, hits its deadline, or its process goes away.
 
 use serde::{Deserialize, Serialize};
 
@@ -149,12 +154,23 @@ pub const OP_DEPENDENTS: &str = "entity.dependents@1";
 ///   note that the request was refused because another item failed). When a
 ///   creation fails while the request is being applied, the undo group the
 ///   request opened is undone and every item is answered with that reason.
-/// - **One undo step.** A request must carry undo settings with
-///   `mode: Auto` and a label that is not empty. A request that creates
-///   anything opens exactly one step named by the label; a request whose
-///   items are all refused creates nothing and opens none. `mode:
-///   JoinExisting` is refused while this version does not support it, and a
-///   request is refused while the plugin has an undo group open.
+/// - **One undo step.** A request must carry undo settings with a label
+///   that is not empty. With `mode: Auto` and no undo group open, a request
+///   that creates anything opens exactly one step named by the label; a
+///   request whose items are all refused creates nothing and opens none.
+///   With `mode: JoinExisting`, or with `Auto` while the plugin's undo
+///   group is open, a request that creates anything joins the plugin's open
+///   group instead of opening a step of its own: its creations land in the
+///   group's single step, which closes when the plugin ends the group — and
+///   also when teardown closes it (the plugin's command ended, was
+///   cancelled, hit its deadline, or its process went away) — and the
+///   answer's `undo_step` names that group's step when the group lands one.
+///   The host holds one open undo group per drawing tab and binds it to the
+///   plugin that opened it. `JoinExisting` without an open group, or with a
+///   group another plugin owns, is refused with `NoOpenGroup`. A group
+///   stays bound to the document of the tab it was opened on. (A gradient
+///   operation for alignments does not exist: the host has no function that
+///   changes an existing profile's grade points.)
 /// - **Rights.** A plugin may create a kind only when its declarations list
 ///   the capability `entity.write.<kind>@1` under `capabilities`; the host
 ///   checks this against the authenticated calling plugin's identity,
@@ -201,28 +217,50 @@ pub const MAX_UPDATE_WRITES: usize = 256;
 ///   `NotWritable` — the kind is read-only in this version — and a TIN
 ///   surface, a kind the host creates but changes through no function of
 ///   this version, with `NotServedByUpdate`.
-/// - **Applied as a whole.** The request is applied entirely or not at all:
-///   every item is validated first, and when any item is refused nothing is
-///   changed (each refused item carries its own reason; each valid one a
-///   note that the request was refused because another item failed). The
-///   items are judged in request order against the drawing as their earlier
-///   siblings leave it, so no item of the request can damage another's
-///   checks: a member list may name no number an earlier item removes or
-///   renumbers away, and no member list or cascade may leave a group
-///   without members. Two items that touch the same object or claim the
-///   same name or number are refused at validation with a per-item reason,
-///   so a validated request cannot fail while it is applied, and what was
-///   validated is what the apply writes. When a write fails anyway, the
-///   undo group the request opened is undone and every item is answered
-///   with that reason. The writes of one item are applied together.
-/// - **One undo step.** A request must carry undo settings with
-///   `mode: Auto` and a label that is not empty. A request that changes
-///   anything opens exactly one step named by the label; a request whose
-///   items are all refused changes nothing and opens none, and a request
-///   whose items apply but change nothing — every write equal to the
-///   stored value — opens no step and reports none. `mode:
-///   JoinExisting` is refused while this version does not support it, and a
-///   request is refused while the plugin has an undo group open.
+/// - **Applied as a whole, or best-effort where asked.** The request is
+///   all-or-nothing per request unless it asks `apply: "best_effort"`
+///   (allowed for this op only among the write ops: it serves imports and
+///   bulk edits of existing objects; create and delete are atomic): then
+///   items that pass validation are applied and items that fail are
+///   refused, each with its own reason, in one undo step for the applied
+///   items. An item is judged in request order against the drawing
+///   as the earlier items that apply leave it, so no item of the request
+///   can damage another's checks: a member list may name no number an
+///   earlier applied item removes or renumbers away, and no member list or
+///   cascade may leave a group without members. Two items that touch the
+///   same object or claim the same name or number are refused at
+///   validation with a per-item reason, so a validated item cannot fail
+///   while it is applied, and what was validated is what the apply writes.
+///   A request whose items are all refused (all-or-nothing) or none of
+///   whose items applies (best-effort) changes nothing, opens no step and
+///   reports none. When a write fails anyway, the items that applied keep
+///   their changes and every later item is answered with that reason — the
+///   best-effort contract; in the all-or-nothing flow a request that owns
+///   its undo group is rolled back instead, and a request that joined an
+///   open group cannot roll back without undoing the whole gesture, so it
+///   keeps the applied prefix too. In both flows there is no rollback
+///   inside a gesture: when a request inside a joined gesture, or a
+///   best-effort request, fails while it is applied, the items applied
+///   before it stay inside the gesture and the rest is refused. The writes
+///   of one item are applied together.
+/// - **One undo step.** A request must carry undo settings with a label
+///   that is not empty. With `mode: Auto` and no undo group open, a request
+///   that changes anything opens exactly one step named by the label; a
+///   request whose items apply but change nothing — every write equal to
+///   the value the object already carries — opens no step and reports
+///   none. With `mode: JoinExisting`, or with `Auto` while the plugin's
+///   undo group is open, a request that applies an item joins the plugin's
+///   open group instead of opening a step of its own: its changes land in
+///   the group's single step, which closes when the plugin ends the group —
+///   and also when teardown closes it — and the answer's `undo_step` names
+///   that group's step when the group lands one (the host's history decides
+///   whether it does, the same comparison the landing makes). The host
+///   holds one open undo group per drawing tab and binds it to the plugin
+///   that opened it. `JoinExisting` without an open group, or with a group
+///   another plugin owns, is refused with `NoOpenGroup`. A group stays
+///   bound to the document of the tab it was opened on. (A gradient
+///   operation for alignments does not exist: the host has no function that
+///   changes an existing profile's grade points.)
 /// - **Rights.** The same capability as the create op:
 ///   `entity.write.<kind>@1` in the calling plugin's declarations, checked
 ///   against its authenticated identity.
@@ -258,14 +296,26 @@ pub const OP_UPDATE: &str = "entity.update@1";
 ///   item names the drawing revision it expects, and the check and the
 ///   removal run in the same operation on the same tab, so nothing but the
 ///   request itself can change the drawing between them.
-/// - **Applied as a whole, one undo step, rights.** As for
-///   [`OP_CREATE`] and [`OP_UPDATE`]: every item is validated first, two
-///   items naming the same `ref` are refused at validation, the request
-///   applies entirely or not at all inside exactly one labeled undo step
-///   (`mode: Auto`, a label that is not empty, no open undo group) — a
-///   request whose items apply but change nothing opens no step and
-///   reports none — and the caller's declarations must list
-///   `entity.write.<kind>@1`.
+/// - **Applied as a whole.** As for [`OP_UPDATE`], but all-or-nothing per
+///   request: the plan lists deleting as atomic, so a best-effort request
+///   is refused with `BestEffortNotAllowed`. Every item is validated
+///   first, and when any item is refused nothing is removed. Two items
+///   naming the same `ref` are refused at validation; a request whose
+///   items are all refused removes nothing, opens no step and reports
+///   none.
+/// - **One undo step, joining, rights.** As for [`OP_UPDATE`]: undo
+///   settings with a label that is not empty; `mode: Auto` opens one
+///   labeled step when the request changes anything and none when it
+///   changes nothing; `mode: JoinExisting`, or `Auto` while the plugin's
+///   undo group is open, joins that group (the answer's `undo_step` names
+///   the group's step when the group lands one; `JoinExisting` without an
+///   open group, or with a group another plugin owns, is refused with
+///   `NoOpenGroup`; there is no rollback inside a joined gesture — the
+///   items applied before a failure stay inside the gesture and the rest
+///   is refused); and the caller's declarations must list
+///   `entity.write.<kind>@1`. (A gradient operation for alignments does
+///   not exist: the host has no function that changes an existing profile's
+///   grade points.)
 pub const OP_DELETE: &str = "entity.delete@1";
 
 /// The read op that answers the objects of one kind (stage S03d). Each item
@@ -344,16 +394,27 @@ pub enum OpApply {
     /// Every item is applied or none is (the default).
     AllOrNothing,
     /// Valid items are applied and invalid ones reported; accepted only for
-    /// ops that declare it, such as imports.
+    /// ops that declare it — the ops over existing objects,
+    /// `entity.update@1` and `entity.delete@1`, which serve imports and
+    /// bulk edits.
     BestEffort,
 }
 
 /// Where an applied mutating request's undo step goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpUndoMode {
-    /// One labeled undo step for this request.
+    /// One labeled undo step for this request. While the calling plugin has
+    /// an undo group open, `Auto` behaves like [`OpUndoMode::JoinExisting`]
+    /// (the host holds one open group per drawing tab and binds it to the
+    /// plugin that opened it), so a request never splits a gesture into two
+    /// steps.
     Auto,
-    /// Add to the undo group this plugin has open; no second step is created.
+    /// Add to the undo group this plugin has open; no second step is
+    /// created. Without an open group the request is refused with
+    /// `NoOpenGroup`. The answer's `undo_step` names the group's single
+    /// step when the group lands one; the step lands when the plugin ends
+    /// the group, and teardown closes it when the plugin's command ends, is
+    /// cancelled, hits its deadline, or its process goes away.
     JoinExisting,
 }
 
@@ -865,7 +926,7 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         OpDescriptor {
             op_id: OP_UPDATE,
             effect: OpEffect::Mutate,
-            best_effort: false,
+            best_effort: true,
             max_items: MAX_OP_ITEMS as u32,
             max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
             max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
@@ -1258,18 +1319,24 @@ mod tests {
         );
     }
 
-    /// The update and delete ops are mutating registry entries of the same
-    /// frame: undo settings are theirs to judge, best effort is refused for
-    /// them, the delete op declares the shared scan cap for its group scan
-    /// and the update op declares none. The nested-write cap of the update
-    /// op stays at the boundary's 256.
+    /// The update and delete ops are the registry's mutating entries over
+    /// existing objects: undo settings are theirs to judge (they accept
+    /// them, the reads refuse them), best effort is allowed for the update
+    /// op only — the plan lists deleting as atomic — and the delete op
+    /// declares the shared scan cap for the group scan it runs before a
+    /// removal. The nested-write cap of the update op stays at the
+    /// boundary's 256.
     #[test]
     fn update_and_delete_are_listed_as_mutating_entries() {
         for op_id in [OP_UPDATE, OP_DELETE] {
             let op = find_op(op_id).unwrap_or_else(|| panic!("{op_id} is registered"));
             assert_eq!(op.effect, OpEffect::Mutate, "{op_id}");
             assert!(op.effect.accepts_undo(), "{op_id}");
-            assert!(!op.best_effort, "{op_id}");
+            assert_eq!(
+                op.best_effort,
+                op_id == OP_UPDATE,
+                "{op_id} takes best-effort requests only when it declares them"
+            );
             assert_eq!(op.max_items, MAX_OP_ITEMS as u32, "{op_id}");
             assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32, "{op_id}");
             assert_eq!(op.max_request_bytes, MAX_OP_REQUEST_BYTES as u32, "{op_id}");
@@ -1286,14 +1353,24 @@ mod tests {
                 mode: OpUndoMode::Auto,
             });
             assert_eq!(check_registry_rules(&request), Ok(None), "{op_id}");
+            // Best effort passes the registry rules for the update op and
+            // is refused per item for the delete op.
             request.apply = OpApply::BestEffort;
-            let refusal = check_registry_rules(&request)
-                .unwrap()
-                .expect("a per-item refusal");
-            assert!(matches!(
-                &refusal.results[0].outcome,
-                OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
-            ));
+            if op_id == OP_UPDATE {
+                assert_eq!(
+                    check_registry_rules(&request),
+                    Ok(None),
+                    "{op_id} accepts a best-effort request at the registry"
+                );
+            } else {
+                let refusal = check_registry_rules(&request)
+                    .unwrap()
+                    .expect("a per-item refusal");
+                assert!(matches!(
+                    &refusal.results[0].outcome,
+                    OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
+                ));
+            }
         }
         assert_eq!(MAX_UPDATE_WRITES, 256);
     }

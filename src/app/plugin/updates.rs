@@ -17,30 +17,56 @@
 //! - **Registry rules first.** Both ops are `Mutate` registry entries: the
 //!   shared caps are checked before anything runs, a best-effort request is
 //!   refused, and undo settings are the ops' to judge.
-//! - **Applied as a whole.** Every item is validated first, and when any
-//!   item is refused nothing of the request is applied. The items are
-//!   judged in request order against an overlay the earlier items build —
+//! - **Applied as a whole — or best-effort where asked.** Every item is
+//!   validated first. The request is all-or-nothing per request unless it
+//!   asks `apply: "best_effort"` (the ops over existing objects declare it,
+//!   for imports and bulk edits): then items that pass validation are
+//!   applied and items that fail are refused, each with its own reason, in
+//!   one undo step for the applied items. The items are judged in request
+//!   order against an overlay the applied items build —
 //!   the points they renumber or remove, the group records they set or a
 //!   cascade rewrites, each member list resolved to the numbers the
 //!   earlier items leave alive — so a later item is checked against the
-//!   drawing as its earlier siblings leave it: a member list may name no
-//!   number they take away, and no rewrite may empty a group. Two items
-//!   that touch the same object or claim the same name or number are
+//!   drawing as its earlier applied siblings leave it: a member list may
+//!   name no number they take away, and no rewrite may empty a group. Two
+//!   items that touch the same object or claim the same name or number are
 //!   refused at validation with a per-item reason — with the comparisons
 //!   the host's own writers use (a point or group name in any case), and a
 //!   number another item holds or claims refused alike — so a validated
-//!   request cannot fail while it is applied on its own input, and what
+//!   item cannot fail while it is applied on its own input, and what
 //!   was validated is what the apply writes. A renumber is judged the same
 //!   way: the host's point writes re-resolve the groups' member lists, so
-//!   a renumber that would leave a group without members is refused. When
-//!   a write fails anyway,
-//!   the undo group the request opened is undone and every item is
-//!   answered with that reason. The writes of one item are applied
-//!   together.
-//! - **One undo step.** `undo: { label, mode: Auto }` is required with a
-//!   label that is not empty; `JoinExisting` is refused while this version
-//!   does not support it, and a request is refused while the plugin has an
-//!   undo scope open. The op is served on the active tab.
+//!   a renumber that would leave a group without members is refused. A
+//!   request whose items are all refused (all-or-nothing), or none of
+//!   whose items applies (best-effort, where the op allows it), changes
+//!   nothing, opens no step and reports none; a request whose writes the
+//!   host re-resolves to the values the objects already carry lands no step
+//!   of its own either. When a write fails anyway, the items that applied
+//!   keep their changes and every later item is answered with that reason —
+//!   the best-effort contract, and the only choice for a request that
+//!   joined an open group, which cannot roll back without undoing the whole
+//!   gesture; a request that owns its undo group is rolled back first, so
+//!   nothing of it is left. There is no rollback inside a gesture: the
+//!   items a joined or best-effort request applied before a failure stay
+//!   inside the gesture and the rest is refused. The writes of one item
+//!   are applied together.
+//! - **One undo step.** `undo: { label, mode }` is required with a label
+//!   that is not empty. With `mode: Auto` and no undo group open, a request
+//!   that changes anything opens exactly one step named by the label. With
+//!   `mode: JoinExisting`, or with `Auto` while the plugin's undo group is
+//!   open, the request joins that group instead: it opens no step, its
+//!   changes land in the group's single step — which the plugin closes
+//!   with `end_undo_group`, and teardown closes when the plugin's command
+//!   ends, is cancelled, hits its deadline, or its process goes away — and
+//!   the answer's `undo_step` names that step when the group lands one (the
+//!   history's own comparison decides, so a write the host re-resolves to
+//!   the stored values names the step only when the gesture still lands
+//!   one). The host holds one open undo group per drawing tab and binds it
+//!   to the plugin that opened it. `JoinExisting` without an open group,
+//!   or with a group another plugin owns, is refused with `NoOpenGroup`.
+//!   The op is served on the active tab. (A gradient operation for
+//!   alignments does not exist: the host has no function that changes an
+//!   existing profile's grade points.)
 //! - **The delete's group check.** Before a point is removed, the named
 //!   point groups whose member list carries its number refuse the item
 //!   (the first groups named, the true count stated) unless the item asked
@@ -67,7 +93,7 @@ use super::kinds::CivilKind;
 use super::ops::OpContext;
 use super::writes::{
     arguments_not_an_object, arguments_refusal, is_host_assigned_path, next_step_id,
-    position_value, record_fields, undo_blocker, write_allowed,
+    position_value, record_fields, undo_plan, UndoPlan, write_allowed,
 };
 
 // ------------------------------------------------------------- the ops
@@ -1268,6 +1294,47 @@ fn point_group_update(
         ));
         return (empty_group(), GroupSet::default());
     }
+    // The writer rewrites the group through the drawing's point-group node
+    // and refuses what it cannot rewrite there: a record the node does not
+    // list, and one that carries overrides. Both are refused here.
+    if !group_registered_in_node(document, handle) {
+        errors.push(field_error(
+            "/ref",
+            "GroupUnregistered",
+            "the group's record is not listed in the drawing's point-group node; \
+             the host's setter refuses it as not a named point group",
+        ));
+        return (empty_group(), GroupSet::default());
+    }
+    match object.point_group_overrides() {
+        None => {
+            errors.push(field_error(
+                "/ref",
+                "GroupUnwritable",
+                "the group's record is not of the form the host's setter rewrites",
+            ));
+            return (empty_group(), GroupSet::default());
+        }
+        Some(overrides) => {
+            let has_overrides = overrides.point_style.is_some()
+                || overrides.label_style.is_some()
+                || overrides.elevation.is_some()
+                || overrides.raw_description.is_some()
+                || overrides.locked
+                || !matches!(
+                    overrides.classification,
+                    document::classes::civil::PointGroupClassification::None
+                );
+            if has_overrides {
+                errors.push(field_error(
+                    "/ref",
+                    "GroupOverrides",
+                    "the group carries overrides and the host's setter refuses it",
+                ));
+                return (empty_group(), GroupSet::default());
+            }
+        }
+    }
     let Some(now) = overlay.group_now(document, handle) else {
         errors.push(field_error(
             "/ref",
@@ -1417,6 +1484,19 @@ fn group_record(
     }
 }
 
+/// Whether the drawing's point-group node lists `handle` — the membership
+/// the host's setter looks the group up by before it rewrites it.
+fn group_registered_in_node(document: &document::Document, handle: Handle) -> bool {
+    document.objects.values().any(|object| match object {
+        document::objects::ObjectType::Arch(record)
+            if record.dxf_name == "AECC_POINT_GROUP_NODE" =>
+        {
+            record.decode().handles.contains(&handle.value())
+        }
+        _ => false,
+    })
+}
+
 /// The drawing's named point groups with their names — the automatic group
 /// left out, the way the reads serve the kind's identity names.
 fn named_groups(document: &document::Document) -> Vec<(Handle, String)> {
@@ -1447,10 +1527,11 @@ fn named_groups(document: &document::Document) -> Vec<(Handle, String)> {
 // -------------------------------------------------- the request driver
 
 /// Serves a well-formed request of one write op: the registry rules first,
-/// then the op's undo rules and (for the change op) the total write cap,
-/// then the items — all validated, with the cross-item rules applied, and
-/// only a request whose every item passes is applied, inside one undo step.
-/// `Err` refuses the request as a whole.
+/// then the op's undo plan and (for the change op) the total write cap,
+/// then the items — all validated, with the cross-item rules applied — and
+/// then the items that pass are applied, all-or-nothing per request or
+/// best-effort, inside one undo step or inside the plugin's open group the
+/// request joins. `Err` refuses the request as a whole.
 fn mutate(
     context: &mut OpContext<'_, '_>,
     request: &OpRequest,
@@ -1494,31 +1575,36 @@ fn mutate(
     }
     // A rule that makes the request unappliable answers every item the same
     // way; nothing runs and no undo step opens.
-    if let Some((code, message)) = undo_blocker(context, request) {
-        return Ok(OpResponse {
-            request_id: request.request_id,
-            results: request
-                .items
-                .iter()
-                .map(|item| OpItemResult {
-                    item_id: item.item_id,
-                    outcome: refused(code, message, Vec::new()),
-                })
-                .collect(),
-            undo_step: None,
-        });
-    }
-    let label = request
-        .undo
-        .as_ref()
-        .map(|undo| undo.label.clone())
-        .unwrap_or_default();
+    let join = match undo_plan(context, request) {
+        UndoPlan::Refuse(code, message) => {
+            return Ok(OpResponse {
+                request_id: request.request_id,
+                results: request
+                    .items
+                    .iter()
+                    .map(|item| OpItemResult {
+                        item_id: item.item_id,
+                        outcome: refused(code, message, Vec::new()),
+                    })
+                    .collect(),
+                undo_step: None,
+            });
+        }
+        UndoPlan::Own => None,
+        UndoPlan::Join => Some(()),
+    };
+    let best_effort = request.apply == ops::OpApply::BestEffort;
     let document = context.session.document();
     let revision = context.session.revision();
-    // Every item is validated before anything is changed: the request is
-    // all-or-nothing per request. The items are judged in request order
-    // against the overlay the earlier items build, so a later item is
-    // checked against the drawing as its earlier siblings leave it.
+    // Every item is validated before anything is changed. The items are
+    // judged in request order against the overlay the items that apply
+    // build, so a later item is checked against the drawing as its earlier
+    // applied siblings leave it. All-or-nothing judges every item against
+    // the overlay of all the items before it (the request applies as a
+    // whole or not at all); best-effort judges each item against the items
+    // that will apply — an item a later refusal voids was never applied, so
+    // it leaves nothing behind — and keeps the refusals beside the items
+    // that apply.
     let unrun = || refused("InternalError", "the item did not run", Vec::new());
     let mut judged: Vec<(u32, Result<Task, OpItemOutcome>)> =
         Vec::with_capacity(request.items.len());
@@ -1538,7 +1624,7 @@ fn mutate(
         judged.push((item.item_id, verdict));
     }
     cross_item_rules(&mut judged);
-    if judged.iter().any(|(_, outcome)| outcome.is_err()) {
+    if !best_effort && judged.iter().any(|(_, outcome)| outcome.is_err()) {
         let results = judged
             .into_iter()
             .map(|(item_id, outcome)| OpItemResult {
@@ -1560,15 +1646,55 @@ fn mutate(
             undo_step: None,
         });
     }
-    // Every item passed: apply inside the undo group, in request order. An
-    // application that fails anyway (the checks above make an input-caused
-    // failure impossible) rolls the group back, so nothing of the request
-    // is left.
+    // The joined request's probe: the entity images its applying tasks
+    // name, taken before the writes run, compared against the history's own
+    // criterion afterwards. The gesture's step identifier is allocated now
+    // that the request is known to apply something — a request refused in
+    // full must not use one up.
+    let probe: Vec<(Handle, Option<std::sync::Arc<EntityType>>)> = if join.is_some() {
+        let handles: Vec<Handle> = judged
+            .iter()
+            .filter_map(|(_, outcome)| outcome.as_ref().ok().map(|task| task.handle()))
+            .collect();
+        context.session.op_entity_probe(&handles)
+    } else {
+        Vec::new()
+    };
+    let join_step = join.as_ref().and_then(|()| {
+        crate::plugin::writes::allocate_join_step(context.session).map(|step_id| {
+            (step_id, crate::plugin::writes::open_group_label(context.session).unwrap_or_default())
+        })
+    });
+    // The refusals of the items that do not apply, kept beside the items
+    // that do (the apply loop consumes the verdicts as it runs).
+    let refusals: std::collections::HashMap<usize, OpItemOutcome> = judged
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (_, outcome))| {
+            outcome.as_ref().err().map(|refusal| (index, refusal.clone()))
+        })
+        .collect();
+    // The items that passed: apply inside the undo group, in request order.
+    // An application that fails anyway (the checks above make an
+    // input-caused failure impossible) is answered as a failure on the
+    // items that did not apply: a request that owns its group and is
+    // all-or-nothing is rolled back first, so nothing of it is left, while
+    // a best-effort request keeps the items applied before the failure (its
+    // contract) and a request that joined the plugin's open group cannot
+    // roll back without undoing the whole gesture's step, so it keeps them
+    // too.
     let steps_before = context.session.undo_stack_len();
-    context.session.begin_undo_group(&label);
+    if join.is_none() {
+        let label = request
+            .undo
+            .as_ref()
+            .map(|undo| undo.label.clone())
+            .unwrap_or_default();
+        context.session.begin_undo_group(&label);
+    }
     let mut applied: Vec<(usize, Applied)> = Vec::new();
     let mut changes: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
-    let mut failure: Option<String> = None;
+    let mut failure: Option<(usize, String)> = None;
     for (index, (_, outcome)) in judged.iter_mut().enumerate() {
         let taken = std::mem::replace(outcome, Err(unrun()));
         let Ok(task) = taken else {
@@ -1577,35 +1703,97 @@ fn mutate(
         match task.apply(context, &mut changes) {
             Ok(done) => applied.push((index, done)),
             Err(message) => {
-                failure = Some(message);
+                failure = Some((index, message));
                 break;
             }
         }
     }
-    if let Some(message) = failure {
-        context.session.op_write_rollback();
+    if let Some((_, message)) = failure {
+        let joined = join.is_some();
+        if !joined && !best_effort {
+            context.session.op_write_rollback();
+            return Ok(OpResponse {
+                request_id: request.request_id,
+                results: request
+                    .items
+                    .iter()
+                    .map(|item| OpItemResult {
+                        item_id: item.item_id,
+                        outcome: refused(
+                            op.failure_code(),
+                            &format!(
+                                "the request was rolled back and nothing was applied: \
+                                 {message}"
+                            ),
+                            Vec::new(),
+                        ),
+                    })
+                    .collect(),
+                undo_step: None,
+            });
+        }
+        // The items applied before the failure keep their changes; the
+        // failing item and the items after it are refused with the reason.
+        // The tab hears about the applied changes like on the success path,
+        // and the group's step is named when the group holds changes.
+        if !changes.is_empty() {
+            context.session.op_write_refresh(&changes);
+        }
+        let holds_changes = join.is_some()
+            && (context.session.op_entity_probe_changed(&probe)
+                || context.session.op_pending_holds_changes());
+        let revision = context.session.revision();
+        let refusal = refused(
+            op.failure_code(),
+            &format!(
+                "the write failed while it was applied and the request keeps the \
+                 items applied before it: {message}"
+            ),
+            Vec::new(),
+        );
+        let step = match (&join, &join_step) {
+            (Some(()), Some((step_id, label))) if holds_changes => Some(OpUndoStep {
+                step_id: *step_id,
+                label: label.clone(),
+            }),
+            _ => None,
+        };
         return Ok(OpResponse {
             request_id: request.request_id,
             results: request
                 .items
                 .iter()
-                .map(|item| OpItemResult {
+                .enumerate()
+                .map(|(index, item)| OpItemResult {
                     item_id: item.item_id,
-                    outcome: refused(
-                        op.failure_code(),
-                        &format!("the request was rolled back and nothing was applied: {message}"),
-                        Vec::new(),
-                    ),
+                    outcome: match applied.iter().find(|(made, _)| *made == index) {
+                        Some((_, done)) => OpItemOutcome::Applied {
+                            summary_json: summary(op, done, revision),
+                        },
+                        None => refusal.clone(),
+                    },
                 })
                 .collect(),
-            undo_step: None,
+            undo_step: step,
         });
     }
-    context.session.end_undo_group();
-    // The history drops a group that closed without a change, so a
-    // request whose items all applied but wrote only the stored values
-    // names no step in its answer.
-    let stepped = context.session.undo_stack_len() > steps_before;
+    if join.is_none() {
+        context.session.end_undo_group();
+    }
+    // The history drops a group that closed without a change, so a request
+    // that owns its group asks it whether the step landed. A joined request
+    // cannot ask for the landing (the group's step has not closed): it asks
+    // the history's own criterion instead — its entity probe against the
+    // images the request started from, and the open pending's comparison
+    // against the snapshot the scope took — so the answer names the
+    // gesture's step exactly when the group will land one, for a write the
+    // host re-resolves to the stored values as for one that changes them.
+    let stepped = if join.is_some() {
+        context.session.op_entity_probe_changed(&probe)
+            || context.session.op_pending_holds_changes()
+    } else {
+        context.session.undo_stack_len() > steps_before
+    };
     context.session.op_write_refresh(&changes);
     // The revision the summaries report is the drawing's after the step
     // closed: the value a following `entity.get` answers with.
@@ -1613,28 +1801,43 @@ fn mutate(
     let results = judged
         .into_iter()
         .enumerate()
-        .map(|(index, (item_id, outcome))| {
-            // The validation verdicts are all Ok here (the request is
-            // applied as a whole only when every item passed); what the
-            // item became is what the apply phase recorded.
-            let _ = outcome;
-            OpItemResult {
-                item_id,
-                outcome: match applied.iter().find(|(made, _)| *made == index) {
-                    Some((_, done)) => OpItemOutcome::Applied {
+        .map(|(index, (item_id, _))| {
+            // Every item that passed validation is applied here; a
+            // best-effort refusal keeps its own reason (kept beside the
+            // items before the apply loop ran).
+            match applied.iter().find(|(made, _)| *made == index) {
+                Some((_, done)) => OpItemResult {
+                    item_id,
+                    outcome: OpItemOutcome::Applied {
                         summary_json: summary(op, done, revision),
                     },
-                    // Unreachable while every validated item is applied;
-                    // this arm only keeps the match total.
-                    None => unrun(),
+                },
+                None => OpItemResult {
+                    item_id,
+                    outcome: refusals
+                        .get(&index)
+                        .cloned()
+                        // Unreachable while every validated item is applied;
+                        // this arm only keeps the match total.
+                        .unwrap_or_else(unrun),
                 },
             }
         })
         .collect();
-    let undo_step = (stepped && !applied.is_empty()).then(|| OpUndoStep {
-        step_id: next_step_id(),
-        label: label.clone(),
-    });
+    let undo_step = match (&join, &join_step) {
+        (Some(()), Some((step_id, label))) => stepped.then(|| OpUndoStep {
+            step_id: *step_id,
+            label: label.clone(),
+        }),
+        _ => (stepped && !applied.is_empty()).then(|| OpUndoStep {
+            step_id: next_step_id(),
+            label: request
+                .undo
+                .as_ref()
+                .map(|undo| undo.label.clone())
+                .unwrap_or_default(),
+        }),
+    };
     Ok(OpResponse {
         request_id: request.request_id,
         results,
@@ -1816,6 +2019,20 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    /// An update request that asks best-effort application.
+    fn best_effort_update(items: &[&str]) -> OpRequest {
+        let mut request = update_request(items);
+        request.apply = OpApply::BestEffort;
+        request
+    }
+
+    /// An update request that joins the plugin's open undo group.
+    fn joined_update(items: &[&str]) -> OpRequest {
+        let mut request = update_request(items);
+        request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+        request
     }
 
     fn delete_request(items: &[&str]) -> OpRequest {
@@ -2508,17 +2725,70 @@ mod tests {
             request.undo.as_mut().unwrap().label = "   ".to_owned();
             let response = run_update(host, &request);
             assert_eq!(rejection_of(&response, 0).0, "UndoLabelRequired");
-            // Joining an open group arrives with a later rung.
+            // Joining without an open group is refused with a reason.
             let mut request = update_request(&[&item]);
             request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
             let response = run_update(host, &request);
-            assert_eq!(rejection_of(&response, 0).0, "UndoModeJoinUnsupported");
-            // Best effort is refused by the registry rule, not this op.
-            let mut request = update_request(&[&item]);
-            request.apply = OpApply::BestEffort;
-            let response = run_update(host, &request);
-            assert_eq!(rejection_of(&response, 0).0, "BestEffortNotAllowed");
+            let (code, message, _) = rejection_of(&response, 0);
+            assert_eq!(code, "NoOpenGroup", "{message}");
             assert_eq!(response.undo_step, None);
+        });
+    }
+
+    /// A best-effort request applies the items that pass and refuses the
+    /// rest with their own reasons, in one undo step for the applied items;
+    /// a request where no item applies opens no step.
+    #[test]
+    fn a_best_effort_request_applies_the_items_that_pass() {
+        with_capable_caller(|host| {
+            let first = create_point(host, Some(1));
+            let second = create_point(host, Some(2));
+            let revision = host.revision();
+            let response = run_update(
+                host,
+                &best_effort_update(&[
+                    &update_item(host, first, &[set("/civil/description", r#""kept""#)]),
+                    // A member number the drawing does not have: refused.
+                    &update_item(host, second, &[set("/civil/number", "0")]),
+                    // Another valid item after the refused one applies.
+                    &update_item(host, second, &[set("/civil/description", r#""too""#)]),
+                ]),
+            );
+            assert_eq!(response.results.len(), 3);
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(rejection_of(&response, 1).0, "InvalidParams");
+            assert!(matches!(
+                &response.results[2].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            let step = response.undo_step.as_ref().expect("one undo step");
+            assert_eq!(step.label, "Plugin change");
+            assert!(host.revision() > revision, "the applied items moved");
+            let points = document::classes::civil::cogo_points(host.document());
+            assert_eq!(
+                points.iter().find(|p| p.number == 1).unwrap().description.as_deref(),
+                Some("kept")
+            );
+            assert_eq!(
+                points.iter().find(|p| p.number == 2).unwrap().description.as_deref(),
+                Some("too")
+            );
+            // A request where no item applies opens no step.
+            let steps = host.undo_stack_len();
+            let response = run_update(
+                host,
+                &best_effort_update(&[&update_item(
+                    host,
+                    first,
+                    &[set("/civil/number", "0")],
+                )]),
+            );
+            assert_eq!(rejection_of(&response, 0).0, "InvalidParams");
+            assert_eq!(response.undo_step, None);
+            assert_eq!(host.undo_stack_len(), steps, "no step for the request");
         });
     }
 
@@ -3142,6 +3412,273 @@ mod tests {
                     .description
                     .as_deref(),
                 Some("déjà vu 🚀")
+            );
+        });
+    }
+
+    // ------------------------------------------------------------ joining
+
+    /// Several requests that join the plugin's open group land exactly one
+    /// step when the plugin ends the group; the answers name the group's
+    /// step; a refusal in one of them leaves the others applied; a request
+    /// whose writes carry only the values the objects already hold reports
+    /// no step.
+    #[test]
+    fn joined_requests_land_one_step_when_the_group_closes() {
+        with_capable_caller(|host| {
+            let first = create_point(host, Some(1));
+            let second = create_point(host, Some(2));
+            let steps_open = host.undo_stack_len();
+            host.begin_undo_group("Grouped change");
+            let batches: [Vec<String>; 4] = [
+                vec![update_item(host, first, &[set("/civil/description", r#""één""#)])],
+                // A refusal inside the gesture: the request is
+                // all-or-nothing, so nothing of it applies, and the
+                // gesture's other requests stay applied.
+                vec![update_item(host, second, &[set("/civil/number", "0")])],
+                // Another applied request after the refused one.
+                vec![update_item(host, second, &[set("/civil/description", r#""twee""#)])],
+                // A request whose write carries the stored value reports
+                // no step, for nothing of it changed the drawing.
+                vec![update_item(host, first, &[set("/civil/description", r#""één""#)])],
+            ];
+            let responses: Vec<OpResponse> = batches
+                .iter()
+                .map(|items| {
+                    let items: Vec<&str> = items.iter().map(|s| s.as_str()).collect();
+                    run_update(host, &joined_update(&items))
+                })
+                .collect();
+            // Every applied request names the group's step; the voided one
+            // names none. The last request's write carries the value the
+            // point already holds, but the host's writer replaces the
+            // point's image all the same — the history's criterion — so it
+            // names the step too, and the step lands.
+            let ids: Vec<Option<(u64, String)>> = responses
+                .iter()
+                .map(|response| {
+                    response
+                        .undo_step
+                        .as_ref()
+                        .map(|step| (step.step_id, step.label.clone()))
+                })
+                .collect();
+            let first_id = ids[0].clone().unwrap_or((0, String::new())).0;
+            assert_eq!(
+                ids[0].as_ref().map(|(_, label)| label.as_str()),
+                Some("Grouped change")
+            );
+            assert_eq!(ids[1], None, "the voided request reports no step");
+            assert_eq!(ids[2], ids[0], "the third request names the group's step");
+            assert_eq!(ids[3], ids[0], "the equal-value write still lands");
+            assert_ne!(first_id, 0, "the group's step carries a counter id");
+            // The refused item of the second request.
+            assert_eq!(rejection_of(&responses[1], 0).0, "InvalidParams");
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open,
+                "no step lands while the group is held"
+            );
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open + 1,
+                "the gesture lands exactly one step"
+            );
+            let points = document::classes::civil::cogo_points(host.document());
+            assert_eq!(
+                points.iter().find(|p| p.number == 1).unwrap().description.as_deref(),
+                Some("één")
+            );
+            assert_eq!(
+                points.iter().find(|p| p.number == 2).unwrap().description.as_deref(),
+                Some("twee")
+            );
+        });
+    }
+
+    /// The step report of a joined request follows the history's own
+    /// comparison: a write the host re-resolves to the values the group
+    /// already carries (a list with a repeated member for the stored one)
+    /// reports no step and the group lands none; a request whose values
+    /// equal what the objects carry after an earlier item of the gesture
+    /// rewrote them names the gesture's step, which lands.
+    #[test]
+    fn the_joined_step_report_agrees_with_the_landed_step() {
+        with_capable_caller(|host| {
+            create_point(host, Some(5));
+            let group = create_group(host, "Members", &[5]);
+            host.begin_undo_group("Reorder gesture");
+            let steps_open = host.undo_stack_len();
+            // The repeated member is resolved away: no step either way.
+            let mut request = joined_update(&[&update_item(
+                host,
+                group,
+                &[set("/civil/point_numbers", "[5,5]")],
+            )]);
+            request.apply = OpApply::BestEffort;
+            let response = run_update(host, &request);
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(
+                response.undo_step, None,
+                "the write the host resolves away reports no step"
+            );
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open,
+                "the group landed no step for it"
+            );
+        });
+        with_capable_caller(|host| {
+            let gone = create_point(host, Some(8));
+            create_point(host, Some(7));
+            let group = create_group(host, "Members", &[7, 8]);
+            host.begin_undo_group("Rewrite gesture");
+            // The first request removes point 8 and rewrites the group to
+            // [7] (the cascade); the second writes [7] — equal to what the
+            // group carries now.
+            let mut first_request = delete_request(&[&delete_item(host, gone, true)]);
+            first_request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let mut context = context(host);
+            let first = entity_delete(&mut context, &first_request)
+                .expect("the delete serves the request");
+            assert!(
+                matches!(
+                    &first.results[0].outcome,
+                    OpItemOutcome::Applied { .. }
+                ),
+                "the removal applies: {:?}",
+                first.results[0].outcome
+            );
+            assert!(first.undo_step.is_some(), "the gesture's step is named");
+            let second = run_update(
+                host,
+                &joined_update(&[&update_item(
+                    host,
+                    group,
+                    &[set("/civil/point_numbers", "[7]")],
+                )]),
+            );
+            assert!(matches!(
+                &second.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(
+                second.undo_step, first.undo_step,
+                "the equal-value write names the gesture's step"
+            );
+            let steps_open = host.undo_stack_len();
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open + 1,
+                "exactly one step lands for the gesture"
+            );
+        });
+    }
+
+    /// A point group the host's setter refuses is refused per item at
+    /// validation: one that carries overrides, and one whose record the
+    /// drawing's point-group node does not list.
+    #[test]
+    fn groups_the_setter_refuses_are_refused_at_validation() {
+        with_capable_caller(|host| {
+            create_point(host, Some(1));
+            let group = create_group(host, "Plain", &[1]);
+            // The group a node does not list: the same record under a fresh
+            // handle — record-level visible, not a member of the node.
+            let record = group_record(host.document(), group)
+                .expect("the group's record")
+                .clone();
+            let twin_handle = document::Handle::new(0x7F01);
+            host.document_mut()
+                .objects
+                .insert(twin_handle, document::objects::ObjectType::Arch(record));
+            let response = run_update(
+                host,
+                &update_request(&[&update_item(
+                    host,
+                    twin_handle,
+                    &[set("/civil/description", r#""x""#)],
+                )]),
+            );
+            let (code, message, errors) = rejection_of(&response, 0);
+            assert_eq!(code, "InvalidParams", "{message}");
+            assert_eq!(errors[0].code, "GroupUnregistered", "{message}");
+            // The group that carries overrides.
+            let overrides = document::classes::civil::PointGroupOverrides {
+                locked: true,
+                point_style: None,
+                label_style: None,
+                elevation: None,
+                raw_description: None,
+                classification: document::classes::civil::PointGroupClassification::None,
+            };
+            document::classes::civil::set_point_group_overrides(
+                host.document_mut(),
+                group,
+                &overrides,
+            )
+            .expect("the overrides are set");
+            let response = run_update(
+                host,
+                &update_request(&[&update_item(
+                    host,
+                    group,
+                    &[set("/civil/description", r#""x""#)],
+                )]),
+            );
+            let (code, message, errors) = rejection_of(&response, 0);
+            assert_eq!(code, "InvalidParams", "{message}");
+            assert_eq!(errors[0].code, "GroupOverrides", "{message}");
+            assert_eq!(response.undo_step, None);
+        });
+    }
+
+    /// A best-effort request may join the open group: applied items land in
+    /// the group's step, refused items carry their reasons, and the group's
+    /// step lands once when the plugin ends the group.
+    #[test]
+    fn a_best_effort_request_joins_the_open_group() {
+        with_capable_caller(|host| {
+            let first = create_point(host, Some(1));
+            let second = create_point(host, Some(2));
+            host.begin_undo_group("Bulk edit");
+            let steps_open = host.undo_stack_len();
+            let mut request = best_effort_update(&[
+                &update_item(host, first, &[set("/civil/description", r#""held""#)]),
+                &update_item(host, second, &[set("/civil/position", "[1,2,3]")]),
+                &update_item(host, first, &[set("/civil/number", "0")]),
+            ]);
+            request.undo.as_mut().unwrap().mode = OpUndoMode::JoinExisting;
+            let response = run_update(host, &request);
+            assert!(matches!(
+                &response.results[0].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert!(matches!(
+                &response.results[1].outcome,
+                OpItemOutcome::Applied { .. }
+            ));
+            assert_eq!(rejection_of(&response, 2).0, "InvalidParams");
+            let step = response.undo_step.as_ref().expect("the group's step");
+            assert_eq!(step.label, "Bulk edit");
+            assert_eq!(host.undo_stack_len(), steps_open);
+            host.end_undo_group();
+            assert_eq!(
+                host.undo_stack_len(),
+                steps_open + 1,
+                "exactly one step for the joined best-effort request"
+            );
+            let points = document::classes::civil::cogo_points(host.document());
+            let moved = points.iter().find(|p| p.number == 2).unwrap();
+            assert_eq!(
+                (moved.position.x, moved.position.y, moved.position.z),
+                (1.0, 2.0, 3.0)
             );
         });
     }

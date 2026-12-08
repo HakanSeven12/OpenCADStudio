@@ -4349,3 +4349,25 @@ fn shift_rectangular_frame(operation: &mut SolidHistoryOperation, factor: f64) {
         }
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// A sweep's scale along the path is a factor: arithmetic works, a length
+    /// does not.
+    #[test]
+    fn the_sweep_scale_is_a_factor() {
+        let mut sweep = SolidHistorySweep::default();
+        assert_eq!(
+            apply_sweep_geometry_property(&mut sweep, PROP_SCALE_ALONG_PATH, "=3/2"),
+            Some(true)
+        );
+        assert_eq!(sweep.scale_factor, 1.5);
+        assert_eq!(
+            apply_sweep_geometry_property(&mut sweep, PROP_SCALE_ALONG_PATH, "2m"),
+            None
+        );
+        assert_eq!(sweep.scale_factor, 1.5);
+    }
+}

@@ -271,3 +271,20 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// SHELL reads its offset distance as a length.
+    #[test]
+    fn shell_reads_its_distance_with_units() {
+        in_units(4, || {
+            let mut command = ShellCommand::direct(Some(Handle::new(7)));
+            command.step = ShellStep::Distance;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.default_distance, 10.0);
+        });
+    }
+}

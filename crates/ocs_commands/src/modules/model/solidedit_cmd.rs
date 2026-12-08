@@ -677,3 +677,24 @@ impl crate::command::SelectionOptions for ExtractEdgesCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["SOLIDEDIT", "IMPRINT", "XEDGES"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// SOLIDEDIT reads a face rotation angle in any angle unit.
+    #[test]
+    fn solidedit_reads_a_rotation_angle() {
+        let mut command = SolidEditCommand::new();
+        command.target = Some(Handle::new(7));
+        command.step = Step::Angle;
+        let Some(CmdResult::Edit(DocumentEdit::SolidEdit(request))) = command.on_text_input("100g")
+        else {
+            panic!("expected a solid edit");
+        };
+        let SolidEditAction::RotateFaces { angle, .. } = request.action else {
+            panic!("expected a rotation");
+        };
+        assert!((angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    }
+}

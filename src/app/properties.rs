@@ -4926,6 +4926,19 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             dimension.base_mut().style_name = style_name;
         }
 
+        // The xdata the new object carries (a plugin made it with some) must name
+        // applications the drawing lists, or a saved file loses the xdata.
+        let xdata_apps: Vec<String> = entity
+            .common()
+            .extended_data
+            .records()
+            .iter()
+            .map(|record| record.application_name.clone())
+            .collect();
+        for app in &xdata_apps {
+            self.tabs[i].scene.session.ensure_app_id(app);
+        }
+
         // Smart centre objects carry their own drawing-level creation style.
         // Apply it after the generic ribbon style so ordinary LINE entities
         // keep the existing path while centre lines honour their settings.

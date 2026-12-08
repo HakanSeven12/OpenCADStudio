@@ -300,6 +300,13 @@ pub(crate) fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]>
     })
 }
 
+/// The major radius of an ELLIPSE: the length of its major-axis vector (DXF 11
+/// is the endpoint relative to the centre).
+fn ellipse_major_len(records: &[(i16, DxfValue)]) -> f64 {
+    let major = dxf_pt(records, 11).unwrap_or([1.0, 0.0, 0.0]);
+    (major[0] * major[0] + major[1] * major[1] + major[2] * major[2]).sqrt()
+}
+
 /// Group code of the vertical justification, which TEXT and ATTRIB store differently.
 fn vertical_code(etype: &str) -> i16 {
     if etype == "ATTRIB" { 74 } else { 73 }
@@ -749,9 +756,13 @@ fn get_entity_property(
             let info = curve::extract_curve_info(&records);
             Ok(pt_to_lisp(curve::curve_end_point(&info)))
         }
-        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC" | "ELLIPSE") => {
             Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
         }
+        "MAJORRADIUS" if etype == "ELLIPSE" => Ok(Value::Real(ellipse_major_len(&records))),
+        "MINORRADIUS" if etype == "ELLIPSE" => Ok(Value::Real(
+            ellipse_major_len(&records) * dxf_f64(&records, 40).unwrap_or(1.0),
+        )),
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0)))
         }
@@ -1077,8 +1088,32 @@ pub fn vlax_put_property(
         "ENDPOINT" if etype == "LINE" => {
             set_dxf_code(&mut records, 11, DxfValue::Point(val_to_point(val)?));
         }
-        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC" | "ELLIPSE") => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "MAJORRADIUS" if etype == "ELLIPSE" => {
+            let wanted = val_to_f64(val)?.max(1e-9);
+            let major = dxf_pt(&records, 11).unwrap_or([1.0, 0.0, 0.0]);
+            let had = ellipse_major_len(&records).max(1e-9);
+            set_dxf_code(
+                &mut records,
+                11,
+                DxfValue::Point([
+                    major[0] * wanted / had,
+                    major[1] * wanted / had,
+                    major[2] * wanted / had,
+                ]),
+            );
+        }
+        "MINORRADIUS" if etype == "ELLIPSE" => {
+            let minor = val_to_f64(val)?.max(0.0);
+            let major = ellipse_major_len(&records);
+            if major < 1e-9 {
+                return Err(LispError::Cad(
+                    "MinorRadius needs a non-zero MajorRadius".into(),
+                ));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real((minor / major).clamp(0.0, 1.0)));
         }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
@@ -2280,6 +2315,7 @@ pub fn vlax_property_available_p(
                 "LINE" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT"),
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
                 "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
+                "ELLIPSE" => matches!(prop_upper, "CENTER" | "MAJORRADIUS" | "MINORRADIUS"),
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
                 "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(

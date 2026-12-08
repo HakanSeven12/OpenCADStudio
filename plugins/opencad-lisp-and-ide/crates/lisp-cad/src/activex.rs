@@ -19,14 +19,15 @@ use crate::activex_mleader;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
+use crate::handle_space;
 use crate::activex_items::{self, vlax_bool, VLA_LINETYPES};
 
-pub const VLA_SYNTHETIC_PREFIX: u64 = 0xFF00_0000_0000_0000;
-pub const VLA_TABLE_ITEM_PREFIX: u64 = 0xFE00_0000_0000_0000;
-pub const DICT_ROOT_HANDLE: u64 = 0xFD00_0000_0000_0001;
-pub const TABLE_OBJ_PREFIX: u64 = 0xFC00_0000_0000_0000;
-pub const DICT_OBJ_PREFIX: u64 = 0xFB00_0000_0000_0000;
-const VLA_SYNTHETIC_MASK: u64 = 0xFE00_0000_0000_0000;
+// Handle ranges live in one table: `crate::handle_space`.
+pub const VLA_SYNTHETIC_PREFIX: u64 = handle_space::SINGLETON;
+pub const VLA_TABLE_ITEM_PREFIX: u64 = handle_space::TABLE_ITEM;
+pub const DICT_ROOT_HANDLE: u64 = handle_space::DICT_ROOT | 1;
+pub const TABLE_OBJ_PREFIX: u64 = handle_space::TABLE_OBJ;
+pub const DICT_OBJ_PREFIX: u64 = handle_space::DICT_OBJ;
 
 static RELEASED_VLA_HANDLES: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
 
@@ -163,7 +164,7 @@ pub(crate) fn rename_table_item(kind: &TableItemKind, from: &str, to: &str) {
 }
 
 pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
-    if (id & VLA_SYNTHETIC_PREFIX) == VLA_TABLE_ITEM_PREFIX {
+    if handle_space::is_kind(id, VLA_TABLE_ITEM_PREFIX) {
         let reg = table_registry().lock().unwrap_or_else(|e| e.into_inner());
         reg.by_id.get(&id).cloned()
     } else {
@@ -172,7 +173,7 @@ pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
 }
 
 pub fn is_synthetic_vla_handle(handle: u64) -> bool {
-    (handle & VLA_SYNTHETIC_MASK) != 0
+    handle_space::is_synthetic(handle)
 }
 
 pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
@@ -1811,11 +1812,27 @@ fn invoke_entity_method(
             Ok(Value::Nil)
         }
         "COPY" => {
-            let cloned: Vec<(i16, DxfValue)> = records
-                .into_iter()
-                .filter(|(c, _)| *c != 5 && *c != -1)
-                .collect();
-            let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+            let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
+                recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
+            };
+            let attribs = if etype == "INSERT" { insert_attributes(br, handle) } else { Vec::new() };
+            let mut cloned = strip(records);
+            if attribs.is_empty() {
+                let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+                return Ok(Value::VlaObject(new_h));
+            }
+            // An INSERT with attributes is a sequence (INSERT, ATTRIBs, SEQEND): make all of it,
+            // so the sequence is closed and the copy is the finished INSERT.
+            set_dxf_code(&mut cloned, 66, DxfValue::Int(1));
+            br.ent_make(&cloned).map_err(LispError::Cad)?;
+            for a in attribs {
+                let Value::VlaObject(ah) = a else { continue };
+                let recs = br.ent_get(ah, None).map_err(LispError::Cad)?;
+                br.ent_make(&strip(recs)).map_err(LispError::Cad)?;
+            }
+            let new_h = br
+                .ent_make(&[(0, DxfValue::Str("SEQEND".to_string()))])
+                .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(new_h))
         }
         "MOVE" => {

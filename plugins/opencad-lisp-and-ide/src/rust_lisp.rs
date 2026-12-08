@@ -4829,7 +4829,7 @@ fn table_record_handle(doc: &CadDocument, table: &str, name: &str) -> Option<(u6
 }
 
 /// Handle space for entities that exist only inside an unfinished BLOCK or INSERT sequence.
-const PENDING_MAKE_PREFIX: u64 = 0xFC00_0000_0000_0000;
+const PENDING_MAKE_PREFIX: u64 = lisp_cad::handle_space::PENDING_MAKE;
 
 /// Show a dialog and hand its events to `callback` until it closes.
 fn run_dialog_loop(
@@ -8443,7 +8443,7 @@ fn dimension_dxf_name(d: &CadDimension) -> &'static str {
 
 /// Handle space for the SEQEND that closes an INSERT's attribute chain when the
 /// drawing did not carry a handle for it (the DXF reader never does).
-const SEQEND_HANDLE_PREFIX: u64 = 0xFA00_0000_0000_0000;
+const SEQEND_HANDLE_PREFIX: u64 = lisp_cad::handle_space::INSERT_SEQEND;
 
 fn insert_seqend_handle(ins: &Insert) -> u64 {
     ins.seqend_handle
@@ -8567,7 +8567,7 @@ fn canvas_entities(doc: &CadDocument) -> Vec<&EntityType> {
 
 /// Handle space for nested attributes the host never gave a handle. It lies outside the ranges of
 /// the non-entity objects (`is_synthetic_vla_handle`), so the attributes work as entities.
-const ATTRIB_HANDLE_PREFIX: u64 = 0x0100_0000_0000_0000;
+const ATTRIB_HANDLE_PREFIX: u64 = lisp_cad::handle_space::ATTRIB_CHILD;
 
 /// Chains of every INSERT that carries attributes. The host document can hold an INSERT whose
 /// nested attributes have handle 0 while the document also lists a flat ATTRIB (owner = model
@@ -13559,6 +13559,64 @@ NEGF=empty"))
             .collect();
         let with_attr = inserts.iter().filter(|i| i.attributes.len() == 1 && i.attributes[0].tag == "TAG1").count();
         assert!(with_attr >= 2, "copy with its attribute missing, inserts={}: {out}", inserts.len());
+    }
+
+    /// The stand-in handle an entmake gets inside an open BLOCK must not be read
+    /// as a dynamic-block property by the ActiveX layer.
+    #[test]
+    fn test_pending_stand_in_handle_is_not_a_dynamic_property() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (setq s (entmakex '((0 . "BLOCK") (2 . "STANDIN") (70 . 0) (10 0.0 0.0 0.0))))
+          (setq o (vlax-ename->vla-object s))
+          (setq r (vl-catch-all-apply 'vla-move (list o (vlax-3d-point 0 0 0) (vlax-3d-point 1 0 0))))
+          (princ (strcat "MSG=" (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) "ok"))) (terpri)
+          (entmake '((0 . "ENDBLK")))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("MSG="), "no result: {out}");
+        assert!(!out.contains("DynamicBlockReferenceProperty"), "stand-in read as a property: {out}");
+    }
+
+    /// Vla-copy of an INSERT that carries attributes copies the attributes and
+    /// closes the sequence, so a later entmake is an ordinary one.
+    #[test]
+    fn test_vla_copy_of_attributed_insert_closes_sequence() {
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let mut a = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        a.height = 2.5;
+        a.text_style = "Standard".to_string();
+        ins.attributes.push(a);
+        host.add_entity(EntityType::Insert(ins));
+        let code = r#"
+          (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
+          (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
+          (entmake '((0 . "ENDBLK")))
+          (setq o (vlax-ename->vla-object (entnext)))
+          (setq c (vla-copy o))
+          (princ (strcat "COPY=" (if c "obj" "nil"))) (terpri)
+          (setq r (vl-catch-all-apply 'vla-move (list c (vlax-3d-point 0 0 0) (vlax-3d-point 1 0 0))))
+          (princ (strcat "MOVE=" (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) "ok"))) (terpri)
+          (setq l (entmakex '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))))
+          (princ (strcat "LINE=" (if l "ename" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("COPY=obj"), "copy failed: {out}");
+        assert!(out.contains("MOVE=ok"), "the copy is not a real entity: {out}");
+        assert!(out.contains("LINE=ename"), "entmake after the copy failed: {out}");
+        let inserts: Vec<_> = host
+            .document()
+            .entities()
+            .filter_map(|e| match e { EntityType::Insert(i) => Some(i.clone()), _ => None })
+            .collect();
+        let with_attr = inserts.iter().filter(|i| i.attributes.len() == 1 && i.attributes[0].tag == "TAG1").count();
+        assert_eq!(with_attr, 2, "copy lacks its attribute, inserts={}: {out}", inserts.len());
+        let lines = host.document().entities().filter(|e| matches!(e, EntityType::Line(_))).count();
+        assert_eq!(lines, 1, "LINE not drawn: {out}");
     }
 
     #[test]

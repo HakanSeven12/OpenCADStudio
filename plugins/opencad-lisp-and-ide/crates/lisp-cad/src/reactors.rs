@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use lisp_core::{Env, LispError, Symbol, Value};
 
 /// Reactor handles: a synthetic range of their own (see `activex::is_synthetic_vla_handle`).
-pub const REACTOR_PREFIX: u64 = 0xFA00_0000_0000_0000;
+pub const REACTOR_PREFIX: u64 = crate::handle_space::REACTOR;
 
 /// Every reactor type, as its constructor and `vlr-type` name it.
 const KINDS: [&str; 19] = [
@@ -119,7 +119,7 @@ pub fn drop_scope(scope: u64) {
 }
 
 pub fn is_reactor(handle: u64) -> bool {
-    handle & 0xFF00_0000_0000_0000 == REACTOR_PREFIX
+    crate::handle_space::is_kind(handle, REACTOR_PREFIX)
 }
 
 /// Whether some added reactor of this scope waits for `event`: the host can skip

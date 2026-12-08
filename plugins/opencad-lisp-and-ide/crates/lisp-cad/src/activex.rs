@@ -192,6 +192,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "SOLID" => "AcDbSolid".to_string(),
         "TRACE" => "AcDbTrace".to_string(),
         "DIMENSION" => "AcDbDimension".to_string(),
+        "IMAGE" => "AcDbRasterImage".to_string(),
         "ARC_DIMENSION" => "AcDbArcDimension".to_string(),
         "LARGE_RADIAL_DIMENSION" => "AcDbRadialDimensionLarge".to_string(),
         "ELLIPSE" => "AcDbEllipse".to_string(),
@@ -785,6 +786,12 @@ fn get_entity_property(
         "BASEPOINT" if matches!(etype.as_str(), "RAY" | "XLINE") => {
             Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
         }
+        "ORIGIN" if etype == "IMAGE" => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "INSERTIONPOINT" if matches!(etype.as_str(), "SHAPE" | "TOLERANCE") => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0)))
         }
@@ -1157,6 +1164,12 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 40, DxfValue::Real((minor / major).clamp(0.0, 1.0)));
         }
         "BASEPOINT" if matches!(etype.as_str(), "RAY" | "XLINE") => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "ORIGIN" if etype == "IMAGE" => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "INSERTIONPOINT" if matches!(etype.as_str(), "SHAPE" | "TOLERANCE") => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
         }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
@@ -2382,6 +2395,8 @@ pub fn vlax_property_available_p(
                 "ELLIPSE" => matches!(prop_upper, "CENTER" | "MAJORRADIUS" | "MINORRADIUS"),
                 "3DFACE" | "SOLID" | "TRACE" | "LEADER" => prop_upper == "COORDINATES",
                 "RAY" | "XLINE" => prop_upper == "BASEPOINT",
+                "SHAPE" | "TOLERANCE" => prop_upper == "INSERTIONPOINT",
+                "IMAGE" => prop_upper == "ORIGIN",
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
                 "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(

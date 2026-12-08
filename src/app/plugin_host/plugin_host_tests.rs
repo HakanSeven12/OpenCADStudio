@@ -6383,7 +6383,7 @@ fn op_invoke_page_pages_an_alignment_whole_in_bounded_pages() {
     // Pages a collection whole: at most 200 rows per page, each answer
     // under the byte cap, every row exactly once, in natural order. The
     // order reads at `field` (`None`: the row is the value itself).
-    let mut page_whole = |app: &mut OpenCADStudio,
+    let page_whole = |app: &mut OpenCADStudio,
                           handle: u64,
                           collection: &str,
                           total: usize,

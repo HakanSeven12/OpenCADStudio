@@ -2952,10 +2952,13 @@ mod tests {
                 // S05a: the create op joins the registry as its first
                 // mutating entry.
                 ocs_plugin_api::ops::OP_CREATE,
+                // S05b: the change and delete ops follow it.
+                ocs_plugin_api::ops::OP_UPDATE,
+                ocs_plugin_api::ops::OP_DELETE,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let create = ops.last().expect("the create op is listed");
+        let create = ops.last().expect("the delete op is listed");
         assert_eq!(create["effect"], "Mutate");
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
         assert!(listed["catalog_fingerprint"]

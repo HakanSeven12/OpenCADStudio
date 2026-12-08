@@ -273,7 +273,9 @@ fn annotative_dimension_text_follows_the_scale_once() {
             .collect();
     assert_eq!(scales, ["1:1", "1:2"]);
     let ratio = rendered_text_height(&app, dimension) / at_one;
-    assert!((ratio - 2.0).abs() < 1.0e-3, "text grew {ratio}x at 1:2");
+    // Glyph outlines differ by platform font (Linux reads 2.0011x); the
+    // fault this guards against is the square, 4x.
+    assert!((ratio - 2.0).abs() < 1.0e-2, "text grew {ratio}x at 1:2");
 }
 
 #[test]

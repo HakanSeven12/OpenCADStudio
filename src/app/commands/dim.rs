@@ -1333,9 +1333,10 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_extend(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::trim::{is_trim_boundary_entity, ExtendCommand};
-    let entities = app.tabs[i]
-        .scene
-        .visible_entities_for_edit(is_trim_boundary_entity);
+    // A linear or aligned dimension is extended but never bounds (#3434).
+    let entities = app.tabs[i].scene.visible_entities_for_edit(|entity| {
+        is_trim_boundary_entity(entity) || matches!(entity, document::EntityType::Dimension(_))
+    });
     let initial_edges: Vec<document::Handle> = app.tabs[i]
         .scene
         .selected_entities()
@@ -2636,10 +2637,13 @@ fn start_trim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     // through its contents, added below (#2192). HATCH fills have
     // their own renderer, so visible top-level hatches are added
     // for the hatch trim solver. A multiline is trimmed but never
-    // cuts (#2068).
+    // cuts (#2068), and so is a linear or aligned dimension (#3434).
     let mut entities = app.tabs[i].scene.visible_entities_for_edit(|entity| {
         is_trim_boundary_entity(entity)
-            || matches!(entity, document::EntityType::MLine(_))
+            || matches!(
+                entity,
+                document::EntityType::MLine(_) | document::EntityType::Dimension(_)
+            )
     });
     let mut seen: std::collections::HashSet<document::Handle> =
         entities.iter().map(|(handle, _)| *handle).collect();

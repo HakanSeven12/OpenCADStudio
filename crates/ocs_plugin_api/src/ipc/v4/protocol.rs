@@ -324,6 +324,11 @@ mod tests {
                 insert: document::Handle::new(0x2B),
                 state: "Open".into(),
             },
+            TableOperation::BlockParameterSet {
+                insert: document::Handle::new(0x2B),
+                property: "LENGTH".into(),
+                value: "2500".into(),
+            },
             TableOperation::GroupCreate {
                 name: "Row-1".into(),
                 members: vec![document::Handle::new(0x2C), document::Handle::new(0x2D)],

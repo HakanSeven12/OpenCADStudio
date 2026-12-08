@@ -1299,6 +1299,20 @@ impl OpenCADStudio {
                     ("unknown_grip", "Read grips for the entity's grip ids")
                 }
             })?;
+        // A dynamic block parameter grip starts the parameter's point
+        // command, as a press on it in the viewport does; the target point
+        // answers it.
+        if i == self.active_tab
+            && crate::app::block_actions::is_test_grip(grip_id)
+            && self.start_test_action_grip(target, grip_id)
+        {
+            let task = self.feed_command(crate::command::StepInput::Point(glam::DVec3::from_array(to)));
+            if self.tabs[i].active_cmd.is_some() {
+                let _ = self.apply_cmd_result(crate::command::CmdResult::Cancel);
+                return Err(("invalid_point", "The parameter grip refused the point"));
+            }
+            return Ok(task);
+        }
         let edit = self.grip_edit_for_hit(i, target, grip_id, moves_entity, world);
         self.tabs[i].active_grip = Some(edit);
 

@@ -14,7 +14,12 @@ impl<'a> HostSession<'a> {
         &self,
         handle: Handle,
     ) -> Result<Vec<ocs_plugin_api::host::GripInfo>, String> {
-        let grips = self.app.entity_grips_for(self.tab, handle)?;
+        let mut grips = self.app.entity_grips_for(self.tab, handle)?;
+        // A dynamic block reference's parameter grips, as the viewport adds
+        // them to the selection (none on a locked or reference-only one).
+        if !grips.is_empty() && self.app.tabs[self.tab].active_block_edit_session().is_none() {
+            grips.extend(self.app.reference_action_grips(self.tab, handle, [0.0; 3]));
+        }
         Ok(grips
             .into_iter()
             .map(|grip| ocs_plugin_api::host::GripInfo {

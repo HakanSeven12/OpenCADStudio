@@ -220,9 +220,9 @@ impl CadCommand for GapCheckCommand {
         if self.asking_distance {
             return Some(match text {
                 "" => self.scan(self.max),
-                _ => match text.parse::<f64>() {
-                    Ok(max) => self.scan(max),
-                    Err(_) => CmdResult::ReportError("Requires a positive distance.".into()),
+                _ => match crate::entities::common::parse_typed_length(text) {
+                    Some(max) => self.scan(max),
+                    None => CmdResult::ReportError("Requires a positive distance.".into()),
                 },
             });
         }

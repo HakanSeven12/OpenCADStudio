@@ -1715,7 +1715,7 @@ impl CadCommand for TCountCommand {
 
         match self.step {
             TCountStep::Start => {
-                if let Ok(value) = t.parse::<i64>() {
+                if let Some(value) = tcount_number(t) {
                     self.start = value;
                     self.step = TCountStep::Increment;
                 }
@@ -1723,7 +1723,7 @@ impl CadCommand for TCountCommand {
             }
 
             TCountStep::Increment => {
-                if let Ok(value) = t.parse::<i64>() {
+                if let Some(value) = tcount_number(t) {
                     self.increment = value;
                     self.step = TCountStep::Placement;
                 }
@@ -4110,6 +4110,14 @@ pub fn all_registered_command_names() -> Vec<&'static str> {
         .into_iter()
         .flat_map(|r| r.names.iter().copied())
         .collect()
+}
+
+/// A TCOUNT start or increment: a whole number, negative allowed, arithmetic
+/// allowed (`=10*5`).
+fn tcount_number(text: &str) -> Option<i64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+        .ok()
+        .map(|n| n as i64)
 }
 
 #[cfg(test)]

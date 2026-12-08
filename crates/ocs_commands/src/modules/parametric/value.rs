@@ -33,7 +33,9 @@ use crate::command::result::DocumentEdit;
 /// this project's "no incremental/cached resolution" approach throughout.
 fn parse_driving_value(text: &str, known_names: &[String]) -> Option<DrivingValue> {
     let text = text.trim();
-    if let Ok(value) = text.parse::<f64>() {
+    // A distance in drawing units, unit names and arithmetic included; a
+    // parameter name or an expression of names is handled below.
+    if let Some(value) = crate::entities::common::parse_typed_length(text) {
         return Some(DrivingValue::Literal(value));
     }
     // Case-insensitive: the command line uppercases `SingleToken` input

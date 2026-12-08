@@ -291,9 +291,12 @@ impl CadCommand for MvsetupCommand {
                 let count = if text.is_empty() {
                     2
                 } else {
-                    text.parse::<u32>()
-                        .ok()
-                        .filter(|count| (1..=100).contains(count))?
+                    crate::entities::entry::parse_entry(
+                        text,
+                        crate::entities::entry::EntryKind::Count,
+                    )
+                    .ok()
+                    .filter(|count| (1.0..=100.0).contains(count))? as u32
                 };
                 if self.step == Step::Columns {
                     self.columns = count;

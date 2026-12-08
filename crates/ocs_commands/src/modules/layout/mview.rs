@@ -278,7 +278,7 @@ impl MviewCommand {
                 _ => None,
             },
             Step::ClipLength => {
-                let length = upper.parse::<f64>().ok()?;
+                let length = crate::entities::common::parse_typed_length(upper)?;
                 let last = *self.polygon.last()?;
                 let direction = self.polygon_last_tangent.map_or(DVec2::X, |t| t.as_dvec2());
                 self.step = Step::Polygon;

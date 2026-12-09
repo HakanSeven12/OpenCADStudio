@@ -1498,6 +1498,18 @@ pub trait InteractiveCommand: Send {
     fn on_text_input(&mut self, _text: &str) -> CommandStep {
         CommandStep::NeedPoint
     }
+
+    /// An object pick answered as a reference (API v52, additive): the same
+    /// pick [`Self::on_object_pick`] serves, with the registry kind of the
+    /// picked object and, where the host can name one from the pick point,
+    /// the zero-based slot of the picked element. The host sends this answer
+    /// only to plugins whose manifest declares v52 or newer, and only for an
+    /// object of a registered kind; every other pick stays on
+    /// [`Self::on_object_pick`]. The default declines, exactly like the
+    /// legacy pick default.
+    fn on_object_pick_ref(&mut self, _pick: ObjectPickRef) -> CommandStep {
+        CommandStep::Cancel
+    }
 }
 
 /// A preview wire rendered in real-time during interactive commands.
@@ -3656,6 +3668,31 @@ mod repl {
 #[cfg(feature = "host")]
 pub use repl::{CommandSource, ExecutionResult, execute_code_guard};
 
+/// An object pick answered as a reference through the kind registry
+/// (API v52, additive; the carrier of
+/// [`InteractiveCommand::on_object_pick_ref`]).
+///
+/// The host computes both answer fields at pick time: `kind` is the registry
+/// kind of the picked object (the kind `entity.resolve@1` reports for the
+/// same handle), and `element` is the zero-based slot of the picked element
+/// in the kind's element collection where the host can name one from the
+/// pick point (an alignment element under the cursor, a surface triangle
+/// under it). `element` is `None` when the kind keeps no elements or the
+/// pick point names none of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectPickRef {
+    /// The picked object's handle — the same handle the legacy pick event
+    /// carries, so a plugin can key both answers the same way.
+    pub handle: Handle,
+    /// The pick point in world space.
+    pub pt: [f64; 3],
+    /// The registry kind of the picked object.
+    pub kind: String,
+    /// The picked element's zero-based slot in the kind's element
+    /// collection, where the host can name one from the pick point.
+    pub element: Option<u32>,
+}
+
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
@@ -3941,5 +3978,29 @@ mod tests {
                 bytes.len()
             );
         }
+    }
+
+    /// API v52 (stage S09): the reference-pick slot sits at the tail of
+    /// `InteractiveCommand`, and its default answers `Cancel` — the legacy
+    /// pick default — so an older plugin keeps compiling and behaving.
+    #[test]
+    fn object_pick_ref_tail_default_declines() {
+        struct Plain;
+        impl InteractiveCommand for Plain {
+            fn prompt(&self) -> String {
+                String::new()
+            }
+            fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+                CommandStep::Cancel
+            }
+        }
+        let mut command = Plain;
+        let step = command.on_object_pick_ref(ObjectPickRef {
+            handle: Handle::from(1),
+            pt: [0.0; 3],
+            kind: "alignment".to_owned(),
+            element: None,
+        });
+        assert!(matches!(step, CommandStep::Cancel));
     }
 }

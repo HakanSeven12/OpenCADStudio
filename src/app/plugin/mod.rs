@@ -54,6 +54,13 @@ pub mod grants;
 /// plugin operation registry — has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates;
+/// Object picks answered as references (API v52, stage S09 part 1): a pick
+/// made for a plugin resolves through the kind registry into the picked
+/// object's kind and, where the kind's record carries an element collection,
+/// the slot of the element under the pick point. Reads the document only,
+/// so the web build — which has no plugin pick path — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod picks;
 pub mod marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;

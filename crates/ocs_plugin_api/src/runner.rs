@@ -471,6 +471,17 @@ fn handle_host_request(
                     InteractiveEvent::ObjectPick { handle, pt } => {
                         cmd_ref.on_object_pick(handle, pt)
                     }
+                    // API v52: the host sends the reference answer only to
+                    // plugins whose manifest declares v52 or newer, so an
+                    // older cdylib's trait object is never touched past its
+                    // vtable.
+                    InteractiveEvent::ObjectPickRef(pick) => {
+                        if plugin.manifest().api_version.major >= 52 {
+                            cmd_ref.on_object_pick_ref(pick)
+                        } else {
+                            CommandStep::Cancel
+                        }
+                    }
                     InteractiveEvent::SelectionComplete(handles) => {
                         cmd_ref.on_selection_complete(handles)
                     }
@@ -721,6 +732,16 @@ fn handle_host_request_v4(
                     InteractiveEvent::Enter => cmd_ref.on_enter(),
                     InteractiveEvent::ObjectPick { handle, pt } => {
                         cmd_ref.on_object_pick(handle, pt)
+                    }
+                    // API v52: the reference pick reaches only plugins whose
+                    // manifest declares v52 or newer; a lower declaration
+                    // keeps the legacy pick (the default declines).
+                    InteractiveEvent::ObjectPickRef(pick) => {
+                        if api_version >= 52 {
+                            cmd_ref.on_object_pick_ref(pick)
+                        } else {
+                            CommandStep::Cancel
+                        }
                     }
                     InteractiveEvent::SelectionComplete(handles) => {
                         cmd_ref.on_selection_complete(handles)

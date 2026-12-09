@@ -4,8 +4,8 @@ use ocs_geom::geom2d::{Curve, Polyline, PolylineVertex, RectangleFrame, Toleranc
 use crate::t;
 
 use crate::entities::common::{
-    edit_prop as edit, format_area, format_length, parse_f64, rectangle_grip, ro_prop as ro,
-    square_grip, stepper_prop as stepper, VARIES_LABEL,
+    edit_prop as edit, format_area, format_length, parse_prop, rectangle_grip, ro_prop as ro,
+    square_grip, stepper_prop as stepper, PropKind, VARIES_LABEL,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -751,7 +751,7 @@ fn properties(pline: &LwPolyline) -> Vec<PropSection> {
 fn apply_geom_prop(pline: &mut LwPolyline, field: &str, value: &str) {
     match field {
         "revcloud_arc_length" => {
-            if let Some(value) = parse_f64(value) {
+            if let Some(value) = parse_prop(value, PropKind::Length) {
                 crate::entities::revcloud::set_arc_length(pline, value);
             }
             return;
@@ -786,7 +786,12 @@ fn apply_geom_prop(pline: &mut LwPolyline, field: &str, value: &str) {
         }
         _ => {}
     }
-    let Some(v) = parse_f64(value) else {
+    let kind = if field == "bulge" {
+        PropKind::Factor
+    } else {
+        PropKind::Length
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     // Per-vertex edits target the vertex the panel is focused on.
@@ -1866,7 +1871,7 @@ mod tests {
             .find(|p| p.field == "global_width")
             .unwrap();
         match &gw.value {
-            PropValue::EditText(val) => assert_eq!(parse_f64(val), Some(5.0)),
+            PropValue::EditText(val) => assert_eq!(parse_prop(val, PropKind::Length), Some(5.0)),
             _ => panic!("expected EditText"),
         }
     }

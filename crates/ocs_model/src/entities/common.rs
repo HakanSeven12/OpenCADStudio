@@ -791,6 +791,27 @@ pub fn stepper_prop(label: &str, field: &'static str, display: impl Into<String>
     }
 }
 
+/// What a value typed in a Properties row is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropKind {
+    /// A length or coordinate: unit names work, in the drawing's unit.
+    Length,
+    /// An angle: in the drawing's angle unit unless the text names one.
+    Angle,
+    /// A number with no unit (a scale, a ratio, an area): arithmetic only.
+    Factor,
+}
+
+/// A value typed in a Properties row, read with the row's kind. An angle
+/// comes back in degrees, as the rows hold it.
+pub fn parse_prop(value: &str, kind: PropKind) -> Option<f64> {
+    match kind {
+        PropKind::Length => parse_typed_length(value),
+        PropKind::Angle => parse_typed_angle(value).map(f64::to_degrees),
+        PropKind::Factor => super::entry::parse_entry(value, super::entry::EntryKind::Scalar).ok(),
+    }
+}
+
 pub fn parse_f64(value: &str) -> Option<f64> {
     let t = value.trim();
     // Length rows display via LUNITS and angle rows via AUNITS. Accept both

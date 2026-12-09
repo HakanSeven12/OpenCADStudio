@@ -8,8 +8,8 @@ use crate::entities::curve::CurveSnap;
 use crate::t;
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, format_area, format_length, oriented_triangle_grip, parse_f64,
-    ro_prop as ro, square_grip,
+    center_grip, edit_prop as edit, format_area, format_length, oriented_triangle_grip, parse_prop,
+    ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -228,7 +228,12 @@ fn properties(ell: &Ellipse) -> Vec<PropSection> {
 }
 
 fn apply_geom_prop(ell: &mut Ellipse, field: &str, value: &str) {
-    let Some(v) = parse_f64(value) else {
+    let kind = match field {
+        "ratio" => PropKind::Factor,
+        "start_angle" | "end_angle" => PropKind::Angle,
+        _ => PropKind::Length,
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     match field {

@@ -17,7 +17,6 @@ use crate::ui::dock::PanelId;
 use crate::ui::window::quick_calc::{FormMsg, QuickCalcMsg, VarMsg, INPUT_ID};
 use crate::ui::command_line::CommandLineMsg;
 
-/// The drawing's system variables `getvar` can read, as of now.
 /// The drawing header's numeric system variables, by the names QuickCalc and
 /// the typed-entry reader's `getvar(...)` know them, in the order
 /// [`header_numbers`] gives their values.
@@ -100,6 +99,7 @@ fn header_numbers(h: &document::document::HeaderVariables) -> [f64; 34] {
     ]
 }
 
+/// The drawing's system variables `getvar` can read, as of now.
 pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
     let h = &tab.scene.session.document.header;
     let n = |v: f64| SysVar::Number(v);
@@ -132,7 +132,6 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
     SysVars(Arc::new(move |name: &str| map.get(name).copied()))
 }
 
-/// Millimetres per drawing unit; a unitless drawing counts as millimetres.
 /// What the typed-entry reader's `$name`, `ans` and `getvar(...)` read:
 /// QuickCalc's variables and last answer, and the drawing's numeric system
 /// variables. The reader runs where the app is not at hand, so it reads this
@@ -174,6 +173,7 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// Millimetres per drawing unit; a unitless drawing counts as millimetres.
 pub(super) fn base_unit(tab: &DocumentTab) -> f64 {
     super::properties::insunits_to_mm(tab.scene.session.document.header.insertion_units).unwrap_or(1.0)
 }

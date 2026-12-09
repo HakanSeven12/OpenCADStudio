@@ -3,7 +3,10 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_command_submit(&mut self) -> Task<Message> {
-        let typed_spaces = std::mem::take(&mut self.command_line.typed_spaces);
+        // Only while the step still reads one spaced entry: a mark left by a
+        // cancelled entry must not keep a later pasted line whole.
+        let typed_spaces =
+            std::mem::take(&mut self.command_line.typed_spaces) && self.space_types_into_entry();
         if self.table_edit_ui.table_cell_editor.is_some() {
             if self.field_dialogs.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);

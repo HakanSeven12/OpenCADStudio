@@ -178,6 +178,10 @@ pub struct MeshLodSet {
     /// Properties can read these without re-parsing or re-tessellating ACIS on
     /// the UI thread.
     pub metrics: MeshMetrics,
+    /// The B-rep face centres (WCS) of the ACIS body this mesh was read from, worked out
+    /// while it was meshed so snapping never reads the body again; empty where it was not one
+    /// whole body, `None` where the mesh came from elsewhere.
+    pub face_centers: Option<std::sync::Arc<[[f64; 3]]>>,
     /// World XY AABB `[min_x, min_y, max_x, max_y]` of the mesh — used
     /// by the per-frame LOD selector to compute the projected pixel
     /// diagonal.
@@ -374,6 +378,7 @@ impl MeshLodSet {
             edge_vert_colors: Vec::new(),
             curved_gens: Default::default(),
             metrics,
+            face_centers: None,
             world_aabb,
             z_aabb,
             instance_source: None,

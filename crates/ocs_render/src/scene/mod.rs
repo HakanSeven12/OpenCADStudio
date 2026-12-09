@@ -340,11 +340,11 @@ impl Scene {
             return Vec::new();
         }
         let mut out = Vec::new();
-        if let Some(set) = self
+        let set = self
             .models.meshes
             .get(&handle)
-            .or_else(|| self.models.block_meshes.get(&handle))
-        {
+            .or_else(|| self.models.block_meshes.get(&handle));
+        if let Some(set) = set {
             let (edges, lows) = set.geometry_edges();
             let mut seen = HashSet::default();
             for (a, b) in crate::scene::model::mesh_model::solid_edge_segments(edges, lows) {
@@ -358,20 +358,25 @@ impl Scene {
             }
         }
         out.extend(
-            Self::solid_face_centers(entity, self.models.solid_models.get(&handle))
-                .into_iter()
-                .map(|p| (p, SnapHint::FaceCenter)),
+            Self::solid_face_centers(
+                entity,
+                self.models.solid_models.get(&handle),
+                set.and_then(|set| set.face_centers.as_deref()),
+            )
+            .into_iter()
+            .map(|p| (p, SnapHint::FaceCenter)),
         );
         out
     }
 
     /// Face centres for a solid entity: kernel B-rep faces averaged over
-    /// their boundary loops. Prefers the cached kernel body (no re-parse);
-    /// falls back to parsing the entity's ACIS data, which shares the cost
-    /// profile of the mesh build at the same epoch. No body ⇒ no centres.
+    /// their boundary loops. Prefers the cached kernel body, then the centres
+    /// its mesh kept when it was read; only then parses the entity's ACIS
+    /// data again. No body ⇒ no centres.
     fn solid_face_centers(
         entity: &EntityType,
         cached: Option<&ocs_solid::model::Brep>,
+        meshed: Option<&[[f64; 3]]>,
     ) -> Vec<glam::DVec3> {
         use crate::scene::convert::solid3d_tess::{region_record, solid_record};
         use crate::scene::model::solid_model::face_centers;
@@ -380,6 +385,9 @@ impl Scene {
                 .into_iter()
                 .map(glam::DVec3::from_array)
                 .collect();
+        }
+        if let (Some(centers), EntityType::Solid3D(_) | EntityType::Region(_)) = (meshed, entity) {
+            return centers.iter().copied().map(glam::DVec3::from_array).collect();
         }
         match entity {
             EntityType::Solid3D(s) => solid_record(s),
@@ -2962,6 +2970,7 @@ fn transform_block_mesh_lod_set(
         edge_vert_colors: Vec::new(),
         curved_gens: Default::default(),
         metrics: set.metrics,
+        face_centers: None,
         world_aabb: [
             bounds[0] as f32,
             bounds[1] as f32,

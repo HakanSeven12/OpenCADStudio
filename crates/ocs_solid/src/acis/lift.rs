@@ -719,8 +719,20 @@ fn read_edge_curve(
             // spline is its domain.
             domain
         } else if apart {
-            let a = parameter_on(&curve, ends[0])?;
-            let b = parameter_on(&curve, ends[1])?;
+            let mut a = parameter_on(&curve, ends[0])?;
+            let mut b = parameter_on(&curve, ends[1])?;
+            // On a closed spline an end on the seam reads as either end of the domain: the
+            // piece starts at the domain's start and ends at its end, or it reads as a piece
+            // over the seam with nothing on one side.
+            if closed {
+                let seam = period * 1e-7;
+                if a >= domain[1] - seam {
+                    a = domain[0];
+                }
+                if b <= domain[0] + seam {
+                    b = domain[1];
+                }
+            }
             if b > a {
                 [a, b]
             } else if closed {
@@ -734,7 +746,6 @@ fn read_edge_curve(
                 [b, a]
             }
         } else {
-            let _ = period;
             return None;
         };
         return Some((curve, interval));

@@ -456,8 +456,9 @@ fn header<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
     .into()
 }
 
-/// Attribute tab: the list and the selected row's value.
-fn attribute_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
+/// Attribute tab: the list and the selected row's value. `list_height` is
+/// Fill once the window has its frame, so the list follows a resize (#4518).
+fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<'a, Message> {
     let cell = |s: String, w: Length, muted: bool| {
         let t = text(s)
             .size(12)
@@ -508,9 +509,10 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
                 }),
         );
     }
-    let list = container(scrollable(list).height(Length::Fixed(132.0)))
+    let list = container(scrollable(list).height(list_height))
         .padding(4)
         .width(Fill)
+        .height(list_height)
         .style(well_style);
 
     let row = &view.rows[view.selected.min(view.rows.len() - 1)];
@@ -558,7 +560,10 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![head, list, value_row].spacing(8).into()
+    column![head, list, value_row]
+        .spacing(8)
+        .height(if list_height == Fill { Fill } else { Length::Shrink })
+        .into()
 }
 
 fn chip_maybe<'a>(name: String, on: bool, enabled: bool, m: Message) -> Element<'a, Message> {
@@ -827,7 +832,10 @@ pub fn view_window<'a>(
             .into()
     } else {
         match view.tab {
-            AttrTab::Attribute => attribute_tab(&view),
+            AttrTab::Attribute => attribute_tab(
+                &view,
+                if sizing.height == Fill { Fill } else { Length::Fixed(132.0) },
+            ),
             AttrTab::TextOptions => text_options_tab(&view),
             AttrTab::Properties => properties_tab(&view),
         }
@@ -842,7 +850,9 @@ pub fn view_window<'a>(
     let main: Element<'a, Message> = if view.asking {
         question_card()
     } else {
-        card(section.into_owned(), body)
+        container(card(section.into_owned(), body))
+            .height(sizing.height)
+            .into()
     };
     let mut content = column![header(&view), tabs(view.tab), main].spacing(10);
     if let Some(error) = view.error {
@@ -868,6 +878,7 @@ pub fn view_window<'a>(
         .push(footer)
         .padding([10, 12])
         .width(sizing.width)
+        .height(sizing.height)
         .into()
 }
 

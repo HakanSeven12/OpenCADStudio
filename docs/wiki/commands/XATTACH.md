@@ -37,6 +37,7 @@ In the web app, the browser keeps the selected IFC bytes for the current session
 | **Corner** / **XYZ** | At the scale prompt: set the scale by an opposite corner, or by X, Y and Z factors. |
 
 ## Notes
+- The insertion point boxes take lengths with unit names and arithmetic (`2m+45cm`), the scale boxes factors (`=1/50`, no unit names), and the rotation an angle in the drawing's angle unit unless a unit is named (`100g`). A box whose text does not read has a red edge; rest the pointer on it to see why.
 - `XATTACH <file>` skips the file dialog and opens the settings for that file.
 - When [`FILEDIA`](FILEDIA-System-Variable) is 0, the command asks `-XREF  Enter name of file to attach:` on the command line instead.
 - The reference definition and its insertion are one undo step.

@@ -35,6 +35,7 @@ The command line reports `1 point cloud attached`.
 `POINTCLOUDATTACH` followed by a file name, or with [`FILEDIA`](FILEDIA-System-Variable) set to 0, also uses these prompts.
 
 ## Notes
+- In the dialog, the insertion point takes lengths with unit names and arithmetic, the scale a factor, and the rotation an angle. A box whose text does not read has a red edge; rest the pointer on it to see why.
 - The command-line form stores the path relative to the drawing. If the drawing has not been saved yet, the full path is stored and made relative on the first save.
 - From the command line, the cloud is locked when the `POINTCLOUDLOCK` variable is 1.
 - If the file cannot be read, the command line reports `All scans are not found or invalid.` and nothing is attached.

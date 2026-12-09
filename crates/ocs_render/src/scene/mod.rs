@@ -69,6 +69,8 @@ mod camera_ops;
 #[cfg(test)]
 mod draw_guard_key_tests;
 #[cfg(test)]
+mod face3d_highlight_index_tests;
+#[cfg(test)]
 mod hidden_line_face_color_tests;
 #[cfg(test)]
 mod dwg_edit_after_open_tests;

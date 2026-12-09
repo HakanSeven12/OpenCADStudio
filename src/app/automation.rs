@@ -3151,22 +3151,32 @@ mod tests {
                 ocs_plugin_api::ops::OP_UPDATE,
                 ocs_plugin_api::ops::OP_DELETE,
                 // S07: the plugin's own command read, then the S03d
-                // read-grant control closes the list.
+                // read-grant control, then the S09 provisional preview ops
+                // close the list.
                 ocs_plugin_api::ops::OP_COMMANDS,
                 ocs_plugin_api::ops::OP_READ_GRANT,
+                ocs_plugin_api::ops::OP_STAGE,
+                ocs_plugin_api::ops::OP_STAGE_DISCARD,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 3];
+        let delete = &ops[ops.len() - 5];
         assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 2];
+        let commands = &ops[ops.len() - 4];
         assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = ops.last().expect("the read-grant op is listed");
+        let grant = &ops[ops.len() - 3];
         assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
+        let stage = ops.last().expect("the stage_discard op is listed");
+        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
+        assert_eq!(stage["effect"], "Stage");
+        let stage = &ops[ops.len() - 2];
+        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
+        assert_eq!(stage["effect"], "Stage");
+        assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
         assert!(listed["catalog_fingerprint"]
             .as_str()

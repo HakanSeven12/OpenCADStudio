@@ -758,6 +758,19 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .plugin_classes
                     .retain_alive(|plugin| visible(plugin));
+                // API v52 (S09): a dead plugin's staged overlays are torn
+                // down with it, as are overlays past the settle deadline;
+                // the scene's projection follows the store.
+                let overlays_changed = {
+                    let store = &mut self.tabs[i].plugin_overlays;
+                    let mut changed = store.retain_alive(|plugin| visible(plugin));
+                    changed |= store.sweep_deadline(std::time::Instant::now());
+                    changed
+                };
+                if overlays_changed {
+                    let wires = self.tabs[i].plugin_overlays.wires();
+                    self.tabs[i].scene.set_plugin_overlay_wires(wires);
+                }
             }
             // P2-8: dock panels reap with the same owner liveness — a dead
             // plugin's plugin_panels entry no longer keeps a dead process's

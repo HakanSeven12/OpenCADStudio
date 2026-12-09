@@ -270,6 +270,12 @@ pub(super) struct DocumentTab {
     /// `document_generation`) invalidates it. Never persisted.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) read_grants: crate::plugin::grants::ReadGrants,
+    /// The staged provisional preview overlays (API v52, stage S09 part 3):
+    /// one set per authenticated plugin. Display-session state — never
+    /// persisted, never in undo; a set dies with its plugin, with the tab,
+    /// with the plugin's discard, or at the settle deadline.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) plugin_overlays: crate::plugin::staging::PluginOverlayStore,
     /// DIRTY REGION accumulation (API v13): the identity set of what plugin
     /// and built-in paths changed since the previous boundary notification —
     /// `DocumentChangedRegions` carries it so boundary work is O(changed),
@@ -972,6 +978,8 @@ impl DocumentTab {
             plugin_classes: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             read_grants: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),
             plugin_dirty_records: Default::default(),
             plugin_dirty_overflow: false,

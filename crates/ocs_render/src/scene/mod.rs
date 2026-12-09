@@ -4001,6 +4001,11 @@ pub struct Previews {
     /// Earlier temporary graphics a tool left behind (not erased when it
     /// moved on); REGEN clears them.
     pub kept_temp_graphics: Vec<WireModel>,
+    /// A plugin's staged provisional overlays (API v52, stage S09): drawn
+    /// until the staging plugin discards them or the host tears them down,
+    /// never part of the drawing and never cleared by REGEN or by a tool's
+    /// own temporary graphics.
+    pub plugin_overlays: Vec<WireModel>,
 }
 
 impl Previews {
@@ -4017,6 +4022,7 @@ impl Previews {
             interim_wire: None,
             temp_graphics: vec![],
             kept_temp_graphics: vec![],
+            plugin_overlays: vec![],
         }
     }
 }

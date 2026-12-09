@@ -420,6 +420,42 @@ pub const PAGE_MAX_LIMIT: u32 = 200;
 /// The rows one `entity.page@1` page serves when its range names none.
 pub const PAGE_DEFAULT_LIMIT: u32 = 50;
 
+/// Stages a provisional preview overlay (`entity.stage@1`, stage S09 part
+/// 3): the calling plugin hands the host a bounded preview-wire display for
+/// the gesture it runs, and the host shows it until the plugin discards it
+/// or the host tears it down. Never persisted, never in undo. The item
+/// carries `{"key": string, "wires": [...], "kind"?: string, "ref"?,
+/// "expected_rev"?: u64}`; the wire shapes are the existing preview wires.
+pub const OP_STAGE: &str = "entity.stage@1";
+
+/// Discards a staged overlay (`entity.stage_discard@1`, stage S09 part 3).
+/// The item carries `{"key": string}` for one overlay or `{"all": true}`
+/// for the calling plugin's whole set; discarding an unknown key is
+/// refused with a reason.
+pub const OP_STAGE_DISCARD: &str = "entity.stage_discard@1";
+
+/// Most provisional overlays one plugin may hold on one drawing tab. A
+/// stage above the cap is refused with a reason (the boundary's overlay
+/// cap).
+pub const MAX_STAGE_OVERLAYS: usize = 64;
+
+/// Most bytes one staged overlay's wire list may encode (the boundary's
+/// per-overlay cap).
+pub const MAX_STAGE_OVERLAY_BYTES: usize = 1024 * 1024;
+
+/// Most wires one staged overlay carries (the display payload's per-frame
+/// primitive cap).
+pub const MAX_STAGE_WIRES: usize = 256;
+
+/// Most characters one staged overlay's key may carry (the plugin-supplied
+/// text cap).
+pub const MAX_STAGE_KEY_CHARS: usize = 200;
+
+/// Most milliseconds a staged overlay may go without a re-stage of the
+/// same key before the host tears it down (the settle deadline the stage's
+/// plan names; the plan gives no value, so the host applies this one).
+pub const STAGE_MAX_AGE_MS: u64 = 600_000;
+
 /// What a host operation does to the document. The registry decides this for
 /// every op; a request never carries it, so a plugin cannot call a write a
 /// read.
@@ -877,7 +913,8 @@ impl OpDescriptor {
 /// The ops every host serves: the catalog read, the plugin's own command
 /// read, the kind-catalog read, the three bounded reads, the aggregate and
 /// dependents reads, the kind listing read, and the create, update and
-/// delete ops, followed by the read-grant control.
+/// delete ops, followed by the read-grant control and the provisional
+/// preview ops (S09 part 3: stage and stage_discard, effect Stage).
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
 /// data ops are served by the host's kind registry and reads, which apply
 /// the same registry rules through [`check_registry_rules`]. The reads
@@ -1016,6 +1053,30 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         OpDescriptor {
             op_id: OP_READ_GRANT,
             effect: OpEffect::Control,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        // S09 part 3: the provisional previews. Staging touches no
+        // document data, so it declares no scan cap, takes no undo
+        // settings (a Stage op opens no step), and applies all of its
+        // items or none.
+        OpDescriptor {
+            op_id: OP_STAGE,
+            effect: OpEffect::Stage,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: OP_STAGE_DISCARD,
+            effect: OpEffect::Stage,
             best_effort: false,
             max_items: MAX_OP_ITEMS as u32,
             max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
@@ -1925,7 +1986,8 @@ mod tests {
         // The pinned catalog order; the S03c reads joined it before the
         // S03d kind listing, the S05a create op and the S05b update and
         // delete ops follow it, S07 appends the plugin's own command
-        // read, and the S03d read-grant control closes the list.
+        // read, the S03d read-grant control follows, and the S09
+        // provisional preview ops close the list.
         assert_eq!(
             ids,
             vec![
@@ -1941,7 +2003,9 @@ mod tests {
                 OP_UPDATE,
                 OP_DELETE,
                 OP_COMMANDS,
-                OP_READ_GRANT
+                OP_READ_GRANT,
+                OP_STAGE,
+                OP_STAGE_DISCARD
             ]
         );
     }
@@ -2963,5 +3027,75 @@ mod tests {
             OpItemOutcome::Rejected { message, .. }
                 if message == "the item's arguments are not a JSON object"
         ));
+    }
+
+    /// S09 part 3: the provisional preview ops sit at the registry tail
+    /// with the Stage effect, and the registry rules refuse undo settings
+    /// and best-effort requests for them before anything runs.
+    #[test]
+    fn stage_ops_sit_at_the_registry_tail_as_stage() {
+        let listed = find_op(OP_STAGE).expect("the stage op is listed");
+        assert_eq!(listed.effect, OpEffect::Stage);
+        assert!(!listed.best_effort);
+        assert_eq!(listed.max_rows_examined, None);
+        let listed = find_op(OP_STAGE_DISCARD).expect("the discard op is listed");
+        assert_eq!(listed.effect, OpEffect::Stage);
+        // The registry tail: the stage ops are the catalog's last entries.
+        let ops = builtin_ops();
+        assert_eq!(ops[ops.len() - 2].op_id, OP_STAGE);
+        assert_eq!(ops[ops.len() - 1].op_id, OP_STAGE_DISCARD);
+        // The catalog read lists them with their effect.
+        let catalog = catalog_json();
+        assert!(catalog.contains("\"op_id\":\"entity.stage@1\""));
+        assert!(catalog.contains("\"op_id\":\"entity.stage_discard@1\""));
+
+        // Undo settings are refused for both, before anything runs.
+        for op_id in [OP_STAGE, OP_STAGE_DISCARD] {
+            let mut request = OpRequest::new(9, op_id, 1, "{}".to_owned());
+            request.undo = Some(OpUndo {
+                label: "preview".to_owned(),
+                mode: OpUndoMode::Auto,
+            });
+            let refusal = check_registry_rules(&request)
+                .unwrap()
+                .expect("a per-item refusal");
+            assert!(
+                matches!(&refusal.results[0].outcome,
+                    OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"),
+                "{op_id} refuses undo settings"
+            );
+            assert_eq!(refusal.undo_step, None);
+        }
+        // A best-effort request is refused for a stage op.
+        let mut request = OpRequest::new(10, OP_STAGE, 1, "{}".to_owned());
+        request.apply = OpApply::BestEffort;
+        let refusal = check_registry_rules(&request)
+            .unwrap()
+            .expect("a per-item refusal");
+        assert!(matches!(
+            &refusal.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
+        ));
+    }
+
+    /// S09 part 3: a stage item whose wire list is over the overlay caps is
+    /// refused by the frame caps before the host looks at it — the item
+    /// JSON cap bounds a wire list far below the overlay byte cap, so the
+    /// cap check is the decoder's, and the host's overlay caps are the
+    /// parsed wire count and the plugin's overlay count.
+    #[test]
+    fn stage_item_refuses_a_wire_list_over_the_wire_cap() {
+        let descriptor = find_op(OP_STAGE).unwrap();
+        let mut item_json = String::from(r#"{"key":"k","wires":["#);
+        // One polyline per ~64 bytes; the item JSON cap is 64 KiB, so this
+        // list crosses it before it crosses the overlay cap.
+        item_json.push_str(
+            &r#"{"Polyline":{"points":[[1.0,2.0,0.0],[3.0,4.0,0.0]],"color":null}},"#
+                .repeat(1200),
+        );
+        item_json.push_str("[]]}");
+        let request = OpRequest::new(11, OP_STAGE, 1, item_json);
+        let error = descriptor.check_request(&request).unwrap_err();
+        assert!(matches!(error, OpFrameError::JsonTooLarge { .. }));
     }
 }

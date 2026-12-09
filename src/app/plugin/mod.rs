@@ -61,6 +61,12 @@ pub mod updates;
 /// so the web build — which has no plugin pick path — has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod picks;
+/// The provisional preview overlays (API v52, stage S09 part 3):
+/// `entity.stage@1` and `entity.stage_discard@1` and the per-tab overlay
+/// store they serve — display-session state, never persisted, never in
+/// undo, so the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod staging;
 pub mod marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;

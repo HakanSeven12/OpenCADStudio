@@ -44,7 +44,11 @@ pub(crate) struct PickReference {
 /// The reference answer for a pick on `handle` at `pt`: `None` when the
 /// handle names no entity or object of a registered kind. Pure read over the
 /// resident document; it opens no undo scope and records nothing.
-pub(crate) fn pick_reference(document: &Document, handle: Handle, pt: [f64; 3]) -> Option<PickReference> {
+pub(crate) fn pick_reference(
+    document: &Document,
+    handle: Handle,
+    pt: [f64; 3],
+) -> Option<PickReference> {
     let kind = crate::plugin::reads::kind_of_handle(document, handle)?;
     let data = arch_of(document, handle)?;
     let element = match kind.id {
@@ -54,7 +58,10 @@ pub(crate) fn pick_reference(document: &Document, handle: Handle, pt: [f64; 3]) 
         "tin_surface" => surface_triangle_at_point(data, pt),
         _ => None,
     };
-    Some(PickReference { kind: kind.id, element })
+    Some(PickReference {
+        kind: kind.id,
+        element,
+    })
 }
 
 /// The interactive event a step is sent: a legacy object pick for a process
@@ -73,14 +80,12 @@ pub(crate) fn upgrade_pick_event(
         return InteractiveEvent::ObjectPick { handle, pt };
     }
     match pick_reference(document, handle, pt) {
-        Some(PickReference { kind, element }) => {
-            InteractiveEvent::ObjectPickRef(ObjectPickRef {
-                handle,
-                pt,
-                kind: kind.to_owned(),
-                element,
-            })
-        }
+        Some(PickReference { kind, element }) => InteractiveEvent::ObjectPickRef(ObjectPickRef {
+            handle,
+            pt,
+            kind: kind.to_owned(),
+            element,
+        }),
         None => InteractiveEvent::ObjectPick { handle, pt },
     }
 }
@@ -158,7 +163,12 @@ fn surface_triangle_at_point(
     pt: [f64; 3],
 ) -> Option<u32> {
     let surface = data.tin_surface().or_else(|| data.tin_snapshot())?;
-    for (index, triangle) in surface.triangles.iter().take(MAX_TRIANGLES_EXAMINED).enumerate() {
+    for (index, triangle) in surface
+        .triangles
+        .iter()
+        .take(MAX_TRIANGLES_EXAMINED)
+        .enumerate()
+    {
         if !triangle.is_visible() {
             continue;
         }
@@ -229,7 +239,12 @@ pub(crate) fn resolve_grip_reference(
     reference: &ocs_plugin_api::host::PluginGripRef,
 ) -> Result<[f64; 3], String> {
     use ocs_plugin_api::ops::clip_text;
-    let ocs_plugin_api::host::PluginGripRef { kind, handle, path, slot } = reference;
+    let ocs_plugin_api::host::PluginGripRef {
+        kind,
+        handle,
+        path,
+        slot,
+    } = reference;
     let Some(kind) = crate::plugin::kinds::find_kind(kind) else {
         return Err(format!(
             "the grip's reference names kind {:?}, which the registry does not serve",
@@ -254,12 +269,7 @@ pub(crate) fn resolve_grip_reference(
             kind.id
         ));
     }
-    let answer = crate::app::civil_values(
-        document,
-        *handle,
-        kind.id,
-        std::slice::from_ref(path),
-    );
+    let answer = crate::app::civil_values(document, *handle, kind.id, std::slice::from_ref(path));
     let value = answer
         .into_iter()
         .next()
@@ -283,7 +293,8 @@ pub(crate) fn resolve_grip_reference(
             })?
         }
     };
-    point_of_value(&entry).ok_or_else(|| "the grip's reference entry is not a point of finite numbers".to_owned())
+    point_of_value(&entry)
+        .ok_or_else(|| "the grip's reference entry is not a point of finite numbers".to_owned())
 }
 
 /// The `[x, y, z]` a catalog value entry carries: a point array, an
@@ -338,10 +349,12 @@ mod tests {
     fn a_pick_outside_the_registry_keeps_the_legacy_event() {
         let mut document = Document::default();
         let line = document
-            .add_entity(document::EntityType::Line(document::entities::Line::from_points(
-                document::types::Vector3::new(0.0, 0.0, 0.0),
-                document::types::Vector3::new(10.0, 0.0, 0.0),
-            )))
+            .add_entity(document::EntityType::Line(
+                document::entities::Line::from_points(
+                    document::types::Vector3::new(0.0, 0.0, 0.0),
+                    document::types::Vector3::new(10.0, 0.0, 0.0),
+                ),
+            ))
             .expect("the line is added");
         let event = InteractiveEvent::ObjectPick {
             handle: line,

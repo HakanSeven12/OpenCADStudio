@@ -39,6 +39,8 @@ Click a cell to select it; Shift+click or drag selects a range. While cells are 
 
 Double-click a cell to type in it (`TABLEDIT`).
 
+In the cell tool dialogs, a double line's spacing takes unit names and arithmetic (`2mm`, `=1/8`) in the drawing's unit, a block's scale and the data format's conversion factor take arithmetic but no unit names (`=1/2`), and a block's rotation is in the drawing's angle unit unless the text names one. A value typed in a cell itself is read as before.
+
 **Grips.** The grips of a selected range change the width of its columns and the height of its rows; the top and left grips move the edge shared with the neighbouring row or column. The diamond grip in the corner of a range fills the cells you drag it over: numbers continue as a series, other contents are copied.
 
 **Formulas.** A cell can hold a formula that starts with `=`, for example `=A1*B1` or `=SUM(B2:B10)`. Supported functions: `SUM`, `AVERAGE`, `COUNT`, `MIN` and `MAX`. The result updates when the cells it uses change.

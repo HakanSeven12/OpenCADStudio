@@ -93,3 +93,5 @@ Plugins are written in Rust against the versioned plugin API (`ocs_plugin_api`).
 ## Node graph
 
 <img src="images/icons/ui/node_graph.svg" width="20" alt=""> The node graph builds geometry and edits from connected nodes instead of commands: nodes for points, curves, transformations and drawing objects, wired together, with the result updating as inputs change. Open it from its button next to the drawing.
+
+An object node's rows are the Properties rows of its object, and a value typed in one is read as in Properties: a length takes unit names (`2cm`), an angle is in the drawing's angle unit unless it names one (`100g`), and arithmetic works in each (`=3/2`). A typed point, such as `(2cm, 1.5, 0)`, takes lengths. The Formula node is graph math: its trigonometry is in radians and it takes no unit names.

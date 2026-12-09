@@ -734,6 +734,21 @@ pub enum HostNotification {
         sequence: u64,
         event: crate::scene::SurfaceEvent,
     },
+    /// v52 the entity the user double-clicked in the drawing and that took
+    /// none of the host's editors — the double-click started no command and
+    /// edited no table cell: the entity was activated, and the plugin opens
+    /// whatever edit surface it holds for it. `tab_id` is the tab of the
+    /// viewport the double-click happened in, `handle` names the entity and
+    /// `kind` is the kind id the host's registry assigns the object
+    /// (`"unknown"` when the registry holds no kind for it). Routed per
+    /// endpoint: only plugins whose manifest declares v52 receive it —
+    /// a v51 runner cannot decode tag 17 (`notification_api_version`
+    /// gate). Discriminant 17.
+    EntityActivated {
+        tab_id: u64,
+        handle: Handle,
+        kind: String,
+    },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -894,6 +909,12 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, event).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
+            HostNotification::EntityActivated { tab_id, handle, kind } => {
+                bytes.push(17);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+                bincode::serialize_into(&mut bytes, handle).map_err(serde::ser::Error::custom)?;
+                bincode::serialize_into(&mut bytes, kind).map_err(serde::ser::Error::custom)?;
+            }
         }
         bytes.serialize(serializer)
     }
@@ -1032,6 +1053,13 @@ impl<'de> Deserialize<'de> for HostNotification {
                         event,
                     },
                 )
+                .map_err(serde::de::Error::custom),
+            17 => bincode::deserialize(rest)
+                .map(|(tab_id, handle, kind)| HostNotification::EntityActivated {
+                    tab_id,
+                    handle,
+                    kind,
+                })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }

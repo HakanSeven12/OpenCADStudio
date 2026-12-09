@@ -28,40 +28,21 @@
 //!   cross-site form or "simple" request cannot send without a CORS preflight.
 
 use crate::mcp::Inbound;
+use ocs_io::http::{IDLE_TIMEOUT, MAX_BODY};
 use ocs_io::io::connection_workers::ConnectionWorkers;
-use ocs_io::io::line_read::{is_line_too_long, read_line_capped, DeadlineStream};
 use serde_json::{json, Value};
-use std::io::{BufReader, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 /// Shortest token accepted off loopback, in characters.
 pub const MIN_TOKEN: usize = 32;
 
 const LOOPBACK_NAMES: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
-/// Largest request body; the REST transport allows the same.
-const MAX_BODY: usize = 16 * 1024 * 1024;
-
-/// Longest request or header line, and the whole header block: the caps of
-/// the REST transport (`rest.rs` in the application).
-const MAX_LINE: usize = 8 * 1024;
-const MAX_HEADER_BYTES: usize = 64 * 1024;
-
-/// How long a client may take to send the request line and the headers, all
-/// told, so a peer that trickles a byte at a time cannot hold a connection.
-const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
-
 /// Connections served at once. Messages are handled one at a time, so the
 /// others wait for their answer; a cancel still needs a free connection.
 const MAX_CONNECTIONS: usize = 8;
-
-/// How long a client may take to send the body, and to take each part of
-/// the answer. Waiting for the answer itself has no limit: a request may
-/// wait minutes for the person at the drawing.
-const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Serve MCP over HTTP until the process ends. Returns an exit code: 2 when
 /// the address may not be used, 1 when it cannot be bound.
@@ -286,68 +267,40 @@ impl HttpRequest {
 /// [`answer`] sees it. Whether the request may be served is [`answer`]'s
 /// call: this only reads it, within the size and time caps.
 fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, (u16, &'static str)> {
-    const TOO_LARGE: (u16, &str) = (431, "request line or headers too large");
-    let reader = stream
-        .try_clone()
-        .map(|clone| DeadlineStream::new(clone, Instant::now() + HEADER_TIMEOUT));
-    let Ok(reader) = reader else {
-        return Ok(None);
-    };
-    let mut reader = BufReader::new(reader);
-    let read_line = |reader: &mut BufReader<DeadlineStream>| {
-        let mut line = String::new();
-        match read_line_capped(reader, &mut line, MAX_LINE) {
-            Ok(0) => Ok(None),
-            Ok(_) => Ok(Some(line)),
-            Err(error) if is_line_too_long(&error) => Err(TOO_LARGE),
-            Err(_) => Ok(None),
+    use ocs_io::http::HeadError;
+    let (head, mut reader) = match ocs_io::http::read_head(stream) {
+        Ok(Some(head)) => head,
+        Ok(None) => return Ok(None),
+        Err(HeadError::Io(_)) => return Ok(None),
+        Err(error) => {
+            return Err(match error {
+                HeadError::MalformedRequestLine => (400, "malformed request line"),
+                HeadError::MalformedHeader => (400, "malformed header line"),
+                HeadError::InvalidContentLength => (400, "invalid Content-Length"),
+                HeadError::ConflictingContentLength => (400, "conflicting Content-Length"),
+                HeadError::TooLarge => (431, "request line or headers too large"),
+                HeadError::Io(_) => unreachable!(),
+            });
         }
     };
-    let Some(line) = read_line(&mut reader)? else {
-        return Ok(None);
+    let path = match head.target.split_once('?') {
+        Some((path, _)) => path.to_string(),
+        None => head.target,
     };
-    let mut parts = line.split_whitespace();
-    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
-        return Err((400, "malformed request line"));
-    };
-    let method = method.to_ascii_uppercase();
-    let path = target.split_once('?').map_or(target, |(path, _)| path);
-    let path = path.to_string();
-    let mut headers = Vec::new();
-    let mut header_bytes = 0;
-    let mut content_length = 0usize;
-    loop {
-        let Some(header) = read_line(&mut reader)? else {
-            return Ok(None);
-        };
-        header_bytes += header.len();
-        if header_bytes > MAX_HEADER_BYTES {
-            return Err(TOO_LARGE);
-        }
-        let header = header.trim();
-        if header.is_empty() {
-            break;
-        }
-        let Some((name, value)) = header.split_once(':') else {
-            return Err((400, "malformed header line"));
-        };
-        // Header names are case-insensitive (RFC 9110 5.1).
-        let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
-        if name == "content-length" {
-            content_length = value.parse().map_err(|_| (400, "invalid Content-Length"))?;
-        }
-        headers.push((name, value.to_string()));
-    }
+    let content_length = head.content_length.unwrap_or(0);
     let oversized = content_length > MAX_BODY;
-    let mut body = vec![0u8; if oversized { 0 } else { content_length }];
-    reader.get_mut().set_deadline(Instant::now() + IDLE_TIMEOUT);
-    if !body.is_empty() && reader.read_exact(&mut body).is_err() {
-        return Ok(None);
-    }
+    let body = if oversized {
+        Vec::new()
+    } else {
+        match ocs_io::http::read_body(&mut reader, content_length) {
+            Ok(body) => body,
+            Err(_) => return Ok(None),
+        }
+    };
     Ok(Some(HttpRequest {
-        method,
+        method: head.method,
         path,
-        headers,
+        headers: head.headers,
         body,
         oversized,
     }))
@@ -366,31 +319,7 @@ fn write_response(
     } else {
         serde_json::to_vec(body).unwrap_or_default()
     };
-    let reason = match status {
-        200 => "OK",
-        202 => "Accepted",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        411 => "Length Required",
-        413 => "Content Too Large",
-        415 => "Unsupported Media Type",
-        431 => "Request Header Fields Too Large",
-        _ => "Service Unavailable",
-    };
-    let mut header = format!("HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n");
-    for (name, value) in extra {
-        header.push_str(&format!("{name}: {value}\r\n"));
-    }
-    header.push_str(&format!(
-        "Content-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    ));
-    stream.write_all(header.as_bytes())?;
-    stream.write_all(&body)?;
-    stream.flush()
+    ocs_io::http::write_response(stream, status, extra, &body)
 }
 
 /// Extra header lines of an answer.
@@ -490,6 +419,7 @@ fn answer(
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+    use std::time::Duration;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 

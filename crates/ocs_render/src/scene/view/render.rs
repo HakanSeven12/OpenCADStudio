@@ -5678,6 +5678,28 @@ impl Scene {
                 continue;
             }
 
+            // The face pass draws a 3D face: no line of the set the highlight
+            // searches carries it, so its visible edges are added here.
+            if let EntityType::Face3D(face) = entity {
+                let points = face3d_edge_points(face);
+                if points.len() >= 2 {
+                    let (_, pattern_length, pattern, line_weight_px, aci) =
+                        render_style_for_viewport(
+                            &self.session.document,
+                            entity,
+                            content_viewport.then_some(inst.handle),
+                        );
+                    let name = handle.value().to_string();
+                    let mut wire = WireModel::solid_f64(name, points, tint, selected);
+                    wire.pattern_length = pattern_length;
+                    wire.pattern = pattern;
+                    wire.line_weight_px = line_weight_px;
+                    wire.aci = aci;
+                    wires.push(wire);
+                }
+                continue;
+            }
+
             // SELECTIONANNODISPLAY: a selected annotative object shows its
             // other scale representations; a hovered one does not.
             if !selected
@@ -6391,6 +6413,14 @@ impl Scene {
                 .or_insert_with(|| (fa.clone(), oa.clone()));
             (fa, oa.unwrap_or_else(|| Arc::clone(&base_arc)))
         };
+        // Without its 3D faces the set drawn is a copy of the source set, and
+        // the patch's index edits address the source: a selected object was
+        // found nowhere and showed no highlight. Rebuild the index instead.
+        let wire_patch = if Arc::ptr_eq(&other_arc, &base_arc) {
+            wire_patch
+        } else {
+            wire_patch.map(|(base, patch)| (base, patch.for_derived_set()))
+        };
         // Base wire set — the cached `other` Arc directly, never cloned to
         // append overlays. Preview / interim wires ride in their own small
         // per-frame buffer so the (potentially huge) base buffer stays resident
@@ -7029,6 +7059,40 @@ fn is_face3d_wire(w: &WireModel, document: &document::Document) -> bool {
         .and_then(|v| document.get_entity(Handle::new(v)))
         .map(|e| matches!(e, EntityType::Face3D(_)))
         .unwrap_or(false)
+}
+
+/// The visible edges of a 3D face as one run of points, a NaN point between
+/// edges that do not join (a hidden edge, or a triangle's repeated corner).
+fn face3d_edge_points(face: &document::entities::Face3D) -> Vec<[f64; 3]> {
+    let corners = [
+        face.first_corner,
+        face.second_corner,
+        face.third_corner,
+        face.fourth_corner,
+    ]
+    .map(|corner| [corner.x, corner.y, corner.z]);
+    let flags = &face.invisible_edges;
+    let hidden = [
+        flags.is_first_invisible(),
+        flags.is_second_invisible(),
+        flags.is_third_invisible(),
+        flags.is_fourth_invisible(),
+    ];
+    let mut points: Vec<[f64; 3]> = Vec::with_capacity(8);
+    for edge in 0..4 {
+        let (from, to) = (corners[edge], corners[(edge + 1) % 4]);
+        if hidden[edge] || from == to {
+            continue;
+        }
+        if points.last() != Some(&from) {
+            if !points.is_empty() {
+                points.push([f64::NAN; 3]);
+            }
+            points.push(from);
+        }
+        points.push(to);
+    }
+    points
 }
 
 /// Partition a wire list into (face3d_wires, other_wires).
@@ -7776,7 +7840,7 @@ impl Scene {
         }
         // The arena draws no 3DFACE (the face pass does): split the base as
         // the view's own set is, once per base content.
-        let base = if self.has_face3d() {
+        let (base, face_split) = if self.has_face3d() {
             let cached = self.caches.split_cache.borrow().get(&gen).cloned();
             let others = match cached {
                 Some((_, others)) => others,
@@ -7807,12 +7871,20 @@ impl Scene {
                     others
                 }
             };
-            others.unwrap_or(base)
+            match others {
+                Some(others) => (others, true),
+                None => (base, false),
+            }
         } else {
-            base
+            (base, false)
         };
+        // Split, the arena's set is a copy: its index is rebuilt, not patched.
         let patch = self
-            .model_wire_patch_for(gen);
+            .model_wire_patch_for(gen)
+            .map(|(previous, patch)| match face_split {
+                true => (previous, patch.for_derived_set()),
+                false => (previous, patch),
+            });
         let depth = self.draw_depth_side_generation(false);
         let hidden_sig = frozen_view.as_ref().map_or(0, |(_, _, sig)| *sig);
         let overlay_id =

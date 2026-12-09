@@ -1175,6 +1175,14 @@ fn materialize_missing_block_markers(doc: &mut Document) {
     }
 }
 
+/// [`resolve_raster_image_paths`] for a drawing already open: an image
+/// whose path was changed (a relative path set from the reference manager)
+/// is resolved against the host drawing's folder before it is reloaded.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_image_references(doc: &mut Document, base_dir: Option<&Path>) {
+    resolve_raster_image_paths(doc, base_dir);
+}
+
 /// A RasterImage entity stores its file path on the linked ImageDefinition,
 /// often as the original author's absolute path (e.g. a Windows / VMware share)
 /// that doesn't exist on this machine. Resolve each image to a usable path:

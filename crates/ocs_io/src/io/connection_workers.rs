@@ -59,7 +59,7 @@ impl ConnectionWorkers {
         let previous =
             match self
                 .active
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                     (active < self.limit).then_some(active + 1)
                 }) {
                 Ok(previous) => previous,

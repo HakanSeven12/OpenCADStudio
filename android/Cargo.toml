@@ -8,6 +8,9 @@ license = "GPL-3.0-or-later"
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
+[lints]
+workspace = true
+
 # Android only: elsewhere the crate is empty, so workspace builds skip past it.
 [target.'cfg(target_os = "android")'.dependencies]
 OpenCADStudio = { path = ".." }

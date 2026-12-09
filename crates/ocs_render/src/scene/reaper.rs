@@ -51,7 +51,7 @@ pub(super) fn retire_wires(set: super::ResidentWireSet) {
     let bytes = set.estimated_bytes;
     let limit = if super::Scene::low_memory_viewing() { 32 } else { 128 } << 20;
     if PENDING_WIRE_BYTES
-        .fetch_update(Relaxed, Relaxed, |used| {
+        .try_update(Relaxed, Relaxed, |used| {
             used.checked_add(bytes).filter(|next| *next <= limit)
         })
         .is_err()

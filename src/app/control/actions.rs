@@ -4018,7 +4018,11 @@ impl OpenCADStudio {
             // "alignment_method=", "ok") and the Parcel Layout Tools
             // ("tool=<FIXEDLINE|CURVE3|...>", "menu=<curve|slide|pi|union>",
             // "pick=<menu>:<k>", "expand", "param=<k>:<value>", "undo",
-            // "redo"). "cancel" closes the window.
+            // "redo", "pick_site", "pick_style", Site Properties: "site_tab=<k>",
+            // "site_name=", "site_description=", "site_flatten=on|off",
+            // "site_elevation=", "site_tessellation=", "site_line_layer=",
+            // "site_arc_layer=", "site_spiral_layer=", "site_next_auto=",
+            // "site_next_manual=", "site_ok", "site_cancel"). "cancel" closes the window.
             "parcel_dialog" => {
                 use crate::ui::window::parcel_dialogs::{LayoutMenu, ParcelDialogMsg as D};
                 let spec = string(req, "value")?;
@@ -4043,6 +4047,21 @@ impl OpenCADStudio {
                     Message::ParcelDialog(match key {
                         "site" => D::Site(value.into()),
                         "new_site" => D::NewSite,
+                        "pick_site" => D::PickSite,
+                        "pick_style" => D::PickStyle,
+                        "site_tab" => D::SiteTab(value.parse().map_err(|_| bad())?),
+                        "site_name" => D::SiteName(value.into()),
+                        "site_description" => D::SiteDescription(value.into()),
+                        "site_flatten" => D::SiteDisplay(if on { crate::t!("Flatten to elevation") } else { crate::t!("Use elevation") }.into_owned()),
+                        "site_elevation" => D::SiteElevation(value.into()),
+                        "site_tessellation" => D::SiteTessellation(value.into()),
+                        "site_line_layer" => D::SiteLineLayer(value.into()),
+                        "site_arc_layer" => D::SiteArcLayer(value.into()),
+                        "site_spiral_layer" => D::SiteSpiralLayer(value.into()),
+                        "site_next_auto" => D::SiteNextAuto(value.into()),
+                        "site_next_manual" => D::SiteNextManual(value.into()),
+                        "site_ok" => D::SiteOk,
+                        "site_cancel" => D::SiteCancel,
                         "style" => D::Style(value.into()),
                         "parcel_layer" => D::ParcelLayer(value.into()),
                         "segment_layer" => D::SegmentLayer(value.into()),

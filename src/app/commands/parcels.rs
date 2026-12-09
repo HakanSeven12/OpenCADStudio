@@ -13,7 +13,7 @@ use crate::modules::civil::parcel_solve::{self as solve, Frontage, Sizing};
 use glam::{DVec2, DVec3};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RowWindow, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RowWindow, SitePropsWindow, LAYOUT_PARAMETERS};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -49,6 +49,8 @@ pub struct ParcelDialogs {
 struct LayoutSettings {
     site: Option<Handle>,
     site_name: String,
+    /// Site Properties of a site the window adds.
+    site_setup: Option<SitePropsWindow>,
     options: c3d::LotLineOptions,
     segment_layer: String,
     labels: Option<(Handle, Handle)>,
@@ -211,6 +213,8 @@ impl OpenCADStudio {
             // Measured: objects from references only have nothing to erase.
             erasable: !self.dialogs.parcel_dialogs.sources.is_empty(),
             error: None,
+            site_props: None,
+            site_setups: Vec::new(),
         };
         let d = &mut self.dialogs.parcel_dialogs;
         d.sites = found.into_iter().map(|s| s.0).collect();
@@ -224,13 +228,13 @@ impl OpenCADStudio {
     pub(in crate::app) fn start_parcel_from_objects(&mut self, objects: &[Handle], xref: &[(Handle, DVec3)]) -> Result<(), String> {
         let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
-        let mut entities: Vec<EntityType> = objects.iter().filter_map(|h| doc.get_entity(*h).cloned()).collect();
-        // Xref: each pick's object inside the reference it landed on.
+        // Measured: the lot lines are written last selected first, so the
+        // parcels they close are numbered in that arrangement's face order;
+        // objects picked from a reference keep the order of the picks.
+        let mut entities: Vec<EntityType> = objects.iter().rev().filter_map(|h| doc.get_entity(*h).cloned()).collect();
         entities.extend(xref.iter().filter_map(|(h, p)| xref_object_at(doc, *h, DVec2::new(p.x, p.y))));
         let mut lines = Vec::new();
-        // Measured: the lot lines are written last selected first, so the
-        // parcels they close are numbered in that arrangement's face order.
-        for e in entities.iter().rev() {
+        for e in &entities {
             let mut points = crate::app::civil::vertices(e)?;
             let closed = points.len() > 3 && points.first().map(|p| (p.0.x, p.0.y)) == points.last().map(|p| (p.0.x, p.0.y));
             if closed {
@@ -291,10 +295,69 @@ impl OpenCADStudio {
                         w.site = k;
                     }
                 }
+                // Measured: Create New opens Site Properties for a site
+                // named "Site" (then "Site 1", ...): elevation 5, mid-ordinate
+                // 0.1, construction layers 0, counters 1.
                 M::NewSite => {
-                    let name = next_site_name(&w.sites);
-                    w.sites.push(name);
-                    w.site = w.sites.len() - 1;
+                    let name = std::iter::once("Site".to_string()).chain((1..).map(|n| format!("Site {n}"))).find(|n| !w.sites.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap_or_default();
+                    w.site_props = Some(SitePropsWindow {
+                        tab: 0,
+                        name,
+                        description: String::new(),
+                        flatten: false,
+                        elevation: "5.000".into(),
+                        tessellation: "0.100".into(),
+                        line_layer: "0".into(),
+                        arc_layer: "0".into(),
+                        spiral_layer: "0".into(),
+                        next_auto: "1".into(),
+                        next_manual: "1".into(),
+                        error: None,
+                    });
+                }
+                M::SiteCancel => w.site_props = None,
+                M::SiteOk => {
+                    if let Some(p) = w.site_props.as_mut() {
+                        let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                        let count = |v: &str| v.trim().parse::<i32>().ok().filter(|v| *v >= 1);
+                        let name = p.name.trim().to_string();
+                        p.error = if name.is_empty() {
+                            Some(crate::t!("The name must be at least one character long.").into_owned())
+                        } else if w.sites.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+                            Some(crate::tf!("The name, {}, is already in use.", name).into_owned())
+                        } else if number(&p.elevation).is_none() || number(&p.tessellation).is_none_or(|v| v <= 0.0) || count(&p.next_auto).is_none() || count(&p.next_manual).is_none() {
+                            Some(crate::t!("Enter a number.").into_owned())
+                        } else {
+                            None
+                        };
+                        if p.error.is_none() {
+                            p.name = name.clone();
+                            let setup = w.site_props.take().unwrap_or_else(|| unreachable!());
+                            w.site_setups.push(setup);
+                            w.sites.push(name);
+                            w.site = w.sites.len() - 1;
+                        }
+                    }
+                }
+                M::SiteTab(_) | M::SiteName(_) | M::SiteDescription(_) | M::SiteDisplay(_) | M::SiteElevation(_) | M::SiteTessellation(_) | M::SiteLineLayer(_) | M::SiteArcLayer(_) | M::SiteSpiralLayer(_) | M::SiteNextAuto(_) | M::SiteNextManual(_) if w.site_props.is_some() => {
+                    let use_flatten = crate::t!("Flatten to elevation").into_owned();
+                    if let Some(p) = w.site_props.as_mut() {
+                        p.error = None;
+                        match &message {
+                            M::SiteTab(t) => p.tab = *t,
+                            M::SiteName(v) => p.name = v.clone(),
+                            M::SiteDescription(v) => p.description = v.clone(),
+                            M::SiteDisplay(v) => p.flatten = *v == use_flatten,
+                            M::SiteElevation(v) => p.elevation = v.clone(),
+                            M::SiteTessellation(v) => p.tessellation = v.clone(),
+                            M::SiteLineLayer(v) => p.line_layer = v.clone(),
+                            M::SiteArcLayer(v) => p.arc_layer = v.clone(),
+                            M::SiteSpiralLayer(v) => p.spiral_layer = v.clone(),
+                            M::SiteNextAuto(v) => p.next_auto = v.clone(),
+                            M::SiteNextManual(v) => p.next_manual = v.clone(),
+                            _ => {}
+                        }
+                    }
                 }
                 M::Style(s) => pick(&w.styles, s, &mut w.style),
                 M::ParcelLayer(s) => w.parcel_layer = s.clone(),
@@ -319,6 +382,14 @@ impl OpenCADStudio {
             }
         }
         match message {
+            M::PickSite | M::PickStyle => {
+                use crate::command::CadCommand;
+                let i = self.active_tab;
+                self.active_modal = None;
+                let c = crate::modules::civil::parcel_layout::DialogPickCommand::new(if matches!(message, M::PickSite) { "site" } else { "style" });
+                self.command_line.push_info(&c.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(c));
+            }
             M::Ok => return self.parcel_create_ok(),
             M::RowOk => self.parcel_row_ok(),
             M::Help(topic) => self.command_line.push_info(
@@ -415,6 +486,7 @@ impl OpenCADStudio {
         Ok(LayoutSettings {
             site: d.sites.get(w.site).copied().filter(|_| w.site < w.existing_sites),
             site_name: w.sites.get(w.site).cloned().unwrap_or_default(),
+            site_setup: w.sites.get(w.site).filter(|_| w.site >= w.existing_sites).and_then(|name| w.site_setups.iter().find(|p| &p.name == name)).cloned(),
             options: c3d::LotLineOptions {
                 parcel_layer: Some(w.parcel_layer.clone()),
                 parcel_style: w.styles.get(w.style).map(|s| Handle::new(s.1)),
@@ -438,7 +510,24 @@ impl OpenCADStudio {
         let site = match s.site {
             Some(site) => site,
             None => {
-                let site = c3d::add_site(doc, &s.site_name, "").map_err(refused)?;
+                let description = s.site_setup.as_ref().map_or("", |p| p.description.as_str());
+                let site = c3d::add_site(doc, &s.site_name, description).map_err(refused)?;
+                if let Some(p) = &s.site_setup {
+                    let layer = |name: &str| doc.layers.get(name).map_or(Handle::new(0), |l| l.handle);
+                    let number = |v: &str| v.trim().parse::<f64>().unwrap_or(0.0);
+                    let count = |v: &str| v.trim().parse::<i32>().unwrap_or(1);
+                    let settings = c3d::SiteSettings {
+                        flatten: p.flatten,
+                        elevation: number(&p.elevation),
+                        tessellation: number(&p.tessellation),
+                        line_layer: layer(&p.line_layer),
+                        arc_layer: layer(&p.arc_layer),
+                        spiral_layer: layer(&p.spiral_layer),
+                        next_manual: count(&p.next_manual),
+                        next_auto: count(&p.next_auto),
+                    };
+                    c3d::set_site_settings(doc, site, &settings).map_err(refused)?;
+                }
                 s.site = Some(site);
                 site
             }
@@ -784,14 +873,42 @@ fn piece_distance(piece: &c3d::LotLinePiece, p: Vector2) -> f64 {
 /// The line, arc or polyline inside reference `insert` nearest `p` (in
 /// the drawing's coordinates).
 fn xref_object_at(doc: &document::Document, insert: Handle, p: DVec2) -> Option<EntityType> {
+    // A reference's block refuses the plain explode: its objects, moved
+    // from the block's base point, placed by each reference in turn.
+    fn children(ins: &document::entities::Insert, doc: &document::Document) -> Vec<EntityType> {
+        let Some(br) = doc.block_records.get(&ins.block_name) else { return Vec::new() };
+        let base = match doc.get_entity(br.block_entity_handle) {
+            Some(EntityType::Block(block)) => block.base_point,
+            _ => br.base_point,
+        };
+        let to_base = document::types::Transform::from_translation(base * -1.0);
+        let local: Vec<EntityType> = br
+            .entity_handles
+            .iter()
+            .filter_map(|h| doc.get_entity(*h).cloned())
+            .map(|mut e| {
+                e.as_entity_mut().apply_transform(&to_base);
+                e
+            })
+            .collect();
+        ins.explode(&local)
+    }
     fn leaves(e: &EntityType, doc: &document::Document, depth: usize, out: &mut Vec<EntityType>) {
         match e {
-            EntityType::Insert(_) if depth < 8 => crate::scene::explode::explode_entity(e, doc).iter().for_each(|c| leaves(c, doc, depth + 1, out)),
+            EntityType::Insert(ins) if depth < 8 => children(ins, doc).iter().for_each(|c| leaves(c, doc, depth + 1, out)),
             _ if crate::app::civil::vertices(e).is_ok() => out.push(e.clone()),
             _ => {}
         }
     }
-    let e = doc.get_entity(insert).filter(|e| matches!(e, EntityType::Insert(_)))?;
+    // A pick may land on the reference or on an object inside it: then
+    // the reference placing that object's block.
+    let e = match doc.get_entity(insert)? {
+        e @ EntityType::Insert(_) => e,
+        picked => {
+            let owner = picked.common().owner_handle;
+            doc.entities().find(|e| matches!(e, EntityType::Insert(i) if doc.block_records.get(&i.block_name).is_some_and(|br| br.handle == owner)))?
+        }
+    };
     let mut out = Vec::new();
     leaves(e, doc, 0, &mut out);
     out.into_iter()
@@ -1312,6 +1429,65 @@ impl OpenCADStudio {
         l.redo = 0;
     }
 }
+
+impl OpenCADStudio {
+    /// Pick from Drawing answered (`site|style [handle]`): the site the
+    /// object lies in, or the parcel's style, becomes the window's; the
+    /// window comes back either way.
+    fn parcel_dialog_pick(&mut self, args: &str) {
+        let i = self.active_tab;
+        let mut parts = args.split_whitespace();
+        let what = parts.next().unwrap_or("");
+        let picked = parts.next().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new);
+        let doc = &self.tabs[i].scene.session.document;
+        let arch = |h: Handle| match doc.get_entity(h) {
+            Some(EntityType::Extended(x)) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) => Some(a.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let found = picked.and_then(|h| {
+            let a = arch(h)?;
+            match what {
+                "style" => a.parcel_style(),
+                _ if a.dxf_name == "AECC_PARCEL" => a.parcel_site().or_else(|| (a.face_name().is_some()).then_some(h.value())),
+                // A member of a site: the container listing it belongs to the site.
+                _ => doc.objects.values().find_map(|o| match o {
+                    document::objects::ObjectType::Arch(c) if c.site_members().contains(&h.value()) => Some(c.owner.value()),
+                    _ => None,
+                }),
+            }
+        });
+        let d = &mut self.dialogs.parcel_dialogs;
+        if let (Some(w), Some(found)) = (d.create.as_mut(), found) {
+            match what {
+                "style" => {
+                    if let Some(k) = w.styles.iter().position(|s| s.1 == found) {
+                        w.style = k;
+                    }
+                }
+                _ => {
+                    if let Some(k) = d.sites.iter().position(|s| s.value() == found).filter(|k| *k < w.existing_sites) {
+                        w.site = k;
+                    }
+                }
+            }
+        }
+        if self.dialogs.parcel_dialogs.create.is_some() {
+            self.active_modal = Some(ModalKind::ParcelCreate);
+        }
+    }
+}
+
+fn start_dialog_pick(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let i = app.active_tab;
+    app.tabs[i].active_cmd = None;
+    app.parcel_dialog_pick(&command_text[crate::modules::civil::parcel_layout::DIALOG_PICK.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: crate::modules::civil::parcel_layout::DIALOG_PICK, start: start_dialog_pick });
 
 fn start_layout_pick(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let task = app.parcel_layout_pick(&command_text[LAYOUT_PICK.len()..]);

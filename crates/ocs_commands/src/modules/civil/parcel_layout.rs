@@ -807,3 +807,56 @@ mod typed_unit_tests {
         assert!(in_units(4, || c.on_text_input("2m,30cm")).is_none());
     }
 }
+
+/// Create Parcels' Pick from Drawing (`<what>` site or style): the pick
+/// goes back to the window.
+pub const DIALOG_PICK: &str = "_PARCELDIALOG_PICK";
+
+pub struct DialogPickCommand {
+    what: &'static str,
+}
+
+impl DialogPickCommand {
+    pub fn new(what: &'static str) -> Self {
+        DialogPickCommand { what }
+    }
+}
+
+impl CadCommand for DialogPickCommand {
+    fn name(&self) -> &'static str {
+        "CREATEPARCELFROMOBJECTS"
+    }
+
+    fn prompt(&self) -> String {
+        match self.what {
+            // Measured (sic).
+            "style" => crate::t!("Select an Parcel style:"),
+            _ => crate::t!("Select object in site:"),
+        }
+        .into_owned()
+    }
+
+    fn input_kind(&self) -> InputKind {
+        InputKind::Point
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        true
+    }
+
+    fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
+        CmdResult::Dispatch(format!("{DIALOG_PICK} {} {:X}", self.what, handle.value()))
+    }
+
+    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        CmdResult::Dispatch(format!("{DIALOG_PICK} {}", self.what))
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Dispatch(format!("{DIALOG_PICK} {}", self.what))
+    }
+}

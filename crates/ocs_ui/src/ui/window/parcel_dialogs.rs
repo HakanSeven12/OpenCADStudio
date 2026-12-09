@@ -48,6 +48,29 @@ pub struct ParcelCreateWindow {
     /// objects inside references).
     pub erasable: bool,
     pub error: Option<String>,
+    /// Site Properties of the site being added (shown over the window).
+    pub site_props: Option<SitePropsWindow>,
+    /// The settings of each site the window added (by name).
+    pub site_setups: Vec<SitePropsWindow>,
+}
+
+/// Site Properties of a new site (measured fields and defaults).
+#[derive(Debug, Clone)]
+pub struct SitePropsWindow {
+    /// 0 information, 1 3D geometry, 2 numbering.
+    pub tab: usize,
+    pub name: String,
+    pub description: String,
+    /// Flatten to the elevation (else the members keep theirs).
+    pub flatten: bool,
+    pub elevation: String,
+    pub tessellation: String,
+    pub line_layer: String,
+    pub arc_layer: String,
+    pub spiral_layer: String,
+    pub next_auto: String,
+    pub next_manual: String,
+    pub error: Option<String>,
 }
 
 /// Create Right Of Way (measured parameters, drawing units).
@@ -167,6 +190,23 @@ pub fn parameter_choices(k: usize) -> Option<&'static [&'static str]> {
 pub enum ParcelDialogMsg {
     Site(String),
     NewSite,
+    /// Pick from Drawing: the site of an object picked.
+    PickSite,
+    /// Pick from Drawing: the style of a parcel picked.
+    PickStyle,
+    SiteTab(usize),
+    SiteName(String),
+    SiteDescription(String),
+    SiteDisplay(String),
+    SiteElevation(String),
+    SiteTessellation(String),
+    SiteLineLayer(String),
+    SiteArcLayer(String),
+    SiteSpiralLayer(String),
+    SiteNextAuto(String),
+    SiteNextManual(String),
+    SiteOk,
+    SiteCancel,
     Style(String),
     ParcelLayer(String),
     SegmentLayer(String),
@@ -261,6 +301,7 @@ fn footer<'a>(help: &'static str, ok: Message) -> Element<'a, Message> {
 
 static SITE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/site.svg");
 static PARCEL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/parcel.svg");
+static PICK_ICON: &[u8] = include_bytes!("../../../../../assets/icons/blocks/select_objects.svg");
 
 /// A heading with a round badge.
 fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
@@ -292,19 +333,33 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
         ParcelForm::Objects => (t!("Create Parcels - From objects"), t!("The selected lines, arcs and polylines become lot lines.")),
         ParcelForm::Layout => (t!("Create Parcels - Layout"), t!("The layout tools draw lot lines with these settings.")),
     };
+    if let Some(props) = &state.site_props {
+        return view_site_props(props, &state.layers, sizing);
+    }
+    let small_button = |icon: &'static [u8], tip: &'static str, m: ParcelDialogMsg| -> Element<'a, Message> {
+        tooltip(
+            button(crate::ui::icons::themed(icon, 13.0)).on_press(msg(m)).style(button_style(false)).padding([3, 7]),
+            container(small(t!(tip).into_owned())).padding(4).style(container::rounded_box),
+            tooltip::Position::Top,
+        )
+        .into()
+    };
     let site = row![
         choice(state.sites.get(state.site).cloned().unwrap_or_default(), state.sites.clone(), ParcelDialogMsg::Site, true),
-        tooltip(
-            button(crate::ui::icons::themed(SITE_ICON, 13.0)).on_press(msg(ParcelDialogMsg::NewSite)).style(button_style(false)).padding([3, 7]),
-            container(small(t!("Create a new site").into_owned())).padding(4).style(container::rounded_box),
-            tooltip::Position::Top,
-        ),
+        small_button(SITE_ICON, "Create a new site", ParcelDialogMsg::NewSite),
+        small_button(PICK_ICON, "Pick from drawing", ParcelDialogMsg::PickSite),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let style = row![
+        choice(picked(&state.styles, state.style), names(&state.styles), ParcelDialogMsg::Style, true),
+        small_button(PICK_ICON, "Pick from drawing", ParcelDialogMsg::PickStyle),
     ]
     .spacing(6)
     .align_y(iced::Center);
     let site_card = column![
         labelled(t!("Site").into_owned(), site),
-        labelled(t!("Parcel style").into_owned(), choice(picked(&state.styles, state.style), names(&state.styles), ParcelDialogMsg::Style, true)),
+        labelled(t!("Parcel style").into_owned(), style),
     ]
     .spacing(8);
     let layers = row![
@@ -348,6 +403,90 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
         ParcelForm::Layout => "layout",
     };
     column![scrollable(body).height(Fill), footer(help, msg(ParcelDialogMsg::Ok))].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// Site Properties of a new site: three tabs as in the drawing's own
+/// window (Information, 3D Geometry, Numbering), shown over Create Parcels.
+fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let field = |value: &'a str, on: fn(String) -> ParcelDialogMsg, enabled: bool| {
+        let f = text_input("", value).size(11).padding([4, 8]).width(Length::Fixed(140.0)).style(field_style);
+        if enabled { f.on_input(move |s| msg(on(s))) } else { f }
+    };
+    let line = |label: String, content: Element<'a, Message>, enabled: bool| -> Element<'a, Message> {
+        let mut l = small(label).width(Fill);
+        if !enabled {
+            l = l.style(muted_style);
+        }
+        row![l, content].spacing(8).align_y(iced::Center).into()
+    };
+    let layer = |current: &'a str, on: fn(String) -> ParcelDialogMsg| -> Element<'a, Message> {
+        pick_list(Some(current.to_string()), layers.to_vec(), |s: &String| s.clone()).on_select(move |s| msg(on(s))).text_size(11).padding([4, 8]).width(Length::Fixed(140.0)).into()
+    };
+    let tabs = row(
+        ["Information", "3D Geometry", "Numbering"]
+            .into_iter()
+            .enumerate()
+            .map(|(k, label)| button(small(t!(label).into_owned())).on_press(msg(ParcelDialogMsg::SiteTab(k))).style(button_style(state.tab == k)).padding([4, 10]).into()),
+    )
+    .spacing(4);
+    let page: Element<'a, Message> = match state.tab {
+        1 => {
+            let modes = vec![t!("Use elevation").into_owned(), t!("Flatten to elevation").into_owned()];
+            let mode = modes[usize::from(state.flatten)].clone();
+            column![
+                card(
+                    t!("3D Geometry").into_owned(),
+                    column![
+                        line(t!("Site Display Mode").into_owned(), pick_list(Some(mode), modes, |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::SiteDisplay(s))).text_size(11).padding([4, 8]).width(Length::Fixed(140.0)).into(), true),
+                        line(t!("Site Elevation").into_owned(), field(&state.elevation, ParcelDialogMsg::SiteElevation, state.flatten).into(), state.flatten),
+                        line(t!("Curve Tessellation: Mid-ordinate distance").into_owned(), field(&state.tessellation, ParcelDialogMsg::SiteTessellation, true).into(), true),
+                    ]
+                    .spacing(6),
+                ),
+                card(
+                    t!("Construction Geometry").into_owned(),
+                    column![
+                        line(t!("Construction Line Layer").into_owned(), layer(&state.line_layer, ParcelDialogMsg::SiteLineLayer), true),
+                        line(t!("Construction Arc Layer").into_owned(), layer(&state.arc_layer, ParcelDialogMsg::SiteArcLayer), true),
+                        line(t!("Construction Spiral Layer").into_owned(), layer(&state.spiral_layer, ParcelDialogMsg::SiteSpiralLayer), true),
+                    ]
+                    .spacing(6),
+                ),
+            ]
+            .spacing(10)
+            .into()
+        }
+        2 => card(
+            t!("Parcels").into_owned(),
+            column![
+                line(t!("Parcel: Next Automatic Area Counter").into_owned(), field(&state.next_auto, ParcelDialogMsg::SiteNextAuto, true).into(), true),
+                line(t!("Parcel: Next Manual Area Counter").into_owned(), field(&state.next_manual, ParcelDialogMsg::SiteNextManual, true).into(), true),
+            ]
+            .spacing(6),
+        )
+        .into(),
+        _ => card(
+            t!("Information").into_owned(),
+            column![
+                labelled(t!("Name").into_owned(), text_input("", &state.name).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::SiteName(s)))),
+                labelled(t!("Description").into_owned(), text_input("", &state.description).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::SiteDescription(s)))),
+            ]
+            .spacing(8),
+        )
+        .into(),
+    };
+    let mut body = column![heading(SITE_ICON, t!("Site Properties").into_owned(), state.name.clone()), tabs, page].spacing(10);
+    if let Some(band) = error_band(&state.error) {
+        body = body.push(band);
+    }
+    let footer = row![
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), msg(ParcelDialogMsg::SiteCancel), false),
+        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::SiteOk)), button::primary),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    column![scrollable(body).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
 pub fn view_row<'a>(state: &'a RowWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {

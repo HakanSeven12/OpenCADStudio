@@ -1023,7 +1023,7 @@ pub(crate) fn map_status(response: Value, created: bool) -> u16 {
 mod tests {
     use super::*;
     use crate::app::OpenCADStudio;
-    use std::io::BufRead;
+    use std::io::{BufRead, BufReader, Write};
     use std::time::Duration;
 
     fn request(method: &str, path: &str, body: &str) -> HttpRequest {

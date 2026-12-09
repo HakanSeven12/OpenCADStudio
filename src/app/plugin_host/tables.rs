@@ -305,9 +305,6 @@ impl<'a> HostSession<'a> {
         use crate::scene::linetype_service as service;
         use ocs_plugin_api::host::TableOperation;
         let refused = |error: service::LinetypeError| error.to_string();
-        // Loading the standard linetypes first means a name that already exists as a
-        // standard pattern (Dashed, Center, ...) is seen as taken.
-        crate::io::linetypes::populate_document(self.document_mut());
         match operation {
             TableOperation::LinetypeCreate {
                 name,

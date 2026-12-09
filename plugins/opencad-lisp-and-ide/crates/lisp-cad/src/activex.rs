@@ -1527,6 +1527,9 @@ pub fn vlax_invoke_method(
                 if item.kind == TableItemKind::Layout && method_upper == "COPYFROM" {
                     return activex_layouts::copy_from(br, &item.name, extra);
                 }
+                if item.kind == TableItemKind::Layout && activex_layouts::is_plot_method(method_upper) {
+                    return activex_layouts::plot_method(br, &item.name, method_upper, extra, env_rc);
+                }
                 if matches!(item.kind, TableItemKind::Group) {
                     return activex_groups::invoke(br, &item.name, method_upper, extra);
                 }
@@ -2617,7 +2620,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             if let Some(item) = lookup_table_item(handle) {
                 return match item.kind {
                     TableItemKind::Block => activex_block::has_method(&item.name, method_upper),
-                    TableItemKind::Layout => method_upper == "COPYFROM",
+                    TableItemKind::Layout => {
+                        method_upper == "COPYFROM" || activex_layouts::is_plot_method(method_upper)
+                    }
                     TableItemKind::Group => activex_groups::has_method(method_upper),
                     _ => false,
                 };

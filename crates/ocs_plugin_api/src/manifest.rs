@@ -306,7 +306,9 @@
 /// `HostRequest::ContextMenu` frame, for the right-click menu entries a
 /// plugin lists under the `context_menu` key of its declarations. A v52
 /// runner cannot decode the frames, so the host sends them only to plugins
-/// declaring v53.
+/// declaring v53. It also appends `HostNotification::EntityActivated` and
+/// `TableOperation::LayoutSetPlotSettings` (a layout's page setup from its
+/// PLOTSETTINGS groups).
 pub const API_VERSION: u32 = 53;
 
 /// Oldest plugin API major the current host still loads. This keeps previously

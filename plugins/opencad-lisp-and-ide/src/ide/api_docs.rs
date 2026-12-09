@@ -1129,6 +1129,14 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "startapp",
+        signature: "(startapp appcmd [file]) -> integer | nil",
+        description: "Starts a program (found on PATH when not a full path), opening file with it. Returns a positive integer when it started, nil when it did not.",
+        snippet: "(startapp \"notepad\" \"C:/Temp/notes.txt\")\n",
+        category: "Console & Files",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "setenv",
         signature: "(setenv var-name value) -> string",
         description: "Sets the value of an operating system environment variable.",

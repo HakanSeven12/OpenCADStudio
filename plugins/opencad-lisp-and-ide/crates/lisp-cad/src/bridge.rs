@@ -297,6 +297,15 @@ pub trait CadBridge: Send + Sync {
     }
 
     /// The paper-space layouts in tab order, without `Model`.
+    /// The LAYOUT object of a layout, as `entget` gives it.
+    fn layout_object(&self, _layout: &str) -> Option<Vec<(i16, DxfValue)>> {
+        None
+    }
+    /// Write a layout's page setup from its PLOTSETTINGS groups (`entmod` on a
+    /// LAYOUT object, the IAcadLayout plot properties).
+    fn set_layout_plot(&mut self, _layout: &str, _groups: &[(i16, DxfValue)]) -> Result<(), String> {
+        Err("this host does not change page setups".into())
+    }
     fn layout_names(&self) -> Vec<String> {
         Vec::new()
     }

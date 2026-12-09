@@ -5370,6 +5370,44 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
+    fn layout_object(&self, layout: &str) -> Option<Vec<(i16, DxfValue)>> {
+        use ocs_plugin_api::host::document::objects::ObjectType;
+        with_document(|doc| {
+            let handle = doc.objects.iter().find_map(|(handle, object)| match object {
+                ObjectType::Layout(l) if l.name.eq_ignore_ascii_case(layout) => Some(handle.value()),
+                _ => None,
+            })?;
+            dynamic_blocks::object_to_dxf(doc, handle)
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn set_layout_plot(&mut self, layout: &str, groups: &[(i16, DxfValue)]) -> Result<(), String> {
+        let (mut texts, mut reals, mut ints) = (Vec::new(), Vec::new(), Vec::new());
+        for (code, value) in groups {
+            match (code, value) {
+                (1 | 2 | 4 | 6 | 7, DxfValue::Str(text)) => texts.push((*code, text.clone())),
+                (40..=49 | 140..=149, DxfValue::Real(r)) => reals.push((*code, *r)),
+                (40..=49 | 140..=149, DxfValue::Int(n)) => reals.push((*code, *n as f64)),
+                (70..=77, DxfValue::Int(n)) => {
+                    let n = i16::try_from(*n).map_err(|_| format!("group {code} is out of range: {n}"))?;
+                    ints.push((*code, n));
+                }
+                // The object's name, owner, subclass and reactor groups.
+                (-1 | 0 | 5 | 100 | 102 | 330 | 360, _) => {}
+                _ => return Err(format!("group {code} is not a page setup group")),
+            }
+        }
+        self.flush_host_writes_now();
+        table_op(ocs_plugin_api::host::TableOperation::LayoutSetPlotSettings {
+            name: layout.to_owned(),
+            texts,
+            reals,
+            ints,
+        })
+    }
+
     fn layout_names(&self) -> Vec<String> {
         use ocs_plugin_api::host::document::objects::ObjectType;
         with_host(|h| {
@@ -5600,6 +5638,11 @@ impl CadBridge for OpenCadRustBridge {
             // A layer lock or rename must see the entity edits queued before it.
             self.flush_host_writes_now();
             return self.mod_table_record(handle_val, &table, &name, elist);
+        }
+        if let Some(layout) = layout_named_by(handle_val) {
+            // A LAYOUT object: its page setup groups go to the host.
+            let groups = lisp_cad::plot_settings_part(elist).to_vec();
+            return self.set_layout_plot(&layout, &groups);
         }
         let mut handle = Handle::new(handle_val);
         let mut attrib_idx: Option<usize> = None;
@@ -7934,6 +7977,17 @@ fn layer_in_host(h: &mut dyn ocs_plugin_api::host::HostApi, name: &str) -> bool 
 }
 
 /// One symbol table operation in the host, its refusal as the error text.
+/// The name of the layout whose LAYOUT object `handle` is.
+fn layout_named_by(handle: u64) -> Option<String> {
+    use ocs_plugin_api::host::document::objects::ObjectType;
+    with_document(|doc| match doc.objects.get(&Handle::new(handle)) {
+        Some(ObjectType::Layout(l)) => Some(l.name.clone()),
+        _ => None,
+    })
+    .ok()
+    .flatten()
+}
+
 fn table_op(operation: ocs_plugin_api::host::TableOperation) -> Result<(), String> {
     with_host(|h| block_objects::table_op_synced(h, operation))
         .map_err(|e| e.to_string())?

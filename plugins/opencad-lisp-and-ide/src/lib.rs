@@ -423,6 +423,21 @@ mod tests {
                     }
                     Ok(Handle::NULL)
                 }
+                ocs_plugin_api::host::TableOperation::LayoutSetPlotSettings { name, texts, reals, ints } => {
+                    let (handle, layout) = self
+                        .doc
+                        .objects
+                        .iter_mut()
+                        .find_map(|(h, o)| match o {
+                            ocs_plugin_api::host::document::objects::ObjectType::Layout(l) if l.name == name => {
+                                Some((*h, l))
+                            }
+                            _ => None,
+                        })
+                        .ok_or("Layout not found")?;
+                    ocs_plugin_api::host::apply_layout_plot_settings(layout, &texts, &reals, &ints)?;
+                    Ok(handle)
+                }
                 ocs_plugin_api::host::TableOperation::GroupCreate { name, members } => {
                     use ocs_plugin_api::host::document::objects::{Group, ObjectType};
                     let taken = self.doc.objects.values().any(|o| {
@@ -999,6 +1014,70 @@ mod tests {
         assert!(layer.flags.locked, "70 bit 4 = locked");
         assert!(layer.flags.off, "negative 62 = off");
         assert_eq!(layer.color, ocs_plugin_api::host::codec::types::Color::Index(3));
+    }
+
+    #[test]
+    fn a_layout_page_setup_changes_through_entmod_and_activex() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, expr: &str| {
+            host.outputs.clear();
+            host.errors.clear();
+            assert!(plugin.dispatch(host, &format!("(princ {expr})")), "{expr}");
+            assert!(host.errors.is_empty(), "{expr}: {:?}", host.errors);
+            host.outputs.first().cloned().unwrap_or_default()
+        };
+        // The reporter's steps: entmod on the LAYOUT object reaches the drawing.
+        show(
+            &mut host,
+            r#"(setq e (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_LAYOUT"))) "Layout1"))"#,
+        );
+        show(
+            &mut host,
+            "(entmod (subst (cons 44 420.0) (assoc 44 e) (subst (cons 45 297.0) (assoc 45 e) (subst (cons 40 7.5) (assoc 40 e) e))))",
+        );
+        assert_eq!(show(&mut host, "(cdr (assoc 40 (entget (cdr (assoc -1 e)))))"), "7.5");
+        let layout = |host: &MockHost| {
+            host.doc
+                .objects
+                .values()
+                .find_map(|o| match o {
+                    ocs_plugin_api::host::document::objects::ObjectType::Layout(l) if l.name == "Layout1" => {
+                        Some(l.as_ref().clone())
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(layout(&host).plot_margin_left, 7.5);
+        assert_eq!(layout(&host).max_limits, (420.0, 297.0), "the sheet follows the paper");
+
+        // The IAcadLayout plot properties and methods.
+        show(
+            &mut host,
+            r#"(setq lo (vla-item (vla-get-layouts (vla-get-activedocument (vlax-get-acad-object))) "Layout1"))"#,
+        );
+        show(&mut host, "(vla-put-PlotRotation lo 1)");
+        assert_eq!(show(&mut host, "(vla-get-PlotRotation lo)"), "1");
+        show(&mut host, "(vla-put-CenterPlot lo :vlax-true)");
+        assert_eq!(show(&mut host, "(vla-get-CenterPlot lo)"), ":vlax-true");
+        show(&mut host, r#"(vla-put-CanonicalMediaName lo "ISO_A3_(420.00_x_297.00_MM)")"#);
+        assert_eq!(show(&mut host, "(vla-get-CanonicalMediaName lo)"), "ISO_A3_(420.00_x_297.00_MM)");
+        show(&mut host, "(vla-put-PlotOrigin lo (vlax-3d-point 2.0 3.0 0.0))");
+        assert_eq!(show(&mut host, "(vlax-safearray->list (vlax-variant-value (vla-get-PlotOrigin lo)))"), "(2.0 3.0)");
+        show(&mut host, "(vla-GetPaperMargins lo 'll 'ur)");
+        assert_eq!(show(&mut host, "(car (vlax-safearray->list ll))"), "7.5");
+        show(&mut host, "(vla-GetPaperSize lo 'w 'h)");
+        assert_eq!(show(&mut host, "(list w h)"), "(420.0 297.0)");
+        let edited = layout(&host);
+        assert_eq!((edited.plot_rotation, edited.plot_flags.plot_centered), (1, true));
+        assert_eq!((edited.plot_origin_x, edited.plot_origin_y), (2.0, 3.0));
+
+        // A value out of range changes nothing.
+        host.errors.clear();
+        assert!(plugin.dispatch(&mut host, "(vla-put-PlotRotation lo 7)"));
+        assert_eq!(layout(&host).plot_rotation, 1);
     }
 
     #[test]

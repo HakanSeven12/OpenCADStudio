@@ -1,10 +1,13 @@
 //! Making and copying layouts behind the `vla-` functions: `Add` on the layouts collection,
 //! `Block` and `CopyFrom` of a layout, and `CopyObjects` of the document.
 
-use lisp_core::{LispError, Value};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::activex::{intern_table_item, lookup_table_item, TableItemKind};
-use crate::bridge::CadBridge;
+use crate::bridge::{CadBridge, DxfValue};
 
 fn count(extra: &[Value], n: usize, expected: &'static str) -> Result<(), LispError> {
     if extra.len() == n {
@@ -129,4 +132,151 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
         copies.push(Value::VlaObject(copy));
     }
     Ok(lisp_core::SafeArray::from_items(9, copies))
+}
+
+/// The IAcadLayout plot properties, read from and written to the layout's
+/// PLOTSETTINGS groups.
+pub(crate) fn is_plot_property(prop: &str) -> bool {
+    matches!(
+        prop,
+        "PLOTROTATION"
+            | "PLOTTYPE"
+            | "CENTERPLOT"
+            | "CONFIGNAME"
+            | "CANONICALMEDIANAME"
+            | "PLOTORIGIN"
+            | "STYLESHEET"
+            | "PAPERUNITS"
+    )
+}
+
+pub(crate) fn is_plot_method(method: &str) -> bool {
+    matches!(method, "GETPAPERSIZE" | "GETPAPERMARGINS")
+}
+
+/// The PLOTSETTINGS groups of a LAYOUT object: those before its `AcDbLayout` part.
+pub fn plot_settings_part(groups: &[(i16, DxfValue)]) -> &[(i16, DxfValue)] {
+    let end = groups
+        .iter()
+        .position(|(code, value)| *code == 100 && matches!(value, DxfValue::Str(s) if s == "AcDbLayout"))
+        .unwrap_or(groups.len());
+    &groups[..end]
+}
+
+fn plot_settings(br: &dyn CadBridge, layout: &str) -> Result<Vec<(i16, DxfValue)>, LispError> {
+    let groups = br
+        .layout_object(layout)
+        .ok_or_else(|| LispError::Cad(format!("Layout '{layout}' not found")))?;
+    Ok(plot_settings_part(&groups).to_vec())
+}
+
+fn number(groups: &[(i16, DxfValue)], code: i16) -> f64 {
+    groups
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, value)| match value {
+            DxfValue::Int(n) => *n as f64,
+            DxfValue::Real(r) => *r,
+            _ => 0.0,
+        })
+        .unwrap_or(0.0)
+}
+
+fn doubles(values: &[f64]) -> Value {
+    // 5: vlax-vbDouble.
+    lisp_core::SafeArray::from_items(5, values.iter().map(|v| Value::Real(*v)).collect())
+}
+
+pub(crate) fn plot_property(br: &dyn CadBridge, layout: &str, prop: &str) -> Result<Value, LispError> {
+    let groups = plot_settings(br, layout)?;
+    let text = |code| Value::Str(crate::activex::dxf_str(&groups, code).unwrap_or("").to_string());
+    Ok(match prop {
+        "PLOTROTATION" => Value::Int(number(&groups, 73) as i64),
+        "PLOTTYPE" => Value::Int(number(&groups, 74) as i64),
+        "PAPERUNITS" => Value::Int(number(&groups, 72) as i64),
+        "CENTERPLOT" => crate::activex_items::vlax_bool(number(&groups, 70) as i64 & 4 != 0),
+        "CONFIGNAME" => text(2),
+        "CANONICALMEDIANAME" => text(4),
+        "STYLESHEET" => text(7),
+        _ => doubles(&[number(&groups, 46), number(&groups, 47)]),
+    })
+}
+
+fn whole_in(val: &Value, range: std::ops::RangeInclusive<i64>, what: &str) -> Result<i64, LispError> {
+    match val {
+        Value::Int(n) if range.contains(n) => Ok(*n),
+        other => Err(LispError::Cad(format!(
+            "{what} is from {} to {}, not {other}",
+            range.start(),
+            range.end()
+        ))),
+    }
+}
+
+fn string(val: &Value) -> Result<String, LispError> {
+    match val {
+        Value::Str(s) => Ok(s.clone()),
+        other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+    }
+}
+
+pub(crate) fn put_plot_property(
+    br: &mut dyn CadBridge,
+    layout: &str,
+    prop: &str,
+    val: &Value,
+) -> Result<(), LispError> {
+    let groups = match prop {
+        "PLOTROTATION" => vec![(73, DxfValue::Int(whole_in(val, 0..=3, "PlotRotation")?))],
+        "PLOTTYPE" => vec![(74, DxfValue::Int(whole_in(val, 0..=5, "PlotType")?))],
+        "PAPERUNITS" => vec![(72, DxfValue::Int(whole_in(val, 0..=2, "PaperUnits")?))],
+        "CENTERPLOT" => {
+            let flags = number(&plot_settings(br, layout)?, 70) as i64;
+            let flags = if crate::activex::val_to_bool(val) { flags | 4 } else { flags & !4 };
+            vec![(70, DxfValue::Int(flags))]
+        }
+        "CONFIGNAME" => vec![(2, DxfValue::Str(string(val)?))],
+        "CANONICALMEDIANAME" => vec![(4, DxfValue::Str(string(val)?))],
+        "STYLESHEET" => vec![(7, DxfValue::Str(string(val)?))],
+        _ => {
+            let [x, y, _] = crate::activex::val_to_point(val)?;
+            vec![(46, DxfValue::Real(x)), (47, DxfValue::Real(y))]
+        }
+    };
+    br.set_layout_plot(layout, &groups).map_err(LispError::Cad)
+}
+
+/// `(vla-GetPaperSize layout 'width 'height)` and
+/// `(vla-GetPaperMargins layout 'lowerleft 'upperright)`, in millimetres.
+pub(crate) fn plot_method(
+    br: &dyn CadBridge,
+    layout: &str,
+    method: &str,
+    extra: &[Value],
+    env_rc: &mut Rc<RefCell<Env>>,
+) -> Result<Value, LispError> {
+    count(extra, 2, "2 (output variables)")?;
+    let groups = plot_settings(br, layout)?;
+    let (first, second) = if method == "GETPAPERSIZE" {
+        (Value::Real(number(&groups, 44)), Value::Real(number(&groups, 45)))
+    } else {
+        (
+            doubles(&[number(&groups, 40), number(&groups, 41)]),
+            doubles(&[number(&groups, 42), number(&groups, 43)]),
+        )
+    };
+    for (out, value) in extra.iter().zip([first, second]) {
+        let symbol = match out {
+            Value::Sym(s) => s.clone(),
+            Value::Str(s) => Symbol::new(s),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "output variable symbol",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        Env::setq(env_rc, symbol, value);
+    }
+    Ok(Value::Nil)
 }

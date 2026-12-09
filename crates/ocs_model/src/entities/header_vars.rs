@@ -1,15 +1,19 @@
 //! The system variables kept in a field of the drawing header, as one
 //! table: name, kind and field. SETVAR reads and writes them through it.
 
+use super::entry::{parse_entry, EntryKind, LENGTH};
 use document::document::HeaderVariables as Header;
 
 /// How a header variable's value is written and read back.
 pub enum HeaderValue {
-    /// A real number; `positive` refuses zero and negative values.
+    /// A real number; `positive` refuses zero and negative values. A
+    /// `length` takes unit names (`2m`) and is in the drawing's unit; any
+    /// value takes arithmetic.
     Real {
         get: fn(&Header) -> f64,
         set: fn(&mut Header, f64),
         positive: bool,
+        length: bool,
     },
     /// A 16-bit integer, kept within `limit`.
     Int {
@@ -53,6 +57,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.linetype_scale,
             set: |h, x| h.linetype_scale = x,
             positive: true,
+            length: false,
         },
     },
     HeaderVar {
@@ -61,6 +66,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.current_entity_linetype_scale,
             set: |h, x| h.current_entity_linetype_scale = x,
             positive: true,
+            length: false,
         },
     },
     HeaderVar {
@@ -69,6 +75,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.point_display_size,
             set: |h, x| h.point_display_size = x,
             positive: false,
+            length: true,
         },
     },
     HeaderVar {
@@ -77,6 +84,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.text_height,
             set: |h, x| h.text_height = x,
             positive: false,
+            length: true,
         },
     },
     HeaderVar {
@@ -202,6 +210,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.thickness,
             set: |h, x| h.thickness = x,
             positive: false,
+            length: true,
         },
     },
     HeaderVar {
@@ -210,6 +219,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.elevation,
             set: |h, x| h.elevation = x,
             positive: false,
+            length: true,
         },
     },
     HeaderVar {
@@ -325,6 +335,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.trace_width,
             set: |h, x| h.trace_width = x,
             positive: false,
+            length: true,
         },
     },
     HeaderVar {
@@ -412,6 +423,16 @@ fn parse_bool(s: &str) -> Option<bool> {
     }
 }
 
+/// An integer value: arithmetic works (`=2*4`), a fraction or a value past
+/// 16 bits does not.
+fn read_int(v: &str) -> Result<i16, ()> {
+    parse_entry(v, EntryKind::Count)
+        .ok()
+        .filter(|x| (f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(x))
+        .map(|x| x as i16)
+        .ok_or(())
+}
+
 impl HeaderVar {
     /// SETVAR on this variable: with a value, write it and say so (`true`:
     /// the drawing changed); without one, say what it is. The error is the
@@ -423,8 +444,17 @@ impl HeaderVar {
     ) -> Result<(String, bool), String> {
         let name = self.name;
         match (&self.value, value) {
-            (HeaderValue::Real { set, positive, .. }, Some(v)) => {
-                let parsed = v.parse::<f64>();
+            (
+                HeaderValue::Real {
+                    set,
+                    positive,
+                    length,
+                    ..
+                },
+                Some(v),
+            ) => {
+                let kind = if *length { LENGTH } else { EntryKind::Scalar };
+                let parsed = parse_entry(v, kind);
                 if *positive {
                     parsed
                         .ok()
@@ -444,7 +474,7 @@ impl HeaderVar {
                 }
             }
             (HeaderValue::Real { get, .. }, None) => Ok((format!("{name} = {}", get(h)), false)),
-            (HeaderValue::Int { set, limit, .. }, Some(v)) => match (v.parse::<i16>(), limit) {
+            (HeaderValue::Int { set, limit, .. }, Some(v)) => match (read_int(v), limit) {
                 (Err(_), _) => Err("SETVAR: integer value required.".into()),
                 (Ok(x), IntLimit::Range(min, max)) if !(*min..=*max).contains(&x) => {
                     Err(format!("SETVAR: value must be between {min} and {max}."))

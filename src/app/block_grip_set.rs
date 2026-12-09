@@ -55,7 +55,7 @@ impl OpenCADStudio {
         let Some(input) = tab.properties.edit_buf.get(&key) else {
             return Task::none();
         };
-        let Ok(value) = crate::app::expr_eval::eval_to_string(input).parse::<f64>() else {
+        let Some(value) = crate::entities::common::parse_typed_length(input) else {
             self.command_line
                 .push_error(crate::t!("Specify a finite grip coordinate.").as_ref());
             return Task::none();

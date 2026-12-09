@@ -826,8 +826,9 @@ impl<'a> HostSession<'a> {
             .ok_or_else(|| format!("block reference {insert:?} has no dynamic property \"{property}\""))?;
         let (key, input) = match row.value {
             PropValue::BlockNumber { key, .. } => {
-                let number = crate::app::block_parameter_properties::parse_value(value)
-                    .ok_or_else(|| format!("\"{value}\" is not a finite number"))?;
+                let number =
+                    crate::app::block_parameter_properties::parse_row_value(value, key.component)
+                        .ok_or_else(|| format!("\"{value}\" is not a finite number"))?;
                 (key, native::Input::Number(number))
             }
             PropValue::BlockChoice { key, options, .. } => {

@@ -729,7 +729,7 @@ pub fn format_angular_value(measurement_deg: f64, style: Option<&DimStyle>) -> S
         // 2 = Gradians
         2 => {
             let g = measurement_deg / 0.9;
-            let raw = format!("{:.*}", adec, g);
+            let raw = decimal_text(g, adec);
             format!(
                 "{}g",
                 swap_decimal_sep(
@@ -741,7 +741,7 @@ pub fn format_angular_value(measurement_deg: f64, style: Option<&DimStyle>) -> S
         // 3 = Radians
         3 => {
             let r = measurement_deg.to_radians();
-            let raw = format!("{:.*}", adec, r);
+            let raw = decimal_text(r, adec);
             format!(
                 "{}r",
                 swap_decimal_sep(
@@ -754,7 +754,7 @@ pub fn format_angular_value(measurement_deg: f64, style: Option<&DimStyle>) -> S
         4 => format_surveyor(measurement_deg, adec, azin, decimal_separator),
         // 0 or unknown = Decimal Degrees
         _ => {
-            let raw = format!("{:.*}", adec, measurement_deg);
+            let raw = decimal_text(measurement_deg, adec);
             format!(
                 "{}°",
                 swap_decimal_sep(

@@ -5447,12 +5447,24 @@ impl Scene {
         inst: &ViewportInstance,
         selected_part: bool,
     ) -> Arc<Vec<WireModel>> {
+        self.annotation_context_highlight_parts(inst, selected_part).0
+    }
+
+    /// The annotation highlight of the selected (`selected_part`) or the
+    /// hovered objects, and the other scale representations of the selected
+    /// annotative objects (SELECTIONANNODISPLAY). Those are drawn as they
+    /// are, dimmed by XFADECTL, never into the highlight halo.
+    pub(in crate::scene) fn annotation_context_highlight_parts(
+        &self,
+        inst: &ViewportInstance,
+        selected_part: bool,
+    ) -> (Arc<Vec<WireModel>>, Arc<Vec<WireModel>>) {
         if self.session.selection_set.selected.is_empty()
             && self.highlights.hover_highlight.is_none()
             && self.highlights.constraint_hover_highlights.is_empty()
             && self.highlights.box_hover_highlights.is_empty()
         {
-            return Arc::new(Vec::new());
+            return (Arc::new(Vec::new()), Arc::new(Vec::new()));
         }
 
         let content_viewport =
@@ -5536,6 +5548,7 @@ impl Scene {
         mix(u64::from(content_viewport));
         mix(u64::from(all_visible));
         mix(self.display_settings.selection_anno_display as u64);
+        mix(self.display_settings.display_options.refedit as u64);
         mix(self.session.active_viewport.map_or(0, |handle| handle.value()));
         mix(crate::scene::text::sdf_atlas::generation());
         for component in bg.into_iter().chain(self.display_settings.selection_color) {
@@ -5548,18 +5561,18 @@ impl Scene {
         mix(frozen_sig);
 
         if selected_part {
-            if let Some((selected, segments, parts, wires)) =
+            if let Some((selected, segments, parts, wires, alternates)) =
                 self.caches.annotation_selected_cache.borrow().get(&key)
             {
                 if selected == &self.session.selection_set.selected
                     && segments == &self.session.selection_set.sub_segments
                     && parts == &self.session.selection_set.sub_parts
                 {
-                    return Arc::clone(wires);
+                    return (Arc::clone(wires), Arc::clone(alternates));
                 }
             }
         } else if let Some(wires) = self.caches.annotation_highlight_cache.borrow().get(&key) {
-            return Arc::clone(wires);
+            return (Arc::clone(wires), Arc::new(Vec::new()));
         }
 
         let mut highlighted: Vec<(Handle, bool)> = if selected_part {
@@ -5584,6 +5597,7 @@ impl Scene {
             }
         }
         let mut wires = Vec::new();
+        let mut alternates = Vec::new();
         let mut edge_prototypes = rustc_hash::FxHashMap::default();
         let mut outline_detail = OutlineDetail::new(outline_step);
         for (handle, selected) in highlighted {
@@ -5722,15 +5736,13 @@ impl Scene {
                     content_viewport.then_some(1.0),
                     self.session.visibility.reference_only.handles(),
                 );
-                // Dimmed: the selection colour halfway to the background,
-                // without the selected object's own highlight (measured: the
-                // other scales draw only in the halo colour).
-                let dim = [
-                    tint[0] + (bg[0] - tint[0]) * 0.5,
-                    tint[1] + (bg[1] - tint[1]) * 0.5,
-                    tint[2] + (bg[2] - tint[2]) * 0.5,
-                    tint[3],
-                ];
+                // Dimmed: the selection colour faded toward the background
+                // by XFADECTL, without a highlight or halo of its own.
+                let dim = crate::scene::cache::block_cache::refedit_fade(
+                    tint,
+                    bg,
+                    self.display_settings.display_options,
+                );
                 for wire in &mut context_wires {
                     wire.color = dim;
                     wire.selected = false;
@@ -5738,11 +5750,12 @@ impl Scene {
                         vertex.color = [dim[0], dim[1], dim[2], vertex.color[3]];
                     }
                 }
-                wires.extend(context_wires);
+                alternates.extend(context_wires);
             }
         }
 
         let wires = Arc::new(wires);
+        let alternates = Arc::new(alternates);
         if selected_part {
             let mut cache = self.caches.annotation_selected_cache.borrow_mut();
             if cache.len() > 16 {
@@ -5755,6 +5768,7 @@ impl Scene {
                     self.session.selection_set.sub_segments.clone(),
                     self.session.selection_set.sub_parts.clone(),
                     Arc::clone(&wires),
+                    Arc::clone(&alternates),
                 ),
             );
         } else {
@@ -5764,7 +5778,7 @@ impl Scene {
             }
             cache.insert(key, Arc::clone(&wires));
         }
-        wires
+        (wires, alternates)
     }
 
     /// Build the unified multi-viewport `Primitive` for the current layout.
@@ -6404,14 +6418,13 @@ impl Scene {
                 // The sheet's overlay draws on its topmost pass.
                 inst.paper_sheet && (inst.sheet_over || sheet_split.is_none())
             };
-        let (selected_annotation_context_wires, annotation_context_wires) = if show_live_overlay {
-            (
-                self.annotation_context_highlight_wires(inst, true),
-                self.annotation_context_highlight_wires(inst, false),
-            )
-        } else {
-            (Arc::new(Vec::new()), Arc::new(Vec::new()))
-        };
+        let (selected_annotation_context_wires, other_scale_wires, annotation_context_wires) =
+            if show_live_overlay {
+                let (selected, other_scales) = self.annotation_context_highlight_parts(inst, true);
+                (selected, other_scales, self.annotation_context_highlight_wires(inst, false))
+            } else {
+                (Arc::new(Vec::new()), Arc::new(Vec::new()), Arc::new(Vec::new()))
+            };
         vp_mark("annotation-highlight");
         // 2D wireframe draws no cloud points; the clouds show their extents
         // and a message there instead (drawn with the live overlays).
@@ -6442,7 +6455,8 @@ impl Scene {
                 && self.previews.temp_graphics.is_empty()
                 && self.previews.kept_temp_graphics.is_empty()
                 && self.previews.plugin_overlays.is_empty()
-                && indicator_wires.is_empty())
+                && indicator_wires.is_empty()
+                && other_scale_wires.is_empty())
         {
             Arc::new(Vec::new())
         } else {
@@ -6469,6 +6483,9 @@ impl Scene {
             // touch them (the overlay store owns their lifetime).
             v.extend(self.previews.plugin_overlays.iter().cloned());
             v.extend(indicator_wires);
+            // A selected annotative object's other scale representations,
+            // dimmed and drawn as they are (no halo).
+            v.extend(other_scale_wires.iter().cloned());
             Arc::new(v)
         };
         // What a command points at goes to the halo mask, the rest is drawn.

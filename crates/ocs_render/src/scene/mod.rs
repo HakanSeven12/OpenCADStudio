@@ -3207,12 +3207,13 @@ pub use ocs_session::{
     LayerWalkState, ObjectIsolationState, SelectionSet, Session, UndoRecording, Visibility,
 };
 
-/// Selected handles, picked segments and the selected-only annotation
-/// highlight built for them.
+/// Selected handles, picked segments, the selected-only annotation
+/// highlight built for them and the dimmed other scale representations.
 type AnnotationSelectedEntry = (
     HashSet<Handle>,
     HashMap<Handle, std::collections::BTreeSet<usize>>,
     HashMap<Handle, std::collections::BTreeMap<u32, [f64; 3]>>,
+    Arc<Vec<WireModel>>,
     Arc<Vec<WireModel>>,
 );
 

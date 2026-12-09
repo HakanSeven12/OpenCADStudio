@@ -787,6 +787,12 @@ mod tests {
             discriminant_of(&InteractiveEvent::TextInput(String::new())),
             6
         );
+        // v50 appends the number step after the three earlier input kinds.
+        assert_eq!(discriminant(&InteractiveInputKind::FreeText), 2);
+        assert_eq!(
+            discriminant(&InteractiveInputKind::Number(crate::host::NumberKind::Real)),
+            3
+        );
     }
 
     fn discriminant<T: serde::Serialize>(value: &T) -> u32 {

@@ -76,6 +76,8 @@ The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in t
 
 A routine defined with `(defun c:NAME () ...)` becomes the command `NAME`: type it at the command line like any other command.
 
+At a `getreal` or `getint` prompt the answer takes arithmetic (`=2*4`), read as at any number prompt; `getint` still wants a whole number. A keyword set with `initget` is read as typed.
+
 When the program starts, it loads every `.lsp` file in the scripts folder that defines a function, except files whose name starts with `_`, then the files in its `autoload` folder. The scripts folder is `scripts` in the program's settings folder; `LSPDIR` prints its path.
 
 ### Python

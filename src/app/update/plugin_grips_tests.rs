@@ -2873,3 +2873,164 @@ fn descriptor_moves_refused_by_the_model_keep_the_last_good_design() {
     );
     grip_points::remove_in_process_sink(plugin);
 }
+
+/// API v52 (stage S09 part 2): a reference-anchored grip takes its point
+/// from the object's record — the host computes it at declaration time
+/// through the same decode the bounded reads serve (`/civil/geometry_points`
+/// slot) — and the existing axis and XY-plane constraints apply to the
+/// computed point exactly as to an absolute one.
+#[test]
+fn plugin_grip_reference_anchor_takes_its_point_from_the_record() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::host::{PluginGripDecl, PluginGripRef};
+    let mut app = app();
+    let _state = install_sink(TEST_PLUGIN);
+    let i = tab(&app);
+    let alignment = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let points = vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(40.0, 0.0),
+            Vector2::new(80.0, 10.0),
+        ];
+        c3d::add_alignment(doc, "AL-GRIP", &points, None).expect("the alignment is created")
+    };
+    let expected = {
+        let doc = &app.tabs[i].scene.session.document;
+        let Some(EntityType::Extended(entity)) = doc.get_entity(alignment) else {
+            panic!("the alignment is an entity");
+        };
+        let document::entities::ExtendedEntityData::Arch(data) = &entity.data else {
+            panic!("the alignment keeps an arch record");
+        };
+        let point = data.alignment_geometry_points()[1].point;
+        [point.x, point.y, 0.0]
+    };
+    let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+    host.set_plugin_grips_ref(
+        TEST_PLUGIN,
+        vec![PluginGripDecl {
+            grip: PluginGrip {
+                grip_id: 5,
+                anchor: Some(alignment),
+                point: [0.0; 3],
+                axis: Some([0.0, 1.0, 0.0]),
+                xy_plane: true,
+                shape: PluginGripShape::Square,
+            },
+            reference: Some(PluginGripRef {
+                kind: "alignment".to_owned(),
+                handle: alignment,
+                path: "/civil/geometry_points".to_owned(),
+                slot: Some(1),
+            }),
+        }],
+    )
+    .expect("the reference anchor resolves");
+    // The declared set carries the computed point, with the constraints kept.
+    let candidates = app.tabs[i].plugin_grips.query_rect(
+        [expected[0] - 1.0, expected[1] - 1.0],
+        [expected[0] + 1.0, expected[1] + 1.0],
+        &|_| true,
+    );
+    let candidate = candidates
+        .iter()
+        .find(|c| c.grip_id == 5)
+        .expect("the grip sits at the record point");
+    assert!((candidate.point.x - expected[0]).abs() < 1e-9);
+    assert!((candidate.point.y - expected[1]).abs() < 1e-9);
+    assert!(candidate.axis.is_some());
+    assert!(candidate.xy_plane);
+}
+
+/// API v52 (stage S09 part 2): a reference anchor that reads nothing
+/// point-shaped refuses the declaration with a reason naming it; a
+/// declaration without a reference behaves exactly like the v11
+/// declaration; and a multi-byte plugin id declares as any other
+/// (multi-byte text never panics).
+#[test]
+fn plugin_grip_reference_anchor_refusals_name_a_reason() {
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::host::{PluginGripDecl, PluginGripRef};
+    let anchor = |kind: &str, handle: Handle, path: &str, slot: Option<u32>| PluginGripRef {
+        kind: kind.to_owned(),
+        handle,
+        path: path.to_owned(),
+        slot,
+    };
+    let decl = |grip_id: u64, reference: Option<PluginGripRef>| PluginGripDecl {
+        grip: PluginGrip {
+            grip_id,
+            anchor: None,
+            point: [0.0; 3],
+            axis: None,
+            xy_plane: false,
+            shape: PluginGripShape::Square,
+        },
+        reference,
+    };
+    let mut app = app();
+    let i = tab(&app);
+    let alignment = {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let points = vec![Vector2::new(0.0, 0.0), Vector2::new(40.0, 0.0)];
+        c3d::add_alignment(doc, "AL-GRIP-2", &points, None).expect("the alignment is created")
+    };
+    // A closure cannot return the borrowed session, so a local fn builds it.
+    fn host_of<'a>(
+        app: &'a mut OpenCADStudio,
+        i: usize,
+    ) -> crate::app::plugin_host::HostSession<'a> {
+        crate::app::plugin_host::HostSession::new(app, i)
+    }
+    // An unknown kind is refused with the reason naming it.
+    let err = host_of(&mut app, i)
+        .set_plugin_grips_ref(
+            TEST_PLUGIN,
+            vec![decl(
+                1,
+                Some(anchor("no.such.kind", alignment, "/civil/geometry_points", None)),
+            )],
+        )
+        .unwrap_err();
+    assert!(err.contains("does not serve"), "{err}");
+    // A path outside the kind's catalog is refused with the reason naming it.
+    let err = host_of(&mut app, i)
+        .set_plugin_grips_ref(
+            TEST_PLUGIN,
+            vec![decl(2, Some(anchor("alignment", alignment, "/civil/nope", None)))],
+        )
+        .unwrap_err();
+    assert!(err.contains("is not in the"), "{err}");
+    // A slot outside the decoded list is refused with the reason naming it.
+    let err = host_of(&mut app, i)
+        .set_plugin_grips_ref(
+            TEST_PLUGIN,
+            vec![decl(
+                3,
+                Some(anchor("alignment", alignment, "/civil/geometry_points", Some(99))),
+            )],
+        )
+        .unwrap_err();
+    assert!(err.contains("is outside"), "{err}");
+    // A declaration without a reference declares like the v11 batch.
+    let _state = install_sink(TEST_PLUGIN);
+    host_of(&mut app, i)
+        .set_plugin_grips_ref(TEST_PLUGIN, vec![decl(6, None)])
+        .expect("a reference-less declaration is the v11 batch");
+    // A multi-byte plugin id declares and refuses as any other.
+    const MULTIBYTE: &str = "тест.грипп-プラグイン";
+    let _state = install_sink(MULTIBYTE);
+    let err = host_of(&mut app, i)
+        .set_plugin_grips_ref(
+            MULTIBYTE,
+            vec![decl(
+                4,
+                Some(anchor("no.such.kind", alignment, "/civil/geometry_points", None)),
+            )],
+        )
+        .unwrap_err();
+    assert!(err.contains("does not serve"), "{err}");
+}

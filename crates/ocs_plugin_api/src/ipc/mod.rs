@@ -708,4 +708,90 @@ mod tests {
             other => panic!("unexpected: {other:?}"),
         }
     }
+
+    /// API v52 (stage S09): the reference-anchored grip batch appends at
+    /// the plugin-request tail (tag 76, one past the v51 panel values) and
+    /// answers with the v11 verdict variant; the v11 declaration request
+    /// keeps its exact payload bytes, so a v51 plugin's grip batch decodes
+    /// against this crate unchanged.
+    #[test]
+    fn v52_grip_reference_batch_wire_tail_is_pinned() {
+        // The v11 tag and its exact payload bytes are unchanged.
+        let legacy = crate::ipc::protocol::PluginRequest::SetPluginGrips {
+            grips: vec![crate::host::PluginGrip {
+                grip_id: 42,
+                anchor: Some(document::Handle::from(0x8A)),
+                point: [12.5, -3.25, 0.0],
+                xy_plane: false,
+                axis: None,
+                shape: crate::host::PluginGripShape::Triangle,
+            }],
+        };
+        let legacy_bytes = bincode::serialize(&legacy).unwrap();
+        match bincode::deserialize::<crate::ipc::protocol::PluginRequest>(&legacy_bytes).unwrap() {
+            crate::ipc::protocol::PluginRequest::SetPluginGrips { grips } => {
+                assert_eq!(grips.len(), 1);
+                assert_eq!(grips[0].grip_id, 42);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        // The new batch is the tail: one past the previous last variant.
+        let decl = crate::host::PluginGripDecl {
+            grip: crate::host::PluginGrip {
+                grip_id: 7,
+                anchor: None,
+                point: [0.0; 3],
+                axis: Some([0.0, 1.0, 0.0]),
+                xy_plane: true,
+                shape: crate::host::PluginGripShape::Square,
+            },
+            reference: Some(crate::host::PluginGripRef {
+                kind: "alignment".to_owned(),
+                handle: document::Handle::from(0x2A),
+                path: "/civil/geometry_points".to_owned(),
+                slot: Some(3),
+            }),
+        };
+        let request = crate::ipc::protocol::PluginRequest::SetPluginGripsRef {
+            grips: vec![decl.clone()],
+        };
+        assert_eq!(bincode::serialize(&request).unwrap()[0], 76);
+
+        // It round-trips, with the reference and the constraints intact.
+        let bytes = bincode::serialize(&request).unwrap();
+        match bincode::deserialize::<crate::ipc::protocol::PluginRequest>(&bytes).unwrap() {
+            crate::ipc::protocol::PluginRequest::SetPluginGripsRef { grips } => {
+                assert_eq!(grips.len(), 1);
+                assert_eq!(grips[0], decl);
+                assert_eq!(grips[0].reference.as_ref().unwrap().slot, Some(3));
+                assert!(grips[0].grip.xy_plane);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        // A declaration without a reference decodes with the anchor None.
+        let plain = crate::host::PluginGripDecl {
+            grip: crate::host::PluginGrip {
+                grip_id: 1,
+                anchor: None,
+                point: [0.0; 3],
+                axis: None,
+                xy_plane: false,
+                shape: crate::host::PluginGripShape::Square,
+            },
+            reference: None,
+        };
+        let bytes =
+            bincode::serialize(&crate::ipc::protocol::PluginRequest::SetPluginGripsRef {
+                grips: vec![plain],
+            })
+            .unwrap();
+        match bincode::deserialize::<crate::ipc::protocol::PluginRequest>(&bytes).unwrap() {
+            crate::ipc::protocol::PluginRequest::SetPluginGripsRef { grips } => {
+                assert!(grips[0].reference.is_none());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
 }

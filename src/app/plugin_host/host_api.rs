@@ -274,6 +274,13 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_plugin_grips(plugin_id, grips)
     }
+    fn set_plugin_grips_ref(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripDecl>,
+    ) -> Result<(), String> {
+        self.set_plugin_grips_ref(plugin_id, grips)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],
@@ -889,6 +896,19 @@ impl<'a> HostSession<'a> {
     /// and every create summary names.
     pub fn revision(&self) -> u64 {
         self.app.tabs[self.tab].edit_revision
+    }
+
+    /// The tab's staged overlay store and its scene, in one split borrow —
+    /// the surface the stage ops serve on (S09 part 3): the store is the
+    /// truth, the scene's `plugin_overlays` wires are its projection.
+    pub(crate) fn staging_parts(
+        &mut self,
+    ) -> (
+        &mut crate::plugin::staging::PluginOverlayStore,
+        &mut crate::scene::Scene,
+    ) {
+        let tab = &mut self.app.tabs[self.tab];
+        (&mut tab.plugin_overlays, &mut tab.scene)
     }
 
     /// The read surfaces the object-data reads serve on, in one split

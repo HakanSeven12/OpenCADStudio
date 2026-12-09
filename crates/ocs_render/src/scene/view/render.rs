@@ -6437,6 +6437,7 @@ impl Scene {
                 && cloud_2d_wires.is_empty()
                 && self.previews.temp_graphics.is_empty()
                 && self.previews.kept_temp_graphics.is_empty()
+                && self.previews.plugin_overlays.is_empty()
                 && indicator_wires.is_empty())
         {
             Arc::new(Vec::new())
@@ -6459,6 +6460,10 @@ impl Scene {
             v.extend(cloud_2d_wires);
             v.extend(self.previews.temp_graphics.iter().cloned());
             v.extend(self.previews.kept_temp_graphics.iter().cloned());
+            // S09: a plugin's staged provisional overlays draw beside the
+            // tool temporary graphics; a REGEN and a tool's own clears never
+            // touch them (the overlay store owns their lifetime).
+            v.extend(self.previews.plugin_overlays.iter().cloned());
             v.extend(indicator_wires);
             Arc::new(v)
         };

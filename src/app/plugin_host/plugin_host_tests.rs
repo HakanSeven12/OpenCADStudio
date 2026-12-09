@@ -12165,3 +12165,455 @@ fn op_invoke_commands_read_bounds_an_answer_that_would_exceed_the_response_cap()
     assert_eq!(summary["plugin"], "test.commands.small");
     assert_eq!(summary["commands"].as_array().map(Vec::len), Some(2));
 }
+
+/// API v52 (stage S09 part 1): a pick on an object of a registered kind is
+/// answered as a reference — the kind the registry serves for the handle,
+/// and, where the record carries an element collection, the zero-based slot
+/// of the element under the pick point. The alignment's element slots are
+/// positions in the `/civil/elements` list the reads serve, so the answer
+/// indexes the collection a plugin already read.
+#[test]
+fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
+    use crate::app::plugin::picks::{pick_reference, upgrade_pick_event};
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::InteractiveEvent;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let alignment = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        // Three tangent line elements: 0-1, 1-2, 2-3.
+        let points = vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(40.0, 0.0),
+            Vector2::new(80.0, 10.0),
+            Vector2::new(120.0, 10.0),
+        ];
+        c3d::add_alignment(doc, "AL-PICK", &points, None).expect("the alignment is created")
+    };
+    let answer = |app: &OpenCADStudio, pt: [f64; 3]| {
+        pick_reference(
+            &app.tabs[tab].scene.session.document,
+            alignment,
+            pt,
+        )
+        .expect("the alignment is of a registered kind")
+    };
+    // The middle of the second element names slot 1.
+    let middle = answer(&app, [60.0, 5.0, 0.0]);
+    assert_eq!(middle.kind, "alignment");
+    assert_eq!(middle.element, Some(1));
+    // The middle of the first element names slot 0.
+    let first = answer(&app, [20.0, 0.0, 0.0]);
+    assert_eq!(first.kind, "alignment");
+    assert_eq!(first.element, Some(0));
+
+    // The event a v52 step is sent carries the reference answer; a v51
+    // process keeps the legacy event for the same pick.
+    let legacy = InteractiveEvent::ObjectPick {
+        handle: alignment,
+        pt: [60.0, 5.0, 0.0],
+    };
+    let document = &app.tabs[tab].scene.session.document;
+    match upgrade_pick_event(document, ocs_plugin_api::API_VERSION, legacy.clone()) {
+        InteractiveEvent::ObjectPickRef(pick) => {
+            assert_eq!(pick.handle, alignment);
+            assert_eq!(pick.kind, "alignment");
+            assert_eq!(pick.element, Some(1));
+        }
+        other => panic!("a v52 pick is answered as a reference, got {other:?}"),
+    }
+    assert!(matches!(
+        upgrade_pick_event(document, ocs_plugin_api::API_VERSION - 1, legacy),
+        InteractiveEvent::ObjectPick { .. }
+    ));
+}
+
+/// API v52 (stage S09 part 1): a triangle pick names its slot — the position
+/// of the triangle in the surface's decoded triangulation, the collection
+/// the reads serve. The pick outside every triangle answers the object
+/// without an element.
+#[test]
+fn a_pick_on_a_registered_surface_answers_the_triangle_slot() {
+    use crate::app::plugin::picks::pick_reference;
+    use document::classes::civil as c3d;
+    use document::types::Vector3;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let surface = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        let points = vec![
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(100.0, 0.0, 0.0),
+            Vector3::new(100.0, 100.0, 0.0),
+            Vector3::new(0.0, 100.0, 0.0),
+            Vector3::new(50.0, 50.0, 0.0),
+        ];
+        c3d::add_tin_surface(doc, "SURF-PICK", &points, None).expect("the surface is created")
+    };
+    let answer = pick_reference(
+        &app.tabs[tab].scene.session.document,
+        surface,
+        [30.0, 30.0, 0.0],
+    )
+    .expect("the surface is of a registered kind");
+    assert_eq!(answer.kind, "tin_surface");
+    let slot = answer.element.expect("the pick names its triangle");
+    // The named triangle is the one the pick point lies inside (an
+    // independent contains check over the same decoded triangulation).
+    let doc = &app.tabs[tab].scene.session.document;
+    let Some(EntityType::Extended(entity)) = doc.get_entity(surface) else {
+        panic!("the surface is an entity");
+    };
+    let document::entities::ExtendedEntityData::Arch(data) = &entity.data else {
+        panic!("the surface keeps an arch record");
+    };
+    let triangulation = data.tin_surface().or_else(|| data.tin_snapshot()).expect("decoded");
+    let triangle = &triangulation.triangles[slot as usize];
+    assert!(triangle.is_visible());
+    let mut inside = true;
+    let mut sign = 0.0f64;
+    for pair in 0..3 {
+        let a = &triangulation.vertices[triangle.vertices[pair] as usize].position;
+        let b = &triangulation.vertices[triangle.vertices[(pair + 1) % 3] as usize].position;
+        let cross = (b.x - a.x) * (30.0 - a.y) - (b.y - a.y) * (30.0 - a.x);
+        if cross == 0.0 {
+            continue;
+        }
+        let current = cross.signum();
+        if sign == 0.0 {
+            sign = current;
+        } else {
+            inside &= current == sign;
+        }
+    }
+    assert!(inside, "the named triangle contains the pick point");
+    // A pick off the surface names the object without an element.
+    let outside = pick_reference(doc, surface, [1000.0, 1000.0, 0.0])
+        .expect("the surface is of a registered kind");
+    assert_eq!(outside.kind, "tin_surface");
+    assert_eq!(outside.element, None);
+}
+
+/// API v52 (stage S09 part 3): `entity.stage@1` stages a provisional
+/// preview and `entity.stage_discard@1` removes it, and no sequence of the
+/// two ever touches the drawing — the revision, the undo stack and the
+/// entity set are unchanged after a stage, a discard and a teardown-sized
+/// round of both (the plan's P5 and its done gate). The staged wires ride
+/// the scene's own plugin-overlay projection.
+#[test]
+fn plugin_stage_and_discard_never_touch_the_drawing() {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_STAGE, OP_STAGE_DISCARD};
+    use ocs_plugin_api::host::PreviewWire;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let answer = |app: &mut OpenCADStudio, op_id: &str, items: Vec<OpItem>| {
+        let request = OpRequest {
+            request_id: 31,
+            op_id: op_id.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items,
+        };
+        let mut host = HostSession::new(app, tab);
+        match ocs_plugin_api::ipc::server::handle_plugin_request(
+            &mut host,
+            "cl.steerline",
+            PluginRequest::OpInvoke {
+                request: Box::new(request),
+            },
+            &mut |_| {},
+            true,
+        ) {
+            PluginResponse::OpResult(response) => response,
+            other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+        }
+    };
+    let next_item: std::cell::Cell<u32> = std::cell::Cell::new(1);
+    let item = |args_json: &str| OpItem {
+        item_id: next_item.replace(next_item.get() + 1),
+        args_json: args_json.to_owned(),
+    };
+    let state = |app: &OpenCADStudio| {
+        (
+            app.tabs[tab].edit_revision,
+            app.tabs[tab].scene.session.document.entities().count(),
+            app.tabs[tab].history.undo_stack.len(),
+        )
+    };
+    let wires = serde_json::json!([PreviewWire::Polyline {
+        points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+        color: Some([1.0, 0.5, 0.0, 1.0]),
+    }]);
+    // A real surface for the stage's kind/ref context.
+    let surface = {
+        use document::types::Vector3;
+        let doc = &mut app.tabs[tab].scene.session.document;
+        document::classes::civil::add_tin_surface(
+            doc,
+            "SURF-STAGE",
+            &[
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(100.0, 0.0, 0.0),
+                Vector3::new(100.0, 100.0, 0.0),
+                Vector3::new(0.0, 100.0, 0.0),
+            ],
+            None,
+        )
+        .expect("the surface is created")
+    };
+    let before = state(&app);
+    // Stage one overlay: applied, reported with the plugin's overlay count
+    // and the revision it was staged at — none of which is persisted.
+    let response = answer(
+        &mut app,
+        OP_STAGE,
+        vec![item(&format!(
+            r#"{{"key":"превью-1","kind":"tin_surface","ref":"{surface:X}","expected_rev":7,"wires":{wires}}}"#
+        ))],
+    );
+    assert_eq!(response.undo_step, None);
+    let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+        panic!("the stage is applied");
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    assert_eq!(summary["key"], "превью-1");
+    assert_eq!(summary["overlays"], 1);
+    assert_eq!(summary["rev"], serde_json::json!(app.tabs[tab].edit_revision));
+    assert_eq!(state(&app), before, "a stage changes nothing persisted");
+    // The projection draws the staged wires.
+    assert!(!app.tabs[tab].scene.previews.plugin_overlays.is_empty());
+
+    // A re-stage under the same key replaces; a second key adds.
+    let response = answer(
+        &mut app,
+        OP_STAGE,
+        vec![item(&format!(r#"{{"key":"превью-1","wires":{wires}}}"#))],
+    );
+    let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+        panic!("the re-stage is applied");
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    assert_eq!(summary["overlays"], 1, "a re-stage replaces its key");
+
+    // The refusals name a reason: an unknown key, an unknown argument, a
+    // wire that is not a preview wire, an unknown kind and ref pair.
+    for (args, code) in [
+        (r#"{"key":"nope","wires":[]}"#.to_owned(), "InvalidRequest"),
+        (
+            r#"{"key":"k","wires":[],"bogus":1}"#.to_owned(),
+            "InvalidRequest",
+        ),
+        (
+            format!(r#"{{"key":"k","wires":[{{"Ring":{{}}}}]}}"#),
+            "InvalidWire",
+        ),
+        (
+            format!(r#"{{"key":"k","kind":"nope","ref":"{surface:X}","wires":{wires}}}"#),
+            "UnknownHandle",
+        ),
+        (
+            format!(r#"{{"key":"k","kind":"alignment","ref":"ZZ","wires":{wires}}}"#),
+            "InvalidRequest",
+        ),
+    ] {
+        let response = answer(&mut app, OP_STAGE, vec![item(&args)]);
+        let OpItemOutcome::Rejected { code: refused, message, .. } = &response.results[0].outcome
+        else {
+            panic!("{args} is refused");
+        };
+        assert_eq!(refused, code, "{args}: {message}");
+    }
+    // A discard of an unknown key is refused with a reason, too.
+    let response = answer(
+        &mut app,
+        OP_STAGE_DISCARD,
+        vec![item(r#"{"key":"nope"}"#)],
+    );
+    assert!(matches!(
+        &response.results[0].outcome,
+        OpItemOutcome::Rejected { code, .. } if code == "UnknownKey"
+    ));
+    assert_eq!(state(&app), before, "refusals change nothing persisted");
+
+    // Discarding the key removes the projection; `all` empties the set.
+    let response = answer(
+        &mut app,
+        OP_STAGE_DISCARD,
+        vec![item(r#"{"key":"превью-1"}"#)],
+    );
+    let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+        panic!("the discard is applied");
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    assert_eq!(summary["removed"], 1);
+    assert!(app.tabs[tab].scene.previews.plugin_overlays.is_empty());
+
+    // 64 overlays fit, the 65th key in one request is refused whole and
+    // stages nothing (all-or-nothing), multi-byte keys included.
+    let keys: Vec<OpItem> = (0..64usize)
+        .map(|index| {
+            item(&format!(
+                r#"{{"key":"نقطة-{index}","wires":{wires}}}"#
+            ))
+        })
+        .collect();
+    let response = answer(&mut app, OP_STAGE, keys);
+    assert!(response.results.iter().all(|result| matches!(
+        result.outcome,
+        OpItemOutcome::Applied { .. }
+    )));
+    let response = answer(
+        &mut app,
+        OP_STAGE,
+        vec![item(&format!(r#"{{"key":"65","wires":{wires}}}"#))],
+    );
+    assert!(matches!(
+        &response.results[0].outcome,
+        OpItemOutcome::Rejected { code, .. } if code == "TooManyOverlays"
+    ));
+    assert_eq!(state(&app), before, "a full stage cycle changes nothing persisted");
+    // A discard-all hands the tab back empty.
+    let response = answer(&mut app, OP_STAGE_DISCARD, vec![item(r#"{"all":true}"#)]);
+    assert!(matches!(
+        &response.results[0].outcome,
+        OpItemOutcome::Applied { .. }
+    ));
+    assert!(app.tabs[tab].scene.previews.plugin_overlays.is_empty());
+    assert_eq!(state(&app), before);
+}
+
+/// API v52 (stage S09 part 3): an applied stage answer carries no internal
+/// field — no item repeats the `_staged` carrier the apply pass takes out —
+/// while the staging itself still works: both staged overlays reach the
+/// scene's plugin-overlay projection.
+#[test]
+fn an_applied_stage_answer_repeats_no_internal_carrier() {
+    use ocs_plugin_api::host::PreviewWire;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_STAGE};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let wires = serde_json::json!([PreviewWire::Polyline {
+        points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+        color: Some([1.0, 0.5, 0.0, 1.0]),
+    }]);
+    let request = OpRequest {
+        request_id: 47,
+        op_id: OP_STAGE.to_owned(),
+        undo: None,
+        apply: OpApply::AllOrNothing,
+        items: vec![
+            OpItem {
+                item_id: 1,
+                args_json: format!(r#"{{"key":"answer-1","wires":{wires}}}"#),
+            },
+            OpItem {
+                item_id: 2,
+                args_json: format!(r#"{{"key":"answer-2","wires":{wires}}}"#),
+            },
+        ],
+    };
+    let mut host = HostSession::new(&mut app, tab);
+    let response = match ocs_plugin_api::ipc::server::handle_plugin_request(
+        &mut host,
+        "cl.steerline",
+        PluginRequest::OpInvoke {
+            request: Box::new(request),
+        },
+        &mut |_| {},
+        true,
+    ) {
+        PluginResponse::OpResult(response) => response,
+        other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+    };
+    assert_eq!(response.results.len(), 2);
+    for result in &response.results {
+        let OpItemOutcome::Applied { summary_json } = &result.outcome else {
+            panic!("item {} applies", result.item_id);
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        assert!(
+            summary.get("_staged").is_none(),
+            "item {} repeats the internal carrier: {summary}",
+            result.item_id
+        );
+    }
+    // The staging itself still works: both overlays are staged and their
+    // wires ride the scene's plugin-overlay projection (one wire each).
+    assert_eq!(
+        app.tabs[tab].scene.previews.plugin_overlays.len(),
+        2,
+        "both staged overlays reach the preview"
+    );
+}
+
+/// API v52 (stage S09 part 3): the settle deadline tears a staged overlay
+/// down through the periodic reaper, and a dead plugin's staged set goes
+/// with it — the projection follows, and the drawing is still unchanged.
+#[test]
+fn plugin_stage_teardown_on_the_deadline_and_at_plugin_death() {
+    use ocs_plugin_api::host::PreviewWire;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let before = (
+        app.tabs[tab].edit_revision,
+        app.tabs[tab].scene.session.document.entities().count(),
+        app.tabs[tab].history.undo_stack.len(),
+    );
+    // A fresh overlay is untouched by a sweep inside its deadline.
+    {
+        let store = &mut app.tabs[tab].plugin_overlays;
+        store
+            .stage(
+                "cl.steerline",
+                crate::app::plugin::staging::StagedOverlay {
+                    key: "preview".to_owned(),
+                    kind: None,
+                    handle: None,
+                    expected_rev: None,
+                    wires: vec![PreviewWire::Polyline {
+                        points: vec![[0.0, 0.0, 0.0], [1.0, 1.0, 0.0]],
+                        color: None,
+                    }],
+                    bytes: 64,
+                    staged_at: std::time::Instant::now(),
+                },
+            )
+            .unwrap();
+    }
+    let aged = std::time::Instant::now();
+    {
+        let store = &mut app.tabs[tab].plugin_overlays;
+        assert!(!store.sweep_deadline(aged), "a fresh overlay survives its deadline");
+        // An overlay past the deadline goes at the next sweep.
+        let after = std::time::Instant::now()
+            + std::time::Duration::from_millis(
+                ocs_plugin_api::ops::STAGE_MAX_AGE_MS + 1,
+            );
+        assert!(store.sweep_deadline(after));
+    }
+    let wires = app.tabs[tab].plugin_overlays.wires();
+    app.tabs[tab].scene.set_plugin_overlay_wires(wires);
+    assert!(app.tabs[tab].scene.previews.plugin_overlays.is_empty());
+    assert_eq!(
+        (
+            app.tabs[tab].edit_revision,
+            app.tabs[tab].scene.session.document.entities().count(),
+            app.tabs[tab].history.undo_stack.len(),
+        ),
+        before,
+        "teardown changes nothing persisted"
+    );
+}

@@ -606,6 +606,11 @@ pub struct Snapper {
     /// (CIRCLE 2P, 3P) want a line; elsewhere a running Tangent snap does
     /// not, since a line has no tangent point from a base point.
     pub tangent_lines: bool,
+    /// Whether the point step resolves a deferred Tangent / Perpendicular
+    /// pick (no base point yet). A step that does not would take the
+    /// provisional point under the cursor, so the snap would act as Nearest.
+    pub deferred_tangent: bool,
+    pub deferred_perpendicular: bool,
     /// The object snaps Tab has stepped past at the cursor. `None` when no
     /// cycle is in progress.
     cycle: Option<SnapCycle>,
@@ -666,6 +671,8 @@ impl Default for Snapper {
             override_saved: None,
             osnap_z_plane: None,
             tangent_lines: false,
+            deferred_tangent: false,
+            deferred_perpendicular: false,
             cycle: None,
         }
     }
@@ -1788,6 +1795,8 @@ impl Snapper {
             override_saved: None,
             osnap_z_plane: None,
             tangent_lines: true,
+            deferred_tangent: self.deferred_tangent,
+            deferred_perpendicular: self.deferred_perpendicular,
             cycle: self.cycle.clone(),
         };
         // Tangent-only: Grid is disabled here, so the grid basis is irrelevant.
@@ -4021,7 +4030,8 @@ impl Snapper {
         // Nearest, so every discrete snap still wins over it.
         if self.snap_enabled
             && self.from_point.is_none()
-            && (self.is_on(SnapType::Tangent) || self.is_on(SnapType::Perpendicular))
+            && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
+                || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
         {
             let deferred_wires: Box<dyn Iterator<Item = &WireModel>> = if unindexed {
                 Box::new(in_range_wires.iter())
@@ -4045,7 +4055,12 @@ impl Snapper {
                         (DeferredMode::Tangent, SnapType::Tangent),
                         (DeferredMode::Perpendicular, SnapType::Perpendicular),
                     ] {
-                        if !self.is_on(kind)
+                        let offered = match mode {
+                            DeferredMode::Tangent => self.deferred_tangent,
+                            DeferredMode::Perpendicular => self.deferred_perpendicular,
+                        };
+                        if !offered
+                            || !self.is_on(kind)
                             || (mode == DeferredMode::Tangent
                                 && matches!(curve, DeferredCurve::Line { .. }))
                         {

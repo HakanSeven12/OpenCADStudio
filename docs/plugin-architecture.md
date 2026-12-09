@@ -943,6 +943,237 @@ Semantic traps worth knowing before writing a consumer on either side:
 
 ---
 
+## Release 1 — the host-operated operation API (API v47–v52)
+
+Release 1 ("civil editing") replaces ad-hoc plugin/host bargains with one
+registry of **operations**: a plugin runs a host operation through the op
+frames added in API v47 (`PluginRequest::OpInvoke` / `PluginResponse::OpResult`),
+and every later operation is a new registry entry, never a new wire variant.
+The registry lives in the contract crate (`ocs_plugin_api::ops::builtin_ops`);
+the host answers each request under the caps the entry declares.
+
+| Operation | Effect | What it does | Bridge path (MCP) |
+|---|---|---|---|
+| `ops.catalog@1` | Read | The operation registry with each op's caps, the kind-catalog fingerprint and the read-grant maxima | `ocs_read` op `plugin_ops` |
+| `entity.describe@1` | Read | One kind's field catalog: paths, types, units, field references; cached against the catalog fingerprint | `ocs_execute` op `plugin_command` (declared HostOp command) |
+| `entity.get@1` | Read | One object's fields by handle, under a read grant | `plugin_command` |
+| `entity.page@1` | Read | One collection of an object in bounded pages, under a read grant | `plugin_command` |
+| `entity.resolve@1` | Read | Names to handles (no grant needed) | `plugin_command` |
+| `entity.aggregate@1` | Read | One field over a collection (count, min, max, sum, mean), under a read grant | `plugin_command` |
+| `entity.dependents@1` | Read | What an object belongs to (e.g. a point's groups), under a read grant; answers a `dependents_token` | `plugin_command` |
+| `entity.list@1` | Read | The objects of one kind in bounded pages, under a read grant | `plugin_command` |
+| `entity.create@1` | Mutate | Create objects of a served kind; carries its undo settings | `plugin_command` |
+| `entity.update@1` | Mutate | Change objects; the only op that accepts best-effort items | `plugin_command` |
+| `entity.delete@1` | Mutate | Delete objects; all-or-nothing | `plugin_command` |
+| `ops.commands@1` | Read | The calling plugin's own declared commands | `ocs_read` op `plugin_commands` |
+| `entity.read_grant@1` | Control | Open, extend or drop a read grant | `plugin_command` |
+| `entity.stage@1` | Stage | Stage a provisional preview overlay | `plugin_command` |
+| `entity.stage_discard@1` | Stage | Discard a staged overlay | `plugin_command` |
+
+Frame caps apply to every op (an op may be tighter): 256 items per request,
+64 KiB of JSON per item, 256 KiB per request, 1 MiB per response; reads that
+scan document data declare the shared scan cap of 100,000 rows examined.
+Writes run under the declaring plugin's identity and only for the kinds its
+manifest capability names (`entity.write.cogo_point@1`,
+`entity.write.alignment@1`, `entity.write.point_group@1`,
+`entity.write.tin_surface@1` in this release). The kinds of release 1 are the
+civil records: COGO points, alignments, profiles, point groups and TIN
+surfaces.
+
+### Why the plugin API was changed
+
+Before the operation API, a plugin that worked with civil data kept its own
+copy of the drawing, changed the copy itself, pushed the result back, and drew
+its own panels and tables on a canvas it owned. Every plugin had to get the
+host's rules right by itself: undo grouping, validation, what a change means
+for dependent objects, how much may be read at once. Two plugins could
+disagree with the host and with each other, and the user could not tell which
+of them had made a change.
+
+The host-operated design turns this around: the host holds the drawing and
+stays its single writer. A plugin sends a request; the host checks it against
+its own rules, applies it whole or not at all, lands it as one undo step
+carrying the request's label, and bounds every read with a scan cap and a
+read budget. The user interface is drawn by the host from the plugin's
+declarations, so a plugin writes no drawing code for its controls. The cost
+to a plugin author: only operations that exist can be used — a kind the
+registry does not serve cannot be written in this release — and a bounded
+read needs a read grant held first (see below).
+
+### The relation to the panel scene
+
+A **panel scene** (`ocs_plugin_api::scene::PanelScene`, the panel surface
+API of v29) is the panel a plugin draws itself: an ordered root element list
+in paint order — groups, rectangles, paths, text — every element carrying a
+plugin-assigned `StableId`, with no document reference of its own. The
+plugin composes the scene and publishes, or replaces, it with
+`HostApi::panel_surface_publish(panel_id, scene)`; the host renders it on
+that panel's surface and answers a `SceneRevision`, which rises monotonically
+per panel, or a `SurfaceReject` with a code — for a stale base, the host's
+current revision, which the sample point editor retries above. A change is a
+new scene at a new revision. The host bounds the scene itself (decode budget:
+64 levels of nesting, 10,000 elements, 4,096-byte texts) and checks it
+structurally before drawing. The bundled sample point editor (`civpt`)
+builds its whole panel this way: labels, row rectangles, buttons, its own
+pagination and selection highlight, republished on every change.
+
+Release 1 adds the other side of a panel: controls the host draws and fills
+itself from the drawing — the host-paged table control of v51, whose child
+rows the host pages through the owning plugin's read grant, tree rows, the
+object list, row activation, and the panel fields `cell_errors` and `kpis`
+served through `update_panel_values` — and declared commands that the host
+places in the ribbon and the quad menu.
+
+How the two relate: a publish carries one surface — the scene snapshot, the
+semantic widget tree, or the typed-table surface (`PanelSurface`); within a
+published scene the plugin draws everything itself, because the scene
+element list has no element that embeds a host-served control. The
+host-served controls of release 1 ride their own channels (dialog controls
+and panel updates), not the scene element list, and the code states no way
+to embed one in a scene. So: a scene for what the plugin lays out and draws
+itself; host-served controls for showing and editing drawing data with the
+host's bounds — the read budget, validation, one undo step — where the host
+keeps the view current instead of the plugin republishing. The release 1
+commits changed no line of the scene module; the panel scene API is
+untouched.
+
+### What a plugin can offer a user with release 1
+
+- Read and page through objects of the served kinds under a bounded budget,
+  resolve names to handles, aggregate one field over a collection, and ask
+  what an object belongs to.
+- Create, change and delete civil records as whole, validated, one-undo-step
+  requests (best-effort application for changes on request).
+- Declare a command of its own and (once bound, see below) let the user run
+  it from the ribbon, the quad menu or the command line, with the arguments
+  validated against the command's schema.
+- Show host-drawn tables that page through its data and forms of controls,
+  including the `cell_errors` and `kpis` panel fields.
+- Receive object picks as references and attach custom grips anchored to a
+  reference.
+- Show provisional previews staged through the host and discard them.
+- Keep a validated page cache on the plugin side, served from the cache while
+  the revision and catalog fingerprint still match.
+
+### Why the ribbon and menu bindings were touched
+
+The first part of stage S07 gave a plugin declared commands, but a declared
+command appeared in no menu and no ribbon: nothing in the user interface
+reached it, so a user could not run it. The second part places declared
+commands in the ribbon (a declared tab and group) and in the quad menu, and
+enables a command by the kinds of the current selection (`applies_to`), so
+the host draws and enables the buttons instead of each plugin drawing its own.
+One route serves the ribbon, the quad menu and the command line; a command of
+kind `Command` is handed to the host's command dispatch, a command of kind
+`HostOp` runs its operation under the declaring plugin's identity. A form
+shown by the host is **not** part of release 1.
+
+### Declared commands and bindings
+
+A plugin declares up to 256 commands with the keys `id`, `title`, `kind`
+(`Command` or `HostOp`), `op` (HostOp only: the operation it runs),
+`input_schema` (HostOp: an object schema of its arguments) and `undo_label`;
+the placement keys `applies_to`, `ribbon` and `quad` say where the host places
+and enables the command.
+An id is at most 128 characters and one visible word; title and undo label at
+most 200 characters; an argument schema at most 10,000 nodes, 32 levels deep
+and 256 pattern characters; every other key is refused with a reason, never
+ignored. The same limits are checked at load and before a run, from one copy
+in the contract crate. The MCP bridge reaches a HostOp command with the
+`ocs_execute` op `plugin_command`: it validates the arguments against the
+declared schema, then runs the operation under the declaring plugin's
+identity, its write capabilities, inside the command's undo step. A command
+of a disabled plugin or one whose process is gone is refused, as the list
+read refuses it.
+
+The placement keys bind a command to the host's user interface. `applies_to`
+names the kinds the command applies to — an absent or empty list is every
+kind; at most 16 kinds, each a kind this host serves, of at most 128
+characters, and no kind named twice. `ribbon` places a button in the plugin's
+own commands tab — `{"tab": …, "group": …, "size": "small"}` with `"size"`
+also `"large"`, the titles at most 200 characters — under the `ui.ribbon@1`
+capability; one plugin declares one commands tab: the first accepted binding
+names it, and a binding naming another tab is dropped with a reason, its
+command staying served by the command line and the bridge. `"quad": true`
+declares a context-menu entry under the `ui.quad@1` capability, offered for
+the kinds of `applies_to`. The host synthesizes the commands tab at load and
+joins the quad entries to its quad feed, every button and entry dispatching
+the scheme `plugincommand:<plugin id>:<command id>` — one route serves the
+ribbon click, the quad pick and typed input alike. The command line
+uppercases a typed verb whole, and the route compares the uppercase forms of
+both ids, the way the parse refuses a repeated id, so an id is the same in
+any letter case, a multi-byte letter included. The host re-enables the
+buttons on every selection change: a command with kinds is enabled exactly
+while the selection carries one of them, and a command without a list stays
+enabled. From that route, a command of kind `Command` — one the plugin
+carries out itself — is handed to the host's command dispatch, while kind
+`HostOp` runs its operation under the declaring plugin's identity.
+
+### Reads: grants, tokens and the page cache
+
+Five reads take the budget (`entity.get@1`, `entity.page@1`,
+`entity.aggregate@1`, `entity.dependents@1`, `entity.list@1`);
+`entity.resolve@1`, `entity.describe@1`, `ops.catalog@1` and `ops.commands@1`
+do not. `entity.read_grant@1` opens a grant per drawing tab and plugin; a
+request above the maxima (1,000,000 rows, 64 MiB, one hour) is cut to the
+maximum. A read without a budget left is refused with its reason:
+`ReadBudgetExhausted`, no grant held, unknown grant, or expired grant.
+
+`entity.dependents@1` answers a **dependents token** (`dependents_token`,
+prefix `OCST1-`), a cursor of the existing page-cursor codec bound to the
+revision it was computed at; the host keeps no state for it and recomputes the
+closure when it comes back. The closure is known for alignments and profiles
+only in this release, so the token binds whatever closure the lookup returns.
+
+The **page cache** is a plugin-side module of the contract crate, with no new
+frame: an entry is served only while the revision and the catalog fingerprint
+still match, or its stored cursor replays; otherwise it is an ordinary read.
+The host sends no field-level change hints; a plugin finds the changed fields
+itself from the existing notice of changed objects plus one bounded read of
+its cached field paths. Note for authors: the revision of reads and the
+version number of the document delta are different counters.
+
+### Picks, grips and previews (API v52)
+
+An object pick is answered as a reference (`ObjectPickRef`, carried by the
+new `InteractiveEvent::ObjectPickRef` and the `InteractiveCommand` trait
+method at the tail of that trait); the naming of the picked element sits with
+the kind registry, the generic pick code names no kind. A custom grip may
+anchor to a reference (`PluginGrip::reference`, a serde-default trailing
+field an older plugin's bytes decode without). `entity.stage@1` stages a
+bounded provisional preview overlay — the existing preview wires, with an
+optional `expected_rev` — that the host draws and discards at the end of the
+command; `entity.stage_discard@1` discards it earlier. Staging touches no
+document data and lands no undo step; an applied stage answer carries no
+internal field.
+
+### Known limits of release 1
+
+- Only the civil kinds are served; the delete op refuses a kind it does not
+  serve by name. `alignment.adjust_gradient@1` does not exist: the host has
+  no function for it yet.
+- `entity.update@1` refuses a point group that carries record-level overrides
+  (`locked`, point style, elevation, raw description): the host's setter would
+  silently drop them, so such a group cannot be changed through the plugin
+  API in this version. An item that only reorders a point group's member list
+  (a set) is applied as no change and lands no undo step.
+- The dependents closure is known for alignments and profiles only; a
+  dependents token binds whatever closure the lookup returns.
+- A table of child rows cannot have direct write bindings: the update
+  operation writes whole fields, so a commit on such a table is delivered to
+  the plugin instead of applied by the host.
+- A real plugin process was not exercised in the tests: they use stand-ins
+  for the process, the socket and the drawn user interface.
+- Schemas (record and command) are bounded by structure — nodes, depth,
+  references, patterns — with no size measure in bytes.
+- The read-grant maxima are the host's declared values; a request above them
+  is cut to the maximum, not refused.
+- A rule that closes or discards state at the end of a command must name
+  whose command it is: a LISP batch keeps one undo group across several
+  commands of the same plugin.
+
+---
+
 ## Building & distribution
 
 Build per platform and publish to **GitHub Releases**:

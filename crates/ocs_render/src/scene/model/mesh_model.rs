@@ -137,6 +137,31 @@ impl<'a, T: Clone> IntoIterator for &'a mut MeshArray<T> {
     }
 }
 
+/// A solid's snap points from its B-rep ([`crate::scene::model::solid_model::brep_snaps`]).
+#[derive(Clone, Debug, Default)]
+pub struct BrepSnaps {
+    /// Vertices, edge middles, circular edges' centres and quadrants, planar face centres.
+    pub points: Vec<([f64; 3], crate::scene::model::wire_model::SnapHint)>,
+    /// The circular edges as centre, unit normal and radius: the centre the cursor finds on a rim.
+    pub circles: Vec<([f64; 3], [f64; 3], f64)>,
+    /// How many of the mesh's edge vertices draw the B-rep's edges; isolines follow them.
+    pub edge_verts: usize,
+}
+
+impl BrepSnaps {
+    pub fn translate(&mut self, delta: [f64; 3]) {
+        let moved = |p: &mut [f64; 3]| *p = [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]];
+        self.points.iter_mut().for_each(|(p, _)| moved(p));
+        self.circles.iter_mut().for_each(|(c, _, _)| moved(c));
+    }
+
+    pub fn extend(&mut self, other: BrepSnaps) {
+        self.points.extend(other.points);
+        self.circles.extend(other.circles);
+        self.edge_verts += other.edge_verts;
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MeshLodSet {
     pub lods: MeshArray<MeshModel>,
@@ -178,10 +203,10 @@ pub struct MeshLodSet {
     /// Properties can read these without re-parsing or re-tessellating ACIS on
     /// the UI thread.
     pub metrics: MeshMetrics,
-    /// The B-rep face centres (WCS) of the ACIS body this mesh was read from, worked out
-    /// while it was meshed so snapping never reads the body again; empty where it was not one
-    /// whole body, `None` where the mesh came from elsewhere.
-    pub face_centers: Option<std::sync::Arc<[[f64; 3]]>>,
+    /// What the B-rep this mesh was made from offers to snap to, worked out while it was meshed
+    /// so snapping never reads the body again; `None` where the mesh came from no B-rep. WCS,
+    /// but a block placement ([`Self::instance_transform`]) shares its definition's.
+    pub brep_snaps: Option<std::sync::Arc<BrepSnaps>>,
     /// World XY AABB `[min_x, min_y, max_x, max_y]` of the mesh — used
     /// by the per-frame LOD selector to compute the projected pixel
     /// diagonal.
@@ -378,7 +403,7 @@ impl MeshLodSet {
             edge_vert_colors: Vec::new(),
             curved_gens: Default::default(),
             metrics,
-            face_centers: None,
+            brep_snaps: None,
             world_aabb,
             z_aabb,
             instance_source: None,

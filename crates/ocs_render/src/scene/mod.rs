@@ -324,14 +324,17 @@ impl Scene {
         )
     }
 
-    /// B-rep snap points for a solid: edge endpoints as `Vertex` hints and
-    /// edge centres as `EdgeMidpoint` hints (both from the tessellated edge
-    /// list), plus face centres as `FaceCenter` hints (from the kernel B-rep
-    /// faces). Empty for non-solids and for solids with no usable data.
+    /// B-rep snap points for a solid ([`crate::scene::model::solid_model::brep_snaps`]): its
+    /// vertices, edge middles, circular edges' centres and quadrants and planar face centres.
+    /// Read from what its mesh kept, else from its cached kernel body, else from its ACIS data.
+    /// A mesh from no B-rep offers the corners where its drawn edges meet or end; the joints of
+    /// a curve's chords are no corners. Empty for non-solids.
     pub fn solid_snap_points(
         &self,
         handle: Handle,
     ) -> Vec<(glam::DVec3, crate::scene::model::wire_model::SnapHint)> {
+        use crate::scene::convert::solid3d_tess::{region_record, solid_record};
+        use crate::scene::model::solid_model::brep_snaps_of;
         use crate::scene::model::wire_model::SnapHint;
         let Some(entity) = self.session.document.get_entity(handle) else {
             return Vec::new();
@@ -339,66 +342,40 @@ impl Scene {
         if !Self::is_solid_shell_entity(entity) {
             return Vec::new();
         }
-        let mut out = Vec::new();
         let set = self
             .models.meshes
             .get(&handle)
             .or_else(|| self.models.block_meshes.get(&handle));
+        let points = |snaps: &crate::scene::model::mesh_model::BrepSnaps| {
+            snaps.points.iter().map(|(p, hint)| (glam::DVec3::from_array(*p), *hint)).collect()
+        };
+        if let Some(snaps) = set.and_then(|set| set.brep_snaps.as_deref()) {
+            return points(snaps);
+        }
+        if let Some(body) = self.models.solid_models.get(&handle) {
+            return points(&brep_snaps_of(body));
+        }
         if let Some(set) = set {
             let (edges, lows) = set.geometry_edges();
-            let mut seen = HashSet::default();
+            let mut degree: HashMap<[u64; 3], (glam::DVec3, usize)> = HashMap::default();
             for (a, b) in crate::scene::model::mesh_model::solid_edge_segments(edges, lows) {
-                for (point, hint) in [(a, SnapHint::Vertex), (b, SnapHint::Vertex)] {
-                    let key = [point.x.to_bits(), point.y.to_bits(), point.z.to_bits()];
-                    if seen.insert(key) {
-                        out.push((point, hint));
-                    }
+                for p in [a, b] {
+                    degree.entry([p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]).or_insert((p, 0)).1 += 1;
                 }
-                out.push(((a + b) * 0.5, SnapHint::EdgeMidpoint));
             }
-        }
-        out.extend(
-            Self::solid_face_centers(
-                entity,
-                self.models.solid_models.get(&handle),
-                set.and_then(|set| set.face_centers.as_deref()),
-            )
-            .into_iter()
-            .map(|p| (p, SnapHint::FaceCenter)),
-        );
-        out
-    }
-
-    /// Face centres for a solid entity: kernel B-rep faces averaged over
-    /// their boundary loops. Prefers the cached kernel body, then the centres
-    /// its mesh kept when it was read; only then parses the entity's ACIS
-    /// data again. No body ⇒ no centres.
-    fn solid_face_centers(
-        entity: &EntityType,
-        cached: Option<&ocs_solid::model::Brep>,
-        meshed: Option<&[[f64; 3]]>,
-    ) -> Vec<glam::DVec3> {
-        use crate::scene::convert::solid3d_tess::{region_record, solid_record};
-        use crate::scene::model::solid_model::face_centers;
-        if let Some(body) = cached {
-            return face_centers(body)
-                .into_iter()
-                .map(glam::DVec3::from_array)
+            return degree
+                .into_values()
+                .filter(|(_, count)| *count != 2)
+                .map(|(p, _)| (p, SnapHint::Vertex))
                 .collect();
-        }
-        if let (Some(centers), EntityType::Solid3D(_) | EntityType::Region(_)) = (meshed, entity) {
-            return centers.iter().copied().map(glam::DVec3::from_array).collect();
         }
         match entity {
             EntityType::Solid3D(s) => solid_record(s),
             EntityType::Region(r) => region_record(r),
             _ => None,
         }
-        .map(|body| face_centers(&body))
+        .map(|body| points(&brep_snaps_of(&body)))
         .unwrap_or_default()
-        .into_iter()
-        .map(glam::DVec3::from_array)
-        .collect()
     }
 
     /// Attach solid B-rep snaps to the entity's shell wire (the empty wire
@@ -437,9 +414,9 @@ impl Scene {
     /// so faces are individual triangles here — the pre-baked `FaceCenter`
     /// hints (true B-rep faces) are the separate discrete counterpart.
     ///
-    /// Top-level model meshes only: block-local sets live in a different
-    /// space, and xclipped views are not honored (the wire channel the
-    /// pre-baked 3D hints ride is clipped; this direct mesh read is not).
+    /// Solids inside blocks answer through the Model view's placements of
+    /// them; xclipped views are not honored (the wire channel the pre-baked
+    /// 3D hints ride is clipped; this direct mesh read is not).
     /// Worst case in those views is a snap with no geometry behind it —
     /// never a corrupt point.
     pub fn solid_face_snaps(
@@ -478,17 +455,43 @@ impl Scene {
         want_nearest: bool,
         clip: Option<&crate::snap::ViewportSnapClip>,
     ) -> Option<crate::snap::SnapResult> {
+        let modes = crate::snap::SolidMeshSnapModes {
+            face_perpendicular: want_perp,
+            face_nearest: want_nearest,
+            ..Default::default()
+        };
+        self.solid_mesh_snaps(cursor_screen, view_rot, eye, bounds, aperture_px, base, modes, clip)
+    }
+
+    /// Live snaps on solid meshes for a command point: the face modes as
+    /// [`Self::solid_face_snaps`] gives them, and on the edges a B-rep solid
+    /// draws the 2D Nearest and Perpendicular, and the Centre of a circular
+    /// edge with the cursor on its rim. Solids placed by block references
+    /// answer where the reference puts them (the Model view's placements).
+    pub fn solid_mesh_snaps(
+        &self,
+        cursor_screen: iced::Point,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        aperture_px: f32,
+        base: Option<glam::DVec3>,
+        modes: crate::snap::SolidMeshSnapModes,
+        clip: Option<&crate::snap::ViewportSnapClip>,
+    ) -> Option<crate::snap::SnapResult> {
         use crate::snap::{
             closest_point_on_tri_2d, foot_on_triangle, snap_better, snap_priority, snap_tier,
             SnapType,
         };
-        if !want_perp && !want_nearest {
+        if !modes.any() || (self.models.meshes.is_empty() && self.models.block_meshes.is_empty()) {
             return None;
         }
         if !(aperture_px.is_finite() && aperture_px > 0.0) {
             return None;
         }
-        let perp_base = want_perp.then_some(base).flatten();
+        let want_nearest = modes.face_nearest;
+        let perp_base = modes.face_perpendicular.then_some(base).flatten();
+        let edge_base = modes.edge_perpendicular.then_some(base).flatten();
         // Eye-plane guard: a triangle behind the perspective eye mirrors onto
         // visible pixels and would otherwise win a snap for a hidden face (#64).
         let project = |world: glam::DVec3| -> Option<[f32; 2]> {
@@ -570,13 +573,42 @@ impl Scene {
             eye,
             bounds,
         );
-        for (handle, set) in self.models.meshes.iter() {
-            let Some(lod) = set.geometry_lods().first() else {
-                continue;
+        // Solids inside blocks draw as one placement per reference; the Model
+        // view's mesh list holds them, in model space.
+        let placed = (self.content_render_block_handle() == self.model_space_block_handle())
+            .then(|| self.meshes_arc());
+        let sets = self.models.meshes.iter().map(|(handle, set)| (*handle, set)).chain(
+            placed
+                .iter()
+                .flat_map(|all| all.iter())
+                .filter(|set| set.instance_transform.is_some())
+                .filter_map(|set| Some((set.instance_handle.or(set.entity_handle())?, set))),
+        );
+        for (handle, set) in sets {
+            let xform = set.instance_transform.as_ref();
+            let to_world = |p: glam::DVec3| match xform {
+                Some(xform) => {
+                    let v = xform.apply(document::types::Vector3::new(p.x, p.y, p.z));
+                    glam::DVec3::new(v.x, v.y, v.z)
+                }
+                None => p,
             };
-            if lod.indices.len() < 3 {
-                continue;
-            }
+            // A box of the set's own space as one of model space.
+            let world_box = |lo: [f64; 3], hi: [f64; 3]| {
+                if xform.is_none() {
+                    return (lo, hi);
+                }
+                let mut out = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                for corner in 0..8 {
+                    let pick = |k: usize| if corner >> k & 1 == 0 { lo[k] } else { hi[k] };
+                    let p = to_world(glam::DVec3::new(pick(0), pick(1), pick(2)));
+                    for (k, value) in p.to_array().into_iter().enumerate() {
+                        out.0[k] = out.0[k].min(value);
+                        out.1[k] = out.1[k].max(value);
+                    }
+                }
+                out
+            };
             if !frustum.aabb_intersects(
                 [
                     set.world_aabb[0] as f64,
@@ -589,6 +621,99 @@ impl Scene {
                     set.z_aabb[1] as f64,
                 ],
             ) {
+                continue;
+            }
+            if let Some(snaps) = set.brep_snaps.as_deref().filter(|_| {
+                modes.edge_nearest || modes.edge_perpendicular || modes.edge_centre
+            }) {
+                let (edges, lows) = set.geometry_edges();
+                let point = |i: usize| {
+                    let high = edges[i];
+                    let low = lows.get(i).copied().unwrap_or([0.0; 3]);
+                    to_world(glam::DVec3::new(
+                        high[0] as f64 + low[0] as f64,
+                        high[1] as f64 + low[1] as f64,
+                        high[2] as f64 + low[2] as f64,
+                    ))
+                };
+                // Centre, unit normal and radius in model space.
+                let circles: Vec<(glam::DVec3, glam::DVec3, f64)> = if modes.edge_centre {
+                    snaps
+                        .circles
+                        .iter()
+                        .filter_map(|(c, n, r)| {
+                            let (c, n) = (glam::DVec3::from_array(*c), glam::DVec3::from_array(*n));
+                            let centre = to_world(c);
+                            let normal = (to_world(c + n) - centre).normalize_or_zero();
+                            let rim = to_world(c + n.any_orthonormal_vector() * *r);
+                            (normal != glam::DVec3::ZERO).then(|| (centre, normal, rim.distance(centre)))
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                // Only the drawn edges: the isolines that follow them are no edges.
+                for i in 0..snaps.edge_verts.min(edges.len()) / 2 {
+                    let (a, b) = (point(2 * i), point(2 * i + 1));
+                    if !(a.is_finite() && b.is_finite()) {
+                        continue;
+                    }
+                    let (Some(sa), Some(sb)) = (project(a), project(b)) else {
+                        continue;
+                    };
+                    if cursor[0] < sa[0].min(sb[0]) - aperture_px
+                        || cursor[0] > sa[0].max(sb[0]) + aperture_px
+                        || cursor[1] < sa[1].min(sb[1]) - aperture_px
+                        || cursor[1] > sa[1].max(sb[1]) + aperture_px
+                    {
+                        continue;
+                    }
+                    let (dx, dy) = (sb[0] - sa[0], sb[1] - sa[1]);
+                    let length2 = dx * dx + dy * dy;
+                    let t = if length2 > 0.0 {
+                        (((cursor[0] - sa[0]) * dx + (cursor[1] - sa[1]) * dy) / length2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let q = [sa[0] + dx * t, sa[1] + dy * t];
+                    let d2 = (q[0] - cursor[0]).powi(2) + (q[1] - cursor[1]).powi(2);
+                    if modes.edge_nearest {
+                        consider(SnapType::Nearest, a.lerp(b, t as f64), q, d2, handle);
+                    }
+                    if d2 < radius2 {
+                        for (centre, normal, radius) in &circles {
+                            let tolerance = 1e-3 * radius;
+                            let on = |p: glam::DVec3| {
+                                (p.distance(*centre) - radius).abs() <= tolerance
+                                    && (p - *centre).dot(*normal).abs() <= tolerance
+                            };
+                            if on(a) && on(b) {
+                                if let Some(screen) = project(*centre) {
+                                    consider(SnapType::Center, *centre, screen, d2, handle);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(base3d) = edge_base {
+                        let ab = b - a;
+                        let along = (base3d - a).dot(ab) / ab.length_squared();
+                        if (0.0..=1.0).contains(&along) {
+                            let foot = a + ab * along;
+                            if let Some(sf) = project(foot) {
+                                let d2 = (sf[0] - cursor[0]).powi(2) + (sf[1] - cursor[1]).powi(2);
+                                consider(SnapType::Perpendicular, foot, sf, d2, handle);
+                            }
+                        }
+                    }
+                }
+            }
+            if !(want_nearest || perp_base.is_some()) {
+                continue;
+            }
+            let Some(lod) = set.geometry_lods().first() else {
+                continue;
+            };
+            if lod.indices.len() < 3 {
                 continue;
             }
             let mut evaluate_triangle = |tri: &[u32]| {
@@ -605,11 +730,11 @@ impl Scene {
                         ok = false;
                         break;
                     };
-                    *slot = glam::DVec3::new(
+                    *slot = to_world(glam::DVec3::new(
                         high[0] as f64 + low[0] as f64,
                         high[1] as f64 + low[1] as f64,
                         high[2] as f64 + low[2] as f64,
-                    );
+                    ));
                     if !slot.is_finite() {
                         ok = false;
                         break;
@@ -636,7 +761,7 @@ impl Scene {
                     let (q, d2, w) = closest_point_on_tri_2d(cursor, sa, sb, sc);
                     if d2 < radius2 {
                         let world = a * w[0] as f64 + b * w[1] as f64 + c * w[2] as f64;
-                        consider(SnapType::NearestFace, world, q, d2, *handle);
+                        consider(SnapType::NearestFace, world, q, d2, handle);
                     }
                 }
                 if let Some(base3d) = perp_base {
@@ -649,7 +774,7 @@ impl Scene {
                                 foot,
                                 sf,
                                 dx * dx + dy * dy,
-                                *handle,
+                                handle,
                             );
                         }
                     }
@@ -661,10 +786,8 @@ impl Scene {
                 bvh.traverse(|node| {
                     let mins = node.mins();
                     let maxs = node.maxs();
-                    if !frustum.aabb_intersects(
-                        [mins.x, mins.y, mins.z],
-                        [maxs.x, maxs.y, maxs.z],
-                    ) {
+                    let (lo, hi) = world_box([mins.x, mins.y, mins.z], [maxs.x, maxs.y, maxs.z]);
+                    if !frustum.aabb_intersects(lo, hi) {
                         return TraversalAction::Prune;
                     }
                     if let Some(tri_idx) = node.leaf_data() {
@@ -2970,7 +3093,7 @@ fn transform_block_mesh_lod_set(
         edge_vert_colors: Vec::new(),
         curved_gens: Default::default(),
         metrics: set.metrics,
-        face_centers: None,
+        brep_snaps: set.brep_snaps.clone(),
         world_aabb: [
             bounds[0] as f32,
             bounds[1] as f32,

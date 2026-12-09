@@ -2167,8 +2167,8 @@ impl Scene {
             }
         }
         set.metrics.translate(delta);
-        if let Some(centers) = &mut set.face_centers {
-            *centers = centers.iter().map(|c| [c[0] + delta[0], c[1] + delta[1], c[2] + delta[2]]).collect();
+        if let Some(snaps) = &mut set.brep_snaps {
+            std::sync::Arc::make_mut(snaps).translate(delta);
         }
         set.recompute_aabb();
     }

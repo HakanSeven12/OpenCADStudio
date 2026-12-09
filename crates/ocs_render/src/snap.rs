@@ -453,6 +453,24 @@ pub struct OtrackHit {
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
+/// Which snaps found live on solid meshes are wanted ([`crate::scene::Scene::solid_mesh_snaps`]):
+/// the two 3D face modes, and the 2D modes a solid's drawn edges answer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SolidMeshSnapModes {
+    pub face_perpendicular: bool,
+    pub face_nearest: bool,
+    pub edge_perpendicular: bool,
+    pub edge_nearest: bool,
+    /// The centre of a circular edge, found with the cursor on its rim.
+    pub edge_centre: bool,
+}
+
+impl SolidMeshSnapModes {
+    pub fn any(&self) -> bool {
+        self.face_perpendicular || self.face_nearest || self.edge_perpendicular || self.edge_nearest || self.edge_centre
+    }
+}
+
 /// The paper-space mask of the floating viewport being edited.
 #[derive(Clone)]
 pub struct ViewportSnapClip {
@@ -934,6 +952,18 @@ impl Snapper {
     /// Whether 3D snap mode `t` can fire: master on and mode configured.
     pub fn is_on_3d(&self, t: SnapType) -> bool {
         self.snap3d_enabled && self.enabled3d.contains(&t)
+    }
+
+    /// The solid mesh snaps the running modes ask for.
+    pub fn solid_mesh_modes(&self) -> SolidMeshSnapModes {
+        let on = |t| self.snap_enabled && self.is_on(t);
+        SolidMeshSnapModes {
+            face_perpendicular: self.is_on_3d(SnapType::FacePerpendicular),
+            face_nearest: self.is_on_3d(SnapType::NearestFace),
+            edge_perpendicular: on(SnapType::Perpendicular),
+            edge_nearest: on(SnapType::Nearest),
+            edge_centre: on(SnapType::Center),
+        }
     }
 
     pub fn toggle_3d(&mut self, t: SnapType) {

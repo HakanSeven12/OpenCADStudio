@@ -39,6 +39,7 @@ pub fn tessellate_sat(
     let mut normals: Vec<[f32; 3]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     let mut edges: Vec<[f64; 3]> = Vec::new();
+    let mut isoline_points: Vec<[f64; 3]> = Vec::new();
     let mut edge_colors: Vec<Option<[f32; 4]>> = Vec::new();
     let mut triangle_materials = Vec::new();
     let mut triangle_colors = Vec::new();
@@ -86,6 +87,7 @@ pub fn tessellate_sat(
     // A face Solidcore cannot mesh leaves a hole, the same as one that never read — so both
     // are counted before calling the mesh whole.
     let mut undrawn = 0usize;
+    let mut snaps = crate::scene::model::mesh_model::BrepSnaps::default();
     for body in &bodies {
         let tolerance = DisplayTolerance::new(max_angle)
             .with_isolines(isolines, planar_isolines)
@@ -95,6 +97,8 @@ pub fn tessellate_sat(
             continue;
         };
         undrawn += mesh.missing_faces.len();
+        // Kept now: reading the body again for every solid on open took longer than the meshing.
+        snaps.extend(solid_model::brep_snaps(&body.brep, &mesh.edges));
         for face in &mesh.triangle_faces {
             let record = body.face_records.get(*face as usize).map(|r| *r as i32);
             triangle_materials.push(record.and_then(|record| face_materials.get(&record).copied()));
@@ -116,10 +120,12 @@ pub fn tessellate_sat(
         }
         for (_, points) in &mesh.isolines {
             for segment in points.windows(2) {
-                edges.extend_from_slice(segment);
+                isoline_points.extend_from_slice(segment);
             }
         }
     }
+    // After every body's edges, so the edge colours and the snapped edges are the first ones.
+    edges.extend(isoline_points);
     if indices.is_empty() {
         return None;
     }
@@ -145,12 +151,7 @@ pub fn tessellate_sat(
             }
         }
     }
-    // What snapping asks of the body ([`crate::entities::solid3d::acis_record`]'s one whole
-    // body), kept now: reading it again for every solid on open took longer than the meshing.
-    set.face_centers = Some(match bodies.as_slice() {
-        [single] if loss.is_empty() => solid_model::face_centers(&single.brep).into(),
-        _ => std::sync::Arc::from([]),
-    });
+    set.brep_snaps = Some(std::sync::Arc::new(snaps));
     set.curved_gens = curved_gens.into();
     if edge_colors.iter().any(Option::is_some) {
         set.edge_vert_colors = edge_colors;

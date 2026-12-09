@@ -1214,6 +1214,7 @@ impl XrefManagerPanel {
             let extra = self.ifc_details.as_ref().filter(|state| {
                 entry
                     .is_some_and(|e| e.key == state.row.key && e.saved_path == state.row.saved_path)
+                    && super::ifc_xref_details::has_content(state)
             });
             // Preserve the usual file-property order. IFC-specific drawing
             // controls follow in the same scrolling Details pane; pending

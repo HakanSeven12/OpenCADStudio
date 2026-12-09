@@ -67,21 +67,37 @@ fn warning(value: String) -> Element<'static, Message> {
         .into()
 }
 
+/// Show IFC-specific details only when they explain a choice, an ongoing
+/// source check, a diagnostic or an attachment requiring attention.
+pub fn has_content(state: &IfcDetailsState) -> bool {
+    state.legacy
+        || state.loading
+        || state.geometry_warning
+        || state.error.is_some()
+        || !state.warnings.is_empty()
+        || state.affected_dimensions > 0
+        || state.affected_points > 0
+        || state.expected_dimensions > 0
+        || state.expected_points > 0
+        || state
+            .accepted_diagnostics
+            .as_ref()
+            .is_some_and(|d| d.geometry_warning || !d.messages.is_empty())
+}
+
 pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
+    if !has_content(state) {
+        return iced::widget::Space::new().height(0).into();
+    }
     let mut rows =
         column![kit::section_bar(crate::tr!("ifc-xref", "section"), vec![])].spacing(km::TOOL_GAP);
-    let used = if state.legacy {
-        crate::tr!("ifc-xref", "legacy-used")
-    } else {
-        crate::tr!("ifc-xref", "current-used")
-    };
-    rows = rows.push(kit::row_view(
-        kit::name_text(crate::tr!("ifc-xref", "used-method")),
-        kit::value_cell(used, false),
-        false,
-        None,
-    ));
     if state.legacy {
+        rows = rows.push(kit::row_view(
+            kit::name_text(crate::tr!("ifc-xref", "used-method")),
+            kit::value_cell(crate::tr!("ifc-xref", "legacy-used"), false),
+            false,
+            None,
+        ));
         rows = rows.push(body(crate::tr!("ifc-xref", "new-method")));
     }
     if let Some(d) = state.accepted_diagnostics.as_ref().filter(|d| {
@@ -308,11 +324,8 @@ mod tests {
             );
             let mut ui = Simulator::with_size(iced::Settings::default(), (800., 760.), view);
             let properties_y = ui.find(crate::t!("Found At").as_ref()).unwrap().bounds().y;
-            let method_y = ui
-                .find(crate::tr!("ifc-xref", "used-method").as_str())
-                .unwrap()
-                .bounds()
-                .y;
+            let method_label = crate::tr!("ifc-xref", "section");
+            let method_y = ui.find(method_label.as_str()).unwrap().bounds().y;
             assert!(
                 properties_y < method_y,
                 "the ordinary file properties precede IFC drawing controls"
@@ -331,7 +344,7 @@ mod tests {
                     "clipped method choice"
                 );
             }
-            for label in [crate::tr!("ifc-xref", "used-method")] {
+            for label in [method_label] {
                 let target = ui.find(label.as_str()).unwrap();
                 let visible = target
                     .visible_bounds()
@@ -342,6 +355,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn ifc_xref_current_method_hides_clean_section_but_keeps_warnings_and_repairs() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = state();
+        state.legacy = false;
+        state.selected = Some(DrawingMethod::Current);
+        state.remembered = state.selected;
+        state.geometry_warning = false;
+        state.known_affected_objects = None;
+        state.warnings.clear();
+        state.affected_dimensions = 0;
+        state.affected_points = 0;
+        state.expected_dimensions = 0;
+        state.expected_points = 0;
+        state.details_open = false;
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500., 400.), content(&state));
+        assert!(
+            ui.find(crate::tr!("ifc-xref", "section").as_str()).is_err(),
+            "a healthy current reference needs no extra IFC section"
+        );
+        drop(ui);
+        state.geometry_warning = true;
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500., 400.), content(&state));
+        assert!(ui.find(crate::tr!("ifc-xref", "section").as_str()).is_ok());
+        assert!(ui
+            .find(crate::tr!("ifc-xref", "geometry-warning").as_str())
+            .is_ok());
+        assert!(
+            ui.find(crate::tr!("ifc-xref", "used-method").as_str())
+                .is_err(),
+            "warnings do not require a redundant current-method row"
+        );
+        drop(ui);
+        state.geometry_warning = false;
+        state.affected_dimensions = 1;
+        state.affected_points = 1;
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500., 400.), content(&state));
+        ui.click(crate::tr!("ifc-xref", "show-dimensions").as_str())
+            .unwrap();
+        assert!(ui
+            .into_messages()
+            .any(|m| matches!(m, Message::Xref(XrefMsg::IfcShowAffected(_, false)))));
     }
 
     #[test]

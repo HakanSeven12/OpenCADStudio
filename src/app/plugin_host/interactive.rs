@@ -578,6 +578,15 @@ impl crate::command::PluginCommand for PluginProcessInteractiveAdapter {
         let Some(event) = self.pending.take() else {
             return crate::command::CmdResult::NeedPoint;
         };
+        // API v52 (stage S09): a pick on an object of a registered kind is
+        // answered as a reference, with the picked element's slot where the
+        // host can name one; every other pick keeps the legacy event. The
+        // upgrade reads the drawing behind the step only.
+        let event = crate::plugin::picks::upgrade_pick_event(
+            host.document(),
+            self.process.manifest().api_version,
+            event,
+        );
         let result = self
             .process
             .interactive_event_hosted(host, self.command_id, event)

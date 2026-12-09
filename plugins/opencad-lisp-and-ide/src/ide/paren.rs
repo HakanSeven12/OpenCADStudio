@@ -50,25 +50,50 @@ pub struct ParenToken {
     pub is_open: bool, // true for '(', false for ')'
 }
 
+pub fn floor_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 /// Converts a 0-based (line, byte_col) position into a 0-based byte offset in `text`.
 pub fn pos_to_offset(text: &str, target_line: usize, target_col: usize) -> usize {
-    let mut current_line = 0;
-    let mut line_start = 0;
-    for (i, b) in text.bytes().enumerate() {
+    let bytes = text.as_bytes();
+    let mut current_line = 0usize;
+    let mut line_start = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
         if current_line == target_line {
-            return (line_start + target_col).min(text.len());
+            let mut line_end = i;
+            while line_end < bytes.len() && bytes[line_end] != b'\n' {
+                line_end += 1;
+            }
+            if line_end > line_start && bytes[line_end - 1] == b'\r' {
+                line_end -= 1;
+            }
+            let clamped = (line_start + target_col).min(line_end);
+            return floor_char_boundary(text, clamped);
         }
         if b == b'\n' {
             current_line += 1;
             line_start = i + 1;
         }
     }
-    (line_start + target_col).min(text.len())
+    if current_line == target_line {
+        let mut line_end = bytes.len();
+        if line_end > line_start && bytes[line_end - 1] == b'\r' {
+            line_end -= 1;
+        }
+        let clamped = (line_start + target_col).min(line_end);
+        return floor_char_boundary(text, clamped);
+    }
+    text.len()
 }
 
 /// Converts a 0-based byte offset into a 0-based (line, byte_col) position.
 pub fn offset_to_pos(text: &str, target_offset: usize) -> (usize, usize) {
-    let target_offset = target_offset.min(text.len());
+    let target_offset = floor_char_boundary(text, target_offset);
     let mut line = 0;
     let mut col = 0;
     for (i, b) in text.bytes().enumerate() {
@@ -393,21 +418,26 @@ pub fn sexpr_preview_at_bp(
     if bp.line == 0 || bp.col == 0 {
         return None;
     }
-    let start_off = pos_to_offset(text, bp.line - 1, bp.col - 1);
+    let start_off = floor_char_boundary(text, pos_to_offset(text, bp.line - 1, bp.col - 1));
     if start_off >= text.len() || text.as_bytes()[start_off] != b'(' {
         return None;
     }
     let slice = if let Some((_, (end_l0, end_c0_after))) =
         find_matching_paren_range(text, bp.line - 1, bp.col - 1)
     {
-        let end_off = pos_to_offset(text, end_l0, end_c0_after).min(text.len());
-        &text[start_off..end_off]
+        let end_off = floor_char_boundary(text, pos_to_offset(text, end_l0, end_c0_after).min(text.len()));
+        if end_off >= start_off {
+            &text[start_off..end_off]
+        } else {
+            &text[start_off..]
+        }
     } else {
         &text[start_off..]
     };
     let first_line = slice.lines().next().unwrap_or("").trim();
-    if first_line.len() > 36 {
-        Some(format!("{}...)", &first_line[..33]))
+    if first_line.chars().count() > 36 {
+        let prefix: String = first_line.chars().take(33).collect();
+        Some(format!("{prefix}...)"))
     } else if slice.contains('\n') && !first_line.ends_with(')') {
         Some(format!("{first_line} ...)"))
     } else {
@@ -749,13 +779,21 @@ pub fn compute_lisp_line_indent(prefix: &str, trimmed_line_rest: &str) -> Option
 }
 
 /// Computes the target space indentation when the user presses `Enter` at `cursor_offset` in `text`.
-pub fn compute_lisp_indent_at_offset(text: &str, cursor_offset: usize) -> usize {
-    let cursor_offset = cursor_offset.min(text.len());
+pub fn compute_lisp_indent_at_offset_with_options(
+    text: &str,
+    cursor_offset: usize,
+    options: &LispFormatOptions,
+) -> usize {
+    let cursor_offset = floor_char_boundary(text, cursor_offset);
     let prefix = &text[..cursor_offset];
     let after = &text[cursor_offset..];
     let line_end = after.find(['\r', '\n']).unwrap_or(after.len());
     let rest_of_line = after[..line_end].trim_start_matches([' ', '\t']);
-    compute_lisp_line_indent(prefix, rest_of_line).unwrap_or(0)
+    compute_lisp_line_indent_with_options(prefix, rest_of_line, options).unwrap_or(0)
+}
+
+pub fn compute_lisp_indent_at_offset(text: &str, cursor_offset: usize) -> usize {
+    compute_lisp_indent_at_offset_with_options(text, cursor_offset, &LispFormatOptions::default())
 }
 
 /// Normalizes intra-line whitespace in a single line of OpenCAD LISP code (assuming leading
@@ -858,9 +896,12 @@ pub fn normalize_lisp_line_whitespace_with_options(
             continue;
         }
 
-        // 5. Opening paren `(` — preceded by space if after an atom, string, or `)`, never after `(`, `'`, `` ` ``, `,`
+        // 5. Opening paren `(` — preceded by space if after an atom, string, or `)`, never after `(`, `'`, `` ` ``, `,`, `,@`
         if b == b'(' {
-            if !out.is_empty() && !out.ends_with(['(', '\'', '`', ',', '@', ' ']) {
+            if !out.is_empty()
+                && !out.ends_with(['(', '\'', '`', ',', ' '])
+                && !out.ends_with(",@")
+            {
                 out.push(' ');
             }
             pending_space = false;
@@ -871,7 +912,15 @@ pub fn normalize_lisp_line_whitespace_with_options(
 
         // 6. Quote / Backquote / Comma prefix `'`, `` ` ``, `,`
         if b == b'\'' || b == b'`' || b == b',' {
-            if !out.is_empty() && !out.ends_with(['(', '\'', '`', ',', '#', ' ']) {
+            let after_reader_hash = b == b'\''
+                && out.ends_with('#')
+                && (out.len() == 1
+                    || out[..out.len() - 1].ends_with(['(', '\'', '`', ',', ' '])
+                    || out[..out.len() - 1].ends_with(",@"));
+            if !out.is_empty()
+                && !out.ends_with(['(', '\'', '`', ',', ' '])
+                && !after_reader_hash
+            {
                 out.push(' ');
             }
             pending_space = false;
@@ -887,7 +936,10 @@ pub fn normalize_lisp_line_whitespace_with_options(
 
         // 7. String literal start `"`
         if b == b'"' {
-            if !out.is_empty() && !out.ends_with(['(', '\'', '`', ',', ' ']) {
+            if !out.is_empty()
+                && !out.ends_with(['(', '\'', '`', ',', ' '])
+                && !out.ends_with(",@")
+            {
                 out.push(' ');
             }
             pending_space = false;
@@ -1222,6 +1274,14 @@ impl LispForm {
         matches!(self, LispForm::LineComment { .. } | LispForm::BlockComment { .. })
     }
 
+    pub fn has_comment(&self) -> bool {
+        match self {
+            LispForm::LineComment { .. } | LispForm::BlockComment { .. } => true,
+            LispForm::List { elements, .. } => elements.iter().any(|e| e.has_comment()),
+            _ => false,
+        }
+    }
+
     pub fn to_single_line(&self) -> String {
         match self {
             LispForm::Atom { text, .. } => text.clone(),
@@ -1261,7 +1321,10 @@ pub fn parse_lisp_forms(tokens: &[LispToken]) -> Vec<LispForm> {
 
 fn parse_single_form(tokens: &[LispToken], i: &mut usize, prefix: Option<String>) -> Option<LispForm> {
     if *i >= tokens.len() {
-        return None;
+        return prefix.map(|text| LispForm::Atom {
+            text,
+            newlines_before: 0,
+        });
     }
 
     let tok = &tokens[*i];
@@ -1269,6 +1332,12 @@ fn parse_single_form(tokens: &[LispToken], i: &mut usize, prefix: Option<String>
 
     match &tok.kind {
         TokenKind::LineComment(s) => {
+            if let Some(p) = prefix {
+                return Some(LispForm::Atom {
+                    text: p,
+                    newlines_before,
+                });
+            }
             let s_clone = s.clone();
             *i += 1;
             Some(LispForm::LineComment {
@@ -1277,6 +1346,12 @@ fn parse_single_form(tokens: &[LispToken], i: &mut usize, prefix: Option<String>
             })
         }
         TokenKind::BlockComment(s) => {
+            if let Some(p) = prefix {
+                return Some(LispForm::Atom {
+                    text: p,
+                    newlines_before,
+                });
+            }
             let s_clone = s.clone();
             *i += 1;
             Some(LispForm::BlockComment {
@@ -1309,9 +1384,15 @@ fn parse_single_form(tokens: &[LispToken], i: &mut usize, prefix: Option<String>
             })
         }
         TokenKind::Prefix(p) => {
-            let p_clone = p.clone();
+            let combined = match prefix {
+                Some(mut outer) => {
+                    outer.push_str(p);
+                    outer
+                }
+                None => p.clone(),
+            };
             *i += 1;
-            parse_single_form(tokens, i, Some(p_clone))
+            parse_single_form(tokens, i, Some(combined))
         }
         TokenKind::OpenParen => {
             *i += 1;
@@ -1340,12 +1421,26 @@ fn parse_single_form(tokens: &[LispToken], i: &mut usize, prefix: Option<String>
             })
         }
         TokenKind::CloseParen => {
+            if let Some(p) = prefix {
+                return Some(LispForm::Atom {
+                    text: p,
+                    newlines_before,
+                });
+            }
             *i += 1;
             Some(LispForm::Atom {
                 text: ")".to_string(),
                 newlines_before,
             })
         }
+    }
+}
+
+fn format_keyword(kw: &str, options: &LispFormatOptions) -> String {
+    if options.downcase_builtins {
+        kw.to_ascii_lowercase()
+    } else {
+        kw.to_string()
     }
 }
 
@@ -1372,32 +1467,60 @@ fn render_defun(
         return;
     }
 
-    let defun_elem = &elements[non_comment_indices[0]];
-    out.push_str(&defun_elem.to_single_line());
+    let header_end_idx = non_comment_indices
+        .get(2)
+        .copied()
+        .or_else(|| non_comment_indices.last().copied())
+        .unwrap_or(0);
 
-    if non_comment_indices.len() > 1 {
-        out.push(' ');
-        let name_elem = &elements[non_comment_indices[1]];
-        out.push_str(&name_elem.to_single_line());
+    for (idx, elem) in elements[..=header_end_idx].iter().enumerate() {
+        match elem {
+            LispForm::LineComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with(['(', ' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+                out.push('\n');
+            }
+            LispForm::BlockComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with(['(', ' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+            }
+            _ => {
+                if idx > 0 && !out.ends_with(['(', ' ', '\n']) {
+                    out.push(' ');
+                }
+                if idx == non_comment_indices[0] {
+                    if let LispForm::Atom { text, .. } = elem {
+                        out.push_str(&format_keyword(text, options));
+                    } else {
+                        out.push_str(&elem.to_single_line());
+                    }
+                } else if !elem.has_comment() {
+                    out.push_str(&elem.to_single_line());
+                } else {
+                    render_form_reflowed(elem, out, options);
+                }
+            }
+        }
     }
 
-    if non_comment_indices.len() > 2 {
-        out.push(' ');
-        let params_elem = &elements[non_comment_indices[2]];
-        out.push_str(&params_elem.to_single_line());
-    }
-
-    let after_params = if non_comment_indices.len() > 2 {
-        non_comment_indices[2] + 1
-    } else {
-        elements.len()
-    };
-
+    let after_params = header_end_idx + 1;
     let has_body = after_params < elements.len();
     if has_body {
         for elem in &elements[after_params..] {
             if let LispForm::LineComment { text, newlines_before: 0 } = elem {
-                if !out.ends_with(' ') {
+                if !out.ends_with([' ', '\n']) {
                     out.push(' ');
                 }
                 out.push_str(text);
@@ -1420,6 +1543,7 @@ fn render_defun(
 
 fn render_progn(
     prefix: Option<&str>,
+    head_kw: &str,
     elements: &[LispForm],
     out: &mut String,
     options: &LispFormatOptions,
@@ -1427,7 +1551,8 @@ fn render_progn(
     if let Some(p) = prefix {
         out.push_str(p);
     }
-    out.push_str("(progn");
+    out.push('(');
+    out.push_str(&format_keyword(head_kw, options));
     if elements.len() <= 1 {
         out.push(')');
         return;
@@ -1465,7 +1590,7 @@ fn render_loop(
         out.push_str(p);
     }
     out.push('(');
-    out.push_str(loop_kw);
+    out.push_str(&format_keyword(loop_kw, options));
 
     let mut nc = Vec::new();
     for (i, elem) in elements.iter().enumerate() {
@@ -1475,17 +1600,50 @@ fn render_loop(
     }
 
     let header_arg_count = if loop_kw.eq_ignore_ascii_case("foreach") { 2 } else { 1 };
-    let mut last_header_idx = 0;
-    for &idx in nc.iter().skip(1).take(header_arg_count) {
-        out.push(' ');
-        out.push_str(&elements[idx].to_single_line());
-        last_header_idx = idx;
+    let header_end_idx = nc.get(header_arg_count).copied().or_else(|| nc.last().copied()).unwrap_or(0);
+    let head_idx = nc.first().copied().unwrap_or(0);
+
+    for (idx, elem) in elements[head_idx + 1..=header_end_idx].iter().enumerate() {
+        let _ = idx;
+        match elem {
+            LispForm::LineComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+                out.push('\n');
+            }
+            LispForm::BlockComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+            }
+            _ => {
+                if !out.ends_with([' ', '\n', '(']) {
+                    out.push(' ');
+                }
+                if !elem.has_comment() {
+                    out.push_str(&elem.to_single_line());
+                } else {
+                    render_form_reflowed(elem, out, options);
+                }
+            }
+        }
     }
 
-    let body_start = if last_header_idx > 0 { last_header_idx + 1 } else { elements.len() };
+    let body_start = header_end_idx + 1;
     for elem in &elements[body_start..] {
         if let LispForm::LineComment { text, newlines_before: 0 } = elem {
-            if !out.ends_with(' ') {
+            if !out.ends_with([' ', '\n']) {
                 out.push(' ');
             }
             out.push_str(text);
@@ -1506,6 +1664,7 @@ fn render_loop(
 
 fn render_cond(
     prefix: Option<&str>,
+    head_kw: &str,
     elements: &[LispForm],
     out: &mut String,
     options: &LispFormatOptions,
@@ -1513,13 +1672,22 @@ fn render_cond(
     if let Some(p) = prefix {
         out.push_str(p);
     }
-    out.push_str("(cond");
+    out.push('(');
+    out.push_str(&format_keyword(head_kw, options));
     if elements.len() <= 1 {
         out.push(')');
         return;
     }
 
     for elem in &elements[1..] {
+        if let LispForm::LineComment { text, newlines_before: 0 } = elem {
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
+            out.push_str(text);
+            out.push('\n');
+            continue;
+        }
         if !out.ends_with('\n') {
             out.push('\n');
         }
@@ -1529,7 +1697,7 @@ fn render_cond(
             }
             out.push('(');
             let c_nc: Vec<_> = c_elems.iter().filter(|e| !e.is_comment()).collect();
-            if !*close_on_newline && !*has_internal_newlines && c_nc.len() <= 2 && elem.to_single_line().len() <= 50 {
+            if !elem.has_comment() && !*close_on_newline && !*has_internal_newlines && c_nc.len() <= 2 && elem.to_single_line().len() <= 50 {
                 for (idx, ce) in c_elems.iter().enumerate() {
                     if idx > 0 {
                         out.push(' ');
@@ -1573,6 +1741,7 @@ fn render_cond(
 
 fn render_setq(
     prefix: Option<&str>,
+    head_kw: &str,
     elements: &[LispForm],
     close_on_newline: bool,
     out: &mut String,
@@ -1586,35 +1755,53 @@ fn render_setq(
     if let Some(p) = prefix {
         out.push_str(p);
     }
-    out.push_str("(setq ");
+    out.push('(');
+    out.push_str(&format_keyword(head_kw, options));
+    out.push(' ');
 
     let mut nc_idx = 1;
     let mut first_pair = true;
 
     for elem in elements.iter().skip(1) {
-        if let LispForm::LineComment { text, newlines_before } = elem {
-            if *newlines_before == 0 {
-                if !out.ends_with(' ') {
-                    out.push(' ');
-                }
-                out.push_str(text);
-                out.push('\n');
-            } else {
-                if !out.ends_with('\n') {
+        match elem {
+            LispForm::LineComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
                     out.push('\n');
                 }
                 out.push_str(text);
                 out.push('\n');
+                continue;
             }
-            continue;
+            LispForm::BlockComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+                continue;
+            }
+            _ => {}
         }
 
         if first_pair {
             if nc_idx == 1 {
-                out.push_str(&elem.to_single_line());
+                if !elem.has_comment() {
+                    out.push_str(&elem.to_single_line());
+                } else {
+                    render_form_reflowed(elem, out, options);
+                }
                 nc_idx += 1;
             } else if nc_idx == 2 {
-                out.push(' ');
+                if !out.ends_with([' ', '\n']) {
+                    out.push(' ');
+                }
                 render_form_reflowed(elem, out, options);
                 first_pair = false;
                 nc_idx += 1;
@@ -1624,10 +1811,16 @@ fn render_setq(
                 if !out.ends_with('\n') {
                     out.push('\n');
                 }
-                out.push_str(&elem.to_single_line());
+                if !elem.has_comment() {
+                    out.push_str(&elem.to_single_line());
+                } else {
+                    render_form_reflowed(elem, out, options);
+                }
                 nc_idx += 1;
             } else {
-                out.push(' ');
+                if !out.ends_with([' ', '\n']) {
+                    out.push(' ');
+                }
                 render_form_reflowed(elem, out, options);
                 nc_idx += 1;
             }
@@ -1645,6 +1838,7 @@ fn render_setq(
 
 fn render_if(
     prefix: Option<&str>,
+    head_kw: &str,
     elements: &[LispForm],
     out: &mut String,
     options: &LispFormatOptions,
@@ -1654,6 +1848,7 @@ fn render_if(
         return false;
     }
 
+    let has_comments = elements.iter().any(|e| e.has_comment());
     let single_line = LispForm::List {
         prefix: prefix.map(|s| s.to_string()),
         elements: elements.to_vec(),
@@ -1665,24 +1860,57 @@ fn render_if(
     let then_is_compound = matches!(non_comments[2], LispForm::List { .. });
     let else_is_compound = non_comments.get(3).map_or(false, |e| matches!(e, LispForm::List { .. }));
 
-    if !then_is_compound && !else_is_compound && single_line.len() <= 50 {
+    if !has_comments && !then_is_compound && !else_is_compound && single_line.len() <= 50 {
         return false;
     }
 
     if let Some(p) = prefix {
         out.push_str(p);
     }
-    out.push_str("(if ");
-    out.push_str(&non_comments[1].to_single_line());
-    out.push('\n');
+    out.push('(');
+    out.push_str(&format_keyword(head_kw, options));
+    out.push(' ');
 
-    render_form_reflowed(non_comments[2], out, options);
-
-    if non_comments.len() > 3 {
-        if !out.ends_with('\n') {
-            out.push('\n');
+    let mut nc_idx = 0usize;
+    for elem in &elements[1..] {
+        match elem {
+            LispForm::LineComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+                out.push('\n');
+            }
+            LispForm::BlockComment { text, newlines_before } => {
+                if *newlines_before == 0 {
+                    if !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                } else if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(text);
+            }
+            _ => {
+                nc_idx += 1;
+                if nc_idx == 1 {
+                    if !elem.has_comment() {
+                        out.push_str(&elem.to_single_line());
+                    } else {
+                        render_form_reflowed(elem, out, options);
+                    }
+                } else {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    render_form_reflowed(elem, out, options);
+                }
+            }
         }
-        render_form_reflowed(non_comments[3], out, options);
     }
 
     if !out.ends_with('\n') {
@@ -1725,7 +1953,7 @@ fn render_form_reflowed(form: &LispForm, out: &mut String, options: &LispFormatO
                 return;
             }
 
-            let has_line_comment = elements.iter().any(|e| matches!(e, LispForm::LineComment { .. }));
+            let has_any_comment = elements.iter().any(|e| e.has_comment());
             let single_line = form.to_single_line();
 
             let head_idx = elements.iter().position(|e| !e.is_comment());
@@ -1737,52 +1965,52 @@ fn render_form_reflowed(form: &LispForm, out: &mut String, options: &LispFormatO
                 }
             });
 
-            if let Some(h) = head {
-                if h.eq_ignore_ascii_case("defun") || h.eq_ignore_ascii_case("defun-q") {
-                    render_defun(prefix.as_deref(), elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("progn") {
-                    render_progn(prefix.as_deref(), elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("while")
-                    || h.eq_ignore_ascii_case("repeat")
-                    || h.eq_ignore_ascii_case("foreach")
-                {
-                    render_loop(prefix.as_deref(), h, elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("cond") {
-                    render_cond(prefix.as_deref(), elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("setq") || h.eq_ignore_ascii_case("set") {
-                    if render_setq(prefix.as_deref(), elements, *close_on_newline, out, options) {
+            if prefix.is_none() {
+                if let Some(h) = head {
+                    if h.eq_ignore_ascii_case("defun") || h.eq_ignore_ascii_case("defun-q") {
+                        render_defun(prefix.as_deref(), elements, out, options);
                         return;
                     }
-                }
-                if h.eq_ignore_ascii_case("if") {
-                    if render_if(prefix.as_deref(), elements, out, options) {
+                    if h.eq_ignore_ascii_case("progn") {
+                        render_progn(prefix.as_deref(), h, elements, out, options);
                         return;
+                    }
+                    if h.eq_ignore_ascii_case("while")
+                        || h.eq_ignore_ascii_case("repeat")
+                        || h.eq_ignore_ascii_case("foreach")
+                    {
+                        render_loop(prefix.as_deref(), h, elements, out, options);
+                        return;
+                    }
+                    if h.eq_ignore_ascii_case("cond") {
+                        render_cond(prefix.as_deref(), h, elements, out, options);
+                        return;
+                    }
+                    if h.eq_ignore_ascii_case("setq") {
+                        if render_setq(prefix.as_deref(), h, elements, *close_on_newline, out, options) {
+                            return;
+                        }
+                    }
+                    if h.eq_ignore_ascii_case("if") {
+                        if render_if(prefix.as_deref(), h, elements, out, options) {
+                            return;
+                        }
                     }
                 }
             }
 
             let is_compact_head = head.map_or(false, |h| {
                 matches!(
-                    h,
+                    h.to_ascii_lowercase().as_str(),
                     "+" | "-" | "*" | "/" | "=" | "/=" | "<" | ">" | "<=" | ">="
                         | "1+" | "1-" | "not" | "null" | "car" | "cdr" | "cadr" | "caddr" | "cons" | "list"
                 )
             });
             let all_simple = elements.iter().all(|e| matches!(e, LispForm::Atom { .. } | LispForm::StringLiteral { .. }));
 
-            // Compact operator expressions (e.g. (+ 1 2)) are joined into plane style
-            if is_compact_head && all_simple && !has_line_comment && single_line.len() <= 60 {
-                if let Some(p) = prefix {
-                    out.push_str(p);
-                }
+            // Compact operator expressions (e.g. (+ 1 2)) are joined into plane style.
+            // `single_line` already includes `prefix`.
+            if is_compact_head && all_simple && !has_any_comment && single_line.len() <= 60 {
                 out.push_str(&single_line);
                 return;
             }
@@ -1814,13 +2042,13 @@ fn render_form_reflowed(form: &LispForm, out: &mut String, options: &LispFormatO
             }
 
             // Short atomic list without comments -> Plane style
-            if !has_line_comment && !*has_internal_newlines && !*close_on_newline && single_line.len() <= 60 {
+            if !has_any_comment && !*has_internal_newlines && !*close_on_newline && single_line.len() <= 60 {
                 out.push_str(&single_line);
                 return;
             }
 
             // Also line-join fragmented atoms like (\n + \n 1 \n 2 \n) if all elements are simple atoms!
-            if !has_line_comment && all_simple && single_line.len() <= 50 {
+            if !has_any_comment && all_simple && single_line.len() <= 50 {
                 out.push_str(&single_line);
                 return;
             }
@@ -1900,6 +2128,14 @@ pub fn format_lisp_line_range_indent_only(
 
         let trimmed_start = raw_line.trim_start_matches([' ', '\t']);
         if trimmed_start.is_empty() {
+            if is_in_multiline_string_or_block_comment(&out) {
+                if idx > 0 {
+                    out.push('\n');
+                }
+                out.push_str(raw_line);
+                consecutive_blank_lines = 0;
+                continue;
+            }
             consecutive_blank_lines += 1;
             if consecutive_blank_lines > 2 {
                 continue;
@@ -1943,18 +2179,25 @@ pub fn format_lisp_line_range_with_options(
     end_line: usize,
     options: &LispFormatOptions,
 ) -> String {
-    if options.structural_reflow {
+    let preserve_crlf = text.contains("\r\n");
+    let formatted = if options.structural_reflow {
         if start_line == 0 && end_line == usize::MAX {
             let reflowed = reflow_lisp_text(text, options);
-            return format_lisp_line_range_indent_only(&reflowed, 0, usize::MAX, options);
+            format_lisp_line_range_indent_only(&reflowed, 0, usize::MAX, options)
         } else {
+            let has_trailing_newline = text.ends_with('\n');
             let lines: Vec<&str> = text.lines().collect();
+            let mut result = None;
             if !lines.is_empty() {
                 let s_line = start_line.min(lines.len() - 1);
                 let e_line = end_line.min(lines.len() - 1);
                 if s_line <= e_line {
+                    let prefix_before_selection = lines[..s_line].join("\n");
                     let selected_slice = lines[s_line..=e_line].join("\n");
-                    if is_parens_balanced(&selected_slice) {
+                    if !is_in_multiline_string_or_block_comment(&prefix_before_selection)
+                        && !is_in_multiline_string_or_block_comment(&selected_slice)
+                        && is_parens_balanced(&selected_slice)
+                    {
                         let reflowed_slice = reflow_lisp_text(&selected_slice, options);
                         let mut rebuilt = String::with_capacity(text.len() + 64);
                         for l in &lines[..s_line] {
@@ -1971,16 +2214,33 @@ pub fn format_lisp_line_range_with_options(
                             }
                             rebuilt.push_str(l);
                         }
+                        if has_trailing_newline && !rebuilt.ends_with('\n') {
+                            rebuilt.push('\n');
+                        }
                         let reflowed_line_count = reflowed_slice.lines().count().max(1);
                         let new_end_line = s_line + reflowed_line_count - 1;
-                        return format_lisp_line_range_indent_only(&rebuilt, s_line, new_end_line, options);
+                        result = Some(format_lisp_line_range_indent_only(
+                            &rebuilt,
+                            s_line,
+                            new_end_line,
+                            options,
+                        ));
                     }
                 }
             }
+            result.unwrap_or_else(|| {
+                format_lisp_line_range_indent_only(text, start_line, end_line, options)
+            })
         }
-    }
+    } else {
+        format_lisp_line_range_indent_only(text, start_line, end_line, options)
+    };
 
-    format_lisp_line_range_indent_only(text, start_line, end_line, options)
+    if preserve_crlf {
+        formatted.replace('\n', "\r\n")
+    } else {
+        formatted
+    }
 }
 
 pub fn format_lisp_line_range(text: &str, start_line: usize, end_line: usize) -> String {
@@ -2403,6 +2663,63 @@ dist   (  distance   pt1   pt2  )
             sexpr_preview_at_bp(code, bp_outer).as_deref(),
             Some("(setq a (+ 1 2) b (* a 3))")
         );
+    }
+
+    #[test]
+    fn formatter_preserves_set_quotes_comments_and_utf8_safety() {
+        // 1. (set ...) must never be rewritten to (setq ...)
+        let set_code = "(set (read \"x\") 1)";
+        assert_eq!(format_lisp_code(set_code), "(set (read \"x\") 1)");
+
+        // 2. Quoted compact list must not duplicate quote prefix (and be idempotent)
+        let quoted = "'(+ 1 2)";
+        assert_eq!(format_lisp_code(quoted), "'(+ 1 2)");
+        assert_eq!(format_lisp_code(&format_lisp_code(quoted)), "'(+ 1 2)");
+        assert_eq!(format_lisp_code("''(1 2)"), "''(1 2)");
+
+        // 3. downcase_builtins = false preserves uppercase keywords
+        let mut opts_keep = LispFormatOptions::default();
+        opts_keep.downcase_builtins = false;
+        let upper = "(IF (= A 1)\n  (PROGN\n    (SETQ B 2))\n  (COND\n    ((= A 2) 3)))";
+        let fmt_keep = format_lisp_code_with_options(upper, &opts_keep);
+        assert!(fmt_keep.contains("(IF "), "{fmt_keep}");
+        assert!(fmt_keep.contains("(PROGN"), "{fmt_keep}");
+        assert!(fmt_keep.contains("(SETQ "), "{fmt_keep}");
+        assert!(fmt_keep.contains("(COND"), "{fmt_keep}");
+
+        // 4. Comments inside (if ...), (defun ...), (setq ...), and short lists are preserved
+        let commented = "(if (= x 1) ; test\n  (princ 1) ; then\n  (princ 2))";
+        let fmt_commented = format_lisp_code(commented);
+        assert!(
+            fmt_commented.contains("(if (= x 1) ; test\n"),
+            "inline condition comment should stay on same line:\n{fmt_commented}"
+        );
+        assert!(fmt_commented.contains("; then"), "{fmt_commented}");
+
+        let fmt_cond = format_lisp_code("(cond ; header\n  ((= a 1) 2))");
+        assert!(fmt_cond.starts_with("(cond ; header\n"), "{fmt_cond}");
+
+        let setq_bc = "(setq a 1 ;| mid |; b 2)";
+        let fmt_bc = format_lisp_code(setq_bc);
+        assert!(fmt_bc.contains(";| mid |;") && fmt_bc.contains("b 2"), "{fmt_bc}");
+
+        let short_bc = "(+ 1 ;| c |; 2)";
+        assert!(format_lisp_code(short_bc).contains(";| c |;"));
+
+        // 5. Multiline string blank lines preserved
+        let ml_str = "(setq s \"a\n\n\nb\")";
+        assert_eq!(format_lisp_code(ml_str), ml_str);
+
+        // 6. UTF-8 preview and pos_to_offset clamping do not panic
+        let utf8_sexpr = "(princ \"你好世界你好世界你好世界你好世界你好世界你好世界你好世界你好世界你好世界你好世界\")";
+        let prev = sexpr_preview_at_bp(utf8_sexpr, crate::ide::protocol::ParenBreakpoint::new(1, 1)).unwrap();
+        assert!(prev.ends_with("...)"), "{prev}");
+        assert_eq!(pos_to_offset("abc\ndef", 0, 999), 3);
+        assert_eq!(offset_to_pos("(princ \"你\")", 9), (0, 8));
+
+        // 7. Quoted data lists with keyword heads are not reflowed as special forms, and CRLF is preserved
+        assert_eq!(format_lisp_code("'(if a b c)"), "'(if a b c)");
+        assert_eq!(format_lisp_code("(progn\r\n(setq a 1))"), "(progn\r\n  (setq a 1)\r\n)");
     }
 }
 

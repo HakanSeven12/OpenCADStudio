@@ -116,22 +116,11 @@ impl<'a> HostSession<'a> {
                 self.app.tabs[self.tab].scene.session.current_layout == "Model",
             )))),
             // 1 is the paper of a layout; a viewport answers with its own
-            // number (the VIEWPORT's id), the Model tab with its tiled one.
-            "CVPORT" => {
-                let scene = &self.app.tabs[self.tab].scene;
-                let id = if scene.session.current_layout == "Model" {
-                    2
-                } else {
-                    scene
-                        .session.active_viewport
-                        .and_then(|handle| match self.document().get_entity(handle) {
-                            Some(document::EntityType::Viewport(viewport)) => Some(viewport.id),
-                            _ => None,
-                        })
-                        .unwrap_or(1)
-                };
-                Some(HostSettingValue::Number(f64::from(id)))
-            }
+            // number (the VIEWPORT's id), the Model tab with the tiled one
+            // that is current (2, 3, … in pane order) – as the CVPORT command.
+            "CVPORT" => Some(HostSettingValue::Number(f64::from(
+                self.app.tabs[self.tab].scene.current_viewport_number(),
+            ))),
             // The current view: its height in drawing units, its centre, and
             // the size of the drawing area in pixels (once it has been drawn).
             "VIEWSIZE" => {

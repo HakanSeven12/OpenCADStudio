@@ -82,8 +82,9 @@ const WEB_ALIAS_KEY: &str = "opencadstudio.aliases";
 /// (SPELL); version 14 the multileader set (MLE, LEAD; LE and MLA retargeted,
 /// MLR / MLAL / QL dropped); version 15 TS (TABLESTYLE) and CT (CTABLESTYLE);
 /// version 16 dropped WO (WIPEOUT has no alias); version 17 DDLTYPE
-/// (LINETYPE); version 19 DST, DDIM and DIMSTY (DIMSTYLE).
-const DEFAULT_ALIASES_VERSION: u32 = 22;
+/// (LINETYPE); version 19 DST, DDIM and DIMSTY (DIMSTYLE); version 23 the
+/// defaults that never had a migration entry.
+const DEFAULT_ALIASES_VERSION: u32 = 23;
 
 #[cfg(target_arch = "wasm32")]
 const WEB_ALIAS_VERSION_KEY: &str = "opencadstudio.aliases.version";
@@ -126,6 +127,27 @@ fn introduced_at(version: u32) -> &'static [(&'static str, &'static str)] {
         20 => &[("-HATCH", "HATCH")],
         21 => &[("-MTEXT", "MTEXT")],
         22 => &[("-TEXT", "TEXT")],
+        // Shipped before the table was versioned, or added later without
+        // an entry here: profiles made before then never received them
+        // (D for DIMSTYLE among them).
+        23 => &[
+            ("AI", "ASSISTANT"), ("ATT", "ATTDEF"), ("B", "BLOCK"), ("BE", "BEDIT"),
+            ("BH", "HATCH"), ("BO", "BOUNDARY"), ("CH", "PROPERTIES"), ("COL", "COLOR"),
+            ("CP", "COPY"), ("CUBE", "NAVVCUBE"), ("CYL", "CYLINDER"), ("D", "DIMSTYLE"),
+            ("DL", "DATALINK"), ("DR", "DRAWORDER"), ("DS", "DSETTINGS"),
+            ("DX", "DATAEXTRACTION"), ("EPDF", "EXPORTPDF"), ("EXP", "EXPORT"),
+            ("FSHOT", "FLATSHOT"), ("GD", "GRADIENT"), ("IAT", "IMAGEATTACH"),
+            ("I", "INSERT"), ("IN", "INTERSECT"), ("JOG", "DIMJOGGED"),
+            ("LINEWEIGHT", "LWEIGHT"), ("LT", "LINETYPE"), ("LTS", "LTSCALE"),
+            ("LW", "LWEIGHT"), ("MLS", "MLEADERSTYLE"), ("MO", "PROPERTIES"),
+            ("MUL", "MULTIPLE"), ("ORBIT", "3DORBIT"), ("OS", "OSNAP"),
+            ("PSOLID", "POLYSOLID"), ("PS", "PSPACE"), ("PU", "PURGE"), ("REN", "RENAME"),
+            ("SEC", "SECTION"), ("SET", "SETVAR"), ("SHA", "SHADEMODE"), ("SN", "SNAP"),
+            ("S", "STRETCH"), ("ST", "STYLE"), ("SU", "SUBTRACT"), ("TB", "TABLE"),
+            ("TH", "THICKNESS"), ("TOR", "TORUS"), ("UNHIDE", "UNISOLATEOBJECTS"),
+            ("UNI", "UNION"), ("VSM", "VISUALSTYLES"), ("V", "VIEW"), ("WE", "WEDGE"),
+            ("W", "WBLOCK"), ("ZIP", "ETRANSMIT"), ("Z", "ZOOM"),
+        ],
         _ => &[],
     }
 }

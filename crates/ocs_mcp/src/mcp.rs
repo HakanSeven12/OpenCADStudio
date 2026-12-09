@@ -17,7 +17,10 @@ use std::{
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::{
+        mpsc::{Receiver, Sender, TryRecvError},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -106,7 +109,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "c330a92d4f5e38a2f38d64d14a0b807bf52c61e205986f5e85aafce2a70cc7eb";
+const TOOL_SCHEMA_DIGEST: &str = "8483d1ecf6aa3eda41a2443f609ea0110c42493515bc343e075aa5bf11271cf5";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -236,14 +239,18 @@ pub(crate) const EXECUTE_OPS: &[&str] = &[
     "batch",
 ];
 use crate::mcp_ops::MAX_BATCH_STEPS;
-const FACADE_TOOL_NAMES: &[&str] = &["ocs_sessions", "ocs_read", "ocs_execute", "ocs_capture"];
-
+/// The tools this server offers, by name, read from the one catalog so a new
+/// tool cannot be listed in one place and forgotten in the other.
 fn available_tool_names() -> Vec<&'static str> {
-    FACADE_TOOL_NAMES
-        .iter()
-        .copied()
-        .chain(crate::mcp_intent::DESCRIPTORS.iter().map(|d| d.name))
-        .collect()
+    tool_definitions_cached()
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Deserialize)]
@@ -396,6 +403,9 @@ struct GuiClient {
 pub(crate) struct Inbound {
     pub(crate) line: String,
     pub(crate) reply: Option<Sender<Option<Value>>>,
+    /// The MCP client this message belongs to: an HTTP session id, or
+    /// "stdio" for the standard streams. Tasks and resources are scoped to it.
+    pub(crate) client: String,
 }
 
 /// Inbox for incoming messages, fed by the stdin reader thread or the HTTP
@@ -443,7 +453,24 @@ impl CancelPump {
                         }
                         return PumpEvent::Cancelled;
                     }
-                    self.backlog.push_back(inbound);
+                    // Stateless requests are answered now: the main loop is
+                    // waiting on the GUI and would otherwise hold them.
+                    let answer = serde_json::from_str::<Value>(&inbound.line)
+                        .ok()
+                        .and_then(|message| answer_without_state(&message));
+                    match answer {
+                        Some(answer) => match inbound.reply {
+                            Some(reply) => {
+                                let _ = reply.send(answer);
+                            }
+                            None => {
+                                if let Some(answer) = answer {
+                                    let _ = write_stdout_line(&answer);
+                                }
+                            }
+                        },
+                        None => self.backlog.push_back(inbound),
+                    }
                 }
                 // Reader gone or input broken: end the wait quietly; the
                 // main loop observes the closed channel right after.
@@ -457,6 +484,16 @@ impl CancelPump {
             }
         }
     }
+}
+
+/// Write one response line to stdout. The main loop and a wait take turns on
+/// the same thread, so the lock is taken per write, not held across the loop.
+fn write_stdout_line(response: &Value) -> std::io::Result<()> {
+    let mut line = response.to_string();
+    line.push('\n');
+    let mut out = io::stdout().lock();
+    out.write_all(line.as_bytes())?;
+    out.flush()
 }
 
 /// MCP request-id key for cancel matching. String and number ids stay
@@ -496,6 +533,8 @@ fn interactive_timeout(wait_seconds: f64) -> bool {
 
 struct BatchExecution {
     id: String,
+    /// The MCP client that made it; another client's id never finds it.
+    client: String,
     request: Value,
     steps: Vec<Value>,
     next: usize,
@@ -522,6 +561,8 @@ struct McpTask {
 
 struct StoredTask {
     expires_at: Instant,
+    /// The MCP client that created it; another client never sees it.
+    client: String,
     task: McpTask,
 }
 
@@ -531,14 +572,24 @@ struct TaskStore {
 }
 
 impl TaskStore {
+    /// A task of the stdio client (tests and the single-client transport).
     fn insert(&mut self, task: McpTask) {
-        self.insert_at(task, Instant::now());
+        self.insert_for("stdio", task);
+    }
+
+    fn insert_for(&mut self, client: &str, task: McpTask) {
+        self.insert_at_for(client, task, Instant::now());
     }
 
     fn insert_at(&mut self, task: McpTask, now: Instant) {
+        self.insert_at_for("stdio", task, now);
+    }
+
+    fn insert_at_for(&mut self, client: &str, task: McpTask, now: Instant) {
         self.evict_expired_at(now);
         self.tasks.push_back(StoredTask {
             expires_at: now + Duration::from_millis(TASK_TTL_MS),
+            client: client.to_string(),
             task,
         });
     }
@@ -548,10 +599,18 @@ impl TaskStore {
     }
 
     fn get_mut_at(&mut self, id: &str, now: Instant) -> Option<&mut McpTask> {
+        self.get_mut_at_for("stdio", id, now)
+    }
+
+    fn get_mut_for(&mut self, client: &str, id: &str) -> Option<&mut McpTask> {
+        self.get_mut_at_for(client, id, Instant::now())
+    }
+
+    fn get_mut_at_for(&mut self, client: &str, id: &str, now: Instant) -> Option<&mut McpTask> {
         self.evict_expired_at(now);
         self.tasks
             .iter_mut()
-            .find(|stored| stored.task.id == id)
+            .find(|stored| stored.task.id == id && stored.client == client)
             .map(|stored| &mut stored.task)
     }
 
@@ -604,8 +663,148 @@ fn decode_uri_segment(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// What the MCP server remembers for each client (HTTP session or stdio):
+/// captures, tiles and manifests are never shared across clients.
 #[derive(Default)]
 struct ResourceStore {
+    clients: HashMap<String, ClientResources>,
+}
+
+impl ResourceStore {
+    fn for_client(&mut self, client: &str) -> &mut ClientResources {
+        self.clients.entry(client.to_string()).or_default()
+    }
+
+    fn of_client(&self, client: &str) -> Option<&ClientResources> {
+        self.clients.get(client)
+    }
+
+    fn get_by_uri(&self, client: &str, uri: &str) -> Option<&CachedSnapshot> {
+        self.of_client(client)?.get_by_uri(uri)
+    }
+
+    fn find_snapshot(
+        &self,
+        client: &str,
+        id: &str,
+        session_id: Option<&str>,
+    ) -> Result<&CachedSnapshot, String> {
+        match self.of_client(client) {
+            Some(resources) => resources.find_snapshot(id, session_id),
+            None => Err(format!("Cached capture not found for '{id}'")),
+        }
+    }
+
+    fn get_layout_manifest(&self, client: &str, session_id: &str, layout: &str) -> Option<&Value> {
+        self.of_client(client)?.get_layout_manifest(session_id, layout)
+    }
+
+    fn latest_snapshot(&self, client: &str, session_id: &str) -> Option<&CachedSnapshot> {
+        let resources = self.of_client(client)?;
+        resources.snapshots.get(resources.latest.get(session_id)?)
+    }
+
+    /// The newest snapshot of `client` that `matches`, in capture order.
+    fn latest_snapshot_where(
+        &self,
+        client: &str,
+        mut matches: impl FnMut(&CachedSnapshot) -> bool,
+    ) -> Option<&CachedSnapshot> {
+        let resources = self.of_client(client)?;
+        resources
+            .order
+            .iter()
+            .rev()
+            .filter_map(|uri| resources.snapshots.get(uri))
+            .find(|snapshot| matches(snapshot))
+    }
+
+    fn pyramid_manifest(&self, client: &str, session_id: &str) -> Option<&Value> {
+        self.of_client(client)?.pyramid_manifests.get(session_id)
+    }
+
+    fn has_pyramid_manifest(&self, client: &str, session_id: &str) -> bool {
+        self.of_client(client)
+            .is_some_and(|resources| resources.pyramid_manifests.contains_key(session_id))
+    }
+
+    fn list_resources(&self, client: &str, active_session_ids: &[String]) -> Vec<Value> {
+        self.of_client(client)
+            .map(|resources| resources.list_resources(active_session_ids))
+            .unwrap_or_default()
+    }
+}
+
+/// The single-client form the tests use: they exercise one captured client.
+#[cfg(test)]
+impl ResourceStore {
+    fn insert(
+        &mut self,
+        session_id: &str,
+        hash: &str,
+        data_base64: String,
+        bytes_len: usize,
+        metadata: Value,
+    ) -> String {
+        self.for_client("stdio")
+            .insert(session_id, hash, data_base64, bytes_len, metadata)
+    }
+
+    fn insert_tile(
+        &mut self,
+        session_id: &str,
+        level: u32,
+        x: u32,
+        y: u32,
+        data_base64: String,
+        bytes_len: usize,
+        metadata: Value,
+    ) -> String {
+        self.for_client("stdio")
+            .insert_tile(session_id, level, x, y, data_base64, bytes_len, metadata)
+    }
+
+    fn insert_tile_for_layout(
+        &mut self,
+        session_id: &str,
+        layout: Option<&str>,
+        level: u32,
+        x: u32,
+        y: u32,
+        data_base64: String,
+        bytes_len: usize,
+        metadata: Value,
+    ) -> String {
+        self.for_client("stdio").insert_tile_for_layout(
+            session_id,
+            layout,
+            level,
+            x,
+            y,
+            data_base64,
+            bytes_len,
+            metadata,
+        )
+    }
+
+    fn insert_pyramid_manifest(&mut self, session_id: &str, manifest: Value) -> String {
+        self.for_client("stdio")
+            .insert_pyramid_manifest(session_id, manifest)
+    }
+
+    fn insert_layout_manifest(
+        &mut self,
+        session_id: &str,
+        layout: &str,
+        manifest: Value,
+    ) -> String {
+        self.for_client("stdio")
+            .insert_layout_manifest(session_id, layout, manifest)
+    }
+}
+
+#[derive(Default)]
+struct ClientResources {
     snapshots: HashMap<String, CachedSnapshot>,
     order: VecDeque<String>,
     latest: HashMap<String, String>,
@@ -618,7 +817,7 @@ struct ResourceStore {
 const MAX_STORED_SNAPSHOTS: usize = 32;
 const MAX_STORED_TILES: usize = 64;
 
-impl ResourceStore {
+impl ClientResources {
     fn insert(
         &mut self,
         session_id: &str,
@@ -1689,15 +1888,20 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("json"))
         .collect();
     paths.sort();
+    {
+        // A descriptor that is gone takes its cached probe with it.
+        let current: std::collections::HashSet<PathBuf> = paths.iter().cloned().collect();
+        probe_cache().lock().unwrap().retain(|path, _| current.contains(path));
+    }
 
     #[cfg(any(windows, target_os = "macos"))]
     let live_pids = live_pids_cached();
     let mut found = Vec::new();
-    for path in paths {
-        if !private_descriptor(&path) {
+    for path in &paths {
+        if !private_descriptor(path) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
         let Ok(descriptor) = serde_json::from_str::<Descriptor>(&text) else {
@@ -1710,7 +1914,7 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         // a spawn, and a newborn pid missing from it must never read "dead".
         // Unknown file age counts as newborn (fail open, probe instead).
         #[cfg(any(windows, target_os = "macos"))]
-        let file_age = std::fs::metadata(&path)
+        let file_age = std::fs::metadata(path)
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|modified| SystemTime::now().duration_since(modified).ok())
@@ -1737,11 +1941,38 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
             None => false,
         };
         if pid_dead {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(path);
             continue;
         }
-        let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1)) else {
-            continue;
+        // Each probe is a TCP round trip with a one-second timeout, and the
+        // MCP loop asks for descriptors on every sessions, resources and
+        // connect call: reuse the answer while the file is unchanged.
+        let stamp = std::fs::metadata(path)
+            .map(|meta| (meta.modified().ok(), meta.len()))
+            .unwrap_or((None, 0));
+        let cached = probe_cache()
+            .lock()
+            .unwrap()
+            .get(path)
+            .filter(|probe| probe.stamp == stamp && probe.at.elapsed() < PROBE_TTL)
+            .map(|probe| probe.state.clone());
+        let state = match cached {
+            Some(state) => state,
+            None => {
+                let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
+                else {
+                    continue;
+                };
+                probe_cache().lock().unwrap().insert(
+                    path.clone(),
+                    CachedProbe {
+                        stamp,
+                        at: Instant::now(),
+                        state: state.clone(),
+                    },
+                );
+                state
+            }
         };
         if state["ok"].as_bool() == Some(true)
             && state["session_id"].as_str() == Some(descriptor.session_id.as_str())
@@ -1750,6 +1981,24 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         }
     }
     Ok(found)
+}
+
+/// What a descriptor last answered, with the file stamp it answered for.
+struct CachedProbe {
+    stamp: (Option<SystemTime>, u64),
+    at: Instant,
+    state: Value,
+}
+
+/// How long a probe answer is reused. Discovery is a TCP round trip per GUI,
+/// up to its one-second timeout; a changed descriptor is probed at once, so
+/// this only bounds how long a hung port can go unretried.
+const PROBE_TTL: Duration = Duration::from_secs(1);
+
+fn probe_cache() -> &'static Mutex<HashMap<PathBuf, CachedProbe>> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<PathBuf, CachedProbe>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn log_file() -> Result<File, String> {
@@ -2161,13 +2410,25 @@ impl GuiClient {
 
     fn execute_batch(
         &mut self,
+        client: &str,
         request: Value,
         wait_seconds: f64,
         pump: &mut CancelPump,
         mcp_id: Option<&Value>,
     ) -> Result<Value, CallError> {
         let id = required_string(&request, "request_id")?.to_owned();
-        let mut batch = if let Some(position) = self.batches.iter().position(|batch| batch.id == id)
+        if self
+            .batches
+            .iter()
+            .any(|batch| batch.id == id && batch.client != client)
+        {
+            // Another client's id: never reveal or resume its batch.
+            return Err("request_id was already used for a different batch".into());
+        }
+        let mut batch = if let Some(position) = self
+            .batches
+            .iter()
+            .position(|batch| batch.id == id && batch.client == client)
         {
             let batch = self
                 .batches
@@ -2185,6 +2446,7 @@ impl GuiClient {
                 .ok_or_else(|| "batch requires a steps array".to_string())?;
             BatchExecution {
                 id,
+                client: client.to_string(),
                 request,
                 steps,
                 next: 0,
@@ -2554,13 +2816,14 @@ fn summarize_batch_response(mut response: Value, session_id: &str) -> Value {
 }
 
 fn cached_batch_result(
+    client: &str,
     clients: &HashMap<String, GuiClient>,
     session_id: &str,
     request_id: &str,
 ) -> Result<Value, CallError> {
     // Do not connect, poll, resume or recreate a batch on this read-only path.
     let batch = clients.get(session_id)
-        .and_then(|gui| gui.batches.iter().find(|batch| batch.id == request_id))
+        .and_then(|gui| gui.batches.iter().find(|batch| batch.id == request_id && batch.client == client))
         .ok_or_else(|| CallError::Tool(
             "Batch result absent or expired in this MCP connection; do not replay a mutation to retrieve it".into()
         ))?;
@@ -2893,6 +3156,7 @@ fn parse_tile_subpath(trimmed: &str) -> Option<(u32, u32, u32, bool)> {
 
 #[allow(clippy::too_many_arguments)]
 fn serve_tile_resource(
+    client_id: &str,
     uri: &str,
     session_id: &str,
     layout_opt: Option<&str>,
@@ -2905,9 +3169,12 @@ fn serve_tile_resource(
     pump: &mut CancelPump,
     mcp_id: Option<&Value>,
 ) -> Result<Value, String> {
-    let png_uri = ResourceStore::tile_uri_for(session_id, layout_opt, level, x, y);
+    let png_uri = ClientResources::tile_uri_for(session_id, layout_opt, level, x, y);
     if is_json {
-        if let Some(tile_snap) = resources.tiles.get(&png_uri) {
+        if let Some(tile_snap) = resources
+            .of_client(client_id)
+            .and_then(|resources| resources.tiles.get(&png_uri))
+        {
             let meta_text = serde_json::to_string_pretty(&tile_snap.metadata)
                 .unwrap_or_else(|_| tile_snap.metadata.to_string());
             return Ok(json!({
@@ -2921,7 +3188,10 @@ fn serve_tile_resource(
             }));
         }
     }
-    if let Some(tile_snap) = resources.tiles.get(&png_uri) {
+    if let Some(tile_snap) = resources
+        .of_client(client_id)
+        .and_then(|resources| resources.tiles.get(&png_uri))
+    {
         return Ok(json!({
             "contents": [
                 {
@@ -2934,10 +3204,10 @@ fn serve_tile_resource(
     }
 
     let manifest = match layout_opt {
-        Some(lay) => Some(resources.get_layout_manifest(session_id, lay).ok_or_else(|| {
+        Some(lay) => Some(resources.get_layout_manifest(client_id, session_id, lay).ok_or_else(|| {
             format!("No cached pyramid manifest for layout '{lay}'; capture layout '{lay}' first")
         })?),
-        None => resources.pyramid_manifests.get(session_id),
+        None => resources.pyramid_manifest(client_id, session_id),
     };
     let manifest_layout = layout_opt
         .or_else(|| {
@@ -2986,7 +3256,7 @@ fn serve_tile_resource(
     drop(_capture_guard);
     let b64 = BASE64.encode(&bytes);
     let bytes_len = bytes.len();
-    let manifest_uri = ResourceStore::manifest_uri_for(session_id, layout_opt);
+    let manifest_uri = ClientResources::manifest_uri_for(session_id, layout_opt);
     let mut meta = result.get("result").cloned().unwrap_or_else(|| json!({}));
     if let Some(obj) = meta.as_object_mut() {
         obj.remove("path");
@@ -3003,7 +3273,7 @@ fn serve_tile_resource(
             }),
         );
     }
-    resources.insert_tile_for_layout(
+    resources.for_client(client_id).insert_tile_for_layout(
         session_id,
         layout_opt,
         level,
@@ -3037,6 +3307,7 @@ fn serve_tile_resource(
 }
 
 fn read_resource(
+    client_id: &str,
     uri: &str,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
@@ -3050,7 +3321,7 @@ fn read_resource(
         return Err(format!("Unsupported resource URI scheme: {uri}"));
     }
     // Check cached snapshot image: cad://session/{session_id}/snapshot/{hash}.png or latest.png
-    if let Some(snapshot) = resources.get_by_uri(uri) {
+    if let Some(snapshot) = resources.get_by_uri(client_id, uri) {
         return Ok(json!({
             "contents": [
                 {
@@ -3064,7 +3335,7 @@ fn read_resource(
     // Check snapshot metadata json: cad://session/{session_id}/snapshot/{hash}.json
     if uri.ends_with(".json") {
         let png_uri = format!("{}.png", uri.trim_end_matches(".json"));
-        if let Some(snapshot) = resources.get_by_uri(&png_uri) {
+        if let Some(snapshot) = resources.get_by_uri(client_id, &png_uri) {
             return Ok(json!({
                 "contents": [
                     {
@@ -3081,7 +3352,7 @@ fn read_resource(
     if let Some(rest) = uri.strip_prefix("cad://session/") {
         if let Some((session_id, subpath)) = rest.split_once('/') {
             if subpath == "pyramid/manifest.json" {
-                if let Some(manifest) = resources.pyramid_manifests.get(session_id) {
+                if let Some(manifest) = resources.pyramid_manifest(client_id, session_id) {
                     let text = serde_json::to_string_pretty(manifest)
                         .unwrap_or_else(|_| manifest.to_string());
                     return Ok(json!({
@@ -3096,9 +3367,8 @@ fn read_resource(
                 }
                 let mut bounds = [-100.0, -100.0, 100.0, 100.0];
                 let mut unit = "Millimeters".to_string();
-                if let Some(latest_uri) = resources.latest.get(session_id) {
-                    if let Some(snap) = resources.snapshots.get(latest_uri) {
-                        if let Some(spatial) = snap.metadata.get("_spatial") {
+                if let Some(snap) = resources.latest_snapshot(client_id, session_id) {
+                    if let Some(spatial) = snap.metadata.get("_spatial") {
                             if let Some(u) = spatial.get("unit").and_then(Value::as_str) {
                                 unit = u.to_string();
                             }
@@ -3121,12 +3391,13 @@ fn read_resource(
                             }
                         }
                     }
-                }
                 let manifest = ocs_render::tiling::compute_pyramid_manifest(
                     session_id, &unit, bounds, 4, 512,
                 );
                 let manifest_val = serde_json::to_value(&manifest).map_err(|e| e.to_string())?;
-                resources.insert_pyramid_manifest(session_id, manifest_val.clone());
+                resources
+                    .for_client(client_id)
+                    .insert_pyramid_manifest(session_id, manifest_val.clone());
                 let text = serde_json::to_string_pretty(&manifest_val)
                     .unwrap_or_else(|_| manifest_val.to_string());
                 return Ok(json!({
@@ -3148,7 +3419,7 @@ fn read_resource(
                 };
                 if tail == "pyramid/manifest.json" {
                     let manifest = resources
-                        .get_layout_manifest(session_id, &layout)
+                        .get_layout_manifest(client_id, session_id, &layout)
                         .ok_or_else(|| {
                             format!("No cached pyramid manifest for layout '{layout}'; capture layout '{layout}' first")
                         })?;
@@ -3166,6 +3437,7 @@ fn read_resource(
                 } else if let Some(trimmed) = tail.strip_prefix("tile/") {
                     if let Some((level, x, y, is_json)) = parse_tile_subpath(trimmed) {
                         return serve_tile_resource(
+                            client_id,
                             uri,
                             session_id,
                             Some(&layout),
@@ -3184,6 +3456,7 @@ fn read_resource(
             } else if let Some(trimmed) = subpath.strip_prefix("tile/") {
                 if let Some((level, x, y, is_json)) = parse_tile_subpath(trimmed) {
                     return serve_tile_resource(
+                        client_id,
                         uri, session_id, None, level, x, y, is_json, clients, resources, pump,
                         mcp_id,
                     );
@@ -3213,7 +3486,9 @@ fn read_resource(
                 let bytes_len = bytes.len();
                 let meta = result.get("result").cloned().unwrap_or_else(|| json!({}));
 
-                resources.insert(session_id, &hash, b64.clone(), bytes_len, meta);
+                resources
+                    .for_client(client_id)
+                    .insert(session_id, &hash, b64.clone(), bytes_len, meta);
 
                 return Ok(json!({
                     "contents": [
@@ -3244,7 +3519,20 @@ fn read_resource(
     Err(format!("Resource not found: {uri}"))
 }
 
+#[cfg(test)]
 fn call_tool(
+    name: &str,
+    arguments: &Value,
+    clients: &mut HashMap<String, GuiClient>,
+    resources: &mut ResourceStore,
+    pump: &mut CancelPump,
+    mcp_id: Option<&Value>,
+) -> Result<Value, CallError> {
+    call_tool_for("stdio", name, arguments, clients, resources, pump, mcp_id)
+}
+
+fn call_tool_for(
+    client_id: &str,
     name: &str,
     arguments: &Value,
     clients: &mut HashMap<String, GuiClient>,
@@ -3302,10 +3590,10 @@ fn call_tool(
                 };
                 let (mut response, diff_png, target_session) = {
                     let snap_a = resources
-                        .find_snapshot(hash_a, session_hint)
+                        .find_snapshot(client_id, hash_a, session_hint)
                         .map_err(CallError::Tool)?;
                     let snap_b = resources
-                        .find_snapshot(hash_b, session_hint)
+                        .find_snapshot(client_id, hash_b, session_hint)
                         .map_err(CallError::Tool)?;
                     let target_session = session_hint
                         .map(str::to_string)
@@ -3323,7 +3611,7 @@ fn call_tool(
                         "changed_pixels": response["changed_pixels"],
                         "changed_bounds": response["changed_bounds"],
                     });
-                    let diff_uri = resources.insert_with_latest(
+                    let diff_uri = resources.for_client(client_id).insert_with_latest(
                         &target_session,
                         &diff_hash,
                         BASE64.encode(&png_bytes),
@@ -3341,7 +3629,7 @@ fn call_tool(
             let session_id = session_id.as_str();
             if op == "batch_result" {
                 let request_id = required_string(&arguments["parameters"], "request_id")?;
-                return cached_batch_result(clients, session_id, request_id);
+                return cached_batch_result(client_id, clients, session_id, request_id);
             }
             if op == "capture" {
                 // The GUI capture op needs a file path and lives behind the
@@ -3410,7 +3698,7 @@ fn call_tool(
             let gui = client(clients, session_id)?;
             gui.guard(request.as_object_mut().expect("request is an object"), pump)?;
             let mut response = if is_batch {
-                gui.execute_batch(request, wait, pump, mcp_id)?
+                gui.execute_batch(client_id, request, wait, pump, mcp_id)?
             } else {
                 gui.request(request, wait, pump, mcp_id)?
             };
@@ -3462,6 +3750,7 @@ fn call_tool(
                     tile_val.get("y").and_then(Value::as_u64),
                 ) {
                     let base_bounds = resolve_tile_base_bounds(
+                        client_id,
                         arguments,
                         resources,
                         session_id,
@@ -3585,7 +3874,7 @@ fn call_tool(
             let b64 = BASE64.encode(&bytes);
             let bytes_len = bytes.len();
 
-            let uri = resources.insert_with_latest(
+            let uri = resources.for_client(client_id).insert_with_latest(
                 session_id,
                 &hash,
                 b64.clone(),
@@ -3614,8 +3903,8 @@ fn call_tool(
 
             let mut final_uri = uri.clone();
             if let Some((level, x, y, tb)) = tile_info {
-                let tile_uri = ResourceStore::tile_uri_for(session_id, tile_layout, level, x, y);
-                let manifest_uri = ResourceStore::manifest_uri_for(session_id, tile_layout);
+                let tile_uri = ClientResources::tile_uri_for(session_id, tile_layout, level, x, y);
+                let manifest_uri = ClientResources::manifest_uri_for(session_id, tile_layout);
                 final_uri = tile_uri.clone();
                 let pyr = json!({
                     "level": level,
@@ -3630,7 +3919,7 @@ fn call_tool(
                     obj.insert("uri".into(), Value::String(final_uri.clone()));
                 }
                 if !targets_other_doc {
-                    resources.insert_tile_for_layout(
+                    resources.for_client(client_id).insert_tile_for_layout(
                         session_id,
                         tile_layout,
                         level,
@@ -3647,16 +3936,16 @@ fn call_tool(
                 want_manifest
                     || (!targets_other_doc
                         && tile_info.is_none()
-                        && resources.get_layout_manifest(session_id, eff_lay).is_none())
+                        && resources.get_layout_manifest(client_id, session_id, eff_lay).is_none())
             } else {
                 let manifest_stale = manifest_layout_differs(
-                    resources.pyramid_manifests.get(session_id),
+                    resources.pyramid_manifest(client_id, session_id),
                     effective_layout.as_deref(),
                 );
                 want_manifest
                     || (!targets_other_doc
                         && tile_info.is_none()
-                        && (!resources.pyramid_manifests.contains_key(session_id)
+                        && (!resources.has_pyramid_manifest(client_id, session_id)
                             || manifest_stale))
             };
             if needs_manifest {
@@ -3682,8 +3971,8 @@ fn call_tool(
                     }
                     let manifest_for_meta = if let Some(eff_lay) = tile_layout {
                         if !targets_other_doc {
-                            resources.insert_layout_manifest(session_id, eff_lay, manifest_val);
-                            resources.get_layout_manifest(session_id, eff_lay).cloned()
+                            resources.for_client(client_id).insert_layout_manifest(session_id, eff_lay, manifest_val);
+                            resources.get_layout_manifest(client_id, session_id, eff_lay).cloned()
                         } else {
                             let enc = encode_uri_segment(eff_lay);
                             if let Some(obj) = manifest_val.as_object_mut() {
@@ -3704,7 +3993,7 @@ fn call_tool(
                             }
                         }
                         if !targets_other_doc {
-                            resources.insert_pyramid_manifest(session_id, manifest_val.clone());
+                            resources.for_client(client_id).insert_pyramid_manifest(session_id, manifest_val.clone());
                         }
                         Some(manifest_val)
                     };
@@ -3755,7 +4044,7 @@ fn call_tool(
                 .ok_or_else(|| CallError::Tool("missing normalized ocs_session_id".to_string()))?;
             let (facade, facade_arguments) =
                 crate::mcp_intent::facade_arguments(descriptor, &normalized, session_id, None);
-            call_tool(facade, &facade_arguments, clients, resources, pump, mcp_id)
+            call_tool_for(client_id, facade, &facade_arguments, clients, resources, pump, mcp_id)
         }
     }
 }
@@ -3841,6 +4130,14 @@ pub(crate) fn capture_input_schema() -> Value {
         },
         "additionalProperties":true
     })
+}
+
+/// The tool catalog is fixed for the life of the process, and building it
+/// allocates a large JSON tree, so it is built once: every handshake and
+/// every tools/list asked for it again.
+fn tool_definitions_cached() -> &'static Value {
+    static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(tool_definitions)
 }
 
 pub fn tool_definitions() -> Value {
@@ -3950,6 +4247,7 @@ fn spatial_world_bounds(meta: &Value) -> Option<[f64; 4]> {
 }
 
 fn resolve_tile_base_bounds(
+    client_id: &str,
     arguments: &Value,
     resources: &ResourceStore,
     session_id: &str,
@@ -3966,15 +4264,14 @@ fn resolve_tile_base_bounds(
     }
     if let Some(req_lay) = requested_layout {
         if let Some(bounds) = resources
-            .get_layout_manifest(session_id, req_lay)
+            .get_layout_manifest(client_id, session_id, req_lay)
             .and_then(|m| m.get("world_bounds").and_then(Value::as_array))
             .and_then(|arr| bounds_from_array(arr, true))
         {
             return Ok(bounds);
         }
         if let Some(bounds) = resources
-            .pyramid_manifests
-            .get(session_id)
+            .pyramid_manifest(client_id, session_id)
             .filter(|m| capture_layout_matches(m, Some(req_lay)))
             .and_then(|m| m.get("world_bounds").and_then(Value::as_array))
             .and_then(|arr| bounds_from_array(arr, true))
@@ -3982,20 +4279,14 @@ fn resolve_tile_base_bounds(
             return Ok(bounds);
         }
         if let Some(bounds) = resources
-            .latest
-            .get(session_id)
-            .and_then(|latest_uri| resources.snapshots.get(latest_uri))
+            .latest_snapshot(client_id, session_id)
             .filter(|snap| capture_layout_matches(&snap.metadata, Some(req_lay)))
             .and_then(|snap| spatial_world_bounds(&snap.metadata))
         {
             return Ok(bounds);
         }
         if let Some(bounds) = resources
-            .order
-            .iter()
-            .rev()
-            .filter_map(|uri| resources.snapshots.get(uri))
-            .find(|snap| {
+            .latest_snapshot_where(client_id, |snap| {
                 snap.session_id == session_id
                     && capture_layout_matches(&snap.metadata, Some(req_lay))
             })
@@ -4008,8 +4299,7 @@ fn resolve_tile_base_bounds(
         ));
     }
     if let Some(manifest) = resources
-        .pyramid_manifests
-        .get(session_id)
+        .pyramid_manifest(client_id, session_id)
         .filter(|m| capture_layout_matches(m, None))
     {
         if let Some(bounds) = manifest
@@ -4021,9 +4311,7 @@ fn resolve_tile_base_bounds(
         }
     }
     if let Some(snap) = resources
-        .latest
-        .get(session_id)
-        .and_then(|latest_uri| resources.snapshots.get(latest_uri))
+        .latest_snapshot(client_id, session_id)
         .filter(|snap| capture_layout_matches(&snap.metadata, None))
     {
         if let Some(bounds) = spatial_world_bounds(&snap.metadata) {
@@ -4133,10 +4421,15 @@ fn with_bridge_identity(mut value: Value) -> Value {
 /// stamp so MCP clients can detect a stale bridge (running an older binary
 /// than the one on disk) without guessing.
 fn tool_schema_digest() -> String {
-    let canonical = serde_json::to_string(&tool_definitions()).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(canonical.as_bytes());
-    ocs_io::io::recovery::hex_digest(hasher.finalize())
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST
+        .get_or_init(|| {
+            let canonical = serde_json::to_string(tool_definitions_cached()).unwrap_or_default();
+            let mut hasher = Sha256::new();
+            hasher.update(canonical.as_bytes());
+            ocs_io::io::recovery::hex_digest(hasher.finalize())
+        })
+        .clone()
 }
 
 fn modern_request(params: &Value) -> bool {
@@ -4185,6 +4478,7 @@ fn task_value(task: &McpTask, status: &str) -> Value {
 }
 
 fn poll_task(
+    client_id: &str,
     task: &mut McpTask,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
@@ -4211,7 +4505,7 @@ fn poll_task(
     arguments["wait_seconds"] = Value::from(0);
     // Task re-issues are server-driven with no client wait: no MCP id to
     // match cancels against, and a cancel here only means "stop polling".
-    match call_tool(&task.name, &arguments, clients, resources, pump, None) {
+    match call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None) {
         Ok(value) if matches!(value["status"].as_str(), Some("accepted" | "running")) => {
             task_value(task, "working")
         }
@@ -4272,6 +4566,7 @@ fn unsupported_protocol(id: Value, requested: &str) -> Value {
     })
 }
 
+#[cfg(test)]
 fn handle_message(
     message: Value,
     clients: &mut HashMap<String, GuiClient>,
@@ -4279,29 +4574,24 @@ fn handle_message(
     resources: &mut ResourceStore,
     pump: &mut CancelPump,
 ) -> Option<Value> {
-    // Non-object input (batches included: the spec defines no batch
-    // semantics for us) is Invalid Request, never silence: a sender must
-    // not hang waiting for a response that will never come. Id-less
-    // *objects* stay silent (notifications).
-    if !message.is_object() {
-        return Some(rpc_error(
-            Value::Null,
-            -32600,
-            "Invalid request: expected a JSON-RPC object",
-        ));
-    }
-    let id = message.get("id").cloned();
+    handle_message_for("stdio", message, clients, tasks, resources, pump)
+}
+
+/// Answers that need no session state: the handshake, the catalog and ping.
+/// `None` leaves the message to the main loop. The wait loop serves these while
+/// a GUI request holds the main loop, so a second client is not blocked behind
+/// a command waiting for a person.
+fn answer_without_state(message: &Value) -> Option<Option<Value>> {
+    let id = message.get("id").cloned()?;
     let method = message.get("method").and_then(Value::as_str)?;
-    id.as_ref()?;
-    let id = id.unwrap();
     let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
     if let Some(requested) = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str() {
         if requested != MODERN_PROTOCOL_VERSION {
-            return Some(unsupported_protocol(id, requested));
+            return Some(Some(unsupported_protocol(id, requested)));
         }
     }
     let modern = modern_request(&params);
-    Some(match method {
+    let reply = match method {
         "initialize" if modern => rpc_error(id, -32601, "Method not found: initialize"),
         "initialize" => {
             let requested = params["protocolVersion"]
@@ -4344,56 +4634,6 @@ fn handle_message(
             ),
         ),
         "ping" => response(id, protocol_result(json!({}), modern, None)),
-        "resources/list" => {
-            let mut session_ids = Vec::new();
-            if let Ok(available) = descriptors() {
-                for (desc, _) in available {
-                    session_ids.push(desc.session_id);
-                }
-            }
-            for k in clients.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
-                }
-            }
-            for k in resources.latest.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
-                }
-            }
-            for k in resources.pyramid_manifests.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
-                }
-            }
-            for (k, _) in resources.layout_manifests.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
-                }
-            }
-            // Deterministic order: HashMap iteration is random, and stable
-            // ordering keeps client caches and prompt caches hitting.
-            session_ids.sort();
-            let mut list = guide_resources();
-            list.extend(resources.list_resources(&session_ids));
-            response(
-                id,
-                protocol_result(json!({ "resources": list }), modern, Some(RESOURCE_TTL_MS)),
-            )
-        }
-        "resources/read" => {
-            let Some(uri) = params["uri"].as_str() else {
-                return Some(rpc_error(id, -32602, "Missing resource uri"));
-            };
-            match read_resource(uri, clients, resources, pump, Some(&id)) {
-                Ok(contents) => {
-                    response(id, protocol_result(contents, modern, Some(RESOURCE_TTL_MS)))
-                }
-                // -32002 was THE not-found code in 2025-11-25 and earlier;
-                // 2026-07-28 says MUST NOT emit it, so modern gets -32602.
-                Err(err) => rpc_error(id, if modern { -32602 } else { -32002 }, err),
-            }
-        }
         "resources/templates/list" => response(
             id,
             protocol_result(
@@ -4424,11 +4664,102 @@ fn handle_message(
         "tools/list" => response(
             id,
             protocol_result(
-                json!({"tools":tool_definitions()}),
+                json!({"tools":tool_definitions_cached()}),
                 modern,
                 Some(CACHE_TTL_MS),
             ),
         ),
+        _ => return None,
+    };
+    Some(Some(reply))
+}
+
+fn handle_message_for(
+    client_id: &str,
+    message: Value,
+    clients: &mut HashMap<String, GuiClient>,
+    tasks: &mut TaskStore,
+    resources: &mut ResourceStore,
+    pump: &mut CancelPump,
+) -> Option<Value> {
+    // Non-object input (batches included: the spec defines no batch
+    // semantics for us) is Invalid Request, never silence: a sender must
+    // not hang waiting for a response that will never come. Id-less
+    // *objects* stay silent (notifications).
+    if !message.is_object() {
+        return Some(rpc_error(
+            Value::Null,
+            -32600,
+            "Invalid request: expected a JSON-RPC object",
+        ));
+    }
+    if let Some(answer) = answer_without_state(&message) {
+        return answer;
+    }
+    let id = message.get("id").cloned();
+    let method = message.get("method").and_then(Value::as_str)?;
+    id.as_ref()?;
+    let id = id.unwrap();
+    let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+    if let Some(requested) = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str() {
+        if requested != MODERN_PROTOCOL_VERSION {
+            return Some(unsupported_protocol(id, requested));
+        }
+    }
+    let modern = modern_request(&params);
+    Some(match method {
+        "resources/list" => {
+            let mut session_ids = Vec::new();
+            if let Ok(available) = descriptors() {
+                for (desc, _) in available {
+                    session_ids.push(desc.session_id);
+                }
+            }
+            for k in clients.keys() {
+                if !session_ids.contains(k) {
+                    session_ids.push(k.clone());
+                }
+            }
+            if let Some(own) = resources.of_client(client_id) {
+                for k in own.latest.keys() {
+                    if !session_ids.contains(k) {
+                        session_ids.push(k.clone());
+                    }
+                }
+                for k in own.pyramid_manifests.keys() {
+                    if !session_ids.contains(k) {
+                        session_ids.push(k.clone());
+                    }
+                }
+                for (k, _) in own.layout_manifests.keys() {
+                    if !session_ids.contains(k) {
+                        session_ids.push(k.clone());
+                    }
+                }
+            }
+            // Deterministic order: HashMap iteration is random, and stable
+            // ordering keeps client caches and prompt caches hitting.
+            session_ids.sort();
+            let mut list = guide_resources();
+            list.extend(resources.list_resources(client_id, &session_ids));
+            response(
+                id,
+                protocol_result(json!({ "resources": list }), modern, Some(RESOURCE_TTL_MS)),
+            )
+        }
+        "resources/read" => {
+            let Some(uri) = params["uri"].as_str() else {
+                return Some(rpc_error(id, -32602, "Missing resource uri"));
+            };
+            match read_resource(client_id, uri, clients, resources, pump, Some(&id)) {
+                Ok(contents) => {
+                    response(id, protocol_result(contents, modern, Some(RESOURCE_TTL_MS)))
+                }
+                // -32002 was THE not-found code in 2025-11-25 and earlier;
+                // 2026-07-28 says MUST NOT emit it, so modern gets -32602.
+                Err(err) => rpc_error(id, if modern { -32602 } else { -32002 }, err),
+            }
+        }
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing tool name"));
@@ -4453,7 +4784,7 @@ fn handle_message(
             let called = match normalize_intent_arguments(name, &arguments, clients) {
                 Ok(normalized) => {
                     arguments = normalized;
-                    call_tool(name, &arguments, clients, resources, pump, Some(&id))
+                    call_tool_for(client_id, name, &arguments, clients, resources, pump, Some(&id))
                 }
                 Err(error) => Err(error),
             };
@@ -4463,7 +4794,7 @@ fn handle_message(
                         let task_id =
                             random_id().unwrap_or_else(|_| format!("task-{}", iso8601_now()));
                         let now = iso8601_now();
-                        tasks.insert(McpTask {
+                        tasks.insert_for(client_id, McpTask {
                             id: task_id.clone(),
                             name: name.to_owned(),
                             arguments: task_arguments(name, &arguments, value),
@@ -4508,19 +4839,19 @@ fn handle_message(
             let Some(task_id) = params["taskId"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing taskId"));
             };
-            let Some(task) = tasks.get_mut(task_id) else {
+            let Some(task) = tasks.get_mut_for(client_id, task_id) else {
                 return Some(rpc_error(id, -32602, "Unknown or expired taskId"));
             };
             response(
                 id,
-                protocol_result(poll_task(task, clients, resources, pump), true, None),
+                protocol_result(poll_task(client_id, task, clients, resources, pump), true, None),
             )
         }
         "tasks/update" if modern && supports_tasks(&params) => {
             let Some(task_id) = params["taskId"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing taskId"));
             };
-            if tasks.get_mut(task_id).is_none() {
+            if tasks.get_mut_for(client_id, task_id).is_none() {
                 return Some(rpc_error(id, -32602, "Unknown or expired taskId"));
             }
             response(id, protocol_result(json!({}), true, None))
@@ -4529,7 +4860,7 @@ fn handle_message(
             let Some(task_id) = params["taskId"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing taskId"));
             };
-            let Some(task) = tasks.get_mut(task_id) else {
+            let Some(task) = tasks.get_mut_for(client_id, task_id) else {
                 return Some(rpc_error(id, -32602, "Unknown or expired taskId"));
             };
             // Cooperative cancel, honored: the op is dropped (nothing
@@ -4623,7 +4954,7 @@ pub fn run() {
             ocs_io::io::line_read::lines_capped(stdin.lock(), ocs_io::io::line_read::MAX_LINE_BYTES)
         {
             let inbound = line
-                .map(|line| Inbound { line, reply: None })
+                .map(|line| Inbound { line, reply: None, client: "stdio".to_string() })
                 .map_err(|error| error.to_string());
             if tx.send(inbound).is_err() {
                 break;
@@ -4642,8 +4973,6 @@ pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool)
         eprintln!("MCP agent schemas synchronized");
     }
     let exe_stamp = if stdio { exe_fingerprint() } else { None };
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
     let mut clients = HashMap::new();
     let mut tasks = TaskStore::default();
     let mut resources = ResourceStore::default();
@@ -4672,7 +5001,7 @@ pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool)
                         idle_cancel(&mut clients, &message["params"]);
                         None
                     } else {
-                        handle_message(message, &mut clients, &mut tasks, &mut resources, &mut pump)
+                        handle_message_for(&inbound.client, message, &mut clients, &mut tasks, &mut resources, &mut pump)
                     }
                 }
                 Err(error) => Some(rpc_error(Value::Null, -32700, error)),
@@ -4682,17 +5011,9 @@ pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool)
             // The HTTP connection may have gone; its answer is then moot.
             let _ = reply.send(response);
         } else if let Some(response) = response {
-            // Serialize once: write_fmt on a Value Display streams every
-            // JSON token through the (line-buffered) stdout lock as its own
-            // write, so big replies pay hundreds of pipe writes. One String
-            // + one write_all produces the identical bytes.
-            let mut response_line = response.to_string();
-            response_line.push('\n');
-            if output
-                .write_all(response_line.as_bytes())
-                .and_then(|_| output.flush())
-                .is_err()
-            {
+            // One String + one write_all: write_fmt on a Value Display would
+            // stream every JSON token as its own write.
+            if write_stdout_line(&response).is_err() {
                 break;
             }
         }
@@ -5470,6 +5791,7 @@ mod tests {
         let mut task = stub_task("t-fail");
         task.arguments = json!({"ocs_session_id":"00000000","op":"state","wait_seconds":0});
         let failed = poll_task(
+            "stdio",
             &mut task,
             &mut HashMap::new(),
             &mut ResourceStore::default(),
@@ -5867,18 +6189,19 @@ mod tests {
         );
 
         assert_eq!(
-            resolve_tile_base_bounds(&json!({}), &resources, "s1", Some("model")).unwrap(),
+            resolve_tile_base_bounds("stdio", &json!({}), &resources, "s1", Some("model")).unwrap(),
             [0.0, 0.0, 1000.0, 500.0]
         );
         assert_eq!(
-            resolve_tile_base_bounds(&json!({}), &resources, "s1", Some("sheet 1")).unwrap(),
+            resolve_tile_base_bounds("stdio", &json!({}), &resources, "s1", Some("sheet 1")).unwrap(),
             [0.0, 0.0, 297.0, 210.0]
         );
         assert!(
-            resolve_tile_base_bounds(&json!({}), &resources, "s1", Some("Uncaptured")).is_err()
+            resolve_tile_base_bounds("stdio", &json!({}), &resources, "s1", Some("Uncaptured")).is_err()
         );
         assert_eq!(
             resolve_tile_base_bounds(
+                "stdio",
                 &json!({"bounds": [0.0, 0.0, 420.0, 297.0]}),
                 &resources,
                 "s1",
@@ -6193,6 +6516,7 @@ mod tests {
     fn only_a_first_step_stale_state_is_retryable() {
         let stale = json!({"ok":false,"code":"stale_state"});
         let batch = |next| BatchExecution {
+            client: "stdio".into(),
             id: "b".into(),
             request: json!({}),
             steps: Vec::new(),
@@ -6522,7 +6846,7 @@ mod tests {
                 .contains("/entities/0/center/0")
         );
         assert!(clients.is_empty());
-        assert!(resources.latest.is_empty());
+        assert!(resources.clients.values().all(|r| r.latest.is_empty()));
         let rejected = call_tool(
             "ocs_execute",
             &json!({"ocs_session_id":"offline","request":{"op":"entities_create","request_id":"invalid","entities":[{"type":"Circle","center":[0,0],"radius":-1}]}}),
@@ -6594,6 +6918,7 @@ mod tests {
                     .any(|r| r["uri"] == uri)
             );
             let resource = read_resource(
+                "stdio",
                 &uri,
                 &mut clients,
                 &mut resources,
@@ -6617,6 +6942,7 @@ mod tests {
         }
         assert!(
             read_resource(
+                "stdio",
                 "cad://guides/missing",
                 &mut clients,
                 &mut resources,
@@ -6691,6 +7017,7 @@ mod tests {
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
             batches: VecDeque::from([BatchExecution {
+                client: "stdio".into(),
                 id: "binding-test".into(),
                 request: request.clone(),
                 steps: request["steps"].as_array().unwrap().clone(),
@@ -6704,13 +7031,13 @@ mod tests {
             }]),
         };
         let failed = client
-            .execute_batch(request.clone(), 0.0, &mut detached_pump(), None)
+            .execute_batch("stdio", request.clone(), 0.0, &mut detached_pump(), None)
             .unwrap();
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["results"][1]["code"], "invalid_batch_binding");
         assert_eq!(
             client
-                .execute_batch(request, 0.0, &mut detached_pump(), None)
+                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             failed
         );
@@ -6792,6 +7119,7 @@ mod tests {
     #[test]
     fn batch_details_are_read_only_session_scoped_and_expire() {
         let batch = BatchExecution {
+            client: "stdio".into(),
             id: "b1".into(),
             request: json!({"op":"batch","request_id":"b1","steps":[{"op":"run","cmd":"LINE 0,0 1,1"}]}),
             steps: vec![json!({"op":"run","cmd":"LINE 0,0 1,1"})],
@@ -6827,7 +7155,7 @@ mod tests {
             },
         );
         clients.get_mut("s1").unwrap().batches.push_back(batch);
-        assert_eq!(cached_batch_result(&clients, "s1", "b1").unwrap(), running);
+        assert_eq!(cached_batch_result("stdio", &clients, "s1", "b1").unwrap(), running);
         assert_eq!(clients["s1"].batches[0].next, 0);
         let mut batch = clients.get_mut("s1").unwrap().batches.pop_front().unwrap();
         batch.next = 1;
@@ -6876,7 +7204,7 @@ mod tests {
             clients
                 .get_mut("s1")
                 .unwrap()
-                .execute_batch(request, 0.0, &mut detached_pump(), None)
+                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             full
         );
@@ -6886,6 +7214,7 @@ mod tests {
                 .unwrap()
                 .batches
                 .push_back(BatchExecution {
+                    client: "stdio".into(),
                     id: format!("other-{i}"),
                     request: json!({}),
                     steps: vec![],
@@ -7186,8 +7515,8 @@ mod tests {
         resources.insert("s1", "cccc777788889999", b64_c, len_c, json!({}));
 
         // Diff two different captures using short prefixes + diff overlay PNG
-        let snap_a = resources.find_snapshot("aaaa1111", Some("s1")).unwrap();
-        let snap_b = resources.find_snapshot("bbbb4444", Some("s1")).unwrap();
+        let snap_a = resources.find_snapshot("stdio", "aaaa1111", Some("s1")).unwrap();
+        let snap_b = resources.find_snapshot("stdio", "bbbb4444", Some("s1")).unwrap();
         let (diff, diff_png) = compare_cached_captures(
             snap_a,
             snap_b,
@@ -7238,7 +7567,7 @@ mod tests {
         assert!(same_png.is_none());
 
         // Dimension mismatch
-        let snap_c = resources.find_snapshot("cccc7777", Some("s1")).unwrap();
+        let snap_c = resources.find_snapshot("stdio", "cccc7777", Some("s1")).unwrap();
         let (mismatch, mismatch_png) = compare_cached_captures(
             snap_a,
             snap_c,
@@ -7287,5 +7616,156 @@ mod tests {
         let resolved = resolve_batch_step(&batch_req["steps"][1], 1, &[read_reply])
             .expect("binding from read step must resolve");
         assert_eq!(resolved["handle"], json!("2A"));
+    }
+}
+
+/// Property-style checks for the hand-written parsers on the MCP boundary:
+/// arbitrary input must never panic, and what a parser accepts must rebuild
+/// to the same value. A small deterministic generator keeps a failure
+/// reproducible without adding a fuzzing dependency.
+#[cfg(test)]
+mod parser_properties {
+    use super::*;
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+
+        /// A string from a pool of the characters these parsers split on.
+        fn text(&mut self, max_len: usize) -> String {
+            const POOL: &[&str] = &[
+                "%", "2", "F", "0", "/", ":", "[", "]", "-", ".", "p", "n", "g", " ", "\t",
+                "\"", "é", "中", "\u{2028}", "\\", "+", "&", "=", "1", "9",
+            ];
+            let len = (self.next() as usize) % (max_len + 1);
+            (0..len).map(|_| POOL[(self.next() as usize) % POOL.len()]).collect()
+        }
+    }
+
+    #[test]
+    fn the_uri_segment_codec_is_a_round_trip_and_never_panics() {
+        let mut rng = Lcg(7);
+        for _ in 0..2000 {
+            let text = rng.text(24);
+            assert_eq!(decode_uri_segment(&encode_uri_segment(&text)), Some(text));
+            // Whatever an untrusted URI holds, decoding answers, it does not panic.
+            let _ = decode_uri_segment(&rng.text(24));
+        }
+        for bad in ["%", "%2", "%zz", "%FF", "%C3"] {
+            assert_eq!(decode_uri_segment(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_tile_subpath_parser_never_panics_and_round_trips() {
+        let mut rng = Lcg(11);
+        for _ in 0..2000 {
+            let raw = rng.text(32);
+            if let Some((level, x, y, is_json)) = parse_tile_subpath(&raw) {
+                let rebuilt = format!(
+                    "{level}/{x}/{y}{}",
+                    if is_json { ".json" } else { ".png" }
+                );
+                assert_eq!(
+                    parse_tile_subpath(&rebuilt),
+                    Some((level, x, y, is_json)),
+                    "{raw:?}"
+                );
+            }
+        }
+        assert_eq!(parse_tile_subpath("1/2/3"), Some((1, 2, 3, false)));
+        assert_eq!(parse_tile_subpath("1/2/3.json"), Some((1, 2, 3, true)));
+        assert_eq!(parse_tile_subpath("1/2"), None);
+        assert_eq!(parse_tile_subpath("4294967296/0/0"), None);
+    }
+}
+
+/// What one MCP client stores is invisible to another, whichever store it is.
+#[cfg(test)]
+mod isolation_tests {
+    use super::*;
+
+    #[test]
+    fn tasks_batches_and_captures_stay_with_their_client() {
+        let mut tasks = TaskStore::default();
+        tasks.insert_for(
+            "client-a",
+            McpTask {
+                id: "t-1".into(),
+                name: "ocs_inspect".into(),
+                arguments: json!({}),
+                created_at: iso8601_now(),
+                last_updated_at: iso8601_now(),
+                result: None,
+                error: None,
+                cancelled: false,
+            },
+        );
+        assert!(tasks.get_mut_for("client-a", "t-1").is_some());
+        assert!(tasks.get_mut_for("client-b", "t-1").is_none());
+
+        let mut resources = ResourceStore::default();
+        let uri = resources.for_client("client-a").insert(
+            "s1",
+            "aaaa111122223333",
+            "AAAA".into(),
+            3,
+            json!({}),
+        );
+        assert!(resources.get_by_uri("client-a", &uri).is_some());
+        assert!(resources.get_by_uri("client-b", &uri).is_none());
+        assert!(resources
+            .find_snapshot("client-a", "aaaa1111", Some("s1"))
+            .is_ok());
+        assert!(resources
+            .find_snapshot("client-b", "aaaa1111", Some("s1"))
+            .is_err());
+    }
+}
+
+/// The wait loop serves what needs no state, and keeps everything else.
+#[cfg(test)]
+mod dispatcher_tests {
+    use super::*;
+
+    #[test]
+    fn stateless_requests_are_answered_from_the_wait() {
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":1,"method":"ping"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":3,"method":"server/discover"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ocs_inspect","arguments":{}}})).is_none());
+        // A notification has no id and stays for the main loop.
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
+    }
+
+    #[test]
+    fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump { rx, backlog: VecDeque::new() };
+        let (reply, answered) = std::sync::mpsc::channel();
+        tx.send(Ok(Inbound {
+            line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),
+            reply: Some(reply),
+            client: "c1".into(),
+        }))
+        .unwrap();
+        tx.send(Ok(Inbound {
+            line: r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"ocs_inspect","arguments":{}}}"#.into(),
+            reply: None,
+            client: "c1".into(),
+        }))
+        .unwrap();
+        assert!(matches!(pump.wait_line(Duration::from_millis(10), None), PumpEvent::Quiet));
+        let answer = answered.try_recv().expect("ping answered during the wait");
+        assert_eq!(answer.unwrap()["id"], 9);
+        assert_eq!(pump.backlog.len(), 1, "the stateful request waits its turn");
+        assert!(pump.backlog[0].line.contains("tools/call"));
     }
 }

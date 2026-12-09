@@ -28,40 +28,22 @@
 //!   cross-site form or "simple" request cannot send without a CORS preflight.
 
 use crate::mcp::Inbound;
+use ocs_io::http::{IDLE_TIMEOUT, MAX_BODY};
 use ocs_io::io::connection_workers::ConnectionWorkers;
-use ocs_io::io::line_read::{is_line_too_long, read_line_capped, DeadlineStream};
 use serde_json::{json, Value};
-use std::io::{BufReader, Read, Write};
+use std::collections::HashSet;
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 /// Shortest token accepted off loopback, in characters.
 pub const MIN_TOKEN: usize = 32;
 
 const LOOPBACK_NAMES: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
-/// Largest request body; the REST transport allows the same.
-const MAX_BODY: usize = 16 * 1024 * 1024;
-
-/// Longest request or header line, and the whole header block: the caps of
-/// the REST transport (`rest.rs` in the application).
-const MAX_LINE: usize = 8 * 1024;
-const MAX_HEADER_BYTES: usize = 64 * 1024;
-
-/// How long a client may take to send the request line and the headers, all
-/// told, so a peer that trickles a byte at a time cannot hold a connection.
-const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
-
 /// Connections served at once. Messages are handled one at a time, so the
 /// others wait for their answer; a cancel still needs a free connection.
 const MAX_CONNECTIONS: usize = 8;
-
-/// How long a client may take to send the body, and to take each part of
-/// the answer. Waiting for the answer itself has no limit: a request may
-/// wait minutes for the person at the drawing.
-const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Serve MCP over HTTP until the process ends. Returns an exit code: 2 when
 /// the address may not be used, 1 when it cannot be bound.
@@ -110,10 +92,12 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
     let port = bound.map_or(port, |address| address.port());
     eprintln!("OpenCADStudio MCP on http://{shown}:{port}/mcp");
     let (inbox, messages) = std::sync::mpsc::channel();
+    let sessions: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (gate, inbox) = (Arc::clone(&gate), inbox.clone());
-            workers.try_execute(move || serve_connection(stream, &gate, &inbox));
+            let (gate, inbox, sessions) =
+                (Arc::clone(&gate), inbox.clone(), Arc::clone(&sessions));
+            workers.try_execute(move || serve_connection(stream, &gate, &inbox, &sessions));
         }
     });
     crate::mcp::serve_messages(messages, false);
@@ -210,7 +194,8 @@ fn hostname(value: &str) -> String {
     if let Some(rest) = value.strip_prefix('[') {
         return match rest.split_once(']') {
             Some((address, tail))
-                if tail.is_empty() || tail.strip_prefix(':').is_some_and(digits) =>
+                if (tail.is_empty() || tail.strip_prefix(':').is_some_and(digits))
+                    && !address.contains(['[', ']']) =>
             {
                 address.to_string()
             }
@@ -226,10 +211,13 @@ fn hostname(value: &str) -> String {
 }
 
 fn origin(value: &str) -> String {
+    // Trim and lowercase, and drop any trailing slashes: an allowlist entry and
+    // a request header must normalize to the same text. Both classes are
+    // stripped in one pass so normalizing twice gives the same answer.
     value
         .trim()
         .to_lowercase()
-        .trim_end_matches('/')
+        .trim_end_matches(|c: char| c == '/' || c.is_whitespace())
         .to_string()
 }
 
@@ -245,14 +233,73 @@ fn env_list(name: &str) -> Vec<String> {
 
 /// Read one request, answer it, close. The message itself goes to the
 /// MCP loop through `inbox`; this thread waits for its answer.
-fn serve_connection(mut stream: TcpStream, gate: &Gate, inbox: &Sender<Result<Inbound, String>>) {
+fn serve_connection(
+    mut stream: TcpStream,
+    gate: &Gate,
+    inbox: &Sender<Result<Inbound, String>>,
+    sessions: &Mutex<HashSet<String>>,
+) {
     let _ = stream.set_write_timeout(Some(IDLE_TIMEOUT));
-    let (status, body, extra) = match read_request(&mut stream) {
-        Ok(Some(request)) => answer(gate, &request, inbox),
+    let request = match read_request(&mut stream) {
+        Ok(Some(request)) => request,
         Ok(None) => return,
-        Err((status, reason)) => (status, json!({"error": reason}), NO_HEADERS),
+        Err((status, reason)) => {
+            let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
+            return;
+        }
     };
-    let _ = write_response(&mut stream, status, &body, extra);
+    // A request that carries a message needs an MCP session; the others (a
+    // bare GET, say) are answered without one.
+    let session = if request.body.is_empty() {
+        String::new()
+    } else {
+        match session_for(&request, sessions) {
+            Ok(session) => session,
+            Err((status, reason)) => {
+                let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
+                return;
+            }
+        }
+    };
+    let (status, body, extra) = answer(gate, &request, inbox, &session);
+    let mut headers: Vec<(&str, &str)> = extra.to_vec();
+    if !session.is_empty() {
+        headers.push(("Mcp-Session-Id", &session));
+    }
+    let _ = write_response(&mut stream, status, &body, &headers);
+}
+
+/// The MCP session a request belongs to: the `Mcp-Session-Id` header of an
+/// established one, or a fresh id for an `initialize` request. Tasks, batches
+/// and resources are scoped by it, so one client never reads another's.
+fn session_for(
+    request: &HttpRequest,
+    sessions: &Mutex<HashSet<String>>,
+) -> Result<String, (u16, &'static str)> {
+    if let Some(id) = request.headers("mcp-session-id").first() {
+        return if sessions.lock().unwrap().contains(*id) {
+            Ok(id.to_string())
+        } else {
+            Err((404, "unknown Mcp-Session-Id"))
+        };
+    }
+    let initialize = serde_json::from_slice::<Value>(&request.body)
+        .ok()
+        .and_then(|message| {
+            message
+                .get("method")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .is_some_and(|method| method == "initialize");
+    if !initialize {
+        return Err((400, "missing Mcp-Session-Id"));
+    }
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| (500, "cannot generate a session id"))?;
+    let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    sessions.lock().unwrap().insert(id.clone());
+    Ok(id)
 }
 
 /// One HTTP/1.1 request as this transport reads it.
@@ -282,68 +329,40 @@ impl HttpRequest {
 /// [`answer`] sees it. Whether the request may be served is [`answer`]'s
 /// call: this only reads it, within the size and time caps.
 fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, (u16, &'static str)> {
-    const TOO_LARGE: (u16, &str) = (431, "request line or headers too large");
-    let reader = stream
-        .try_clone()
-        .map(|clone| DeadlineStream::new(clone, Instant::now() + HEADER_TIMEOUT));
-    let Ok(reader) = reader else {
-        return Ok(None);
-    };
-    let mut reader = BufReader::new(reader);
-    let read_line = |reader: &mut BufReader<DeadlineStream>| {
-        let mut line = String::new();
-        match read_line_capped(reader, &mut line, MAX_LINE) {
-            Ok(0) => Ok(None),
-            Ok(_) => Ok(Some(line)),
-            Err(error) if is_line_too_long(&error) => Err(TOO_LARGE),
-            Err(_) => Ok(None),
+    use ocs_io::http::HeadError;
+    let (head, mut reader) = match ocs_io::http::read_head(stream) {
+        Ok(Some(head)) => head,
+        Ok(None) => return Ok(None),
+        Err(HeadError::Io(_)) => return Ok(None),
+        Err(error) => {
+            return Err(match error {
+                HeadError::MalformedRequestLine => (400, "malformed request line"),
+                HeadError::MalformedHeader => (400, "malformed header line"),
+                HeadError::InvalidContentLength => (400, "invalid Content-Length"),
+                HeadError::ConflictingContentLength => (400, "conflicting Content-Length"),
+                HeadError::TooLarge => (431, "request line or headers too large"),
+                HeadError::Io(_) => unreachable!(),
+            });
         }
     };
-    let Some(line) = read_line(&mut reader)? else {
-        return Ok(None);
+    let path = match head.target.split_once('?') {
+        Some((path, _)) => path.to_string(),
+        None => head.target,
     };
-    let mut parts = line.split_whitespace();
-    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
-        return Err((400, "malformed request line"));
-    };
-    let method = method.to_ascii_uppercase();
-    let path = target.split_once('?').map_or(target, |(path, _)| path);
-    let path = path.to_string();
-    let mut headers = Vec::new();
-    let mut header_bytes = 0;
-    let mut content_length = 0usize;
-    loop {
-        let Some(header) = read_line(&mut reader)? else {
-            return Ok(None);
-        };
-        header_bytes += header.len();
-        if header_bytes > MAX_HEADER_BYTES {
-            return Err(TOO_LARGE);
-        }
-        let header = header.trim();
-        if header.is_empty() {
-            break;
-        }
-        let Some((name, value)) = header.split_once(':') else {
-            return Err((400, "malformed header line"));
-        };
-        // Header names are case-insensitive (RFC 9110 5.1).
-        let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
-        if name == "content-length" {
-            content_length = value.parse().map_err(|_| (400, "invalid Content-Length"))?;
-        }
-        headers.push((name, value.to_string()));
-    }
+    let content_length = head.content_length.unwrap_or(0);
     let oversized = content_length > MAX_BODY;
-    let mut body = vec![0u8; if oversized { 0 } else { content_length }];
-    reader.get_mut().set_deadline(Instant::now() + IDLE_TIMEOUT);
-    if !body.is_empty() && reader.read_exact(&mut body).is_err() {
-        return Ok(None);
-    }
+    let body = if oversized {
+        Vec::new()
+    } else {
+        match ocs_io::http::read_body(&mut reader, content_length) {
+            Ok(body) => body,
+            Err(_) => return Ok(None),
+        }
+    };
     Ok(Some(HttpRequest {
-        method,
+        method: head.method,
         path,
-        headers,
+        headers: head.headers,
         body,
         oversized,
     }))
@@ -355,38 +374,14 @@ fn write_response(
     stream: &mut TcpStream,
     status: u16,
     body: &Value,
-    extra: Headers,
+    extra: &[(&str, &str)],
 ) -> std::io::Result<()> {
     let body = if body.is_null() {
         Vec::new()
     } else {
         serde_json::to_vec(body).unwrap_or_default()
     };
-    let reason = match status {
-        200 => "OK",
-        202 => "Accepted",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        411 => "Length Required",
-        413 => "Content Too Large",
-        415 => "Unsupported Media Type",
-        431 => "Request Header Fields Too Large",
-        _ => "Service Unavailable",
-    };
-    let mut header = format!("HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n");
-    for (name, value) in extra {
-        header.push_str(&format!("{name}: {value}\r\n"));
-    }
-    header.push_str(&format!(
-        "Content-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    ));
-    stream.write_all(header.as_bytes())?;
-    stream.write_all(&body)?;
-    stream.flush()
+    ocs_io::http::write_response(stream, status, extra, &body)
 }
 
 /// Extra header lines of an answer.
@@ -399,6 +394,7 @@ fn answer(
     gate: &Gate,
     request: &HttpRequest,
     inbox: &Sender<Result<Inbound, String>>,
+    client: &str,
 ) -> (u16, Value, Headers) {
     if let Some((status, reason)) = gate.refusal(request) {
         let extra = if status == 401 {
@@ -463,6 +459,7 @@ fn answer(
     let inbound = Inbound {
         line: message.to_string(),
         reply: Some(reply),
+        client: client.to_string(),
     };
     if inbox.send(Ok(inbound)).is_err() {
         return (
@@ -486,6 +483,7 @@ fn answer(
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+    use std::time::Duration;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -514,8 +512,11 @@ mod tests {
             }
             seen
         });
+        // Every test request rides an established session, as a client's do.
+        let sessions = Mutex::new(HashSet::from(["test-session".to_string()]));
+        let raw = raw.replacen("\r\n", "\r\nMcp-Session-Id: test-session\r\n", 1);
         client.write_all(raw.as_bytes()).unwrap();
-        serve_connection(server, gate, &inbox);
+        serve_connection(server, gate, &inbox, &sessions);
         drop(inbox);
         let mut answer = String::new();
         client
@@ -721,5 +722,97 @@ mod tests {
         assert!(!bearer_matches(TOKEN, TOKEN));
         assert!(!bearer_matches(&format!("Bearer {}", &TOKEN[..31]), TOKEN));
         assert!(!bearer_matches("Bearer", TOKEN));
+    }
+}
+
+/// Property-style checks for the header parsers: arbitrary input must never
+/// panic, and normalization must be idempotent. The generator is
+/// deterministic, so a failure reproduces exactly.
+#[cfg(test)]
+mod parser_properties {
+    use super::*;
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+
+        fn text(&mut self, max_len: usize) -> String {
+            const POOL: &[&str] = &[
+                " ", "\t", ":", "/", "[", "]", "h", "t", "t", "p", "s", "e", "c", "u", "r",
+                "B", "b", "a", "r", "0", "8", "1", "%", "é",
+            ];
+            let len = (self.next() as usize) % (max_len + 1);
+            (0..len).map(|_| POOL[(self.next() as usize) % POOL.len()]).collect()
+        }
+    }
+
+    #[test]
+    fn host_and_origin_normalization_is_idempotent() {
+        let mut rng = Lcg(3);
+        for _ in 0..3000 {
+            let raw = rng.text(20);
+            assert_eq!(hostname(&hostname(&raw)), hostname(&raw), "{raw:?}");
+            assert_eq!(origin(&origin(&raw)), origin(&raw), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn the_bearer_check_is_exact_and_never_panics() {
+        let mut rng = Lcg(5);
+        for _ in 0..3000 {
+            let token = rng.text(12);
+            // The check trims the credential, so only trim-stable tokens match.
+            if !token.is_empty() && token == token.trim() {
+                assert!(bearer_matches(&format!("Bearer {token}"), &token), "{token:?}");
+                assert!(bearer_matches(&format!("bearer  {token}  "), &token), "{token:?}");
+                assert!(!bearer_matches(&format!("Bearer {token}x"), &token), "{token:?}");
+                assert!(!bearer_matches(&format!("Basic {token}"), &token), "{token:?}");
+            }
+            // Arbitrary headers never panic.
+            let _ = bearer_matches(&rng.text(20), &rng.text(12));
+        }
+    }
+
+    fn request_with(headers: &[(&str, &str)], body: &str) -> HttpRequest {
+        HttpRequest {
+            method: "POST".into(),
+            path: "/mcp".into(),
+            headers: headers
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+            body: body.as_bytes().to_vec(),
+            oversized: false,
+        }
+    }
+
+    #[test]
+    fn a_session_is_issued_on_initialize_and_required_after() {
+        let sessions = Mutex::new(HashSet::new());
+        let initialize = request_with(&[], r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
+        let id = session_for(&initialize, &sessions).expect("initialize gets a session");
+        assert_eq!(id.len(), 32);
+
+        let again = request_with(
+            &[("mcp-session-id", id.as_str())],
+            r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#,
+        );
+        assert_eq!(session_for(&again, &sessions).unwrap(), id);
+
+        let bare = request_with(&[], r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#);
+        assert_eq!(session_for(&bare, &sessions).unwrap_err().0, 400);
+
+        let unknown = request_with(
+            &[("mcp-session-id", "never-issued")],
+            r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#,
+        );
+        assert_eq!(session_for(&unknown, &sessions).unwrap_err().0, 404);
     }
 }

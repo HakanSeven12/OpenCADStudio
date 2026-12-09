@@ -143,6 +143,8 @@ pub(crate) fn invoke(
         ops::OP_CREATE => crate::plugin::writes::entity_create(context, request),
         ops::OP_UPDATE => crate::plugin::updates::entity_update(context, request),
         ops::OP_DELETE => crate::plugin::updates::entity_delete(context, request),
+        ops::OP_STAGE => crate::plugin::staging::entity_stage(context, request),
+        ops::OP_STAGE_DISCARD => crate::plugin::staging::entity_stage_discard(context, request),
         ops::OP_COMMANDS => ops::commands_response(
             context.plugin_id,
             &declared_commands_of(context.plugin_id),

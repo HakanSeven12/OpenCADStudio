@@ -2805,3 +2805,31 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
     }
     validate_request(request, false)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hand-kept indexes must name ops the catalog knows. Read ops live
+    /// in `mcp::READ_OPS` (served by the read tool) even when they have no
+    /// `OpDef` in OPS, which holds the execute-side catalog.
+    #[test]
+    fn the_op_catalog_and_its_indexes_agree() {
+        let names: std::collections::HashSet<&str> = OPS.iter().map(|op| op.name).collect();
+        assert_eq!(names.len(), OPS.len(), "an op is listed twice in OPS");
+        let known = |name: &str| names.contains(name) || crate::mcp::READ_OPS.contains(&name);
+        for op in BATCHABLE_READ_OPS {
+            assert!(known(op), "BATCHABLE_READ_OPS names unknown op '{op}'");
+        }
+        for descriptor in crate::mcp_intent::DESCRIPTORS {
+            if let Some(op) = descriptor.op {
+                assert!(
+                    known(op.name),
+                    "intent '{}' names unknown op '{}'",
+                    descriptor.name,
+                    op.name
+                );
+            }
+        }
+    }
+}

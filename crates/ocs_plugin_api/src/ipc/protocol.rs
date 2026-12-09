@@ -45,6 +45,14 @@ pub enum InteractiveEvent {
     DialogResponse(crate::dialog::DialogResponse),
     /// V27 (additive): command-line text submitted for the interactive step.
     TextInput(String),
+    /// V52 (additive; appended at the tail): an object pick answered as a
+    /// reference through the kind registry
+    /// ([`crate::host::ObjectPickRef`]), with the picked element's slot
+    /// where the host can name one. Sent only to plugins whose manifest
+    /// declares v52 or newer, and only for an object of a registered kind;
+    /// every other pick stays on [`InteractiveEvent::ObjectPick`], whose
+    /// payload keeps its exact shape.
+    ObjectPickRef(crate::host::ObjectPickRef),
 }
 
 /// Initial handshake sent by the plugin runner immediately after connecting.
@@ -522,6 +530,18 @@ pub enum PluginRequest {
     UpdatePanelValues {
         panel_id: String,
         values: crate::dialog::UpdatePanelValues,
+    },
+    /// V52 (additive; appended at the tail): declare (or clear) the calling
+    /// plugin's custom grip points with the optional reference anchors
+    /// ([`crate::host::PluginGripDecl`]; answered with the existing
+    /// [`PluginResponse::SetPluginGripsResult`]). The v11
+    /// [`PluginRequest::SetPluginGrips`] keeps its exact payload — a bincode
+    /// payload shorter than its struct is a decode error, so the grip struct
+    /// does not grow; a reference-anchored declaration rides this tail twin
+    /// instead. A peer that predates the tag never decodes it, so a plugin
+    /// that sends it declares v52.
+    SetPluginGripsRef {
+        grips: Vec<crate::host::PluginGripDecl>,
     },
 }
 
@@ -1141,5 +1161,60 @@ mod tests {
             71
         );
         assert_eq!(discriminant_of(&PluginResponse::Bools(vec![true, false])), 58);
+    }
+
+    /// API v52 (stage S09) appends the reference pick at the tail of
+    /// `InteractiveEvent` (tag 7, one past the v27 text input) without
+    /// shifting any earlier event, and the legacy object pick keeps its
+    /// exact payload bytes.
+    #[test]
+    fn object_pick_ref_v52_wire_tail_is_pinned() {
+        assert_eq!(
+            discriminant_of(&InteractiveEvent::ObjectPick {
+                handle: Handle::from(0x2A),
+                pt: [1.0, 2.0, 0.0],
+            }),
+            2
+        );
+        assert_eq!(
+            discriminant_of(&InteractiveEvent::DialogResponse(
+                crate::dialog::DialogResponse::Cancelled
+            )),
+            5
+        );
+        assert_eq!(
+            discriminant_of(&InteractiveEvent::TextInput(String::new())),
+            6
+        );
+        let pick = crate::host::ObjectPickRef {
+            handle: Handle::from(0x2A),
+            pt: [1.0, 2.0, 0.0],
+            kind: "alignment".to_owned(),
+            element: Some(1),
+        };
+        assert_eq!(discriminant_of(&InteractiveEvent::ObjectPickRef(pick.clone())), 7);
+
+        // The reference pick round-trips byte for byte.
+        let bytes =
+            bincode::serialize(&InteractiveEvent::ObjectPickRef(pick.clone())).expect("encodes");
+        match bincode::deserialize::<InteractiveEvent>(&bytes).expect("decodes") {
+            InteractiveEvent::ObjectPickRef(back) => assert_eq!(back, pick),
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        // A v51 host's bytes of the legacy pick decode unchanged: the legacy
+        // stream is byte-identical.
+        let legacy = InteractiveEvent::ObjectPick {
+            handle: Handle::from(0x2A),
+            pt: [1.0, 2.0, 0.0],
+        };
+        let bytes = bincode::serialize(&legacy).expect("encodes");
+        match bincode::deserialize::<InteractiveEvent>(&bytes).expect("decodes") {
+            InteractiveEvent::ObjectPick { handle, pt } => {
+                assert_eq!(handle, Handle::from(0x2A));
+                assert_eq!(pt, [1.0, 2.0, 0.0]);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
     }
 }

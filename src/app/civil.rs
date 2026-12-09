@@ -27,7 +27,7 @@ pub(crate) enum PointName {
 }
 
 /// "`base` n" with n one more than the drawing's objects of class `dxf`.
-fn next_name(document: &document::Document, dxf: &str, base: &str) -> String {
+pub(in crate::app) fn next_name(document: &document::Document, dxf: &str, base: &str) -> String {
     let n = document.entities().filter(|e| civil_class(e) == Some(dxf)).count()
         + document
             .objects
@@ -257,7 +257,7 @@ pub(crate) mod civil_reads {
 }
 
 /// The drawing's last site.
-fn last_site(document: &document::Document) -> Option<Handle> {
+pub(in crate::app) fn last_site(document: &document::Document) -> Option<Handle> {
     document
         .entities()
         .filter_map(|e| match e {
@@ -276,7 +276,7 @@ fn last_site(document: &document::Document) -> Option<Handle> {
 
 /// `add` on `site`; on a new site named `site_name` when there is none or when the member
 /// cannot join it (a site the codec does not write, or a member that would cross another).
-fn add_on_site(
+pub(in crate::app) fn add_on_site(
     doc: &mut document::Document,
     site: &mut Option<Handle>,
     site_name: &str,
@@ -456,6 +456,35 @@ fn survey_figure_context(document: &document::Document, donor: Handle) -> Option
         }
     }
     Some((display?, style?, face?))
+}
+
+/// What a new survey figure takes from the drawing's survey database: the display style,
+/// figure style and site face of the drawing's survey figure, and its survey site.
+pub(in crate::app) struct SurveyDatabase {
+    pub display: Handle,
+    pub style: Handle,
+    pub face: Handle,
+    pub site: String,
+}
+
+/// The drawing's survey database, as a new survey figure joins it: its record carries the
+/// context of the drawing's straight-2D survey figure, styles and site face included (the
+/// writer refuses a drawing that has none, and none is invented).
+pub(in crate::app) fn survey_database(doc: &document::Document) -> Result<SurveyDatabase, String> {
+    let donor = doc
+        .entities()
+        .find_map(|e| match e {
+            EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
+            _ => None,
+        })
+        .ok_or_else(|| crate::t!("The drawing has no survey figure to carry its survey database; open or import a drawing with one first.").into_owned())?;
+    let (display, style, face) = survey_figure_context(doc, donor)
+        .ok_or_else(|| crate::t!("The drawing's survey figure does not name its display style, figure style and site face.").into_owned())?;
+    let site = arch(doc, donor)
+        .and_then(|a| a.decode().strings.get(4).cloned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Site 1".to_owned());
+    Ok(SurveyDatabase { display, style, face, site })
 }
 
 /// A label collector style of the drawing, the first two; written like the application's
@@ -1411,22 +1440,7 @@ impl OpenCADStudio {
                         Ok(points.into_iter().map(|p| (p.0.x, p.0.y)).collect::<Vec<_>>())
                     })
                     .collect::<Result<Vec<_>, String>>()?;
-                // A figure joins the drawing's own survey database: its record carries the
-                // context of the drawing's straight-2D survey figure, styles and site face
-                // included (the writer refuses a drawing that has none).
-                let donor = doc
-                    .entities()
-                    .find_map(|e| match e {
-                        EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
-                        _ => None,
-                    })
-                    .ok_or_else(|| crate::t!("The drawing has no survey figure to carry its survey database; open or import a drawing with one first.").into_owned())?;
-                let (display, style, face) = survey_figure_context(doc, donor)
-                    .ok_or_else(|| crate::t!("The drawing's survey figure does not name its display style, figure style and site face.").into_owned())?;
-                let site = arch(doc, donor)
-                    .and_then(|a| a.decode().strings.get(4).cloned())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Site 1".to_owned());
+                let SurveyDatabase { display, style, face, site } = survey_database(doc)?;
                 let first = next_name(doc, "AECC_SVFIGURE", "Figure");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;

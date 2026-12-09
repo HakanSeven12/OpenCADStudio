@@ -1711,6 +1711,8 @@ impl OpenCADStudio {
         let override_style = self
             .print_all.print_all_settings_override
             .then(|| original_style.clone());
+        // Plot style tables the sheets name that could not be found.
+        let mut missing_styles: Vec<String> = Vec::new();
         let result = (|| {
             let mut pages = Vec::with_capacity(sheets.len());
             for (name, setup) in sheets {
@@ -1736,12 +1738,16 @@ impl OpenCADStudio {
                 if dialog.area == "Display" {
                     self.tabs[i].scene.restore_saved_camera();
                 }
-                if dialog.style_missing && dialog.apply_plot_styles {
-                    return Err(crate::tf!(
-                        "Layout '{name}' plot style table '{}' is not loaded.",
-                        dialog.style_name
-                    )
-                    .into_owned());
+                // A table that is not found plots as no table at all (object
+                // colours and lineweights, `dialog_plot_style` is then None);
+                // the user is told once, after the last sheet.
+                if dialog.style_missing
+                    && dialog.apply_plot_styles
+                    && !missing_styles
+                        .iter()
+                        .any(|seen| seen.eq_ignore_ascii_case(&dialog.style_name))
+                {
+                    missing_styles.push(dialog.style_name.clone());
                 }
                 let area_page = match dialog.area.as_str() {
                     "Display" => self.display_plot_job(),
@@ -1778,17 +1784,31 @@ impl OpenCADStudio {
         self.plot_ui.plot_setup_template = original_setup;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
+        self.warn_plot_style_missing(&missing_styles);
         result
+    }
+
+    /// Say once which plot style tables were not found. The plot goes on
+    /// without a table, so object colours and lineweights are used.
+    pub(in crate::app) fn warn_plot_style_missing(&mut self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        let names = names
+            .iter()
+            .map(|name| format!("'{name}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.command_line.push_warning(
+            crate::tf!(
+                "Plot style table {names} is not loaded; plotting with object colors and lineweights."
+            )
+            .as_ref(),
+        );
     }
 
     pub(in crate::app) fn on_print_all_pdf_path_some(&mut self, path: std::path::PathBuf) -> Task<Message> {
         let dialog = self.plot_ui.plot_dialog.clone();
-        if self.print_all.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
-            self.command_line.push_error(
-                crate::tf!("Plot style table '{}' is not loaded.", dialog.style_name).as_ref(),
-            );
-            return Task::none();
-        }
         let pages = match self.print_all_pages() {
             Ok(pages) => pages,
             Err(error) => {
@@ -1821,12 +1841,6 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_print_all_print(&mut self) -> Task<Message> {
         let dialog = self.plot_ui.plot_dialog.clone();
-        if self.print_all.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
-            self.command_line.push_error(
-                crate::tf!("Plot style table '{}' is not loaded.", dialog.style_name).as_ref(),
-            );
-            return Task::none();
-        }
         let pages = match self.print_all_pages() {
             Ok(pages) => pages,
             Err(error) => {
@@ -3369,16 +3383,6 @@ impl OpenCADStudio {
                 self.on_plot_dlg_commit(false)
             }
             M::Commit if self.print_all.print_all_options => {
-                if self.plot_ui.plot_dialog.style_missing && self.plot_ui.plot_dialog.apply_plot_styles {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "Plot style table '{}' is not loaded.",
-                            self.plot_ui.plot_dialog.style_name
-                        )
-                        .as_ref(),
-                    );
-                    return Task::none();
-                }
                 self.plot_ui.plot_dialog.paper_space = true;
                 self.plot_ui.plot_dialog.area = "Layout".into();
                 self.sync_dialog_plot_runtime();
@@ -3759,14 +3763,8 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         let to_file = d.to_file;
         if d.style_missing && d.apply_plot_styles {
-            let error = crate::tf!("Plot style table '{}' is not loaded.", d.style_name);
-            self.command_line.push_error(error.as_ref());
-            // The dialog may be in a window of its own, away from the command
-            // line: say there why Export/Preview did nothing.
-            self.plot_ui.plot_dialog
-                .style_error
-                .get_or_insert_with(|| error.into_owned());
-            return Task::none();
+            // The plot goes on without a table (`dialog_plot_style` is None).
+            self.warn_plot_style_missing(std::slice::from_ref(&d.style_name));
         }
         if d.geopdf
             && !preview

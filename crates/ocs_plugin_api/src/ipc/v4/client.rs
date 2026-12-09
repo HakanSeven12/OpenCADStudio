@@ -1295,6 +1295,22 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn set_plugin_grips_ref(
+        &mut self,
+        _plugin_id: &str,
+        grips: Vec<crate::host::PluginGripDecl>,
+    ) -> Result<(), String> {
+        // The same law as above: the plugin id rides the transport, never
+        // the frame. The tail twin carries the reference anchors beside the
+        // untouched v11 grip payloads.
+        match self.request(PluginRequest::SetPluginGripsRef { grips }) {
+            Ok(PluginResponse::SetPluginGripsResult(result)) => result,
+            Ok(PluginResponse::Error(error)) => Err(error),
+            Ok(other) => Err(format!("unexpected plugin-grips response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn entities_batch(
         &self,
         handles: &[document::Handle],

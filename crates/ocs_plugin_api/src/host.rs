@@ -1498,6 +1498,18 @@ pub trait InteractiveCommand: Send {
     fn on_text_input(&mut self, _text: &str) -> CommandStep {
         CommandStep::NeedPoint
     }
+
+    /// An object pick answered as a reference (API v52, additive): the same
+    /// pick [`Self::on_object_pick`] serves, with the registry kind of the
+    /// picked object and, where the host can name one from the pick point,
+    /// the zero-based slot of the picked element. The host sends this answer
+    /// only to plugins whose manifest declares v52 or newer, and only for an
+    /// object of a registered kind; every other pick stays on
+    /// [`Self::on_object_pick`]. The default declines, exactly like the
+    /// legacy pick default.
+    fn on_object_pick_ref(&mut self, _pick: ObjectPickRef) -> CommandStep {
+        CommandStep::Cancel
+    }
 }
 
 /// A preview wire rendered in real-time during interactive commands.
@@ -1631,6 +1643,56 @@ pub enum PluginGripShape {
     Square,
     Circle,
     Triangle,
+}
+
+/// The reference a grip is anchored to (API v52, additive): the object
+/// reference plus the field path — and, where the field decodes to a list,
+/// the slot in it — whose current value is the grip's position. The host
+/// computes the grip point from the object's record at declaration time
+/// through the same decode the bounded reads serve, so the grip sits where
+/// the record says instead of where a possibly stale absolute point said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginGripRef {
+    /// The registry kind of the anchored object (the kind `entity.resolve@1`
+    /// reports for the handle).
+    pub kind: String,
+    /// The anchored object's handle.
+    pub handle: Handle,
+    /// The field path under the kind's catalog (e.g.
+    /// `"/civil/geometry_points"`) whose value holds the grip position.
+    pub path: String,
+    /// The zero-based slot in the field's value when it decodes to a list
+    /// (an alignment geometry point, a surface point); `None` when the
+    /// field's value is itself a point.
+    #[serde(default)]
+    pub slot: Option<u32>,
+}
+
+/// One grip declaration of the v52 reference-anchored batch (API v52,
+/// additive; the payload of [`HostApi::set_plugin_grips_ref`]).
+///
+/// The declaration carries today's [`PluginGrip`] untouched — its id, its
+/// optional ownership anchor, its constraints and its shape — beside an
+/// optional reference anchor. `reference: Some` anchors the grip to a
+/// record value: the host computes the point from the object's record at
+/// declaration time and the computed point replaces `grip.point`; the
+/// existing axis and XY-plane constraints and every drag rule apply to the
+/// computed point exactly as to an absolute one. `reference: None` behaves
+/// exactly like the same grip in the v11 declaration.
+///
+/// The v11 [`PluginGrip`] struct keeps its exact shape: a bincode payload
+/// shorter than its struct is a decode error, so the struct must not grow —
+/// the anchor rides the new batch instead (the v51 `UpdatePanelValues`
+/// law: a new capability is a new tail variant, the old variant's bytes
+/// stay byte-identical).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginGripDecl {
+    /// The grip as it declares today.
+    pub grip: PluginGrip,
+    /// The reference anchor, when the grip is anchored to a record value
+    /// instead of an absolute point.
+    #[serde(default)]
+    pub reference: Option<PluginGripRef>,
 }
 
 /// A plugin-declared custom grip point (API v11).
@@ -2037,7 +2099,8 @@ pub trait HostApi {
     /// The desktop host reads `CLAYER`, `CTAB`, `CTEXTSTYLE`, `CELTYPE` and
     /// `SNAPANG`; the editing context: `TILEMODE` (1 on the Model tab),
     /// `CVPORT` (1 on a layout's paper, else the `id` of the active
-    /// `Viewport` entity of the current layout), `CANNOSCALE` and
+    /// `Viewport` entity of the current layout; on the Model tab the current
+    /// tiled viewport, 2, 3, … in pane order), `CANNOSCALE` and
     /// `CANNOSCALEVALUE` (paper units per drawing unit of the current
     /// annotation scale); and the drawing's numeric and point variables (`INSUNITS`,
     /// `MEASUREMENT`, `LUNITS`, `LUPREC`, `LTSCALE`, `PDMODE`, `PDSIZE`,
@@ -2961,6 +3024,28 @@ pub trait HostApi {
     ) -> bool {
         self.update_panel_for_plugin(plugin_id, panel_id, values.values)
     }
+
+    /// Declare (or clear, with an empty batch) the calling plugin's custom
+    /// grip points with the API v52 reference anchors (additive; appended
+    /// at the ABI tail). Each declaration is today's [`PluginGrip`] beside
+    /// an optional [`PluginGripRef`]; a reference anchor makes the host
+    /// compute the grip's point from the object's record at declaration
+    /// time — the same decode the bounded reads serve — and the existing
+    /// axis and XY-plane constraints and drag rules apply to the computed
+    /// point exactly as to an absolute one. A reference that reads nothing
+    /// point-shaped refuses the declaration with a reason.
+    ///
+    /// The v11 [`Self::set_plugin_grips`] keeps its exact payload, so an
+    /// older plugin's bytes decode unchanged; the new batch is its tail
+    /// twin. The default refuses with a reason, so a plugin that does not
+    /// implement this call keeps compiling.
+    fn set_plugin_grips_ref(
+        &mut self,
+        _plugin_id: &str,
+        _grips: Vec<PluginGripDecl>,
+    ) -> Result<(), String> {
+        Err("Reference-anchored grips are not supported by this host".to_owned())
+    }
 }
 
 /// The answer of a host without surface support: `InvalidSurface` for an
@@ -3655,6 +3740,31 @@ mod repl {
 #[cfg(feature = "host")]
 pub use repl::{CommandSource, ExecutionResult, execute_code_guard};
 
+/// An object pick answered as a reference through the kind registry
+/// (API v52, additive; the carrier of
+/// [`InteractiveCommand::on_object_pick_ref`]).
+///
+/// The host computes both answer fields at pick time: `kind` is the registry
+/// kind of the picked object (the kind `entity.resolve@1` reports for the
+/// same handle), and `element` is the zero-based slot of the picked element
+/// in the kind's element collection where the host can name one from the
+/// pick point (an alignment element under the cursor, a surface triangle
+/// under it). `element` is `None` when the kind keeps no elements or the
+/// pick point names none of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectPickRef {
+    /// The picked object's handle — the same handle the legacy pick event
+    /// carries, so a plugin can key both answers the same way.
+    pub handle: Handle,
+    /// The pick point in world space.
+    pub pt: [f64; 3],
+    /// The registry kind of the picked object.
+    pub kind: String,
+    /// The picked element's zero-based slot in the kind's element
+    /// collection, where the host can name one from the pick point.
+    pub element: Option<u32>,
+}
+
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
@@ -3940,5 +4050,29 @@ mod tests {
                 bytes.len()
             );
         }
+    }
+
+    /// API v52 (stage S09): the reference-pick slot sits at the tail of
+    /// `InteractiveCommand`, and its default answers `Cancel` — the legacy
+    /// pick default — so an older plugin keeps compiling and behaving.
+    #[test]
+    fn object_pick_ref_tail_default_declines() {
+        struct Plain;
+        impl InteractiveCommand for Plain {
+            fn prompt(&self) -> String {
+                String::new()
+            }
+            fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+                CommandStep::Cancel
+            }
+        }
+        let mut command = Plain;
+        let step = command.on_object_pick_ref(ObjectPickRef {
+            handle: Handle::from(1),
+            pt: [0.0; 3],
+            kind: "alignment".to_owned(),
+            element: None,
+        });
+        assert!(matches!(step, CommandStep::Cancel));
     }
 }

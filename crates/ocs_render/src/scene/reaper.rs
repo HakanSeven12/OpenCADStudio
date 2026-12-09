@@ -46,6 +46,9 @@ pub fn reap(value: impl Send + 'static) {
 }
 
 /// Retired wire sets still count against CPU use until the worker drops them.
+// `fetch_update` is renamed `try_update` on newer toolchains; the new name
+// is unstable on the stable toolchain the project still builds with.
+#[allow(deprecated)]
 pub(super) fn retire_wires(set: super::ResidentWireSet) {
     use std::sync::atomic::Ordering::Relaxed;
     let bytes = set.estimated_bytes;

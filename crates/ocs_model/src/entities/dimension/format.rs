@@ -861,6 +861,11 @@ pub fn strip_trailing_zeros(s: &str) -> String {
     if !s.contains('.') {
         return s.to_string();
     }
+    // Scientific units end in an exponent: only the mantissa loses its zeros.
+    if let Some(at) = s.find(['e', 'E']) {
+        let (mantissa, exponent) = s.split_at(at);
+        return format!("{}{exponent}", strip_trailing_zeros(mantissa));
+    }
     // Engineering units end in the inch mark: the inches lose their zeros.
     if let Some(number) = s.strip_suffix('"') {
         return format!("{}\"", strip_trailing_zeros(number));

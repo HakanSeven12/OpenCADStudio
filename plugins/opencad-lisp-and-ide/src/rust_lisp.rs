@@ -290,10 +290,12 @@ enum LispTask {
         resp: std::sync::mpsc::Sender<Result<Option<String>, String>>,
         worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
     },
-    EvalUnspanned {
+    EvalTracked {
         code: String,
+        unspanned: bool,
         resp: std::sync::mpsc::Sender<Result<Option<String>, String>>,
         worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
+        finished_emitted: Arc<std::sync::atomic::AtomicBool>,
     },
     Load {
         path: PathBuf,
@@ -880,57 +882,36 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                         match task {
                             LispTask::CloseTab { .. } | LispTask::WithTab { .. } => unreachable!(),
                             LispTask::Eval { code, resp, worker_tx } => {
-                                DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
-                                global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
-                                LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                                crate::context::set_worker_tx(Some(worker_tx));
-                                begin_command_batch(&global_bridge);
-                                let eval_res = with_lisp_reactors(&code, &mut env, |env| eval_str(&code, env));
-                                finish_host_dirty_batch(&global_bridge);
-                                close_leaked_undo_marks(&global_bridge);
-                                crate::context::set_worker_tx(None);
-                                lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
-                                if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                    crate::ide::server::broadcast_to_ide(
-                                        &crate::ide::protocol::PluginToIde::DebugEvt(
-                                            crate::ide::protocol::DebugEvent::Finished,
-                                        ),
-                                    );
-                                }
-
-                                let buffered = {
-                                    let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
-                                    std::mem::take(&mut *buf)
-                                };
-                                finish_interactive_or_eval(eval_res, buffered, Some(resp), None, &global_bridge);
+                                run_worker_eval_task(
+                                    &code,
+                                    false,
+                                    resp,
+                                    worker_tx,
+                                    None,
+                                    &mut env,
+                                    &global_bridge,
+                                );
                             }
-                            LispTask::EvalUnspanned { code, resp, worker_tx } => {
-                                DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
-                                global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
-                                LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                                crate::context::set_worker_tx(Some(worker_tx));
-                                begin_command_batch(&global_bridge);
-                                let eval_res = lisp_core::eval_str_unspanned(&code, &mut env);
-                                finish_host_dirty_batch(&global_bridge);
-                                close_leaked_undo_marks(&global_bridge);
-                                crate::context::set_worker_tx(None);
-                                lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
-                                if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                    crate::ide::server::broadcast_to_ide(
-                                        &crate::ide::protocol::PluginToIde::DebugEvt(
-                                            crate::ide::protocol::DebugEvent::Finished,
-                                        ),
-                                    );
-                                }
-
-                                let buffered = {
-                                    let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
-                                    std::mem::take(&mut *buf)
-                                };
-                                finish_interactive_or_eval(eval_res, buffered, Some(resp), None, &global_bridge);
+                            LispTask::EvalTracked {
+                                code,
+                                unspanned,
+                                resp,
+                                worker_tx,
+                                finished_emitted,
+                            } => {
+                                run_worker_eval_task(
+                                    &code,
+                                    unspanned,
+                                    resp,
+                                    worker_tx,
+                                    Some(&finished_emitted),
+                                    &mut env,
+                                    &global_bridge,
+                                );
                             }
                             LispTask::Load { path, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+                                crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx));
@@ -999,6 +980,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                             LispTask::ExecuteCommand { lisp_call, worker_tx, done } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+                                crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx.clone()));
@@ -1050,6 +1032,49 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
             .expect("spawn opencad-lisp-worker thread");
         tx
     })
+}
+
+/// Evaluate an eval task (`Eval`, `EvalUnspanned`, or `EvalTracked`) on the worker thread.
+fn run_worker_eval_task(
+    code: &str,
+    unspanned: bool,
+    resp: std::sync::mpsc::Sender<Result<Option<String>, String>>,
+    worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
+    finished_emitted: Option<&Arc<std::sync::atomic::AtomicBool>>,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    global_bridge: &Arc<Mutex<OpenCadRustBridge>>,
+) {
+    DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+    crate::ide::server::clear_debug_command_queue();
+    global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
+    LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    crate::context::set_worker_tx(Some(worker_tx));
+    begin_command_batch(global_bridge);
+    let eval_res = if unspanned {
+        lisp_core::eval_str_unspanned(code, env)
+    } else {
+        with_lisp_reactors(code, env, |env| eval_str(code, env))
+    };
+    finish_host_dirty_batch(global_bridge);
+    close_leaked_undo_marks(global_bridge);
+    crate::context::set_worker_tx(None);
+    lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
+    if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        if let Some(flag) = finished_emitted {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        crate::ide::server::broadcast_to_ide(
+            &crate::ide::protocol::PluginToIde::DebugEvt(
+                crate::ide::protocol::DebugEvent::Finished,
+            ),
+        );
+    }
+
+    let buffered = {
+        let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *buf)
+    };
+    finish_interactive_or_eval(eval_res, buffered, Some(resp), None, global_bridge);
 }
 
 fn extract_point(val: &Value) -> Result<[f64; 3], LispError> {
@@ -1642,6 +1667,52 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
     }
 }
 
+/// Making a dimension style current loads its values into the DIM* variables, as other
+/// CAD programs do. A name the drawing does not have changes nothing.
+fn load_dimstyle_into_header(doc: &mut CadDocument, name: &str) {
+    let Some(ds) = doc.dim_styles.get(name).cloned() else {
+        return;
+    };
+    let real = |v: f64| DxfValue::Real(v);
+    let int = |v: i64| DxfValue::Int(v);
+    let flag = |v: bool| DxfValue::Int(i64::from(v));
+    let values = [
+        ("DIMSCALE", real(ds.dimscale)),
+        ("DIMASZ", real(ds.dimasz)),
+        ("DIMEXO", real(ds.dimexo)),
+        ("DIMDLI", real(ds.dimdli)),
+        ("DIMEXE", real(ds.dimexe)),
+        ("DIMRND", real(ds.dimrnd)),
+        ("DIMDLE", real(ds.dimdle)),
+        ("DIMTXT", real(ds.dimtxt)),
+        ("DIMCEN", real(ds.dimcen)),
+        ("DIMTSZ", real(ds.dimtsz)),
+        ("DIMLFAC", real(ds.dimlfac)),
+        ("DIMTVP", real(ds.dimtvp)),
+        ("DIMGAP", real(ds.dimgap)),
+        ("DIMZIN", int(i64::from(ds.dimzin))),
+        ("DIMTAD", int(i64::from(ds.dimtad))),
+        ("DIMADEC", int(i64::from(ds.dimadec))),
+        ("DIMDEC", int(i64::from(ds.dimdec))),
+        ("DIMAUNIT", int(i64::from(ds.dimaunit))),
+        ("DIMFRAC", int(i64::from(ds.dimfrac))),
+        ("DIMLUNIT", int(i64::from(ds.dimlunit))),
+        ("DIMTMOVE", int(i64::from(ds.dimtmove))),
+        ("DIMJUST", int(i64::from(ds.dimjust))),
+        ("DIMLWD", int(i64::from(ds.dimlwd))),
+        ("DIMLWE", int(i64::from(ds.dimlwe))),
+        ("DIMTOL", flag(ds.dimtol)),
+        ("DIMLIM", flag(ds.dimlim)),
+        ("DIMTIH", flag(ds.dimtih)),
+        ("DIMTOH", flag(ds.dimtoh)),
+        ("DIMALT", flag(ds.dimalt)),
+        ("DIMPOST", DxfValue::Str(ds.dimpost.clone())),
+    ];
+    for (key, value) in values {
+        let _ = write_header_var(doc, key, &value);
+    }
+}
+
 pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue) -> Option<DxfValue> {
     if key == "CETRANSPARENCY" {
         let n = valid_number_var(key, val).ok()?;
@@ -1691,6 +1762,7 @@ pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue)
         "DIMSTYLE" => {
             if let DxfValue::Str(s) = val {
                 h.current_dimstyle_name = s.clone();
+                load_dimstyle_into_header(doc, s);
                 Some(DxfValue::Str(s.clone()))
             } else {
                 None
@@ -2525,6 +2597,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
                 name: style_name.clone(),
             });
             host.document_mut().header.current_dimstyle_name = style_name.clone();
+            load_dimstyle_into_header(host.document_mut(), &style_name);
             Ok(DxfValue::Str(style_name))
         }
         "CTABLESTYLE" => {
@@ -2564,7 +2637,21 @@ struct DeferredEdits {
 impl DeferredEdits {
     fn apply(self, host: &mut dyn HostApi) {
         if !self.made.is_empty() {
-            host.add_entities(self.made);
+            let records: Vec<Vec<_>> = self
+                .made
+                .iter()
+                .map(|e| e.common().extended_data.records().to_vec())
+                .collect();
+            let handles = host.add_entities(self.made);
+            // The host lists an application name in the drawing when xdata is written for it.
+            for (handle, records) in handles.into_iter().zip(records) {
+                if handle.is_null() {
+                    continue;
+                }
+                for rec in records {
+                    let _ = host.write_record(handle, rec);
+                }
+            }
         }
         for (k, v) in self.vars {
             let _ = apply_host_sysvar(host, &k, &v);
@@ -4306,10 +4393,16 @@ impl OpenCadRustBridge {
     /// Put a made entity into the drawing (or the interactive command's pending list).
     fn commit_entity(
         &mut self,
-        entity: EntityType,
+        mut entity: EntityType,
         xdata_apps: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
     ) -> Result<u64, String> {
         if let Some(bridge) = active_interactive() {
+            // The entity waits for the end of the command, so its xdata waits on it.
+            for (app_name, records) in xdata_apps.iter().flatten() {
+                if !records.is_empty() {
+                    entity.common_mut().extended_data.upsert_record(dxf_to_xdata_record(app_name, records));
+                }
+            }
             let handle = bridge.add_pending_entity(entity);
             return Ok(handle);
         }
@@ -6056,7 +6149,9 @@ impl CadBridge for OpenCadRustBridge {
                 if let Ok(list) = bridge.coordinator.pending_entities.lock() {
                     // Newest first, as in the reference (see below).
                     for ent in list.iter().rev() {
-                        candidates.push((ent.common().handle.value(), entity_list(ent, &layouts)));
+                        let mut elist = entity_list(ent, &layouts);
+                        add_entity_xdata(&mut elist, ent, app_list.unwrap_or_default());
+                        candidates.push((ent.common().handle.value(), elist));
                     }
                 }
             }
@@ -8734,6 +8829,22 @@ fn add_filter_xdata(elist: &mut Vec<(i16, DxfValue)>, host: &dyn HostApi, ent: &
         if let Some(rec) = host.read_record(ent.common().handle, app_name) {
             found.push((rec.application_name.clone(), xdata_record_to_dxf(rec)));
         }
+    }
+    push_entity_xdata(elist, ent, apps, found);
+}
+
+/// `add_filter_xdata` for an entity the running command made: the xdata it holds itself.
+fn add_entity_xdata(elist: &mut Vec<(i16, DxfValue)>, ent: &EntityType, apps: &[String]) {
+    push_entity_xdata(elist, ent, apps, Vec::new());
+}
+
+fn push_entity_xdata(
+    elist: &mut Vec<(i16, DxfValue)>,
+    ent: &EntityType,
+    apps: &[String],
+    mut found: Vec<(String, Vec<(i16, DxfValue)>)>,
+) {
+    for app_name in apps {
         for rec in ent.common().extended_data.records() {
             if lisp_cad::dxf_wildcard_match(&rec.application_name, app_name)
                 && !found.iter().any(|(n, _)| n.eq_ignore_ascii_case(&rec.application_name))
@@ -9268,36 +9379,31 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
 /// Evaluate OpenCAD LISP code returning the formatted result or error string.
 /// Used by OCIDE (`RunScript`, `DebugScript`, `ReplEval`) and `py_runtime::execute_lisp_named`.
 pub fn eval_lisp_str_headless(code: &str) -> Result<Option<String>, String> {
-    eval_lisp_str_headless_impl(code, false)
+    eval_lisp_str_headless_tracked(code, false).0
 }
 
 /// Evaluate OpenCAD LISP code without attaching source spans to the top-level parsed expressions.
 /// Used for synthetic command invocations like `(c:mycmd)` during debugging so they do not
 /// trigger `(1, 1)` breakpoints while still stepping into the function's spanned body.
 pub fn eval_lisp_str_unspanned_headless(code: &str) -> Result<Option<String>, String> {
-    eval_lisp_str_headless_impl(code, true)
+    eval_lisp_str_headless_tracked(code, true).0
 }
 
-fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<String>, String> {
+/// Evaluate OpenCAD LISP code and also report whether the worker itself emitted `DebugEvent::Finished`.
+pub fn eval_lisp_str_headless_tracked(code: &str, unspanned: bool) -> (Result<Option<String>, String>, bool) {
     let tab_id = crate::context::get_active_tab_id();
     let (tx, rx) = std::sync::mpsc::channel();
     let (worker_tx, worker_rx) = std::sync::mpsc::channel();
-    let inner = if unspanned {
-        LispTask::EvalUnspanned {
-            code: code.to_string(),
-            resp: tx,
-            worker_tx,
-        }
-    } else {
-        LispTask::Eval {
-            code: code.to_string(),
-            resp: tx,
-            worker_tx,
-        }
-    };
+    let finished_emitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let task = LispTask::WithTab {
         tab_id,
-        task: Box::new(inner),
+        task: Box::new(LispTask::EvalTracked {
+            code: code.to_string(),
+            unspanned,
+            resp: tx,
+            worker_tx,
+            finished_emitted: Arc::clone(&finished_emitted),
+        }),
     };
     let _ = get_task_tx().send(task);
 
@@ -9319,7 +9425,10 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
                 if with_host(|h| h.start_interactive(cmd)).is_err() {
                     // Cannot start interactive if no host available
                 }
-                return Ok(None);
+                return (
+                    Ok(None),
+                    finished_emitted.load(std::sync::atomic::Ordering::SeqCst),
+                );
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 std::thread::sleep(Duration::from_millis(1));
@@ -9327,9 +9436,17 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
             _ => {}
         }
         match rx.try_recv() {
-            Ok(res) => return res,
+            Ok(res) => {
+                return (
+                    res,
+                    finished_emitted.load(std::sync::atomic::Ordering::SeqCst),
+                );
+            }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                return Err("OpenCAD LISP worker disconnected".to_string());
+                return (
+                    Err("OpenCAD LISP worker disconnected".to_string()),
+                    finished_emitted.load(std::sync::atomic::Ordering::SeqCst),
+                );
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
@@ -10712,6 +10829,77 @@ mod tests {
     }
 
     #[test]
+    fn entmod_changes_the_dimension_style_of_a_dimension() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = crate::context::DebugHost::new(None);
+        let _ = host.document_mut().dim_styles.add(DimStyle::new("Site"));
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        // A dimension the drawing already holds, with a style of its own.
+        let mut held = ocs_plugin_api::host::codec::entities::DimensionLinear::new(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(6.0, 0.0, 0.0),
+        );
+        held.definition_point = Vector3::new(6.0, 2.0, 0.0);
+        held.base.definition_point = held.definition_point;
+        held.base.style_name = "Standard".into();
+        let held = host.add_entity(EntityType::Dimension(Box::new(CadDimension::Linear(held)))).value();
+        let code = format!(r#"
+          (setq h (handent "{held:X}"))
+          (setq e (entget h))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (setq held_style (cdr (assoc 3 (entget h))))
+        "#);
+        assert!(eval_lisp_expr(&code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        assert!(
+            host.document().get_entity(Handle::new(held)).is_some_and(|e| matches!(
+                e, EntityType::Dimension(d) if d.base().style_name == "Site"
+            )),
+            "held dimension keeps its old style"
+        );
+        let code = r#"
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object (entnext)))))
+          (setq a (vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 3 4 0) (vlax-3d-point -4 3 0)))
+          (setq e (entget (vlax-vla-object->ename a)))
+          (show "BEFORE" (cdr (assoc 3 e)))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (show "AFTER" (cdr (assoc 3 (entget (vlax-vla-object->ename a)))))
+          (entmake '((0 . "DIMENSION") (8 . "Dims") (70 . 33) (10 0.0 2.0 0.0) (13 0.0 0.0 0.0) (14 5.0 0.0 0.0)))
+          (setq e (entget (entlast)))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (show "MADE" (cdr (assoc 3 (entget (entlast)))))
+          (entmod (list (assoc -1 e) (cons 3 "Standard")))
+          (show "SHORT" (cdr (assoc 3 (entget (entlast)))))
+          (foreach l '(((70 . 4) (10 5.0 0.0 0.0) (15 0.0 0.0 0.0))
+                       ((70 . 3) (10 5.0 0.0 0.0) (15 -5.0 0.0 0.0))
+                       ((70 . 2) (10 3.0 3.0 0.0) (13 5.0 0.0 0.0) (14 0.0 5.0 0.0) (15 0.0 0.0 0.0) (16 3.0 3.0 0.0))
+                       ((70 . 5) (10 3.0 3.0 0.0) (13 5.0 0.0 0.0) (14 0.0 5.0 0.0) (15 0.0 0.0 0.0))
+                       ((70 . 6) (10 1.0 1.0 0.0) (13 1.0 1.0 0.0) (14 2.0 3.0 0.0)))
+            (entmake (append '((0 . "DIMENSION") (8 . "Dims")) l))
+            (setq e (entget (entlast)))
+            (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+            (show (strcat "KIND" (itoa (cdr (assoc 70 l)))) (cdr (assoc 3 (entget (entlast))))))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"AFTER="Site""#,
+            r#"MADE="Site""#,
+            r#"SHORT="Standard""#,
+            r#"KIND4="Site""#,
+            r#"KIND3="Site""#,
+            r#"KIND2="Site""#,
+            r#"KIND5="Site""#,
+            r#"KIND6="Site""#,
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
+        }
+    }
+
+    #[test]
     fn test_vla_and_entmake_dimensions() {
         use ocs_plugin_api::host::codec::tables::DimStyle;
         let mut host = crate::context::DebugHost::new(None);
@@ -11205,6 +11393,105 @@ mod tests {
         let layer = host.document().get_entity(handle).map(|e| e.common().layer.clone());
         assert_eq!(layer.as_deref(), Some("PICKED"));
         clean_tab_state(9254);
+    }
+
+    /// The script that makes a LINE with xdata, after a prompt when `prompt` is set, and reads
+    /// the xdata back by entget and by an ssget filter. `then` runs last in the command.
+    fn xdata_make_script(prompt: bool, then: &str) -> String {
+        let pick = if prompt { "(setq p (getpoint \"\\nPoint: \"))" } else { "(setq p '(1.0 2.0 0.0))" };
+        format!(
+            r#"
+            (defun c:mk (/ p)
+              {pick}
+              (regapp "XDAPP")
+              (entmake (list '(0 . "LINE") (cons 10 p) '(11 5.0 5.0 0.0)
+                             '(-3 ("XDAPP" (1000 . "tag") (1070 . 7)))))
+              (setq got (cdr (assoc -3 (entget (entlast) '("XDAPP"))))
+                    found (if (setq ss (ssget "_X" '((-3 ("XDAPP"))))) (sslength ss) 0))
+              {then}
+              (princ))
+            "#
+        )
+    }
+
+    /// A printed string value: what is inside its quotes, escapes undone.
+    fn unquote(printed: &str) -> String {
+        let inner = printed.strip_prefix('"').and_then(|p| p.strip_suffix('"')).unwrap_or(printed);
+        inner.replace("\\\"", "\"")
+    }
+
+    /// What the script read back of the xdata of the LINE it made.
+    fn assert_xdata_read(got: &str, found: &str) {
+        assert_eq!(got, r#"(("XDAPP" (1000 . "tag") (1070 . 7)))"#, "entget with the application name");
+        assert_eq!(found, "1", "ssget with a -3 filter");
+    }
+
+    fn assert_line_has_xdata(line: &EntityType) {
+        let rec = line.common().extended_data.get_record("XDAPP").expect("xdata on the made LINE");
+        assert_eq!(xdata_record_to_dxf(rec), vec![(1000, DxfValue::Str("tag".into())), (1070, DxfValue::Int(7))]);
+    }
+
+    fn read_script_results(tab: u64) -> (String, String) {
+        let got = eval_on_tab(tab, "(vl-prin1-to-string got)").unwrap();
+        let found = eval_on_tab(tab, "(vl-prin1-to-string found)").unwrap();
+        (unquote(&got), unquote(&found))
+    }
+
+    /// An entity made after a pick carries its xdata to the host, as one made without a pick does.
+    #[test]
+    fn entmake_after_a_pick_keeps_its_xdata() {
+        let mut host = crate::context::DebugHost::new(None);
+        let (mut cmd, done) = start_interactive(9261, &xdata_make_script(true, ""), "(c:mk)", &mut host);
+        let step = cmd.on_point([1.0, 2.0, 0.0]);
+        done.recv().unwrap();
+        let ocs_plugin_api::host::CommandStep::CommitAndEnd(line) = step else {
+            panic!("the made LINE is not handed to the host: {step:?}")
+        };
+        assert_line_has_xdata(&line);
+        let (got, found) = read_script_results(9261);
+        assert_xdata_read(&got, &found);
+        clean_tab_state(9261);
+    }
+
+    /// The same when a `(command ...)` follows: the host then takes the LINE with the edits
+    /// parked for the end of the command, and the application name is listed with them.
+    #[test]
+    fn entmake_after_a_pick_before_a_command_keeps_its_xdata() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = xdata_make_script(true, "(command \"_.REGEN\")");
+        let (mut cmd, done) = start_interactive(9263, &code, "(c:mk)", &mut host);
+        let step = cmd.on_point([1.0, 2.0, 0.0]);
+        done.recv().unwrap();
+        let ocs_plugin_api::host::CommandStep::Dispatch(line) = step else {
+            panic!("the command is dropped: {step:?}")
+        };
+        crate::context::set_thread_tab_id(Some(9263));
+        for command in line.lines() {
+            crate::dispatcher::dispatch_command(&mut host, command);
+        }
+        let (got, found) = read_script_results(9263);
+        assert_xdata_read(&got, &found);
+        let line = host.document().entities().find(|e| matches!(e, EntityType::Line(_))).expect("the LINE");
+        assert_line_has_xdata(line);
+        assert!(host.document().app_ids.contains("XDAPP"), "regapp'd name is in the APPID table");
+        clean_tab_state(9263);
+    }
+
+    #[test]
+    fn entmake_without_a_pick_keeps_its_xdata() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = format!(
+            "{} (c:mk) (princ (strcat \"GOT=\" (vl-prin1-to-string got) \"\\nFOUND=\" (itoa found) \"\\n\"))",
+            xdata_make_script(false, "")
+        );
+        assert!(eval_lisp_expr(&code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("\n");
+        let got = out.lines().find_map(|l| l.strip_prefix("GOT=")).expect(&out).to_string();
+        let found = out.lines().find_map(|l| l.strip_prefix("FOUND=")).expect(&out).to_string();
+        assert_xdata_read(&got, &found);
+        let line = host.document().entities().find(|e| matches!(e, EntityType::Line(_))).expect("the LINE");
+        assert_line_has_xdata(line);
+        assert!(host.document().app_ids.contains("XDAPP"), "regapp'd name is in the APPID table");
     }
 
     /// What a command adds after a pick is in the drawing before its own `(command ...)` runs.

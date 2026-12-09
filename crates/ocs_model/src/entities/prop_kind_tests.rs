@@ -4,7 +4,9 @@
 
 use super::common::{set_unit_context, unit_context, UnitContext};
 use super::dispatch::apply_geom_prop;
-use document::entities::{Arc, Circle, Hatch, Text};
+use super::object::PropValue;
+use super::traits::EntityTypeOps;
+use document::entities::{Arc, Circle, Ellipse, Hatch, Text};
 use document::types::Vector3;
 use document::EntityType;
 
@@ -31,6 +33,37 @@ fn units(insunits: i16, aunits: i16) -> Restore {
 fn set(mut entity: EntityType, field: &str, value: &str) -> EntityType {
     apply_geom_prop(&mut entity, field, value);
     entity
+}
+
+/// Sets this thread's length format, angle format and angle precision until
+/// the guard drops.
+fn formats(lunits: i16, aunits: i16, auprec: i16) -> Restore {
+    let saved = Restore(unit_context());
+    set_unit_context(UnitContext {
+        lunits,
+        aunits,
+        auprec,
+        ..saved.0
+    });
+    saved
+}
+
+/// Feet and inches, radians, grads: drawings whose rows show a length, an
+/// angle and a number each in their own way (LUNITS, AUNITS, AUPREC).
+const FORMATS: [(i16, i16, i16); 3] = [(4, 0, 0), (2, 3, 4), (2, 2, 4)];
+
+/// The text a Properties row of `entity` shows.
+fn shown(entity: &EntityType, field: &str) -> String {
+    let row = entity
+        .geometry_properties(&[])
+        .into_iter()
+        .flat_map(|section| section.props)
+        .find(|row| row.field == field)
+        .unwrap_or_else(|| panic!("no {field} row"));
+    match row.value {
+        PropValue::EditText(text) => text,
+        _ => panic!("{field} is no text row"),
+    }
 }
 
 #[test]
@@ -207,4 +240,126 @@ fn a_multileader_reads_its_arrowhead_as_a_length_and_its_scale_as_a_factor() {
         unreachable!()
     };
     assert_eq!(m.scale_factor, before, "a scale has no unit");
+}
+
+#[test]
+fn an_ellipse_takes_back_the_angles_its_rows_show() {
+    let shown_from = EntityType::Ellipse(Ellipse {
+        start_parameter: 45f64.to_radians(),
+        end_parameter: 180f64.to_radians(),
+        ..Default::default()
+    });
+    let mut misread = Vec::new();
+    for (lunits, aunits, auprec) in FORMATS {
+        let _formats = formats(lunits, aunits, auprec);
+        // Typed into another ellipse, so a value refused shows as well.
+        let mut ellipse = EntityType::Ellipse(Ellipse::default());
+        let start = shown(&shown_from, "start_angle");
+        let end = shown(&shown_from, "end_angle");
+        apply_geom_prop(&mut ellipse, "start_angle", &start);
+        apply_geom_prop(&mut ellipse, "end_angle", &end);
+        let EntityType::Ellipse(e) = ellipse else {
+            unreachable!()
+        };
+        for (text, read, wanted) in [
+            (start, e.start_parameter, 45.0),
+            (end, e.end_parameter, 180.0),
+        ] {
+            if (read - f64::to_radians(wanted)).abs() > 1e-4 {
+                misread.push(format!(
+                    "LUNITS {lunits} AUNITS {aunits}: `{text}` read as {}°, not {wanted}°",
+                    read.to_degrees()
+                ));
+            }
+        }
+    }
+    assert!(misread.is_empty(), "{misread:#?}");
+}
+
+#[test]
+fn an_ellipse_takes_back_the_ratio_its_row_shows() {
+    let shown_from = EntityType::Ellipse(Ellipse {
+        minor_axis_ratio: 0.25,
+        ..Default::default()
+    });
+    let mut misread = Vec::new();
+    for (lunits, aunits, auprec) in FORMATS {
+        let _formats = formats(lunits, aunits, auprec);
+        let ratio = shown(&shown_from, "ratio");
+        let EntityType::Ellipse(e) = set(EntityType::Ellipse(Ellipse::default()), "ratio", &ratio)
+        else {
+            unreachable!()
+        };
+        if e.minor_axis_ratio != 0.25 {
+            misread.push(format!(
+                "LUNITS {lunits}: `{ratio}` read as {}, not 0.25",
+                e.minor_axis_ratio
+            ));
+        }
+    }
+    assert!(misread.is_empty(), "{misread:#?}");
+}
+
+#[test]
+fn a_point_cloud_takes_back_the_rotation_its_row_shows() {
+    use super::extended::point_cloud_rotation_scale;
+    use document::entities::{EntityCommon, ExtendedEntity, ExtendedEntityData, PointCloudExData};
+    use document::Handle;
+    let cloud = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        EntityType::Extended(Box::new(ExtendedEntity {
+            common: EntityCommon::new(),
+            data: ExtendedEntityData::PointCloudEx(PointCloudExData {
+                class_version: 1,
+                extents_min: Vector3::ZERO,
+                extents_max: Vector3::new(1.0, 1.0, 1.0),
+                ucs_origin: Vector3::ZERO,
+                ucs_x_direction: Vector3::new(cos, sin, 0.0),
+                ucs_y_direction: Vector3::new(-sin, cos, 0.0),
+                ucs_z_direction: Vector3::UNIT_Z,
+                locked: false,
+                definition_handle: Handle::NULL,
+                reactor_handle: Handle::NULL,
+                name: String::new(),
+                show_intensity: false,
+                show_cropping: true,
+                hidden_scans: Vec::new(),
+                hidden_regions: Vec::new(),
+                stylization_type: 1,
+                intensity_color_scheme: String::new(),
+                current_color_scheme: String::new(),
+                classification_color_scheme: String::new(),
+                elevation_min: 0.0,
+                elevation_max: 0.0,
+                intensity_min: 0,
+                intensity_max: 100,
+                intensity_out_of_range_behavior: 1,
+                elevation_out_of_range_behavior: 1,
+                elevation_apply_to_fixed_range: false,
+                intensity_as_gradient: true,
+                elevation_as_gradient: false,
+                croppings: Vec::new(),
+            }),
+        }))
+    };
+    let shown_from = cloud(30.0);
+    let mut misread = Vec::new();
+    for (lunits, aunits, auprec) in FORMATS {
+        let _formats = formats(lunits, aunits, auprec);
+        let rotation = shown(&shown_from, "ext_pcx_rotation");
+        let EntityType::Extended(e) = set(cloud(0.0), "ext_pcx_rotation", &rotation) else {
+            unreachable!()
+        };
+        let ExtendedEntityData::PointCloudEx(data) = &e.data else {
+            unreachable!()
+        };
+        let (turned, _) = point_cloud_rotation_scale(data);
+        if (turned - 30f64.to_radians()).abs() > 1e-4 {
+            misread.push(format!(
+                "AUNITS {aunits}: `{rotation}` read as {}°, not 30°",
+                turned.to_degrees()
+            ));
+        }
+    }
+    assert!(misread.is_empty(), "{misread:#?}");
 }

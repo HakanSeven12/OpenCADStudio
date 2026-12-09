@@ -1404,6 +1404,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "BACKGROUNDPLOT",
         "CTAB",
         "TILEMODE",
+        "CVPORT",
         "PSETUPIN",
         "-PSETUPIN",
         "DISPSILH",

@@ -1571,7 +1571,7 @@ mod tests {
         );
     }
 
-    /// Ctrl+F in the formula box asks for the Insert Field dialog.
+    /// Ctrl+F (Cmd+F on macOS) in the formula box asks for the Insert Field dialog.
     #[test]
     fn ctrl_f_in_the_formula_box_opens_insert_field() {
         use iced::keyboard::{self, key, Key, Modifiers};
@@ -1590,13 +1590,13 @@ mod tests {
         ui.simulate([
             iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
             iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)),
-            iced::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::CTRL)),
+            iced::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::COMMAND)),
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Character("f".into()),
                 modified_key: Key::Character("f".into()),
                 physical_key: key::Physical::Code(key::Code::KeyF),
                 location: keyboard::Location::Standard,
-                modifiers: Modifiers::CTRL,
+                modifiers: Modifiers::COMMAND,
                 text: None,
                 repeat: false,
             }),

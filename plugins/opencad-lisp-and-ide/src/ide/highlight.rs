@@ -120,6 +120,9 @@ pub fn color_to_hex(c: Color) -> String {
 /// Parse a hex string (`#RRGGBB` or `#RGB`) into an `iced::Color`.
 pub fn hex_to_color(hex: &str) -> Option<Color> {
     let clean = hex.trim().trim_start_matches('#');
+    if !clean.is_ascii() {
+        return None;
+    }
     if clean.len() == 6 {
         let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
         let g = u8::from_str_radix(&clean[2..4], 16).ok()?;
@@ -364,6 +367,9 @@ pub fn available_monospace_fonts() -> &'static [&'static str] {
 
 /// Map a chosen font name string (e.g. `"Consolas (Bold)"`) to an `iced::Font`.
 pub fn resolve_monospace_font(name: Option<&str>) -> Font {
+    static INTERNED_FONTS: OnceLock<std::sync::Mutex<std::collections::HashMap<String, &'static str>>> =
+        OnceLock::new();
+
     let raw = match name {
         None => DEFAULT_FONT_NAME,
         Some(s) if s.trim().is_empty() => DEFAULT_FONT_NAME,
@@ -375,7 +381,16 @@ pub fn resolve_monospace_font(name: Option<&str>) -> Font {
     if base_family.contains("Default") {
         Font::new("Consolas").weight(weight)
     } else {
-        Font::new(Box::leak(base_family.to_string().into_boxed_str())).weight(weight)
+        let map = INTERNED_FONTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+        let static_name: &'static str = if let Some(&s) = guard.get(base_family) {
+            s
+        } else {
+            let leaked: &'static str = Box::leak(base_family.to_string().into_boxed_str());
+            guard.insert(base_family.to_string(), leaked);
+            leaked
+        };
+        Font::new(static_name).weight(weight)
     }
 }
 
@@ -551,12 +566,19 @@ pub enum LispTokenType {
     Paren,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LispLineState {
+    pub block_comment_depth: usize,
+    pub in_string: bool,
+    pub in_string_escape: bool,
+}
+
 /// Custom OpenCAD LISP syntax highlighter implementing `iced::advanced::text::highlighter::Highlighter`.
 pub struct LispHighlighter {
     settings: LispHighlightSettings,
     current_line: usize,
-    /// Tracks whether a line ends inside a multiline block comment (`;| ... |;`)
-    in_block_comment_after_line: Vec<bool>,
+    /// Tracks multiline block comment depth and string state at the end of each line.
+    line_end_state: Vec<LispLineState>,
 }
 
 impl iced::advanced::text::highlighter::Highlighter for LispHighlighter {
@@ -568,7 +590,7 @@ impl iced::advanced::text::highlighter::Highlighter for LispHighlighter {
         Self {
             settings: settings.clone(),
             current_line: 0,
-            in_block_comment_after_line: Vec::new(),
+            line_end_state: Vec::new(),
         }
     }
 
@@ -578,7 +600,7 @@ impl iced::advanced::text::highlighter::Highlighter for LispHighlighter {
 
     fn change_line(&mut self, line: usize) {
         self.current_line = line;
-        self.in_block_comment_after_line.truncate(line);
+        self.line_end_state.truncate(line);
     }
 
     fn current_line(&self) -> usize {
@@ -586,23 +608,23 @@ impl iced::advanced::text::highlighter::Highlighter for LispHighlighter {
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
-        let is_in_block = if self.current_line > 0 && self.current_line <= self.in_block_comment_after_line.len() {
-            self.in_block_comment_after_line[self.current_line - 1]
+        let prev_state = if self.current_line > 0 && self.current_line <= self.line_end_state.len() {
+            self.line_end_state[self.current_line - 1]
         } else {
-            false
+            LispLineState::default()
         };
 
-        let (tokens, ends_in_block) = tokenize_lisp_line(
+        let (tokens, next_state) = tokenize_lisp_line_stateful(
             line,
-            is_in_block,
+            prev_state,
             &self.settings.custom_functions,
             self.settings.is_lisp,
         );
 
-        if self.current_line < self.in_block_comment_after_line.len() {
-            self.in_block_comment_after_line[self.current_line] = ends_in_block;
+        if self.current_line < self.line_end_state.len() {
+            self.line_end_state[self.current_line] = next_state;
         } else {
-            self.in_block_comment_after_line.push(ends_in_block);
+            self.line_end_state.push(next_state);
         }
         self.current_line += 1;
         let line_1based = self.current_line;
@@ -728,10 +750,26 @@ pub fn is_lisp_builtin(ident: &str) -> bool {
 /// Tokenize a single line of OpenCAD LISP code into highlighting spans.
 pub fn tokenize_lisp_line(
     line: &str,
-    mut in_block_comment: bool,
+    in_block_comment: bool,
     custom_functions: &BTreeSet<String>,
     is_lisp: bool,
 ) -> (Vec<(Range<usize>, LispTokenType)>, bool) {
+    let initial = LispLineState {
+        block_comment_depth: usize::from(in_block_comment),
+        in_string: false,
+        in_string_escape: false,
+    };
+    let (tokens, end_state) = tokenize_lisp_line_stateful(line, initial, custom_functions, is_lisp);
+    (tokens, end_state.block_comment_depth > 0)
+}
+
+/// Tokenize a single line of OpenCAD LISP code while tracking nested block comments and multiline strings.
+pub fn tokenize_lisp_line_stateful(
+    line: &str,
+    mut state: LispLineState,
+    custom_functions: &BTreeSet<String>,
+    is_lisp: bool,
+) -> (Vec<(Range<usize>, LispTokenType)>, LispLineState) {
     let mut tokens = Vec::new();
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -766,31 +804,53 @@ pub fn tokenize_lisp_line(
                 tokens.push((start..i, LispTokenType::DefaultText));
             }
         }
-        return (tokens, false);
+        return (tokens, LispLineState::default());
     }
 
     while i < len {
-        // 1. Inside a multiline block comment: ;| ... |;
-        if in_block_comment {
+        // 1. Inside a multiline block comment: ;| ... |; (supports nesting)
+        if state.block_comment_depth > 0 {
             let start = i;
-            let mut closed = false;
-            while i + 1 < len {
-                if bytes[i] == b'|' && bytes[i + 1] == b';' {
+            while i < len && state.block_comment_depth > 0 {
+                if i + 1 < len && bytes[i] == b';' && bytes[i + 1] == b'|' {
+                    state.block_comment_depth += 1;
                     i += 2;
-                    closed = true;
-                    in_block_comment = false;
-                    break;
+                } else if i + 1 < len && bytes[i] == b'|' && bytes[i + 1] == b';' {
+                    state.block_comment_depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
                 }
-                i += 1;
-            }
-            if !closed {
-                i = len;
             }
             tokens.push((start..i, LispTokenType::Comment));
             continue;
         }
 
-        // 2. Whitespace
+        // 2. Inside a multiline string literal: "..."
+        if state.in_string {
+            let start = i;
+            while i < len {
+                if state.in_string_escape {
+                    state.in_string_escape = false;
+                    let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+                    i += ch_len;
+                } else if bytes[i] == b'\\' {
+                    state.in_string_escape = true;
+                    i += 1;
+                } else if bytes[i] == b'"' {
+                    state.in_string = false;
+                    i += 1;
+                    break;
+                } else {
+                    let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+                    i += ch_len;
+                }
+            }
+            tokens.push((start..i, LispTokenType::String));
+            continue;
+        }
+
+        // 3. Whitespace
         if bytes[i].is_ascii_whitespace() {
             let start = i;
             while i < len && bytes[i].is_ascii_whitespace() {
@@ -800,24 +860,22 @@ pub fn tokenize_lisp_line(
             continue;
         }
 
-        // 3. Comments: block comment start ;| or line comment ;
+        // 4. Comments: block comment start ;| or line comment ;
         if bytes[i] == b';' {
             if i + 1 < len && bytes[i + 1] == b'|' {
                 let start = i;
                 i += 2;
-                in_block_comment = true;
-                let mut closed = false;
-                while i + 1 < len {
-                    if bytes[i] == b'|' && bytes[i + 1] == b';' {
+                state.block_comment_depth = 1;
+                while i < len && state.block_comment_depth > 0 {
+                    if i + 1 < len && bytes[i] == b';' && bytes[i + 1] == b'|' {
+                        state.block_comment_depth += 1;
                         i += 2;
-                        closed = true;
-                        in_block_comment = false;
-                        break;
+                    } else if i + 1 < len && bytes[i] == b'|' && bytes[i + 1] == b';' {
+                        state.block_comment_depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
                     }
-                    i += 1;
-                }
-                if !closed {
-                    i = len;
                 }
                 tokens.push((start..i, LispTokenType::Comment));
                 continue;
@@ -828,25 +886,34 @@ pub fn tokenize_lisp_line(
             }
         }
 
-        // 4. String literal: "..."
+        // 5. String literal start: "..."
         if bytes[i] == b'"' {
             let start = i;
             i += 1;
-            while i < len && bytes[i] != b'"' {
-                if bytes[i] == b'\\' && i + 1 < len {
-                    i += 2;
-                } else {
+            state.in_string = true;
+            state.in_string_escape = false;
+            while i < len {
+                if state.in_string_escape {
+                    state.in_string_escape = false;
+                    let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+                    i += ch_len;
+                } else if bytes[i] == b'\\' {
+                    state.in_string_escape = true;
                     i += 1;
+                } else if bytes[i] == b'"' {
+                    state.in_string = false;
+                    i += 1;
+                    break;
+                } else {
+                    let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+                    i += ch_len;
                 }
-            }
-            if i < len {
-                i += 1;
             }
             tokens.push((start..i, LispTokenType::String));
             continue;
         }
 
-        // 5. Parentheses and quote prefixes: ' ( ) ` ,
+        // 6. Parentheses and quote prefixes: ' ( ) ` ,
         if bytes[i] == b'(' || bytes[i] == b')' {
             tokens.push((i..i + 1, LispTokenType::Paren));
             i += 1;
@@ -858,7 +925,7 @@ pub fn tokenize_lisp_line(
             continue;
         }
 
-        // 6. Number or Symbol / Identifier
+        // 7. Number or Symbol / Identifier
         let start = i;
         while i < len
             && !bytes[i].is_ascii_whitespace()
@@ -888,7 +955,7 @@ pub fn tokenize_lisp_line(
         tokens.push((start..i, tok_type));
     }
 
-    (tokens, in_block_comment)
+    (tokens, state)
 }
 
 /// Helper to test if a string slice is a numeric literal.
@@ -1162,6 +1229,28 @@ mod tests {
             (char_w - expected_w).abs() < 0.05,
             "13px Consolas char width should be ~{expected_w}px, got {char_w}px"
         );
+    }
+
+    #[test]
+    fn hex_to_color_rejects_multibyte_utf8_and_highlighter_tracks_multiline_state() {
+        assert!(hex_to_color("你").is_none());
+        assert!(hex_to_color("你好").is_none());
+        assert!(hex_to_color("#112233").is_some());
+
+        let custom = BTreeSet::new();
+        let (t1, st1) = tokenize_lisp_line_stateful("(setq s \"line1", LispLineState::default(), &custom, true);
+        assert!(st1.in_string);
+        assert!(!t1.is_empty());
+        let (t2, st2) = tokenize_lisp_line_stateful("line2 (not-a-call)\")", st1, &custom, true);
+        assert!(!st2.in_string);
+        assert_eq!(t2[0].1, LispTokenType::String);
+
+        let (_bc1, bc_st1) = tokenize_lisp_line_stateful(";| outer ;| inner", LispLineState::default(), &custom, true);
+        assert_eq!(bc_st1.block_comment_depth, 2);
+        let (_bc2, bc_st2) = tokenize_lisp_line_stateful("still comment |;", bc_st1, &custom, true);
+        assert_eq!(bc_st2.block_comment_depth, 1);
+        let (_bc3, bc_st3) = tokenize_lisp_line_stateful("end |;", bc_st2, &custom, true);
+        assert_eq!(bc_st3.block_comment_depth, 0);
     }
 }
 

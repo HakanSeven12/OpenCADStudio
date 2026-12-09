@@ -32,6 +32,14 @@ impl Scene {
         self.previews.preview_wires = wires;
     }
 
+    /// A plugin's staged provisional overlays (API v52, stage S09): the
+    /// projection of the tab's overlay store, drawn like the tool temporary
+    /// graphics but owned by the store — a REGEN, a tool's clears and a
+    /// command's rubber band never touch it.
+    pub fn set_plugin_overlay_wires(&mut self, wires: Vec<WireModel>) {
+        self.previews.plugin_overlays = wires;
+    }
+
     /// Publish all edited hatches as one live fill overlay.
     pub fn set_preview_hatches(&mut self, handles: &[Handle]) {
         let mut models = Vec::new();

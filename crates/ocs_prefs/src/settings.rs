@@ -476,6 +476,9 @@ pub struct UserSettings {
     /// PROCESSLINEWORK: the code table file last used (`None`: the example
     /// table that ships with the application).
     pub linework_table: Option<String>,
+    /// PROCESSLINEWORK: what the lines are written as, last chosen
+    /// (`POLYLINES`, `FIGURES` or `FEATURELINES`; `None`: 3D polylines).
+    pub linework_output: Option<String>,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1066,6 +1069,7 @@ impl Default for UserSettings {
             support_folder: None,
             backup_folder: None,
             linework_table: None,
+            linework_output: None,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

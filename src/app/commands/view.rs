@@ -2865,6 +2865,11 @@ fn start_vports_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         match config {
             Some((config, n)) => {
                 app.tabs[i].scene.set_model_panes(config);
+                // The panes' sizes now, not at the next frame: a ZOOM run
+                // straight after (a script, CVPORT) fits the pane it is in,
+                // not the whole canvas.
+                let (vw, vh) = app.tabs[i].scene.selection.borrow().view.vp_size;
+                app.tabs[i].scene.sync_tiles_from_panes(vw, vh);
                 app.tabs[i].scene.epochs.camera_generation += 1;
                 app.command_line
                     .push_output(crate::tf!("VPORTS: {n} viewport(s).").as_ref());

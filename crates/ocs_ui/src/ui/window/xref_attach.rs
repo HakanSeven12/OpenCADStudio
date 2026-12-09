@@ -478,3 +478,20 @@ pub fn view_window<'a>(
         .width(sizing.width)
         .into()
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    #[test]
+    fn a_scale_is_a_factor_and_an_insertion_point_takes_arithmetic() {
+        let mut state = XrefAttachState::new(Vec::new());
+        state.uniform = true;
+        state.scale[0] = "=3/2".into();
+        assert_eq!(state.scale_values(), Some([1.5; 3]));
+        state.scale[0] = "2m".into();
+        assert_eq!(state.scale_values(), None, "a scale has no unit");
+        state.insert = ["=2*3".into(), "1".into(), "0".into()];
+        assert_eq!(state.insert_point(), Some(glam::DVec3::new(6.0, 1.0, 0.0)));
+    }
+}

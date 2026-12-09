@@ -3364,6 +3364,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍແກນເອກ:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  ກຳນົດຈຸດມຸມເລີ່ມຕົ້ນ ຫຼື ພິມມຸມເປັນອົງສາ:
+    .isocircle = ວົງມົນໄອໂຊ
+    .ellipse-isocircle-specify-center = ELLIPSE (ວົງມົນໄອໂຊ)  ລະບຸຈຸດສູນກາງຂອງວົງມົນໄອໂຊ:
+    .ellipse-isocircle-specify-radius = ELLIPSE (ວົງມົນໄອໂຊ)  ລະບຸລັດສະໝີຂອງວົງມົນໄອໂຊ:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (ວົງມົນໄອໂຊ)  ລະບຸເສັ້ນຜ່ານສູນກາງຂອງວົງມົນໄອໂຊ:
     .ellipse-arc = ສ່ວນໂຄ້ງຮູບວົງລີ
     .ext-line-color-aci-dimclre = ສີເສັ້ນຊ່ວຍບອກຂະໜາດ ACI (DIMCLRE)
     .ext-line-weight-dimlwe = ຄວາມໜາເສັ້ນຊ່ວຍບອກຂະໜາດ (DIMLWE)

@@ -3363,6 +3363,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Посочи крайна точка на голямата ос:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Посочи точка на начален ъгъл или въведи градуси:
+    .isocircle = Изокръг
+    .ellipse-isocircle-specify-center = ELLIPSE (Изокръг)  Посочете център на изокръга:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Изокръг)  Посочете радиус на изокръга:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Изокръг)  Посочете диаметър на изокръга:
     .ellipse-arc = Елиптична дъга
     .ext-line-color-aci-dimclre = ACI цвят на удължителна линия (DIMCLRE)
     .ext-line-weight-dimlwe = Дебелина на удължителна линия (DIMLWE)

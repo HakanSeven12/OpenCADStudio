@@ -3368,6 +3368,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Určete koncový bod hlavní osy:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Určete bod počátečního úhlu nebo zadejte úhel ve stupních:
+    .isocircle = Izokružnice
+    .ellipse-isocircle-specify-center = ELLIPSE (Izokružnice)  Zadejte střed izokružnice:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Izokružnice)  Zadejte poloměr izokružnice:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Izokružnice)  Zadejte průměr izokružnice:
     .ellipse-arc = Oblouk elipsy
     .ext-line-color-aci-dimclre = Barva vynášecí čáry ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Tloušťka vynášecí čáry (DIMLWE)

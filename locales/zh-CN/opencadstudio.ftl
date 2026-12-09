@@ -3344,6 +3344,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  指定长轴端点：
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  指定短轴点或输入半长  [major r=__ocs_arg_r__]：
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  指定起始角度点或输入度数：
+    .isocircle = 等轴测圆
+    .ellipse-isocircle-specify-center = ELLIPSE (等轴测圆)  指定等轴测圆的圆心:
+    .ellipse-isocircle-specify-radius = ELLIPSE (等轴测圆)  指定等轴测圆的半径:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (等轴测圆)  指定等轴测圆的直径:
     .ellipse-arc = 椭圆弧
     .ext-line-color-aci-dimclre = 尺寸界线 ACI 颜色 (DIMCLRE)
     .ext-line-weight-dimlwe = 尺寸界线线宽 (DIMLWE)

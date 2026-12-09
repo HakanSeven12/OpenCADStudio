@@ -3363,6 +3363,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Określ punkt końcowy osi głównej:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Określ punkt kąta początkowego lub wpisz stopnie:
+    .isocircle = Izookrąg
+    .ellipse-isocircle-specify-center = ELLIPSE (Izookrąg)  Określ środek izookręgu:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Izookrąg)  Określ promień izookręgu:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Izookrąg)  Określ średnicę izookręgu:
     .ellipse-arc = Łuk elipsy
     .ext-line-color-aci-dimclre = Kolor linii zewnętrznej ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Zewnętrzna waga linii (DIMLWE)

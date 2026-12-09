@@ -3364,6 +3364,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Spécifiez le paramètre principal de l'axe :
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Spécifier un point d'axe mineur ou une demi-longueur [principale r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Spécifier le point d'angle de départ ou le type de degrés:
+    .isocircle = Isocercle
+    .ellipse-isocircle-specify-center = ELLIPSE (Isocercle)  Spécifiez le centre de l'isocercle :
+    .ellipse-isocircle-specify-radius = ELLIPSE (Isocercle)  Spécifiez le rayon de l'isocercle :
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Isocercle)  Spécifiez le diamètre de l'isocercle :
     .ellipse-arc = Arc à l'ellipse
     .ext-line-color-aci-dimclre = Couleur ACI des lignes d’attache (DIMCLRE)
     .ext-line-weight-dimlwe = Épaisseur des lignes d’attache (DIMLWE)

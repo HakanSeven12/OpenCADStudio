@@ -3364,6 +3364,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Katta öqning oxirgi nuqtasini belgilang:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Kiçik öq nuqtasini belgilang yoki yarim uzunlikni kiriting  [katta r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Boşlanğiç burçak nuqtasini belgilang yoki daraja kiriting:
+    .isocircle = Izoaylana
+    .ellipse-isocircle-specify-center = ELLIPSE (Izoaylana)  Izoaylana markazini ko'rsating:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Izoaylana)  Izoaylana radiusini ko'rsating:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Izoaylana)  Izoaylana diametrini ko'rsating:
     .ellipse-arc = Ellips yoyi
     .ext-line-color-aci-dimclre = Çiqiş çiziği rangi ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Çiqiş çiziği qalinligi (DIMLWE)

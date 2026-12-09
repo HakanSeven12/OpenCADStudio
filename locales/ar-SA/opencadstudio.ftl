@@ -3376,6 +3376,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  حدد نقطة نهاية المحور الأكبر:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  حدد نقطة زاوية البداية أو اكتب الدرجات:
+    .isocircle = دائرة متساوية القياس
+    .ellipse-isocircle-specify-center = ELLIPSE (Isocircle)  حدد مركز الدائرة متساوية القياس:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Isocircle)  حدد نصف قطر الدائرة متساوية القياس:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Isocircle)  حدد قطر الدائرة متساوية القياس:
     .ellipse-arc = قوس قطع ناقص
     .ext-line-color-aci-dimclre = لون ACI لخط الامتداد (DIMCLRE)
     .ext-line-weight-dimlwe = سمك خط الامتداد (DIMLWE)

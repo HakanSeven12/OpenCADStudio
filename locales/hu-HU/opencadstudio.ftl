@@ -3359,6 +3359,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Adja meg a főtengely végpontját:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Jelölje ki a kezdőszöget, vagy adja meg fokban:
+    .isocircle = Izokör
+    .ellipse-isocircle-specify-center = ELLIPSE (Izokör)  Adja meg az izokör középpontját:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Izokör)  Adja meg az izokör sugarát:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Izokör)  Adja meg az izokör átmérőjét:
     .ellipse-arc = Ellipszisív
     .ext-line-color-aci-dimclre = Segédvonal színe ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Segédvonal vastagsága (DIMLWE)

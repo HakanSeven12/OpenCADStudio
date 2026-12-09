@@ -3363,6 +3363,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC 장축 끝점을 지정합니다.
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC 시작 각도 점을 지정하거나 도를 입력합니다.
+    .isocircle = 등각원
+    .ellipse-isocircle-specify-center = ELLIPSE (등각원)  등각원의 중심 지정:
+    .ellipse-isocircle-specify-radius = ELLIPSE (등각원)  등각원의 반지름 지정:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (등각원)  등각원의 지름 지정:
     .ellipse-arc = 타원호
     .ext-line-color-aci-dimclre = 외부 라인 색상 ACI (DIMCLRE)
     .ext-line-weight-dimlwe = 외부 선 두께(DIMLWE)

@@ -3364,6 +3364,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Geef eindpunt van de hoofdas op:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Geef een punt van de kleine as of een halve lengte van het type [major r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Beginhoek- of typegraden specificeren:
+    .isocircle = Isocirkel
+    .ellipse-isocircle-specify-center = ELLIPSE (Isocirkel)  Geef het middelpunt van de isocirkel op:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Isocirkel)  Geef de straal van de isocirkel op:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Isocirkel)  Geef de diameter van de isocirkel op:
     .ellipse-arc = Ellipse-arc
     .ext-line-color-aci-dimclre = ACI-kleur maatlijnhulp (DIMCLRE)
     .ext-line-weight-dimlwe = Lijndikte maatlijnhulp (DIMLWE)

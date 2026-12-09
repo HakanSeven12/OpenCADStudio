@@ -3354,6 +3354,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  長軸端点を指定:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  短軸点または半長を指定 [長軸半径=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  開始角度点または角度を指定:
+    .isocircle = 等角円
+    .ellipse-isocircle-specify-center = ELLIPSE (等角円)  等角円の中心を指定:
+    .ellipse-isocircle-specify-radius = ELLIPSE (等角円)  等角円の半径を指定:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (等角円)  等角円の直径を指定:
     .ellipse-arc = 楕円弧
     .ext-line-color-aci-dimclre = 寸法補助線の ACI 色 (DIMCLRE)
     .ext-line-weight-dimlwe = 寸法補助線の太さ (DIMLWE)

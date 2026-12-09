@@ -39,6 +39,21 @@ impl PaperUnits {
         }
     }
 
+    /// How a typed paper distance reads: a plain number is in this unit, not
+    /// the drawing's, and a unit name converts (`1in` in a millimetre sheet).
+    pub fn entry_kind(self) -> crate::entities::entry::EntryKind {
+        use crate::entities::entry::{EntryKind, LengthBase};
+        EntryKind::Length(LengthBase::Fixed(self.to_mm(1.0)))
+    }
+
+    /// A typed paper distance in this unit, or `None` when the text does not
+    /// read as one.
+    pub fn read(self, text: &str) -> Option<f64> {
+        crate::entities::entry::parse_entry(text, self.entry_kind())
+            .ok()
+            .filter(|value| value.is_finite())
+    }
+
     /// The unit token the source application writes inside the media name.
     fn canonical_suffix(self) -> &'static str {
         match self {

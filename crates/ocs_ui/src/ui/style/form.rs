@@ -299,6 +299,58 @@ pub fn labeled_field_enabled<'a>(
     .into()
 }
 
+/// [`labeled_field_enabled`] for a number: the field reads its text as
+/// `kind` and, while enabled, shows the check of
+/// [`number_checked`](crate::ui::style::panel_look::number_checked).
+pub fn labeled_number_field_enabled<'a>(
+    label: Cow<'static, str>,
+    value: &'a str,
+    kind: crate::entities::entry::EntryKind,
+    on_input: impl Fn(String) -> Message + 'a,
+    width: f32,
+    enabled: bool,
+) -> Element<'a, Message> {
+    if !enabled {
+        return labeled_field_enabled(label, value, on_input, width, false);
+    }
+    let field = text_input("", value)
+        .on_input(on_input)
+        .size(12)
+        .width(width);
+    row![
+        row_label(label),
+        crate::ui::style::panel_look::number_checked(field, value, kind, field_style),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// [`labeled_field_compact`] for a number: the field reads its text as
+/// `kind` and shows the check of
+/// [`number_checked`](crate::ui::style::panel_look::number_checked).
+pub fn labeled_number_compact<'a>(
+    label: Cow<'static, str>,
+    value: &'a str,
+    kind: crate::entities::entry::EntryKind,
+    on_input: impl Fn(String) -> Message + 'a,
+    label_width: f32,
+    field_width: f32,
+) -> Element<'a, Message> {
+    let field = text_input("", value)
+        .on_input(on_input)
+        .size(12)
+        .padding([3, 6])
+        .width(field_width);
+    row![
+        text(label).size(11).style(muted_style).width(label_width),
+        crate::ui::style::panel_look::number_checked(field, value, kind, field_style),
+    ]
+    .spacing(6)
+    .align_y(iced::Center)
+    .into()
+}
+
 /// A `label : text field` pair with its own label width, for rows that put
 /// several small values side by side.
 pub fn labeled_field_compact<'a>(

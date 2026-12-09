@@ -984,9 +984,13 @@ impl OpenCADStudio {
         if d.area == "Layout" {
             return;
         }
+        // Each side of the ratio is a factor: arithmetic, no unit name.
+        let factor = |text: &str| {
+            crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+        };
         let (Ok(paper), Ok(drawing)) = (
-            d.custom_scale_paper.trim().parse::<f64>(),
-            d.custom_scale_drawing.trim().parse::<f64>(),
+            factor(&d.custom_scale_paper),
+            factor(&d.custom_scale_drawing),
         ) else {
             return;
         };
@@ -1011,7 +1015,7 @@ impl OpenCADStudio {
         let d = &self.plot_ui.plot_dialog;
         let millimetres = |offset: &str| {
             d.paper_units
-                .to_mm(offset.trim().parse::<f64>().unwrap_or(0.0))
+                .to_mm(d.paper_units.read(offset).unwrap_or(0.0))
         };
         (millimetres(&d.offset_x), millimetres(&d.offset_y))
     }
@@ -3050,10 +3054,11 @@ impl OpenCADStudio {
                     // The offsets are physical distances: re-spell them in the
                     // new unit. The scale converts with the unit on its own.
                     let convert = |text: &str| {
-                        text.parse::<f64>()
+                        d.paper_units
+                            .read(text)
                             .map(|value| units.from_mm(d.paper_units.to_mm(value)))
                             .map(|value| trim_decimals(&format!("{value:.6}")))
-                            .unwrap_or_else(|_| text.to_string())
+                            .unwrap_or_else(|| text.to_string())
                     };
                     d.offset_x = convert(&d.offset_x);
                     d.offset_y = convert(&d.offset_y);
@@ -3893,7 +3898,9 @@ impl OpenCADStudio {
     ) -> crate::output::print_to_printer::PrintOptions {
         crate::output::print_to_printer::PrintOptions {
             printer: d.printer.clone(),
-            copies: d.copies.trim().parse::<u32>().unwrap_or(1).max(1),
+            copies: crate::entities::common::parse_typed_count(&d.copies)
+                .map_or(1, |n| n.min(u64::from(u32::MAX)) as u32)
+                .max(1),
             quality: Some(d.quality.clone()),
             driver_options: d
                 .printer

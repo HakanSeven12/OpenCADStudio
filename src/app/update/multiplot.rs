@@ -838,26 +838,19 @@ impl OpenCADStudio {
     }
 }
 
+/// A scale typed as `paper:drawing` (`1:100`) or as one factor (`0.01`).
+/// Each number is a factor: arithmetic works (`1:=12*4`), a unit name does
+/// not.
 fn parse_scale_ratio(text: &str) -> Option<f64> {
-    let trimmed = text.trim().replace(',', ".");
-    if trimmed.is_empty() {
-        return None;
-    }
-    let ratio = if let Some((left, right)) = trimmed.split_once(':') {
-        let num: f64 = left.trim().parse().ok()?;
-        let den: f64 = right.trim().parse().ok()?;
-        if !num.is_finite() || !den.is_finite() || num <= 0.0 || den <= 0.0 {
-            return None;
-        }
-        num / den
-    } else {
-        let v: f64 = trimmed.parse().ok()?;
-        if !v.is_finite() || v <= 0.0 {
-            return None;
-        }
-        v
+    let factor = |text: &str| {
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+            .ok()
+            .filter(|value| value.is_finite() && *value > 0.0)
     };
-    Some(ratio)
+    match text.split_once(':') {
+        Some((left, right)) => Some(factor(left)? / factor(right)?),
+        None => factor(text),
+    }
 }
 
 fn aabb_overlaps(a: [f32; 4], b: [f32; 4]) -> bool {

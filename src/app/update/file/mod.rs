@@ -354,6 +354,9 @@ mod plot_link_tests;
 mod plot_device_persistence_tests;
 
 #[cfg(test)]
+mod plot_missing_style_tests;
+
+#[cfg(test)]
 mod background_task_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -2801,24 +2801,25 @@ pub(in crate::app) mod tests {
     }
 
     #[test]
-    fn plot_blocked_by_a_missing_style_table_says_so_in_the_dialog() {
+    fn plot_with_a_missing_style_table_goes_on_and_says_so() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
         app.plot_ui.plot_dialog.to_file = true;
         app.plot_ui.plot_dialog.file_svg = false;
+        app.plot_ui.plot_dialog.area = "Layout".into();
         app.plot_ui.plot_dialog.style_name = "missing.ctb".into();
         app.plot_ui.plot_dialog.style_missing = true;
         app.plot_ui.plot_dialog.apply_plot_styles = true;
         app.plot_ui.plot_dialog.style_error = None;
         press_in_tools(&mut app, "Export PDF");
-        assert!(app.tool_open(ModalKind::Plot));
         assert!(
-            app.plot_ui.plot_dialog
-                .style_error
-                .as_deref()
-                .is_some_and(|e| e.contains("missing.ctb")),
-            "the dialog shows why nothing was exported"
+            !app.tool_open(ModalKind::Plot),
+            "a missing table must not keep Export PDF from going on"
+        );
+        assert!(
+            app.command_line.history_plain_text().contains("missing.ctb"),
+            "the command line says which table was missing"
         );
     }
 

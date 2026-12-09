@@ -45,6 +45,7 @@ use crate::ribbon::owned::{OwnedPluginManifest, OwnedRibbonGroup as OwnedRibbonG
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 
+mod entity_hooks;
 mod manager;
 mod v4;
 pub use manager::{
@@ -513,7 +514,7 @@ fn base_max_floor(base: Duration, kind: &'static str) -> Duration {
         | "GetRibbonTabs"
         | "GetRibbonTitle"
         | "GetDeclarations" => Duration::from_secs(5),
-        "Dispatch" | "CustomGripSettle" => Duration::from_secs(10),
+        "Dispatch" | "CustomGripSettle" | "DoubleClick" | "ContextMenu" => Duration::from_secs(10),
         "InteractiveEvent" | "GetPrompt" | "NeedsEntityPick" | "CustomGripBegin"
         | "CustomGripCancel" => Duration::from_secs(2),
         "CursorMove" | "CustomGripMove" => Duration::from_millis(500),
@@ -588,6 +589,8 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::ListTools => "ListTools",
         HostRequest::CallTool { .. } => "CallTool",
         HostRequest::GetInputKind { .. } => "GetInputKind",
+        HostRequest::DoubleClick { .. } => "DoubleClick",
+        HostRequest::ContextMenu { .. } => "ContextMenu",
         HostRequest::Shutdown => "Shutdown",
     }
 }

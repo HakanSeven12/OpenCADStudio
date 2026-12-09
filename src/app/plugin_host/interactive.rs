@@ -751,3 +751,64 @@ impl crate::command::PluginCommand for PluginStepStandIn {
         self.command_id
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::command::CadCommand;
+    use ocs_plugin_api::host::{CommandStep, InteractiveCommand, InteractiveInputKind, NumberKind};
+    use std::sync::{Arc, Mutex};
+
+    /// A plugin step of `kind` that keeps the text it is handed.
+    struct Step {
+        kind: InteractiveInputKind,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl InteractiveCommand for Step {
+        fn prompt(&self) -> String {
+            "Enter number:".into()
+        }
+        fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+            CommandStep::NeedPoint
+        }
+        fn input_kind(&self) -> InteractiveInputKind {
+            self.kind
+        }
+        fn on_text_input(&mut self, text: &str) -> CommandStep {
+            self.seen.lock().unwrap().push(text.to_string());
+            CommandStep::NeedPoint
+        }
+        fn on_enter(&mut self) -> CommandStep {
+            CommandStep::Done
+        }
+    }
+
+    fn handed_on(kind: InteractiveInputKind, typed: &str) -> String {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut adapter = PluginInteractiveAdapter {
+            inner: Box::new(Step {
+                kind,
+                seen: Arc::clone(&seen),
+            }),
+        };
+        let _ = adapter.on_text_input(typed);
+        let text = seen.lock().unwrap().pop();
+        text.expect("the plugin is handed the text")
+    }
+
+    #[test]
+    fn a_number_step_hands_the_plugin_the_number_it_reads() {
+        let real = InteractiveInputKind::Number(NumberKind::Real);
+        let integer = InteractiveInputKind::Number(NumberKind::Integer);
+        assert_eq!(handed_on(real, "=3/2"), "1.5");
+        assert_eq!(handed_on(integer, "=2*3"), "6");
+        // A fraction or a keyword reaches the plugin as typed, for its own
+        // check.
+        assert_eq!(handed_on(integer, "2.5"), "2.5");
+        assert_eq!(handed_on(integer, "=5/2"), "=5/2");
+        assert_eq!(handed_on(real, "Exit"), "Exit");
+        // Other text steps are handed the text unchanged.
+        assert_eq!(handed_on(InteractiveInputKind::SingleToken, "=2*3"), "=2*3");
+    }
+}

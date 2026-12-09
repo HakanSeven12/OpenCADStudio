@@ -473,6 +473,9 @@ pub struct UserSettings {
     /// MOVEBAK: the folder `.bak` files are written to (`None`: beside the
     /// drawing).
     pub backup_folder: Option<String>,
+    /// PROCESSLINEWORK: the code table file last used (`None`: the example
+    /// table that ships with the application).
+    pub linework_table: Option<String>,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1058,6 +1061,7 @@ impl Default for UserSettings {
             plot_styles_folder: None,
             support_folder: None,
             backup_folder: None,
+            linework_table: None,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

@@ -2,7 +2,9 @@
 //! point (a COGO point gives its number, anywhere else its location) and
 //! the polyline "Load from entity" reads.
 
+use super::typed::{degrees, whole};
 use crate::command::{CadCommand, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -117,7 +119,7 @@ impl CadCommand for PolylinePick {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(typed);
         if typed.is_empty() || coordinate {
             return None;
         }
@@ -183,9 +185,14 @@ impl CadCommand for RenumberPrompt {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        match text.trim().parse::<u32>() {
-            Ok(n) if n > 0 => Some(CmdResult::Dispatch(format!("{RENUMBER_PICKED} {} {n}", self.row))),
-            _ => Some(CmdResult::ReportError(crate::t!("Requires a positive integer.").into_owned())),
+        match whole(text).and_then(|n| u32::try_from(n).ok()) {
+            Some(n) if n > 0 => Some(CmdResult::Dispatch(format!(
+                "{RENUMBER_PICKED} {} {n}",
+                self.row
+            ))),
+            _ => Some(CmdResult::ReportError(
+                crate::t!("Requires a positive integer.").into_owned(),
+            )),
         }
     }
 
@@ -245,11 +252,11 @@ impl CadCommand for DirectionPick {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
         if self.first.is_none() {
-            if let Ok(d) = typed.parse::<f64>() {
+            if let Some(d) = degrees(typed) {
                 return Some(self.back(Some(d)));
             }
         }
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(typed);
         if typed.is_empty() || coordinate {
             return None;
         }

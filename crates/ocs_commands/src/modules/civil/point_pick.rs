@@ -2,7 +2,9 @@
 //! the drawing holds several, and the window of Create Blocks from COGO
 //! Points' "Define window".
 
+use super::typed::length;
 use crate::command::{CadCommand, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -180,13 +182,13 @@ impl CadCommand for CorridorRangePickCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
         // A typed coordinate is a pick, handled as a point.
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(typed);
         if typed.is_empty() || coordinate {
             return None;
         }
         Some(match self.station {
             None => CmdResult::ReportError(format!("{}\n{}", crate::t!("*Invalid selection*"), crate::t!("Expects a point or Last"))),
-            Some(end) => match typed.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            Some(end) => match length(typed) {
                 Some(s) => self.station_given(end, s),
                 None => CmdResult::ReportError(crate::t!("Invalid input").into_owned()),
             },

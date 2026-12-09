@@ -3,7 +3,9 @@
 //! prompts). A drawn lot line is handed back to the application, which
 //! adds it and starts the tool again for the next one.
 
+use super::typed::{degrees, length};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use glam::DVec3;
 
 /// A lot line drawn by a tool: `<tool> <closed 0|1> x y bulge …`.
@@ -213,8 +215,7 @@ impl CadCommand for ParcelLayoutCommand {
         if typed.is_empty() {
             return None;
         }
-        let number = typed.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite());
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(&typed);
         match self.tool {
             Tool::Idle => match typed.as_str() {
                 "X" | "EXIT" => Some(CmdResult::Dispatch(LAYOUT_END.to_string())),
@@ -226,7 +227,7 @@ impl CadCommand for ParcelLayoutCommand {
                     self.radius = Radius::Degree;
                     Some(CmdResult::NeedPoint)
                 }
-                Radius::Asking if !coordinate => match number.filter(|v| *v > 0.0) {
+                Radius::Asking if !coordinate => match length(&typed).filter(|v| *v > 0.0) {
                     Some(r) => {
                         self.last_radius = r;
                         self.radius = Radius::Direction(r);
@@ -235,7 +236,7 @@ impl CadCommand for ParcelLayoutCommand {
                     None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
                 },
                 Radius::SecondPoint(_) if !coordinate => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
-                Radius::Degree => match number.filter(|v| *v > 0.0) {
+                Radius::Degree => match degrees(&typed).filter(|v| *v > 0.0) {
                     // Arc definition: the angle a 100-unit arc subtends.
                     Some(d) => {
                         let r = 100.0 * 180.0 / (std::f64::consts::PI * d);

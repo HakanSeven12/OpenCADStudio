@@ -25,7 +25,7 @@
 
 use document::Handle;
 
-use ocs_plugin_api::host::{HostApi, PreviewWire};
+use ocs_plugin_api::host::PreviewWire;
 use ocs_plugin_api::ops::{self, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
 
 use crate::app::plugin::ops::OpContext;
@@ -75,7 +75,8 @@ pub(crate) struct PluginOverlayStore {
 }
 
 impl PluginOverlayStore {
-    /// Whether any overlay is staged at all (cheap render gate).
+    /// Whether any overlay is staged at all.
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.sets.values().all(Vec::is_empty)
     }

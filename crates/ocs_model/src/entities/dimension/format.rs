@@ -629,12 +629,13 @@ pub fn format_architectural(
     let whole = rem / denom;
     let frac_str = format_fraction_component(&reduce_fraction(rem % denom, denom), dimfrac);
 
-    // DIMZIN feet/inch suppression:
+    // DIMZIN feet/inch suppression, in its low two bits (4 and 8 are the
+    // decimal flags):
     //   0 suppress zero feet & zero inches, 1 include both,
     //   2 include zero feet / suppress zero inches,
     //   3 suppress zero feet / include zero inches.
-    let suppress_zero_feet = zin == 0 || zin == 3;
-    let suppress_zero_inches = zin == 0 || zin == 2;
+    let suppress_zero_feet = matches!(zin & 3, 0 | 3);
+    let suppress_zero_inches = matches!(zin & 3, 0 | 2);
     let feet_zero = feet == 0;
     let inches_zero = whole == 0 && frac_str.is_empty();
     let show_feet = !feet_zero || !suppress_zero_feet;

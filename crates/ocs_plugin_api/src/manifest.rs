@@ -282,7 +282,10 @@
 /// v49 appends `TableOperation::BlockParameterSet` (one dynamic property of a
 /// block reference). A v48 host cannot decode it, so a plugin that sends it
 /// declares v49.
-pub const API_VERSION: u32 = 49;
+/// v50 appends `InteractiveInputKind::Number` (a number step the host reads
+/// with its entry reader). A v49 host cannot decode it, so a plugin that
+/// sends it declares v50.
+pub const API_VERSION: u32 = 50;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

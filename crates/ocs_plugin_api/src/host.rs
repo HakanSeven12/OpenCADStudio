@@ -1366,6 +1366,22 @@ pub enum InteractiveInputKind {
     /// Free-form command-line text: preserves letter case, bypasses math
     /// evaluation, and keeps Space literal until Enter submits.
     FreeText,
+    /// A number of the given kind (API v50), submitted as a
+    /// [`InteractiveInputKind::SingleToken`] step is. The host reads the typed
+    /// text with its entry reader (arithmetic such as `=2*4`) and hands the
+    /// plugin the plain number; text that does not read as one, such as a
+    /// keyword, reaches the plugin as typed.
+    Number(NumberKind),
+}
+
+/// What an [`InteractiveInputKind::Number`] step reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "host", derive(serde::Serialize, serde::Deserialize))]
+pub enum NumberKind {
+    /// A real number with no unit.
+    Real,
+    /// A whole number.
+    Integer,
 }
 
 /// A point-driven interactive command a plugin starts via

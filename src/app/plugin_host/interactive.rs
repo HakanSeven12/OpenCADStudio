@@ -12,7 +12,25 @@ fn plugin_input_kind_to_host(
             crate::command::InputKind::SingleToken
         }
         ocs_plugin_api::host::InteractiveInputKind::FreeText => crate::command::InputKind::FreeText,
+        ocs_plugin_api::host::InteractiveInputKind::Number(_) => {
+            crate::command::InputKind::SingleToken
+        }
     }
+}
+
+/// The text a plugin's step receives: at a number step, the typed text read
+/// with the entry reader for its kind, as the plain number. Text that does
+/// not read as one (a keyword the plugin offers) is handed on as typed, so
+/// the plugin's own check answers it.
+fn plugin_step_text(kind: ocs_plugin_api::host::InteractiveInputKind, text: &str) -> String {
+    use crate::entities::entry::{parse_entry, EntryKind};
+    use ocs_plugin_api::host::{InteractiveInputKind, NumberKind};
+    let entry_kind = match kind {
+        InteractiveInputKind::Number(NumberKind::Real) => EntryKind::Scalar,
+        InteractiveInputKind::Number(NumberKind::Integer) => EntryKind::Count,
+        _ => return text.to_string(),
+    };
+    parse_entry(text, entry_kind).map_or_else(|_| text.to_string(), |n| n.to_string())
 }
 
 /// Bridges a plugin's [`InteractiveCommand`](ocs_plugin_api::host::InteractiveCommand)
@@ -84,9 +102,13 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         if !self.input_kind().wants_text() {
             return None;
         }
+        let kind =
+            crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
+                .unwrap_or_default();
+        let text = plugin_step_text(kind, text);
         Some(
             crate::plugin::guard("InteractiveCommand::on_text_input", || {
-                self.inner.on_text_input(text)
+                self.inner.on_text_input(&text)
             })
             .map(plugin_step_to_result)
             .unwrap_or(crate::command::CmdResult::Cancel),
@@ -420,7 +442,7 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             return None;
         }
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let ev = InteractiveEvent::TextInput(text.to_string());
+        let ev = InteractiveEvent::TextInput(plugin_step_text(self.input_kind, text));
         Some(self.defer(ev))
     }
 

@@ -265,7 +265,13 @@ impl PropertyEditable for Solid {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let kind = match field {
+            "sl_normal_x" | "sl_normal_y" | "sl_normal_z" => {
+                crate::entities::common::PropKind::Factor
+            }
+            _ => crate::entities::common::PropKind::Length,
+        };
+        let Some(v) = crate::entities::common::parse_prop(value, kind) else {
             return;
         };
         let point_field = match field {

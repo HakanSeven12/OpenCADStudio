@@ -2161,14 +2161,14 @@ pub async fn pick_plot_style() -> Result<Option<plot_style::PickedPlotStyle>, St
 /// Native decodes straight from the picked file.
 ///
 /// The filter names exactly the formats the `image` crate features build
-/// (Cargo.toml) — png/jpeg/bmp/tiff/webp/gif — and `io::web_drop` accepts the
-/// same set for drops.
+/// (Cargo.toml) — png/jpeg/bmp/tiff/webp/gif — plus the hooked JPEG 2000
+/// (`.jp2`), and `io::web_drop` accepts the same set for drops.
 pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
     let handle = crate::sys::file_dialog()
         .set_title(crate::t!("Select Image File").as_ref())
         .add_filter(
             crate::t!("Images").as_ref(),
-            &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif"],
+            &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2"],
         )
         .add_filter(crate::t!("PNG").as_ref(), &["png"])
         .add_filter(crate::t!("JPEG").as_ref(), &["jpg", "jpeg"])
@@ -2261,7 +2261,7 @@ pub async fn pick_embedded_image_file() -> Result<ole_embed::EmbeddedImage, Stri
         .set_title(crate::t!("Select Image File").as_ref())
         .add_filter(
             crate::t!("Images").as_ref(),
-            &["png", "jpg", "jpeg", "bmp", "tiff", "tif"],
+            &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"],
         )
         .add_filter(crate::t!("PNG").as_ref(), &["png"])
         .add_filter(crate::t!("JPEG").as_ref(), &["jpg", "jpeg"])

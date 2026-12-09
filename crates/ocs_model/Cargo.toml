@@ -33,6 +33,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # same version and features `image` builds.
 tiff = "0.11"
 hayro = "0.9.0"
+# JPEG 2000 raster images (.jp2): pure Rust, hooked into `image` by
+# media::image_source::register_jpeg2000.
+hayro-jpeg2000 = "0.5"
 proj4rs = { version = "0.3", default-features = false, features = ["crs-definitions", "wasm-strict"] }
 crs-definitions = "0.6"
 zip = { version = "9", default-features = false, features = ["deflate"] }

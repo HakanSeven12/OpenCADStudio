@@ -48,7 +48,10 @@ impl Target {
 
     pub fn accepts_literal(self, text: &str) -> bool {
         match self {
-            Self::MTextHeight => super::common::parse_f64(text).is_some_and(|value| value > 0.0),
+            Self::MTextHeight => {
+                crate::entities::common::parse_prop(text, crate::entities::common::PropKind::Length)
+                    .is_some_and(|value| value > 0.0)
+            }
             _ => text.trim().is_empty() || text.trim().parse::<f64>().is_ok(),
         }
     }

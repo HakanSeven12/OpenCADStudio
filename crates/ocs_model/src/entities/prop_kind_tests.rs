@@ -108,3 +108,103 @@ fn the_iso_pen_width_is_a_pen_size_in_any_drawing() {
     };
     assert_eq!(h.pattern_scale, 0.5);
 }
+
+#[test]
+fn an_insert_reads_scales_as_factors_and_its_rotation_as_an_angle() {
+    use document::entities::Insert;
+    let _units = units(4, 0);
+    let insert = EntityType::Insert(Insert::new("B".to_string(), Vector3::ZERO));
+    let EntityType::Insert(i) = set(insert.clone(), "x_scale", "=3/2") else {
+        unreachable!()
+    };
+    assert_eq!(i.x_scale(), 1.5);
+    let EntityType::Insert(i) = set(insert.clone(), "x_scale", "2m") else {
+        unreachable!()
+    };
+    assert_eq!(i.x_scale(), 1.0, "a scale has no unit");
+    let EntityType::Insert(i) = set(insert.clone(), "rotation", "100g") else {
+        unreachable!()
+    };
+    assert!((i.rotation - 90f64.to_radians()).abs() < 1e-12);
+    let EntityType::Insert(i) = set(insert, "ins_x", "1cm") else {
+        unreachable!()
+    };
+    assert_eq!(i.insert_point.x, 10.0);
+}
+
+#[test]
+fn a_viewport_twist_is_an_angle_and_a_ucs_axis_has_no_unit() {
+    use document::entities::Viewport;
+    let _units = units(4, 2);
+    let viewport = EntityType::Viewport(Box::default());
+    let EntityType::Viewport(v) = set(viewport.clone(), "vp_twist", "50") else {
+        unreachable!()
+    };
+    assert!(
+        (v.twist_angle - 45f64.to_radians()).abs() < 1e-12,
+        "50 grads"
+    );
+    let EntityType::Viewport(v) = set(viewport, "vp_ucs_xx", "1cm") else {
+        unreachable!()
+    };
+    assert_eq!(
+        v.ucs_x_axis.x,
+        Viewport::default().ucs_x_axis.x,
+        "an axis has no unit"
+    );
+}
+
+#[test]
+fn an_attribute_definition_reads_its_width_factor_and_height() {
+    use document::entities::AttributeDefinition;
+    let _units = units(4, 0);
+    let definition = EntityType::AttributeDefinition(AttributeDefinition {
+        height: 2.5,
+        width_factor: 1.0,
+        ..Default::default()
+    });
+    let EntityType::AttributeDefinition(d) = set(definition.clone(), "att_wf", "2m") else {
+        unreachable!()
+    };
+    assert_eq!(d.width_factor, 1.0);
+    let EntityType::AttributeDefinition(d) = set(definition, "att_h", "1cm") else {
+        unreachable!()
+    };
+    assert_eq!(d.height, 10.0);
+}
+
+#[test]
+fn a_light_reads_its_hotspot_as_an_angle_and_its_intensity_as_a_factor() {
+    use document::entities::Light;
+    let _units = units(4, 0);
+    let light = EntityType::Light(Box::new(Light {
+        intensity: 1.0,
+        ..Default::default()
+    }));
+    let EntityType::Light(l) = set(light.clone(), "li_hotspot", "100g") else {
+        unreachable!()
+    };
+    assert!((l.hotspot_angle - 90f64.to_radians()).abs() < 1e-12);
+    let EntityType::Light(l) = set(light, "li_intensity", "2m") else {
+        unreachable!()
+    };
+    assert_eq!(l.intensity, 1.0, "an intensity has no unit");
+}
+
+#[test]
+fn a_multileader_reads_its_arrowhead_as_a_length_and_its_scale_as_a_factor() {
+    let _units = units(4, 0);
+    let leader = EntityType::MultiLeader(Box::default());
+    let EntityType::MultiLeader(m) = set(leader.clone(), "arrowhead_size", "1cm") else {
+        unreachable!()
+    };
+    assert_eq!(m.arrowhead_size, 10.0);
+    let before = match &leader {
+        EntityType::MultiLeader(m) => m.scale_factor,
+        _ => unreachable!(),
+    };
+    let EntityType::MultiLeader(m) = set(leader, "scale_factor", "2m") else {
+        unreachable!()
+    };
+    assert_eq!(m.scale_factor, before, "a scale has no unit");
+}

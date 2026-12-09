@@ -3,7 +3,7 @@
 // Shared grips and properties for modeler entities.
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, format_area, format_length, parse_f64, ro_prop as ro,
+    center_grip, edit_prop as edit, format_area, format_length, parse_prop, ro_prop as ro, PropKind,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -424,7 +424,7 @@ impl PropertyEditable for Solid3D {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Some(v) = parse_f64(value) else {
+        let Some(v) = parse_prop(value, PropKind::Length) else {
             return;
         };
         let reference = self.reference_point();
@@ -510,7 +510,7 @@ impl PropertyEditable for Body {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Some(v) = parse_f64(value) else {
+        let Some(v) = parse_prop(value, PropKind::Length) else {
             return;
         };
         let reference = self.reference_point();
@@ -948,17 +948,17 @@ impl PropertyEditable for Surface {
                 write_surface_property_state(self, state);
             }
             "srf_u_isolines" => {
-                if let Some(value) = parse_f64(value) {
+                if let Some(value) = parse_prop(value, PropKind::Factor) {
                     self.u_isolines = (value.round() as i16).max(0);
                 }
             }
             "srf_v_isolines" => {
-                if let Some(value) = parse_f64(value) {
+                if let Some(value) = parse_prop(value, PropKind::Factor) {
                     self.v_isolines = (value.round() as i16).max(0);
                 }
             }
             _ => {
-                let Some(value) = parse_f64(value) else {
+                let Some(value) = parse_prop(value, PropKind::Length) else {
                     return;
                 };
                 let delta = match field {

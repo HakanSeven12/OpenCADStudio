@@ -4,8 +4,8 @@ use ocs_geom::geom2d::{triangulate, Tolerance};
 use ocs_geom::space::{polygon, NurbsSurface3, Plane, Vec3 as KernelVec3};
 
 use crate::entities::common::{
-    edit_prop as edit, edit_scalar_prop as edit_scalar, parse_f64, ro_prop as ro, square_grip,
-    stepper_prop as stepper,
+    edit_prop as edit, edit_scalar_prop as edit_scalar, parse_prop, ro_prop as ro, square_grip,
+    stepper_prop as stepper, PropKind,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -256,7 +256,8 @@ impl PropertyEditable for Face3D {
             }
             return;
         }
-        let Some(value) = parse_f64(value).filter(|value| value.is_finite()) else {
+        let Some(value) = parse_prop(value, PropKind::Length).filter(|value| value.is_finite())
+        else {
             return;
         };
         let was_triangle = self.is_triangle();
@@ -610,7 +611,9 @@ impl PropertyEditable for PolygonMesh {
                 }
             }
             "pm_vx" | "pm_vy" | "pm_vz" => {
-                let Some(number) = parse_f64(value).filter(|number| number.is_finite()) else {
+                let Some(number) =
+                    parse_prop(value, PropKind::Length).filter(|number| number.is_finite())
+                else {
                     return;
                 };
                 let index = crate::entities::dispatch::prop_current_vertex()
@@ -1552,7 +1555,7 @@ impl PropertyEditable for Mesh {
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
         match field {
             "msh_subdiv_edit" => {
-                if let Some(value) = parse_f64(value) {
+                if let Some(value) = parse_prop(value, PropKind::Factor) {
                     self.subdivision_level = (value.round() as i32).clamp(0, 4);
                 }
             }

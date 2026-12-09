@@ -2671,6 +2671,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e5e5f2b3de970707fc22fd956d8f44211602939d5e4588603afa919cb7b3740"
 dependencies = [
  "fearless_simd 1.2.0",
+ "image",
+ "moxcms",
 ]
 
 [[package]]
@@ -5045,6 +5047,7 @@ dependencies = [
  "getrandom 0.4.3",
  "glam 0.34.3",
  "hayro",
+ "hayro-jpeg2000",
  "iced_core",
  "image",
  "inventory",

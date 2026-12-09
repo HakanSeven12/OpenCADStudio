@@ -5,7 +5,8 @@ use document::entities::{AttributeDefinition, AttributeEntity};
 use document::types::Vector3;
 
 use crate::entities::common::{
-    edit_angle_prop as edit_angle, edit_prop as edit, parse_f64, ro_prop as ro, square_grip,
+    edit_angle_prop as edit_angle, edit_prop as edit, parse_prop, ro_prop as ro, square_grip,
+    PropKind,
 };
 use crate::entities::text_support::{
     layout_mtext, resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
@@ -754,7 +755,19 @@ pub fn validate_definition_property(field: &str, value: &str) -> Result<(), &'st
         "att_tag" if value.trim().is_empty() || value.trim().contains(char::is_whitespace) => {
             Err("Invalid argument Tag in setting TagString")
         }
-        "att_h" | "att_wf" if !parse_f64(value).is_some_and(|v| v > 0.0) => Err("Invalid input"),
+        "att_h" | "att_wf"
+            if !parse_prop(
+                value,
+                if field == "att_h" {
+                    PropKind::Length
+                } else {
+                    PropKind::Factor
+                },
+            )
+            .is_some_and(|v| v > 0.0) =>
+        {
+            Err("Invalid input")
+        }
         _ => Ok(()),
     }
 }
@@ -1019,7 +1032,12 @@ impl PropertyEditable for AttributeDefinition {
                 }
             }
             _ => {
-                let Some(v) = parse_f64(value) else {
+                let kind = match field {
+                    "att_rot" | "att_ob" => PropKind::Angle,
+                    "att_wf" => PropKind::Factor,
+                    _ => PropKind::Length,
+                };
+                let Some(v) = parse_prop(value, kind) else {
                     return;
                 };
                 match field {
@@ -1386,7 +1404,12 @@ impl PropertyEditable for AttributeEntity {
             }
             return;
         }
-        let Some(v) = parse_f64(value) else {
+        let kind = match field {
+            "atte_rot" | "atte_ob" => PropKind::Angle,
+            "atte_wf" => PropKind::Factor,
+            _ => PropKind::Length,
+        };
+        let Some(v) = parse_prop(value, kind) else {
             return;
         };
         // The embedded MTEXT of a multi-line attribute is what is drawn: it

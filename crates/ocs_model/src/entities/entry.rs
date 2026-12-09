@@ -62,6 +62,10 @@ pub struct EntryConventions {
     pub arithmetic_needs_equals: bool,
     pub check_units: bool,
     pub trig_unit: TrigUnit,
+    /// At a point, distance or angle prompt of the command line and dynamic
+    /// input, a typed space is part of the entry (`2 m`, `9 1/2"`) instead of
+    /// its end.
+    pub space_types_a_space: bool,
 }
 
 impl EntryConventions {
@@ -74,6 +78,7 @@ impl EntryConventions {
         arithmetic_needs_equals: false,
         check_units: true,
         trig_unit: TrigUnit::DrawingAngleUnit,
+        space_types_a_space: false,
     };
 }
 

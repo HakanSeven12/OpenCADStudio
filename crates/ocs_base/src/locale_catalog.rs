@@ -7294,6 +7294,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Trigonometry reads plain angles in" => Some(("common", "typed-trig-unit")),
         "The unit of a number with no angle unit in sin, cos and tan. An angle with a unit (30deg) is always correct." => Some(("common", "typed-trig-unit-desc")),
         "The drawing's angle unit" => Some(("common", "typed-trig-drawing-unit")),
+        "A space at a point, distance or angle prompt types a space" => Some(("common", "typed-space-types")),
+        "Off: a space ends the entry, as Enter does. On: type 2 m, 9 1/2\" or 2m + 45cm, then press Enter. A space on an empty entry still ends it, and a pasted line still splits at its spaces." => Some(("common", "typed-space-types-desc")),
         "Interface scale" => Some(("common", "interface-scale")),
         "Zoom factor" => Some(("common", "zoom-factor")),
         "How far one wheel notch zooms (ZOOMFACTOR)." => Some(("common", "how-far-one-wheel-notch-zooms-zoomfactor")),

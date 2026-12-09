@@ -68,7 +68,7 @@ impl OpenCADStudio {
         state.legacy = ifc_slice::view_requests(doc)
             .get(&block)
             .and_then(|v| v.as_ref().ok())
-            .is_some_and(|v| v.token.is_none());
+            .is_some_and(|v| !v.is_tracked());
         state.selected = match reload_policy::choice(doc, block) {
             Ok(Some(reload_policy::Choice::Legacy)) => Some(DrawingMethod::Legacy),
             Ok(Some(reload_policy::Choice::Current)) => Some(DrawingMethod::Current),
@@ -137,7 +137,7 @@ impl OpenCADStudio {
         let legacy = ifc_slice::view_requests(doc)
             .get(&block)
             .and_then(|v| v.as_ref().ok())
-            .is_some_and(|v| v.token.is_none());
+            .is_some_and(|v| !v.is_tracked());
         let selected = match reload_policy::choice(doc, block) {
             Ok(Some(reload_policy::Choice::Legacy)) => Some(DrawingMethod::Legacy),
             Ok(Some(reload_policy::Choice::Current)) => Some(DrawingMethod::Current),

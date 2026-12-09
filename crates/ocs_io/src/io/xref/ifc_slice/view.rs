@@ -16,6 +16,11 @@ pub struct View {
 }
 
 impl View {
+    /// Whether this persisted view participates in tracked line correspondence.
+    pub fn is_tracked(&self) -> bool {
+        self.token.is_some()
+    }
+
     pub fn new(
         model: &PlanModel,
         storey_index: usize,

@@ -391,6 +391,14 @@ fn binding_reason(
                 return fail("the template's \"handle\" is not hexadecimal handle text".to_owned());
             }
             for column in columns {
+                if let Some(read_path) = column.read.as_deref() {
+                    return fail(format!(
+                        "column {:?} reads {:?}; no read path is served for a page \
+                         source in this version — the source names no kind, so the \
+                         path is checked against no catalog",
+                        column.id, read_path
+                    ));
+                }
                 if column.write.is_some() {
                     return fail(format!(
                         "column {:?} declares a direct cell binding; no direct write is \
@@ -756,23 +764,17 @@ impl<'a> HostSession<'a> {
                     .iter()
                     .map(|column| {
                         // A read column shows the value at its read path —
-                        // the element its index names. On an object list
-                        // that is the bounded get's answer for this row; a
-                        // collection page's rows carry their values
-                        // themselves. A write column shows the field's
-                        // stored value, which the bounded get answered for
-                        // this row; the list page itself carries only the
-                        // identity.
+                        // the element its index names — from the bounded
+                        // get's answer for this row; only an object list
+                        // serves read columns, a page source refuses them.
+                        // A write column shows the field's stored value,
+                        // which the bounded get answered for this row; the
+                        // list page itself carries only the identity.
                         if let Some(read_path) = column.read.as_deref() {
-                            let value = if binding.op == ops::OP_LIST {
-                                field_values
-                                    .get(index)
-                                    .and_then(|values| values.as_ref())
-                                    .and_then(|values| values.get(read_path))
-                            } else {
-                                row.pointer(read_path)
-                            };
-                            return value
+                            return field_values
+                                .get(index)
+                                .and_then(|values| values.as_ref())
+                                .and_then(|values| values.get(read_path))
                                 .and_then(|value| read_cell_element(value, column.index))
                                 .map(|value| format_cell_value(column, value, insertion_units))
                                 .unwrap_or_default();
@@ -1546,9 +1548,10 @@ fn table_get_paths(columns: &[HostTableColumn]) -> Vec<&str> {
 }
 
 /// One read cell's value: the whole field value without an `index`, and
-/// the element of a list-valued field at the `index` with one. A field
-/// that is no list stays the whole value; an index past the list's length
-/// answers none, which shows as an empty cell — never a panic.
+/// the element of a list-valued field at the `index` with one. With an
+/// index a field that is no list — like an index past the list's length —
+/// answers none, which shows as an empty cell; without an index the whole
+/// value shows. Never a panic.
 fn read_cell_element(value: &serde_json::Value, index: Option<u32>) -> Option<&serde_json::Value> {
     match index {
         None => Some(value),

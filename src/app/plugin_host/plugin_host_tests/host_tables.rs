@@ -450,6 +450,70 @@ fn a_read_column_whose_path_the_kind_does_not_list_refuses_the_registration() {
     );
 }
 
+/// A page-source table's columns take no read path at all: the source
+/// names no kind, so nothing can check the path against a catalog — the
+/// registration refuses the column with a reason naming the table and the
+/// path, and a page-source table without read columns behaves as before.
+#[test]
+fn a_page_source_table_refuses_a_column_with_a_read_path() {
+    let panel = PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+        id: "grid".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+        args_json: r#"{"handle":"2A","collection":"/civil/point_numbers"}"#.to_owned(),
+        key_column: "ref".to_owned(),
+        columns: vec![
+            HostTableColumn {
+                id: "ref".to_owned(),
+                label: "Handle".to_owned(),
+                path: "ref".to_owned(),
+                format: "text".to_owned(),
+                ..Default::default()
+            },
+            HostTableColumn {
+                id: "first".to_owned(),
+                label: "First".to_owned(),
+                path: String::new(),
+                format: "number".to_owned(),
+                read: Some("/civil/position".to_owned()),
+                index: Some(0),
+                ..Default::default()
+            },
+        ],
+        tree: false,
+        grant_id: Some("OCSGR1-textual".to_owned()),
+        child: None,
+    });
+    let reason =
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+            .err()
+            .expect("the page source's read column is refused");
+    assert!(reason.contains("grid"), "{reason}");
+    assert!(reason.contains("/civil/position"), "{reason}");
+    // A page source whose columns carry no read path still checks clean.
+    let plain = PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+        id: "grid".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+        args_json: r#"{"handle":"2A","collection":"/civil/point_numbers"}"#.to_owned(),
+        key_column: "ref".to_owned(),
+        columns: vec![HostTableColumn {
+            id: "ref".to_owned(),
+            label: "Handle".to_owned(),
+            path: "ref".to_owned(),
+            format: "text".to_owned(),
+            ..Default::default()
+        }],
+        tree: false,
+        grant_id: Some("OCSGR1-textual".to_owned()),
+        child: None,
+    });
+    assert!(
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&plain.controls).is_ok(),
+        "a page source without read columns behaves as before"
+    );
+}
+
 /// The appended read columns (API v52) served: the `/civil/position`
 /// field's elements — easting at 0, northing at 1, elevation at 2 — are
 /// one get per page away and show in the columns' `number` format.

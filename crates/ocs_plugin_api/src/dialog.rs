@@ -536,22 +536,27 @@ pub struct HostTableColumn {
     /// the column's `format`; a `null` value or a missing element shows as
     /// an empty cell. The host reads it with the one bounded
     /// `entity.get@1` per page that already serves the write columns, so
-    /// the read spends the panel owner's read grant exactly as before. A
-    /// column whose only binding is the read path takes no edit: a
-    /// committed edit of it writes nothing and goes nowhere.
+    /// the read spends the panel owner's read grant exactly as before. Only
+    /// an object list serves read columns — a page-source binding names no
+    /// kind, so its columns take no read path — and a column whose only
+    /// binding is the read path takes no edit: a committed edit of it
+    /// writes nothing and goes nowhere.
     #[serde(default, deserialize_with = "tolerant_host_table_read")]
     pub read: Option<String>,
     /// Which element of a list-valued [`HostTableColumn::read`] the cell
     /// shows, `0` the first. Without an `index` the whole value is shown;
-    /// an index past the list's length shows as an empty cell.
+    /// with one, a field that is no list — like an index past the list's
+    /// length — shows as an empty cell.
     #[serde(default, deserialize_with = "tolerant_host_table_index")]
     pub index: Option<u32>,
 }
 
 /// A host-paged table column's trailing `read` path, appended after the
-/// shapes earlier bindings serialized: bincode 1 reports `UnexpectedEof`
-/// when a payload ends immediately before a newly appended trailing field,
-/// and that absence decodes as none.
+/// shapes earlier bindings serialized. Its decode is tolerant of every
+/// failure: bincode 1 cannot tell an absent trailing field apart from a
+/// field that fails to decode mid-stream, so either way — an older payload
+/// that ends immediately before it, or a stream that stops partway into
+/// the field — the field settles at none.
 fn tolerant_host_table_read<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
 where
     D: serde::Deserializer<'de>,

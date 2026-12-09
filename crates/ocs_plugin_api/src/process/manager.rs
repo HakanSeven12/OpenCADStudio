@@ -1963,6 +1963,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.activated.pre52".into(), "Pre52".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 attached: true,
                 ..Default::default()
@@ -1974,6 +1975,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.activated.v52".into(), "V52".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 attached: true,
                 ..Default::default()

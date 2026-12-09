@@ -13901,6 +13901,23 @@ NEGF=empty"))
             other => panic!("Expected UpdateValues, got {other:?}"),
         }
     }
+
+    #[test]
+    fn synthetic_bridge_prefixes_are_distinct() {
+        let prefixes = [
+            PENDING_MAKE_PREFIX,
+            SEQEND_HANDLE_PREFIX,
+            lisp_cad::activex::VLA_SYNTHETIC_PREFIX,
+            lisp_cad::activex::VLA_TABLE_ITEM_PREFIX,
+            lisp_cad::activex::DICT_ROOT_HANDLE & 0xFF00_0000_0000_0000,
+            lisp_cad::activex::TABLE_OBJ_PREFIX,
+            lisp_cad::activex::DICT_OBJ_PREFIX,
+            lisp_cad::handle_space::DYN_PROPERTY,
+            lisp_cad::handle_space::REACTOR,
+        ];
+        let unique: std::collections::HashSet<u64> = prefixes.into_iter().collect();
+        assert_eq!(unique.len(), prefixes.len());
+    }
 }
 
 #[cfg(test)]

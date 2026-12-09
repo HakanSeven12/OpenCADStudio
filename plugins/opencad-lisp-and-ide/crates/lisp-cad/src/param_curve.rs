@@ -56,6 +56,21 @@ const GAUSS: [(f64, f64); 5] = [
     (0.906_179_845_938_664_0, 0.236_926_885_056_189_1),
 ];
 
+pub(crate) fn normalize_ellipse_params(t0: f64, t1: f64) -> (f64, f64) {
+    if !t0.is_finite() || !t1.is_finite() {
+        return (0.0, TAU);
+    }
+    let mut end = t1;
+    if end < t0 {
+        let rem = (end - t0).rem_euclid(TAU);
+        end = if rem < 1e-12 { t0 + TAU } else { t0 + rem };
+    }
+    if end - t0 > TAU {
+        end = t0 + TAU;
+    }
+    (t0, end)
+}
+
 impl ParamCurve {
     /// The curve of an ELLIPSE or SPLINE entity list; `None` when it has not
     /// what the curve needs (a spline with fit points only, for one).
@@ -75,6 +90,15 @@ impl ParamCurve {
                 let normal = point(210).unwrap_or([0.0, 0.0, 1.0]);
                 let t0 = number(41).unwrap_or(0.0);
                 let t1 = number(42).unwrap_or(TAU);
+                if !center.iter().all(|v| v.is_finite())
+                    || !major.iter().all(|v| v.is_finite())
+                    || !normal.iter().all(|v| v.is_finite())
+                    || !ratio.is_finite()
+                    || !t0.is_finite()
+                    || !t1.is_finite()
+                {
+                    return None;
+                }
                 Some(Self::ellipse(center, major, ratio, normal, t0, t1))
             }
             "SPLINE" => {
@@ -104,6 +128,7 @@ impl ParamCurve {
     }
 
     pub fn ellipse(center: [f64; 3], major: [f64; 3], ratio: f64, normal: [f64; 3], t0: f64, t1: f64) -> Self {
+        let (t0, t1) = normalize_ellipse_params(t0, t1);
         let n = {
             let l = norm(normal);
             if l > 1e-12 { scale(normal, 1.0 / l) } else { [0.0, 0.0, 1.0] }
@@ -217,7 +242,12 @@ impl ParamCurve {
         let mut cuts = vec![a];
         match &self.kind {
             ParamKind::Ellipse { .. } => {
-                let n = ((b - a).abs() / TAU * 128.0).ceil().max(8.0) as usize;
+                let span = (b - a).abs();
+                let n = if span.is_finite() {
+                    (span / TAU * 128.0).ceil().clamp(8.0, 65536.0) as usize
+                } else {
+                    8
+                };
                 for i in 1..n {
                     cuts.push(a + (b - a) * i as f64 / n as f64);
                 }
@@ -374,5 +404,18 @@ mod tests {
         assert!((c.param_at_dist(3.0) - 1.02889).abs() < 1e-4);
         assert!((c.area() - 4.02004).abs() < 1e-4);
         assert!(!c.periodic);
+    }
+
+    #[test]
+    fn wrapped_ellipse_parameters_and_piece_limit() {
+        let c = ParamCurve::ellipse([0.0; 3], [5.0, 0.0, 0.0], 1.0, [0.0, 0.0, 1.0], 5.0, 1.0);
+        assert!(c.t1 > c.t0, "expected normalized t1 > t0, got {}..{}", c.t0, c.t1);
+        assert!(c.length() > 0.0);
+        let mid_t = c.param_at_dist(c.length() * 0.5);
+        assert!(mid_t > c.t0 && mid_t < c.t1);
+
+        let extreme = ParamCurve::ellipse([0.0; 3], [5.0, 0.0, 0.0], 1.0, [0.0, 0.0, 1.0], 0.0, 1e12);
+        assert!((extreme.t1 - extreme.t0) <= TAU + 1e-12);
+        assert!(extreme.pieces(0.0, 1e12).len() <= 65537);
     }
 }

@@ -682,6 +682,27 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     // ── 3. Selection Sets: (ssget ...) ────────────────────────────────────────
 
+    enum SsgetPointMode {
+        None,
+        OneOrTwoPoints,
+        TwoPointsOrList,
+        PointList,
+    }
+
+    fn ssget_point_mode(mode: &str) -> SsgetPointMode {
+        let trimmed = mode.trim().trim_start_matches('_').to_ascii_uppercase();
+        if trimmed.starts_with(':') {
+            return SsgetPointMode::None;
+        }
+        let base = trimmed.split(':').next().unwrap_or("");
+        match base {
+            "" => SsgetPointMode::OneOrTwoPoints,
+            "W" | "C" | "BOX" => SsgetPointMode::TwoPointsOrList,
+            "WP" | "CP" | "F" => SsgetPointMode::PointList,
+            _ => SsgetPointMode::None,
+        }
+    }
+
     let b = bridge.clone();
     env.def_subr("SSGET", move |args, _| {
         let mut mode_str = String::new();
@@ -702,28 +723,64 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         }
 
-        // Check for point or points list
+        // Check for point or points list according to the mode so DXF filters like
+        // '((10 5.0 5.0)) are not misclassified as spatial selection points.
         if arg_idx < args.len() {
             if args[arg_idx] == Value::Nil {
                 arg_idx += 1;
-            } else if let Some(pt1) = parse_point(&args[arg_idx]) {
-                arg_idx += 1;
-                if arg_idx < args.len() {
-                    if let Some(pt2) = parse_point(&args[arg_idx]) {
-                        arg_idx += 1;
-                        points = Some(vec![pt1, pt2]);
-                    } else if args[arg_idx] == Value::Nil {
-                        arg_idx += 1;
-                        points = Some(vec![pt1]);
-                    } else {
-                        points = Some(vec![pt1]);
+            } else {
+                match ssget_point_mode(&mode_str) {
+                    SsgetPointMode::None => {}
+                    SsgetPointMode::OneOrTwoPoints => {
+                        if let Some(pt1) = parse_point(&args[arg_idx]) {
+                            arg_idx += 1;
+                            if arg_idx < args.len() {
+                                if let Some(pt2) = parse_point(&args[arg_idx]) {
+                                    arg_idx += 1;
+                                    points = Some(vec![pt1, pt2]);
+                                } else {
+                                    if args[arg_idx] == Value::Nil {
+                                        arg_idx += 1;
+                                    }
+                                    points = Some(vec![pt1]);
+                                }
+                            } else {
+                                points = Some(vec![pt1]);
+                            }
+                        }
                     }
-                } else {
-                    points = Some(vec![pt1]);
+                    SsgetPointMode::TwoPointsOrList => {
+                        if let Some(pt1) = parse_point(&args[arg_idx]) {
+                            arg_idx += 1;
+                            if arg_idx < args.len() {
+                                if let Some(pt2) = parse_point(&args[arg_idx]) {
+                                    arg_idx += 1;
+                                    points = Some(vec![pt1, pt2]);
+                                } else {
+                                    if args[arg_idx] == Value::Nil {
+                                        arg_idx += 1;
+                                    }
+                                    points = Some(vec![pt1]);
+                                }
+                            } else {
+                                points = Some(vec![pt1]);
+                            }
+                        } else if let Some(pt_list) = parse_point_list(&args[arg_idx]) {
+                            if pt_list.len() == 2 {
+                                arg_idx += 1;
+                                points = Some(pt_list);
+                            }
+                        }
+                    }
+                    SsgetPointMode::PointList => {
+                        if let Some(pt_list) = parse_point_list(&args[arg_idx]) {
+                            if pt_list.len() >= 2 {
+                                arg_idx += 1;
+                                points = Some(pt_list);
+                            }
+                        }
+                    }
                 }
-            } else if let Some(pt_list) = parse_point_list(&args[arg_idx]) {
-                arg_idx += 1;
-                points = Some(pt_list);
             }
         }
 

@@ -541,6 +541,35 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn ssget_distinguishes_point_filters_from_spatial_points() {
+        let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock.clone());
+
+        eval_str(
+            r#"
+            (entmake '((0 . "POINT") (10 5.0 5.0 0.0)))
+            (entmake '((0 . "POINT") (10 50.0 50.0 0.0)))
+            "#,
+            &mut env,
+        )
+        .unwrap();
+
+        // Filter-only calls with point group 10 must NOT treat (10 5.0 5.0) as a spatial pick.
+        assert_eq!(eval_str(r#"(sslength (ssget '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget "X" '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget "_X" '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget ":S" '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+
+        // Spatial selection still works for point pick, Window, and Window Polygon.
+        assert_eq!(eval_str(r#"(sslength (ssget '(5.0 5.0 0.0)))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget "W" '(0.0 0.0 0.0) '(10.0 10.0 0.0)))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(
+            eval_str(r#"(sslength (ssget "WP" '((0.0 0.0) (10.0 0.0) (10.0 10.0) (0.0 10.0))))"#, &mut env).unwrap(),
+            Value::Int(1)
+        );
+    }
 }
 
 

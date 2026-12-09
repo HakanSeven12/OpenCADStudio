@@ -16,7 +16,7 @@ workspace = true
 [dependencies]
 bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ebd7900cfc43a042a75a3447d309b2c12f3a895a" }
 bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "ebd7900cfc43a042a75a3447d309b2c12f3a895a" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "c4626dadbcabdf0b7402f68192fd2ee064329ed1", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "4ee09070b4fe8d5cb0c72b93fe83c29af15ad566", features = ["serde", "mline-pilot"] }
 log = "0.4"
 sha2 = "0.11"
 

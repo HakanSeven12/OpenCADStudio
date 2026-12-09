@@ -36,14 +36,16 @@ fn components(field: &str) -> Option<std::str::Split<'_, char>> {
     field.contains('|').then(|| field.split('|'))
 }
 
-/// A point from a point value or from typed text such as `(1, 2, 3)`.
+/// A point from a point value or from typed text such as `(1, 2, 3)`. Each
+/// coordinate is a length, read as at a prompt (`2cm`, `=3/2`); the comma
+/// separates them.
 fn typed_point(value: &Value) -> Option<[f64; 3]> {
     graph::value::point(value).or_else(|| {
         let numbers: Option<Vec<f64>> = value
             .as_str()?
             .trim_matches(|c: char| c == '(' || c == ')' || c.is_whitespace())
             .split(',')
-            .map(|part| crate::app::expr_eval::eval_number(part.trim()))
+            .map(|part| crate::entities::common::parse_length(part.trim()))
             .collect();
         match numbers?.as_slice() {
             [x, y] => Some([*x, *y, 0.0]),
@@ -59,10 +61,14 @@ fn row_number(value: &Value) -> Option<f64> {
         .or_else(|| super::block_parameter_properties::parse_value(value.as_str()?))
 }
 
-/// Whether `text` is a number as the Properties panel reads one.
+/// Whether `text` is a number as some Properties row reads one: a length, an
+/// angle or a factor. The node does not know which its row is; the row's own
+/// reader decides when the text is written.
 fn is_measure(text: &str) -> bool {
-    crate::app::expr_eval::eval_number(text).is_some_and(f64::is_finite)
-        || row_number(&Value::String(text.to_owned())).is_some()
+    use crate::entities::entry::{parse_entry, EntryKind, LENGTH};
+    [LENGTH, EntryKind::Angle, EntryKind::Scalar]
+        .into_iter()
+        .any(|kind| parse_entry(text, kind).is_ok_and(f64::is_finite))
 }
 
 /// What typing `raw` into `row` sets its input to; `None` when `row` cannot
@@ -92,10 +98,15 @@ fn typed_value(row: &NodeRow, raw: &str) -> Option<Value> {
             .ok()
             .filter(|x: &f64| x.is_finite())
             .map(graph::value::number),
-        // Written as its value: a stored expression would not be evaluated.
-        RowWidget::Measure => match crate::app::expr_eval::eval_number(text) {
-            Some(x) if x.is_finite() => Some(graph::value::number(x)),
-            _ => is_measure(text).then(parsed),
+        // A plain number is stored as a number. Other text is kept as typed,
+        // so that the row reads it as its own kind: evaluated here, `100g`
+        // would be refused and `2'` would reach an angle row as a length.
+        RowWidget::Measure => match parsed() {
+            Value::Number(x) => x
+                .as_f64()
+                .filter(|x| x.is_finite())
+                .map(graph::value::number),
+            _ => is_measure(text).then(|| Value::String(text.to_owned())),
         },
         RowWidget::Coordinate if text.is_empty() => Some(Value::Null),
         RowWidget::Coordinate | RowWidget::Group => match parsed() {
@@ -1182,6 +1193,8 @@ impl graph::Host for AppHost<'_> {
         self.op(node, spec, args)
     }
 
+    // The Formula node's math, not a typed drawing value: its trigonometry
+    // stays in radians, which saved graphs count on.
     fn expression(&self, text: &str) -> Option<f64> {
         crate::app::expr_eval::eval_number(text)
     }

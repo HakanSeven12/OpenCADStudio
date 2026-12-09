@@ -905,57 +905,6 @@ pub fn parse_coord_entry(text: &str) -> Result<(glam::DVec3, CoordKind), EntryEr
     remember(read_coord(text))
 }
 
-/// Whether `text` holds something only the typed-entry reader reads: a unit
-/// name, a feet or inch mark, a mixed number, degrees-minutes-seconds, in
-/// any part of a coordinate. Plain arithmetic (`12/2`, `@10-5,0`) and words
-/// (`M`, `end`) do not.
-///
-/// The command line's early evaluation step passes such text on unchanged:
-/// it evaluates the plain-number pieces of text it cannot read and joins
-/// them again, so `100+2m` would become `102m` and `1 1/2in` `10.5in`.
-pub fn entry_grammar_owns(text: &str) -> bool {
-    let trimmed = text.trim();
-    let body = trimmed.strip_prefix('=').unwrap_or(trimmed).trim_start();
-    let (_, prefix) = coord_prefix(body);
-    let dash = dash_joins_fraction(entry_conventions());
-    let whole = Piece {
-        at: 0,
-        text: &body[prefix..],
-        before: None,
-        after: None,
-    };
-    whole.split(&[',', ';', '<']).iter().any(|part| {
-        let part = part.text.trim();
-        let entry = |table| parse_expr(part, ParseOptions::entry(table, dash)).is_ok();
-        (entry(UnitTable::Length) || entry(UnitTable::Angle))
-            && parse_expr(part, ParseOptions::DYNAMIC_INPUT).is_err()
-    })
-}
-
-/// The early evaluation the Properties rows run on typed text before the
-/// row's reader sees it: plain arithmetic for the readers that take only a
-/// bare number. The command line and dynamic input no longer run it: each
-/// step reads its text with its own kind.
-///
-/// Text the early step reads whole (`12/2`, and feet and inches such as
-/// `5'6"`, which it reads as a length) becomes that number, as before, since
-/// a bare-number reader cannot read the marks. Other text that only the
-/// typed-entry reader reads ([`entry_grammar_owns`]) passes through
-/// unchanged: the step would evaluate its plain-number pieces and join them
-/// again (`100+2m` would become `102m`).
-pub fn early_evaluation(text: &str) -> String {
-    // In a fractional or architectural drawing `9-1/2` is a mixed number,
-    // which the early step would subtract.
-    let mixed =
-        dash_joins_fraction(entry_conventions()) && text.contains('-') && text.contains('/');
-    let read_whole = !mixed && super::expr_eval::eval_number(text.trim()).is_some();
-    if !read_whole && entry_grammar_owns(text) {
-        text.to_string()
-    } else {
-        super::expr_eval::eval_to_string(text)
-    }
-}
-
 /// Whether a dash joins a whole number to its fraction (`9-1/2` is 9.5): with
 /// the user's preference, and always in a drawing that shows fractions
 /// (LUNITS 4 architectural, 5 fractional), where that is how a mixed number

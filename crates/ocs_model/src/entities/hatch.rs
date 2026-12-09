@@ -356,7 +356,7 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
             },
         ];
         if g.is_single_color {
-            pattern_props.push(edit(
+            pattern_props.push(crate::entities::common::edit_factor_prop(
                 t!("Tint/Shade").as_ref(),
                 "gradient_tint",
                 g.color_tint.clamp(0.0, 1.0),

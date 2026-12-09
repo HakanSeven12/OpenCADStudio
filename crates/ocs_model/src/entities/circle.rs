@@ -175,7 +175,7 @@ fn properties(circle: &Circle) -> Vec<PropSection> {
             edit(t!("Radius").as_ref(), "radius", r),
             edit(t!("Diameter").as_ref(), "diameter", r * 2.0),
             edit(t!("Circumference").as_ref(), "circumference", 2.0 * PI * r),
-            edit(t!("Area").as_ref(), "area", PI * r * r),
+            crate::entities::common::edit_factor_prop(t!("Area").as_ref(), "area", PI * r * r),
             ro(
                 t!("Normal X").as_ref(),
                 "normal_x",

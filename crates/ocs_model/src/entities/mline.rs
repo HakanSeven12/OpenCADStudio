@@ -3,7 +3,7 @@ use document::types::Vector3;
 use ocs_geom::geom2d::{intersect::line_line, Vec2};
 use ocs_geom::space::Plane;
 
-use crate::entities::common::{edit_prop as edit, ro_prop, square_grip};
+use crate::entities::common::{ro_prop, square_grip};
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
 use crate::display::render_entity::{RenderEntity, RenderObject};
@@ -1274,7 +1274,11 @@ impl PropertyEditable for MLine {
                             .collect(),
                     },
                 },
-                edit(t!("Scale").as_ref(), "ml_scale", self.scale_factor),
+                crate::entities::common::edit_factor_prop(
+                    t!("Scale").as_ref(),
+                    "ml_scale",
+                    self.scale_factor,
+                ),
             ],
         }]
     }

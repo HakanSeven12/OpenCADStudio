@@ -1081,7 +1081,11 @@ fn arc_text_properties(data: &ArcAlignedTextData) -> Vec<PropSection> {
                 vector_text(data.center),
             ),
             edit_prop(t!("Radius").as_ref(), "ext_arc_radius", data.radius),
-            edit_prop(t!("X Scale").as_ref(), "ext_arc_xscale", data.x_scale),
+            crate::entities::common::edit_factor_prop(
+                t!("X Scale").as_ref(),
+                "ext_arc_xscale",
+                data.x_scale,
+            ),
             edit_prop(t!("Text Size").as_ref(), "ext_arc_size", data.text_size),
             edit_prop(
                 t!("Character Spacing").as_ref(),
@@ -1357,22 +1361,22 @@ fn point_cloud_properties(data: &PointCloudData) -> Vec<PropSection> {
                     "ext_pc_intensity_scheme",
                     data.intensity_scheme.to_string(),
                 ),
-                edit_prop(
+                crate::entities::common::edit_factor_prop(
                     t!("Minimum Intensity").as_ref(),
                     "ext_pc_intensity_min",
                     data.minimum_intensity,
                 ),
-                edit_prop(
+                crate::entities::common::edit_factor_prop(
                     t!("Maximum Intensity").as_ref(),
                     "ext_pc_intensity_max",
                     data.maximum_intensity,
                 ),
-                edit_prop(
+                crate::entities::common::edit_factor_prop(
                     t!("Low Threshold").as_ref(),
                     "ext_pc_low_threshold",
                     data.low_intensity_threshold,
                 ),
-                edit_prop(
+                crate::entities::common::edit_factor_prop(
                     t!("High Threshold").as_ref(),
                     "ext_pc_high_threshold",
                     data.high_intensity_threshold,
@@ -1837,7 +1841,7 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
                     "ext_coord_definition",
                     handle_text(data.definition_handle),
                 ),
-                edit_prop(
+                crate::entities::common::edit_factor_prop(
                     t!("Unit Factor").as_ref(),
                     "ext_coord_unit",
                     data.unit_factor,

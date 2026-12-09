@@ -1192,12 +1192,20 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
         props: vec![
             // Overall scale is grayed when annotative (annotation scale drives sizing).
             // An annotative leader shows 0 there (measured).
-            num_row(
-                t!("Overall scale").as_ref(),
-                "scale_factor",
-                if ml.enable_annotation_scale { 0.0 } else { ml.scale_factor },
-                !ml.enable_annotation_scale,
-            ),
+            // A factor shows as a plain decimal, which the factor reader takes.
+            if ml.enable_annotation_scale {
+                ro(
+                    t!("Overall scale").as_ref(),
+                    "scale_factor",
+                    crate::entities::common::format_decimal(0.0),
+                )
+            } else {
+                crate::entities::common::edit_factor_prop(
+                    t!("Overall scale").as_ref(),
+                    "scale_factor",
+                    ml.scale_factor,
+                )
+            },
             // Style name is resolved from style_handle by the panel builder (needs doc).
             ro(
                 t!("Multileader style").as_ref(),
@@ -1323,7 +1331,7 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
                 "text_rotation",
                 ctx.text_rotation.to_degrees(),
             ),
-            edit(
+            crate::entities::common::edit_factor_prop(
                 t!("Line space factor").as_ref(),
                 "line_spacing",
                 ctx.line_spacing_factor,
@@ -1411,7 +1419,11 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
                 },
                 &["Extents", "Insertion point"],
             ),
-            edit(t!("Scale").as_ref(), "block_scale", ml.block_scale.x),
+            crate::entities::common::edit_factor_prop(
+                t!("Scale").as_ref(),
+                "block_scale",
+                ml.block_scale.x,
+            ),
         ],
     };
 

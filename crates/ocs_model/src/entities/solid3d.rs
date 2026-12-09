@@ -596,12 +596,12 @@ pub fn surface_construction_section(surface: &Surface) -> PropSection {
             "srf_modeler_version",
             surface.modeler_format_version.to_string(),
         ),
-        edit(
+        crate::entities::common::edit_factor_prop(
             t!("U Isolines").as_ref(),
             "srf_u_isolines",
             surface.u_isolines as f64,
         ),
-        edit(
+        crate::entities::common::edit_factor_prop(
             t!("V Isolines").as_ref(),
             "srf_v_isolines",
             surface.v_isolines as f64,

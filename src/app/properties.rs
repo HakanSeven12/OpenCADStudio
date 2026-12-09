@@ -531,7 +531,7 @@ impl OpenCADStudio {
                         .iter()
                         .position(|p| p.field == "x_scale")
                         .unwrap_or(xi.min(section.props.len()));
-                    section.props[xi] = crate::entities::common::edit_prop(
+                    section.props[xi] = crate::entities::common::edit_factor_prop(
                         t!("Scale").as_ref(),
                         "u_scale",
                         ins.x_scale(),

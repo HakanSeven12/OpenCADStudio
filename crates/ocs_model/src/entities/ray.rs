@@ -124,17 +124,17 @@ impl PropertyEditable for Ray {
                 edit(t!("Start X").as_ref(), "ray_bx", self.base_point.x),
                 edit(t!("Start Y").as_ref(), "ray_by", self.base_point.y),
                 edit(t!("Start Z").as_ref(), "ray_bz", self.base_point.z),
-                edit(
+                crate::entities::common::edit_factor_prop(
                     t!("Direction vector X").as_ref(),
                     "ray_dx",
                     self.direction.x,
                 ),
-                edit(
+                crate::entities::common::edit_factor_prop(
                     t!("Direction vector Y").as_ref(),
                     "ray_dy",
                     self.direction.y,
                 ),
-                edit(
+                crate::entities::common::edit_factor_prop(
                     t!("Direction vector Z").as_ref(),
                     "ray_dz",
                     self.direction.z,

@@ -45,9 +45,14 @@ fn defer_history_drop(entries: Vec<HistorySnapshot>) {
         return;
     }
     use std::sync::{mpsc, OnceLock};
-    static TX: OnceLock<mpsc::Sender<Vec<HistorySnapshot>>> = OnceLock::new();
+    // Bounded queue: the drop thread normally drains instantly, but under
+    // churn (repeated large trims) an unbounded channel would accumulate
+    // exactly the memory the trim is trying to free. When the backlog is
+    // full, drop on the calling thread instead — a bounded jank, never
+    // unbounded retention.
+    static TX: OnceLock<mpsc::SyncSender<Vec<HistorySnapshot>>> = OnceLock::new();
     let tx = TX.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<Vec<HistorySnapshot>>();
+        let (tx, rx) = mpsc::sync_channel::<Vec<HistorySnapshot>>(8);
         let _ = std::thread::Builder::new()
             .name("ocs-history-drop".to_string())
             .spawn(move || {
@@ -57,8 +62,11 @@ fn defer_history_drop(entries: Vec<HistorySnapshot>) {
             });
         tx
     });
-    if let Err(err) = tx.send(entries) {
-        drop(err.0);
+    match tx.try_send(entries) {
+        Ok(()) => {}
+        Err(mpsc::TrySendError::Full(entries)) | Err(mpsc::TrySendError::Disconnected(entries)) => {
+            drop(entries);
+        }
     }
 }
 

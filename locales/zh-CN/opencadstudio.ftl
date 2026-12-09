@@ -2073,6 +2073,7 @@ common =
     .mcp-control-is-ready = MCP 控制已就绪
     .copy-mcp-client-setup = 复制 MCP 客户端配置
     .drag-to-move-double-click-to-dock = 拖动可移动；双击可停靠
+    .drag-to-resize-double-click-to-reset = Drag to resize; double-click to reset
     .mcp-client-setup-copied = MCP 客户端配置已复制到剪贴板
     .save-all = { common.save } ({ common.all })
     .close-all = { action.close } ({ common.all })

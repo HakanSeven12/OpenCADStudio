@@ -3979,7 +3979,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let suggestions_below = (suggest_below && !self.prefs.command_line_hidden).then(|| {
                 iced::widget::container(
                     iced::widget::container(self.command_line.suggestions(allow_autocomplete))
-                        .width(Fill.max(720.0)),
+                        .width(Fill.max(self.command_line.width)),
                 )
                 .width(Fill)
                 .height(Fill)
@@ -4038,6 +4038,11 @@ bg={bg_ms:.1}ms n={view_count}"
                 .on_move(|v0| Message::CommandLine(CommandLineMsg::MoveMove(v0)))
                 .on_release(Message::CommandLine(CommandLineMsg::MoveRelease))
                 .interaction(iced::mouse::Interaction::Grabbing);
+        } else if self.command_line_ui.command_line_width_resizing {
+            center_area = center_area
+                .on_move(|v0| Message::CommandLine(CommandLineMsg::WidthMove(v0)))
+                .on_release(Message::CommandLine(CommandLineMsg::WidthRelease))
+                .interaction(iced::mouse::Interaction::ResizingHorizontally);
         } else if self.command_line_ui.command_history_resizing {
             center_area = center_area
                 .on_move(|v0| Message::CommandHistory(CommandHistoryMsg::ResizeMove(v0)))

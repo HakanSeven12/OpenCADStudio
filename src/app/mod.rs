@@ -1653,6 +1653,7 @@ pub(crate) struct CommandLineUi {
     command_history_resizing: bool,
     command_history_drag_last: Option<Point>,
     command_line_moving: bool,
+    command_line_width_resizing: bool,
     /// Editable Options buffer for the command-line text colour.
     command_text_color_input: String,
     /// Return rich text to a suspended drawing command.
@@ -3125,6 +3126,7 @@ impl OpenCADStudio {
                 command_history_resizing: false,
                 command_history_drag_last: None,
                 command_line_moving: false,
+                command_line_width_resizing: false,
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
                 history_content: iced::widget::text_editor::Content::new(),

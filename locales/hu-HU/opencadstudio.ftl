@@ -2090,6 +2090,7 @@ common =
     .mcp-control-is-ready = MCP-vezérlés kész
     .copy-mcp-client-setup = MCP-kliensbeállítás másolása
     .drag-to-move-double-click-to-dock = Húzás: mozgatás; dupla kattintás: rögzítés
+    .drag-to-resize-double-click-to-reset = Drag to resize; double-click to reset
     .mcp-client-setup-copied = Az MCP-kliensbeállítás a vágólapra másolva
     .save-all = Összes mentése
     .close-all = Összes bezárása

@@ -116,6 +116,38 @@ impl OpenCADStudio {
                 self.command_line_ui.command_history_drag_last = None;
                 Task::none()
             }
+            CommandLineMsg::WidthGrab => {
+                self.command_line_ui.command_line_width_resizing = true;
+                self.command_line_ui.command_history_drag_last = None;
+                Task::none()
+            }
+            CommandLineMsg::WidthMove(point) => {
+                if self.command_line_ui.command_line_width_resizing {
+                    if let Some(last) = self.command_line_ui.command_history_drag_last {
+                        // The box is centred on its spot, so each edge moves
+                        // half the width change: twice the drag keeps the
+                        // right edge under the pointer.
+                        self.command_line.width = (self.command_line.width + 2.0 * (point.x - last.x))
+                            .clamp(crate::ui::command_line::WIDTH_MIN, crate::ui::command_line::WIDTH_MAX);
+                    }
+                    self.command_line_ui.command_history_drag_last = Some(point);
+                }
+                Task::none()
+            }
+            CommandLineMsg::WidthRelease => {
+                let changed = self.command_line_ui.command_line_width_resizing;
+                self.command_line_ui.command_line_width_resizing = false;
+                self.command_line_ui.command_history_drag_last = None;
+                if changed {
+                    self.save_config();
+                }
+                Task::none()
+            }
+            CommandLineMsg::WidthReset => {
+                self.command_line.width = crate::ui::command_line::WIDTH_DEFAULT;
+                self.save_config();
+                Task::none()
+            }
             CommandLineMsg::Dock => {
                 self.command_line_ui.command_line_moving = false;
                 self.command_line.float_offset = iced::Vector::ZERO;

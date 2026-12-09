@@ -2092,6 +2092,7 @@ common =
     .mcp-control-is-ready = Control MCP listo
     .copy-mcp-client-setup = Copy MCP client setup
     .drag-to-move-double-click-to-dock = Drag to move; double-click to dock
+    .drag-to-resize-double-click-to-reset = Drag to resize; double-click to reset
     .mcp-client-setup-copied = MCP client setup copied to the clipboard
     .save-all = { common.save } ({ common.all })
     .close-all = { action.close } ({ common.all })

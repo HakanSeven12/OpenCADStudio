@@ -2091,6 +2091,7 @@ common =
     .mcp-control-is-ready = MCP boşqaruvi tayyor
     .copy-mcp-client-setup = MCP mijoz sozlamasini nusxalaş
     .drag-to-move-double-click-to-dock = Siljitiş uçun suring; joylaştiriş uçun ikki marta bosing
+    .drag-to-resize-double-click-to-reset = Drag to resize; double-click to reset
     .mcp-client-setup-copied = MCP mijoz sozlamasi vaqtinçalik xotiraga nusxalandi
     .save-all = Barçasini saqlaş
     .close-all = Barçasini yopiş

@@ -7422,6 +7422,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "MCP control is ready" => Some(("common", "mcp-control-is-ready")),
         "Copy MCP client setup" => Some(("common", "copy-mcp-client-setup")),
         "Drag to move; double-click to dock" => Some(("common", "drag-to-move-double-click-to-dock")),
+        "Drag to resize; double-click to reset" => Some(("common", "drag-to-resize-double-click-to-reset")),
         "MCP client setup copied to the clipboard" => Some(("common", "mcp-client-setup-copied")),
         "Save All" => Some(("common", "save-all")),
         "Close All" => Some(("common", "close-all")),

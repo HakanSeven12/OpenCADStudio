@@ -2078,6 +2078,7 @@ common =
     .mcp-control-is-ready = MCP denetimi hazır
     .copy-mcp-client-setup = MCP istemci kurulumunu kopyala
     .drag-to-move-double-click-to-dock = Taşımak için sürükleyin; yerleştirmek için çift tıklayın
+    .drag-to-resize-double-click-to-reset = Yeniden boyutlandırmak için sürükleyin; sıfırlamak için çift tıklayın
     .mcp-client-setup-copied = MCP istemci kurulumu panoya kopyalandı
     .save-all = { common.save } ({ common.all })
     .close-all = { action.close } ({ common.all })

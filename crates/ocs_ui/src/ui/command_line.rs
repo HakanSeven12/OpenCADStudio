@@ -39,6 +39,12 @@ pub const HISTORY_HEIGHT_MIN: f32 = 72.0;
 pub const HISTORY_HEIGHT_DEFAULT: f32 = 180.0;
 pub const HISTORY_HEIGHT_MAX: f32 = 560.0;
 
+/// Width of the command line in logical pixels, set by dragging its right
+/// edge (#4482). The drawing area's width still caps it.
+pub const WIDTH_MIN: f32 = 360.0;
+pub const WIDTH_DEFAULT: f32 = 720.0;
+pub const WIDTH_MAX: f32 = 4000.0;
+
 pub fn history_max_height(window_height: f32) -> f32 {
     if window_height.is_finite() {
         (window_height * 0.60).clamp(HISTORY_HEIGHT_MIN, HISTORY_HEIGHT_MAX)
@@ -285,6 +291,8 @@ pub struct CommandLine {
     pub history_open: bool,
     /// Persisted height of the full-history editor in logical pixels.
     pub history_height: f32,
+    /// Persisted width of the command line in logical pixels.
+    pub width: f32,
     /// Offset of the floating command line from its docked spot (bottom
     /// centre of the drawing area), in logical pixels. Zero is docked.
     pub float_offset: iced::Vector,
@@ -357,6 +365,7 @@ impl Default for CommandLine {
             recall_draft: String::new(),
             history_open: false,
             history_height: 0.0,
+            width: WIDTH_DEFAULT,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             contextual_suggestions: Vec::new(),
@@ -1573,13 +1582,28 @@ impl CommandLine {
             t!("Drag to move; double-click to dock"),
             crate::ui::kit::TipPosition::Top,
         );
+        // Drag the right edge to widen or narrow the command line; a
+        // double-click puts the default width back (#4482).
+        let width_grip = crate::ui::kit::tooltip(
+            iced::widget::mouse_area(
+                container(column![])
+                    .width(Length::Fixed(6.0))
+                    .height(Length::Fixed(BAR_H)),
+            )
+            .on_press(Message::CommandLine(CommandLineMsg::WidthGrab))
+            .on_double_click(Message::CommandLine(CommandLineMsg::WidthReset))
+            .interaction(iced::mouse::Interaction::ResizingHorizontally),
+            t!("Drag to resize; double-click to reset"),
+            crate::ui::kit::TipPosition::Top,
+        );
         let input_row = row![
             move_grip,
             literal_btn,
             input_with_history,
             enter_btn,
             graph_btn,
-            mcp_btn
+            mcp_btn,
+            width_grip
         ]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
@@ -1753,7 +1777,7 @@ impl CommandLine {
             },
             ..Default::default()
         })
-        .width(Length::Fill.max(720.0))
+        .width(Length::Fill.max(self.width))
         .into()
     }
 }
@@ -2027,6 +2051,12 @@ pub enum CommandLineMsg {
     MoveGrab,
     MoveMove(iced::Point),
     MoveRelease,
+    /// Drag the command line's right edge to set its width.
+    WidthGrab,
+    WidthMove(iced::Point),
+    WidthRelease,
+    /// The command line back at its default width.
+    WidthReset,
     /// Put a floating command line back at the bottom of the drawing area.
     Dock,
     /// SVG markup pasted into the command line: the drawing's own copy or a

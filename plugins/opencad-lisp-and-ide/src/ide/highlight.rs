@@ -727,7 +727,7 @@ pub fn is_lisp_builtin(ident: &str) -> bool {
             | "rtos" | "angtos" | "distof" | "angtof" | "atof" | "atoi" | "itoa" | "wcmatch"
             | "snvalid" | "textbox" | "princ" | "prin1" | "print" | "prompt" | "terpri"
             | "open" | "close" | "read-line"
-            | "write-line" | "read-char" | "write-char" | "load" | "findfile" | "getenv" | "setenv"
+            | "write-line" | "read-char" | "write-char" | "load" | "findfile" | "getenv" | "setenv" | "startapp"
             | "command" | "command-s" | "vl-cmdf" | "getvar" | "setvar" | "alert" | "add-line"
             | "add-circle" | "add-arc" | "add-point" | "add-text" | "entget" | "entmod" | "entmake"
             | "entmakex" | "entdel" | "entnext" | "entlast" | "entupd" | "handent" | "regapp"

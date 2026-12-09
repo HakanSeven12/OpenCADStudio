@@ -709,6 +709,41 @@ mod tests {
         }
     }
 
+    /// The v53 entity-activated notification is pinned at tag 17 (appended
+    /// after the v29 panel-surface event's 16) and round-trips with its
+    /// tab, handle and registry kind.
+    #[test]
+    fn entity_activated_notification_tag_is_seventeen() {
+        let notification = crate::host::HostNotification::EntityActivated {
+            tab_id: 3,
+            handle: document::Handle::from(0x2A),
+            kind: "cogo_point".to_owned(),
+        };
+        fn tag(notification: &crate::host::HostNotification) -> u8 {
+            // The wire frame is [u64 length][tag byte][fields] — the tag
+            // sits after the bincode length prefix (the v27 comment above
+            // explains the append-only tag story).
+            let bytes = bincode::serialize(notification).unwrap();
+            bytes[8]
+        }
+        assert_eq!(tag(&notification), 17);
+        let bytes = bincode::serialize(&notification).expect("serialize notification");
+        match bincode::deserialize::<crate::host::HostNotification>(&bytes)
+            .expect("deserialize notification")
+        {
+            crate::host::HostNotification::EntityActivated {
+                tab_id,
+                handle,
+                kind,
+            } => {
+                assert_eq!(tab_id, 3);
+                assert_eq!(handle, document::Handle::from(0x2A));
+                assert_eq!(kind, "cogo_point");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
     /// API v52 (stage S09): the reference-anchored grip batch appends at
     /// the plugin-request tail (tag 76, one past the v51 panel values) and
     /// answers with the v11 verdict variant; the v11 declaration request

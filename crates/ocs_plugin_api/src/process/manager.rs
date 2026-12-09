@@ -1942,4 +1942,74 @@ mod tests {
             "a v27 endpoint must never receive the legacy Regions stream: {v27:?}"
         );
     }
+
+    /// The per-endpoint routing of the v53 entity activation: a double
+    /// click that started no command and edited no table cell fans the
+    /// notification out to every endpoint whose manifest api major passes
+    /// the notification gate (53) — and one whose manifest declares 52
+    /// receives NOTHING, not even a legacy stand-in (the notification has
+    /// none: older runners decode unknown tags into the `Unknown`
+    /// passthrough, so the host skips them at the send).
+    #[test]
+    fn entity_activated_broadcast_follows_the_notification_gate() {
+        let mut manager = PluginManager::new();
+        let (pre53_process, pre53_peer) =
+            v4_connected_process(owned_manifest_with_api("test.activated.pre53", 52));
+        let (v53_process, v53_peer) =
+            v4_connected_process(owned_manifest_with_api("test.activated.v53", 53));
+        manager.plugins.push(LoadedPlugin {
+            process: Arc::new(pre53_process),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
+            module: to_shared_module("test.activated.pre53".into(), "Pre53".into(), vec![]),
+            tabs: Vec::new(),
+            declared_tab: None,
+            attach: std::sync::Mutex::new(NotificationAttach {
+                attached: true,
+                ..Default::default()
+            }),
+        });
+        manager.plugins.push(LoadedPlugin {
+            process: Arc::new(v53_process),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
+            module: to_shared_module("test.activated.v53".into(), "V53".into(), vec![]),
+            tabs: Vec::new(),
+            declared_tab: None,
+            attach: std::sync::Mutex::new(NotificationAttach {
+                attached: true,
+                ..Default::default()
+            }),
+        });
+        let handle_pre53 = std::thread::spawn(move || collect_delivered_notifications(pre53_peer));
+        let handle_v53 = std::thread::spawn(move || collect_delivered_notifications(v53_peer));
+
+        // One qualifying double-click, offered through the same per-endpoint
+        // closure `publish_entity_activated` hands `broadcast_for_api`.
+        let activated = HostNotification::EntityActivated {
+            tab_id: 7,
+            handle: document::Handle::from(0x2A),
+            kind: "cogo_point".to_owned(),
+        };
+        manager.broadcast_for_api(None, &|api: u32| {
+            (api >= 53).then(|| activated.clone())
+        });
+
+        drop(manager);
+        let pre53 = handle_pre53.join().expect("pre-53 collector thread");
+        let v53 = handle_v53.join().expect("v53 collector thread");
+        assert!(
+            pre53.is_empty(),
+            "a pre-53 endpoint receives no entity activation: {pre53:?}"
+        );
+        assert_eq!(
+            v53.len(),
+            1,
+            "a v53 endpoint receives exactly one activation: {v53:?}"
+        );
+        assert!(
+            matches!(v53[0], HostNotification::EntityActivated { .. }),
+            "a v53 endpoint receives the entity activation: {v53:?}"
+        );
+    }
 }

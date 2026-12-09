@@ -234,6 +234,7 @@ impl<'a> HostSession<'a> {
             | TableOperation::LayoutDelete { .. }
             | TableOperation::LayoutSetCurrent { .. }
             | TableOperation::LayoutSetPage { .. }
+            | TableOperation::LayoutSetPlotSettings { .. }
             | TableOperation::LayoutSetTabOrder { .. }) => self.layout_operation(other),
             TableOperation::CustomPropertiesSet { properties } => {
                 self.custom_properties_set(properties)
@@ -554,6 +555,42 @@ impl<'a> HostSession<'a> {
                 self.publish_document_view();
                 Ok(handle)
             }
+            TableOperation::LayoutSetPlotSettings {
+                name,
+                texts,
+                reals,
+                ints,
+            } => {
+                let (name, handle) = find(self.document(), name.trim())?;
+                let layout = self
+                    .document()
+                    .objects
+                    .values()
+                    .find_map(|object| match object {
+                        ObjectType::Layout(layout) if layout.name == name => Some(layout),
+                        _ => None,
+                    })
+                    .ok_or_else(|| format!("layout '{name}' not found"))?;
+                let mut edited = layout.as_ref().clone();
+                ocs_plugin_api::host::apply_layout_plot_settings(&mut edited, &texts, &reals, &ints)?;
+                if edited == **layout {
+                    return Ok(handle);
+                }
+                self.push_undo("Layout page setup");
+                for object in self.document_mut().objects.values_mut() {
+                    if let ObjectType::Layout(layout) = object {
+                        if layout.name == name {
+                            **layout = edited;
+                            break;
+                        }
+                    }
+                }
+                self.app.tabs[self.tab]
+                    .scene
+                    .invalidate_display_plot_style();
+                self.finish_layout_change();
+                Ok(handle)
+            }
             TableOperation::LayoutSetPage {
                 name,
                 paper_size,
@@ -826,8 +863,9 @@ impl<'a> HostSession<'a> {
             .ok_or_else(|| format!("block reference {insert:?} has no dynamic property \"{property}\""))?;
         let (key, input) = match row.value {
             PropValue::BlockNumber { key, .. } => {
-                let number = crate::app::block_parameter_properties::parse_value(value)
-                    .ok_or_else(|| format!("\"{value}\" is not a finite number"))?;
+                let number =
+                    crate::app::block_parameter_properties::parse_row_value(value, key.component)
+                        .ok_or_else(|| format!("\"{value}\" is not a finite number"))?;
                 (key, native::Input::Number(number))
             }
             PropValue::BlockChoice { key, options, .. } => {
@@ -1827,3 +1865,4 @@ fn editable_block(doc: &Document, name: &str) -> Result<(String, Handle), String
     }
     Ok((record.name.clone(), record.handle))
 }
+

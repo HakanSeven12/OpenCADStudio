@@ -9,6 +9,7 @@ mod activex_table;
 pub mod bridge;
 mod activex_items;
 mod activex_layouts;
+pub use activex_layouts::plot_settings_part;
 mod activex_groups;
 pub mod cad_builtins;
 mod color_dialog;

@@ -22,6 +22,7 @@ related: POINTCLOUDSTYLIZE, POINTCLOUDMANAGER, POINTCLOUDATTACH
 | **Make stylization current** | Switches the cloud to the coloring of the open tab. |
 
 ## Notes
+- The elevation boxes and the interval height take lengths with unit names and arithmetic, in the drawing's unit; the intensity boxes take whole numbers from 0 to 100. A box whose text does not read has a red edge.
 - The range fields can only be edited when you picked a point cloud.
 - Schemes belong to the drawing, so every point cloud that uses a scheme is redrawn when it changes.
 - OK and Apply are one undo step.

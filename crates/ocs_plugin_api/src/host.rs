@@ -438,6 +438,117 @@ pub enum TableOperation {
         property: String,
         value: String,
     },
+    /// Set a layout's page setup from its PLOTSETTINGS DXF groups, as
+    /// `entmod` on a LAYOUT object and the IAcadLayout plot properties do
+    /// (API v53). `texts`: 1 page setup name, 2 plot device, 4 canonical
+    /// media name, 6 plot view name, 7 plot style table. `reals`: 40–43
+    /// margins (left, bottom, right, top, mm), 44/45 paper size (mm), 46/47
+    /// plot origin, 48/49 and 140/141 plot window corners, 142/143 custom
+    /// scale (paper units, drawing units), 147 scale factor, 148/149 paper
+    /// image origin. `ints`: 70 plot flags, 72 paper units (0–2), 73 rotation
+    /// (0–3), 74 plot type (0–5), 75 standard scale type, 76 shade plot
+    /// mode, 77 shade plot resolution. Refused for any other code or a value
+    /// out of range; one undo step, nothing recorded when every value is
+    /// already there.
+    LayoutSetPlotSettings {
+        name: String,
+        texts: Vec<(i16, String)>,
+        reals: Vec<(i16, f64)>,
+        ints: Vec<(i16, i16)>,
+    },
+}
+
+/// Write a layout's PLOTSETTINGS groups, as `TableOperation::LayoutSetPlotSettings`
+/// asks. Nothing is written unless every group is a known code with a value in
+/// range; a new paper size or rotation moves a paper-space sheet's limits.
+pub fn apply_layout_plot_settings(
+    layout: &mut document::objects::Layout,
+    texts: &[(i16, String)],
+    reals: &[(i16, f64)],
+    ints: &[(i16, i16)],
+) -> Result<(), String> {
+    let mut edited = layout.clone();
+    for (code, value) in texts {
+        let field = match code {
+            1 => &mut edited.plot_page_name,
+            2 => &mut edited.plot_printer_name,
+            4 => &mut edited.paper_size,
+            6 => &mut edited.plot_view_name,
+            7 => &mut edited.plot_style_sheet,
+            _ => return Err(format!("group {code} is not a page setup text")),
+        };
+        *field = value.clone();
+    }
+    for &(code, value) in reals {
+        if !value.is_finite() {
+            return Err(format!("group {code} must be a finite number"));
+        }
+        let field = match code {
+            40 => &mut edited.plot_margin_left,
+            41 => &mut edited.plot_margin_bottom,
+            42 => &mut edited.plot_margin_right,
+            43 => &mut edited.plot_margin_top,
+            44 => &mut edited.paper_width,
+            45 => &mut edited.paper_height,
+            46 => &mut edited.plot_origin_x,
+            47 => &mut edited.plot_origin_y,
+            48 => &mut edited.plot_window_min_x,
+            49 => &mut edited.plot_window_min_y,
+            140 => &mut edited.plot_window_max_x,
+            141 => &mut edited.plot_window_max_y,
+            142 => &mut edited.plot_scale_numerator,
+            143 => &mut edited.plot_scale_denominator,
+            147 => &mut edited.plot_scale_factor,
+            148 => &mut edited.paper_image_origin_x,
+            149 => &mut edited.paper_image_origin_y,
+            _ => return Err(format!("group {code} is not a page setup number")),
+        };
+        // A value sent back unchanged (an `entmod` list holds every group) is kept.
+        if *field == value {
+            continue;
+        }
+        let positive = matches!(code, 44 | 45 | 142 | 143 | 147);
+        if positive && value <= 0.0 || matches!(code, 40..=43) && value < 0.0 {
+            return Err(format!("group {code} is out of range: {value}"));
+        }
+        *field = value;
+    }
+    for &(code, value) in ints {
+        let (field, range) = match code {
+            70 => {
+                edited.plot_flags = document::objects::PlotFlags::from_bits(value.into());
+                continue;
+            }
+            72 => (&mut edited.plot_paper_units, 0..=2),
+            73 => (&mut edited.plot_rotation, 0..=3),
+            74 => (&mut edited.plot_type, 0..=5),
+            75 => (&mut edited.plot_scale_type, 0..=32),
+            76 => (&mut edited.shade_plot_mode, 0..=5),
+            77 => (&mut edited.shade_plot_resolution, -1..=5),
+            _ => return Err(format!("group {code} is not a page setup integer")),
+        };
+        if *field != value && !range.contains(&value) {
+            return Err(format!("group {code} is out of range: {value}"));
+        }
+        *field = value;
+    }
+    let sheet_moved = (edited.paper_width, edited.paper_height, edited.plot_rotation)
+        != (layout.paper_width, layout.paper_height, layout.plot_rotation);
+    // Model space keeps its own limits.
+    if sheet_moved && !edited.name.eq_ignore_ascii_case("Model") {
+        // The sheet's limits follow the paper as it lies, as LayoutSetPage keeps them.
+        let (x, y) = if edited.plot_rotation % 2 == 1 {
+            (edited.paper_height, edited.paper_width)
+        } else {
+            (edited.paper_width, edited.paper_height)
+        };
+        edited.min_limits = (0.0, 0.0);
+        edited.max_limits = (x, y);
+        edited.min_extents = (0.0, 0.0, 0.0);
+        edited.max_extents = (x, y, 0.0);
+    }
+    *layout = edited;
+    Ok(())
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.
@@ -734,6 +845,21 @@ pub enum HostNotification {
         sequence: u64,
         event: crate::scene::SurfaceEvent,
     },
+    /// v53 the entity the user double-clicked in the drawing and that took
+    /// none of the host's editors — the double-click started no command and
+    /// edited no table cell: the entity was activated, and the plugin opens
+    /// whatever edit surface it holds for it. `tab_id` is the tab of the
+    /// viewport the double-click happened in, `handle` names the entity and
+    /// `kind` is the kind id the host's registry assigns the object
+    /// (`"unknown"` when the registry holds no kind for it). Routed per
+    /// endpoint: only plugins whose manifest declares v53 receive it —
+    /// a v52 runner cannot decode tag 17 (`notification_api_version`
+    /// gate). Discriminant 17.
+    EntityActivated {
+        tab_id: u64,
+        handle: Handle,
+        kind: String,
+    },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -894,6 +1020,12 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, event).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
+            HostNotification::EntityActivated { tab_id, handle, kind } => {
+                bytes.push(17);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+                bincode::serialize_into(&mut bytes, handle).map_err(serde::ser::Error::custom)?;
+                bincode::serialize_into(&mut bytes, kind).map_err(serde::ser::Error::custom)?;
+            }
         }
         bytes.serialize(serializer)
     }
@@ -1032,6 +1164,13 @@ impl<'de> Deserialize<'de> for HostNotification {
                         event,
                     },
                 )
+                .map_err(serde::de::Error::custom),
+            17 => bincode::deserialize(rest)
+                .map(|(tab_id, handle, kind)| HostNotification::EntityActivated {
+                    tab_id,
+                    handle,
+                    kind,
+                })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }

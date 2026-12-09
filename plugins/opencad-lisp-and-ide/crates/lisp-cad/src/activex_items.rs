@@ -28,7 +28,10 @@ pub(crate) fn has_property(kind: &TableItemKind, prop: &str, write: bool) -> boo
                 || (write && matches!(prop, "NAME" | "LINETYPE"))
         }
         TableItemKind::Layout => {
-            prop == "TABORDER" || (write && prop == "NAME") || (!write && prop == "MODELTYPE")
+            prop == "TABORDER"
+                || (write && prop == "NAME")
+                || (!write && prop == "MODELTYPE")
+                || crate::activex_layouts::is_plot_property(prop)
         }
         TableItemKind::Linetype => {
             !write && matches!(prop, "NAME" | "DESCRIPTION" | "OBJECTNAME" | "DOCUMENT")
@@ -52,6 +55,9 @@ pub(crate) fn get_property(
                 "LINEWEIGHT" => Value::Int(props.lineweight.unwrap_or(-3).into()),
                 _ => Value::Str(props.description.unwrap_or_default()),
             })
+        }
+        TableItemKind::Layout if crate::activex_layouts::is_plot_property(prop) => {
+            crate::activex_layouts::plot_property(br, &item.name, prop)
         }
         TableItemKind::Layout if prop == "MODELTYPE" => {
             Ok(vlax_bool(item.name.eq_ignore_ascii_case("Model")))
@@ -128,6 +134,9 @@ pub(crate) fn put_property(
                 }
             }
             br.set_block_props(&item.name, props).map_err(LispError::Cad)?;
+        }
+        (TableItemKind::Layout, prop) if crate::activex_layouts::is_plot_property(prop) => {
+            crate::activex_layouts::put_plot_property(br, &item.name, prop, val)?;
         }
         (TableItemKind::Layout, _) => {
             let order = match val {

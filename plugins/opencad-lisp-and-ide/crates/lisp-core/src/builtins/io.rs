@@ -541,4 +541,31 @@ pub fn register(env: &mut Env) {
         map.insert(var_name.clone(), val.clone());
         Ok(Value::Str(val.clone()))
     });
+
+    // `(startapp appcmd [file])`: start a program (found on PATH when not a
+    // full path), opening `file` with it. A positive integer (the process id)
+    // when it started, nil when it did not.
+    env.def_subr("STARTAPP", |args, _| {
+        if !(1..=2).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (appcmd [file])", actual: args.len() });
+        }
+        let mut words = Vec::new();
+        for arg in args {
+            match arg {
+                Value::Str(s) => words.push(s.clone()),
+                other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+            }
+        }
+        let mut command = std::process::Command::new(words[0].trim());
+        command.args(&words[1..]);
+        Ok(match command.spawn() {
+            Ok(mut child) => {
+                let id = child.id().max(1);
+                // Reap it when it ends, so it leaves no zombie behind.
+                std::thread::spawn(move || child.wait());
+                Value::Int(i64::from(id))
+            }
+            Err(_) => Value::Nil,
+        })
+    });
 }

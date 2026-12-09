@@ -171,7 +171,8 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
             PdfDialogMsg::SecCreate => {
-                let number = |t: &str| crate::entities::common::parse_f64(t.trim());
+                // Lengths, in the drawing's unit.
+                let number = |t: &str| crate::entities::common::parse_typed_length(t);
                 let (min_length, connect, width) = (
                     number(&state.min_length),
                     number(&state.connect),
@@ -185,13 +186,13 @@ impl OpenCADStudio {
                         .push_rejection(crate::t!("Requires a positive number.").as_ref());
                     return Task::none();
                 };
-                let Some(angle) = state
-                    .angle
-                    .trim()
-                    .parse::<i64>()
-                    .ok()
-                    .filter(|v| (0..=10).contains(v))
-                else {
+                let Some(angle) = crate::entities::entry::parse_entry(
+                    &state.angle,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()
+                .map(|v| v as i64)
+                .filter(|v| (0..=10).contains(v)) else {
                     self.command_line
                         .push_error("Colinear angle tolerance only accepts integer from 0 to 10.");
                     return Task::none();

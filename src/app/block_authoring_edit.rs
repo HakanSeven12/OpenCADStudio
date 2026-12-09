@@ -195,16 +195,23 @@ impl OpenCADStudio {
         let Some(before) = options::offsets(&self.tabs[i].scene.session.document, handle) else {
             return Task::none();
         };
-        let value = crate::app::expr_eval::eval_to_string(input).parse::<f64>();
-        let Ok(value) = value else {
+        use crate::entities::common::{parse_prop, parse_typed_angle, PropKind};
+        let read = match field {
+            "authoring_action_multiplier" => parse_prop(input, PropKind::Factor),
+            // The row is labelled in degrees whatever the drawing's angle unit,
+            // so a plain number is degrees; a unit name (`100g`) converts.
+            "authoring_action_angle" => parse_prop(input, PropKind::Factor)
+                .or_else(|| parse_typed_angle(input).map(f64::to_degrees)),
+            _ => return Task::none(),
+        };
+        let Some(value) = read else {
             self.command_line
                 .push_error(crate::t!("Enter a finite action override.").as_ref());
             return Task::none();
         };
         let (multiplier, angle) = match field {
             "authoring_action_multiplier" => (value, before.angle_offset),
-            "authoring_action_angle" => (before.distance_multiplier, value.to_radians()),
-            _ => return Task::none(),
+            _ => (before.distance_multiplier, value.to_radians()),
         };
         let mut staged = self.tabs[i].scene.session.document.clone();
         match options::set(&mut staged, definition, handle, multiplier, angle) {
@@ -321,7 +328,7 @@ impl OpenCADStudio {
             let Some(input) = self.tabs[i].properties.edit_buf.get(&key) else {
                 return Task::none();
             };
-            let Ok(value) = crate::app::expr_eval::eval_to_string(input).parse::<f64>() else {
+            let Some(value) = crate::entities::common::parse_typed_length(input) else {
                 self.command_line
                     .push_error(crate::t!("Specify a finite action base point.").as_ref());
                 return Task::none();
@@ -685,7 +692,8 @@ impl OpenCADStudio {
                         &self.tabs[i].scene.session.document.header,
                     ),
                 );
-                let Some(value) = crate::app::block_parameter_properties::parse_value(&typed)
+                let Some(value) =
+                    crate::app::block_parameter_properties::parse_row_value(&typed, edit.component)
                 else {
                     // A refusal from the cell itself leaves the field open with
                     // what was typed in it, so the number only has to be
@@ -1264,6 +1272,17 @@ fn authoring_value_set_mut<'a>(
     }
 }
 
+/// A value-set number, read as its parameter's quantity: a distance in the
+/// drawing's unit. An angle set is held and shown in radians, so it reads as
+/// a plain number.
+fn value_set_number(set_key: &str, text: &str) -> Option<f64> {
+    use crate::entities::common::{parse_prop, parse_typed_length, PropKind};
+    match set_key {
+        "polar_angle" | "rotation_angle" => parse_prop(text, PropKind::Factor),
+        _ => parse_typed_length(text),
+    }
+}
+
 fn set_authoring_value_set_field(
     document: &mut document::Document,
     handle: Handle,
@@ -1286,10 +1305,8 @@ fn set_authoring_value_set_field(
     };
     let changed = match member {
         "minimum" | "maximum" | "increment" => {
-            let value = input
-                .trim()
-                .parse::<f64>()
-                .map_err(|_| "Enter a finite number for the parameter value set.")?;
+            let value = value_set_number(set_key, input)
+                .ok_or("Enter a finite number for the parameter value set.")?;
             if !value.is_finite() {
                 return Err("Enter a finite number for the parameter value set.");
             }
@@ -1327,10 +1344,8 @@ fn set_authoring_value_set_field(
                 input
                     .split(',')
                     .map(|item| {
-                        let value = item
-                            .trim()
-                            .parse::<f64>()
-                            .map_err(|_| "Enter allowed values as comma-separated numbers.")?;
+                        let value = value_set_number(set_key, item)
+                            .ok_or("Enter allowed values as comma-separated numbers.")?;
                         if !value.is_finite() {
                             return Err("Allowed parameter values must be finite.");
                         }

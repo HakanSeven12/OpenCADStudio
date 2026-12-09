@@ -145,7 +145,9 @@ impl XrefAttachState {
 
     /// Parsed X/Y/Z scale; a uniform scale takes X for all three.
     pub fn scale_values(&self) -> Option<[f64; 3]> {
-        let parse = |s: &String| s.trim().parse::<f64>().ok();
+        let parse = |s: &String| {
+            crate::entities::common::parse_prop(s, crate::entities::common::PropKind::Factor)
+        };
         let x = parse(&self.scale[0])?;
         if self.uniform {
             return Some([x, x, x]);
@@ -154,7 +156,7 @@ impl XrefAttachState {
     }
 
     pub fn insert_point(&self) -> Option<glam::DVec3> {
-        let parse = |s: &String| s.trim().parse::<f64>().ok();
+        let parse = |s: &String| crate::entities::common::parse_typed_length(s);
         Some(glam::DVec3::new(
             parse(&self.insert[0])?,
             parse(&self.insert[1])?,
@@ -167,20 +169,26 @@ fn msg(m: XrefAttachMsg) -> Message {
     Message::Xref(XrefMsg::Attach(m))
 }
 
+/// A labelled number box; `kind` is what its text reads as, and an enabled box
+/// shows when the text does not.
 fn number_field<'a>(
+    kind: crate::entities::entry::EntryKind,
     label: &'a str,
     value: &'a str,
     enabled: bool,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let mut field = text_input("", value)
-        .size(11)
-        .padding([3, 6])
-        .width(Fill)
-        .style(field_style);
-    if enabled {
-        field = field.on_input(on_input);
-    }
+    let field = text_input("", value).size(11).padding([3, 6]).width(Fill);
+    let field: Element<'a, Message> = if enabled {
+        crate::ui::style::panel_look::number_checked(
+            field.on_input(on_input),
+            value,
+            kind,
+            field_style,
+        )
+    } else {
+        field.style(field_style).into()
+    };
     row![
         text(label)
             .size(11)
@@ -291,16 +299,22 @@ pub fn view_window<'a>(
             labeled_checkbox(t!("Specify On-screen"), state.scale_on_screen, |v| msg(
                 XrefAttachMsg::ScaleOnScreen(v)
             )),
-            number_field("X:", &state.scale[0], scale_enabled, |v| msg(
-                XrefAttachMsg::Scale(0, v)
-            )),
             number_field(
+                crate::entities::entry::EntryKind::Scalar,
+                "X:",
+                &state.scale[0],
+                scale_enabled,
+                |v| msg(XrefAttachMsg::Scale(0, v))
+            ),
+            number_field(
+                crate::entities::entry::EntryKind::Scalar,
                 "Y:",
                 &state.scale[1],
                 scale_enabled && !state.uniform,
                 |v| msg(XrefAttachMsg::Scale(1, v))
             ),
             number_field(
+                crate::entities::entry::EntryKind::Scalar,
                 "Z:",
                 &state.scale[2],
                 scale_enabled && !state.uniform,
@@ -320,15 +334,27 @@ pub fn view_window<'a>(
             labeled_checkbox(t!("Specify On-screen"), state.insert_on_screen, |v| msg(
                 XrefAttachMsg::InsertOnScreen(v)
             )),
-            number_field("X:", &state.insert[0], insert_enabled, |v| msg(
-                XrefAttachMsg::Insert(0, v)
-            )),
-            number_field("Y:", &state.insert[1], insert_enabled, |v| msg(
-                XrefAttachMsg::Insert(1, v)
-            )),
-            number_field("Z:", &state.insert[2], insert_enabled, |v| msg(
-                XrefAttachMsg::Insert(2, v)
-            )),
+            number_field(
+                crate::entities::entry::LENGTH,
+                "X:",
+                &state.insert[0],
+                insert_enabled,
+                |v| msg(XrefAttachMsg::Insert(0, v))
+            ),
+            number_field(
+                crate::entities::entry::LENGTH,
+                "Y:",
+                &state.insert[1],
+                insert_enabled,
+                |v| msg(XrefAttachMsg::Insert(1, v))
+            ),
+            number_field(
+                crate::entities::entry::LENGTH,
+                "Z:",
+                &state.insert[2],
+                insert_enabled,
+                |v| msg(XrefAttachMsg::Insert(2, v))
+            ),
         ]
         .spacing(5),
         Length::Shrink,
@@ -349,14 +375,20 @@ pub fn view_window<'a>(
         .width(Fill),
         Length::Shrink,
     );
-    let mut angle = text_input("", &state.rotation)
+    let angle = text_input("", &state.rotation)
         .size(11)
         .padding([3, 6])
-        .width(Fill)
-        .style(field_style);
-    if !state.rotation_on_screen {
-        angle = angle.on_input(|v| msg(XrefAttachMsg::Rotation(v)));
-    }
+        .width(Fill);
+    let angle: Element<'_, Message> = if state.rotation_on_screen {
+        angle.style(field_style).into()
+    } else {
+        crate::ui::style::panel_look::number_checked(
+            angle.on_input(|v| msg(XrefAttachMsg::Rotation(v))),
+            &state.rotation,
+            crate::entities::entry::EntryKind::Angle,
+            field_style,
+        )
+    };
     let rotation = group(
         t!("Rotation").into_owned(),
         column![
@@ -445,4 +477,21 @@ pub fn view_window<'a>(
         .padding([8, 10])
         .width(sizing.width)
         .into()
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    #[test]
+    fn a_scale_is_a_factor_and_an_insertion_point_takes_arithmetic() {
+        let mut state = XrefAttachState::new(Vec::new());
+        state.uniform = true;
+        state.scale[0] = "=3/2".into();
+        assert_eq!(state.scale_values(), Some([1.5; 3]));
+        state.scale[0] = "2m".into();
+        assert_eq!(state.scale_values(), None, "a scale has no unit");
+        state.insert = ["=2*3".into(), "1".into(), "0".into()];
+        assert_eq!(state.insert_point(), Some(glam::DVec3::new(6.0, 1.0, 0.0)));
+    }
 }

@@ -22,6 +22,7 @@ ribbon: Insert tab › Reference panel
 You can also type the file path right after the command name, for example `-PDFATTACH plan.pdf`.
 
 ## Notes
+- In the dialog, the insertion point takes lengths with unit names and arithmetic, the scale a factor (`=1/50`), and the rotation an angle (`100g`). A box whose text does not read has a red edge; rest the pointer on it to see why.
 - When [`FILEDIA`](FILEDIA-System-Variable) is 0, or a file path follows the command name, `PDFATTACH` uses the command-line prompts too.
 - Without usable GeoPDF metadata, several pages attached together are placed at the same point with the same scale and rotation.
 - In root model space (not paper space or the block editor), when the drawing has a `GEODATA` CRS (explicit `INSUNITS` for a projected CRS; a geographic CRS places without units), an interactive attach uses a page's unambiguous ISO `/VP` or legacy `/LGIDict` georeferencing. Each page is evaluated independently. The PDF and drawing must have proven equivalent CRSs; no cross-datum reprojection is performed.

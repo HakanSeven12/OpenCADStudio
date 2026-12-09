@@ -757,8 +757,11 @@ impl OpenCADStudio {
             crate::scene::block_parameter_properties::properties(doc, None, tab_id, insert_handle)
         {
             match prop.value {
-                PropValue::BlockNumber { value, .. } => {
-                    if let Some(num) = crate::app::block_parameter_properties::parse_value(&value) {
+                PropValue::BlockNumber { value, key, .. } => {
+                    if let Some(num) = crate::app::block_parameter_properties::parse_row_value(
+                        &value,
+                        key.component,
+                    ) {
                         dyn_props.insert(prop.label, json!(clean_float(num)));
                     } else {
                         dyn_props.insert(prop.label, json!(value));

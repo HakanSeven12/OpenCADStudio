@@ -350,8 +350,16 @@ impl OpenCADStudio {
             PdfDialogMsg::MapInterval(value) => {
                 let count = state.ramp().map_or(1, |r| r.colors.len()) as f64;
                 if let (Ok(step), Ok(min)) = (
-                    value.trim().parse::<f64>(),
-                    state.elevation.min.trim().parse::<f64>(),
+                    crate::entities::common::parse_prop(
+                        &value,
+                        crate::entities::common::PropKind::Length,
+                    )
+                    .ok_or(()),
+                    crate::entities::common::parse_prop(
+                        &state.elevation.min,
+                        crate::entities::common::PropKind::Length,
+                    )
+                    .ok_or(()),
                 ) {
                     state.elevation.max = short(min + step * count);
                 }
@@ -387,13 +395,18 @@ impl OpenCADStudio {
         let Some(state) = self.point_ui.point_cloud_color_map.as_ref() else {
             return false;
         };
-        let intensity = (
-            state.intensity.min.trim().parse::<i32>(),
-            state.intensity.max.trim().parse::<i32>(),
-        );
+        let intensity = (whole(&state.intensity.min), whole(&state.intensity.max));
         let elevation = (
-            state.elevation.min.trim().parse::<f64>(),
-            state.elevation.max.trim().parse::<f64>(),
+            crate::entities::common::parse_prop(
+                &state.elevation.min,
+                crate::entities::common::PropKind::Length,
+            )
+            .ok_or(()),
+            crate::entities::common::parse_prop(
+                &state.elevation.max,
+                crate::entities::common::PropKind::Length,
+            )
+            .ok_or(()),
         );
         let cloud = state.cloud;
         if cloud.is_some() {
@@ -482,8 +495,16 @@ fn clean(value: f64) -> f64 {
 
 fn refresh_interval(state: &mut PointCloudColorMapState) {
     let count = state.ramp().map_or(1, |r| r.colors.len()).max(1) as f64;
-    let lo = state.elevation.min.trim().parse::<f64>();
-    let hi = state.elevation.max.trim().parse::<f64>();
+    let lo = crate::entities::common::parse_prop(
+        &state.elevation.min,
+        crate::entities::common::PropKind::Length,
+    )
+    .ok_or(());
+    let hi = crate::entities::common::parse_prop(
+        &state.elevation.max,
+        crate::entities::common::PropKind::Length,
+    )
+    .ok_or(());
     state.interval = match (lo, hi) {
         (Ok(lo), Ok(hi)) => short((hi - lo) / count),
         _ => String::new(),
@@ -494,3 +515,13 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 230,
     dispatch: |app, cmd, i| app.dispatch_pc_colormap(cmd, i),
 });
+
+/// A whole number typed in the map (an intensity from 0 to 100): arithmetic
+/// works, a fraction does not.
+fn whole(text: &str) -> Result<i32, ()> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+        .ok()
+        .filter(|n| n.abs() <= f64::from(i32::MAX))
+        .map(|n| n as i32)
+        .ok_or(())
+}

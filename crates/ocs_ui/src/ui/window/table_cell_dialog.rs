@@ -647,7 +647,11 @@ impl CellFormatState {
         if let Some(separator) = THOUSANDS_SEPARATORS[self.thousands.min(3)] {
             picture.push_str(&format!("%th{}", separator as u32));
         }
-        let factor = crate::entities::common::parse_f64(&self.conversion).unwrap_or(1.0);
+        let factor = crate::entities::common::parse_prop(
+            &self.conversion,
+            crate::entities::common::PropKind::Factor,
+        )
+        .unwrap_or(1.0);
         if (factor - 1.0).abs() > 1e-12 && factor != 0.0 {
             picture.push_str(&format!("%ct8[{factor}]"));
         }

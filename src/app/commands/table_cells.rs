@@ -1380,9 +1380,12 @@ impl OpenCADStudio {
                             crate::entities::table::widen_to_merged(table, cells.range());
                         (r0, c0)
                     };
-                    let spacing = crate::entities::common::parse_f64(&state.spacing)
-                        .filter(|v| *v >= 0.0)
-                        .unwrap_or(0.0);
+                    let spacing = crate::entities::common::parse_prop(
+                        &state.spacing,
+                        crate::entities::common::PropKind::Length,
+                    )
+                    .filter(|v| *v >= 0.0)
+                    .unwrap_or(0.0);
                     self.edit_picked_table(i, "TABLE CELL CONTENTS", |table| {
                         let Some(cell) = table.cell_mut(row, column) else {
                             return false;
@@ -1457,7 +1460,11 @@ impl OpenCADStudio {
         let color = crate::entities::table::parse_cell_color(&state.color)
             .unwrap_or(document::types::Color::ByBlock);
         let weight = parse_lineweight(&state.lineweight);
-        let spacing = crate::entities::common::parse_f64(&state.spacing).unwrap_or(0.0);
+        let spacing = crate::entities::common::parse_prop(
+            &state.spacing,
+            crate::entities::common::PropKind::Length,
+        )
+        .unwrap_or(0.0);
         let hide = state.sets.contains(&BorderSet::None);
         let sets = if hide {
             vec![BorderSet::All]
@@ -1791,12 +1798,18 @@ impl OpenCADStudio {
             }
         });
         let table_v_margin = table_v_margin.unwrap_or(0.0);
-        let scale = crate::entities::common::parse_f64(&state.scale)
-            .filter(|v| *v > 0.0)
-            .unwrap_or(1.0);
-        let rotation = crate::entities::common::parse_f64(&state.rotation)
-            .unwrap_or(0.0)
-            .to_radians();
+        let scale = crate::entities::common::parse_prop(
+            &state.scale,
+            crate::entities::common::PropKind::Factor,
+        )
+        .filter(|v| *v > 0.0)
+        .unwrap_or(1.0);
+        let rotation = crate::entities::common::parse_prop(
+            &state.rotation,
+            crate::entities::common::PropKind::Angle,
+        )
+        .unwrap_or(0.0)
+        .to_radians();
         let (sin, cos) = rotation.sin_cos();
         let rotated_height = (size.x * sin).abs() + (size.y * cos).abs();
         let picked = self.picked_cell_positions(i);

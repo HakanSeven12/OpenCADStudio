@@ -1624,9 +1624,13 @@ impl CommandLine {
             },
             crate::ui::kit::TipPosition::Top,
         );
-        let mut input_row = row![move_grip, literal_btn, input_with_history, tools_toggle]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center);
+        // Folded, the literal-space button goes too; a typed `>` or `(` still
+        // turns literal spaces on (#4486).
+        let mut input_row = row![move_grip].spacing(km::TOOL_GAP).align_y(iced::Center);
+        if !tools_hidden {
+            input_row = input_row.push(literal_btn);
+        }
+        let mut input_row = input_row.push(input_with_history).push(tools_toggle);
         if !tools_hidden {
             input_row = input_row.push(enter_btn).push(graph_btn).push(mcp_btn);
         }

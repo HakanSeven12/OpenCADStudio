@@ -119,6 +119,19 @@ pub enum RecipeValue {
 }
 
 impl RecipeValue {
+    /// Whether any value in the tree references a step's declared result.
+    /// The row forms' own values resolve from the arguments only, because
+    /// their selectors resolve before any step applies.
+    pub fn references_steps(&self) -> bool {
+        match self {
+            RecipeValue::Literal(_) => false,
+            RecipeValue::Arg(_) => false,
+            RecipeValue::Step { .. } => true,
+            RecipeValue::Record(entry) => entry.iter().any(|(_, value)| value.references_steps()),
+            RecipeValue::List(items) => items.iter().any(|value| value.references_steps()),
+        }
+    }
+
     /// `$args.NAME`, the way a plugin writes one.
     pub fn arg(name: impl Into<String>) -> Self {
         RecipeValue::Arg(name.into())
@@ -364,6 +377,25 @@ impl RecipeExpectedRev {
             RecipeExpectedRev::Literal(rev) => json!(rev),
         }
     }
+
+    /// The revision's value at run time: the argument's number, the literal,
+    /// or the created step's declared result through `results`.
+    pub fn value(
+        &self,
+        args: &Map<String, Value>,
+        results: &dyn Fn(usize, RecipeResultField) -> Option<Value>,
+    ) -> Result<Value, String> {
+        match self {
+            RecipeExpectedRev::Arg(name) => RecipeValue::arg(name.clone()).resolve(args, results),
+            RecipeExpectedRev::Literal(rev) => Ok(json!(rev)),
+            RecipeExpectedRev::Step(step) => results(*step, RecipeResultField::Rev).ok_or_else(|| {
+                format!(
+                    "step {step} of the recipe carries no declared result; the recipe \
+                     cannot read $steps.{step}.rev"
+                )
+            }),
+        }
+    }
 }
 
 // ------------------------------------------------------------ where, set
@@ -491,8 +523,8 @@ impl RecipeSet {
             ));
         }
         let path = match map.get("path").and_then(Value::as_str) {
-            Some(path) if !path.is_empty() => path.to_owned(),
-            Some(_) | None => {
+            Some(path) => path.to_owned(),
+            None => {
                 return Err(format!(
                     "the set of step {index} names the row-relative field it writes \
                      (\"grade\", or the pointer form \"/grade\")"
@@ -613,12 +645,11 @@ pub enum RecipeStep {
         row_cap: Option<u64>,
     },
     /// A new object of a kind; its declared result (the reference, the kind
-    /// and the revision its summary answers) later steps address.
+    /// and the revision its summary answers) later steps address. The create
+    /// op takes no parent binding in this version, so the step carries none.
     Create {
         kind: String,
         params: RecipeValue,
-        /// The object the created one hangs from, when it carries one.
-        parent_ref: Option<RecipeValue>,
     },
     /// An object removed, by its reference. A recipe's delete does not
     /// cascade: the declaration's `cascade` key is false or absent.
@@ -675,6 +706,31 @@ impl RecipeStep {
             | RecipeStep::RemoveRows { expected_rev, .. }
             | RecipeStep::Delete { expected_rev, .. } => Some(expected_rev.clone()),
             RecipeStep::Create { .. } => None,
+        }
+    }
+
+    /// The rows one row-form step walks: the where's own field path (the
+    /// delete's and the insert's step path). The recipes' where carries the
+    /// full form (the collection and the row pointer); the insert's step
+    /// names its own collection. `None` answers a step that walks no rows.
+    pub fn select_path(&self) -> Option<&str> {
+        match self {
+            RecipeStep::SetWhere { select, .. } | RecipeStep::RemoveRows { select, .. } => {
+                Some(select.path.as_str())
+            }
+            RecipeStep::InsertRows { path, .. } => Some(path.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The where the step's rows compare through; `None` answers a step that
+    /// walks no rows.
+    pub fn select(&self) -> Option<&RecipeWhere> {
+        match self {
+            RecipeStep::SetWhere { select, .. } | RecipeStep::RemoveRows { select, .. } => {
+                Some(select)
+            }
+            _ => None,
         }
     }
 
@@ -762,16 +818,9 @@ impl RecipeStep {
                     write("row_cap", json!(cap));
                 }
             }
-            RecipeStep::Create {
-                kind,
-                params,
-                parent_ref,
-            } => {
+            RecipeStep::Create { kind, params } => {
                 write("kind", json!(kind));
                 write("params", params.to_json());
-                if let Some(parent) = parent_ref {
-                    write("parent_ref", parent.to_json());
-                }
             }
             RecipeStep::Delete {
                 target,
@@ -925,6 +974,44 @@ fn earlier_declares_result(earlier: &[RecipeStep], number: usize) -> bool {
         .get(number)
         .is_some_and(|step| step.op() == RecipeStepOp::Create)
 }
+
+/// What the host's field catalog answers for one path of one kind (S04):
+/// the recipe's registration and the executor's row walks read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecipeFieldFact {
+    /// The catalog lists the path as one of the kind's fields or as a
+    /// child-row collection the kind carries.
+    pub known: bool,
+    /// A write against the field is served (the catalog's writable flag).
+    pub writable: bool,
+    /// The field is a child-row collection.
+    pub sequence: bool,
+    /// The host assigns the field's value: a write target is refused with
+    /// `HostAssignedField` (B5).
+    pub host_assigned: bool,
+    /// The listed collection the path walks rows of, when it carries one: a
+    /// where path ``"/gradient_points/station"`` names its collection
+    /// (`"/gradient_points"`) beside the pointer rows are matched at; a
+    /// collection's own name names itself with the empty pointer. `None`
+    /// says the catalog serves no row source for this path.
+    pub row_source: Option<String>,
+}
+
+impl RecipeFieldFact {
+    /// The fact the catalog answers for a path it does not list.
+    pub const UNLISTED: Self = Self {
+        known: false,
+        writable: false,
+        sequence: false,
+        host_assigned: false,
+        row_source: None,
+    };
+}
+
+/// The API major the recipe dialect arrives with (plan 6.6: the manifest
+/// additions are gated on the new major). A recipe command from a plugin
+/// that declares less is refused at registration with this number.
+pub const RECIPE_API_MAJOR: u32 = 54;
 
 /// Reads one step of the declaration, with the steps parsed ahead of it in
 /// hand: a `$steps.N` reference names an earlier `Create`'s result.
@@ -1104,9 +1191,9 @@ fn parse_step(
             })
         }
         RecipeStepOp::Create => {
-            const KEYS: [&str; 3] = ["kind", "params", "parent_ref"];
+            const KEYS: [&str; 2] = ["kind", "params"];
             unknown_key(&KEYS)?;
-            missing(&KEYS[..2])?;
+            missing(&KEYS)?;
             let kind = kind_of()?;
             let params = map
                 .get("params")
@@ -1118,20 +1205,7 @@ fn parse_step(
                     )
                 })?;
             let params = RecipeValue::from_declaration(params, index, arg_names, &declares_result)?;
-            let parent_ref = match map.get("parent_ref") {
-                None | Some(Value::Null) => None,
-                Some(parent) => Some(RecipeValue::from_declaration(
-                    parent,
-                    index,
-                    arg_names,
-                    &declares_result,
-                )?),
-            };
-            Ok(RecipeStep::Create {
-                kind,
-                params,
-                parent_ref,
-            })
+            Ok(RecipeStep::Create { kind, params })
         }
         RecipeStepOp::Delete => {
             const KEYS: [&str; 3] = ["ref", "expected_rev", "cascade"];
@@ -1209,6 +1283,18 @@ fn declared_address(
             return Err(format!(
                 "the {op:?} step {index}'s \"ref\" names $steps.{number}, which declares no \
                  own result; the object it addresses rides the declared result of a Create step"
+            ));
+        }
+        // A created object is addressable only by direct paths, not by a new
+        // selector, so the row forms' target stays an argument's.
+        if matches!(
+            op,
+            RecipeStepOp::SetWhere | RecipeStepOp::InsertRows | RecipeStepOp::RemoveRows
+        ) {
+            return Err(format!(
+                "the {op:?} step {index}'s \"ref\" names $steps.{number}: a created object \
+                 is addressable only by direct paths, and these rows' selector resolves no \
+                 rows of one"
             ));
         }
         return Ok(RecipeAddress::Step(number));
@@ -1354,6 +1440,21 @@ mod tests {
         );
         // A default row cap: the second step names none.
         assert_eq!(steps[1].row_cap(), None);
+    }
+
+    /// The dialect's own tags: the ops' own names and the Recipe kind's,
+    /// as the plan pins them. The kinds' own list is a third one, and the
+    /// names the declarations spell carry it back.
+    #[test]
+    fn the_dialect_names_are_pinned() {
+        assert_eq!(
+            RecipeStepOp::ALL
+                .iter()
+                .map(|op| op.as_str())
+                .collect::<Vec<_>>(),
+            ["Set", "SetWhere", "InsertRows", "RemoveRows", "Create", "Delete"]
+        );
+        assert_eq!(RECIPE_DIALECT, "recipe@1");
     }
 
     /// The shapes the dialect refuses, with one reason each; the plan's

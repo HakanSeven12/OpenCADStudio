@@ -82,6 +82,8 @@ pub mod ops;
 /// build — which has no plugin operation registry — has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod writes;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod recipes;
 #[cfg(target_arch = "wasm32")]
 pub mod ops {
     //! The web build has no plugin surface and builds the contract crate

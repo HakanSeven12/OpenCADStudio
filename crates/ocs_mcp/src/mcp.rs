@@ -7371,8 +7371,14 @@ mod tests {
                     "undo_label": "Coverage",
                 }]
             });
-            let (commands, problems) =
-                ocs_plugin_api::ops::parse_declared_commands(&declarations, &|_| true);
+            let known = |_: &str| true;
+            let (commands, problems) = ocs_plugin_api::ops::parse_declared_commands(
+                &declarations,
+                &ocs_plugin_api::ops::DeclaredCommandGate::kinds_only(
+                    ocs_plugin_api::manifest::API_VERSION,
+                    &known,
+                ),
+            );
             assert!(
                 problems.is_empty(),
                 "operation {} cannot be declared for the bridge run: {}",

@@ -77,6 +77,19 @@ pub(crate) fn plugin_kind_check(id: &str) -> bool {
     crate::plugin::kinds::find_kind(id).is_some()
 }
 
+/// The host's field catalog as the recipe's registration and run read it
+/// (API v54, stage S04): every path a recipe step names is checked against
+/// the same catalog `entity.describe@1` serves, so a recipe registered
+/// beside one producer of paths is refused or accepted on one truth. Host
+/// only: the catalog is.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn plugin_field_catalog(
+    kind_id: &str,
+    path: &str,
+) -> ocs_plugin_api::recipe::RecipeFieldFact {
+    crate::plugin::kinds::recipe_field_fact(kind_id, path)
+}
+
 /// A plugin id that is safe as one folder name under `plugins/` on every
 /// platform: ASCII letters, digits, `.`, `_` and `-`, no `..`, not a Windows
 /// device name.
@@ -921,7 +934,7 @@ pub(crate) use loader::reload_plugin;
 mod loader {
     #[cfg(test)]
     pub(super) use super::lib_file_for;
-    use super::plugin_kind_check;
+    use super::{plugin_field_catalog, plugin_kind_check};
     use crate::plugin::v4_support;
     use ocs_plugin_api::process::PluginManager;
 
@@ -1069,7 +1082,13 @@ mod loader {
                 continue;
             };
             let mut host = crate::app::plugin_host::HostSession::new(app, 0);
-            match manager.load_with_expected_id(&path, Some(&d.id), &mut host, &plugin_kind_check) {
+            match manager.load_with_expected_id(
+                &path,
+                Some(&d.id),
+                &mut host,
+                &plugin_kind_check,
+                &plugin_field_catalog,
+            ) {
                 Ok(id) => out.push((id, Ok(()))),
                 Err(e) => {
                     // Also on stderr: a headless or automation session never
@@ -1135,7 +1154,13 @@ mod loader {
         manager.unload(&desc.id);
         let mut host = crate::app::plugin_host::HostSession::new(app, 0);
         let res = manager
-            .load_with_expected_id(&path, Some(&desc.id), &mut host, &plugin_kind_check)
+            .load_with_expected_id(
+                &path,
+                Some(&desc.id),
+                &mut host,
+                &plugin_kind_check,
+                &plugin_field_catalog,
+            )
             .map_err(|e| e.to_string());
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         res
@@ -1201,7 +1226,12 @@ mod loader {
             let mut manager = guard.take().unwrap_or_default();
             manager.set_notification_handler(handler);
             let result = manager
-                .load(cdylib_path, host, &plugin_kind_check)
+                .load(
+                    cdylib_path,
+                    host,
+                    &plugin_kind_check,
+                    &plugin_field_catalog,
+                )
                 .map(|id| {
                     let process = manager
                         .grip_endpoint(&id)
@@ -1264,7 +1294,11 @@ mod loader {
         }
         let results = {
             let mut host = crate::app::plugin_host::HostSession::new(app, 0);
-            manager.restart_all(&mut host, &plugin_kind_check)
+            manager.restart_all(
+                &mut host,
+                &plugin_kind_check,
+                &plugin_field_catalog,
+            )
         };
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         results
@@ -1708,6 +1742,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
             v4_support::notification_handler(),
             None,
             &plugin_kind_check,
+            &plugin_field_catalog,
         )
         .expect("spawn test plugin");
         assert_eq!(process.id(), "opencad.my_plugin");
@@ -1777,6 +1812,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
                 v4_support::notification_handler(),
                 None,
                 &plugin_kind_check,
+            &plugin_field_catalog,
             )
             .unwrap_or_else(|e| panic!("fresh boot {boot}: spawn failed: {e}"));
             let handled = process

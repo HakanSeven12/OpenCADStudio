@@ -209,8 +209,9 @@ impl PluginManager {
         cdylib_path: &Path,
         host: &mut dyn HostApi,
         known_kind: &dyn Fn(&str) -> bool,
+        field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
     ) -> Result<String, PluginError> {
-        self.load_with_expected_id(cdylib_path, None, host, known_kind)
+        self.load_with_expected_id(cdylib_path, None, host, known_kind, field_catalog)
     }
 
     /// Unload a running plugin by id (case-insensitive), shutting down its
@@ -232,6 +233,7 @@ impl PluginManager {
         expected_id: Option<&str>,
         host: &mut dyn HostApi,
         known_kind: &dyn Fn(&str) -> bool,
+        field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
     ) -> Result<String, PluginError> {
         if let Some(expected) = expected_id {
             if self
@@ -272,7 +274,7 @@ impl PluginManager {
             self.begin_boot(id);
         }
         let load = (|| {
-            let process = PluginProcess::spawn(cdylib_path, host, handler, expected_id, known_kind)?;
+            let process = PluginProcess::spawn(cdylib_path, host, handler, expected_id, known_kind, field_catalog)?;
             let id = process.id().to_string();
             if self
                 .plugins
@@ -1057,6 +1059,7 @@ impl PluginManager {
         &mut self,
         host: &mut dyn HostApi,
         known_kind: &dyn Fn(&str) -> bool,
+        field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
     ) -> Vec<(String, Result<(), PluginError>)> {
         let plugins = std::mem::take(&mut self.plugins);
         let mut results = Vec::with_capacity(plugins.len());
@@ -1069,6 +1072,7 @@ impl PluginManager {
                     plugin.expected_id.as_deref(),
                     host,
                     known_kind,
+                    field_catalog,
                 )
                 .map(|_| ());
             results.push((id, result));
@@ -1519,7 +1523,11 @@ mod tests {
     /// and validated from the declarations text (API v47, S07).
     fn with_commands(mut process: PluginProcess, text: &str) -> PluginProcess {
         let json = serde_json::from_str::<serde_json::Value>(text).expect("declarations JSON");
-        let (commands, problems) = crate::ops::parse_declared_commands(&json, &|_| true);
+        let known = |_: &str| true;
+        let (commands, problems) = crate::ops::parse_declared_commands(
+            &json,
+            &crate::ops::DeclaredCommandGate::kinds_only(crate::manifest::API_VERSION, &known),
+        );
         assert!(problems.is_empty(), "{problems:?}");
         process.commands = commands;
         process

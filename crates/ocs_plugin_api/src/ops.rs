@@ -1200,6 +1200,13 @@ pub enum DeclaredCommandKind {
     /// op under the declaring plugin's identity, validating the arguments
     /// against the command's schema.
     HostOp,
+    /// (API v54, stage S04) The command carries a recipe the host runs on
+    /// resident data, without the plugin process taking part: the plan is
+    /// read once at registration (the recipe's own limits, the kinds and the
+    /// capabilities and the paths beside the host's field catalog), and the
+    /// run goes through the same registry validation, capabilities and
+    /// provider operations as direct requests, in one undo step.
+    Recipe,
 }
 
 impl DeclaredCommandKind {
@@ -1209,6 +1216,7 @@ impl DeclaredCommandKind {
         match self {
             DeclaredCommandKind::Command => "Command",
             DeclaredCommandKind::HostOp => "HostOp",
+            DeclaredCommandKind::Recipe => "Recipe",
         }
     }
 }
@@ -1245,6 +1253,12 @@ pub struct DeclaredCommand {
     /// `"quad": true`, stage S07). The entry is offered for the kinds of
     /// `applies_to`; an empty list offers it everywhere.
     pub quad: bool,
+    /// `Recipe` only (API v54, stage S04): the recipe the host runs, parsed
+    /// and validated once when the plugin loaded. The declared kinds and
+    /// capabilities checked every mutating step, the field catalog checked
+    /// the paths the steps name, and the run's executor re-checks the same
+    /// rights on the document the command runs against.
+    pub recipe: Option<crate::recipe::Recipe>,
 }
 
 /// How large the host draws one declared ribbon button (plan 6.6 names
@@ -1509,22 +1523,67 @@ fn command_schema_is_well_formed(schema: &serde_json::Value) -> Result<(), Strin
     walk(schema)
 }
 
-/// Parses the `commands` key of one plugin's parsed declarations (API v47,
-/// stage S07). Returns the commands that passed validation plus one problem
-/// line per dropped command; the host shows each line as an error for the
-/// plugin, the channel the record-write gate reports its problems through.
-/// An invalid command never stops the others or the plugin.
+/// The gate the parse of one plugin's declared commands runs with (stage S07
+/// read the kinds through `known_kind`; stage S04 adds the declared API major
+/// and the host's field catalog, beside which a recipe's steps are checked).
+pub struct DeclaredCommandGate<'a> {
+    /// The API major the plugin's manifest declared. The manifest additions
+    /// are gated on the new major (plan 6.6): a recipe command from a plugin
+    /// that declares less is refused with the major it waits for.
+    pub api_major: u32,
+    /// The host's kind registry: an `applies_to` id the predicate refuses
+    /// drops the command with a reason, the way an op id the registry does
+    /// not serve does.
+    pub known_kind: &'a dyn Fn(&str) -> bool,
+    /// The host's field catalog, when the parse runs beside it. A recipe
+    /// command needs it — its steps' kinds and their `entity.write.<kind>@1`
+    /// capabilities and every path the steps name are checked against it at
+    /// registration — and a gate without one refuses every `Recipe` command
+    /// (fail-closed, the way the write ops' capability gate refuses without
+    /// a declaration).
+    pub field_catalog: Option<&'a dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact>,
+}
+
+impl<'a> DeclaredCommandGate<'a> {
+    /// The gate every load of a plugin runs with (the host passes the same
+    /// functions the declaration parse always ran with, beside the field
+    /// catalog it serves recipe checks with).
+    pub fn host(
+        api_major: u32,
+        known_kind: &'a dyn Fn(&str) -> bool,
+        field_catalog: &'a dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
+    ) -> Self {
+        DeclaredCommandGate {
+            api_major,
+            known_kind,
+            field_catalog: Some(field_catalog),
+        }
+    }
+
+    /// The gate the shape-only parse runs when no field catalog sits beside
+    /// it: the kinds are still checked and every `Recipe` command is refused
+    /// with the reason that names what was missing.
+    pub fn kinds_only(api_major: u32, known_kind: &'a dyn Fn(&str) -> bool) -> Self {
+        DeclaredCommandGate {
+            api_major,
+            known_kind,
+            field_catalog: None,
+        }
+    }
+}
+
 /// Parses and validates the declared commands of one plugin's declarations
-/// (API v47, stage S07). `known_kind` is the host's kind registry: an
-/// `applies_to` id the predicate refuses drops the command with a reason,
-/// the way an op id the registry does not serve does. A binding (ribbon or
-/// quad) that fails validation is dropped with a problem line and its
-/// command stays; a command itself that fails validation is dropped whole.
-/// Returns the accepted commands beside the problem lines, in declaration
-/// order.
+/// (API v47, stage S07; the recipes of stage S04). Returns the commands that
+/// passed validation plus one problem line per dropped command; the host
+/// shows each line as an error for the plugin, the channel the record-write
+/// gate reports its problems through. An invalid command never stops the
+/// others or the plugin. A binding (ribbon or quad) that fails validation is
+/// dropped with a problem line and its command stays; a command itself that
+/// fails validation is dropped whole. Returns the accepted commands beside
+/// the problem lines, in declaration order.
 pub fn parse_declared_commands(
     declarations: &serde_json::Value,
-    known_kind: &dyn Fn(&str) -> bool,
+    gate: &DeclaredCommandGate<'_>,
 ) -> (Vec<DeclaredCommand>, Vec<String>) {
     let mut problems = Vec::new();
     let Some(entries) = declarations.get("commands") else {
@@ -1552,7 +1611,7 @@ pub fn parse_declared_commands(
             ));
             break;
         }
-        match declared_command_from(index, entry, &commands, known_kind, &capabilities) {
+        match declared_command_from(index, entry, gate, &commands, &capabilities) {
             Ok((command, binding_problems)) => {
                 problems.extend(binding_problems);
                 commands.push(command);
@@ -1577,8 +1636,8 @@ pub fn parse_declared_commands(
 fn declared_command_from(
     index: usize,
     entry: &serde_json::Value,
+    gate: &DeclaredCommandGate<'_>,
     accepted: &[DeclaredCommand],
-    known_kind: &dyn Fn(&str) -> bool,
     capabilities: &[&str],
 ) -> Result<(DeclaredCommand, Vec<String>), String> {
     let entry = entry
@@ -1605,10 +1664,12 @@ fn declared_command_from(
         None => return Err(format!("command {index} has no usable \"id\"")),
     };
     // The keys the host reads. `applies_to`, `ribbon` and `quad` are read
-    // since stage S07; any other key is refused with a visible reason, the
-    // way the `Recipe` kind is, so a declaration is never ignored silently.
-    const READ_KEYS: [&str; 9] = [
+    // since stage S07, `recipe` since the recipe dialect of v54; any other
+    // key is refused with a visible reason, so a declaration is never
+    // ignored silently.
+    const READ_KEYS: [&str; 10] = [
         "id", "title", "kind", "op", "input_schema", "undo_label", "applies_to", "ribbon", "quad",
+        "recipe",
     ];
     if let Some(key) = entry.keys().find(|key| !READ_KEYS.contains(&key.as_str())) {
         return Err(format!(
@@ -1662,20 +1723,52 @@ fn declared_command_from(
     let kind = match entry.get("kind").and_then(|value| value.as_str()) {
         Some("Command") => DeclaredCommandKind::Command,
         Some("HostOp") => DeclaredCommandKind::HostOp,
-        Some("Recipe") => {
+        Some("Recipe") => DeclaredCommandKind::Recipe,
+        _ => {
             return Err(format!(
-                "command {id:?} declares the kind Recipe, which is not accepted yet; \
-                 a recipe command waits for a later stage"
+                "command {id:?} has no usable \"kind\" (Command | HostOp | Recipe)"
+            ))
+        }
+    };
+    if kind == DeclaredCommandKind::Recipe {
+        // The manifest additions are gated on the new major (plan 6.6): the
+        // recipe dialect arrived with v54, so a plugin that declares less
+        // names it too early.
+        if gate.api_major < crate::recipe::RECIPE_API_MAJOR {
+            return Err(format!(
+                "command {id:?} declares the kind Recipe, which the host serves from the \
+                 API major {}; this plugin declares {}",
+                crate::recipe::RECIPE_API_MAJOR,
+                gate.api_major
             ));
         }
-        _ => return Err(format!("command {id:?} has no usable \"kind\" (Command | HostOp)")),
-    };
+        // The recipe's own checks wait for the host's field catalog beside
+        // the parse; without it the command is refused here, the way the
+        // fail-closed gates refuse.
+        if gate.field_catalog.is_none() {
+            return Err(format!(
+                "command {id:?} declares the kind Recipe, and validating a recipe needs \
+                 the host's field catalog beside the parse; the command is refused \
+                 without it"
+            ));
+        }
+    }
     let op = match kind {
         DeclaredCommandKind::Command => {
             if entry.get("op").is_some_and(|value| !value.is_null()) {
                 return Err(format!(
                     "command {id:?} is a Command kind and names no op; the plugin \
                      carries it out itself"
+                ));
+            }
+            None
+        }
+        DeclaredCommandKind::Recipe => {
+            // (plan 6.6) "Recipe has a recipe and no direct op".
+            if entry.get("op").is_some_and(|value| !value.is_null()) {
+                return Err(format!(
+                    "command {id:?} is a Recipe and names no direct op; the host runs \
+                     the plan the recipe carries"
                 ));
             }
             None
@@ -1710,7 +1803,7 @@ fn declared_command_from(
             })?;
             Some(schema.clone())
         }
-        (DeclaredCommandKind::HostOp, _) => {
+        (DeclaredCommandKind::HostOp | DeclaredCommandKind::Recipe, _) => {
             return Err(format!(
                 "command {id:?} needs \"input_schema\": an object schema of its arguments"
             ));
@@ -1759,7 +1852,7 @@ fn declared_command_from(
                         "command {id:?} applies_to names the kind {kind:?} twice"
                     ));
                 }
-                if !known_kind(kind) {
+                if !(gate.known_kind)(kind) {
                     return Err(format!(
                         "command {id:?} applies_to names the kind {kind:?}, which this host \
                          does not serve"
@@ -1831,6 +1924,26 @@ fn declared_command_from(
             }
         }
     };
+    // The recipe (API v54, stage S04): parsed against the dialect with the
+    // command's own argument schema beside it, then every mutating step's
+    // kind and every path its steps name against the host's registries.
+    // Registration refuses here; the executor re-checks the same rights on
+    // the document the recipe runs against.
+    let recipe = if kind == DeclaredCommandKind::Recipe {
+        let value = entry
+            .get("recipe")
+            .filter(|value| !value.is_null())
+            .ok_or_else(|| {
+                format!("command {id:?} is a Recipe and carries \"recipe\": the plan it runs")
+            })?;
+        let parsed = crate::recipe::Recipe::parse(value, input_schema.as_ref()).map_err(|reason| {
+            format!("command {id:?} carries a recipe outside the dialect: {reason}")
+        })?;
+        check_recipe_at_registration(id, &parsed, gate, capabilities)?;
+        Some(parsed)
+    } else {
+        None
+    };
     // The context-menu (quad) entry (stage S07): `"quad": true`, gated on
     // the ui.quad@1 capability. The entry is offered for the kinds of
     // `applies_to`.
@@ -1874,9 +1987,228 @@ fn declared_command_from(
             applies_to,
             ribbon,
             quad,
+            recipe,
         },
         binding_problems,
     ))
+}
+
+/// The recipe's checks a registration runs beside the dialect's own
+/// (API v54, stage S04): every mutating step's kind against the host's kind
+/// registry and the plugin's own declared `entity.write.<kind>@1`
+/// capabilities, and every path the steps name against the host's field
+/// catalog — an unknown path, a host-assigned field, a read-only target and
+/// a select whose rows no listed collection carries are refused here (P13).
+/// A `Delete` step names no kind of its own, so its rights are checked for
+/// the object its resolved reference answers at run time.
+fn check_recipe_at_registration(
+    command_id: &str,
+    recipe: &crate::recipe::Recipe,
+    gate: &DeclaredCommandGate<'_>,
+    capabilities: &[&str],
+) -> Result<(), String> {
+    let field_catalog = gate.field_catalog.expect("the Recipe kind checked it");
+    // The recipe's own refusal per step, naming both the step and the
+    // command.
+    let at = |index: usize, reason: String| -> Result<(), String> {
+        Err(format!(
+            "command {command_id:?}'s recipe step {index} is refused: {reason}"
+        ))
+    };
+    for (index, step) in recipe.steps().iter().enumerate() {
+        if let Some(kind) = step.target_kind() {
+            if !(gate.known_kind)(kind) {
+                return at(index, format!("addresses the kind {kind:?}, which this host does not serve"));
+            }
+            let capability = format!("entity.write.{kind}@1");
+            if !capabilities.contains(&capability.as_str()) {
+                return at(
+                    index,
+                    format!(
+                        "writes the kind {kind:?}; the declarations list no \
+                         {capability:?} for it"
+                    ),
+                );
+            }
+        }
+        match step {
+            crate::recipe::RecipeStep::Set { kind, path, .. } => {
+                if let Some(reason) = recipe_write_field_reason(field_catalog, kind, path) {
+                    return at(index, reason);
+                }
+            }
+            crate::recipe::RecipeStep::SetWhere {
+                kind,
+                select,
+                set,
+                ..
+            } => {
+                if let Some(reason) = recipe_row_source_reason(field_catalog, kind, &select.path) {
+                    return at(index, reason);
+                }
+                if let Some(reason) = recipe_row_form_value_reason(step) {
+                    return at(index, reason);
+                }
+                let _ = set;
+            }
+            crate::recipe::RecipeStep::InsertRows {
+                kind,
+                path,
+                value,
+                ..
+            } => {
+                if let Some(reason) = recipe_row_collection_reason(field_catalog, kind, path) {
+                    return at(index, reason);
+                }
+                if let Some(reason) = recipe_row_form_value_reason(step) {
+                    return at(index, reason);
+                }
+                let _ = value;
+            }
+            crate::recipe::RecipeStep::RemoveRows { kind, path, select, .. } => {
+                if let Some(reason) = recipe_row_source_reason(field_catalog, kind, &select.path) {
+                    return at(index, reason);
+                }
+                if let Some(reason) = recipe_row_collection_reason(field_catalog, kind, path) {
+                    return at(index, reason);
+                }
+                if let Some(source) = field_catalog(kind, &select.path).row_source.as_ref() {
+                    if source != path {
+                        return at(
+                            index,
+                            format!(
+                                "the where's field walks the rows of {source:?} while the \
+                                 step names the collection {path:?}; a step removes \
+                                 through the one collection it names"
+                            ),
+                        );
+                    }
+                }
+                if let Some(reason) = recipe_row_form_value_reason(step) {
+                    return at(index, reason);
+                }
+            }
+            crate::recipe::RecipeStep::Create { .. } | crate::recipe::RecipeStep::Delete { .. } => {}
+        }
+    }
+    Ok(())
+}
+
+/// The reason a registration refuses a row form's own values, when they
+/// reference a step's declared result: the plan's selection runs against the
+/// recipe's own arguments, before any step applies.
+fn recipe_row_form_value_reason(step: &crate::recipe::RecipeStep) -> Option<String> {
+    let refers = match step {
+        crate::recipe::RecipeStep::SetWhere { select, set, .. } => {
+            select.eq.iter().chain(&select.gte).chain(&select.lte).any(
+                |value| value.references_steps(),
+            ) || set.value.references_steps()
+        }
+        crate::recipe::RecipeStep::InsertRows { value, .. } => value.references_steps(),
+        crate::recipe::RecipeStep::RemoveRows { select, .. } => select
+            .eq
+            .iter()
+            .chain(&select.gte)
+            .chain(&select.lte)
+            .any(|value| value.references_steps()),
+        _ => false,
+    };
+    refers.then(|| {
+        "the row form's own values resolve from the arguments only; the plan's selection \
+         runs before any step applies, so it cannot read a step's result"
+            .to_owned()
+    })
+}
+
+/// The reason a registration refuses one Set step's write path, when the
+/// kind's field catalog refuses it.
+fn recipe_write_field_reason(
+    field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
+    kind: &str,
+    path: &str,
+) -> Option<String> {
+    let fact = field_catalog(kind, path);
+    if !fact.known {
+        return Some(format!(
+            "the path {path:?} is not a field the kind {kind:?}'s catalog lists — an \
+             unknown path is refused at registration (P13)"
+        ));
+    }
+    if fact.host_assigned {
+        return Some(format!(
+            "the path {path:?} names a field the host assigns; a recipe's writes target \
+             no host-assigned field, the boundary's own rule (B5)"
+        ));
+    }
+    if !fact.writable {
+        return Some(format!(
+            "the kind {kind:?}'s catalog marks {path:?} read-only; the catalog decides \
+             which fields a recipe writes"
+        ));
+    }
+    None
+}
+
+/// The reason a registration refuses one step's child-row collection path,
+/// when the kind's field catalog refuses it.
+fn recipe_row_collection_reason(
+    field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
+    kind: &str,
+    path: &str,
+) -> Option<String> {
+    let fact = field_catalog(kind, path);
+    if !fact.known {
+        return Some(format!(
+            "the path {path:?} is not a child-row collection the kind {kind:?}'s catalog \
+             lists — an unknown path is refused at registration (P13)"
+        ));
+    }
+    if !fact.sequence {
+        return Some(format!(
+            "the path {path:?} names a field of kind {kind:?}, not the child-row \
+             collection a recipe's row steps walk"
+        ));
+    }
+    if !fact.writable {
+        return Some(format!(
+            "the kind {kind:?}'s catalog marks the collection {path:?} read-only; the \
+             catalog decides which collections a recipe's rows write"
+        ));
+    }
+    None
+}
+
+/// The reason a registration refuses the field a where selects rows at, when
+/// the catalog serves no row source under it.
+fn recipe_row_source_reason(
+    field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
+    kind: &str,
+    path: &str,
+) -> Option<String> {
+    let fact = field_catalog(kind, path);
+    match &fact.row_source {
+        Some(source) => {
+            let collection = field_catalog(kind, source);
+            if !collection.writable {
+                return Some(format!(
+                    "the kind {kind:?}'s catalog marks the collection {source:?} read-only; \
+                     a recipe's rows write only under the collections the catalog marks \
+                     writable"
+                ));
+            }
+            if !collection.sequence {
+                return Some(format!(
+                    "the walk for the field {path:?} resolved to {source:?}, which the \
+                     kind {kind:?}'s catalog does not carry as a child-row collection"
+                ));
+            }
+            None
+        }
+        None => Some(format!(
+            "the where's field {path:?} walks the rows of no child-row collection the \
+             kind {kind:?}'s catalog lists; an unknown path is refused at registration (P13)"
+        )),
+    }
 }
 
 impl DeclaredRibbonBinding {
@@ -1949,6 +2281,7 @@ pub fn declared_command_json(command: &DeclaredCommand) -> serde_json::Value {
             "size": binding.size.as_str(),
         })),
         "quad": command.quad,
+        "recipe_steps": command.recipe.as_ref().map(|recipe| recipe.len()),
     })
 }
 
@@ -2029,11 +2362,25 @@ pub fn commands_response(
 mod tests {
     use super::*;
 
+    /// A parse with one caller's kind predicate, beside no field catalog —
+    /// every `Recipe` command refuses (fail-closed), as the kind-only gate
+    /// must.
+    fn gate_parse(
+        declarations: &serde_json::Value,
+        known: &dyn Fn(&str) -> bool,
+    ) -> (Vec<DeclaredCommand>, Vec<String>) {
+        parse_declared_commands(
+            declarations,
+            &DeclaredCommandGate::kinds_only(crate::manifest::API_VERSION, known),
+        )
+    }
+
     /// The parse with a kind registry that serves every id — the shape the
     /// pre-S07 tests were written against. The registry-aware tests below
     /// call [`parse_declared_commands`] with their own predicate.
     fn parse(declarations: &serde_json::Value) -> (Vec<DeclaredCommand>, Vec<String>) {
-        parse_declared_commands(declarations, &|_| true)
+        let known = |_: &str| true;
+        gate_parse(declarations, &known)
     }
 
     /// A JSON text of exactly `len` bytes (`len` at least 10): the wrapper
@@ -3142,10 +3489,12 @@ mod tests {
         assert!(problems[0].contains("backtracking"), "{problems:?}");
     }
 
-    /// The `Recipe` kind is not accepted in this stage: the command is
-    /// refused with a problem line, and its valid sibling stands.
+    /// The `Recipe` kind parses only beside the host's field catalog: the
+    /// gate a shape-only parse runs refuses every recipe command with the
+    /// reason that names what was missing (fail-closed), and its valid
+    /// sibling stands.
     #[test]
-    fn declared_commands_refuse_a_recipe() {
+    fn declared_commands_refuse_a_recipe_without_a_field_catalog() {
         let declarations = serde_json::json!({
             "commands": [
                 { "id": "cvifc.zone", "title": "Speed zone", "kind": "Recipe",
@@ -3159,7 +3508,7 @@ mod tests {
         assert_eq!(commands[0].id, "cvifc.ok");
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("Recipe"), "{problems:?}");
-        assert!(problems[0].contains("not accepted yet"), "{problems:?}");
+        assert!(problems[0].contains("field catalog"), "{problems:?}");
     }
 
     /// A `Command` kind naming an op is refused: the descriptor must agree
@@ -3234,7 +3583,7 @@ mod tests {
         let declarations = binding_declarations(hostop_with(serde_json::json!({
             "applies_to": ["cogo_point", "tin_surface"]
         })));
-        let (commands, problems) = parse_declared_commands(&declarations, &known);
+        let (commands, problems) = gate_parse(&declarations, &known);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(commands[0].applies_to, vec!["cogo_point", "tin_surface"]);
         let listed = declared_command_json(&commands[0]);
@@ -3243,7 +3592,7 @@ mod tests {
         let unknown = binding_declarations(hostop_with(serde_json::json!({
             "applies_to": ["cogo_point", "gradient"]
         })));
-        let (commands, problems) = parse_declared_commands(&unknown, &known);
+        let (commands, problems) = gate_parse(&unknown, &known);
         assert!(commands.is_empty());
         assert!(problems[0].contains("gradient"), "{problems:?}");
         assert!(problems[0].contains("which this host does not serve"), "{problems:?}");
@@ -3263,7 +3612,7 @@ mod tests {
     fn applies_to_structure_rules_are_refused_with_reasons() {
         let known = |_: &str| true;
         let parse_applies = |applies: serde_json::Value| {
-            parse_declared_commands(
+            gate_parse(
                 &binding_declarations(hostop_with(serde_json::json!({ "applies_to": applies }))),
                 &known,
             )
@@ -3560,6 +3909,7 @@ mod tests {
             applies_to: Vec::new(),
             ribbon: None,
             quad: false,
+            recipe: None,
         }];
         let response = commands_response("test.commands.plugin", &commands, &request()).unwrap();
         assert_eq!(response.request_id, 21);

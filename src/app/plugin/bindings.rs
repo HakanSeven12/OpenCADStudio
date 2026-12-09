@@ -180,6 +180,7 @@ mod tests {
             applies_to: applies_to.iter().map(|kind| kind.to_string()).collect(),
             ribbon: None,
             quad: false,
+            recipe: None,
         };
         let universal = command(&[]);
         assert!(command_applies(&universal, &[]));

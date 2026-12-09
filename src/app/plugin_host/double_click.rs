@@ -39,15 +39,18 @@ impl OpenCADStudio {
         });
         for process in owners {
             let label = process.manifest().name.clone();
+            let mut started = None;
             let answer = {
                 let mut host = HostSession::new(self, tab);
                 host.begin_undo_group(&label);
-                let answer = process.double_click(&mut host, handle, point);
+                let answer =
+                    process.double_click(&mut host, handle, point, &mut |id| started = Some(id));
                 host.end_undo_group();
                 answer
             };
             match answer {
                 Ok(true) => {
+                    self.start_hook_command(tab, &process, started);
                     self.refresh_properties();
                     return true;
                 }
@@ -59,6 +62,27 @@ impl OpenCADStudio {
             }
         }
         false
+    }
+
+    /// Make the interactive command `command_id`, which plugin `process`
+    /// started while it handled a double-click or a menu pick, the active
+    /// command of `tab`; its modal dialog opens with it, as after a command
+    /// the plugin ran from the command line.
+    pub(super) fn start_hook_command(
+        &mut self,
+        tab: usize,
+        process: &std::sync::Arc<ocs_plugin_api::process::PluginProcess>,
+        command_id: Option<u64>,
+    ) {
+        if let Some(id) = command_id {
+            self.set_active_command(
+                tab,
+                Box::new(PluginProcessInteractiveAdapter::new(
+                    std::sync::Arc::clone(process),
+                    id,
+                )),
+            );
+        }
     }
 
     /// The XDATA application names of the entities `handles`, each once,

@@ -54,24 +54,30 @@ pub(crate) fn split_plugin_command(cmd: &str) -> Option<(&str, &str)> {
 }
 
 /// The canonical `(plugin id, command id)` for a pair that may arrive in
-/// any letter case — the command line uppercases a typed verb, and both
-/// ids are the same in any letter case by their own laws (the manager
-/// compares plugin ids case-insensitively, the parse refuses a second
-/// command id that differs only in case). The first plugin whose id
-/// matches and that declares a matching command wins; `None` when no
-/// loaded plugin declares the pair.
+/// any letter case — the command line uppercases a typed verb whole, so
+/// a multi-byte letter arrives in its uppercase form too. Both ids are
+/// compared over the uppercase forms of the two sides, the way the
+/// declaration parse refuses a repeated command id and the host's
+/// command dispatch compare the names they run: an id that carries `é`,
+/// `д` or any other letter is the same in any letter case, and no two
+/// commands of one plugin share an uppercase form, so the match is
+/// unique. The first plugin whose id matches and that declares a
+/// matching command wins; `None` when no loaded plugin declares the
+/// pair.
 pub(crate) fn canonical_plugin_command(
     plugin_id: &str,
     command_id: &str,
 ) -> Option<(String, String)> {
+    let typed_plugin = plugin_id.to_uppercase();
+    let typed_command = command_id.to_uppercase();
     crate::plugin::ops::declared_commands_all(&|_| false).into_iter().find_map(
         |(loaded_id, commands)| {
-            if !loaded_id.eq_ignore_ascii_case(plugin_id) {
+            if loaded_id.to_uppercase() != typed_plugin {
                 return None;
             }
             let command = commands
                 .iter()
-                .find(|command| command.id.eq_ignore_ascii_case(command_id))?;
+                .find(|command| command.id.to_uppercase() == typed_command)?;
             Some((loaded_id, command.id.clone()))
         },
     )

@@ -237,6 +237,40 @@ fn the_plugincommand_route_hands_a_command_kind_to_the_dispatch() {
     assert!(output.contains("Unknown command: test.adjust"), "{output}");
 }
 
+/// Declarations whose command id carries a multi-byte letter, so the
+/// typed route's case folding has to reach it.
+const MULTIBYTE_DECLARATIONS: &str = concat!(
+    r#"{"commands":["#,
+    r#"{ "id": "test.café", "title": "Café", "kind": "Command","#,
+    r#""undo_label": "Café" } ]}"#,
+);
+
+/// A multi-byte command id resolves in any letter case: the route
+/// compares the uppercase forms of the whole ids, the way the parse
+/// refuses a repeated id — a typed `TEST.CAFÉ` (the command line
+/// uppercases the verb whole) reaches the declared `test.café` like the
+/// lower-case typing does, and both hand the bare declared id to the
+/// dispatch.
+#[test]
+fn the_plugincommand_route_resolves_a_multibyte_id_in_any_letter_case() {
+    let _declared = crate::plugin::writes::install_test_declarations(
+        "test.commands.plugin",
+        MULTIBYTE_DECLARATIONS,
+    );
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    for scheme in [
+        "plugincommand:test.commands.plugin:test.café",
+        "plugincommand:TEST.COMMANDS.PLUGIN:TEST.CAFÉ",
+    ] {
+        app.automation_op(&format!(r#"{{"op":"run","cmd":"{scheme}"}}"#));
+        let output = app.command_line.history.last().unwrap().text.clone();
+        // The route resolved the pair and handed the command to the
+        // dispatch: the answer names the bare DECLARED id, not the scheme.
+        assert!(output.contains("Unknown command: test.café"), "{scheme}: {output}");
+    }
+}
+
 /// The enablement: a declared command with kinds is enabled exactly while
 /// the selection carries one of them, through the ribbon's tool state; a
 /// universal command is never touched.

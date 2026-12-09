@@ -397,3 +397,21 @@ mod tests {
         assert!(radius_bulge(DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0), 9.0, true).is_none());
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    #[test]
+    fn a_radius_reads_units_and_a_pick_takes_a_point_with_units() {
+        let mut c = ParcelLayoutCommand::new(Tool::Curve2R, 5.0);
+        c.points.push(DVec3::ZERO);
+        let r = in_units(4, || c.on_text_input("2m"));
+        assert!(matches!(r, Some(CmdResult::NeedPoint)));
+        assert_eq!(c.last_radius, 2000.0);
+        // A typed point with units at a pick is handed on as a point.
+        let mut c = ParcelLayoutCommand::new(Tool::DeleteSub, 5.0);
+        assert!(in_units(4, || c.on_text_input("2m,30cm")).is_none());
+    }
+}

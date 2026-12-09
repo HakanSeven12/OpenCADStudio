@@ -239,3 +239,20 @@ impl crate::command::PickInjection for CorridorRangePickCommand {
         self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT")));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    #[test]
+    fn a_typed_station_reads_units() {
+        let mut c = CorridorRangePickCommand::new(Some(true), None, (0.0, 5000.0));
+        match in_units(4, || c.on_text_input("1m")) {
+            Some(CmdResult::Dispatch(s)) => {
+                assert_eq!(s, format!("{CORRIDOR_RANGE_PICKED} end 1000"))
+            }
+            _ => panic!("no station handed back"),
+        }
+    }
+}

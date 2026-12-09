@@ -281,3 +281,38 @@ impl CadCommand for DirectionPick {
         self.back(None)
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    fn dispatched(r: Option<CmdResult>) -> String {
+        match r {
+            Some(CmdResult::Dispatch(s)) => s,
+            _ => panic!("nothing handed back"),
+        }
+    }
+
+    #[test]
+    fn a_renumber_takes_arithmetic_and_refuses_a_fraction() {
+        let mut c = RenumberPrompt { row: 3, default: 1 };
+        assert_eq!(
+            dispatched(c.on_text_input("=2*3")),
+            format!("{RENUMBER_PICKED} 3 6")
+        );
+        assert!(matches!(
+            c.on_text_input("2.5"),
+            Some(CmdResult::ReportError(_))
+        ));
+    }
+
+    #[test]
+    fn a_typed_direction_is_in_degrees_unless_it_names_a_unit() {
+        let read = |text: &str| -> f64 {
+            let s = dispatched(DirectionPick::new("obs").on_text_input(text));
+            s.rsplit(' ').next().unwrap().parse().unwrap()
+        };
+        assert_eq!(read("=90/2"), 45.0);
+        assert!((read("100g") - 90.0).abs() < 1e-9);
+    }
+}

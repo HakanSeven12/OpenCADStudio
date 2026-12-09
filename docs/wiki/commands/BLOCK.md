@@ -7,7 +7,7 @@ ribbon: Insert tab › Block Definition panel; Draw tab › Block panel
 ## Usage
 1. Run the command. The **Block Definition** dialog opens. Objects you selected before are already taken as the block's objects.
 2. Enter the block **Name**.
-3. Set the **Base point**: type X, Y and Z, or click **Pick point** and pick it in the drawing. With **Specify On-screen** on, you pick it after you click OK.
+3. Set the **Base point**: type X, Y and Z, or click **Pick point** and pick it in the drawing. With **Specify On-screen** on, you pick it after you click OK. The X, Y and Z boxes take unit names and arithmetic (`2m+45cm`), in the drawing's unit; while a box's text does not read, it has a red edge, and resting the pointer on it shows why.
 4. Choose the **Objects**: click **Select objects** to select them in the drawing. With **Specify On-screen** on, you select them after you click OK.
 5. Choose what happens to the selected objects: **Retain**, **Convert to block** or **Delete**.
 6. Set the behavior and settings you need, then click **OK**.

@@ -1049,17 +1049,22 @@ fn options_card<'a>(palette: &'a BlockPalette) -> Element<'a, Message> {
     let grid_row = |name: String, value: Element<'a, Message>| {
         kit::row_view(kit::name_text(name), value, false, None)
     };
-    let num = |value: &'a str, f: fn(String) -> OptionMsg, enabled: bool| -> Element<'a, Message> {
+    // A scale is a factor, the rotation an angle: the box shows when its text
+    // does not read as one.
+    let num = |value: &'a str,
+               f: fn(String) -> OptionMsg,
+               enabled: bool,
+               kind: crate::entities::entry::EntryKind|
+     -> Element<'a, Message> {
         let mut input = text_input("", value)
             .size(crate::ui::style::text::UI)
             .line_height(crate::ui::style::text::line())
             .padding(kit::FIELD_PAD)
-            .width(Fill)
-            .style(kit::field_style);
+            .width(Fill);
         if enabled {
             input = input.on_input(move |v| pm(BlockPaletteMsg::Option(f(v))));
         }
-        input.into()
+        crate::ui::style::panel_look::number_checked(input, value, kind, kit::field_style)
     };
     let on_screen = || kit::value_cell(crate::t!("specified on screen").into_owned(), true);
     let mut content = column![kit::category_bar(
@@ -1105,7 +1110,12 @@ fn options_card<'a>(palette: &'a BlockPalette) -> Element<'a, Message> {
             if o.uniform {
                 content = content.push(grid_row(
                     crate::t!("Scale").into_owned(),
-                    num(&palette.option_text[0], OptionMsg::X, fields_on),
+                    num(
+                        &palette.option_text[0],
+                        OptionMsg::X,
+                        fields_on,
+                        crate::entities::entry::EntryKind::Scalar,
+                    ),
                 ));
             } else {
                 for (axis, i, f) in [
@@ -1115,7 +1125,12 @@ fn options_card<'a>(palette: &'a BlockPalette) -> Element<'a, Message> {
                 ] {
                     content = content.push(grid_row(
                         axis.to_string(),
-                        num(&palette.option_text[i], f, fields_on),
+                        num(
+                            &palette.option_text[i],
+                            f,
+                            fields_on,
+                            crate::entities::entry::EntryKind::Scalar,
+                        ),
                     ));
                 }
             }
@@ -1129,7 +1144,12 @@ fn options_card<'a>(palette: &'a BlockPalette) -> Element<'a, Message> {
         if !o.rotation {
             content = content.push(grid_row(
                 crate::t!("Angle").into_owned(),
-                num(&palette.option_text[3], OptionMsg::Angle, true),
+                num(
+                    &palette.option_text[3],
+                    OptionMsg::Angle,
+                    true,
+                    crate::entities::entry::EntryKind::Angle,
+                ),
             ));
         }
         content = content

@@ -14,6 +14,23 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The work folder a managed deployment names in its environment, if any.
+///
+/// `None`: not managed, every path is allowed. `Some(Err)`: managed but the
+/// folder is unusable, so every file is refused (the same fail-closed rule as
+/// the MCP adapter).
+pub fn work_folder() -> Option<Result<PathBuf, String>> {
+    (std::env::var("OPENAEC_BEHEERD").as_deref() == Ok("1")).then(|| {
+        std::env::var_os("OPENAEC_MAP")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| {
+                "managed mode without a work folder: OPENAEC_MAP is not an absolute path"
+                    .to_string()
+            })
+    })
+}
+
 /// Open `path` for reading, refusing anything that resolves outside `root`.
 pub fn open(root: &Path, path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().read(true).open(path)?;

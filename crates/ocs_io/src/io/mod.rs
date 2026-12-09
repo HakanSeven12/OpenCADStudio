@@ -519,6 +519,20 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
 }
 
 /// Load a DWG or DXF file directly from a path (auto-detect by extension).
+/// Open a source file for reading: inside the work folder in managed mode,
+/// plainly when it is off.
+#[cfg(not(target_arch = "wasm32"))]
+fn open_source(path: &Path) -> std::io::Result<std::fs::File> {
+    match confined::work_folder() {
+        Some(Ok(root)) => confined::open(&root, path),
+        Some(Err(why)) => Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            why,
+        )),
+        None => std::fs::File::open(path),
+    }
+}
+
 /// Peek at a file's leading bytes to tell a DWG (version tag "AC10xx") or an
 /// IFCCAD drawing (JSON or Zstd) from a DXF. Used for `.bak` copies, whose
 /// extension hides the real format.
@@ -527,7 +541,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
 pub fn sniff_dwg_or_dxf(path: &Path) -> String {
     use std::io::Read;
     let mut buf = [0u8; 64];
-    if let Ok(mut f) = std::fs::File::open(path) {
+    if let Ok(mut f) = open_source(path) {
         let _ = f.read(&mut buf);
     }
     sniff_dwg_or_dxf_bytes(&buf).to_string()
@@ -782,11 +796,16 @@ fn read_file_attempt(
         "dwg" | "dwt" | "dws" => read_dwg_path(path, progress, failsafe, low_memory_viewing),
         "dxf" => read_dxf_path(path, failsafe),
         other => match ocs_save::external_format(other) {
-            Some(format) => std::fs::read(path)
-                .map_err(|e| ReaderFailure::terminal(e.to_string()))
-                .and_then(|bytes| {
-                    ocs_save::read_external(format, &bytes).map_err(ReaderFailure::terminal)
-                }),
+            Some(format) => {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                open_source(path)
+                    .and_then(|mut file| file.read_to_end(&mut bytes))
+                    .map_err(|e| ReaderFailure::terminal(e.to_string()))
+                    .and_then(|_| {
+                        ocs_save::read_external(format, &bytes).map_err(ReaderFailure::terminal)
+                    })
+            }
             None => Err(ReaderFailure::terminal(format!(
                 "Unsupported file format: .{ext}"
             ))),
@@ -845,8 +864,9 @@ fn read_dwg_path(
         // in raises an in-page exception the process cannot catch. Both are
         // ordinary I/O errors through plain reads, so anything that can
         // fault — or refuses to open under a third-party lock — falls back
-        // to one in-memory snapshot read below.
-        if !cloud_placeholder(path) {
+        // to one in-memory snapshot read below. Managed mode always takes the
+        // snapshot: it is read through the verified handle.
+        if confined::work_folder().is_none() && !cloud_placeholder(path) {
             match document::acadrust::DwgReader::from_mmap(path).map(DwgReader::from) {
                 Ok(mut reader) => {
                     reader.options = options.clone();
@@ -953,18 +973,7 @@ impl std::io::Seek for DwgSnapshot {
 fn read_drawing_snapshot(path: &Path) -> std::io::Result<DwgSnapshot> {
     use std::io::{Read, Seek};
 
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        };
-        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
-    }
-
-    let mut source = options.open(path)?;
+    let mut source = open_source(path)?;
     const MAX_HEAP_SNAPSHOT_BYTES: u64 = 32 << 20;
     if source
         .metadata()
@@ -994,7 +1003,17 @@ fn read_dxf_path(path: &Path, failsafe: bool) -> Result<document::ReadOutcome, R
         failsafe,
         ..DxfReaderConfiguration::default()
     };
-    match DxfReader::from_file(path) {
+    // Managed mode reads through the verified handle, never by path.
+    let opened = if confined::work_folder().is_some() {
+        read_drawing_snapshot(path)
+            .map_err(|error| ReaderFailure::terminal(error.to_string()))
+            .and_then(|snapshot| {
+                DxfReader::from_reader(snapshot).map_err(ReaderFailure::from_reader)
+            })
+    } else {
+        DxfReader::from_file(path).map_err(ReaderFailure::from_reader)
+    };
+    match opened {
         Ok(reader) => reader
             .with_configuration(config)
             .read_with_stats()
@@ -1002,8 +1021,7 @@ fn read_dxf_path(path: &Path, failsafe: bool) -> Result<document::ReadOutcome, R
         Err(open_err) => {
             // Fall back to a shared-read snapshot when another editor holds
             // the DXF open (e.g. Windows sharing lock).
-            let snapshot = read_drawing_snapshot(path)
-                .map_err(|_| ReaderFailure::from_reader(open_err))?;
+            let snapshot = read_drawing_snapshot(path).map_err(|_| open_err)?;
             DxfReader::from_reader(snapshot)
                 .map_err(ReaderFailure::from_reader)?
                 .with_configuration(config)

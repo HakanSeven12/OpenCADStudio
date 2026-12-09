@@ -976,13 +976,24 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
     // The tree lists the distinct lowercased layers of the selected objects, so
     // the key folds that set: one more object on a layer already listed changes
     // nothing, while the set itself hashes in order like the rebuilt row does.
-    let mut selected: Vec<String> = scene
+    // This runs on every app message while the Layers panel is open, so it
+    // hashes each layer name's lowercased chars in place (one u64 per object,
+    // no per-object String allocation) and dedups the hashes.
+    let mut selected: Vec<u64> = scene
         .session.selection_set.selected
         .iter()
         .filter_map(|handle| scene.session.document.get_entity(*handle))
-        .map(|entity| entity.common().layer.to_lowercase())
+        .map(|entity| {
+            let mut name_hasher = std::collections::hash_map::DefaultHasher::new();
+            for ch in entity.common().layer.chars() {
+                for lower in ch.to_lowercase() {
+                    lower.hash(&mut name_hasher);
+                }
+            }
+            name_hasher.finish()
+        })
         .collect();
-    selected.sort();
+    selected.sort_unstable();
     selected.dedup();
     selected.hash(&mut hasher);
     for layer in scene.session.document.layers.iter() {

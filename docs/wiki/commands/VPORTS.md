@@ -29,6 +29,6 @@ On a paper layout:
 ## Notes
 - The ribbon's **Viewport Configuration** drop-down offers the model space layouts by picture (Single, Two: Vertical, Two: Horizontal, Three: Right/Left/Above/Below/Vertical/Horizontal, Four: Equal).
 - On a paper layout, the preset arrangements and **RESTORE** erase the layout's existing viewports first. If any of them is on a locked layer, nothing changes.
-- `-VPORTS` does the same and suits scripts.
+- `-VPORTS` does the same and suits scripts. After it, [`CVPORT`](CVPORT-System-Variable) makes one of the new model viewports current, so a script can give each its own view.
 - The command is not available inside the block editor.
 - To type an option and its name on one line, start the line with `>` so that Space does not end the entry, for example `>VPORTS SAVE Plan`.

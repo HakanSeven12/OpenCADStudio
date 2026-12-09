@@ -29,6 +29,23 @@ fn arch_normal_values_unchanged() {
     assert_eq!(format_architectural(-30.25, 4, 2, 1), "-2'-6 1/4\"");
 }
 
+// DIMZIN's low two bits pick the zero feet and inches; 4 and 8 are the
+// decimal flags on top. ISO-25's DIMZIN 8 suppresses both as 0 does.
+#[test]
+fn arch_zero_feet_and_inches_follow_the_low_dimzin_bits() {
+    for zin in [0, 4, 8, 12] {
+        assert_eq!(format_architectural(6.0, 4, 2, zin), "6\"", "DIMZIN {zin}");
+        assert_eq!(format_architectural(36.0, 4, 2, zin), "3'", "DIMZIN {zin}");
+    }
+    // 1 + 8 shows both, 2 + 8 drops zero inches, 3 + 8 drops zero feet.
+    assert_eq!(format_architectural(6.0, 4, 2, 9), "0'-6\"");
+    assert_eq!(format_architectural(36.0, 4, 2, 9), "3'-0\"");
+    assert_eq!(format_architectural(6.0, 4, 2, 10), "0'-6\"");
+    assert_eq!(format_architectural(36.0, 4, 2, 10), "3'");
+    assert_eq!(format_architectural(6.0, 4, 2, 11), "6\"");
+    assert_eq!(format_architectural(36.0, 4, 2, 11), "3'-0\"");
+}
+
 // Same carry bug lived in the plain fractional formatter.
 #[test]
 fn fractional_carries_up() {

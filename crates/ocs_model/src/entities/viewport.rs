@@ -1,7 +1,7 @@
 use document::entities::{Viewport, ViewportRenderMode};
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, parse_f64, ro_prop as ro, square_grip,
+    center_grip, edit_prop as edit, parse_prop, ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::transform::EntityTransform;
 
@@ -328,7 +328,19 @@ fn apply_geom_prop(vp: &mut Viewport, field: &str, value: &str) {
     }
 
     // Numeric fields.
-    let Some(v) = parse_f64(value) else { return };
+    // A lens length is in millimetres of a camera, not drawing units; a UCS
+    // axis has no unit.
+    let kind = match field {
+        "vscale" | "vp_lens" => PropKind::Factor,
+        "vp_ucs_xx" | "vp_ucs_xy" | "vp_ucs_xz" | "vp_ucs_yx" | "vp_ucs_yy" | "vp_ucs_yz" => {
+            PropKind::Factor
+        }
+        "vp_snap_ang" | "vp_twist" => PropKind::Angle,
+        _ => PropKind::Length,
+    };
+    let Some(v) = parse_prop(value, kind) else {
+        return;
+    };
     match field {
         "center_x" => vp.center.x = v,
         "center_y" => vp.center.y = v,

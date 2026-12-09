@@ -636,7 +636,9 @@ impl PropertyEditable for Tolerance {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let Some(v) =
+            crate::entities::common::parse_prop(value, crate::entities::common::PropKind::Length)
+        else {
             return;
         };
         match field {

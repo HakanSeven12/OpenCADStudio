@@ -1,7 +1,9 @@
 use crate::t;
 use document::entities::{SectionSymbol, ViewBorder};
 
-use crate::entities::common::{edit_angle_prop, edit_prop, parse_f64, ro_prop, square_grip};
+use crate::entities::common::{
+    edit_angle_prop, edit_prop, parse_prop, ro_prop, square_grip, PropKind,
+};
 use crate::entities::traits::{Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;
 use crate::entities::object::{GripApply, GripDef, PropSection};
@@ -148,7 +150,7 @@ impl PropertyEditable for SectionSymbol {
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
         if field == "section_scale" {
-            if let Some(value) = parse_f64(value) {
+            if let Some(value) = parse_prop(value, PropKind::Factor) {
                 self.symbol_scale = value.max(0.0);
             }
         }
@@ -251,7 +253,12 @@ impl PropertyEditable for ViewBorder {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Some(value) = parse_f64(value) else {
+        let kind = match field {
+            "view_border_scale" => PropKind::Factor,
+            "view_border_rotation" => PropKind::Angle,
+            _ => PropKind::Length,
+        };
+        let Some(value) = parse_prop(value, kind) else {
             return;
         };
         match field {

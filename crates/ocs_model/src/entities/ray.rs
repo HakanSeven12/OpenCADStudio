@@ -144,7 +144,11 @@ impl PropertyEditable for Ray {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let kind = match field {
+            "ray_dx" | "ray_dy" | "ray_dz" => crate::entities::common::PropKind::Factor,
+            _ => crate::entities::common::PropKind::Length,
+        };
+        let Some(v) = crate::entities::common::parse_prop(value, kind) else {
             return;
         };
         match field {
@@ -298,7 +302,9 @@ impl PropertyEditable for XLine {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let Some(v) =
+            crate::entities::common::parse_prop(value, crate::entities::common::PropKind::Length)
+        else {
             return;
         };
         match field {

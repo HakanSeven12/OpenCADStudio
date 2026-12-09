@@ -1680,6 +1680,14 @@ fn render_cond(
     }
 
     for elem in &elements[1..] {
+        if let LispForm::LineComment { text, newlines_before: 0 } = elem {
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
+            out.push_str(text);
+            out.push('\n');
+            continue;
+        }
         if !out.ends_with('\n') {
             out.push('\n');
         }
@@ -1895,7 +1903,6 @@ fn render_if(
                     } else {
                         render_form_reflowed(elem, out, options);
                     }
-                    out.push('\n');
                 } else {
                     if !out.ends_with('\n') {
                         out.push('\n');
@@ -2683,7 +2690,14 @@ dist   (  distance   pt1   pt2  )
         // 4. Comments inside (if ...), (defun ...), (setq ...), and short lists are preserved
         let commented = "(if (= x 1) ; test\n  (princ 1) ; then\n  (princ 2))";
         let fmt_commented = format_lisp_code(commented);
-        assert!(fmt_commented.contains("; test") && fmt_commented.contains("; then"), "{fmt_commented}");
+        assert!(
+            fmt_commented.contains("(if (= x 1) ; test\n"),
+            "inline condition comment should stay on same line:\n{fmt_commented}"
+        );
+        assert!(fmt_commented.contains("; then"), "{fmt_commented}");
+
+        let fmt_cond = format_lisp_code("(cond ; header\n  ((= a 1) 2))");
+        assert!(fmt_cond.starts_with("(cond ; header\n"), "{fmt_cond}");
 
         let setq_bc = "(setq a 1 ;| mid |; b 2)";
         let fmt_bc = format_lisp_code(setq_bc);

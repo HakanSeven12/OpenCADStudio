@@ -627,3 +627,48 @@ mod tests {
         assert!((p.x - 200.0).abs() < 1e-9 && (p.y - 80.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn run(c: &mut CreatePointManualCommand, inputs: &[&str]) -> Vec<CmdResult> {
+        inputs.iter().map(|i| c.on_text_input(i).unwrap()).collect()
+    }
+
+    #[test]
+    fn northing_easting_and_elevation_read_units() {
+        let r = in_units(4, || {
+            run(
+                &mut CreatePointManualCommand::with_mode(Mode::NorthingEasting),
+                &["1cm", "=2*3", "", "1m"],
+            )
+        });
+        match &r[3] {
+            CmdResult::Edit(DocumentEdit::AddCogoPoint {
+                position,
+                elevation,
+                ..
+            }) => {
+                assert_eq!((position.x, position.y), (6.0, 10.0));
+                assert_eq!(*elevation, Some(1000.0));
+            }
+            _ => panic!("no point"),
+        }
+    }
+
+    #[test]
+    fn an_azimuth_takes_arithmetic_and_a_distance_units() {
+        // As "1" and "45" in the direction test: (10.7854, 64.9931).
+        let mut c = CreatePointManualCommand::with_mode(Mode::Azimuth);
+        c.on_point(DVec3::new(10.0, 20.0, 0.0));
+        let r = in_units(4, || run(&mut c, &["=2/2", "4.5cm", "", ""]));
+        match &r[3] {
+            CmdResult::Edit(DocumentEdit::AddCogoPoint { position: p, .. }) => {
+                assert!((p.x - 10.7854).abs() < 1e-4 && (p.y - 64.9931).abs() < 1e-4)
+            }
+            _ => panic!("no point"),
+        }
+    }
+}

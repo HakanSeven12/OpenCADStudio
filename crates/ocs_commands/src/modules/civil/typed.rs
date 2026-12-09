@@ -44,3 +44,44 @@ pub(super) fn spaced_dms(text: &str) -> Option<f64> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    #[test]
+    fn civil_values_read_units_and_arithmetic() {
+        in_units(4, || {
+            assert_eq!(length("1cm"), Some(10.0));
+            assert_eq!(factor("=1/2"), Some(0.5));
+            assert_eq!(factor("2m"), None);
+            assert_eq!(whole("=2*3"), Some(6));
+            assert_eq!(whole("-2"), Some(-2));
+            assert_eq!(whole("2.5"), None);
+        });
+    }
+
+    #[test]
+    fn a_civil_angle_is_in_degrees_unless_it_names_a_unit() {
+        // In a drawing that shows radians, a plain number is still degrees.
+        let saved = unit_context();
+        set_unit_context(UnitContext { aunits: 3, ..saved });
+        let read = (
+            degrees("45"),
+            degrees("=90/2"),
+            degrees("100g"),
+            degrees("2m"),
+            spaced_dms("45 30"),
+            spaced_dms("=90/2"),
+        );
+        set_unit_context(saved);
+        assert_eq!(read.0, Some(45.0));
+        assert_eq!(read.1, Some(45.0));
+        assert!((read.2.unwrap() - 90.0).abs() < 1e-9);
+        assert_eq!(read.3, None);
+        assert!((read.4.unwrap() - 45.5).abs() < 1e-12);
+        assert_eq!(read.5, Some(45.0));
+    }
+}

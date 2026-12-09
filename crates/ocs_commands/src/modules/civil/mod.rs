@@ -21,6 +21,7 @@ pub mod cloud_pick;
 pub mod traverse;
 pub mod traverse_pick;
 pub mod parcel_layout;
+pub mod parcel_solve;
 
 pub struct CivilModule;
 

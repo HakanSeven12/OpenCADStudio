@@ -700,3 +700,6 @@ rfd = "0.18"
 
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
+
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { path = "../cadcodec-parcel-subent" }

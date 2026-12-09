@@ -17,6 +17,16 @@ pub const LAYOUT_TOOL: &str = "_PARCELLAYOUT_TOOL";
 pub const LAYOUT_PICK: &str = "_PARCELLAYOUT_PICK";
 /// Parcel Union's parcels were picked (Enter): the union is made.
 pub const LAYOUT_JOIN: &str = "_PARCELLAYOUT_JOIN";
+/// A slide or swing line asked for: `<tool> <parcel hex> <x> <y> <line hex>
+/// <start x> <start y> <end x> <end y> A <degrees> | S <x> <y> | P <x> <y>`.
+pub const LAYOUT_SOLVE: &str = "_PARCELLAYOUT_SOLVE";
+/// Accept result answered: `Y` or `N`.
+pub const LAYOUT_ACCEPT: &str = "_PARCELLAYOUT_ACCEPT";
+/// A free form line: `<x> <y> P` (square to the boundary), `A <radians>`
+/// or `T <x> <y>` (toward a point).
+pub const LAYOUT_FREE: &str = "_PARCELLAYOUT_FREE";
+/// A PI tool's point: `<tool> <lot line hex> <x> <y> [distance]`.
+pub const LAYOUT_PI: &str = "_PARCELLAYOUT_PI";
 
 /// The drawing tools this command runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +48,68 @@ pub enum Tool {
     UnionJoin,
     /// "Select Parcel:" (Dissolve Parcel Union).
     Dissolve,
+    SlideCreate,
+    SlideEdit,
+    SwingCreate,
+    SwingEdit,
+    FreeForm,
+    InsertPi,
+    DeletePi,
+    BreakPi,
+}
+
+/// Where a slide, swing, free form or PI tool stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// "Select parcel to be subdivided or [Pick]:".
+    Parcel,
+    /// "Pick a point within the parcel to be subdivided or [Select]:".
+    PickInside,
+    /// "Select attached lot line to adjust:".
+    AttachedLine,
+    /// "Select a parcel to adjust:".
+    AdjustParcel,
+    FrontStart,
+    FrontEnd,
+    /// "Specify angle or [Bearing/aZimuth]:".
+    Angle,
+    /// "Specify swing point:".
+    Swing,
+    /// "Adjust parcel layout parameters or [Angle/eXit] <eXit>:".
+    NoSolution,
+    /// "Accept result? [Yes/No] <Yes>:".
+    Accept,
+    /// "Select attachment point:".
+    Attach,
+    /// "Specify lot line direction ( ENTER for perpendicular ) or
+    /// [Bearing/aZimuth]:".
+    Direction,
+    /// "Select lot line:".
+    LotLine,
+    /// "Pick point near PI to insert/delete/split:".
+    PiPoint,
+    /// "Enter distance by which to split PI:".
+    SplitDistance,
+    /// "Specify quadrant (1-4) or [aZimuth/Angle]:" (the Bearing option of
+    /// the angle or direction prompt).
+    Quadrant,
+    /// "Specify bearing at start point or [aZimuth/Angle]:".
+    Bearing,
+    /// "Specify azimuth or [Bearing/Angle]:".
+    Azimuth,
+}
+
+/// What a slide, swing, free form or PI tool has taken so far.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Picks {
+    /// The parcel's pick (its record, or 0 with the point inside it).
+    pub parcel: Option<(u64, DVec3)>,
+    /// The attached lot line to adjust, or the lot line a PI tool works on.
+    pub line: u64,
+    pub start: Option<DVec3>,
+    pub end: Option<DVec3>,
+    /// The free form line's attachment point, or the PI to split.
+    pub at: Option<DVec3>,
 }
 
 impl Tool {
@@ -52,6 +124,14 @@ impl Tool {
             "UNION" => Tool::Union,
             "UNIONJOIN" => Tool::UnionJoin,
             "DISSOLVE" => Tool::Dissolve,
+            "SLIDECREATE" => Tool::SlideCreate,
+            "SLIDEEDIT" => Tool::SlideEdit,
+            "SWINGCREATE" => Tool::SwingCreate,
+            "SWINGEDIT" => Tool::SwingEdit,
+            "FREEFORM" => Tool::FreeForm,
+            "INSERTPI" => Tool::InsertPi,
+            "DELETEPI" => Tool::DeletePi,
+            "BREAKPI" => Tool::BreakPi,
             _ => return None,
         })
     }
@@ -59,6 +139,26 @@ impl Tool {
     /// A tool that picks lot line pieces or parcels rather than points.
     pub fn picks(self) -> bool {
         matches!(self, Tool::DeleteSub | Tool::PickSub | Tool::Union | Tool::UnionJoin | Tool::Dissolve)
+    }
+
+    /// A tool that edits what is there rather than drawing a new lot line
+    /// (Create Parcels - Layout is not asked first).
+    pub fn edits(self) -> bool {
+        self.picks() || matches!(self, Tool::SlideEdit | Tool::SwingEdit | Tool::InsertPi | Tool::DeletePi | Tool::BreakPi)
+    }
+
+    /// The step the tool starts at.
+    pub fn first_step(self) -> Step {
+        match self {
+            Tool::SlideEdit | Tool::SwingEdit => Step::AttachedLine,
+            Tool::FreeForm => Step::Attach,
+            Tool::InsertPi | Tool::DeletePi | Tool::BreakPi => Step::LotLine,
+            _ => Step::Parcel,
+        }
+    }
+
+    fn slide(self) -> bool {
+        matches!(self, Tool::SlideCreate | Tool::SlideEdit)
     }
 
     pub fn keyword(self) -> &'static str {
@@ -73,6 +173,14 @@ impl Tool {
             Tool::Union => "UNION",
             Tool::UnionJoin => "UNIONJOIN",
             Tool::Dissolve => "DISSOLVE",
+            Tool::SlideCreate => "SLIDECREATE",
+            Tool::SlideEdit => "SLIDEEDIT",
+            Tool::SwingCreate => "SWINGCREATE",
+            Tool::SwingEdit => "SWINGEDIT",
+            Tool::FreeForm => "FREEFORM",
+            Tool::InsertPi => "INSERTPI",
+            Tool::DeletePi => "DELETEPI",
+            Tool::BreakPi => "BREAKPI",
         }
     }
 }
@@ -98,11 +206,244 @@ pub struct ParcelLayoutCommand {
     radius: Radius,
     /// The radius Two points and radius offered last (drawing units).
     last_radius: f64,
+    step: Step,
+    picks: Picks,
+    /// The bearing's quadrant (1 NE, 2 SE, 3 SW, 4 NW).
+    quadrant: u8,
 }
 
 impl ParcelLayoutCommand {
     pub fn new(tool: Tool, last_radius: f64) -> Self {
-        ParcelLayoutCommand { tool, points: Vec::new(), radius: Radius::Asking, last_radius }
+        ParcelLayoutCommand { tool, points: Vec::new(), radius: Radius::Asking, last_radius, step: tool.first_step(), picks: Picks::default(), quadrant: 1 }
+    }
+
+    /// The tool at `step` with what it has taken (the application hands a
+    /// tool back after a pick it checked or a line it solved).
+    pub fn at(tool: Tool, step: Step, picks: Picks, last_radius: f64) -> Self {
+        ParcelLayoutCommand { step, picks, ..Self::new(tool, last_radius) }
+    }
+
+    /// A step of the slide, swing, free form and PI tools.
+    fn stepped(&self) -> bool {
+        matches!(self.tool, Tool::SlideCreate | Tool::SlideEdit | Tool::SwingCreate | Tool::SwingEdit | Tool::FreeForm | Tool::InsertPi | Tool::DeletePi | Tool::BreakPi)
+    }
+
+    fn solve(&self, how: String) -> CmdResult {
+        let p = &self.picks;
+        let (parcel, at) = p.parcel.unwrap_or((0, DVec3::ZERO));
+        let (a, b) = (p.start.unwrap_or_default(), p.end.unwrap_or_default());
+        CmdResult::Dispatch(format!("{LAYOUT_SOLVE} {} {parcel:X} {} {} {:X} {} {} {} {} {how}", self.tool.keyword(), at.x, at.y, p.line, a.x, a.y, b.x, b.y))
+    }
+
+    fn step_prompt(&self) -> String {
+        match self.step {
+            Step::Parcel => crate::t!("Select parcel to be subdivided or [Pick]:").into_owned(),
+            Step::PickInside => crate::t!("Pick a point within the parcel to be subdivided or [Select]:").into_owned(),
+            Step::AttachedLine => crate::t!("Select attached lot line to adjust:").into_owned(),
+            Step::AdjustParcel => crate::t!("Select a parcel to adjust:").into_owned(),
+            Step::FrontStart => crate::t!("Select start point on frontage:").into_owned(),
+            Step::FrontEnd => crate::t!("Select end point on frontage:").into_owned(),
+            Step::Angle => crate::t!("Specify angle or [Bearing/aZimuth]:").into_owned(),
+            Step::Swing => crate::t!("Specify swing point:").into_owned(),
+            Step::NoSolution => crate::t!("Adjust parcel layout parameters or [Angle/eXit] <eXit>:").into_owned(),
+            Step::Accept => crate::t!("Accept result? [Yes/No] <Yes>:").into_owned(),
+            Step::Attach => crate::t!("Select attachment point:").into_owned(),
+            Step::Direction => crate::t!("Specify lot line direction ( ENTER for perpendicular ) or [Bearing/aZimuth]:").into_owned(),
+            Step::LotLine => crate::t!("Select lot line:").into_owned(),
+            Step::PiPoint => match self.tool {
+                Tool::InsertPi => crate::t!("Pick point near PI to insert:").into_owned(),
+                Tool::DeletePi => crate::t!("Pick point near PI to delete:").into_owned(),
+                _ => crate::t!("Pick point near PI to split:").into_owned(),
+            },
+            Step::SplitDistance => crate::t!("Enter distance by which to split PI:").into_owned(),
+            Step::Quadrant => format!("{}\n{}", crate::t!("Quadrants - NE = 1, SE = 2, SW = 3, NW = 4"), crate::t!("Specify quadrant (1-4) or [aZimuth/Angle]:")),
+            Step::Bearing => crate::t!("Specify bearing at start point or [aZimuth/Angle]:").into_owned(),
+            Step::Azimuth => crate::t!("Specify azimuth or [Bearing/Angle]:").into_owned(),
+        }
+    }
+
+    /// The prompt the Angle option goes back to.
+    fn angle_step(&self) -> Step {
+        if self.tool == Tool::FreeForm { Step::Direction } else { Step::Angle }
+    }
+
+    /// A direction given as a bearing or azimuth (degrees clockwise from
+    /// north): the slide line's or free form line's direction, measured
+    /// counterclockwise from east.
+    fn absolute(&self, azimuth: f64) -> CmdResult {
+        let angle = (90.0 - azimuth).to_radians();
+        if self.tool == Tool::FreeForm {
+            let at = self.picks.at.unwrap_or_default();
+            CmdResult::Dispatch(format!("{LAYOUT_FREE} {} {} A {angle}", at.x, at.y))
+        } else {
+            self.solve(format!("D {angle}"))
+        }
+    }
+
+    fn step_options(&self) -> Vec<CmdOption> {
+        let o = |label: &str, key: &str| CmdOption::new(label, key);
+        match self.step {
+            Step::Parcel => vec![o("Pick", "P")],
+            Step::PickInside => vec![o("Select", "S")],
+            Step::NoSolution => vec![o("Angle", "A"), o("eXit", "X")],
+            Step::Angle | Step::Direction => vec![o("Bearing", "B"), o("aZimuth", "Z")],
+            Step::Quadrant | Step::Bearing => vec![o("aZimuth", "Z"), o("Angle", "A")],
+            Step::Azimuth => vec![o("Bearing", "B"), o("Angle", "A")],
+            Step::Accept => vec![o("Yes", "Y"), o("No", "N")],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The step after the frontage: the slide line's angle or the swing
+    /// point.
+    fn after_frontage(&self) -> Step {
+        if self.tool.slide() { Step::Angle } else { Step::Swing }
+    }
+
+    /// Typed text at a step of the slide, swing, free form and PI tools.
+    fn step_text(&mut self, typed: &str, number: Option<f64>, coordinate: bool) -> Option<CmdResult> {
+        let invalid_selection = |what: &str| Some(CmdResult::ReportError(format!("{}\n{}", crate::t!("*Invalid selection*"), what)));
+        let point_required = || Some(CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned()));
+        match self.step {
+            Step::Parcel => match typed {
+                "P" | "PICK" => {
+                    self.step = Step::PickInside;
+                    Some(CmdResult::NeedPoint)
+                }
+                _ if coordinate => None,
+                _ => invalid_selection(&crate::t!("Expects a point or Last/Pick]:")),
+            },
+            Step::PickInside => match typed {
+                "S" | "SELECT" => {
+                    self.step = Step::Parcel;
+                    Some(CmdResult::NeedPoint)
+                }
+                _ if coordinate => None,
+                _ => point_required(),
+            },
+            Step::AttachedLine | Step::LotLine if !coordinate => invalid_selection(&crate::t!("Expects a point or Last/FIlter")),
+            Step::Angle | Step::Direction | Step::Quadrant | Step::Bearing | Step::Azimuth if matches!(typed, "B" | "BEARING") && self.step != Step::Bearing && self.step != Step::Quadrant => {
+                self.step = Step::Quadrant;
+                Some(CmdResult::NeedPoint)
+            }
+            Step::Angle | Step::Direction | Step::Quadrant | Step::Bearing if matches!(typed, "Z" | "AZIMUTH") => {
+                self.step = Step::Azimuth;
+                Some(CmdResult::NeedPoint)
+            }
+            Step::Quadrant | Step::Bearing | Step::Azimuth if matches!(typed, "A" | "ANGLE") => {
+                self.step = self.angle_step();
+                Some(CmdResult::NeedPoint)
+            }
+            Step::Quadrant => match typed.parse::<u8>() {
+                Ok(q @ 1..=4) => {
+                    self.quadrant = q;
+                    self.step = Step::Bearing;
+                    Some(CmdResult::NeedPoint)
+                }
+                _ => Some(CmdResult::ReportError(crate::t!("Invalid quadrant. Please try again").into_owned())),
+            },
+            Step::Bearing => match number.filter(|b| !coordinate && (0.0..=90.0).contains(b)) {
+                Some(b) => {
+                    let azimuth = match self.quadrant {
+                        1 => b,
+                        2 => 180.0 - b,
+                        3 => 180.0 + b,
+                        _ => 360.0 - b,
+                    };
+                    Some(self.absolute(azimuth))
+                }
+                None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+            },
+            Step::Azimuth => match number.filter(|_| !coordinate) {
+                Some(z) => Some(self.absolute(z)),
+                None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+            },
+            Step::Angle => match number {
+                Some(deg) if !coordinate => Some(self.solve(format!("A {deg}"))),
+                _ if coordinate => None,
+                _ => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+            },
+            Step::NoSolution => match typed {
+                "A" | "ANGLE" => {
+                    self.step = self.after_frontage();
+                    Some(CmdResult::NeedPoint)
+                }
+                "X" | "EXIT" => {
+                    self.step = self.tool.first_step();
+                    self.picks = Picks::default();
+                    Some(CmdResult::NeedPoint)
+                }
+                _ => Some(CmdResult::ReportError(format!("{}\n{}", crate::t!("Invalid option keyword."), crate::t!("No solution found.")))),
+            },
+            Step::Accept => match typed {
+                "Y" | "YES" => Some(CmdResult::Dispatch(format!("{LAYOUT_ACCEPT} Y"))),
+                // Measured: No asks for the angle (or swing point) again.
+                "N" | "NO" => {
+                    self.step = self.after_frontage();
+                    Some(CmdResult::Dispatch(format!("{LAYOUT_ACCEPT} N")))
+                }
+                _ => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
+            },
+            Step::Direction => match number {
+                Some(deg) if !coordinate => {
+                    let at = self.picks.at.unwrap_or_default();
+                    Some(CmdResult::Dispatch(format!("{LAYOUT_FREE} {} {} A {}", at.x, at.y, deg.to_radians())))
+                }
+                _ if coordinate => None,
+                _ => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+            },
+            Step::SplitDistance => match number.filter(|d| *d > 0.0 && !coordinate) {
+                Some(d) => {
+                    let at = self.picks.at.unwrap_or_default();
+                    Some(CmdResult::Dispatch(format!("{LAYOUT_PI} BREAKPI {:X} {} {} {d}", self.picks.line, at.x, at.y)))
+                }
+                None if coordinate => None,
+                None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+            },
+            _ if coordinate => None,
+            _ => point_required(),
+        }
+    }
+
+    /// A point at a step of the slide, swing, free form and PI tools.
+    fn step_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.step {
+            Step::PickInside => {
+                self.picks.parcel = Some((0, pt));
+                self.step = Step::FrontStart;
+            }
+            Step::AdjustParcel => {
+                self.picks.parcel = Some((0, pt));
+                self.step = Step::FrontStart;
+            }
+            Step::FrontStart => {
+                self.picks.start = Some(pt);
+                self.step = Step::FrontEnd;
+            }
+            Step::FrontEnd => {
+                self.picks.end = Some(pt);
+                self.step = self.after_frontage();
+            }
+            // A point gives the angle of the line toward it from the
+            // frontage's start.
+            Step::Angle => return self.solve(format!("P {} {}", pt.x, pt.y)),
+            Step::Swing => return self.solve(format!("S {} {}", pt.x, pt.y)),
+            Step::Attach => {
+                self.picks.at = Some(pt);
+                self.step = Step::Direction;
+            }
+            Step::Direction => {
+                let at = self.picks.at.unwrap_or_default();
+                return CmdResult::Dispatch(format!("{LAYOUT_FREE} {} {} T {} {}", at.x, at.y, pt.x, pt.y));
+            }
+            Step::PiPoint if self.tool == Tool::BreakPi => {
+                self.picks.at = Some(pt);
+                self.step = Step::SplitDistance;
+            }
+            Step::PiPoint => return CmdResult::Dispatch(format!("{LAYOUT_PI} {} {:X} {} {}", self.tool.keyword(), self.picks.line, pt.x, pt.y)),
+            _ => {}
+        }
+        CmdResult::NeedPoint
     }
 
     fn add(&self, points: &[(DVec3, f64)], closed: bool) -> CmdResult {
@@ -124,6 +465,13 @@ impl ParcelLayoutCommand {
 
     fn radius_text(&self) -> String {
         format!("{:.3}m", self.last_radius)
+    }
+
+    /// The degree of curvature of the last radius (arc definition: the
+    /// angle a 100-unit arc subtends), as the prompt offers it.
+    fn degree_text(&self) -> String {
+        let d = if self.last_radius > 0.0 { 100.0 * 180.0 / (std::f64::consts::PI * self.last_radius) } else { 0.0 };
+        format!("{d:.4}")
     }
 }
 
@@ -163,6 +511,9 @@ impl CadCommand for ParcelLayoutCommand {
 
     fn prompt(&self) -> String {
         let n = self.points.len();
+        if self.stepped() {
+            return self.step_prompt();
+        }
         match self.tool {
             Tool::Idle => crate::t!("Select from the layout tools or [eXit]:").into_owned(),
             Tool::DeleteSub => crate::t!("Select subentity to remove:").into_owned(),
@@ -177,19 +528,24 @@ impl CadCommand for ParcelLayoutCommand {
             Tool::Curve2R => match self.radius {
                 Radius::Asking => crate::tf!("Specify radius or [Degree of curvature] <{}>:", self.radius_text()).into_owned(),
                 Radius::SecondPoint(_) => crate::tf!("Specify second point or [Degree of curvature] <{}>:", self.radius_text()).into_owned(),
-                Radius::Degree => crate::t!("Specify degree of curvature:").into_owned(),
+                Radius::Degree => crate::tf!("Specify degree of curvature or [Radius] <{} (d)>:", self.degree_text()).into_owned(),
                 Radius::Direction(_) => crate::t!("Specify curve direction [Clockwise/cOunterclockwise] <Clockwise>:").into_owned(),
                 Radius::End(..) => crate::t!("Specify end point:").into_owned(),
             },
+            _ => self.step_prompt(),
         }
     }
 
     fn options(&self) -> Vec<CmdOption> {
         let o = |label: &str, key: &str| CmdOption::new(label, key);
+        if self.stepped() {
+            return self.step_options();
+        }
         match (self.tool, self.radius) {
             (Tool::Idle, _) => vec![o("eXit", "X")],
             (Tool::Curve2R, Radius::Asking | Radius::SecondPoint(_)) if !self.points.is_empty() => vec![o("Degree of curvature", "D")],
             (Tool::Curve2R, Radius::Direction(_)) => vec![o("Clockwise", "C"), o("cOunterclockwise", "O")],
+            (Tool::Curve2R, Radius::Degree) => vec![o("Radius", "R")],
             _ => Vec::new(),
         }
     }
@@ -199,12 +555,17 @@ impl CadCommand for ParcelLayoutCommand {
     }
 
     fn needs_entity_pick(&self) -> bool {
-        self.tool.picks()
+        self.tool.picks() || (self.stepped() && matches!(self.step, Step::Parcel | Step::AttachedLine | Step::LotLine))
     }
 
     /// The pick goes to the application, which finds the lot line piece or
     /// parcel under it.
     fn on_entity_pick(&mut self, handle: document::Handle, pt: DVec3) -> CmdResult {
+        if self.stepped() && self.step == Step::Parcel {
+            self.picks.parcel = Some((handle.value(), pt));
+            self.step = Step::FrontStart;
+            return CmdResult::NeedPoint;
+        }
         CmdResult::Dispatch(format!("{LAYOUT_PICK} {} {:X} {} {}", self.tool.keyword(), handle.value(), pt.x, pt.y))
     }
 
@@ -215,6 +576,9 @@ impl CadCommand for ParcelLayoutCommand {
         }
         let number = typed.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite());
         let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        if self.stepped() {
+            return self.step_text(&typed, number, coordinate);
+        }
         match self.tool {
             Tool::Idle => match typed.as_str() {
                 "X" | "EXIT" => Some(CmdResult::Dispatch(LAYOUT_END.to_string())),
@@ -235,6 +599,10 @@ impl CadCommand for ParcelLayoutCommand {
                     None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
                 },
                 Radius::SecondPoint(_) if !coordinate => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
+                Radius::Degree if typed == "R" || typed == "RADIUS" => {
+                    self.radius = Radius::Asking;
+                    Some(CmdResult::NeedPoint)
+                }
                 Radius::Degree => match number.filter(|v| *v > 0.0) {
                     // Arc definition: the angle a 100-unit arc subtends.
                     Some(d) => {
@@ -265,9 +633,11 @@ impl CadCommand for ParcelLayoutCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if self.stepped() {
+            return self.step_point(pt);
+        }
         match self.tool {
             Tool::Idle => CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned()),
-            Tool::DeleteSub | Tool::PickSub | Tool::Union | Tool::UnionJoin | Tool::Dissolve => CmdResult::NeedPoint,
             Tool::FixedLine => {
                 self.points.push(pt);
                 if self.points.len() == 2 {
@@ -323,10 +693,31 @@ impl CadCommand for ParcelLayoutCommand {
                     Radius::Degree | Radius::Direction(_) => CmdResult::ReportError(crate::t!("Invalid input").into_owned()),
                 }
             }
+            // Picks and the stepped tools take their points elsewhere.
+            _ => CmdResult::NeedPoint,
         }
     }
 
     fn on_enter(&mut self) -> CmdResult {
+        if self.stepped() {
+            return match self.step {
+                // Measured: Enter takes the default (eXit / Yes /
+                // perpendicular); elsewhere (the PI prompts included) the
+                // tool ends.
+                Step::NoSolution => {
+                    self.step = self.tool.first_step();
+                    self.picks = Picks::default();
+                    CmdResult::NeedPoint
+                }
+                Step::Accept => CmdResult::Dispatch(format!("{LAYOUT_ACCEPT} Y")),
+                Step::Direction => {
+                    let at = self.picks.at.unwrap_or_default();
+                    CmdResult::Dispatch(format!("{LAYOUT_FREE} {} {} P", at.x, at.y))
+                }
+                Step::AttachedLine => CmdResult::NeedPoint,
+                _ => self.idle(),
+            };
+        }
         match self.tool {
             // Measured: Enter at the tools' prompt asks again.
             Tool::Idle => CmdResult::NeedPoint,

@@ -142,6 +142,9 @@ pub enum OptKind {
     Choice(fn() -> Vec<&'static str>),
 }
 
+/// Create Parcel from Objects' prompt for objects inside references.
+pub const XREF_PROMPT: &str = "Select from XREF:";
+
 /// One step of a surface command.
 #[derive(Clone, Copy, Debug)]
 pub enum Step {
@@ -447,6 +450,13 @@ impl CadCommand for SurfaceCommand {
                     None => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
                 }
             }
+            // Create Parcel from Objects' Xref: the objects come from
+            // inside attached references, picked one by one.
+            Step::Objects { slot: 0, .. } if self.request.command == "CREATEPARCELFROMOBJECTS" && matches!(text.to_ascii_uppercase().as_str(), "X" | "XREF") => {
+                self.steps.insert(self.at + 1, Step::Picks { prompt: XREF_PROMPT, slot: 0, once: false });
+                self.at += 1;
+                Some(CmdResult::NeedPoint)
+            }
             _ => None,
         }
     }
@@ -511,10 +521,16 @@ impl CadCommand for SurfaceCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if let Some(Step::Picks { slot, once, .. }) = self.step() {
+        if let Some(Step::Picks { slot, once, prompt }) = self.step() {
             self.request.picks[slot].push((handle, point));
             if once {
                 return self.advance();
+            }
+            // Measured: "1 found", then "1 found, 2 total".
+            if prompt == XREF_PROMPT {
+                let total = self.request.picks[slot].len();
+                let line = if total == 1 { crate::tf!("{} found", 1).into_owned() } else { crate::tf!("{} found, {} total", 1, total).into_owned() };
+                return CmdResult::ReportMessage(line);
             }
         }
         CmdResult::NeedPoint

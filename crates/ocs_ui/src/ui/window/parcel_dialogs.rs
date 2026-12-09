@@ -44,6 +44,9 @@ pub struct ParcelCreateWindow {
     pub curve_label: usize,
     pub auto_labels: bool,
     pub erase: bool,
+    /// Whether Erase existing entities shows (picked objects, not
+    /// objects inside references).
+    pub erasable: bool,
     pub error: Option<String>,
 }
 
@@ -334,7 +337,7 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
         card(t!("Label styles").into_owned(), labels),
     ]
     .spacing(10);
-    if state.form == ParcelForm::Objects {
+    if state.form == ParcelForm::Objects && state.erasable {
         body = body.push(checkbox(state.erase).label(t!("Erase existing entities").into_owned()).on_toggle(|b| msg(ParcelDialogMsg::Erase(b))).text_size(11).size(14));
     }
     if let Some(band) = error_band(&state.error) {

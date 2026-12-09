@@ -1036,6 +1036,9 @@ impl OpenCADStudio {
                 crate::entities::common::UnitContext::from_header(&tab.scene.session.document.header),
             );
         }
+        // `$name`, `ans` and `getvar(...)` in typed values read QuickCalc and the
+        // drawing through these lookups.
+        self.refresh_entry_lookups();
         self.control_observe_user_message(&msg);
         let perf_started = crate::perf::enabled().then(Instant::now);
         let perf_label = perf_message_label(&msg);

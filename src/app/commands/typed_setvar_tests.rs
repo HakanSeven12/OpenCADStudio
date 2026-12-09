@@ -73,3 +73,37 @@ fn a_variable_command_reads_with_its_kind() {
     assert_eq!(header.point_display_size, 10.0);
     assert_eq!(header.point_display_mode, 3);
 }
+
+/// Types `text` in the QuickCalc palette and presses Enter.
+fn quick_calc(app: &mut OpenCADStudio, text: &str) {
+    use crate::ui::window::quick_calc::QuickCalcMsg;
+    let _ = app.update(Message::QuickCalc(QuickCalcMsg::Input(text.into())));
+    let _ = app.update(Message::QuickCalc(QuickCalcMsg::Submit));
+}
+
+#[test]
+fn a_typed_value_reads_quickcalc_variables_ans_and_system_variables() {
+    let mut app = millimetre_drawing();
+    quick_calc(&mut app, "$w = 4");
+    quick_calc(&mut app, "2*3");
+    let i = app.active_tab;
+    app.tabs[i]
+        .scene
+        .session
+        .document
+        .header
+        .linear_unit_precision = 3;
+    // An update refreshes what the typed-entry reader looks up.
+    let _ = app.update(Message::CommandInput(String::new()));
+    let _ = app.dispatch_command("SETVAR PICKBOX =$w*2");
+    assert_eq!(app.prefs.pick_box, 8, "a QuickCalc variable");
+    let _ = app.dispatch_command("SETVAR PICKBOX =ans+1");
+    assert_eq!(app.prefs.pick_box, 7, "QuickCalc's last answer");
+    let _ = app.dispatch_command("SETVAR PICKBOX =getvar(luprec)+1");
+    assert_eq!(app.prefs.pick_box, 4, "a system variable");
+    // A new answer with the drawing unchanged is read too.
+    quick_calc(&mut app, "5*2");
+    let _ = app.update(Message::CommandInput(String::new()));
+    let _ = app.dispatch_command("SETVAR PICKBOX =ans");
+    assert_eq!(app.prefs.pick_box, 10, "QuickCalc's newest answer");
+}

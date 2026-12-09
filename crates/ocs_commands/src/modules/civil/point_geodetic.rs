@@ -5,6 +5,7 @@
 //! (local) coordinates turn into grid coordinates by the drawing's
 //! transformation (`LocalGrid`), else they are the grid coordinates.
 
+use super::typed::{degrees, length};
 use crate::command::{CadCommand, CmdResult, InputKind};
 use crate::io::crs::CrsDefinition;
 use glam::{DVec2, DVec3};
@@ -84,10 +85,6 @@ pub struct GeodeticDirectCommand {
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// `N40° 39' 27.90"`: the hemisphere letter and the angle's size.
@@ -272,7 +269,11 @@ impl CadCommand for GeodeticDirectCommand {
                 return None;
             }
             Step::Azimuth(from) => {
-                let a = if typed.is_empty() { Some(self.azimuth) } else { number(typed) };
+                let a = if typed.is_empty() {
+                    Some(self.azimuth)
+                } else {
+                    degrees(typed)
+                };
                 match a {
                     Some(a) if (-360.0..=360.0).contains(&a) => {
                         self.azimuth = a;
@@ -293,7 +294,11 @@ impl CadCommand for GeodeticDirectCommand {
                     }
                 }
             }
-            Step::Distance(from, azimuth) => match if typed.is_empty() { Some(self.distance) } else { number(typed) } {
+            Step::Distance(from, azimuth) => match if typed.is_empty() {
+                Some(self.distance)
+            } else {
+                length(typed)
+            } {
                 Some(d) => self.distance_given(from, azimuth, d),
                 None => {
                     self.step = Step::Distance(from, azimuth);
@@ -313,7 +318,7 @@ impl CadCommand for GeodeticDirectCommand {
             Step::Elevation(at, d) => {
                 let elevation = match typed {
                     "" | "." => None,
-                    _ => match number(typed) {
+                    _ => match length(typed) {
                         Some(z) => Some(z),
                         None => {
                             self.step = Step::Elevation(at, d);

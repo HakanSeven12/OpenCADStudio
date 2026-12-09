@@ -2,6 +2,7 @@
 //! point, to a distance or to an ending elevation, and the high or low point
 //! two grades meet at between two points.
 
+use super::typed::{factor, length, whole};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use glam::{DVec2, DVec3};
 use std::collections::VecDeque;
@@ -35,10 +36,6 @@ impl Kind {
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// A slope as typed: run:rise ("4.00:1", Horizontal at 0) or percent.
@@ -364,7 +361,7 @@ impl CadCommand for SlopePointCommand {
                 let grade = if typed.is_empty() {
                     if second { self.first_grade } else { 0.0 }
                 } else {
-                    match number(typed) {
+                    match factor(typed) {
                         Some(v) if self.as_grade => v,
                         Some(v) if v == 0.0 => VERTICAL,
                         Some(v) => 100.0 / v,
@@ -379,7 +376,7 @@ impl CadCommand for SlopePointCommand {
                 };
                 self.grade_given(grade)
             }
-            Step::Distance => match number(typed) {
+            Step::Distance => match length(typed) {
                 Some(d) if d < 0.0 => CmdResult::ReportError(t("'Distance' validation error.  Please enter a positive value.")),
                 Some(d) => {
                     self.distance = d;
@@ -389,7 +386,7 @@ impl CadCommand for SlopePointCommand {
                 None if typed.is_empty() => CmdResult::NeedPoint,
                 None => CmdResult::ReportError(t("Invalid input")),
             },
-            Step::EndElevation => match number(typed) {
+            Step::EndElevation => match length(typed) {
                 Some(z) => {
                     self.end_elevation = z;
                     self.step = Step::Count;
@@ -399,7 +396,11 @@ impl CadCommand for SlopePointCommand {
                 None => CmdResult::ReportError(crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned()),
             },
             Step::Count => {
-                let n = if typed.is_empty() { Some(self.count) } else { typed.parse::<u32>().ok() };
+                let n = if typed.is_empty() {
+                    Some(self.count)
+                } else {
+                    whole(typed).and_then(|n| u32::try_from(n).ok())
+                };
                 match n {
                     Some(n) => {
                         self.count = n;
@@ -410,7 +411,11 @@ impl CadCommand for SlopePointCommand {
                 }
             }
             Step::Offset => {
-                let o = if typed.is_empty() { Some(self.offset) } else { number(typed) };
+                let o = if typed.is_empty() {
+                    Some(self.offset)
+                } else {
+                    length(typed)
+                };
                 match o {
                     Some(o) => {
                         self.offset = o;

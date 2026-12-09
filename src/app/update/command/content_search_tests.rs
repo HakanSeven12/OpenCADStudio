@@ -315,9 +315,9 @@ fn a_shape_file_style_is_not_suggested() {
 #[test]
 fn a_typed_dimension_style_name_makes_that_style_current() {
     let mut app = fresh_app();
-    let handle = add_dim_style(&mut app, "Site plan 1-100");
+    let handle = add_dim_style(&mut app, "Kerb details 1-50");
 
-    let _ = app.update(Message::CommandInput("site".to_string()));
+    let _ = app.update(Message::CommandInput("kerb".to_string()));
     let rows = app.command_line.content_rows();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].kind, ContentKind::DimStyle);
@@ -325,9 +325,9 @@ fn a_typed_dimension_style_name_makes_that_style_current() {
     let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     let i = app.active_tab;
     let header = &app.tabs[i].scene.session.document.header;
-    assert_eq!(header.current_dimstyle_name, "Site plan 1-100");
+    assert_eq!(header.current_dimstyle_name, "Kerb details 1-50");
     assert_eq!(header.current_dimstyle_handle, handle);
-    assert_eq!(app.ribbon.active_dim_style, "Site plan 1-100");
+    assert_eq!(app.ribbon.active_dim_style, "Kerb details 1-50");
     assert!(active_command(&app).is_none());
 }
 
@@ -376,7 +376,7 @@ fn a_clicked_visual_style_row_draws_the_drawing_in_that_style() {
 fn undo_takes_back_a_text_or_dimension_style_made_current_from_the_suggestions() {
     let mut app = fresh_app();
     add_text_style(&mut app, "Room labels", false);
-    add_dim_style(&mut app, "Site plan 1-100");
+    add_dim_style(&mut app, "Kerb details 1-50");
     let i = app.active_tab;
     let header = &app.tabs[i].scene.session.document.header;
     let (text_before, dim_before) = (
@@ -385,10 +385,10 @@ fn undo_takes_back_a_text_or_dimension_style_made_current_from_the_suggestions()
     );
 
     type_and_enter(&mut app, "labels");
-    type_and_enter(&mut app, "site");
+    type_and_enter(&mut app, "kerb");
     let header = &app.tabs[i].scene.session.document.header;
     assert_eq!(header.current_text_style_name, "Room labels");
-    assert_eq!(header.current_dimstyle_name, "Site plan 1-100");
+    assert_eq!(header.current_dimstyle_name, "Kerb details 1-50");
 
     let _ = app.update(Message::History(HistoryMsg::Undo));
     let header = &app.tabs[i].scene.session.document.header;

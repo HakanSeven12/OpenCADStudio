@@ -2491,7 +2491,7 @@ mod timeout_tests {
         }
     }
 
-    struct DummyHost {
+    pub(super) struct DummyHost {
         doc: Document,
         push_info_messages: StdMutex<Vec<String>>,
         /// Every command-line message in arrival order, tagged with its kind.
@@ -2499,7 +2499,7 @@ mod timeout_tests {
     }
 
     impl DummyHost {
-        fn new(doc: Document) -> Self {
+        pub(super) fn new(doc: Document) -> Self {
             Self {
                 doc,
                 push_info_messages: StdMutex::new(Vec::new()),
@@ -2582,7 +2582,7 @@ mod timeout_tests {
         format!("ocs_plugin_timeout_test_{}_{}", std::process::id(), n)
     }
 
-    fn connected_pair() -> (Stream, Stream) {
+    pub(super) fn connected_pair() -> (Stream, Stream) {
         let name = unique_socket_name();
         let name_ref = name
             .clone()
@@ -2635,7 +2635,7 @@ mod timeout_tests {
         }
     }
 
-    fn fake_process() -> (PluginProcess, Stream) {
+    pub(super) fn fake_process() -> (PluginProcess, Stream) {
         let (host_stream, runner_stream) = connected_pair();
         let process = PluginProcess {
             stream: Arc::new(Mutex::new(Some(host_stream))),
@@ -2907,7 +2907,7 @@ mod timeout_tests {
         kill_fake_runner(&process);
     }
 
-    fn kill_fake_runner(process: &PluginProcess) {
+    pub(super) fn kill_fake_runner(process: &PluginProcess) {
         if let Some(mut runner) = process
             .child
             .lock()

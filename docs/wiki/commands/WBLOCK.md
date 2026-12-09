@@ -19,7 +19,7 @@ web: In the web app the new drawing is downloaded by the browser.
 | **Block** | Writes a block definition of the drawing, chosen from the list. |
 | **Entire drawing** | Writes the whole drawing. |
 | **Objects** | Writes the objects you select. |
-| **Base point** | **Pick point** picks the base point in the drawing, or type **X**, **Y** and **Z**. Objects only. |
+| **Base point** | **Pick point** picks the base point in the drawing, or type **X**, **Y** and **Z**. Objects only. The X, Y and Z boxes take unit names and arithmetic (`2m+45cm`), in the drawing's unit; while a box's text does not read, it has a red edge, and resting the pointer on it shows why. |
 | **Select objects** / quick select button | Picks the objects to write, or opens quick select. The dialog shows how many objects are selected. |
 | **Retain** / **Convert to block** / **Delete from drawing** | What happens to the selected objects in the current drawing after they are written. |
 | **File name and path** | Where the new drawing is saved. The `...` button opens a file browser. It starts as `new block` in the drawing's folder, or in your documents folder for an unsaved drawing. A `.dxf` name writes a DXF file instead of a DWG. |

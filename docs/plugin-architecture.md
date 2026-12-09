@@ -1072,7 +1072,9 @@ shown by the host is **not** part of release 1.
 
 A plugin declares up to 256 commands with the keys `id`, `title`, `kind`
 (`Command` or `HostOp`), `op` (HostOp only: the operation it runs),
-`input_schema` (HostOp: an object schema of its arguments) and `undo_label`.
+`input_schema` (HostOp: an object schema of its arguments) and `undo_label`;
+the placement keys `applies_to`, `ribbon` and `quad` say where the host places
+and enables the command.
 An id is at most 128 characters and one visible word; title and undo label at
 most 200 characters; an argument schema at most 10,000 nodes, 32 levels deep
 and 256 pattern characters; every other key is refused with a reason, never
@@ -1083,6 +1085,29 @@ declared schema, then runs the operation under the declaring plugin's
 identity, its write capabilities, inside the command's undo step. A command
 of a disabled plugin or one whose process is gone is refused, as the list
 read refuses it.
+
+The placement keys bind a command to the host's user interface. `applies_to`
+names the kinds the command applies to — an absent or empty list is every
+kind; at most 16 kinds, each a kind this host serves, of at most 128
+characters, and no kind named twice. `ribbon` places a button in the plugin's
+own commands tab — `{"tab": …, "group": …, "size": "small"}` with `"size"`
+also `"large"`, the titles at most 200 characters — under the `ui.ribbon@1`
+capability; one plugin declares one commands tab: the first accepted binding
+names it, and a binding naming another tab is dropped with a reason, its
+command staying served by the command line and the bridge. `"quad": true`
+declares a context-menu entry under the `ui.quad@1` capability, offered for
+the kinds of `applies_to`. The host synthesizes the commands tab at load and
+joins the quad entries to its quad feed, every button and entry dispatching
+the scheme `plugincommand:<plugin id>:<command id>` — one route serves the
+ribbon click, the quad pick and typed input alike. The command line
+uppercases a typed verb whole, and the route compares the uppercase forms of
+both ids, the way the parse refuses a repeated id, so an id is the same in
+any letter case, a multi-byte letter included. The host re-enables the
+buttons on every selection change: a command with kinds is enabled exactly
+while the selection carries one of them, and a command without a list stays
+enabled. From that route, a command of kind `Command` — one the plugin
+carries out itself — is handed to the host's command dispatch, while kind
+`HostOp` runs its operation under the declaring plugin's identity.
 
 ### Reads: grants, tokens and the page cache
 

@@ -501,14 +501,23 @@ pub fn handle_plugin_request(
         } else {
             host.register_panel_for_plugin(plugin_id, panel)
         }),
-        // API v50: the payload carries the two optional direct-edit fields
-        // beside the values; the transport with no identity keeps the
-        // unowned panel calls, as ShowDialog does.
+        // The v7 request keeps its map payload; the transport with no
+        // identity keeps the unowned panel calls, as ShowDialog does.
         UpdatePanel { panel_id, values } => PluginResponse::PanelUpdated(
             if plugin_id.is_empty() {
                 host.update_panel_values(&panel_id, values)
             } else {
                 host.update_panel_values_for_plugin(plugin_id, &panel_id, values)
+            },
+        ),
+        // API v50: the payload carries the two optional direct-edit fields
+        // beside the values; a host that predates the fields answers through
+        // the v7 path above.
+        UpdatePanelValues { panel_id, values } => PluginResponse::PanelUpdated(
+            if plugin_id.is_empty() {
+                host.update_panel_values_extended(&panel_id, values)
+            } else {
+                host.update_panel_values_extended_for_plugin(plugin_id, &panel_id, values)
             },
         ),
         TogglePanel { panel_id, show } => PluginResponse::PanelToggled(if plugin_id.is_empty() {
@@ -1073,6 +1082,121 @@ mod tests {
         }
     }
 
+    /// The bundled LISP plugin's shape: a direct `HostApi` implementor that
+    /// overrides the v7 panel calls (`register_panel`, `update_panel` with
+    /// the value map, `toggle_panel`) and none of the later additive calls.
+    /// It must compile unchanged against the v50 crate.
+    struct LispPluginStyleHost {
+        document: Document,
+        state: Mutex<HostState>,
+    }
+
+    impl Default for LispPluginStyleHost {
+        fn default() -> Self {
+            Self {
+                document: Document::new(),
+                state: Mutex::new(HostState::default()),
+            }
+        }
+    }
+
+    impl HostApi for LispPluginStyleHost {
+        required_host_api_methods!();
+
+        fn register_panel(&mut self, panel: PanelDef) -> bool {
+            self.state
+                .lock()
+                .unwrap()
+                .calls
+                .push(PanelCall::LegacyRegister { panel_id: panel.id });
+            true
+        }
+
+        fn update_panel(&mut self, panel_id: &str, values: HashMap<String, DialogValue>) -> bool {
+            self.state
+                .lock()
+                .unwrap()
+                .calls
+                .push(PanelCall::LegacyUpdate {
+                    panel_id: panel_id.to_owned(),
+                    values,
+                });
+            true
+        }
+
+        fn toggle_panel(&mut self, panel_id: &str, show: Option<bool>) -> bool {
+            self.state
+                .lock()
+                .unwrap()
+                .calls
+                .push(PanelCall::LegacyToggle {
+                    panel_id: panel_id.to_owned(),
+                    show,
+                });
+            true
+        }
+    }
+
+    /// The old method keeps its name, its signature and its behaviour: a
+    /// host written against `update_panel` alone compiles, the old-name
+    /// call and the unimplemented extended call both reach it with the map,
+    /// and the v7 request's payload on the wire is byte-identical to the
+    /// bytes the request has encoded since v7.
+    #[test]
+    fn an_old_method_implementor_still_compiles_and_the_v7_payload_keeps_its_bytes() {
+        let mut host = LispPluginStyleHost::default();
+        let values = HashMap::from([("length".to_owned(), DialogValue::Text("2.5".to_owned()))]);
+
+        // The trait keeps the map-taking call the plugin already makes.
+        assert!(host.update_panel_values("panel", values.clone()));
+        // The extended call, which the plugin does not implement, forwards
+        // to it with the values and drops the two direct-edit fields.
+        assert!(host.update_panel_values_extended(
+            "panel",
+            crate::dialog::UpdatePanelValues::from_values(values.clone()),
+        ));
+        assert!(matches!(
+            request(
+                &mut host,
+                CALLER,
+                PluginRequest::UpdatePanel {
+                    panel_id: PANEL_ID.to_owned(),
+                    values: values.clone(),
+                }
+            ),
+            PluginResponse::PanelUpdated(true)
+        ));
+        assert_eq!(
+            host.state.lock().unwrap().calls,
+            vec![
+                PanelCall::LegacyUpdate {
+                    panel_id: "panel".to_owned(),
+                    values: values.clone(),
+                },
+                PanelCall::LegacyUpdate {
+                    panel_id: "panel".to_owned(),
+                    values: values.clone(),
+                },
+                PanelCall::LegacyUpdate {
+                    panel_id: PANEL_ID.to_owned(),
+                    values: values.clone(),
+                },
+            ]
+        );
+
+        // The old method's payload is byte-identical to before the request:
+        // the v7 discriminant, the panel id, the value map — nothing else.
+        let wire = bincode::serialize(&PluginRequest::UpdatePanel {
+            panel_id: PANEL_ID.to_owned(),
+            values: values.clone(),
+        })
+        .expect("serialize the v7 request");
+        let mut legacy_bytes = 52u32.to_le_bytes().to_vec();
+        legacy_bytes.extend_from_slice(&bincode::serialize(&PANEL_ID.to_string()).unwrap());
+        legacy_bytes.extend_from_slice(&bincode::serialize(&values).unwrap());
+        assert_eq!(wire, legacy_bytes, "the v7 payload keeps its exact bytes");
+    }
+
     fn request(host: &mut dyn HostApi, plugin_id: &str, request: PluginRequest) -> PluginResponse {
         handle_plugin_request(
             host,
@@ -1155,7 +1279,7 @@ mod tests {
             request(
                 &mut host,
                 CALLER,
-                PluginRequest::UpdatePanel {
+                PluginRequest::UpdatePanelValues {
                     panel_id: PANEL_ID.to_owned(),
                     values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
                 }
@@ -1252,7 +1376,7 @@ mod tests {
                 CALLER,
                 PluginRequest::UpdatePanel {
                     panel_id: PANEL_ID.to_owned(),
-                    values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
+                    values: values.clone(),
                 }
             ),
             PluginResponse::PanelUpdated(true)

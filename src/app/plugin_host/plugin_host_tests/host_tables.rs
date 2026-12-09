@@ -773,8 +773,8 @@ fn an_unbound_cell_edit_reaches_the_owner_as_a_table_edit_action() {
     );
 }
 
-/// S08, part 2: the panel fields `cell_errors` and `kpis` ride the
-/// `UpdatePanel` payload; a plugin pushes them for its own panel and they
+/// S08, part 2: the panel fields `cell_errors` and `kpis` ride the new
+/// `UpdatePanelValues` call; a plugin pushes them for its own panel and they
 /// show with the table; an over-cap payload is refused.
 #[test]
 fn cell_errors_and_kpis_ride_the_update_panel_payload() {
@@ -806,7 +806,7 @@ fn cell_errors_and_kpis_ride_the_update_panel_payload() {
         match ocs_plugin_api::ipc::server::handle_plugin_request(
             &mut host,
             "acme.points",
-            PluginRequest::UpdatePanel {
+            PluginRequest::UpdatePanelValues {
                 panel_id: "survey".to_owned(),
                 values: payload,
             },
@@ -839,7 +839,7 @@ fn cell_errors_and_kpis_ride_the_update_panel_payload() {
         match ocs_plugin_api::ipc::server::handle_plugin_request(
             &mut host,
             "other.plugin",
-            PluginRequest::UpdatePanel {
+            PluginRequest::UpdatePanelValues {
                 panel_id: "survey".to_owned(),
                 values: payload,
             },

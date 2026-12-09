@@ -749,13 +749,13 @@ impl HostApi for HostSession<'_> {
         false
     }
 
-    /// API v50: the `UpdatePanel` request carries the two direct-edit
+    /// API v50: the new `UpdatePanelValues` call carries the two direct-edit
     /// fields beside the values. An over-cap payload is refused; a dock
     /// panel the caller owns applies the values through the v7 path and
     /// stores the fields the view shows; a modal dialog the plugin opened
     /// applies the values (it has no host-paged table to show the fields
     /// with).
-    fn update_panel_values_for_plugin(
+    fn update_panel_values_extended_for_plugin(
         &mut self,
         plugin_id: &str,
         panel_id: &str,

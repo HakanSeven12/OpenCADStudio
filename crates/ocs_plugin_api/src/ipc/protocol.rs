@@ -406,13 +406,15 @@ pub enum PluginRequest {
     ShowDialog(crate::dialog::DialogDef),
     /// V7 (additive): register a persistent dockable side panel.
     RegisterPanel(crate::dialog::PanelDef),
-    /// V7 (additive): update control values in a persistent dockable side panel.
-    /// The payload is [`crate::dialog::UpdatePanelValues`]: the v7 value map
-    /// plus the two optional direct-edit fields of API v50 (`cell_errors`,
-    /// `kpis`), which decode as empty when a v7-era payload omits them.
+    /// V7 (additive): update control values in a persistent dockable side
+    /// panel. The payload is the value map the request has carried since v7:
+    /// every plugin compiled before API v50 encodes exactly these bytes, so
+    /// the field keeps its type and the variant its discriminant. The two
+    /// optional direct-edit fields of API v50 (`cell_errors`, `kpis`) travel
+    /// on [`PluginRequest::UpdatePanelValues`] instead.
     UpdatePanel {
         panel_id: String,
-        values: crate::dialog::UpdatePanelValues,
+        values: std::collections::HashMap<String, crate::dialog::DialogValue>,
     },
     /// V7 (additive): toggle visibility or show/hide a persistent dockable side panel.
     TogglePanel {
@@ -512,6 +514,15 @@ pub enum PluginRequest {
     RegisterCommandName(String),
     /// V48 (additive): the command name is gone (undefined, tab closed).
     UnregisterCommandName(String),
+    /// V50 (additive; appended at the tail): update a panel with the two
+    /// optional direct-edit fields (`cell_errors`, `kpis`) of API v50 beside
+    /// the values ([`crate::dialog::UpdatePanelValues`]). The v7
+    /// [`PluginRequest::UpdatePanel`] keeps its map payload and its
+    /// discriminant, so an older plugin's bytes decode unchanged.
+    UpdatePanelValues {
+        panel_id: String,
+        values: crate::dialog::UpdatePanelValues,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -703,6 +714,7 @@ impl OwnedPluginManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ipc::v4::protocol::{HostToPluginV4, NotificationEnvelope};
     use crate::scene::{PanelScene, PanelSurface, SceneRevision, SurfaceReject, SurfaceRejectCode};
 
     fn discriminant_of<T: Serialize>(value: &T) -> u32 {
@@ -1037,6 +1049,75 @@ mod tests {
             ))),
             59
         );
+    }
+
+    /// API v50 appends the panel-values request at the wire tail of the
+    /// plugin-to-host frames without shifting earlier discriminants: the new
+    /// request is tag 75, one past the v48 command-name tags 73..=74, and
+    /// the earlier tags (the v7 panel update, the v45 batch, the v47 op
+    /// frame) are unchanged. A peer that predates the tag never fails on the
+    /// tail: the notification fallback decodes an unknown discriminant as
+    /// [`crate::host::HostNotification::Unknown`] and the peer ignores it.
+    #[test]
+    fn panel_values_v50_wire_tail_is_pinned() {
+        // The earlier request tags are unchanged.
+        assert_eq!(
+            discriminant_of(&PluginRequest::UpdatePanel {
+                panel_id: String::new(),
+                values: Default::default(),
+            }),
+            52
+        );
+        assert_eq!(
+            discriminant_of(&PluginRequest::UpdateEntities(Vec::new())),
+            70
+        );
+        assert_eq!(
+            discriminant_of(&PluginRequest::OpInvoke {
+                request: Box::new(crate::ops::OpRequest::new(
+                    0,
+                    crate::ops::OP_CATALOG,
+                    0,
+                    String::new(),
+                )),
+            }),
+            72
+        );
+        assert_eq!(
+            discriminant_of(&PluginRequest::RegisterCommandName(String::new())),
+            73
+        );
+        assert_eq!(
+            discriminant_of(&PluginRequest::UnregisterCommandName(String::new())),
+            74
+        );
+        // The appended request is the tail: one past the previous last
+        // variant, so it carries the next free tag.
+        assert_eq!(
+            discriminant_of(&PluginRequest::UpdatePanelValues {
+                panel_id: String::new(),
+                values: crate::dialog::UpdatePanelValues::default(),
+            }),
+            75
+        );
+        // A peer built before tag 75 decodes an unknown tail tag through the
+        // `Unknown` passthrough — the raw bytes ride along, nothing panics.
+        let mut payload = vec![75u8];
+        bincode::serialize_into(&mut payload, &"panel".to_string()).unwrap();
+        let frame = HostToPluginV4::Notification(NotificationEnvelope {
+            command_id: Some(1),
+            payload: crate::host::HostNotification::Unknown(payload.clone()),
+        });
+        let bytes = bincode::serialize(&frame).expect("the frame encodes");
+        match bincode::deserialize::<HostToPluginV4>(&bytes) {
+            Ok(HostToPluginV4::Notification(envelope)) => match envelope.payload {
+                crate::host::HostNotification::Unknown(raw) => {
+                    assert_eq!(raw, payload);
+                }
+                other => panic!("the unknown tail decodes as Unknown, got {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
     }
 
     /// API v45 batched entity writes append at the wire tail without shifting

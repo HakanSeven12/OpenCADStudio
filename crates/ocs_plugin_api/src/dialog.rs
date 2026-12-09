@@ -1015,12 +1015,11 @@ pub struct PanelKpi {
     pub value: String,
 }
 
-/// The payload of the `UpdatePanel` request (API v50): the control values
-/// the v7 request carried, plus the two optional direct-edit fields
-/// `cell_errors` and `kpis`. Both are appended trailing fields that decode
-/// as empty when absent, so a request that carries none encodes
-/// byte-identical to the v7 payload and an older plugin's payloads decode
-/// unchanged.
+/// The payload of the new `UpdatePanelValues` request (API v50): the control
+/// values the v7 request carries, plus the two optional direct-edit fields
+/// `cell_errors` and `kpis`. The v7 `UpdatePanel` request keeps its bare
+/// value map — its bytes never changed — and the new request is appended at
+/// the enum's tail, so an older plugin's payloads decode unchanged.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UpdatePanelValues {
     pub values: HashMap<String, DialogValue>,
@@ -1065,7 +1064,7 @@ impl Default for UpdatePanelValues {
 
 impl UpdatePanelValues {
     /// Builds the payload from the v7 value map alone, with both
-    /// direct-edit fields empty: its bytes equal the v7 payload's.
+    /// direct-edit fields empty.
     pub fn from_values(
         values: HashMap<String, DialogValue>,
     ) -> Self {
@@ -1801,12 +1800,13 @@ mod tests {
         assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
     }
 
-    /// API v50 (stage S08): the `UpdatePanel` payload carries the two
-    /// optional direct-edit fields as appended trailing lists. A v7-shaped
-    /// payload — the value map alone, as every plugin since v7 encodes it —
-    /// decodes with both fields empty; a payload that carries them decodes
-    /// with them; and [`UpdatePanelValues::check`] refuses an over-cap
-    /// payload.
+    /// API v50 (stage S08): the v7 `UpdatePanel` request keeps its value-map
+    /// payload and its discriminant byte-for-byte, and the two optional
+    /// direct-edit fields (`cell_errors`, `kpis`) ride the new
+    /// `UpdatePanelValues` request appended at the enum's tail. A payload
+    /// that carries them decodes with them; a v50-shaped payload without
+    /// them decodes with both empty; and [`UpdatePanelValues::check`]
+    /// refuses an over-cap payload.
     #[test]
     fn update_panel_values_decode_legacy_payloads_and_carry_the_fields() {
         use crate::ipc::protocol::{PluginRequest, PluginResponse};
@@ -1816,29 +1816,23 @@ mod tests {
         };
         let mut values = std::collections::HashMap::new();
         values.insert("length".to_owned(), DialogValue::Text("2.5".to_owned()));
-        // The v7 request keeps its discriminant, with both fields empty.
+        // The v7 request keeps its discriminant and its map payload.
         let plain: PluginRequest = PluginRequest::UpdatePanel {
             panel_id: "panel".to_owned(),
-            values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
+            values: values.clone(),
         };
         assert_eq!(tag(&plain), 52, "the request keeps its v7 discriminant");
         let restored: PluginRequest =
             bincode::deserialize(&bincode::serialize(&plain).unwrap()).expect("decode");
         match restored {
-            PluginRequest::UpdatePanel {
-                panel_id,
-                values: payload,
-            } => {
+            PluginRequest::UpdatePanel { panel_id, values } => {
                 assert_eq!(panel_id, "panel");
-                assert_eq!(payload.values, values);
-                assert!(payload.cell_errors.is_empty() && payload.kpis.is_empty());
-                assert_eq!(payload.check(), Ok(()));
+                assert_eq!(values.get("length"), Some(&DialogValue::Text("2.5".to_owned())));
             }
             other => panic!("the v7 request decodes as itself, got {other:?}"),
         }
-        // A v7-shaped byte stream — the map alone, with no trailing field —
-        // decodes with both direct-edit fields empty: an older plugin's
-        // payload is read exactly as the plugin sent it.
+        // A v7-shaped byte stream — the map alone, as every plugin since v7
+        // encodes it — decodes exactly as the plugin sent it.
         let legacy_bytes = {
             let mut bytes = 52u32.to_le_bytes().to_vec();
             bytes.extend_from_slice(&bincode::serialize(&"panel".to_string()).unwrap());
@@ -1846,16 +1840,13 @@ mod tests {
             bytes
         };
         match bincode::deserialize::<PluginRequest>(&legacy_bytes) {
-            Ok(PluginRequest::UpdatePanel { values: payload, .. }) => {
-                assert_eq!(payload.values, values);
-                assert!(payload.cell_errors.is_empty() && payload.kpis.is_empty());
+            Ok(PluginRequest::UpdatePanel { values: decoded, .. }) => {
+                assert_eq!(decoded, values);
             }
             other => panic!("a v7 payload decodes, got {other:?}"),
         }
-        // A v50 payload with the fields decodes with them, and its byte
-        // form begins with the v7 form (the two empty lists cost only their
-        // length prefixes when they are empty).
-        let with_fields = PluginRequest::UpdatePanel {
+        // The v50 request with the fields decodes with them.
+        let with_fields = PluginRequest::UpdatePanelValues {
             panel_id: "panel".to_owned(),
             values: crate::dialog::UpdatePanelValues {
                 values: values.clone(),
@@ -1872,16 +1863,32 @@ mod tests {
         };
         let bytes = bincode::serialize(&with_fields).expect("serialize");
         match bincode::deserialize::<PluginRequest>(&bytes) {
-            Ok(PluginRequest::UpdatePanel { values: payload, .. }) => {
+            Ok(PluginRequest::UpdatePanelValues { values: payload, .. }) => {
+                assert_eq!(payload.values, values);
                 assert_eq!(payload.cell_errors.len(), 1);
                 assert_eq!(payload.kpis.len(), 1);
             }
             other => panic!("the v50 request decodes as itself, got {other:?}"),
         }
-        let plain_bytes = bincode::serialize(&plain).unwrap();
-        assert!(
-            plain_bytes.starts_with(&legacy_bytes),
-            "an empty direct-edit payload adds only the two empty-list prefixes"
+        // A v50 payload without the fields decodes with both empty: the
+        // sender may omit them.
+        let without_fields = PluginRequest::UpdatePanelValues {
+            panel_id: "panel".to_owned(),
+            values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
+        };
+        let bytes = bincode::serialize(&without_fields).expect("serialize");
+        match bincode::deserialize::<PluginRequest>(&bytes) {
+            Ok(PluginRequest::UpdatePanelValues { values: payload, .. }) => {
+                assert!(payload.cell_errors.is_empty() && payload.kpis.is_empty());
+                assert_eq!(payload.check(), Ok(()));
+            }
+            other => panic!("the v50 request decodes as itself, got {other:?}"),
+        }
+        // The old method's payload is byte-identical to before the request.
+        assert_eq!(
+            bincode::serialize(&plain).unwrap(),
+            legacy_bytes,
+            "the v7 request encodes byte-for-byte as it always has"
         );
         // The caps: a payload past the entry cap is refused by the decoder
         // itself, and an over-long text by `check` with a reason.
@@ -1896,7 +1903,7 @@ mod tests {
                 .collect(),
             kpis: Vec::new(),
         };
-        let bytes = bincode::serialize(&PluginRequest::UpdatePanel {
+        let bytes = bincode::serialize(&PluginRequest::UpdatePanelValues {
             panel_id: "panel".to_owned(),
             values: over_cap,
         })

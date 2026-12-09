@@ -2,7 +2,7 @@
 //! embedded or fetched file), their decode under memory budgets, and the
 //! decoded-image caches the image display and the exporters share.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::pdf_source::BudgetedRasterCache;
@@ -60,10 +60,12 @@ pub fn live_decodes() -> &'static LiveDecodes {
 
 /// Insertion order of the source cache's keys, so by-name resolution has a
 /// deterministic winner (the MOST RECENT registration) instead of HashMap's
-/// unspecified iteration order.
-pub fn source_order() -> &'static Mutex<Vec<String>> {
-    static ORDER: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
-    ORDER.get_or_init(|| Mutex::new(Vec::new()))
+/// unspecified iteration order. Oldest first: registrations past the source
+/// byte budget (see `pdf_source::source_cache_budget_bytes`) leave from the
+/// front, which also keeps this list itself bounded.
+pub fn source_order() -> &'static Mutex<VecDeque<String>> {
+    static ORDER: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+    ORDER.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
 pub fn source_cache() -> &'static Mutex<HashMap<String, Arc<Vec<u8>>>> {
@@ -102,13 +104,22 @@ pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
         let mut sources = source_cache()
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        let mut order = source_order()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if !sources.contains_key(path) {
-            source_order()
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .push(path.to_string());
+            order.push_back(path.to_string());
         }
         sources.insert(path.to_string(), bytes);
+        // Bound the registry by bytes like the PDF one: without it every
+        // dropped/picked image's compressed bytes stayed resident for the
+        // process lifetime. Native resolves re-read from disk after an
+        // eviction; the newest registration always survives.
+        super::pdf_source::evict_oldest_sources(
+            &mut sources,
+            &mut order,
+            super::pdf_source::source_cache_budget_bytes(),
+        );
     }
     if let Ok(mut cache) = image_cache().lock() {
         cache.retain(|cached| !same_file_name(cached, path));

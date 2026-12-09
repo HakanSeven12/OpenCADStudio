@@ -1,7 +1,7 @@
 //! The bytes of the PDF files a drawing references, shared by every reader,
 //! and the rendered pages kept within a memory budget.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use lru::LruCache;
 
@@ -33,13 +33,71 @@ pub fn source_cache() -> &'static Mutex<HashMap<String, Arc<Vec<u8>>>> {
     SOURCES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Registration order of the PDF source cache, oldest first, so eviction can
+/// drop the oldest registrations before the newest. Mirrors the bounded
+/// registry in `ocs_io::xref` (there capped by count; here by bytes, below).
+fn source_order() -> &'static Mutex<VecDeque<String>> {
+    static ORDER: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+    ORDER.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+/// Byte budget for the registered source bytes (compressed file bytes, not
+/// decoded rasters). Without it every PDF/DWF ever picked stayed resident for
+/// the process lifetime — on wasm the heap then grows until the tab dies
+/// (the failure the xref registry's count cap exists to prevent); natively,
+/// [`source_bytes`] re-reads from disk after an eviction, so the cost is a
+/// re-read, while the web simply needs a re-pick. Tunable with
+/// `OCS_SOURCE_CACHE_MB`; the newest registration is always kept, however
+/// large it is alone.
+pub fn source_cache_budget_bytes() -> usize {
+    const DEFAULT_MIB: usize = 256;
+    std::env::var("OCS_SOURCE_CACHE_MB")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(DEFAULT_MIB)
+        .saturating_mul(1024 * 1024)
+}
+
+/// Drop oldest registrations until the total fits `budget`, always keeping at
+/// least the newest entry (so a single oversized file still registers).
+/// Shared with the image source registry, whose deterministic newest-wins
+/// resolution also walks registration order.
+pub(crate) fn evict_oldest_sources(
+    sources: &mut HashMap<String, Arc<Vec<u8>>>,
+    order: &mut VecDeque<String>,
+    budget: usize,
+) {
+    let mut total: usize = sources.values().map(|bytes| bytes.len()).sum();
+    while total > budget && sources.len() > 1 {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        if let Some(evicted) = sources.remove(&oldest) {
+            total -= evicted.len();
+        }
+    }
+}
+
+/// Insert bytes into the source registry, evicting oldest registrations past
+/// the byte budget (see [`source_cache_budget_bytes`]).
+pub fn insert_source(path: &str, bytes: Arc<Vec<u8>>) {
+    let mut sources = source_cache()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut order = source_order()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if !sources.contains_key(path) {
+        order.push_back(path.to_string());
+    }
+    sources.insert(path.to_string(), bytes);
+    evict_oldest_sources(&mut sources, &mut order, source_cache_budget_bytes());
+}
+
 /// Keep bytes selected through a file dialog. Browsers expose no reusable path,
 /// while native builds also benefit by avoiding a second disk read.
 pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
-    source_cache()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(path.to_string(), bytes);
+    insert_source(path, bytes);
     page_cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -222,4 +280,44 @@ pub fn text_string(bytes: &[u8]) -> String {
         _ => bytes.iter().map(|&b| b as char).collect(),
     };
     text.trim_end_matches(char::from(0)).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sources_with(sizes: &[(&str, usize)]) -> (HashMap<String, Arc<Vec<u8>>>, VecDeque<String>) {
+        let mut order = VecDeque::new();
+        let mut sources = HashMap::new();
+        for (name, size) in sizes {
+            order.push_back((*name).to_string());
+            sources.insert((*name).to_string(), Arc::new(vec![0u8; *size]));
+        }
+        (sources, order)
+    }
+
+    #[test]
+    fn eviction_drops_oldest_until_under_budget() {
+        let (mut sources, mut order) = sources_with(&[("a", 100), ("b", 100), ("c", 100)]);
+        evict_oldest_sources(&mut sources, &mut order, 250);
+        assert!(!sources.contains_key("a"));
+        assert!(sources.contains_key("b") && sources.contains_key("c"));
+        assert_eq!(order.front().map(String::as_str), Some("b"));
+    }
+
+    #[test]
+    fn eviction_keeps_newest_even_when_alone_over_budget() {
+        let (mut sources, mut order) = sources_with(&[("a", 100), ("b", 100)]);
+        evict_oldest_sources(&mut sources, &mut order, 10);
+        assert_eq!(sources.len(), 1);
+        assert!(sources.contains_key("b"));
+    }
+
+    #[test]
+    fn eviction_is_noop_under_budget() {
+        let (mut sources, mut order) = sources_with(&[("a", 10), ("b", 10)]);
+        evict_oldest_sources(&mut sources, &mut order, 1024);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(order.len(), 2);
+    }
 }

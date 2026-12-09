@@ -23,12 +23,10 @@ const RASTER_DPI: f32 = 150.0;
 const MAX_PRINT_RASTER_PIXELS: f64 = 268_435_456.0;
 
 /// Register bytes under a derived source name (a layer override of a
-/// file), leaving the file's own caches alone.
+/// file), leaving the file's own caches alone. Goes through the budgeted
+/// registry insert so derived bytes count against the source budget too.
 pub fn register_derived_source(key: &str, bytes: Arc<Vec<u8>>) {
-    source_cache()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(key.to_string(), bytes);
+    crate::media::pdf_source::insert_source(key, bytes);
 }
 
 /// Rasterise a 1-based PDF page, memoised by source path and page name.

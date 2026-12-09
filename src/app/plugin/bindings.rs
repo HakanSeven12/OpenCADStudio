@@ -110,35 +110,35 @@ pub(crate) fn command_applies(command: &ocs_plugin_api::ops::DeclaredCommand, ki
 
 /// Puts every visible plugin's declared command buttons in their selection
 /// state: a command with an `applies_to` list is enabled exactly while the
-/// active tab's selection carries one of its kinds, through the ribbon's
-/// tool-enabled state (the v42 mechanism). A command without a list stays
-/// at the ribbon default (enabled). Called on every selection change and
-/// after a load, so a stale state never outlives the selection that made
-/// it.
+/// active tab's selection carries one of its kinds, joining the tools a
+/// plugin greyed in the ribbon's disabled-tool set (the v42 mechanism). A
+/// command without a list stays at the ribbon default (enabled). Called on
+/// every selection change and after a load — and on every ribbon draw, so
+/// a stale state never outlives the selection that made it.
 pub(crate) fn refresh_declared_command_tools(app: &crate::app::OpenCADStudio) {
-    let disabled = &app.plugin_ui.disabled_plugins;
-    let kinds = app
-        .tabs
-        .get(app.active_tab)
-        .map(|tab| {
-            let handles = tab.scene.selected_handles_in_order();
-            selection_kinds(&tab.scene.session.document, &handles)
-        })
-        .unwrap_or_default();
+    let Some(tab) = app.tabs.get(app.active_tab) else {
+        return;
+    };
+    let handles = tab.scene.selected_handles_in_order();
+    let kinds = selection_kinds(&tab.scene.session.document, &handles);
+    // The ribbon takes the whole disabled set at once: the tools a plugin
+    // greyed in this drawing (`HostApi::set_ribbon_enabled`) keep their
+    // grey whatever the selection, and the declared commands whose kinds
+    // the selection does not carry join them — an id the selection no
+    // longer disables simply drops out of the rebuilt set.
+    let mut disabled = tab.plugin_disabled_tools.clone();
+    let disabled_plugins = &app.plugin_ui.disabled_plugins;
     for (plugin_id, commands) in
-        crate::plugin::ops::declared_commands_all(&|id| disabled.contains(id))
+        crate::plugin::ops::declared_commands_all(&|id| disabled_plugins.contains(id))
     {
         for command in commands {
-            if command.applies_to.is_empty() {
+            if command.applies_to.is_empty() || command_applies(&command, &kinds) {
                 continue;
             }
-            let enabled = command_applies(&command, &kinds);
-            let tool_id = format!("{PLUGIN_COMMAND_PREFIX}{plugin_id}:{}", command.id);
-            if app.ribbon.has_tool(&tool_id) {
-                crate::ui::ribbon::set_tool_enabled(&tool_id, enabled);
-            }
+            disabled.insert(format!("{PLUGIN_COMMAND_PREFIX}{plugin_id}:{}", command.id));
         }
     }
+    crate::ui::ribbon::set_disabled_tools(&disabled);
 }
 
 #[cfg(test)]

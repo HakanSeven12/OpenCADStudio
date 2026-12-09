@@ -70,7 +70,9 @@ pub fn bundled_plugins_dir() -> Option<PathBuf> {
 /// The host's kind registry as the declared-commands parse reads it (stage
 /// S07): an `applies_to` kind id is accepted only when the registry serves
 /// it. Every load path passes this one function, so a command judged at
-/// spawn sits within the same registry the invocation checks.
+/// spawn sits within the same registry the invocation checks. Host-only:
+/// the registry and the declaration parse are.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn plugin_kind_check(id: &str) -> bool {
     crate::plugin::kinds::find_kind(id).is_some()
 }
@@ -1081,6 +1083,7 @@ mod loader {
         // Stage S07: a loaded plugin's declared commands with
         // `applies_to` kinds start disabled (no selection yet); the
         // selection-change notifications keep the state true.
+        #[cfg(not(target_arch = "wasm32"))]
         crate::plugin::bindings::refresh_declared_command_tools(app);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         out

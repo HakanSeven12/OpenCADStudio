@@ -809,11 +809,14 @@ impl OpenCADStudio {
                 // names as filter keys, so a declared command's
                 // `applies_to` names its kinds and the quad model's own
                 // matching does the work.
+                #[cfg(not(target_arch = "wasm32"))]
                 let kind_key = crate::plugin::reads::kind_of_handle(
                     &tab.scene.session.document,
                     handle,
                 )
                 .map(|kind| kind.id.to_string());
+                #[cfg(target_arch = "wasm32")]
+                let kind_key: Option<String> = None;
                 return QuadTarget::Hovered {
                     handle,
                     type_key,
@@ -847,6 +850,7 @@ impl OpenCADStudio {
                 type_keys
                     .push(crate::entities::traits::entity_type_name(entity).to_string());
             }
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(kind) =
                 crate::plugin::reads::kind_of_handle(&tab.scene.session.document, *handle)
             {
@@ -1082,8 +1086,12 @@ impl OpenCADStudio {
         // quad actions and the declared commands' `plugincommand:` scheme
         // (stage S07) ride their own host dispatch unrecorded (they are not
         // entity commands yet).
+        #[cfg(not(target_arch = "wasm32"))]
+        let is_declared =
+            crate::plugin::bindings::split_plugin_command(&item.command).is_some();
+        #[cfg(target_arch = "wasm32")]
+        let is_declared = false;
         let is_quad_action = item.command.starts_with(QUAD_PLUGIN_PREFIX);
-        let is_declared = crate::plugin::bindings::split_plugin_command(&item.command).is_some();
         if !is_quad_action && !is_declared {
             self.quad_record_mru(&open_target, &item.command);
         }

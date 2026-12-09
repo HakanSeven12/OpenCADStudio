@@ -592,7 +592,9 @@ pub fn to_shared_module(
 /// plugin carries it out), a `HostOp` kind's is the host's registry run.
 /// `None` when no command declares a ribbon binding. The command's title is
 /// the label; without a declared icon the button shows the title's first
-/// letter as a glyph, the quad items' fallback.
+/// letter as a glyph, the quad items' fallback. Host-only: the declared
+/// commands are a host-feature type.
+#[cfg(feature = "host")]
 pub fn declared_commands_tab(
     plugin_id: &str,
     commands: &[crate::ops::DeclaredCommand],

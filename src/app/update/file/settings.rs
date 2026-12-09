@@ -638,6 +638,7 @@ impl OpenCADStudio {
         // Stage S07: with the tabs rebuilt, the declared commands' buttons
         // take their selection state again (fresh modules start enabled;
         // commands with `applies_to` kinds follow the live selection).
+        #[cfg(not(target_arch = "wasm32"))]
         crate::plugin::bindings::refresh_declared_command_tools(self);
         // Refresh the command-line autocomplete pool so a newly enabled plugin's
         // commands become typeable (and a disabled one's drop out). This runs on

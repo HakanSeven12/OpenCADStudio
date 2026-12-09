@@ -1275,10 +1275,12 @@ fn cell_errors_and_kpis_ride_the_update_panel_payload() {
     assert_eq!(app.plugin_panels["survey"].cell_errors.len(), 1);
 }
 
-/// S08, part 2: the activation event — the second press on a row's key
-/// cell within the double-click window reaches the owner plugin as an
-/// `activate` action with the row object's reference and its registered
-/// kind; a row whose key names no registered object activates nothing.
+/// S08, part 2: the row actions on a host-paged table. A press on a row's
+/// key cell that does not fire the double-click window reaches the owner
+/// plugin as a `select` action; the second press on the same row within the
+/// window reaches it as an `activate` action, with the row object's
+/// reference and its registered kind; a row whose key names no registered
+/// object reports nothing.
 #[test]
 fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
     let mut app = OpenCADStudio::new_for_test();
@@ -1304,9 +1306,22 @@ fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
     ));
     let _ = take_test_dispatch_log();
     app.host_table_row_clicked("survey", "points", 0);
+    let log = take_test_dispatch_log();
+    assert_eq!(
+        log.iter()
+            .filter(|entry| entry.contains("PanelAction"))
+            .count(),
+        1,
+        "the first press reports the row once: {log:?}"
+    );
     assert!(
-        take_test_dispatch_log().is_empty(),
-        "the first press activates nothing"
+        log.iter()
+            .any(|entry| entry.contains("PanelAction(survey.points, select)")),
+        "the single press selects the row: {log:?}"
+    );
+    assert!(
+        log.iter().all(|entry| !entry.contains("activate")),
+        "the first press activates nothing: {log:?}"
     );
     app.host_table_row_clicked("survey", "points", 0);
     let log = take_test_dispatch_log();
@@ -1314,6 +1329,13 @@ fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
         log.iter()
             .any(|entry| entry.contains("PanelAction(survey.points, activate)")),
         "the double press activates the row: {log:?}"
+    );
+    assert_eq!(
+        log.iter()
+            .filter(|entry| entry.contains("PanelAction"))
+            .count(),
+        1,
+        "the activating press reports only its activation: {log:?}"
     );
     // The action carries the row object's reference and kind; the row's
     // key is the handle text of the point.
@@ -1333,6 +1355,99 @@ fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
             .count(),
         1,
         "each activation is one action"
+    );
+}
+
+/// S08, part 2: the row report across gestures — one click reports the row
+/// as `select`, and a later double-click on the same row reports `select`
+/// on its first press and reaches the owner as `activate` on its second,
+/// so the plugin has received [`select`, `select`, `activate`] in that
+/// order across the two gestures.
+#[test]
+fn a_clicked_row_selects_then_a_double_click_activates_in_order() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let _point = {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(register(
+        &mut app,
+        "acme.points",
+        points_panel("points", false, &grant)
+    ));
+    let _ = take_test_dispatch_log();
+    app.host_table_row_clicked("survey", "points", 0);
+    let after_the_click = take_test_dispatch_log();
+    assert_eq!(
+        after_the_click,
+        vec!["PanelAction(survey.points, select)".to_owned()],
+        "a single click reports the row: {after_the_click:?}"
+    );
+    // The click and the double-click are separate gestures: the first
+    // click's double-click window has expired before the double-click
+    // starts. The test clears the window the way the expiry leaves it.
+    app.plugins.last_list_click = None;
+    app.host_table_row_clicked("survey", "points", 0);
+    app.host_table_row_clicked("survey", "points", 0);
+    let after_the_double_click = take_test_dispatch_log();
+    assert_eq!(
+        [after_the_click, after_the_double_click].concat(),
+        vec![
+            "PanelAction(survey.points, select)".to_owned(),
+            "PanelAction(survey.points, select)".to_owned(),
+            "PanelAction(survey.points, activate)".to_owned(),
+        ],
+        "the double-click reports the row, then activates it, in order"
+    );
+}
+
+/// S08, part 2: a row whose key is no handle reports nothing — a click and
+/// a double click on it both leave the owner plugin without an action.
+#[test]
+fn a_row_whose_key_is_no_handle_selects_and_activates_nothing() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let _point = {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(register(
+        &mut app,
+        "acme.points",
+        points_panel("points", false, &grant)
+    ));
+    // The served key names a real point; the test serves the row as a
+    // non-object row instead, with its multi-byte text whole.
+    app.host_table_state_mut("survey", "points").unwrap().rows[0].key =
+        "Summe — 12,5 m ä".to_owned();
+    let _ = take_test_dispatch_log();
+    app.host_table_row_clicked("survey", "points", 0);
+    app.host_table_row_clicked("survey", "points", 0);
+    let log = take_test_dispatch_log();
+    assert!(
+        log.iter().all(|entry| !entry.contains("PanelAction")),
+        "a row whose key is no handle reports nothing: {log:?}"
     );
 }
 

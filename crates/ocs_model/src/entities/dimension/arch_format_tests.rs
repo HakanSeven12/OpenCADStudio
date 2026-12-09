@@ -1,6 +1,9 @@
 // Tests for arch_forma.
 
-use super::{format_architectural, format_engineering, format_fractional};
+use super::{
+    apply_linear_zero_suppression, format_architectural, format_engineering, format_fractional,
+    format_with_unit,
+};
 
 // A 3ft object that measures 35.99" (float noise) must carry the rounded
 // fraction up through inches into feet — not print "2'-11 1"". (Regression
@@ -49,6 +52,18 @@ fn engineering_normal_values_unchanged() {
     assert_eq!(format_engineering(36.0, 2), "3'-0.00\"");
     assert_eq!(format_engineering(0.0, 2), "0'-0.00\"");
     assert_eq!(format_engineering(-30.25, 2), "-2'-6.25\"");
+}
+
+// DIMZIN 8 drops the zeros of a scientific value's mantissa, not of its
+// exponent: 5 reads "5e0", not "5.0000e", and 1e10 keeps its magnitude.
+#[test]
+fn scientific_keeps_its_exponent_when_zeros_are_dropped() {
+    let sci = |v: f64| apply_linear_zero_suppression(&format_with_unit(v, 1, 4, 0, 8, false), 8);
+    assert_eq!(sci(5.0), "5e0");
+    assert_eq!(sci(12.5), "1.25e1");
+    assert_eq!(sci(1.0e10), "1e10");
+    assert_eq!(sci(0.05), "5e-2");
+    assert_eq!(format_with_unit(5.0, 1, 4, 0, 0, false), "5.0000e0");
 }
 
 // A magnitude that rounds away to zero must not keep a lone minus sign.

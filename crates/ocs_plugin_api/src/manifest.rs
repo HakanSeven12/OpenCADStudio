@@ -292,7 +292,12 @@
 /// `UpdatePanelValues` request and the trait method that serves it; the v7
 /// `UpdatePanel` request keeps its map payload. A v50 host cannot decode the
 /// new control, so a plugin that sends it declares v51.
-pub const API_VERSION: u32 = 51;
+/// v52 (stage S09) appends the object pick answered as a reference
+/// ([`crate::host::ObjectPickRef`], carried by the new
+/// `InteractiveEvent::ObjectPickRef` and the `InteractiveCommand` trait
+/// method at its tail). A v51 host cannot decode the new pick event, so a
+/// plugin that receives it declares v52.
+pub const API_VERSION: u32 = 52;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

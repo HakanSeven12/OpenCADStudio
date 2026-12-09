@@ -12106,3 +12106,136 @@ fn op_invoke_commands_read_bounds_an_answer_that_would_exceed_the_response_cap()
     assert_eq!(summary["plugin"], "test.commands.small");
     assert_eq!(summary["commands"].as_array().map(Vec::len), Some(2));
 }
+
+/// API v52 (stage S09 part 1): a pick on an object of a registered kind is
+/// answered as a reference — the kind the registry serves for the handle,
+/// and, where the record carries an element collection, the zero-based slot
+/// of the element under the pick point. The alignment's element slots are
+/// positions in the `/civil/elements` list the reads serve, so the answer
+/// indexes the collection a plugin already read.
+#[test]
+fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
+    use crate::app::plugin::picks::{pick_reference, upgrade_pick_event};
+    use document::classes::civil as c3d;
+    use document::types::Vector2;
+    use ocs_plugin_api::ipc::protocol::InteractiveEvent;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let alignment = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        // Three tangent line elements: 0-1, 1-2, 2-3.
+        let points = vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(40.0, 0.0),
+            Vector2::new(80.0, 10.0),
+            Vector2::new(120.0, 10.0),
+        ];
+        c3d::add_alignment(doc, "AL-PICK", &points, None).expect("the alignment is created")
+    };
+    let answer = |app: &OpenCADStudio, pt: [f64; 3]| {
+        pick_reference(
+            &app.tabs[tab].scene.session.document,
+            alignment,
+            pt,
+        )
+        .expect("the alignment is of a registered kind")
+    };
+    // The middle of the second element names slot 1.
+    let middle = answer(&app, [60.0, 5.0, 0.0]);
+    assert_eq!(middle.kind, "alignment");
+    assert_eq!(middle.element, Some(1));
+    // The middle of the first element names slot 0.
+    let first = answer(&app, [20.0, 0.0, 0.0]);
+    assert_eq!(first.kind, "alignment");
+    assert_eq!(first.element, Some(0));
+
+    // The event a v52 step is sent carries the reference answer; a v51
+    // process keeps the legacy event for the same pick.
+    let legacy = InteractiveEvent::ObjectPick {
+        handle: alignment,
+        pt: [60.0, 5.0, 0.0],
+    };
+    let document = &app.tabs[tab].scene.session.document;
+    match upgrade_pick_event(document, ocs_plugin_api::API_VERSION, legacy.clone()) {
+        InteractiveEvent::ObjectPickRef(pick) => {
+            assert_eq!(pick.handle, alignment);
+            assert_eq!(pick.kind, "alignment");
+            assert_eq!(pick.element, Some(1));
+        }
+        other => panic!("a v52 pick is answered as a reference, got {other:?}"),
+    }
+    assert!(matches!(
+        upgrade_pick_event(document, ocs_plugin_api::API_VERSION - 1, legacy),
+        InteractiveEvent::ObjectPick { .. }
+    ));
+}
+
+/// API v52 (stage S09 part 1): a triangle pick names its slot — the position
+/// of the triangle in the surface's decoded triangulation, the collection
+/// the reads serve. The pick outside every triangle answers the object
+/// without an element.
+#[test]
+fn a_pick_on_a_registered_surface_answers_the_triangle_slot() {
+    use crate::app::plugin::picks::pick_reference;
+    use document::classes::civil as c3d;
+    use document::types::Vector3;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let surface = {
+        let doc = &mut app.tabs[tab].scene.session.document;
+        let points = vec![
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(100.0, 0.0, 0.0),
+            Vector3::new(100.0, 100.0, 0.0),
+            Vector3::new(0.0, 100.0, 0.0),
+            Vector3::new(50.0, 50.0, 0.0),
+        ];
+        c3d::add_tin_surface(doc, "SURF-PICK", &points, None).expect("the surface is created")
+    };
+    let answer = pick_reference(
+        &app.tabs[tab].scene.session.document,
+        surface,
+        [30.0, 30.0, 0.0],
+    )
+    .expect("the surface is of a registered kind");
+    assert_eq!(answer.kind, "tin_surface");
+    let slot = answer.element.expect("the pick names its triangle");
+    // The named triangle is the one the pick point lies inside (an
+    // independent contains check over the same decoded triangulation).
+    let doc = &app.tabs[tab].scene.session.document;
+    let Some(EntityType::Extended(entity)) = doc.get_entity(surface) else {
+        panic!("the surface is an entity");
+    };
+    let document::entities::ExtendedEntityData::Arch(data) = &entity.data else {
+        panic!("the surface keeps an arch record");
+    };
+    let triangulation = data.tin_surface().or_else(|| data.tin_snapshot()).expect("decoded");
+    let triangle = &triangulation.triangles[slot as usize];
+    assert!(triangle.is_visible());
+    let mut inside = true;
+    let mut sign = 0.0f64;
+    for pair in 0..3 {
+        let a = &triangulation.vertices[triangle.vertices[pair] as usize].position;
+        let b = &triangulation.vertices[triangle.vertices[(pair + 1) % 3] as usize].position;
+        let cross = (b.x - a.x) * (30.0 - a.y) - (b.y - a.y) * (30.0 - a.x);
+        if cross == 0.0 {
+            continue;
+        }
+        let current = cross.signum();
+        if sign == 0.0 {
+            sign = current;
+        } else {
+            inside &= current == sign;
+        }
+    }
+    assert!(inside, "the named triangle contains the pick point");
+    // A pick off the surface names the object without an element.
+    let outside = pick_reference(doc, surface, [1000.0, 1000.0, 0.0])
+        .expect("the surface is of a registered kind");
+    assert_eq!(outside.kind, "tin_surface");
+    assert_eq!(outside.element, None);
+}

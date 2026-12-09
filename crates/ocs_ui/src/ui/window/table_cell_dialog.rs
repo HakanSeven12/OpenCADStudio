@@ -1200,3 +1200,39 @@ pub fn view_format<'a>(
         .height(sizing.height)
         .into()
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    fn decimal_with_conversion(conversion: &str) -> CellFormatState {
+        CellFormatState {
+            kind: 1,
+            unit: 0,
+            precision: 0,
+            symbol: String::new(),
+            append: false,
+            negative_parens: false,
+            separator: 0,
+            axes: [true; 3],
+            date: String::new(),
+            sample: None,
+            preview: String::new(),
+            conversion: conversion.into(),
+            prefix: String::new(),
+            suffix: String::new(),
+            decimal: 0,
+            thousands: 0,
+            zeros: 0,
+        }
+    }
+
+    #[test]
+    fn a_conversion_factor_takes_arithmetic_and_no_unit() {
+        assert!(decimal_with_conversion("=1/2")
+            .picture()
+            .contains("%ct8[0.5]"));
+        // A factor has no unit: `2m` is no conversion at all.
+        assert!(!decimal_with_conversion("2m").picture().contains("%ct8"));
+    }
+}

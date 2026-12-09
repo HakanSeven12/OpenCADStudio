@@ -459,14 +459,20 @@ impl HostApi for HostSession<'_> {
 
     fn register_command_name(&mut self, name: &str) {
         let name = name.to_uppercase();
-        if !self.app.command_line.dynamic_commands.contains(&name) {
-            self.app.command_line.dynamic_commands.push(name);
+        let line = &mut self.app.command_line;
+        if !line.registered_commands.contains(&name) {
+            line.registered_commands.push(name.clone());
+        }
+        if !line.dynamic_commands.contains(&name) {
+            line.dynamic_commands.push(name);
         }
     }
 
     fn unregister_command_name(&mut self, name: &str) {
         let name = name.to_uppercase();
-        self.app.command_line.dynamic_commands.retain(|cmd| *cmd != name);
+        let line = &mut self.app.command_line;
+        line.registered_commands.retain(|cmd| *cmd != name);
+        line.dynamic_commands.retain(|cmd| *cmd != name);
     }
 
     fn update_panel(

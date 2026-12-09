@@ -657,6 +657,11 @@ impl OpenCADStudio {
                 cmds.push(id_u);
             }
         }
+        for name in &self.command_line.registered_commands {
+            if !cmds.contains(name) {
+                cmds.push(name.clone());
+            }
+        }
         self.command_line.dynamic_commands = cmds;
     }
 

@@ -329,6 +329,10 @@ pub struct CommandLine {
     /// compile-time command registry, so runtime plugin commands are typeable
     /// and discoverable — not only reachable via ribbon buttons (#272).
     pub dynamic_commands: Vec<String>,
+    /// Command names a plugin registered while running (a LISP `c:` command
+    /// after APPLOAD). Kept apart so a rebuild of [`Self::dynamic_commands`]
+    /// from the plugins' manifests folds them back in instead of losing them.
+    pub registered_commands: Vec<String>,
     /// Command aliases (uppercase `alias → command`), a copy of the app's alias
     /// table kept here for autocomplete. Aliases are hidden from suggestions
     /// (a terse `CC` never appears) while their target command (`COPYCLIP`)
@@ -390,6 +394,7 @@ impl Default for CommandLine {
             content_matches: Vec::new(),
             content_input: String::new(),
             dynamic_commands: Vec::new(),
+            registered_commands: Vec::new(),
             command_aliases: rustc_hash::FxHashMap::default(),
             step_prompt: None,
             step_options: Vec::new(),

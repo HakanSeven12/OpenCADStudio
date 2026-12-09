@@ -1366,6 +1366,22 @@ pub enum InteractiveInputKind {
     /// Free-form command-line text: preserves letter case, bypasses math
     /// evaluation, and keeps Space literal until Enter submits.
     FreeText,
+    /// A number of the given kind (API v50), submitted as a
+    /// [`InteractiveInputKind::SingleToken`] step is. The host reads the typed
+    /// text with its entry reader (arithmetic such as `=2*4`) and hands the
+    /// plugin the plain number; text that does not read as one, such as a
+    /// keyword, reaches the plugin as typed.
+    Number(NumberKind),
+}
+
+/// What an [`InteractiveInputKind::Number`] step reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "host", derive(serde::Serialize, serde::Deserialize))]
+pub enum NumberKind {
+    /// A real number with no unit.
+    Real,
+    /// A whole number.
+    Integer,
 }
 
 /// A point-driven interactive command a plugin starts via
@@ -2918,6 +2934,32 @@ pub trait HostApi {
     ) -> Result<crate::ops::OpResponse, String> {
         let _ = plugin_id;
         self.op_invoke(request)
+    }
+
+    /// Update a panel with the two optional direct-edit fields
+    /// (`cell_errors`, `kpis`) of API v51 beside the values (additive;
+    /// appended at the ABI tail). The default drops the two fields and
+    /// answers through [`Self::update_panel`]: a host that predates
+    /// the fields has no place to show them, and a plugin that does not
+    /// implement this call keeps compiling.
+    fn update_panel_values_extended(
+        &mut self,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        self.update_panel(panel_id, values.values)
+    }
+
+    /// [`Self::update_panel_values_extended`] for the transport's
+    /// authenticated owner. The default keeps the legacy values behavior —
+    /// through the authenticated legacy path — and drops the two fields.
+    fn update_panel_values_extended_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        self.update_panel_for_plugin(plugin_id, panel_id, values.values)
     }
 }
 

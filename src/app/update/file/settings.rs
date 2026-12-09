@@ -139,6 +139,8 @@ impl OpenCADStudio {
                 v
             },
             command_history_height: self.command_line.history_height,
+            command_line_width: self.command_line.width,
+            command_line_tools_hidden: self.command_line.tools_hidden,
             osmode: crate::app::settings::osmode_from_snaps(
                 self.snapper.enabled.iter(),
                 self.snapper.snap_enabled,
@@ -331,6 +333,15 @@ impl OpenCADStudio {
         } else {
             crate::ui::command_line::HISTORY_HEIGHT_DEFAULT
         };
+        self.command_line.width = if s.command_line_width.is_finite() {
+            s.command_line_width.clamp(
+                crate::ui::command_line::WIDTH_MIN,
+                crate::ui::command_line::WIDTH_MAX,
+            )
+        } else {
+            crate::ui::command_line::WIDTH_DEFAULT
+        };
+        self.command_line.tools_hidden = s.command_line_tools_hidden;
         let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
         self.snapper.enabled = modes.into_iter().collect();
         self.snapper.snap_enabled = snap_enabled;

@@ -386,9 +386,34 @@ impl HostApi for HostSession<'_> {
         // A panel registered again (new labels, a plugin started again in
         // another language) stays open if it was.
         let visible = self.app.plugin_panels.get(&id).is_some_and(|p| p.visible);
+        // Every host-paged table binding of the panel is checked before the
+        // panel is registered; a binding the host cannot serve refuses the
+        // registration with its reason.
+        if let Err(reason) =
+            crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+        {
+            eprintln!("[plugin] {id}: {reason}");
+            return false;
+        }
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
         state.visible = visible;
         self.app.plugin_panels.insert(id.clone(), state);
+        // Each binding gets its empty host-side state, so the first page
+        // fetch answers from the op and not from a missing entry.
+        let table_ids: Vec<String> = self.app.plugin_panels[&id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for control_id in table_ids {
+            self.app.host_table_state_entry(&id, &control_id);
+        }
         self.app.panel_surfaces.remove(&id);
         // The retained projection must forget the dead scene too: a
         // re-registered panel can restart its revisions, and a stale cache
@@ -522,15 +547,48 @@ impl HostApi for HostSession<'_> {
                 return true;
             }
         }
+        // Every host-paged table binding names the owner's read grant:
+        // the page, child-row and cell reads the host serves for the
+        // table spend that grant's budget like the owner's own reads. A
+        // binding that names no grant, or one the host does not hold for
+        // this owner on this drawing, refuses the registration with its
+        // reason per table.
+        if let Err(reason) =
+            crate::app::plugin_host::host_tables::table_bindings_name_the_owners_grant(
+                self,
+                plugin_id,
+                &panel.controls,
+            )
+        {
+            eprintln!("[plugin] {panel_id}: {reason}");
+            return false;
+        }
         if !self.register_panel(panel) {
             return false;
         }
         if let Some(state) = self.app.plugin_panels.get_mut(&panel_id) {
             state.owner_plugin_id = Some(plugin_id.to_owned());
-            true
         } else {
-            false
+            return false;
         }
+        // The first page of every host-paged table is fetched at
+        // registration, under the owner's identity: the plugin declares
+        // the binding and the host fills it.
+        let table_ids: Vec<String> = self.app.plugin_panels[&panel_id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for control_id in table_ids {
+            self.host_table_fetch_first(plugin_id, &panel_id, &control_id);
+        }
+        true
     }
 
     /// V29: publish the panel's scene for the authenticated owner. Attachment
@@ -691,6 +749,48 @@ impl HostApi for HostSession<'_> {
         false
     }
 
+    /// API v51: the new `UpdatePanelValues` call carries the two direct-edit
+    /// fields beside the values. An over-cap payload is refused; a dock
+    /// panel the caller owns applies the values through the v7 path and
+    /// stores the fields the view shows; a modal dialog the plugin opened
+    /// applies the values (it has no host-paged table to show the fields
+    /// with).
+    fn update_panel_values_extended_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        panel_id: &str,
+        values: ocs_plugin_api::dialog::UpdatePanelValues,
+    ) -> bool {
+        if let Err(reason) = values.check() {
+            eprintln!("[plugin] {plugin_id}: update_panel refused: {reason}");
+            return false;
+        }
+        let (values_only, cell_errors, kpis) = (
+            values.values,
+            values.cell_errors,
+            values.kpis,
+        );
+        if let Some(resolved) = self.owned_panel_id(plugin_id, panel_id) {
+            let applied = self.update_panel(&resolved, values_only);
+            if applied {
+                if let Some(panel) = self.app.plugin_panels.get_mut(&resolved) {
+                    panel.cell_errors = cell_errors;
+                    panel.kpis = kpis;
+                }
+            }
+            return applied;
+        }
+        if let Some(state) = &mut self.app.plugins.plugin_dialog_state {
+            if state.plugin_id.as_deref() == Some(plugin_id)
+                && (panel_id.is_empty() || state.def.title.eq_ignore_ascii_case(panel_id))
+            {
+                state.update_values(values_only);
+                return true;
+            }
+        }
+        false
+    }
+
     fn toggle_panel_for_plugin(
         &mut self,
         plugin_id: &str,
@@ -789,6 +889,37 @@ impl<'a> HostSession<'a> {
     /// and every create summary names.
     pub fn revision(&self) -> u64 {
         self.app.tabs[self.tab].edit_revision
+    }
+
+    /// The read surfaces the object-data reads serve on, in one split
+    /// borrow: the document, the drawing revision, the tab's read-grant
+    /// ledger (mutated as the request's items spend their budget) and the
+    /// tab's document generation (a replaced document invalidates the
+    /// grants held for the old one).
+    pub(crate) fn read_parts(
+        &mut self,
+    ) -> (
+        &Document,
+        u64,
+        &mut crate::plugin::grants::ReadGrants,
+        u64,
+    ) {
+        let tab = &mut self.app.tabs[self.tab];
+        (
+            &tab.scene.session.document,
+            tab.edit_revision,
+            &mut tab.read_grants,
+            tab.document_generation,
+        )
+    }
+
+    /// The read-grant op's surfaces: the tab's grant ledger and the tab's
+    /// document generation.
+    pub(crate) fn read_grant_ledger(
+        &mut self,
+    ) -> (&mut crate::plugin::grants::ReadGrants, u64) {
+        let tab = &mut self.app.tabs[self.tab];
+        (&mut tab.read_grants, tab.document_generation)
     }
 
     /// Whether an undo scope is open on the tab — a plugin group or a

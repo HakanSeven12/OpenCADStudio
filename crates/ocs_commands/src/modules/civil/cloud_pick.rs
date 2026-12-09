@@ -3,6 +3,7 @@
 //! a closed polyline (measured prompts and messages).
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use document::entities::ExtendedEntityData;
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -158,7 +159,7 @@ impl CadCommand for PointCloudAreaCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim().to_ascii_uppercase().replace(' ', "");
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(text);
         if typed.is_empty() || coordinate {
             return None;
         }

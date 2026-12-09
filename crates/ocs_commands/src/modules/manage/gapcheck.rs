@@ -220,9 +220,9 @@ impl CadCommand for GapCheckCommand {
         if self.asking_distance {
             return Some(match text {
                 "" => self.scan(self.max),
-                _ => match text.parse::<f64>() {
-                    Ok(max) => self.scan(max),
-                    Err(_) => CmdResult::ReportError("Requires a positive distance.".into()),
+                _ => match crate::entities::common::parse_typed_length(text) {
+                    Some(max) => self.scan(max),
+                    None => CmdResult::ReportError("Requires a positive distance.".into()),
                 },
             });
         }
@@ -294,5 +294,22 @@ mod tests {
         assert_eq!(gaps.len(), 1);
         assert!((gaps[0].distance() - 0.1).abs() < 1e-12);
         assert!(find_gaps(&ends, 0.05).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// GAPCHECK reads its largest gap as a length.
+    #[test]
+    fn gapcheck_reads_its_distance_with_units() {
+        in_units(4, || {
+            let mut command = GapCheckCommand::new(Vec::new());
+            command.asking_distance = true;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.max, 10.0);
+        });
     }
 }

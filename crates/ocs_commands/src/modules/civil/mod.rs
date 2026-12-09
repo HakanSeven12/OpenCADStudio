@@ -22,6 +22,8 @@ pub mod traverse;
 pub mod traverse_pick;
 pub mod parcel_layout;
 pub mod parcel_solve;
+pub mod linework;
+mod typed;
 
 pub struct CivilModule;
 

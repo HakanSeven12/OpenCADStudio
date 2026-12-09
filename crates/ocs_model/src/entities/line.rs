@@ -3,7 +3,7 @@ use document::{entities::Line, Entity};
 
 use crate::entities::common::{
     center_grip, edit_prop as edit, format_direction, format_length, oriented_triangle_grip,
-    parse_f64, ro_prop as ro, square_grip,
+    parse_prop, ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -368,11 +368,11 @@ fn apply_geom_prop(line: &mut Line, field: &str, value: &str) {
                 let text = value.trim();
                 let diameter = association.radius * 2.0;
                 let (number, relative) = match text.strip_suffix(['x', 'X']) {
-                    Some(factor) => match parse_f64(factor) {
+                    Some(factor) => match parse_prop(factor, PropKind::Factor) {
                         Some(factor) => (factor * diameter, true),
                         None => return,
                     },
-                    None => match parse_f64(text) {
+                    None => match parse_prop(text, PropKind::Length) {
                         Some(length) => (length, false),
                         None => return,
                     },
@@ -389,7 +389,7 @@ fn apply_geom_prop(line: &mut Line, field: &str, value: &str) {
                 }
             }
             "centermark_rotation" => {
-                let Some(degrees) = parse_f64(value) else {
+                let Some(degrees) = parse_prop(value, PropKind::Angle) else {
                     return;
                 };
                 let x = crate::entities::centermark::dvec(association.plane_x)
@@ -411,7 +411,9 @@ fn apply_geom_prop(line: &mut Line, field: &str, value: &str) {
                 else {
                     return;
                 };
-                let Some(number) = parse_f64(value).filter(|number| number.is_finite()) else {
+                let Some(number) =
+                    parse_prop(value, PropKind::Length).filter(|number| number.is_finite())
+                else {
                     return;
                 };
                 association.overshoots[index] = number - association.extension_length;
@@ -420,7 +422,7 @@ fn apply_geom_prop(line: &mut Line, field: &str, value: &str) {
         crate::entities::centermark::update_carrier(line, &association);
         return;
     }
-    let Some(v) = parse_f64(value) else {
+    let Some(v) = parse_prop(value, PropKind::Length) else {
         return;
     };
     if let Some(mut association) =

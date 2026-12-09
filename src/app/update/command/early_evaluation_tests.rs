@@ -168,3 +168,63 @@ fn a_bare_number_height_takes_feet_and_inches() {
         .unwrap_or_default();
     assert!(prompt.to_uppercase().contains("ROTATION"), "{prompt}");
 }
+
+/// The command line hands a step the text as typed: the step's own reader
+/// evaluates it with its kind.
+#[test]
+fn the_command_line_hands_a_step_the_text_as_typed() {
+    use ocs_plugin_api::host::{CommandStep, HostApi, InteractiveCommand, InteractiveInputKind};
+    use std::sync::{Arc, Mutex};
+
+    struct Step(Arc<Mutex<Vec<String>>>);
+    impl InteractiveCommand for Step {
+        fn prompt(&self) -> String {
+            "Enter value:".into()
+        }
+        fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+            CommandStep::NeedPoint
+        }
+        fn input_kind(&self) -> InteractiveInputKind {
+            InteractiveInputKind::SingleToken
+        }
+        fn on_text_input(&mut self, text: &str) -> CommandStep {
+            self.0.lock().unwrap().push(text.to_string());
+            CommandStep::Done
+        }
+    }
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut app = drawing(4);
+    let i = app.active_tab;
+    {
+        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+        host.start_interactive(Box::new(Step(Arc::clone(&seen))));
+    }
+    type_line(&mut app, "12/2");
+    assert_eq!(*seen.lock().unwrap(), vec!["12/2"]);
+}
+
+/// A typed point with arithmetic in its parts still lands where the parts
+/// say: the coordinate reader evaluates each one.
+#[test]
+fn a_typed_point_evaluates_its_parts() {
+    let mut app = drawing(4);
+    let _ = app.update(Message::CommandInput(String::new()));
+    type_line(&mut app, "LINE");
+    type_line(&mut app, "10-5,0");
+    type_line(&mut app, "@2*3,0");
+    type_line(&mut app, "");
+    let i = app.active_tab;
+    let line = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities()
+        .find_map(|e| match e {
+            document::EntityType::Line(l) => Some(l.clone()),
+            _ => None,
+        })
+        .expect("a line is drawn");
+    assert_eq!((line.start.x, line.start.y), (5.0, 0.0));
+    assert_eq!((line.end.x, line.end.y), (11.0, 0.0));
+}

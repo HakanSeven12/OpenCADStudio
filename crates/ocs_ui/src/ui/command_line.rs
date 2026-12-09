@@ -39,6 +39,12 @@ pub const HISTORY_HEIGHT_MIN: f32 = 72.0;
 pub const HISTORY_HEIGHT_DEFAULT: f32 = 180.0;
 pub const HISTORY_HEIGHT_MAX: f32 = 560.0;
 
+/// Width of the command line in logical pixels, set by dragging its right
+/// edge (#4482). The drawing area's width still caps it.
+pub const WIDTH_MIN: f32 = 360.0;
+pub const WIDTH_DEFAULT: f32 = 720.0;
+pub const WIDTH_MAX: f32 = 4000.0;
+
 pub fn history_max_height(window_height: f32) -> f32 {
     if window_height.is_finite() {
         (window_height * 0.60).clamp(HISTORY_HEIGHT_MIN, HISTORY_HEIGHT_MAX)
@@ -285,6 +291,11 @@ pub struct CommandLine {
     pub history_open: bool,
     /// Persisted height of the full-history editor in logical pixels.
     pub history_height: f32,
+    /// Persisted width of the command line in logical pixels.
+    pub width: f32,
+    /// Enter, node graph and MCP buttons folded away behind the arrow at the
+    /// right end of the input row (#4486). Persisted.
+    pub tools_hidden: bool,
     /// Offset of the floating command line from its docked spot (bottom
     /// centre of the drawing area), in logical pixels. Zero is docked.
     pub float_offset: iced::Vector,
@@ -357,6 +368,8 @@ impl Default for CommandLine {
             recall_draft: String::new(),
             history_open: false,
             history_height: 0.0,
+            width: WIDTH_DEFAULT,
+            tools_hidden: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             contextual_suggestions: Vec::new(),
@@ -1132,6 +1145,130 @@ impl CommandLine {
         )
     }
 
+    /// The suggestion list: command names that match the typed prefix and
+    /// the drawing names under them. Each row is a button that runs or
+    /// fills its name. The caller places it above the input row, or under
+    /// it while the command line floats in the upper half of the drawing.
+    pub fn suggestions(&self, show_autocomplete: bool) -> Element<'_, Message> {
+        if show_autocomplete {
+            let matches = self.autocomplete_matches();
+            let content = self.content_rows();
+            if matches.is_empty() && content.is_empty() {
+                container(column![]).height(0).into()
+            } else {
+                let cursor = self.autocomplete_cursor.unwrap_or(0);
+                let mut col = column![].spacing(0).width(Length::Fill);
+                for (idx, cmd) in matches.iter().enumerate() {
+                    let is_selected = idx == cursor;
+                    let details = self.contextual_suggestions.get(idx);
+
+                    let mut label = row![].spacing(ITEM_GAP).align_y(iced::Center);
+
+                    if let Some(details) = details {
+                        if let Some(visible) = details.visible {
+                            label = label.push(crate::ui::icons::semantic(
+                                crate::ui::icons::layer_visible(visible),
+                                14.0,
+                            ));
+                        }
+
+                        if let Some(frozen) = details.frozen {
+                            label = label.push(crate::ui::icons::semantic(
+                                crate::ui::icons::layer_freeze(frozen),
+                                14.0,
+                            ));
+                        }
+
+                        if let Some(locked) = details.locked {
+                            label = label.push(crate::ui::icons::semantic(
+                                crate::ui::icons::layer_lock(locked),
+                                14.0,
+                            ));
+                        }
+
+                        if let Some(color) = details.color {
+                            label = label.push(suggestion_swatch(&color));
+                        }
+                    } else {
+                        // Normal command autocomplete keeps its existing command icon,
+                        // falling back to the target command's icon for aliases.
+                        let icon_bytes = crate::modules::registry::command_icon(cmd)
+                            .or_else(|| {
+                                self.command_aliases.get(cmd.as_str()).and_then(|target| {
+                                    crate::modules::registry::command_icon(target)
+                                })
+                            })
+                            .or_else(|| crate::ui::user_commands::face(cmd).map(|(_, icon)| icon));
+                        let icon: Element<'_, Message> = match icon_bytes {
+                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
+                            None => Space::new().width(ICON_SLOT).into(),
+                        };
+
+                        label = label.push(icon);
+                    }
+
+                    label = label.push(text(cmd.clone()).size(ui_text::UI));
+                    if details.is_none() {
+                        let target = self.command_aliases.get(cmd.as_str()).map(String::as_str);
+                        if let Some(summary) =
+                            crate::command::command_summary(target.unwrap_or(cmd))
+                        {
+                            label = label
+                                .align_y(iced::Top)
+                                .push(suggestion_summary(summary, is_selected));
+                        }
+                    }
+
+                    let row = button(label)
+                        .on_press(Message::CommandLine(CommandLineMsg::SuggestionPick(cmd.clone())))
+                        .width(Length::Fill)
+                        .clip(true)
+                        .padding(ROW_PAD)
+                        .style(move |theme: &Theme, status| {
+                            suggestion_row_style(theme, status, is_selected)
+                        });
+                    col = col.push(row);
+                }
+                // Drawing names, under the commands: the icon of the command
+                // that uses the name, a layer's colour, the name and its kind.
+                for (offset, item) in content.iter().enumerate() {
+                    let is_selected = matches.len() + offset == cursor;
+                    let icon: Element<'_, Message> =
+                        match crate::modules::registry::command_icon(item.kind.icon_command()) {
+                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
+                            None => Space::new().width(ICON_SLOT).into(),
+                        };
+                    let mut label = row![icon].spacing(ITEM_GAP).align_y(iced::Center);
+                    if let Some(color) = &item.color {
+                        label = label.push(suggestion_swatch(color));
+                    }
+                    label = label
+                        .push(text(item.name.clone()).size(ui_text::UI))
+                        .push(suggestion_summary(item.kind.label(), is_selected));
+                    let row = button(label)
+                        .on_press(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(item.clone())))
+                        .width(Length::Fill)
+                        .padding(ROW_PAD)
+                        .style(move |theme: &Theme, status| {
+                            suggestion_row_style(theme, status, is_selected)
+                        });
+                    col = col.push(row);
+                }
+                // A right-click on the list is Enter, as it is on the drawing
+                // under it: the list never swallows the click that confirms.
+                iced::widget::mouse_area(
+                    container(col)
+                        .style(container::bordered_box)
+                        .width(Length::Fill),
+                )
+                .on_right_press(Message::CommandLine(CommandLineMsg::Submit))
+                .into()
+            }
+        } else {
+            container(column![]).height(0).into()
+        }
+    }
+
     pub fn view<'a>(
         &'a self,
         max_prompt_lines: Option<usize>,
@@ -1278,7 +1415,7 @@ impl CommandLine {
         // #3646); a hand-typed leading `>` or `(` lights the button too (one
         // line only).
         let literal_active = self.allows_literal_spaces();
-        let literal_btn = button(text(">").size(ui_text::UI))
+        let literal_btn = button(crate::ui::icons::themed(crate::ui::icons::SPACE, km::BAR_ICON))
             .on_press(Message::CommandLine(CommandLineMsg::LiteralToggle))
             .padding(BUTTON_PAD)
             .style(move |theme: &Theme, status| {
@@ -1352,127 +1489,7 @@ impl CommandLine {
                 value: text_color(theme),
                 ..text_input::default(theme, status)
             });
-        // Autocomplete suggestions panel, shown above the input row
-        // when the user has typed a prefix that matches at least one
-        // command or drawing name. Each row is a button — clicking it
-        // dispatches the command directly.
-        let autocomplete: Element<'_, Message> = if show_autocomplete {
-            let matches = self.autocomplete_matches();
-            let content = self.content_rows();
-            if matches.is_empty() && content.is_empty() {
-                container(column![]).height(0).into()
-            } else {
-                let cursor = self.autocomplete_cursor.unwrap_or(0);
-                let mut col = column![].spacing(0).width(Length::Fill);
-                for (idx, cmd) in matches.iter().enumerate() {
-                    let is_selected = idx == cursor;
-                    let details = self.contextual_suggestions.get(idx);
-
-                    let mut label = row![].spacing(ITEM_GAP).align_y(iced::Center);
-
-                    if let Some(details) = details {
-                        if let Some(visible) = details.visible {
-                            label = label.push(crate::ui::icons::semantic(
-                                crate::ui::icons::layer_visible(visible),
-                                14.0,
-                            ));
-                        }
-
-                        if let Some(frozen) = details.frozen {
-                            label = label.push(crate::ui::icons::semantic(
-                                crate::ui::icons::layer_freeze(frozen),
-                                14.0,
-                            ));
-                        }
-
-                        if let Some(locked) = details.locked {
-                            label = label.push(crate::ui::icons::semantic(
-                                crate::ui::icons::layer_lock(locked),
-                                14.0,
-                            ));
-                        }
-
-                        if let Some(color) = details.color {
-                            label = label.push(suggestion_swatch(&color));
-                        }
-                    } else {
-                        // Normal command autocomplete keeps its existing command icon,
-                        // falling back to the target command's icon for aliases.
-                        let icon_bytes = crate::modules::registry::command_icon(cmd)
-                            .or_else(|| {
-                                self.command_aliases.get(cmd.as_str()).and_then(|target| {
-                                    crate::modules::registry::command_icon(target)
-                                })
-                            })
-                            .or_else(|| crate::ui::user_commands::face(cmd).map(|(_, icon)| icon));
-                        let icon: Element<'_, Message> = match icon_bytes {
-                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
-                            None => Space::new().width(ICON_SLOT).into(),
-                        };
-
-                        label = label.push(icon);
-                    }
-
-                    label = label.push(text(cmd.clone()).size(ui_text::UI));
-                    if details.is_none() {
-                        let target = self.command_aliases.get(cmd.as_str()).map(String::as_str);
-                        if let Some(summary) =
-                            crate::command::command_summary(target.unwrap_or(cmd))
-                        {
-                            label = label
-                                .align_y(iced::Top)
-                                .push(suggestion_summary(summary, is_selected));
-                        }
-                    }
-
-                    let row = button(label)
-                        .on_press(Message::CommandLine(CommandLineMsg::SuggestionPick(cmd.clone())))
-                        .width(Length::Fill)
-                        .clip(true)
-                        .padding(ROW_PAD)
-                        .style(move |theme: &Theme, status| {
-                            suggestion_row_style(theme, status, is_selected)
-                        });
-                    col = col.push(row);
-                }
-                // Drawing names, under the commands: the icon of the command
-                // that uses the name, a layer's colour, the name and its kind.
-                for (offset, item) in content.iter().enumerate() {
-                    let is_selected = matches.len() + offset == cursor;
-                    let icon: Element<'_, Message> =
-                        match crate::modules::registry::command_icon(item.kind.icon_command()) {
-                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
-                            None => Space::new().width(ICON_SLOT).into(),
-                        };
-                    let mut label = row![icon].spacing(ITEM_GAP).align_y(iced::Center);
-                    if let Some(color) = &item.color {
-                        label = label.push(suggestion_swatch(color));
-                    }
-                    label = label
-                        .push(text(item.name.clone()).size(ui_text::UI))
-                        .push(suggestion_summary(item.kind.label(), is_selected));
-                    let row = button(label)
-                        .on_press(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(item.clone())))
-                        .width(Length::Fill)
-                        .padding(ROW_PAD)
-                        .style(move |theme: &Theme, status| {
-                            suggestion_row_style(theme, status, is_selected)
-                        });
-                    col = col.push(row);
-                }
-                // A right-click on the list is Enter, as it is on the drawing
-                // under it: the list never swallows the click that confirms.
-                iced::widget::mouse_area(
-                    container(col)
-                        .style(container::bordered_box)
-                        .width(Length::Fill),
-                )
-                .on_right_press(Message::CommandLine(CommandLineMsg::Submit))
-                .into()
-            }
-        } else {
-            container(column![]).height(0).into()
-        };
+        let autocomplete = self.suggestions(show_autocomplete);
 
         // Dropdown trigger next to the input. Clicking it pops up the
         // full backlog (everything pushed since the app started) so the
@@ -1569,16 +1586,47 @@ impl CommandLine {
             t!("Drag to move; double-click to dock"),
             crate::ui::kit::TipPosition::Top,
         );
-        let input_row = row![
-            move_grip,
-            literal_btn,
-            input_with_history,
-            enter_btn,
-            graph_btn,
-            mcp_btn
-        ]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
+        // Drag the right edge to widen or narrow the command line; a
+        // double-click puts the default width back (#4482).
+        let width_grip = crate::ui::kit::tooltip(
+            iced::widget::mouse_area(
+                container(column![])
+                    .width(Length::Fixed(6.0))
+                    .height(Length::Fixed(BAR_H)),
+            )
+            .on_press(Message::CommandLine(CommandLineMsg::WidthGrab))
+            .on_double_click(Message::CommandLine(CommandLineMsg::WidthReset))
+            .interaction(iced::mouse::Interaction::ResizingHorizontally),
+            t!("Drag to resize; double-click to reset"),
+            crate::ui::kit::TipPosition::Top,
+        );
+        // The arrow folds the buttons after it away and brings them back
+        // (#4486).
+        let tools_hidden = self.tools_hidden;
+        let tools_toggle = button(if tools_hidden {
+            crate::ui::icons::themed_arrow_left(11.0)
+        } else {
+            crate::ui::icons::themed_arrow_right(11.0)
+        })
+        .on_press(Message::CommandLine(CommandLineMsg::ToolsToggle))
+        .style(crate::ui::kit::flat_button_style(false))
+        .padding([km::LINE * 2.0, km::TOOL_GAP]);
+        let tools_toggle = crate::ui::kit::tooltip(
+            tools_toggle,
+            if tools_hidden {
+                t!("Show tools")
+            } else {
+                t!("Hide tools")
+            },
+            crate::ui::kit::TipPosition::Top,
+        );
+        let mut input_row = row![move_grip, literal_btn, input_with_history, tools_toggle]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center);
+        if !tools_hidden {
+            input_row = input_row.push(enter_btn).push(graph_btn).push(mcp_btn);
+        }
+        let input_row = input_row.push(width_grip);
 
         // Full backlog dropdown — appears ABOVE the input pill when open. The
         // whole log is rendered in ONE read-only `text_editor` (backed by
@@ -1749,7 +1797,7 @@ impl CommandLine {
             },
             ..Default::default()
         })
-        .width(Length::Fill.max(720.0))
+        .width(Length::Fill.max(self.width))
         .into()
     }
 }
@@ -2023,6 +2071,12 @@ pub enum CommandLineMsg {
     MoveGrab,
     MoveMove(iced::Point),
     MoveRelease,
+    /// Drag the command line's right edge to set its width.
+    WidthGrab,
+    WidthMove(iced::Point),
+    WidthRelease,
+    /// The command line back at its default width.
+    WidthReset,
     /// Put a floating command line back at the bottom of the drawing area.
     Dock,
     /// SVG markup pasted into the command line: the drawing's own copy or a
@@ -2048,6 +2102,8 @@ pub enum CommandLineMsg {
     /// every command line behaves as if it started with `>` — Space stays in
     /// the input instead of submitting. Saved in the user config.
     LiteralToggle,
+    /// Fold the Enter, node graph and MCP buttons away, or bring them back.
+    ToolsToggle,
     /// User clicked an autocomplete suggestion — fill the input with
     /// the chosen command name and dispatch it.
     SuggestionPick(String),

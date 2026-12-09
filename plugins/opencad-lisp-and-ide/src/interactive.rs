@@ -26,6 +26,9 @@ pub enum InteractionMode {
     EntityPick,
     Selection,
     Text { free_text: bool },
+    /// A number step: the host reads the typed text as a number of this
+    /// kind (`getreal`, `getint`) and hands it on as plain text.
+    Number(ocs_plugin_api::host::NumberKind),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1092,7 +1095,7 @@ impl InteractiveCoordinator {
                 let _ = self.send_response(InteractiveResponse::Point(pt));
                 self.wait_for_step()
             }
-            InteractionMode::Text { .. } => CommandStep::NeedPoint,
+            InteractionMode::Text { .. } | InteractionMode::Number(_) => CommandStep::NeedPoint,
         }
     }
 
@@ -1167,7 +1170,7 @@ impl InteractiveCoordinator {
                 dbg_trace(&format!("handle_enter: sending Selection with {} items to worker", list.len()));
                 let _ = self.send_response(InteractiveResponse::Selection(list));
             }
-            InteractionMode::Text { .. } | InteractionMode::GrRead => {
+            InteractionMode::Text { .. } | InteractionMode::Number(_) | InteractionMode::GrRead => {
                 dbg_trace("handle_enter: sending Enter to worker");
                 let _ = self.send_response(InteractiveResponse::Enter);
             }
@@ -1187,6 +1190,9 @@ impl InteractiveCoordinator {
             Some(InteractionMode::Text { free_text: false }) => {
                 ocs_plugin_api::host::InteractiveInputKind::SingleToken
             }
+            Some(InteractionMode::Number(kind)) => {
+                ocs_plugin_api::host::InteractiveInputKind::Number(kind)
+            }
             _ => ocs_plugin_api::host::InteractiveInputKind::Point,
         }
     }
@@ -1202,7 +1208,7 @@ impl InteractiveCoordinator {
         }
         let is_text = matches!(
             self.mode.lock().ok().map(|m| *m),
-            Some(InteractionMode::Text { .. })
+            Some(InteractionMode::Text { .. } | InteractionMode::Number(_))
         );
         if !is_text {
             return CommandStep::NeedPoint;
@@ -1685,13 +1691,21 @@ impl LispInteractiveBridge {
     }
 
     pub fn get_text(&self, prompt: &str, free_text: bool) -> Option<String> {
+        self.get_text_in(prompt, InteractionMode::Text { free_text })
+    }
+
+    /// As [`Self::get_text`], at a step of `mode` (text or a number).
+    pub fn get_text_in(&self, prompt: &str, mode: InteractionMode) -> Option<String> {
         if !prompt.is_empty() {
             self.coordinator.set_prompt(prompt.to_string());
         }
-        self.coordinator.set_mode(InteractionMode::Text { free_text });
+        self.coordinator.set_mode(mode);
         self.check_advance_step();
 
-        dbg_trace(&format!("get_text: prompt={:?}, free_text={}, waiting on rx.recv()...", prompt, free_text));
+        dbg_trace(&format!(
+            "get_text: prompt={:?}, mode={:?}, waiting on rx.recv()...",
+            prompt, mode
+        ));
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let res = match self.receive(&rx) {

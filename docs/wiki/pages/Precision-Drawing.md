@@ -46,6 +46,8 @@ A value whose units do not fit is refused with a message: `2m * 3m` is an area, 
 
 At the command line and in the dynamic input fields a space ends the entry, so type sums there without spaces (`2m+45cm`).
 
+**The COGO point commands** (`CREATEPOINTMANUAL`, the slope, surface, interpolation, intersection, object and alignment point commands, `CREATEPTGEODETICDIR`) read elevations, distances, offsets, stations and spacings as lengths, and grades and slopes as factors. Their angles, azimuths and bearings are in degrees, as their unit line says: a plain number is degrees whatever the drawing's angle unit, and an angle unit name converts (`100g` is 90). A bearing or azimuth typed as spaced degrees, minutes and seconds (`45 30 15.5`) takes no arithmetic. The traverse adjustment's typed direction and the parcel layout's arc degree are degrees in the same way, the parcel layout's radius and a corridor station are lengths, and a typed point at their pick prompts takes units (`2m,30cm`).
+
 Values typed on one line after a command name read the same way: `TEXTMASK OFFSET 1cm`, `ZOOM SCALE =1/50X`, `TEXTFIT 2m`.
 
 The number boxes of dialogs take unit names in later releases.

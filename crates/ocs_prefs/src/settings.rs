@@ -473,6 +473,9 @@ pub struct UserSettings {
     /// MOVEBAK: the folder `.bak` files are written to (`None`: beside the
     /// drawing).
     pub backup_folder: Option<String>,
+    /// PROCESSLINEWORK: the code table file last used (`None`: the example
+    /// table that ships with the application).
+    pub linework_table: Option<String>,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -599,6 +602,10 @@ pub struct UserSettings {
     pub plugin_repos: Vec<String>,
     /// Height of the expanded command-history editor in logical pixels.
     pub command_history_height: f32,
+    /// Width of the command line in logical pixels.
+    pub command_line_width: f32,
+    /// Enter, node graph and MCP buttons folded away on the command line.
+    pub command_line_tools_hidden: bool,
     /// Running object-snap set + master toggle as an `$OSMODE`-style bitmask.
     /// App-level, not per-drawing: modern DWG (R2000+) has no file slot for
     /// OSMODE (it moved to the registry), so the set follows the user. A
@@ -1058,6 +1065,7 @@ impl Default for UserSettings {
             plot_styles_folder: None,
             support_folder: None,
             backup_folder: None,
+            linework_table: None,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,
@@ -1092,6 +1100,8 @@ impl Default for UserSettings {
             disabled_plugins: Vec::new(),
             plugin_repos: Vec::new(),
             command_history_height: crate::ui::command_line::HISTORY_HEIGHT_DEFAULT,
+            command_line_width: crate::ui::command_line::WIDTH_DEFAULT,
+            command_line_tools_hidden: false,
             // Snapper::default(): END|MID|CEN|NODE|QUAD|INT (63), master on.
             // Object snap is a drafting aid users expect to be live from the
             // first click; the suppress bit (16384) is left for the user to

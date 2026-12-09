@@ -20,3 +20,6 @@ related: DCLINEAR, DCHORIZONTAL, DCVERTICAL, DCALIGNED, DCANGULAR, DCRADIUS, DCD
 | **Diameter** (`D`) | Runs [`DCDIAMETER`](DCDIAMETER-Command). |
 | **Form** (`F`) | Runs [`DCFORM`](DCFORM-Command) to choose between annotational and dynamic constraints. |
 | **Convert** (`C`) | Runs [`DCCONVERT`](DCCONVERT-Command) to turn existing dimensions into dimensional constraints. |
+
+## Notes
+- A distance typed for a constraint takes unit names and arithmetic (`2m+45cm`); a parameter name or an expression of names still works; see [Typing numbers](Precision-Drawing#typing-numbers).

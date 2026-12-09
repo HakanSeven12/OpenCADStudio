@@ -3,7 +3,7 @@ use document::entities::Arc;
 
 use crate::entities::common::{
     center_grip, edit_angle_prop as edit_angle, edit_prop as edit, format_angle, format_area,
-    format_decimal, format_length, parse_f64, ro_prop as ro, square_grip,
+    format_decimal, format_length, parse_prop, ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -236,7 +236,11 @@ fn properties(arc: &Arc) -> Vec<PropSection> {
 }
 
 fn apply_geom_prop(arc: &mut Arc, field: &str, value: &str) {
-    let Some(v) = parse_f64(value) else {
+    let kind = match field {
+        "start_angle" | "end_angle" => PropKind::Angle,
+        _ => PropKind::Length,
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     match field {

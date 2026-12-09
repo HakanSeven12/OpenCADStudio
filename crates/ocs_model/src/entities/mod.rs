@@ -56,6 +56,8 @@ pub mod point;
 pub mod point_cloud;
 pub mod polyline;
 pub mod profile;
+#[cfg(test)]
+mod prop_kind_tests;
 pub mod properties;
 pub mod property_link;
 pub mod prompt_values;

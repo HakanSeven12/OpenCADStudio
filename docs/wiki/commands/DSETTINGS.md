@@ -10,5 +10,6 @@ related: OSNAP, SNAP, GRID, POLAR, ORTHO
 
 ## Notes
 - If you close the dialog with unsaved changes, it asks whether to discard them.
+- The number boxes read what you type as the command line does. A snap or grid spacing takes unit names and arithmetic (`2m+45cm`), in the drawing's unit. **Major line every** takes a whole number and the OSNAP capture radius a number of pixels, both with arithmetic (`=2*3`). While the text in a box does not read, the box has a red edge; rest the pointer on it to see why. See [Typing numbers](Precision-Drawing#typing-numbers).
 - Running `DSETTINGS` while the dialog is open closes it.
 - [`OSNAP`](OSNAP-Command) opens the same dialog on the **Object Snap** tab.

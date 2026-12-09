@@ -367,6 +367,9 @@ pub(in crate::app) use overlay::{MTEXT_TEXT_ID, TEXT_INLINE_ID};
 pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str =
     crate::ui::ribbon::VIEWPORT_BOUNDS_ID;
 
+/// The area the command line floats over, measured for its suggestion list.
+const COMMAND_LINE_AREA_ID: &str = "command_line_area";
+
 const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_REGION_PX;
 
 /// `iced::time::every`, except on the web, where each period rides its own
@@ -3919,9 +3922,16 @@ bg={bg_ms:.1}ms n={view_count}"
         // of its own below the drawing (`command_line_band`); one prompt
         // line floats over the drawing's bottom.
         let band = if !thumbnail_capture_clean && tab.dock_inset.is_some_and(|d| d.2 > 0.0) { self.command_line_band() } else { 0.0 };
+        // Dragged into the upper half of the drawing, the command line opens
+        // its suggestion list downwards: above it the list has no room and
+        // would cover the input row (#4476).
+        let off = self.command_line.float_offset;
+        let drawing_height = crate::ui::wrap_bar::dropdown_bounds(COMMAND_LINE_AREA_ID)
+            .map_or(self.win_size.1, |b| b.height);
+        let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
         let command_line = self.command_line.view(
             (band > 0.0).then_some(1),
-            allow_autocomplete,
+            allow_autocomplete && !suggest_below,
             dyn_capturing,
             &self.command_line_ui.history_content,
             self.win_size.1,
@@ -3952,7 +3962,6 @@ bg={bg_ms:.1}ms n={view_count}"
             } else {
                 // Floating: shift from the bottom centre by the dragged
                 // offset (padding on one side moves a centred box by half).
-                let off = self.command_line.float_offset;
                 iced::widget::container(command_line)
                     .width(Fill)
                     .height(Fill)
@@ -3965,10 +3974,34 @@ bg={bg_ms:.1}ms n={view_count}"
                         left: (2.0 * off.x).max(0.0),
                     })
             };
-            iced::widget::stack![center, command_line_overlay]
+            // The list under the input row hangs from the input row's bottom
+            // edge, which is where the bottom padding above puts it.
+            let suggestions_below = (suggest_below && !self.prefs.command_line_hidden).then(|| {
+                iced::widget::container(
+                    iced::widget::container(self.command_line.suggestions(allow_autocomplete))
+                        .width(Fill.max(self.command_line.width)),
+                )
                 .width(Fill)
                 .height(Fill)
-                .into()
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Top)
+                .padding(iced::Padding {
+                    top: (drawing_height - (2.0 - off.y).max(0.0)).max(0.0),
+                    right: (-2.0 * off.x).max(0.0),
+                    bottom: 0.0,
+                    left: (2.0 * off.x).max(0.0),
+                })
+            });
+            let command_line_overlay =
+                crate::ui::wrap_bar::PosReport::new(COMMAND_LINE_AREA_ID, command_line_overlay);
+            let stack = iced::widget::stack![center, command_line_overlay];
+            match suggestions_below {
+                Some(list) => stack.push(list),
+                None => stack,
+            }
+            .width(Fill)
+            .height(Fill)
+            .into()
         };
         // Toolbars docked at the bottom run under the drawing and the
         // command line floating over it.
@@ -4005,6 +4038,11 @@ bg={bg_ms:.1}ms n={view_count}"
                 .on_move(|v0| Message::CommandLine(CommandLineMsg::MoveMove(v0)))
                 .on_release(Message::CommandLine(CommandLineMsg::MoveRelease))
                 .interaction(iced::mouse::Interaction::Grabbing);
+        } else if self.command_line_ui.command_line_width_resizing {
+            center_area = center_area
+                .on_move(|v0| Message::CommandLine(CommandLineMsg::WidthMove(v0)))
+                .on_release(Message::CommandLine(CommandLineMsg::WidthRelease))
+                .interaction(iced::mouse::Interaction::ResizingHorizontally);
         } else if self.command_line_ui.command_history_resizing {
             center_area = center_area
                 .on_move(|v0| Message::CommandHistory(CommandHistoryMsg::ResizeMove(v0)))

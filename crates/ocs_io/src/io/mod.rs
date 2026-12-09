@@ -1175,6 +1175,14 @@ fn materialize_missing_block_markers(doc: &mut Document) {
     }
 }
 
+/// [`resolve_raster_image_paths`] for a drawing already open: an image
+/// whose path was changed (a relative path set from the reference manager)
+/// is resolved against the host drawing's folder before it is reloaded.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_image_references(doc: &mut Document, base_dir: Option<&Path>) {
+    resolve_raster_entity_paths(doc, base_dir);
+}
+
 /// A RasterImage entity stores its file path on the linked ImageDefinition,
 /// often as the original author's absolute path (e.g. a Windows / VMware share)
 /// that doesn't exist on this machine. Resolve each image to a usable path:
@@ -1184,6 +1192,31 @@ fn materialize_missing_block_markers(doc: &mut Document) {
 /// through the name-keyed byte registry instead.
 #[cfg(not(target_arch = "wasm32"))]
 fn resolve_raster_image_paths(doc: &mut Document, base_dir: Option<&Path>) {
+    use document::objects::ObjectType;
+
+    resolve_raster_entity_paths(doc, base_dir);
+
+    // Underlay definitions (PDF/DWF/DGN) store their file the same way raster
+    // images do — resolve them with the same fallbacks so a drawing shipped
+    // next to its PDF finds it even when the stored relative path is stale.
+    for o in doc.objects.values_mut() {
+        if let ObjectType::UnderlayDefinition(def) = o {
+            if def.file_path.trim().is_empty() {
+                continue;
+            }
+            if let Some(resolved) = resolve_image_file(&def.file_path, base_dir) {
+                def.file_path = resolved;
+            }
+        }
+    }
+}
+
+/// Each raster image entity's draw path, resolved from its own path or its
+/// definition's. Only the entity is written: the definition keeps the path
+/// as stored, so a relative path set from the reference manager is saved as
+/// typed. Underlay definitions are left as they are.
+#[cfg(not(target_arch = "wasm32"))]
+fn resolve_raster_entity_paths(doc: &mut Document, base_dir: Option<&Path>) {
     use document::objects::ObjectType;
     use document::EntityType;
     use std::collections::HashMap;
@@ -1224,20 +1257,6 @@ fn resolve_raster_image_paths(doc: &mut Document, base_dir: Option<&Path>) {
     for (handle, path) in updates {
         if let Some(EntityType::RasterImage(img)) = doc.get_entity_mut(handle) {
             img.file_path = path;
-        }
-    }
-
-    // Underlay definitions (PDF/DWF/DGN) store their file the same way raster
-    // images do — resolve them with the same fallbacks so a drawing shipped
-    // next to its PDF finds it even when the stored relative path is stale.
-    for o in doc.objects.values_mut() {
-        if let ObjectType::UnderlayDefinition(def) = o {
-            if def.file_path.trim().is_empty() {
-                continue;
-            }
-            if let Some(resolved) = resolve_image_file(&def.file_path, base_dir) {
-                def.file_path = resolved;
-            }
         }
     }
 }

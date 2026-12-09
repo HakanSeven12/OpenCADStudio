@@ -21,21 +21,34 @@ const VB_BOOLEAN: i64 = 11;
 const VB_VARIANT: i64 = 12;
 const VB_ARRAY: i64 = 8192;
 
+const MAX_NESTING_DEPTH: usize = 64;
+
 /// The value an ActiveX call works with: variants unwrapped, safearrays as (nested) lists.
 pub fn com_plain(v: &Value) -> Value {
-    fn needs(v: &Value) -> bool {
+    fn needs(v: &Value, depth: usize) -> bool {
+        if depth >= MAX_NESTING_DEPTH {
+            return false;
+        }
         match v {
             Value::Variant(_) | Value::SafeArray(_) => true,
-            Value::Cons(c) => needs(&c.car) || needs(&c.cdr),
+            Value::Cons(c) => needs(&c.car, depth + 1) || needs(&c.cdr, depth + 1),
             _ => false,
         }
     }
-    match v {
-        Value::Variant(x) => com_plain(&x.value),
-        Value::SafeArray(a) => com_plain(&a.to_list()),
-        Value::Cons(c) if needs(v) => Value::cons(com_plain(&c.car), com_plain(&c.cdr)),
-        _ => v.clone(),
+    fn inner(v: &Value, depth: usize) -> Value {
+        if depth >= MAX_NESTING_DEPTH {
+            return v.clone();
+        }
+        match v {
+            Value::Variant(x) => inner(&x.value, depth + 1),
+            Value::SafeArray(a) => inner(&a.to_list(), depth + 1),
+            Value::Cons(c) if needs(v, depth) => {
+                Value::cons(inner(&c.car, depth + 1), inner(&c.cdr, depth + 1))
+            }
+            _ => v.clone(),
+        }
     }
+    inner(v, 0)
 }
 
 /// A variant holding an array, as ActiveX returns one: doubles, strings, objects or variants.
@@ -190,6 +203,37 @@ fn arity(args: &[Value], min: usize, max: usize) -> Result<(), LispError> {
     Ok(())
 }
 
+fn dim_len(lo: i64, hi: i64) -> Option<usize> {
+    usize::try_from(i128::from(hi) - i128::from(lo) + 1).ok()
+}
+
+fn contains_safearray(v: &Value, target: &Rc<SafeArray>, depth: usize) -> bool {
+    if depth >= MAX_NESTING_DEPTH {
+        return true;
+    }
+    match v {
+        Value::Variant(x) => contains_safearray(&x.value, target, depth + 1),
+        Value::SafeArray(other) => {
+            Rc::ptr_eq(other, target)
+                || other
+                    .items
+                    .try_borrow()
+                    .map_or(true, |items| {
+                        items.iter().any(|item| contains_safearray(item, target, depth + 1))
+                    })
+        }
+        Value::Cons(c) => {
+            contains_safearray(&c.car, target, depth + 1)
+                || contains_safearray(&c.cdr, target, depth + 1)
+        }
+        _ => false,
+    }
+}
+
+fn cyclic_error() -> LispError {
+    LispError::Eval("ActiveX Server returned an error: Cyclic safearray reference".to_string())
+}
+
 /// The position of the element at `indices` (one per dimension).
 fn position(sa: &SafeArray, indices: &[Value]) -> Result<usize, LispError> {
     let mut pos = 0usize;
@@ -198,7 +242,12 @@ fn position(sa: &SafeArray, indices: &[Value]) -> Result<usize, LispError> {
         if i < *lo || i > *hi {
             return Err(invalid_index());
         }
-        pos = pos * (hi - lo + 1) as usize + (i - lo) as usize;
+        let len = dim_len(*lo, *hi).ok_or_else(invalid_index)?;
+        let offset = usize::try_from(i128::from(i) - i128::from(*lo)).map_err(|_| invalid_index())?;
+        pos = pos
+            .checked_mul(len)
+            .and_then(|p| p.checked_add(offset))
+            .ok_or_else(invalid_index)?;
     }
     Ok(pos)
 }
@@ -322,7 +371,7 @@ pub fn register(env: &mut Env) {
         // aborting the whole program.
         let count = bounds
             .iter()
-            .try_fold(1usize, |n, (lo, hi)| usize::try_from(hi - lo + 1).ok().and_then(|d| n.checked_mul(d)))
+            .try_fold(1usize, |n, (lo, hi)| dim_len(*lo, *hi).and_then(|d| n.checked_mul(d)))
             .filter(|&n| n <= 1 << 24)
             .ok_or_else(|| LispError::Eval("ActiveX Server returned an error: Out of memory".to_string()))?;
         let items = vec![empty_element(vt); count];
@@ -333,7 +382,17 @@ pub fn register(env: &mut Env) {
     env.def_subr("VLAX-SAFEARRAY-FILL", |args, _| {
         arity(args, 2, 2)?;
         let sa = safearray_arg(&args[0])?;
-        let sizes: Vec<usize> = sa.bounds.iter().map(|(lo, hi)| (hi - lo + 1) as usize).collect();
+        let Some(sizes) = sa
+            .bounds
+            .iter()
+            .map(|(lo, hi)| dim_len(*lo, *hi))
+            .collect::<Option<Vec<usize>>>()
+        else {
+            return Err(LispError::Eval(format!(
+                "vlax-safearray-fill failed.  Invalid initialization list. {} {}",
+                args[0], args[1]
+            )));
+        };
         let mut items = Vec::new();
         if !fill_items(&args[1], &sizes, &mut items) {
             return Err(LispError::Eval(format!(
@@ -341,10 +400,15 @@ pub fn register(env: &mut Env) {
                 args[0], args[1]
             )));
         }
-        for (i, item) in items.iter().enumerate() {
+        let mut converted = Vec::with_capacity(items.len());
+        for item in &items {
             let value = store(item, sa.vt)?;
-            sa.items.borrow_mut()[i] = value;
+            if contains_safearray(&value, sa, 0) {
+                return Err(cyclic_error());
+            }
+            converted.push(value);
         }
+        *sa.items.borrow_mut() = converted;
         Ok(args[0].clone())
     });
 
@@ -357,6 +421,9 @@ pub fn register(env: &mut Env) {
         }
         let pos = position(sa, indices)?;
         let stored = store(value, sa.vt)?;
+        if contains_safearray(&stored, sa, 0) {
+            return Err(cyclic_error());
+        }
         sa.items.borrow_mut()[pos] = stored;
         Ok(value.clone())
     });
@@ -381,8 +448,9 @@ pub fn register(env: &mut Env) {
             arity(args, 2, 2)?;
             let sa = safearray_arg(&args[0])?;
             let dim = fixnum(&args[1])?;
-            let (lo, hi) = usize::try_from(dim - 1)
-                .ok()
+            let (lo, hi) = dim
+                .checked_sub(1)
+                .and_then(|d| usize::try_from(d).ok())
                 .and_then(|d| sa.bounds.get(d))
                 .ok_or_else(invalid_index)?;
             Ok(Value::Int(if upper { *hi } else { *lo }))
@@ -428,5 +496,59 @@ mod tests {
         assert_eq!(com_plain(&v).to_string(), "(1.0 2.0)");
         let list = Value::from_slice(&[Value::Int(1), v]);
         assert_eq!(com_plain(&list).to_string(), "(1 (1.0 2.0))");
+    }
+
+    #[test]
+    fn i64_extreme_bounds_and_dim_indices_do_not_overflow() {
+        let mut env = lisp_core::create_default_env();
+        register(&mut env.borrow_mut());
+
+        let make_fn = env.borrow().get(&Symbol::new("VLAX-MAKE-SAFEARRAY")).unwrap();
+        let err = lisp_core::eval::apply(
+            &make_fn,
+            &[
+                Value::Int(VB_DOUBLE),
+                Value::cons(Value::Int(0), Value::Int(i64::MAX)),
+            ],
+            &mut env,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Out of memory"), "{err}");
+
+        let err2 = lisp_core::eval::apply(
+            &make_fn,
+            &[
+                Value::Int(VB_DOUBLE),
+                Value::cons(Value::Int(-1), Value::Int(i64::MAX)),
+            ],
+            &mut env,
+        )
+        .unwrap_err();
+        assert!(err2.to_string().contains("Out of memory"), "{err2}");
+
+        let err3 = lisp_core::eval::apply(
+            &make_fn,
+            &[
+                Value::Int(VB_DOUBLE),
+                Value::cons(Value::Int(i64::MIN), Value::Int(i64::MAX)),
+            ],
+            &mut env,
+        )
+        .unwrap_err();
+        assert!(err3.to_string().contains("Out of memory"), "{err3}");
+
+        let sa = lisp_core::eval::apply(
+            &make_fn,
+            &[
+                Value::Int(VB_DOUBLE),
+                Value::cons(Value::Int(0), Value::Int(1)),
+            ],
+            &mut env,
+        )
+        .unwrap();
+        let lbound_fn = env.borrow().get(&Symbol::new("VLAX-SAFEARRAY-GET-L-BOUND")).unwrap();
+        let err_min = lisp_core::eval::apply(&lbound_fn, &[sa, Value::Int(i64::MIN)], &mut env)
+            .unwrap_err();
+        assert!(err_min.to_string().contains("Invalid index"), "{err_min}");
     }
 }

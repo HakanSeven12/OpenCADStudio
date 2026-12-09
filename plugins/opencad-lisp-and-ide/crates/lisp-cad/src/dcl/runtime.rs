@@ -175,6 +175,10 @@ struct OpenDialog {
     /// `done_dialog` without a status ends the dialog as the accept button does.
     accepting: bool,
     started: bool,
+    /// The list between `start_list` and `end_list`: tile, operation, index.
+    list: Option<(usize, i64, usize)>,
+    /// The picture between `start_image` and `end_image`.
+    image: Option<usize>,
 }
 
 #[derive(Default)]
@@ -182,10 +186,6 @@ struct State {
     last_id: i64,
     files: HashMap<i64, Vec<DclTile>>,
     open: Vec<OpenDialog>,
-    /// The list between `start_list` and `end_list`: tile, operation, index.
-    list: Option<(usize, i64, usize)>,
-    /// The picture between `start_image` and `end_image`.
-    image: Option<usize>,
 }
 
 impl State {
@@ -782,9 +782,9 @@ fn use_tile(st: &Shared, level: usize, i: usize, reason: i64, env: &mut Rc<RefCe
     let mut s = lock(st);
     // A dialog the action made and did not start is gone with it.
     s.open.truncate(level + 1);
-    s.list = None;
-    s.image = None;
     let Some(d) = s.open.get_mut(level) else { return };
+    d.list = None;
+    d.image = None;
     let t = &d.tiles[i];
     if let Err(e) = done {
         d.status = Some(0);
@@ -807,7 +807,7 @@ fn on_event(
     ev: DialogEvent,
     env: &mut Rc<RefCell<Env>>,
 ) -> DialogActionResponse {
-    let dialogs = || bridge.lock().unwrap().dialog_count();
+    let dialogs = || bridge.try_lock().map(|b| b.dialog_count()).unwrap_or(0);
     let before = dialogs();
     let submit = ev.control_id == "accept" && ev.action == "submit";
     let (target, edited) = {
@@ -1000,7 +1000,9 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 Ok(Value::Int(id))
             }
             Err(e) => {
-                b.lock().unwrap().alert(&format!("Dialog file {name}: {e}"));
+                if let Ok(mut br) = b.try_lock() {
+                    br.alert(&format!("Dialog file {name}: {e}"));
+                }
                 Ok(Value::Int(-1))
             }
         }
@@ -1032,7 +1034,9 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
             Ok(None) => Ok(Value::Nil),
             Err(e) => {
-                b.lock().unwrap().alert(&format!("Dialog {name}: {e}"));
+                if let Ok(mut br) = b.try_lock() {
+                    br.alert(&format!("Dialog {name}: {e}"));
+                }
                 Ok(Value::Nil)
             }
         }
@@ -1133,14 +1137,16 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let index = if args.len() > 2 { int_arg(args, 2)?.max(0) as usize } else { 0 };
         let mut s = lock(&st);
         let Some((d, i)) = s.tile(key) else {
-            s.list = None;
+            if let Some(d) = s.top() {
+                d.list = None;
+            }
             return Ok(Value::Nil);
         };
         if op == 3 {
             d.tiles[i].list.clear();
             d.tiles[i].value = if d.tiles[i].kind == "popup_list" { "0".into() } else { String::new() };
         }
-        s.list = Some((i, op, index));
+        d.list = Some((i, op, index));
         Ok(Value::Str(key.to_string()))
     });
 
@@ -1149,16 +1155,17 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         count(args, 1, 1, "1 (text)")?;
         let text = str_arg(args, 0)?;
         let mut s = lock(&st);
-        let Some((i, op, index)) = s.list else { return Ok(Value::Nil) };
         let Some(d) = s.top() else { return Ok(Value::Nil) };
+        let Some((i, op, index)) = d.list else { return Ok(Value::Nil) };
+        let Some(tile) = d.tiles.get_mut(i) else { return Ok(Value::Nil) };
         if op == 1 {
-            match d.tiles[i].list.get_mut(index) {
+            match tile.list.get_mut(index) {
                 Some(line) => *line = text.to_string(),
                 None => return Ok(Value::Nil),
             }
-            s.list = Some((i, op, index + 1));
+            d.list = Some((i, op, index + 1));
         } else {
-            d.tiles[i].list.push(text.to_string());
+            tile.list.push(text.to_string());
         }
         Ok(args[0].clone())
     });
@@ -1166,7 +1173,9 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     let st = state.clone();
     env.def_subr("END_LIST", move |args, _| {
         count(args, 0, 0, "0")?;
-        lock(&st).list = None;
+        if let Some(d) = lock(&st).top() {
+            d.list = None;
+        }
         Ok(Value::Nil)
     });
 
@@ -1186,15 +1195,23 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.def_subr("START_IMAGE", move |args, _| {
         count(args, 1, 1, "1 (key)")?;
         let mut s = lock(&st);
-        let i = s.tile(str_arg(args, 0)?).map(|(_, i)| i);
-        s.image = i;
-        Ok(i.map_or(Value::Nil, |_| args[0].clone()))
+        if let Some((d, i)) = s.tile(str_arg(args, 0)?) {
+            d.image = Some(i);
+            Ok(args[0].clone())
+        } else {
+            if let Some(d) = s.top() {
+                d.image = None;
+            }
+            Ok(Value::Nil)
+        }
     });
 
     let st = state.clone();
     env.def_subr("END_IMAGE", move |args, _| {
         count(args, 0, 0, "0")?;
-        lock(&st).image = None;
+        if let Some(d) = lock(&st).top() {
+            d.image = None;
+        }
         Ok(Value::Nil)
     });
 
@@ -1208,16 +1225,16 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
             let color = int_arg(args, 4)?;
             let mut s = lock(&st);
-            let image = s.image;
-            if let (Some(i), Some(d)) = (image, s.top()) {
-                let t = &mut d.tiles[i];
-                let (w, h) = t.image_size();
-                // A fill over everything starts the picture again.
-                if !line && a[0] <= 0 && a[1] <= 0 && a[0] + a[2] >= w - 1 && a[1] + a[3] >= h - 1 {
-                    t.shapes.clear();
-                    (a[2], a[3]) = (w - a[0], h - a[1]);
+            if let Some(d) = s.top() {
+                if let Some(t) = d.image.and_then(|i| d.tiles.get_mut(i)) {
+                    let (w, h) = t.image_size();
+                    // A fill over everything starts the picture again.
+                    if !line && a[0] <= 0 && a[1] <= 0 && a[0] + a[2] >= w - 1 && a[1] + a[3] >= h - 1 {
+                        t.shapes.clear();
+                        (a[2], a[3]) = (w - a[0], h - a[1]);
+                    }
+                    t.shapes.push(Shape { line, a, color });
                 }
-                t.shapes.push(Shape { line, a, color });
             }
             Ok(args[4].clone())
         });
@@ -1234,10 +1251,11 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let [x, y, w, h] = a;
         let mut s = lock(&st);
-        let image = s.image;
-        if let (Some(i), Some(d)) = (image, s.top()) {
-            for a in [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y]] {
-                d.tiles[i].shapes.push(Shape { line: true, a, color: 8 });
+        if let Some(d) = s.top() {
+            if let Some(t) = d.image.and_then(|i| d.tiles.get_mut(i)) {
+                for a in [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y]] {
+                    t.shapes.push(Shape { line: true, a, color: 8 });
+                }
             }
         }
         Ok(args[4].clone())

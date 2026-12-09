@@ -15,6 +15,7 @@
 //! deflection its end point; with two points written the angle is turned at
 //! the last one from the one before it and asked straight away.
 
+use super::typed::{degrees, length, spaced_dms};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use glam::DVec3;
 use crate::command::result::DocumentEdit;
@@ -89,21 +90,6 @@ const ANGLE_UNIT: &str = "Current angle unit: degree, Input: decimal";
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-/// A direction typed as degrees, minutes and seconds, spaced ("45 30 15.5").
-fn dms(text: &str) -> Option<f64> {
-    let parts: Vec<f64> = text.split_whitespace().map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite())).collect::<Option<_>>()?;
-    match parts[..] {
-        [d] => Some(d),
-        [d, m] => Some(d + m / 60.0),
-        [d, m, s] => Some(d + m / 60.0 + s / 3600.0),
-        _ => None,
-    }
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 impl CreatePointManualCommand {
@@ -361,7 +347,11 @@ impl CadCommand for CreatePointManualCommand {
                 }
                 return Some(CmdResult::ReportError(t("Nothing selected.")));
             }
-            Step::Northing => match if typed.is_empty() { Some(self.ne.0) } else { number(typed) } {
+            Step::Northing => match if typed.is_empty() {
+                Some(self.ne.0)
+            } else {
+                length(typed)
+            } {
                 Some(n) => {
                     self.ne.0 = n;
                     self.step = Step::Easting(n);
@@ -371,7 +361,11 @@ impl CadCommand for CreatePointManualCommand {
                     return Self::numeric();
                 }
             },
-            Step::Easting(n) => match if typed.is_empty() { Some(self.ne.1) } else { number(typed) } {
+            Step::Easting(n) => match if typed.is_empty() {
+                Some(self.ne.1)
+            } else {
+                length(typed)
+            } {
                 Some(e) => {
                     self.ne.1 = e;
                     return Some(self.located(DVec3::new(e, n, 0.0)));
@@ -403,7 +397,7 @@ impl CadCommand for CreatePointManualCommand {
                 // first quadrant's range, whatever the quadrant.
                 let refused = |why: String| Some(CmdResult::ReportError(format!("{why}\n{}", t(DIRECTION_UNIT))));
                 self.step = Step::Bearing(q);
-                match dms(typed) {
+                match spaced_dms(typed) {
                     // The bearing turns from north or south toward east or west.
                     Some(b) if (0.0..=90.0).contains(&b) => self.step = Step::Distance(azimuth_of(q, b)),
                     Some(b) if b < 0.0 => return refused(t("Please specify a positive bearing value.")),
@@ -424,7 +418,7 @@ impl CadCommand for CreatePointManualCommand {
                 // Measured: text it cannot read asks again silently; any
                 // azimuth not below zero is taken (400 too).
                 self.step = Step::Azimuth;
-                match dms(typed) {
+                match spaced_dms(typed) {
                     Some(a) if a < 0.0 => return Some(CmdResult::ReportError(t("Please specify a positive azimuth value."))),
                     Some(a) => self.step = Step::Distance(a),
                     None => return Some(CmdResult::NeedPoint),
@@ -433,7 +427,11 @@ impl CadCommand for CreatePointManualCommand {
             Step::End => {
                 self.step = Step::End;
                 // A number is a direct distance toward the cursor (measured).
-                return if number(typed).is_some() { None } else { Self::point_required() };
+                return if length(typed).is_some() {
+                    None
+                } else {
+                    Self::point_required()
+                };
             }
             Step::Angle => {
                 if typed.is_empty() {
@@ -446,7 +444,7 @@ impl CadCommand for CreatePointManualCommand {
                 }
                 // Measured: an angle within ±360° is taken, negative too.
                 self.step = Step::Angle;
-                match number(typed) {
+                match degrees(typed) {
                     Some(a) if a.abs() <= 360.0 => self.step = Step::Distance(a),
                     Some(a) => {
                         return Some(CmdResult::ReportError(format!(
@@ -462,7 +460,7 @@ impl CadCommand for CreatePointManualCommand {
                 if typed.is_empty() {
                     return Some(self.resume());
                 }
-                match number(typed).and_then(|d| self.travel(direction, d)) {
+                match length(typed).and_then(|d| self.travel(direction, d)) {
                     Some(at) => return Some(self.located(at)),
                     None => {
                         self.step = Step::Distance(direction);
@@ -473,7 +471,11 @@ impl CadCommand for CreatePointManualCommand {
             }
             Step::Start => {
                 self.step = Step::Start;
-                return if number(typed).is_some() { None } else { Self::point_required() };
+                return if length(typed).is_some() {
+                    None
+                } else {
+                    Self::point_required()
+                };
             }
             Step::Description(at) => {
                 let d = self.description_of(text);
@@ -485,7 +487,7 @@ impl CadCommand for CreatePointManualCommand {
             Step::Elevation(at, d) => {
                 let elevation = match typed {
                     "" | "." => None,
-                    _ => match number(typed) {
+                    _ => match length(typed) {
                         Some(z) => Some(z),
                         None => {
                             self.step = Step::Elevation(at, d);
@@ -623,5 +625,50 @@ mod tests {
         let r = run(&mut c, &["90", "20", "", ""]);
         let p = added(&r[3]);
         assert!((p.x - 200.0).abs() < 1e-9 && (p.y - 80.0).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn run(c: &mut CreatePointManualCommand, inputs: &[&str]) -> Vec<CmdResult> {
+        inputs.iter().map(|i| c.on_text_input(i).unwrap()).collect()
+    }
+
+    #[test]
+    fn northing_easting_and_elevation_read_units() {
+        let r = in_units(4, || {
+            run(
+                &mut CreatePointManualCommand::with_mode(Mode::NorthingEasting),
+                &["1cm", "=2*3", "", "1m"],
+            )
+        });
+        match &r[3] {
+            CmdResult::Edit(DocumentEdit::AddCogoPoint {
+                position,
+                elevation,
+                ..
+            }) => {
+                assert_eq!((position.x, position.y), (6.0, 10.0));
+                assert_eq!(*elevation, Some(1000.0));
+            }
+            _ => panic!("no point"),
+        }
+    }
+
+    #[test]
+    fn an_azimuth_takes_arithmetic_and_a_distance_units() {
+        // As "1" and "45" in the direction test: (10.7854, 64.9931).
+        let mut c = CreatePointManualCommand::with_mode(Mode::Azimuth);
+        c.on_point(DVec3::new(10.0, 20.0, 0.0));
+        let r = in_units(4, || run(&mut c, &["=2/2", "4.5cm", "", ""]));
+        match &r[3] {
+            CmdResult::Edit(DocumentEdit::AddCogoPoint { position: p, .. }) => {
+                assert!((p.x - 10.7854).abs() < 1e-4 && (p.y - 64.9931).abs() < 1e-4)
+            }
+            _ => panic!("no point"),
+        }
     }
 }

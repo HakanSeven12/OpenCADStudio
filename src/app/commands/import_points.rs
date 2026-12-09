@@ -130,7 +130,7 @@ impl OpenCADStudio {
     /// The points of the file at `path` in `format` as COGO points on the
     /// point creation layer; a number the drawing has already takes the
     /// next free one.
-    fn import_points(&mut self, i: usize, format: &str, path: &str) {
+    pub(super) fn import_points(&mut self, i: usize, format: &str, path: &str) {
         let Some(bytes) = crate::scene::model::pdf_raster::source_bytes(path) else {
             self.command_line.push_error(&crate::tf!("Unable to read the point file: {}", path));
             return;

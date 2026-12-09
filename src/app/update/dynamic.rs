@@ -802,9 +802,8 @@ impl OpenCADStudio {
                 .iter()
                 .find_map(|f| f.buffer.clone())
                 .unwrap_or_default();
-            // As at the command line: plain arithmetic for the bare-number
-            // readers, unit text to the step's reader.
-            let text = crate::entities::entry::early_evaluation(text.trim());
+            // As at the command line, the step's reader evaluates the text.
+            let text = text.trim().to_string();
             // Shared rule: a bare angle typed into a commit-as-text step takes
             // the sign of the cursor's side relative to the reference, so the
             // committed direction matches the drag (the box shows magnitude

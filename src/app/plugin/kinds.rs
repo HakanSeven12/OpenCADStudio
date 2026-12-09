@@ -1352,8 +1352,8 @@ mod tests {
     fn recipe_registration(
         declarations: &str,
     ) -> (Vec<ocs_plugin_api::ops::DeclaredCommand>, Vec<String>) {
-        let json = serde_json::from_str::<serde_json::Value>(declarations)
-            .expect("declarations JSON");
+        let json =
+            serde_json::from_str::<serde_json::Value>(declarations).expect("declarations JSON");
         ocs_plugin_api::ops::parse_declared_commands(
             &json,
             &ocs_plugin_api::ops::DeclaredCommandGate::host(
@@ -1399,14 +1399,15 @@ mod tests {
         };
         // An over-cap step count.
         let steps: Vec<serde_json::Value> = (0..257)
-            .map(|index| json!({ "op": "Set", "kind": "cogo_point",
-                                 "ref": "$args.point_a",
-                                 "expected_rev": "$args.point_a_rev",
-                                 "path": "/civil/description", "value": index }))
+            .map(|index| {
+                json!({ "op": "Set", "kind": "cogo_point",
+                        "ref": "$args.point_a",
+                        "expected_rev": "$args.point_a_rev",
+                        "path": "/civil/description", "value": index })
+            })
             .collect();
         let command = recipe_command("test.over", serde_json::Value::from(steps), schema.clone());
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(problems[0].contains("256"), "{problems:?}");
 
@@ -1419,8 +1420,7 @@ mod tests {
                      "value": 4 }]),
             schema.clone(),
         );
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(problems[0].contains("host assigns"), "{problems:?}");
 
@@ -1430,8 +1430,7 @@ mod tests {
             one_set("/civil/not_served", "$args.point_a"),
             schema.clone(),
         );
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(problems[0].contains("unknown path"), "{problems:?}");
 
@@ -1443,8 +1442,7 @@ mod tests {
                      "value": "revised" }]),
             schema.clone(),
         );
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(problems[0].contains("does not serve"), "{problems:?}");
 
@@ -1472,8 +1470,7 @@ mod tests {
             one_set("/civil/description", "DEADBEEF"),
             schema.clone(),
         );
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(
             problems[0].contains("addresses an object of its own"),
@@ -1486,8 +1483,7 @@ mod tests {
             one_set("/civil/description", "$args.missing_arg"),
             schema.clone(),
         );
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(problems[0].contains("input schema"), "{problems:?}");
 
@@ -1504,15 +1500,13 @@ mod tests {
                      "row_cap": 10000 }]),
             schema.clone(),
         );
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(commands.is_empty(), "{problems:?}");
         assert!(problems[0].contains("collection"), "{problems:?}");
 
         // A recipe inside this version's boundary stands at registration.
         let command = recipe_command("test.fine", two_set_steps(), schema);
-        let (commands, problems) =
-            recipe_registration(&recipe_declared_commands(json!([command])));
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(commands.len(), 1);
         assert_eq!(

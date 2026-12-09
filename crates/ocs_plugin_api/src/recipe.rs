@@ -388,12 +388,14 @@ impl RecipeExpectedRev {
         match self {
             RecipeExpectedRev::Arg(name) => RecipeValue::arg(name.clone()).resolve(args, results),
             RecipeExpectedRev::Literal(rev) => Ok(json!(rev)),
-            RecipeExpectedRev::Step(step) => results(*step, RecipeResultField::Rev).ok_or_else(|| {
-                format!(
-                    "step {step} of the recipe carries no declared result; the recipe \
+            RecipeExpectedRev::Step(step) => {
+                results(*step, RecipeResultField::Rev).ok_or_else(|| {
+                    format!(
+                        "step {step} of the recipe carries no declared result; the recipe \
                      cannot read $steps.{step}.rev"
-                )
-            }),
+                    )
+                })
+            }
         }
     }
 }
@@ -647,10 +649,7 @@ pub enum RecipeStep {
     /// A new object of a kind; its declared result (the reference, the kind
     /// and the revision its summary answers) later steps address. The create
     /// op takes no parent binding in this version, so the step carries none.
-    Create {
-        kind: String,
-        params: RecipeValue,
-    },
+    Create { kind: String, params: RecipeValue },
     /// An object removed, by its reference. A recipe's delete does not
     /// cascade: the declaration's `cascade` key is false or absent.
     Delete {
@@ -1452,7 +1451,14 @@ mod tests {
                 .iter()
                 .map(|op| op.as_str())
                 .collect::<Vec<_>>(),
-            ["Set", "SetWhere", "InsertRows", "RemoveRows", "Create", "Delete"]
+            [
+                "Set",
+                "SetWhere",
+                "InsertRows",
+                "RemoveRows",
+                "Create",
+                "Delete"
+            ]
         );
         assert_eq!(RECIPE_DIALECT, "recipe@1");
     }

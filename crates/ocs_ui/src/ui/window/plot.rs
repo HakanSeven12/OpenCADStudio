@@ -2354,3 +2354,36 @@ impl PageSetupImportDraft {
         }
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    fn draft(inches: bool, width: &str, margin: &str) -> CustomPaperDraft {
+        CustomPaperDraft {
+            name: "Sheet".into(),
+            width: width.into(),
+            height: "=2*100".into(),
+            inches,
+            margins: [margin.into(), "0".into(), "0".into(), "0".into()],
+            error: None,
+        }
+    }
+
+    #[test]
+    fn a_custom_sheet_reads_its_sizes_in_its_own_unit() {
+        let paper = draft(false, "1in", "=3/2").build().expect("a sheet");
+        assert!((paper.width - 25.4).abs() < 1e-9, "{}", paper.width);
+        assert!((paper.height - 200.0).abs() < 1e-9);
+        assert!((paper.margins.left - 1.5).abs() < 1e-9);
+        // In an inch sheet a plain number is inches and a unit name converts.
+        let paper = draft(true, "11", "12.7mm").build().expect("a sheet");
+        assert!((paper.width - 11.0).abs() < 1e-9);
+        assert!((paper.margins.left - 0.5).abs() < 1e-9);
+        // An angle is not a size.
+        assert_eq!(
+            draft(false, "45d", "0").build().err(),
+            Some(CustomPaperError::Size)
+        );
+    }
+}

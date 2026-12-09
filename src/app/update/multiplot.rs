@@ -1218,3 +1218,18 @@ mod tests {
         assert_eq!(app.multiplot.sort_order, FrameSortOrder::Manual);
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::parse_scale_ratio;
+
+    #[test]
+    fn a_batch_plot_scale_reads_each_side_as_a_factor() {
+        assert_eq!(parse_scale_ratio("1:100"), Some(0.01));
+        assert_eq!(parse_scale_ratio("1:=2*50"), Some(0.01));
+        assert_eq!(parse_scale_ratio("=1/4"), Some(0.25));
+        assert_eq!(parse_scale_ratio("1:2m"), None);
+        assert_eq!(parse_scale_ratio("0:100"), None);
+        assert_eq!(parse_scale_ratio(""), None);
+    }
+}

@@ -1,27 +1,27 @@
 //! How the application handles opening, importing, saving and recovering drawings, external references, undo and redo, images, PDF, recent files, scripts and file associations.
 
 use super::*;
-#[cfg(target_arch = "wasm32")]
-use crate::ui::messages::WebMsg;
-use crate::ui::messages::TabMsg;
-use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::AttachFileMsg;
 use crate::ui::messages::DocumentFileMsg;
-use crate::ui::messages::FileImportMsg;
-use crate::ui::messages::RecoveryMsg;
-use crate::ui::messages::ImageMsg;
-use crate::ui::messages::SaveMsg;
-use crate::ui::messages::SaveWarningMsg;
-use crate::ui::messages::UnsavedDialogMsg;
 use crate::ui::messages::ExternalChangeMsg;
 use crate::ui::messages::FileAssociationMsg;
-use crate::ui::messages::RecentMsg;
-use crate::ui::messages::ThumbnailCaptureMsg;
-use crate::ui::messages::ModelExchangeMsg;
-use crate::ui::messages::ScriptMsg;
+use crate::ui::messages::FileImportMsg;
+use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::ImageMsg;
+use crate::ui::messages::ModelExchangeMsg;
 use crate::ui::messages::PdfMsg;
+use crate::ui::messages::RecentMsg;
+use crate::ui::messages::RecoveryMsg;
+use crate::ui::messages::SaveMsg;
+use crate::ui::messages::SaveWarningMsg;
+use crate::ui::messages::ScriptMsg;
+use crate::ui::messages::TabMsg;
+use crate::ui::messages::ThumbnailCaptureMsg;
+use crate::ui::messages::UnsavedDialogMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::WebMsg;
 use crate::ui::window::xref_manager::XrefMsg;
-use crate::ui::messages::AttachFileMsg;
 
 // ── file_open ──
 // How the application handles `FileOpenMsg`, the messages of `crate::ui::messages`.
@@ -41,7 +41,9 @@ impl OpenCADStudio {
                     // stale. Skip silently if the file no longer exists; the
                     // entry stays in the list so the user can clean it up.
                     match std::fs::metadata(&path) {
-                        Ok(m) => self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, m.len()))))),
+                        Ok(m) => self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some(
+                            (path, m.len()),
+                        )))),
                         Err(_) => {
                             self.command_line.push_error(
                                 crate::tf!("Recent file no longer exists: {}", path.display())
@@ -85,9 +87,10 @@ impl OpenCADStudio {
                         recovery_read_stats: None,
                         recovery_bytes: None,
                     });
-                    Task::perform(crate::loader::open_recent_web(path, state), move |outcome| {
-                        Message::Web(WebMsg::FileOpened(open_id, outcome))
-                    })
+                    Task::perform(
+                        crate::loader::open_recent_web(path, state),
+                        move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
+                    )
                 }
             }
             FileOpenMsg::OpenExternal(path) => {
@@ -115,13 +118,18 @@ impl OpenCADStudio {
                     ]),
                     None => Task::none(),
                 };
-                if self.file_jobs.opening.is_some() || self.dialog_open(super::super::ModalKind::Recovery) {
+                if self.file_jobs.opening.is_some()
+                    || self.dialog_open(super::super::ModalKind::Recovery)
+                {
                     self.pending.pending_opens.push_back(path);
                     raise
                 } else if let Some(idx) = self.tab_showing(&path) {
                     Task::batch([raise, self.update(Message::Tab(TabMsg::Switch(idx)))])
                 } else {
-                    Task::batch([raise, self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))])
+                    Task::batch([
+                        raise,
+                        self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path))),
+                    ])
                 }
             }
             FileOpenMsg::OpenPathPicked(Some((path, size_bytes))) => {
@@ -167,17 +175,22 @@ impl OpenCADStudio {
                 let size_label = format_size(size_bytes);
                 self.command_line
                     .push_info(crate::tf!("Opening \"{name}\" ({size_label})…").as_ref());
-                let model_bg = self
-                    .theme.default_bg_color
-                    .unwrap_or_else(|| self.theme.model_space.resolve_model_bg(&self.theme.active_theme));
+                let model_bg = self.theme.default_bg_color.unwrap_or_else(|| {
+                    self.theme
+                        .model_space
+                        .resolve_model_bg(&self.theme.active_theme)
+                });
                 let paper_bg = self
-                    .theme.default_paper_bg_color
+                    .theme
+                    .default_paper_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
                 Task::batch([
                     sdi_close,
                     Task::perform(
                         crate::loader::open_path_with_phase(path, progress, model_bg, paper_bg),
-                        move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
+                        move |result| {
+                            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+                        },
                     ),
                 ])
             }
@@ -197,7 +210,8 @@ impl OpenCADStudio {
                 // restore marker alone.
                 #[cfg(target_arch = "wasm32")]
                 if cancelled_id.is_some_and(|id| {
-                    self.web.web_autosave_consumed
+                    self.web
+                        .web_autosave_consumed
                         .as_ref()
                         .is_some_and(|(_, recorded)| *recorded == id)
                 }) && self.web.web_autosave_consumed.take().is_some()
@@ -258,7 +272,9 @@ impl OpenCADStudio {
                 {
                     return Task::none();
                 }
-                self.update(Message::FileImport(FileImportMsg::InsertObjectResult(result)))
+                self.update(Message::FileImport(FileImportMsg::InsertObjectResult(
+                    result,
+                )))
             }
             #[cfg(not(target_arch = "wasm32"))]
             FileImportMsg::DocxImportPicked(id, generation, path) => {
@@ -282,14 +298,17 @@ impl OpenCADStudio {
                 }
                 match result {
                     Ok((path, bytes)) => {
-                        let task = self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))));
+                        let task =
+                            self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))));
                         if from_drop {
-                            self.dialogs.import_dialogs.docx_drop_read = Some(self.file_jobs.import_window_read);
+                            self.dialogs.import_dialogs.docx_drop_read =
+                                Some(self.file_jobs.import_window_read);
                         }
                         task
                     }
                     Err(error) => {
-                        self.command_line.push_error(&format!("DOCXIMPORT: {error}"));
+                        self.command_line
+                            .push_error(&format!("DOCXIMPORT: {error}"));
                         Task::none()
                     }
                 }
@@ -327,8 +346,21 @@ impl OpenCADStudio {
                 self.finish_landxml_import(tab_id, generation, &path, result);
                 Task::none()
             }
-            FileImportMsg::PictureImportFinished(tab_id, generation, path, format, prompt, read) => self
-                .finish_picture_import(tab_id, generation, path.as_deref(), format, prompt, read),
+            FileImportMsg::PictureImportFinished(
+                tab_id,
+                generation,
+                path,
+                format,
+                prompt,
+                read,
+            ) => self.finish_picture_import(
+                tab_id,
+                generation,
+                path.as_deref(),
+                format,
+                prompt,
+                read,
+            ),
             // Web CENTERLTYPEFILE: the picked .lin/.dnl file's text arrived —
             // load its linetypes, then record the setting under the file's
             // name (the native command reads the typed path inside
@@ -370,7 +402,10 @@ impl OpenCADStudio {
                     .unwrap_or_default();
                 #[cfg(not(target_arch = "wasm32"))]
                 if ext == "pdf"
-                    && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start)
+                    && self
+                        .tabs
+                        .get(self.active_tab)
+                        .is_some_and(|tab| !tab.is_start)
                 {
                     return self.open_pdf_import_file(&path.to_string_lossy());
                 }
@@ -381,7 +416,12 @@ impl OpenCADStudio {
                     return self.dispatch_command(&format!("_SVGINFILE {}", path.display()));
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                if ext == "docx" && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start) {
+                if ext == "docx"
+                    && self
+                        .tabs
+                        .get(self.active_tab)
+                        .is_some_and(|tab| !tab.is_start)
+                {
                     return self.offer_docx_drop(path);
                 }
                 // A picture is attached as IMAGEATTACH attaches it.
@@ -389,7 +429,9 @@ impl OpenCADStudio {
                     ext.as_str(),
                     "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
                 ) {
-                    return self.update(Message::Image(ImageMsg::PickResult(crate::io::image_file_size(path))));
+                    return self.update(Message::Image(ImageMsg::PickResult(
+                        crate::io::image_file_size(path),
+                    )));
                 }
                 if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
                     && ocs_save::external_format(&ext).is_none()
@@ -401,7 +443,9 @@ impl OpenCADStudio {
                 }
                 // A load or recovery report owns the open slot; queue another
                 // drop until that state is acknowledged.
-                if self.file_jobs.opening.is_some() || self.dialog_open(super::super::ModalKind::Recovery) {
+                if self.file_jobs.opening.is_some()
+                    || self.dialog_open(super::super::ModalKind::Recovery)
+                {
                     self.pending.pending_opens.push_back(path);
                     Task::none()
                 } else if let Some(idx) = self.tab_showing(&path) {
@@ -671,11 +715,14 @@ impl OpenCADStudio {
                     self.close_active_modal();
                     return Task::none();
                 };
-                let model_bg = self
-                    .theme.default_bg_color
-                    .unwrap_or_else(|| self.theme.model_space.resolve_model_bg(&self.theme.active_theme));
+                let model_bg = self.theme.default_bg_color.unwrap_or_else(|| {
+                    self.theme
+                        .model_space
+                        .resolve_model_bg(&self.theme.active_theme)
+                });
                 let paper_bg = self
-                    .theme.default_paper_bg_color
+                    .theme
+                    .default_paper_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(path) = opening.source_path.clone() {
@@ -697,7 +744,9 @@ impl OpenCADStudio {
                         self.close_active_modal();
                         return Task::perform(
                             crate::loader::open_path_with_phase(path, progress, model_bg, paper_bg),
-                            move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
+                            move |result| {
+                                Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+                            },
                         );
                     }
                 }
@@ -736,7 +785,9 @@ impl OpenCADStudio {
                             initial_error,
                             initial_stats,
                         ),
-                        move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
+                        move |result| {
+                            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+                        },
                     )
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -773,7 +824,8 @@ impl OpenCADStudio {
                     return self.drain_pending_open();
                 }
                 let Some(tab_id) = self
-                    .file_jobs.recovery_report
+                    .file_jobs
+                    .recovery_report
                     .as_ref()
                     .and_then(|report| report.tab_id)
                 else {
@@ -865,10 +917,9 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 // set_default_app registers the handler first, then makes us the
                 // default — boot no longer does this automatically.
-                Task::perform(
-                    crate::io::file_association::set_default_app(),
-                    |v0| Message::FileAssociation(FileAssociationMsg::AssocResult(v0)),
-                )
+                Task::perform(crate::io::file_association::set_default_app(), |v0| {
+                    Message::FileAssociation(FileAssociationMsg::AssocResult(v0))
+                })
             }
             FileAssociationMsg::No => {
                 self.prefs.file_assoc_enabled = false;
@@ -976,10 +1027,9 @@ impl OpenCADStudio {
                         .and_then(|p: &std::path::Path| p.file_stem())
                         .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
                         .unwrap_or_else(|| "drawing".into());
-                    Task::perform(
-                        crate::io::stl::pick_stl_path_owned(stem),
-                        |v0| Message::ModelExchange(ModelExchangeMsg::StlExportPath(v0)),
-                    )
+                    Task::perform(crate::io::stl::pick_stl_path_owned(stem), |v0| {
+                        Message::ModelExchange(ModelExchangeMsg::StlExportPath(v0))
+                    })
                 }
             }
             ModelExchangeMsg::StlExportPath(Some(path)) => self.on_stl_export_path_some(path),
@@ -1030,10 +1080,9 @@ impl OpenCADStudio {
                         .and_then(|p: &std::path::Path| p.file_stem())
                         .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
                         .unwrap_or_else(|| "drawing".into());
-                    Task::perform(
-                        crate::io::step::pick_step_path_owned(stem),
-                        |v0| Message::ModelExchange(ModelExchangeMsg::StepExportPath(v0)),
-                    )
+                    Task::perform(crate::io::step::pick_step_path_owned(stem), |v0| {
+                        Message::ModelExchange(ModelExchangeMsg::StepExportPath(v0))
+                    })
                 }
             }
             // ── FBX export ────────────────────────────────────────────────
@@ -1069,10 +1118,9 @@ impl OpenCADStudio {
                         .and_then(|p: &std::path::Path| p.file_stem())
                         .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
                         .unwrap_or_else(|| "drawing".into());
-                    Task::perform(
-                        crate::io::fbx::pick_fbx_path_owned(stem),
-                        |v0| Message::ModelExchange(ModelExchangeMsg::FbxExportPath(v0)),
-                    )
+                    Task::perform(crate::io::fbx::pick_fbx_path_owned(stem), |v0| {
+                        Message::ModelExchange(ModelExchangeMsg::FbxExportPath(v0))
+                    })
                 }
             }
             ModelExchangeMsg::FbxExportPath(Some(path)) => self.on_fbx_export_path_some(path),
@@ -1128,7 +1176,7 @@ impl OpenCADStudio {
                         let handle = crate::sys::file_dialog()
                             .set_title(crate::t!("Import OBJ Mesh").as_ref())
                             .add_filter(crate::t!("Wavefront OBJ").as_ref(), &["obj", "OBJ"])
-                        .add_filter("glTF", &["gltf", "glb", "GLTF", "GLB"])
+                            .add_filter("glTF", &["gltf", "glb", "GLTF", "GLB"])
                             .add_filter(crate::t!("All Files").as_ref(), &["*"])
                             .pick_file()
                             .await?;
@@ -1139,9 +1187,9 @@ impl OpenCADStudio {
                         Some((tab_id, path, result))
                     },
                     |picked| match picked {
-                        Some((tab_id, path, result)) => {
-                            Message::ModelExchange(ModelExchangeMsg::ObjImportFinished(tab_id, path, result))
-                        }
+                        Some((tab_id, path, result)) => Message::ModelExchange(
+                            ModelExchangeMsg::ObjImportFinished(tab_id, path, result),
+                        ),
                         None => Message::Noop,
                     },
                 )
@@ -1168,7 +1216,9 @@ impl OpenCADStudio {
                         let count = meshes
                             .into_iter()
                             .map(|mesh| {
-                                self.tabs[i].scene.add_entity(document::EntityType::Mesh(mesh))
+                                self.tabs[i]
+                                    .scene
+                                    .add_entity(document::EntityType::Mesh(mesh))
                             })
                             .filter(|handle| !handle.is_null())
                             .count();
@@ -1269,9 +1319,9 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_image(&mut self, msg: ImageMsg) -> Task<Message> {
         match msg {
-            ImageMsg::Pick => {
-                Task::perform(crate::io::pick_image_file(), |v0| Message::Image(ImageMsg::PickResult(v0)))
-            }
+            ImageMsg::Pick => Task::perform(crate::io::pick_image_file(), |v0| {
+                Message::Image(ImageMsg::PickResult(v0))
+            }),
             ImageMsg::PickResult(Ok((path, pw, ph))) => {
                 use crate::command::CadCommand;
                 use crate::modules::draw::draw::raster_image::ImageCommand;
@@ -1296,10 +1346,9 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            ImageMsg::EmbedPick => Task::perform(
-                crate::io::pick_embedded_image_file(),
-                |v0| Message::Image(ImageMsg::EmbedPickResult(v0)),
-            ),
+            ImageMsg::EmbedPick => Task::perform(crate::io::pick_embedded_image_file(), |v0| {
+                Message::Image(ImageMsg::EmbedPickResult(v0))
+            }),
             ImageMsg::EmbedPickResult(Ok(image)) => {
                 use crate::command::CadCommand;
                 use crate::modules::draw::draw::raster_image::ImageCommand;
@@ -1434,10 +1483,22 @@ impl OpenCADStudio {
             }
             XrefMsg::IfcInspectSelection => self.select_ifc_reference_details(),
             XrefMsg::IfcInspect(row) => self.inspect_ifc_reference(row),
-            XrefMsg::IfcReviewReady {tab_id,document_generation,generation,row,result} =>
-                self.finish_ifc_reference_review(tab_id,document_generation,generation,row,*result),
+            XrefMsg::IfcMethodChoice(row, method) => self.choose_ifc_reference_method(row, method),
+            XrefMsg::IfcReviewReady {
+                tab_id,
+                document_generation,
+                generation,
+                row,
+                result,
+            } => self.finish_ifc_reference_review(
+                tab_id,
+                document_generation,
+                generation,
+                row,
+                *result,
+            ),
             XrefMsg::IfcApplyMethod(row) => self.apply_ifc_reference_method(row),
-            XrefMsg::IfcShowAffected(row,repair) => self.show_ifc_affected_dimensions(row,repair),
+            XrefMsg::IfcShowAffected(row, repair) => self.show_ifc_affected_dimensions(row, repair),
             XrefMsg::HelpOpen => {
                 self.active_modal = Some(super::super::ModalKind::XrefHelp);
                 Task::none()
@@ -1460,7 +1521,8 @@ impl OpenCADStudio {
                 // direct anchor entry (menu gates the rest).
                 let i = self.active_tab;
                 let anchor = self.xref_ui.xref_manager.anchor.and_then(|a| {
-                    self.xref_ui.xref_manager
+                    self.xref_ui
+                        .xref_manager
                         .entries
                         .get(a)
                         .filter(|_| !self.xref_ui.xref_manager.nested.contains(&a))
@@ -1471,8 +1533,11 @@ impl OpenCADStudio {
                 };
                 let new_raw = path.to_string_lossy().into_owned();
                 self.push_undo_snapshot(i, "XREF-PATH");
-                match crate::io::xref::set_ref_path(&mut self.tabs[i].scene.session.document, key, &new_raw)
-                {
+                match crate::io::xref::set_ref_path(
+                    &mut self.tabs[i].scene.session.document,
+                    key,
+                    &new_raw,
+                ) {
                     Ok(name) => {
                         self.command_line.push_output(
                             crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name)
@@ -1519,9 +1584,9 @@ impl OpenCADStudio {
                                     crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
                                 );
                                 if is_dwg {
-                                    return self.update(Message::FileOpen(FileOpenMsg::OpenRecent(
-                                        std::path::PathBuf::from(found),
-                                    )));
+                                    return self.update(Message::FileOpen(
+                                        FileOpenMsg::OpenRecent(std::path::PathBuf::from(found)),
+                                    ));
                                 } else {
                                     #[cfg(not(target_arch = "wasm32"))]
                                     let _ = open::that_detached(&found);

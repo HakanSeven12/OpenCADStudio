@@ -2,35 +2,35 @@ use super::{ArrowKey, Message, OpenCADStudio, TextEntryMode};
 use crate::command::CadCommand;
 use crate::io::plot_style::PlotStyleTableExt as _;
 use crate::scene::VIEWCUBE_DRAW_PX;
+use crate::ui::command_line::CommandHistoryMsg;
+use crate::ui::command_line::CommandLineMsg;
 use crate::ui::font_picker::FontChoice;
+use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::FramePulseMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::OsWindowMsg;
+use crate::ui::messages::PaneMsg;
+use crate::ui::messages::SaveMsg;
+use crate::ui::messages::ScriptMsg;
+use crate::ui::messages::SelectionEditMsg;
+use crate::ui::messages::SnapMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::TabMsg;
+use crate::ui::messages::UnsavedDialogMsg;
+use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::WindowMsg;
+use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
+use crate::ui::window::find_replace::FindMsg;
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::wblock::WblockMsg;
 use crate::ui::PropertiesPanel;
 use iced::time::Instant;
 use iced::Task;
-use crate::ui::window::wblock::WblockMsg;
-use crate::ui::window::shortcuts::ShortcutMsg;
-use crate::ui::window::alias_editor::AliasMsg;
-use crate::ui::window::block_definition::BlockDefMsg;
-use crate::ui::command_line::CommandLineMsg;
-use crate::ui::command_line::CommandHistoryMsg;
-use crate::ui::messages::MTextMsg;
-use crate::ui::messages::ViewportMsg;
-use crate::ui::messages::PaneMsg;
-use crate::ui::messages::SaveMsg;
-use crate::ui::messages::SnapMsg;
-use crate::ui::messages::OsWindowMsg;
-use crate::ui::messages::BlockEditMsg;
-use crate::ui::messages::TabMsg;
-use crate::ui::messages::StatusBarMsg;
-use crate::ui::messages::FileOpenMsg;
-use crate::ui::messages::UnsavedDialogMsg;
-use crate::ui::messages::FramePulseMsg;
-use crate::ui::messages::HistoryMsg;
-use crate::ui::messages::BackgroundMsg;
-use crate::ui::messages::WindowMsg;
-use crate::ui::messages::ViewCubeMsg;
-use crate::ui::messages::SelectionEditMsg;
-use crate::ui::messages::ScriptMsg;
-use crate::ui::window::find_replace::FindMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -109,8 +109,12 @@ fn perf_message_label(msg: &Message) -> &'static str {
         | Message::Viewport(ViewportMsg::LeftPress)
         | Message::Pane(PaneMsg::Press(_))
         | Message::Pane(PaneMsg::PressAt(..)) => "pointer-down",
-        Message::Viewport(ViewportMsg::LeftRelease) | Message::Pane(PaneMsg::Release(_)) => "pointer-up",
-        Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) => "pointer-move",
+        Message::Viewport(ViewportMsg::LeftRelease) | Message::Pane(PaneMsg::Release(_)) => {
+            "pointer-up"
+        }
+        Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) => {
+            "pointer-move"
+        }
         Message::CommandLine(CommandLineMsg::Finalize) => "command-finalize",
         Message::CommandLine(CommandLineMsg::Escape) => "command-escape",
         Message::History(HistoryMsg::Undo) | Message::History(HistoryMsg::UndoMany(_)) => "undo",
@@ -119,7 +123,9 @@ fn perf_message_label(msg: &Message) -> &'static str {
         Message::FramePulse(FramePulseMsg::HoverDwellTick) => "hover-dwell",
         Message::Snap(SnapMsg::DwellTick) => "snap-dwell",
         Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => "move-coalesce",
-        Message::Background(BackgroundMsg::InteractionIndexReady { .. }) => "interaction-index-ready",
+        Message::Background(BackgroundMsg::InteractionIndexReady { .. }) => {
+            "interaction-index-ready"
+        }
         _ => "other",
     }
 }
@@ -209,17 +215,17 @@ mod block_ops_tests;
 #[cfg(test)]
 mod block_palette_library_tests;
 pub(super) mod blocks_palette;
-pub(super) mod files_palette;
 pub(in crate::app) mod command;
 pub(crate) mod context_menu;
 mod dialog;
+mod dimstyle_dialog;
 mod dynamic;
 pub(in crate::app) mod file;
+pub(super) mod files_palette;
 mod graphic_attributes;
 mod interface_settings;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
-mod dimstyle_dialog;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
 #[cfg(not(target_arch = "wasm32"))]
@@ -240,8 +246,8 @@ mod document_delta_tests;
 mod plugin_grips_tests;
 pub(crate) mod qselect;
 mod style;
-pub(in crate::app) mod table_style_cells;
 pub(crate) mod style_import;
+pub(in crate::app) mod table_style_cells;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::app) mod undo_record_guard;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -267,7 +273,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn sync_command_history_panel(&mut self) {
         let latest = self.command_line.history_plain_text();
         if self.command_line_ui.history_content.text() != latest {
-            self.command_line_ui.history_content = iced::widget::text_editor::Content::with_text(&latest);
+            self.command_line_ui.history_content =
+                iced::widget::text_editor::Content::with_text(&latest);
         }
     }
 
@@ -279,7 +286,8 @@ impl OpenCADStudio {
         if self.command_line_ui.history_content.text() == latest {
             return;
         }
-        self.command_line_ui.history_content = iced::widget::text_editor::Content::with_text(&latest);
+        self.command_line_ui.history_content =
+            iced::widget::text_editor::Content::with_text(&latest);
         // The outer scrollable is anchored to the newest lines. Leaving the
         // editor cursor at its initial position also keeps horizontal scroll at
         // zero, so the first glyph of each line cannot be clipped.
@@ -387,7 +395,9 @@ impl OpenCADStudio {
             if let Some(baseline) = self.plot_style_panel.plotstyle_panel_baseline.take() {
                 self.plot_style_panel.active_plot_style = baseline;
             }
-            if let Some((plot_offset, plot_resize)) = self.plot_style_panel.plotstyle_parent_plot_geometry.take() {
+            if let Some((plot_offset, plot_resize)) =
+                self.plot_style_panel.plotstyle_parent_plot_geometry.take()
+            {
                 self.active_modal = Some(Plot);
 
                 self.reset_modal_geometry();
@@ -682,7 +692,9 @@ impl OpenCADStudio {
         let document = &self.tabs[i].scene.session.document;
         let (contextual, on) = crate::plugin::registry::plugin_context_tabs(
             &self.plugin_ui.disabled_plugins,
-            handles.iter().filter_map(|handle| document.get_entity(*handle)),
+            handles
+                .iter()
+                .filter_map(|handle| document.get_entity(*handle)),
         );
         self.ribbon.set_plugin_contextual(contextual);
         self.ribbon.set_plugin_context(on);
@@ -701,7 +713,11 @@ impl OpenCADStudio {
     /// `SelectionChangedDigest` so workers can order/dedup results.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn bump_selection_revision(&mut self, tab_id: u64) -> u64 {
-        let entry = self.selection_ui.selection_revision_by_tab.entry(tab_id).or_insert(0);
+        let entry = self
+            .selection_ui
+            .selection_revision_by_tab
+            .entry(tab_id)
+            .or_insert(0);
         *entry += 1;
         *entry
     }
@@ -726,8 +742,10 @@ impl OpenCADStudio {
         // can never be told a snapshot state that was not (or is no longer)
         // the live one. A failed publication is logged, not ignored (P1-18) —
         // the delta then claims NO snapshot and sets `full_refresh_required`.
-        let snapshot_result =
-            crate::plugin::v4_support::publish_document_view_v4(tab.id, &tab.scene.session.document);
+        let snapshot_result = crate::plugin::v4_support::publish_document_view_v4(
+            tab.id,
+            &tab.scene.session.document,
+        );
         let (snapshot, snapshot_failed) = match &snapshot_result {
             Ok(snapshot) => (snapshot.clone(), false),
             Err(e) => {
@@ -747,7 +765,11 @@ impl OpenCADStudio {
         let tab = &mut self.tabs[self.active_tab];
         tab.plugin_dirty_overflow = true;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
-        crate::plugin::v4_support::publish_document_delta(tab.id, tab.scene.epochs.geometry_epoch, fresh);
+        crate::plugin::v4_support::publish_document_delta(
+            tab.id,
+            tab.scene.epochs.geometry_epoch,
+            fresh,
+        );
     }
 
     /// Announce that a whole document became resident in the active tab —
@@ -784,7 +806,9 @@ impl OpenCADStudio {
         // not for every mouse packet in a dense scene.
         let pointer_motion = matches!(
             &msg,
-            Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) | Message::ViewCube(ViewCubeMsg::CursorMoved(..))
+            Message::Viewport(ViewportMsg::Move(_))
+                | Message::Pane(PaneMsg::Move(_, _))
+                | Message::ViewCube(ViewCubeMsg::CursorMoved(..))
         );
         // A click in the drawing or typing a command hands the keys back
         // from the Layer manager's table.
@@ -815,7 +839,8 @@ impl OpenCADStudio {
             (
                 matches!(
                     &msg,
-                    Message::Window(WindowMsg::Resized(..)) | Message::OsWindow(OsWindowMsg::Resized(..))
+                    Message::Window(WindowMsg::Resized(..))
+                        | Message::OsWindow(OsWindowMsg::Resized(..))
                 ),
                 self.outline_switch_key(),
             )
@@ -849,7 +874,9 @@ impl OpenCADStudio {
             && self.active_modal != Some(super::ModalKind::Options)
         {
             self.options_dialog.options_child = self.active_modal;
-        } else if self.options_dialog.options_child.is_some() && self.active_modal != self.options_dialog.options_child {
+        } else if self.options_dialog.options_child.is_some()
+            && self.active_modal != self.options_dialog.options_child
+        {
             // It closed some other way (OK, Apply): Options comes back too.
             self.options_dialog.options_child = None;
             if self.active_modal.is_none() {
@@ -964,7 +991,10 @@ impl OpenCADStudio {
         let Some(tab) = self.tabs.get(self.active_tab).filter(|tab| !tab.is_start) else {
             return;
         };
-        let current = match crate::scene::frame::master_mode(&tab.scene.session.document, self.prefs.image_frame) {
+        let current = match crate::scene::frame::master_mode(
+            &tab.scene.session.document,
+            self.prefs.image_frame,
+        ) {
             0 => "FRAMES0",
             1 => "FRAMES1",
             2 => "FRAMES2",
@@ -987,14 +1017,17 @@ impl OpenCADStudio {
         // Annotate > Text: TEXTSIZE (unless it is being typed in) and
         // TEXTLAYER.
         if !self.ribbon.text_height_editing {
-            self.ribbon.text_height =
-                crate::modules::annotate::text_height_label(tab.scene.session.document.header.text_height);
+            self.ribbon.text_height = crate::modules::annotate::text_height_label(
+                tab.scene.session.document.header.text_height,
+            );
         }
         self.ribbon.text_layer =
-            crate::io::drawing_variable(&tab.scene.session.document, "TEXTLAYER").unwrap_or_default();
-        self.ribbon.dim_layer = crate::io::drawing_variable(&tab.scene.session.document, "DIMLAYER")
-            .filter(|layer| layer.trim() != ".")
-            .unwrap_or_default();
+            crate::io::drawing_variable(&tab.scene.session.document, "TEXTLAYER")
+                .unwrap_or_default();
+        self.ribbon.dim_layer =
+            crate::io::drawing_variable(&tab.scene.session.document, "DIMLAYER")
+                .filter(|layer| layer.trim() != ".")
+                .unwrap_or_default();
         self.ribbon.mleader_layer =
             crate::io::drawing_variable(&tab.scene.session.document, "MLEADERLAYER")
                 .filter(|layer| layer.trim() != ".")
@@ -1033,7 +1066,9 @@ impl OpenCADStudio {
     fn update_message(&mut self, msg: Message) -> Task<Message> {
         if let Some(tab) = self.tabs.get(self.active_tab) {
             crate::entities::common::set_unit_context(
-                crate::entities::common::UnitContext::from_header(&tab.scene.session.document.header),
+                crate::entities::common::UnitContext::from_header(
+                    &tab.scene.session.document.header,
+                ),
             );
         }
         self.control_observe_user_message(&msg);
@@ -1104,7 +1139,9 @@ impl OpenCADStudio {
             }
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {
-                    Message::CommandLine(CommandLineMsg::AppendChar(s)) if s.chars().count() == 1 => {
+                    Message::CommandLine(CommandLineMsg::AppendChar(s))
+                        if s.chars().count() == 1 =>
+                    {
                         s.chars().next().map(|c| c.to_ascii_uppercase())
                     }
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key.len() == 1 => {
@@ -1130,7 +1167,9 @@ impl OpenCADStudio {
             {
                 // Esc backs out of a pending ALIASEDIT draft first, mirroring
                 // the shortcut editor's capture cancel; the next Esc closes.
-                if self.active_modal == Some(super::ModalKind::Aliases) && self.alias_editor.alias_pending_add {
+                if self.active_modal == Some(super::ModalKind::Aliases)
+                    && self.alias_editor.alias_pending_add
+                {
                     return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
                 }
                 if self.active_modal == Some(super::ModalKind::BlockDefinition) {
@@ -1157,7 +1196,8 @@ impl OpenCADStudio {
                 // Esc closes the dialog (and drops what was typed).
                 if self.active_modal == Some(super::ModalKind::PluginDialog)
                     && (self
-                        .plugins.plugin_dialog_state
+                        .plugins
+                        .plugin_dialog_state
                         .as_mut()
                         .is_some_and(|state| state.open_calendar.take().is_some())
                         || self.escape_closed_a_calendar())
@@ -1384,11 +1424,15 @@ impl OpenCADStudio {
         let prompt = self
             .plugin_frame_prompt()
             .or_else(|| {
-                self.tabs[self.active_tab].active_cmd.as_ref().map(|c| match (&self.point_ui.point_name, c.point_field()) {
-                    // The point name the point creation settings ask is
-                    // the step's line, not the command's own field.
-                    (crate::app::civil::PointName::Asking, Some(_)) => crate::t!("Enter a point name:").into_owned(),
-                    _ => c.prompt(),
+                self.tabs[self.active_tab].active_cmd.as_ref().map(|c| {
+                    match (&self.point_ui.point_name, c.point_field()) {
+                        // The point name the point creation settings ask is
+                        // the step's line, not the command's own field.
+                        (crate::app::civil::PointName::Asking, Some(_)) => {
+                            crate::t!("Enter a point name:").into_owned()
+                        }
+                        _ => c.prompt(),
+                    }
                 })
             })
             // A step with nothing to ask yet keeps no line.
@@ -1400,12 +1444,17 @@ impl OpenCADStudio {
         let gathering = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
+            .is_some_and(|c| {
+                c.selection_gathering()
+                    .is_some_and(|cap| cap.is_selection_gathering())
+            });
         let prompt = match prompt {
-            Some(p) if gathering && self.selection_ui.select_remove_mode => Some(match p.split_once("  ") {
-                Some((cmd, _)) => crate::t!("%{cmd}  Remove objects:", cmd = cmd).into_owned(),
-                None => crate::t!("Remove objects:").into_owned(),
-            }),
+            Some(p) if gathering && self.selection_ui.select_remove_mode => {
+                Some(match p.split_once("  ") {
+                    Some((cmd, _)) => crate::t!("%{cmd}  Remove objects:", cmd = cmd).into_owned(),
+                    None => crate::t!("Remove objects:").into_owned(),
+                })
+            }
             other => other,
         };
         // A clicked box waiting for its opposite corner asks for it, with the
@@ -1430,7 +1479,8 @@ impl OpenCADStudio {
                     .map(|c| c.options())
             })
             .or_else(|| {
-                self.palettes.graphic_attributes
+                self.palettes
+                    .graphic_attributes
                     .pending_fill_close
                     .as_ref()
                     .map(|_| {
@@ -1468,6 +1518,15 @@ impl OpenCADStudio {
         // The Reference Manager watches the active drawing and re-scans when
         // the palette is open on another tab's entries.
         self.refresh_xref_manager_if_stale();
+        // The palette can retain its selected row across opening or a refresh.
+        // Inspect that row on this boundary, just as an explicit first click does.
+        let task = if self.panels_shown.show_external_references
+            && self.xref_ui.xref_manager.ifc_details.is_none()
+        {
+            Task::batch([task, self.select_ifc_reference_details()])
+        } else {
+            task
+        };
         // Count mode recolours its references after the drawing changes.
         self.refresh_count_if_stale();
         // The Geometry Cleanup palette scans its objects again; a large scan
@@ -1572,28 +1631,26 @@ impl OpenCADStudio {
         self.otrack.otrack_cross = None;
         self.otrack.otrack_kind = None;
     }
-
 }
 
-mod dispatch;
-mod small_dialogs;
-mod plugins;
-mod plot;
-mod multiplot;
-mod layers;
-mod panels;
-mod pointer;
-mod shell;
-mod documents;
-mod styles;
 mod blocks;
 mod command_line;
-mod prop;
-mod options;
+mod dispatch;
+mod documents;
+mod layers;
 mod mtext;
+mod multiplot;
+mod options;
+mod panels;
+mod plot;
+mod plugins;
+mod pointer;
+mod prop;
+mod shell;
+mod small_dialogs;
+mod styles;
 
 impl OpenCADStudio {
-
     /// The colour the Select Color panel shows as "Current", and whether the
     /// selection it edits has mixed colours. A mixed selection starts from the
     /// colour of its most recently drawn object (the highest handle).
@@ -1726,7 +1783,8 @@ impl OpenCADStudio {
             document::types::Color::Index(1..=255) | document::types::Color::Rgb { .. }
         ) || !self.tabs[self.active_tab]
             .scene
-            .session.document
+            .session
+            .document
             .layers
             .contains(layer)
         {
@@ -1822,7 +1880,8 @@ impl OpenCADStudio {
     fn scale_card_units_locked(&self) -> bool {
         !self.scale_list.scale_edit_adding
             && self
-                .scale_list.scale_rename
+                .scale_list
+                .scale_rename
                 .as_deref()
                 .is_some_and(|old| self.scale_units_locked(self.active_tab, old))
     }
@@ -1845,8 +1904,18 @@ impl OpenCADStudio {
         if sel.is_empty() {
             return;
         }
-        let paper = self.scale_list.scale_manager_paper_buf.trim().parse::<f64>().ok();
-        let drawing = self.scale_list.scale_manager_drawing_buf.trim().parse::<f64>().ok();
+        let paper = self
+            .scale_list
+            .scale_manager_paper_buf
+            .trim()
+            .parse::<f64>()
+            .ok();
+        let drawing = self
+            .scale_list
+            .scale_manager_drawing_buf
+            .trim()
+            .parse::<f64>()
+            .ok();
         if let (Some(paper), Some(drawing)) = (paper, drawing) {
             if paper > 0.0 && drawing > 0.0 {
                 // Skip when the editor still holds the stored ratio, so merely
@@ -1857,7 +1926,11 @@ impl OpenCADStudio {
                     }
                 }
                 let changed = self.tabs[i].scene.edit_scale(&sel, &sel, paper, drawing)
-                    || (self.tabs[i].scene.session.scale_paper_drawing(&sel).is_none()
+                    || (self.tabs[i]
+                        .scene
+                        .session
+                        .scale_paper_drawing(&sel)
+                        .is_none()
                         && self.tabs[i].scene.add_scale(&sel, paper, drawing));
                 if changed {
                     self.scale_stage_mark();
@@ -1987,7 +2060,13 @@ fn mcp_client_setup() -> (String, String) {
     let config = serde_json::to_string_pretty(&config).unwrap_or_default();
     let quoted: Vec<String> = std::iter::once(&command)
         .chain(&args)
-        .map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() })
+        .map(|a| {
+            if a.contains(' ') {
+                format!("\"{a}\"")
+            } else {
+                a.clone()
+            }
+        })
         .collect();
     let add_line = format!("claude mcp add opencadstudio -- {}", quoted.join(" "));
     (config, add_line)

@@ -41,7 +41,26 @@ impl OpenCADStudio {
         if self.tabs[i].history.pending.is_none() {
             self.push_undo_snapshot(i, "DIMREASSOCIATE");
         }
-        if self.tabs[i].scene.reassociate_dimension(dimension, &target) {
+        let picked = match &target {
+            crate::command::ReassociateTarget::Point { index, point } => self
+                .accepted_snaps()
+                .last()
+                .filter(|s| {
+                    s.paper_point.distance_squared(*point) <= 1e-12
+                        && s.source.as_ref().is_some_and(|s| !s.block_path.is_empty())
+                })
+                .cloned()
+                .map(|s| (*index, s)),
+            _ => None,
+        };
+        let reassociated = if let Some((index, snap)) = picked {
+            self.tabs[i]
+                .scene
+                .reassociate_block_dimension_point(dimension, index, &snap)
+        } else {
+            self.tabs[i].scene.reassociate_dimension(dimension, &target)
+        };
+        if reassociated {
             self.invalidate_property_targets(i, &[dimension]);
             self.tabs[i].dirty = true;
         } else {
@@ -66,7 +85,8 @@ impl OpenCADStudio {
         let valid = matches!(
             self.tabs[i]
                 .scene
-                .session.document
+                .session
+                .document
                 .get_entity(dimension)
                 .and_then(crate::entities::dimension::as_dimension),
             Some(
@@ -173,9 +193,10 @@ impl OpenCADStudio {
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
-        let Some(array) =
-            crate::scene::assoc_array::array_of_insert(&self.tabs[i].scene.session.document, insert)
-        else {
+        let Some(array) = crate::scene::assoc_array::array_of_insert(
+            &self.tabs[i].scene.session.document,
+            insert,
+        ) else {
             return;
         };
         self.push_undo_snapshot(i, "ARRAYEDIT");
@@ -247,7 +268,11 @@ fn dimension_break_size(document: &document::Document, dimension: Handle) -> f64
     else {
         return 0.5;
     };
-    let scale = if style.dimscale > 0.0 { style.dimscale } else { 1.0 };
+    let scale = if style.dimscale > 0.0 {
+        style.dimscale
+    } else {
+        1.0
+    };
     crate::scene::creation_style::dim_style_extras(document, style.handle).break_size * scale
 }
 
@@ -421,7 +446,8 @@ fn apply_dimbreak(
         DimensionBreakOperation::Objects(handles) => handles.clone(),
         DimensionBreakOperation::Object(handle) => vec![*handle],
         DimensionBreakOperation::Auto => scene
-            .session.document
+            .session
+            .document
             .entities()
             .map(|entity| entity.common().handle)
             .filter(|handle| {
@@ -541,7 +567,8 @@ pub(super) fn overlapping_dimensions(scene: &crate::scene::Scene, new: Handle) -
     let across = |p: [f64; 3]| (p[1] * axis[0] - p[0] * axis[1]) / length;
     let span = |handle: Handle| {
         let dimension = scene
-            .session.document
+            .session
+            .document
             .get_entity(handle)
             .and_then(crate::entities::dimension::as_dimension)?;
         let (a, b) = match dimension {
@@ -556,19 +583,22 @@ pub(super) fn overlapping_dimensions(scene: &crate::scene::Scene, new: Handle) -
         return Vec::new();
     };
     let owner = scene
-        .session.document
+        .session
+        .document
         .get_entity(new)
         .map(|e| e.common().owner_handle);
     let line = across(definition);
     let tolerance = (high - low).abs().max(1.0) * 1.0e-9;
     scene
-        .session.document
+        .session
+        .document
         .entities()
         .map(|entity| entity.common().handle)
         .filter(|&handle| handle != new)
         .filter(|&handle| {
             scene
-                .session.document
+                .session
+                .document
                 .get_entity(handle)
                 .map(|e| e.common().owner_handle)
                 == owner
@@ -607,13 +637,15 @@ pub(super) fn apply_dim_overlap(
                 let Some((axis, normal, definition)) = spacing_axis(scene, handle) else {
                     continue;
                 };
-                let Some(frame) = ocs_geom::space::dimension_spacing_frame(axis, normal, definition)
+                let Some(frame) =
+                    ocs_geom::space::dimension_spacing_frame(axis, normal, definition)
                 else {
                     continue;
                 };
                 let p = frame.perpendicular;
                 let measured = match scene
-                    .session.document
+                    .session
+                    .document
                     .get_entity(handle)
                     .and_then(crate::entities::dimension::as_dimension)
                 {
@@ -683,7 +715,8 @@ fn break_up_dimensions(scene: &mut crate::scene::Scene, new: Handle, others: &[H
         .chain(others.iter().copied())
         .filter_map(|handle| {
             match scene
-                .session.document
+                .session
+                .document
                 .get_entity(handle)
                 .and_then(crate::entities::dimension::as_dimension)?
             {
@@ -744,7 +777,8 @@ fn spacing_axis(
 ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
     use document::entities::Dimension;
     match scene
-        .session.document
+        .session
+        .document
         .get_entity(handle)
         .and_then(crate::entities::dimension::as_dimension)?
     {
@@ -844,7 +878,9 @@ fn apply_dim_distribute(
     let mut changes = Vec::new();
     for (handle, target) in targets {
         let target = target + shift;
-        if let Some(document::EntityType::Dimension(dim)) = scene.session.document.get_entity_mut(handle) {
+        if let Some(document::EntityType::Dimension(dim)) =
+            scene.session.document.get_entity_mut(handle)
+        {
             if !slide_dimension_line(dim, frame, target) {
                 continue;
             }
@@ -867,8 +903,12 @@ fn slide_dimension_line(
     target: f64,
 ) -> bool {
     use document::entities::Dimension;
-    let (Dimension::Linear(document::entities::DimensionLinear { definition_point, .. })
-    | Dimension::Aligned(document::entities::DimensionAligned { definition_point, .. })) = dim
+    let (Dimension::Linear(document::entities::DimensionLinear {
+        definition_point, ..
+    })
+    | Dimension::Aligned(document::entities::DimensionAligned {
+        definition_point, ..
+    })) = dim
     else {
         return false;
     };
@@ -896,7 +936,8 @@ fn apply_dimspace(
 ) -> bool {
     use document::entities::Dimension;
     let base = scene
-        .session.document
+        .session
+        .document
         .get_entity(base_h)
         .and_then(crate::entities::dimension::as_dimension);
     let measured = match base {
@@ -1044,13 +1085,21 @@ mod dimspace_tests {
             .filter(|e| matches!(e, document::EntityType::Dimension(_)))
             .map(|e| e.common().handle)
             .collect();
-        assert!(super::apply_dimspace(&mut app.tabs[i].scene, handles[0], &handles[1..], None));
+        assert!(super::apply_dimspace(
+            &mut app.tabs[i].scene,
+            handles[0],
+            &handles[1..],
+            None
+        ));
         let Some(document::EntityType::Dimension(moved)) =
             app.tabs[i].scene.session.document.get_entity(handles[1])
         else {
             panic!("expected the spaced dimension");
         };
         assert_ne!(moved.base().definition_point.y, -8.0, "the line moved");
-        assert_eq!(moved.base().text_middle_point, document::types::Vector3::ZERO);
+        assert_eq!(
+            moved.base().text_middle_point,
+            document::types::Vector3::ZERO
+        );
     }
 }

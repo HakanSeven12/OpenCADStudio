@@ -75,6 +75,7 @@ impl OpenCADStudio {
             _ if !state.legacy => Some(DrawingMethod::Current),
             _ => None,
         };
+        state.remembered = state.selected;
         state.current_available = false;
         state.legacy_available = false;
         // A still-running inspection has its own generation guard; retaining
@@ -107,6 +108,27 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.inspect_ifc_reference(row)
+    }
+
+    pub(crate) fn choose_ifc_reference_method(
+        &mut self,
+        row: XrefRowId,
+        method: DrawingMethod,
+    ) -> Task<Message> {
+        // Applying a method consumes the guarded candidate. A later choice
+        // starts a new inspection when necessary, while an existing current
+        // review is reused. Keep the person's choice across that inspection.
+        let task = self.select_ifc_reference_details();
+        if let Some(state) = self
+            .xref_ui
+            .xref_manager
+            .ifc_details
+            .as_mut()
+            .filter(|s| s.row == row)
+        {
+            state.selected = Some(method);
+        }
+        task
     }
 
     pub(crate) fn inspect_ifc_reference(&mut self, row: XrefRowId) -> Task<Message> {
@@ -150,6 +172,7 @@ impl OpenCADStudio {
             loading: true,
             legacy,
             selected,
+            remembered: selected,
             current_available: false,
             legacy_available: false,
             geometry_warning: false,

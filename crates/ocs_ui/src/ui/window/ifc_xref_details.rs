@@ -32,6 +32,7 @@ pub struct IfcDetailsState {
     pub loading: bool,
     pub legacy: bool,
     pub selected: Option<DrawingMethod>,
+    pub remembered: Option<DrawingMethod>,
     pub current_available: bool,
     pub legacy_available: bool,
     pub geometry_warning: bool,
@@ -83,13 +84,13 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
     if state.legacy {
         rows = rows.push(body(crate::tr!("ifc-xref", "new-method")));
     }
-    if let Some(d) = state
-        .accepted_diagnostics
-        .as_ref()
-        .filter(|d| d.geometry_warning || !d.messages.is_empty())
-    {
+    if let Some(d) = state.accepted_diagnostics.as_ref().filter(|d| {
+        (d.geometry_warning || !d.messages.is_empty())
+            && !state.geometry_warning
+            && state.warnings.is_empty()
+    }) {
         rows = rows.push(warning(crate::tr!("ifc-xref", "accepted-warning")));
-        if d.geometry_warning {
+        if d.geometry_warning && !state.geometry_warning {
             rows = rows.push(body(crate::tr!("ifc-xref", "check-boundaries")));
         }
     }
@@ -115,17 +116,21 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
         rows = rows
             .push(body(crate::tr!("ifc-xref", "reload-with")))
             .push(
-                pick_list(
-                    state.selected,
-                    [DrawingMethod::Legacy, DrawingMethod::Current],
-                    ToString::to_string,
+                container(
+                    pick_list(
+                        state.selected,
+                        [DrawingMethod::Legacy, DrawingMethod::Current],
+                        ToString::to_string,
+                    )
+                    .on_select(move |method| msg(XrefMsg::IfcMethodChoice(row.clone(), method)))
+                    .placeholder(crate::tr!("ifc-xref", "choose-method"))
+                    .text_size(ui_text::UI)
+                    .padding(kit::BOX_PAD)
+                    .style(kit::pick_list_style)
+                    .menu_style(kit::pick_menu_style)
+                    .width(Length::Fill),
                 )
-                .on_select(move |method| msg(XrefMsg::IfcMethodChoice(row.clone(), method)))
-                .placeholder(crate::tr!("ifc-xref", "choose-method"))
-                .text_size(ui_text::UI)
-                .padding(kit::BOX_PAD)
-                .style(kit::pick_list_style)
-                .menu_style(kit::pick_menu_style)
+                .id("ifc-drawing-method")
                 .width(Length::Fill),
             )
             .push(body(crate::tr!("ifc-xref", "remember-choice")));
@@ -212,27 +217,35 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
 
 /// Keep the action outside the scrolling detail text, like other OCS palettes.
 pub fn footer(state: &IfcDetailsState) -> Element<'_, Message> {
+    let pending_choice =
+        state.legacy && (state.remembered.is_none() || state.selected != state.remembered);
+    if !pending_choice && state.error.is_none() {
+        return iced::widget::Space::new().height(0).into();
+    }
     let target_available = match state.selected.unwrap_or(DrawingMethod::Current) {
         DrawingMethod::Legacy => state.legacy_available,
         DrawingMethod::Current => state.current_available,
     };
     let enabled = target_available && !state.loading && (!state.legacy || state.selected.is_some());
-    kit::band(
-        row![
-            kit::text_button(
-                crate::tr!("ifc-xref", "check-source"),
-                (!state.loading).then(|| msg(XrefMsg::IfcInspect(state.row.clone()))),
-                false
-            ),
+    let mut actions = row![].spacing(km::TOOL_GAP);
+    if state.error.is_some() {
+        actions = actions.push(kit::text_button(
+            crate::tr!("ifc-xref", "check-source"),
+            (!state.loading).then(|| msg(XrefMsg::IfcInspect(state.row.clone()))),
+            false,
+        ));
+    }
+    if pending_choice {
+        actions = actions.push(
             container(kit::text_button(
                 crate::tr!("ifc-xref", "apply-reload"),
                 enabled.then(|| msg(XrefMsg::IfcApplyMethod(state.row.clone()))),
-                true
+                true,
             ))
-            .width(Length::Fill)
-        ]
-        .spacing(km::TOOL_GAP),
-    )
+            .width(Length::Fill),
+        );
+    }
+    kit::band(actions)
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -248,6 +261,7 @@ mod tests {
             loading: false,
             legacy: true,
             selected: Some(DrawingMethod::Current),
+            remembered: None,
             current_available: true,
             legacy_available: true,
             geometry_warning: true,
@@ -261,6 +275,100 @@ mod tests {
             details_open: true,
         }
     }
+    #[test]
+    fn ifc_xref_method_is_visible_above_file_properties_in_the_real_palette() {
+        use super::super::xref_manager::XrefManagerPanel;
+        use crate::io::xref_model::{RefKind, ReferenceEntry};
+        let _guard = crate::ui::headless_ui_lock();
+        for legacy in [true, false] {
+            let mut state = state();
+            state.legacy = legacy;
+            state.selected = (!legacy).then_some(DrawingMethod::Current);
+            state.details_open = false;
+            state.warnings = vec!["A source geometry warning".into()];
+            let mut entry = ReferenceEntry::new(7, "Building-Architecture", RefKind::DwgXref);
+            entry.saved_path = "building.ifc".into();
+            let mut panel = XrefManagerPanel::default();
+            panel.entries = vec![entry];
+            panel.anchor = Some(0);
+            panel.selected.insert(0);
+            panel.ifc_details = Some(state);
+            panel.reveal_ifc_details();
+            let doc = document::Document::default();
+            let view = panel.view(
+                800.,
+                crate::ui::dock::Chrome {
+                    floating: true,
+                    ..Default::default()
+                },
+                0,
+                &doc,
+            );
+            let mut ui = Simulator::with_size(iced::Settings::default(), (800., 500.), view);
+            // Pick-list placeholders are not text selector targets in this
+            // Iced version. Inspect the actual control bounds by stable ID.
+            if legacy {
+                let target = ui
+                    .find(iced::widget::Id::new("ifc-drawing-method"))
+                    .unwrap();
+                let visible = target
+                    .visible_bounds()
+                    .expect("method choice must be visible");
+                assert!(
+                    visible.height + 0.01 >= target.bounds().height,
+                    "clipped method choice"
+                );
+            }
+            for label in [crate::tr!("ifc-xref", "used-method")] {
+                let target = ui.find(label.as_str()).unwrap();
+                let visible = target
+                    .visible_bounds()
+                    .expect("IFC method must be visible without scrolling past file properties");
+                assert!(
+                    visible.height + 0.01 >= target.bounds().height,
+                    "clipped IFC method control: {label}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ifc_xref_current_method_uses_normal_reload_instead_of_a_duplicate_apply_button() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = state();
+        state.legacy = false;
+        state.selected = Some(DrawingMethod::Current);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 140.), footer(&state));
+        assert!(
+            ui.find(crate::tr!("ifc-xref", "apply-reload").as_str())
+                .is_err(),
+            "current references use the existing XREF reload controls"
+        );
+        assert!(
+            ui.find(crate::tr!("ifc-xref", "check-source").as_str())
+                .is_err(),
+            "automatic successful inspection needs no permanent extra action"
+        );
+    }
+
+    #[test]
+    fn ifc_xref_remembered_legacy_uses_normal_reload_until_the_choice_changes() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = state();
+        state.remembered = Some(DrawingMethod::Legacy);
+        state.selected = Some(DrawingMethod::Legacy);
+        let label = crate::tr!("ifc-xref", "apply-reload");
+        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 140.), footer(&state));
+        assert!(ui.find(label.as_str()).is_err());
+        drop(ui);
+        state.selected = Some(DrawingMethod::Current);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 140.), footer(&state));
+        ui.click(label.as_str()).unwrap();
+        assert!(ui
+            .into_messages()
+            .any(|m| matches!(m, Message::Xref(XrefMsg::IfcApplyMethod(_)))));
+    }
+
     #[test]
     fn ifc_xref_usable_warning_does_not_disable_explicit_current_regeneration() {
         let _guard = crate::ui::headless_ui_lock();

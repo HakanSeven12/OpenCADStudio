@@ -12341,6 +12341,7 @@ parcel-cmd =
     .parcel-parcel-has-no-site = The parcel has no site.
 
 ifc-xref =
+    .choice-needed = Keuze nodig
     .section = IFC-tekening
     .used-method = Tekenmethode
     .legacy-used = Vorige tekenmethode

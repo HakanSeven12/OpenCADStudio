@@ -2,7 +2,8 @@ use crate::t;
 use document::entities::Circle;
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, format_decimal, parse_f64, ro_prop as ro, square_grip,
+    center_grip, edit_prop as edit, format_decimal, parse_prop, ro_prop as ro, square_grip,
+    PropKind,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -196,7 +197,12 @@ fn properties(circle: &Circle) -> Vec<PropSection> {
 
 fn apply_geom_prop(circle: &mut Circle, field: &str, value: &str) {
     use std::f64::consts::PI;
-    let Some(v) = parse_f64(value) else {
+    let kind = if field == "area" {
+        PropKind::Factor
+    } else {
+        PropKind::Length
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     match field {

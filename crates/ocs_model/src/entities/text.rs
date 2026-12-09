@@ -1,8 +1,8 @@
 use document::entities::{Text, TextHorizontalAlignment as HA, TextVerticalAlignment as VA};
 
 use crate::entities::common::{
-    edit_angle_prop as edit_angle, edit_prop as edit, num_prop as num_row, parse_f64,
-    ro_prop as ro, square_grip,
+    edit_angle_prop as edit_angle, edit_prop as edit, num_prop as num_row, parse_prop,
+    ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::text_support::{
     resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
@@ -570,7 +570,12 @@ fn apply_geom_prop(t: &mut Text, field: &str, value: &str) {
         }
         _ => {}
     }
-    let Some(v) = parse_f64(value) else {
+    let kind = match field {
+        "rotation" | "oblique_angle" => PropKind::Angle,
+        "width_factor" => PropKind::Factor,
+        _ => PropKind::Length,
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     match field {

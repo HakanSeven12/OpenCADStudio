@@ -4,8 +4,8 @@ use ocs_geom::geom2d::{NurbsCurve as Nurbs2, Parameterization as Param2};
 use ocs_geom::space::{NurbsCurve3, Parameterization};
 
 use crate::entities::common::{
-    dropdown_grip, edit_prop as edit, edit_scalar_prop as edit_scalar, parse_f64, ro_prop as ro,
-    round_grip, square_grip,
+    dropdown_grip, edit_prop as edit, edit_scalar_prop as edit_scalar, parse_prop, ro_prop as ro,
+    round_grip, square_grip, PropKind,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -1224,7 +1224,16 @@ fn apply_geom_prop(spline: &mut Spline, field: &str, value: &str) {
     {
         return;
     }
-    let Some(v) = parse_f64(value) else { return };
+    // A weight and a tangent's components have no unit.
+    let kind =
+        if field == "weight" || field.starts_with("start_tan_") || field.starts_with("end_tan_") {
+            PropKind::Factor
+        } else {
+            PropKind::Length
+        };
+    let Some(v) = parse_prop(value, kind) else {
+        return;
+    };
     let control_index = crate::entities::dispatch::prop_current_vertex()
         .min(spline.control_points.len().saturating_sub(1));
     let fit_index = crate::entities::dispatch::prop_current_vertex()

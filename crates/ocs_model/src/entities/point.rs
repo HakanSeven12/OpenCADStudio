@@ -3,7 +3,7 @@ use document::EntityType;
 use ocs_geom::geom2d::{Circle, Curve, Line};
 use ocs_geom::space::{curve::bezier_points, PlanarCurve, Plane, Vec3};
 
-use crate::entities::common::{edit_prop as edit, parse_f64, square_grip};
+use crate::entities::common::{edit_prop as edit, parse_prop, square_grip, PropKind};
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
 use crate::display::render_entity::{RenderEntity, RenderObject};
@@ -272,7 +272,7 @@ fn properties(pt: &Point) -> Vec<PropSection> {
 }
 
 fn apply_geom_prop(pt: &mut Point, field: &str, value: &str) {
-    let Some(v) = parse_f64(value) else {
+    let Some(v) = parse_prop(value, PropKind::Length) else {
         return;
     };
     match field {

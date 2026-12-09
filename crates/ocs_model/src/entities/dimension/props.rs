@@ -423,29 +423,40 @@ pub fn apply_base_prop(base: &mut DimensionBase, field: &str, value: &str) -> bo
         // Editing the text position in the properties panel pins it to a
         // user-defined location (stops following DIMTAD). See #94.
         "text_x" => {
-            let changed = assign_f64(value, &mut base.text_middle_point.x);
+            let changed = assign_length(value, &mut base.text_middle_point.x);
             base.text_user_positioned |= changed;
             changed
         }
         "text_y" => {
-            let changed = assign_f64(value, &mut base.text_middle_point.y);
+            let changed = assign_length(value, &mut base.text_middle_point.y);
             base.text_user_positioned |= changed;
             changed
         }
         "text_z" => {
-            let changed = assign_f64(value, &mut base.text_middle_point.z);
+            let changed = assign_length(value, &mut base.text_middle_point.z);
             base.text_user_positioned |= changed;
             changed
         }
         "text_rotation" => assign_deg(value, &mut base.text_rotation),
         "horizontal_direction" => assign_deg(value, &mut base.horizontal_direction),
-        "line_spacing_factor" => assign_f64(value, &mut base.line_spacing_factor),
+        "line_spacing_factor" => assign_factor(value, &mut base.line_spacing_factor),
         _ => false,
     }
 }
 
-pub fn assign_f64(value: &str, target: &mut f64) -> bool {
-    let Some(v) = parse_f64(value) else {
+/// Read a length or coordinate (unit names work, in the drawing's unit) and
+/// store it.
+pub fn assign_length(value: &str, target: &mut f64) -> bool {
+    let Some(v) = parse_prop(value, PropKind::Length) else {
+        return false;
+    };
+    *target = v;
+    true
+}
+
+/// Read a number with no unit (arithmetic only) and store it.
+pub fn assign_factor(value: &str, target: &mut f64) -> bool {
+    let Some(v) = parse_prop(value, PropKind::Factor) else {
         return false;
     };
     *target = v;
@@ -456,7 +467,7 @@ pub fn assign_f64(value: &str, target: &mut f64) -> bool {
 /// fields are kept in radians internally but shown/edited in degrees, matching
 /// arc.rs / text.rs so the properties panel reads consistently.
 pub fn assign_deg(value: &str, target: &mut f64) -> bool {
-    let Some(v) = parse_f64(value) else {
+    let Some(v) = parse_prop(value, PropKind::Angle) else {
         return false;
     };
     *target = v.to_radians();
@@ -473,7 +484,7 @@ pub fn apply_geom_prop(dim: &mut Dimension, field: &str, value: &str) {
     if let Dimension::Ordinate(ordinate) = dim {
         match field {
             "ordinate_rotation" => {
-                if let Some(angle) = parse_f64(value) {
+                if let Some(angle) = parse_prop(value, PropKind::Angle) {
                     ordinate.base.horizontal_direction = -angle.to_radians();
                     ordinate.refresh_measurement();
                 }
@@ -483,9 +494,9 @@ pub fn apply_geom_prop(dim: &mut Dimension, field: &str, value: &str) {
                 let old_text = ordinate_auto_text.unwrap_or(ordinate.base.text_middle_point);
                 let mut new_text = old_text;
                 let changed = if field == "text_x" {
-                    assign_f64(value, &mut new_text.x)
+                    assign_length(value, &mut new_text.x)
                 } else {
-                    assign_f64(value, &mut new_text.y)
+                    assign_length(value, &mut new_text.y)
                 };
                 if changed {
                     let delta = new_text - old_text;
@@ -519,7 +530,7 @@ pub fn apply_geom_prop(dim: &mut Dimension, field: &str, value: &str) {
 
 pub fn apply_linear_fields_aligned(d: &mut DimensionAligned, field: &str, value: &str) {
     if field == "rotation" {
-        let Some(angle) = parse_f64(value).map(f64::to_radians) else {
+        let Some(angle) = parse_prop(value, PropKind::Angle).map(f64::to_radians) else {
             return;
         };
         let old_angle =
@@ -583,31 +594,31 @@ pub fn apply_linear_common(
 ) {
     match field {
         "first_x" => {
-            let _ = assign_f64(value, &mut first.x);
+            let _ = assign_length(value, &mut first.x);
         }
         "first_y" => {
-            let _ = assign_f64(value, &mut first.y);
+            let _ = assign_length(value, &mut first.y);
         }
         "first_z" => {
-            let _ = assign_f64(value, &mut first.z);
+            let _ = assign_length(value, &mut first.z);
         }
         "second_x" => {
-            let _ = assign_f64(value, &mut second.x);
+            let _ = assign_length(value, &mut second.x);
         }
         "second_y" => {
-            let _ = assign_f64(value, &mut second.y);
+            let _ = assign_length(value, &mut second.y);
         }
         "second_z" => {
-            let _ = assign_f64(value, &mut second.z);
+            let _ = assign_length(value, &mut second.z);
         }
         "definition_x" => {
-            let _ = assign_f64(value, &mut definition.x);
+            let _ = assign_length(value, &mut definition.x);
         }
         "definition_y" => {
-            let _ = assign_f64(value, &mut definition.y);
+            let _ = assign_length(value, &mut definition.y);
         }
         "definition_z" => {
-            let _ = assign_f64(value, &mut definition.z);
+            let _ = assign_length(value, &mut definition.z);
         }
         _ => {}
     }
@@ -616,14 +627,14 @@ pub fn apply_linear_common(
 pub fn apply_radius_fields(d: &mut DimensionRadius, field: &str, value: &str) {
     apply_radius_common(&mut d.angle_vertex, &mut d.definition_point, field, value);
     if field == "leader_length" {
-        let _ = assign_f64(value, &mut d.leader_length);
+        let _ = assign_length(value, &mut d.leader_length);
     }
 }
 
 pub fn apply_diameter_fields(d: &mut DimensionDiameter, field: &str, value: &str) {
     apply_radius_common(&mut d.angle_vertex, &mut d.definition_point, field, value);
     if field == "leader_length" {
-        let _ = assign_f64(value, &mut d.leader_length);
+        let _ = assign_length(value, &mut d.leader_length);
     }
 }
 
@@ -635,22 +646,22 @@ pub fn apply_radius_common(
 ) {
     match field {
         "center_x" => {
-            let _ = assign_f64(value, &mut center.x);
+            let _ = assign_length(value, &mut center.x);
         }
         "center_y" => {
-            let _ = assign_f64(value, &mut center.y);
+            let _ = assign_length(value, &mut center.y);
         }
         "center_z" => {
-            let _ = assign_f64(value, &mut center.z);
+            let _ = assign_length(value, &mut center.z);
         }
         "point_x" => {
-            let _ = assign_f64(value, &mut point.x);
+            let _ = assign_length(value, &mut point.x);
         }
         "point_y" => {
-            let _ = assign_f64(value, &mut point.y);
+            let _ = assign_length(value, &mut point.y);
         }
         "point_z" => {
-            let _ = assign_f64(value, &mut point.z);
+            let _ = assign_length(value, &mut point.z);
         }
         _ => {}
     }
@@ -667,13 +678,13 @@ pub fn apply_angular2_fields(d: &mut DimensionAngular2Ln, field: &str, value: &s
     );
     match field {
         "dimension_arc_x" => {
-            let _ = assign_f64(value, &mut d.dimension_arc.x);
+            let _ = assign_length(value, &mut d.dimension_arc.x);
         }
         "dimension_arc_y" => {
-            let _ = assign_f64(value, &mut d.dimension_arc.y);
+            let _ = assign_length(value, &mut d.dimension_arc.y);
         }
         "dimension_arc_z" => {
-            let _ = assign_f64(value, &mut d.dimension_arc.z);
+            let _ = assign_length(value, &mut d.dimension_arc.z);
         }
         _ => {}
     }
@@ -700,40 +711,40 @@ pub fn apply_angular_common(
 ) {
     match field {
         "vertex_x" => {
-            let _ = assign_f64(value, &mut vertex.x);
+            let _ = assign_length(value, &mut vertex.x);
         }
         "vertex_y" => {
-            let _ = assign_f64(value, &mut vertex.y);
+            let _ = assign_length(value, &mut vertex.y);
         }
         "vertex_z" => {
-            let _ = assign_f64(value, &mut vertex.z);
+            let _ = assign_length(value, &mut vertex.z);
         }
         "first_x" => {
-            let _ = assign_f64(value, &mut first.x);
+            let _ = assign_length(value, &mut first.x);
         }
         "first_y" => {
-            let _ = assign_f64(value, &mut first.y);
+            let _ = assign_length(value, &mut first.y);
         }
         "first_z" => {
-            let _ = assign_f64(value, &mut first.z);
+            let _ = assign_length(value, &mut first.z);
         }
         "second_x" => {
-            let _ = assign_f64(value, &mut second.x);
+            let _ = assign_length(value, &mut second.x);
         }
         "second_y" => {
-            let _ = assign_f64(value, &mut second.y);
+            let _ = assign_length(value, &mut second.y);
         }
         "second_z" => {
-            let _ = assign_f64(value, &mut second.z);
+            let _ = assign_length(value, &mut second.z);
         }
         "definition_x" => {
-            let _ = assign_f64(value, &mut definition.x);
+            let _ = assign_length(value, &mut definition.x);
         }
         "definition_y" => {
-            let _ = assign_f64(value, &mut definition.y);
+            let _ = assign_length(value, &mut definition.y);
         }
         "definition_z" => {
-            let _ = assign_f64(value, &mut definition.z);
+            let _ = assign_length(value, &mut definition.z);
         }
         _ => {}
     }
@@ -742,31 +753,31 @@ pub fn apply_angular_common(
 pub fn apply_ordinate_fields(d: &mut DimensionOrdinate, field: &str, value: &str) {
     match field {
         "definition_x" => {
-            let _ = assign_f64(value, &mut d.definition_point.x);
+            let _ = assign_length(value, &mut d.definition_point.x);
         }
         "definition_y" => {
-            let _ = assign_f64(value, &mut d.definition_point.y);
+            let _ = assign_length(value, &mut d.definition_point.y);
         }
         "definition_z" => {
-            let _ = assign_f64(value, &mut d.definition_point.z);
+            let _ = assign_length(value, &mut d.definition_point.z);
         }
         "feature_x" => {
-            let _ = assign_f64(value, &mut d.feature_location.x);
+            let _ = assign_length(value, &mut d.feature_location.x);
         }
         "feature_y" => {
-            let _ = assign_f64(value, &mut d.feature_location.y);
+            let _ = assign_length(value, &mut d.feature_location.y);
         }
         "feature_z" => {
-            let _ = assign_f64(value, &mut d.feature_location.z);
+            let _ = assign_length(value, &mut d.feature_location.z);
         }
         "leader_x" => {
-            let _ = assign_f64(value, &mut d.leader_endpoint.x);
+            let _ = assign_length(value, &mut d.leader_endpoint.x);
         }
         "leader_y" => {
-            let _ = assign_f64(value, &mut d.leader_endpoint.y);
+            let _ = assign_length(value, &mut d.leader_endpoint.y);
         }
         "leader_z" => {
-            let _ = assign_f64(value, &mut d.leader_endpoint.z);
+            let _ = assign_length(value, &mut d.leader_endpoint.z);
         }
         _ => {}
     }
@@ -789,22 +800,22 @@ pub fn apply_arc_fields(d: &mut DimensionArc, field: &str, value: &str) {
             let _ = assign_deg(value, &mut d.arc_end_parameter);
         }
         "leader1_x" => {
-            let _ = assign_f64(value, &mut d.first_leader_point.x);
+            let _ = assign_length(value, &mut d.first_leader_point.x);
         }
         "leader1_y" => {
-            let _ = assign_f64(value, &mut d.first_leader_point.y);
+            let _ = assign_length(value, &mut d.first_leader_point.y);
         }
         "leader1_z" => {
-            let _ = assign_f64(value, &mut d.first_leader_point.z);
+            let _ = assign_length(value, &mut d.first_leader_point.z);
         }
         "leader2_x" => {
-            let _ = assign_f64(value, &mut d.second_leader_point.x);
+            let _ = assign_length(value, &mut d.second_leader_point.x);
         }
         "leader2_y" => {
-            let _ = assign_f64(value, &mut d.second_leader_point.y);
+            let _ = assign_length(value, &mut d.second_leader_point.y);
         }
         "leader2_z" => {
-            let _ = assign_f64(value, &mut d.second_leader_point.z);
+            let _ = assign_length(value, &mut d.second_leader_point.z);
         }
         _ => {}
     }
@@ -812,7 +823,7 @@ pub fn apply_arc_fields(d: &mut DimensionArc, field: &str, value: &str) {
 
 pub fn apply_large_radial_fields(d: &mut DimensionLargeRadial, field: &str, value: &str) {
     if field == "large_radial_rotation" {
-        let Some(angle) = parse_f64(value).map(f64::to_radians) else {
+        let Some(angle) = parse_prop(value, PropKind::Angle).map(f64::to_radians) else {
             return;
         };
         let delta = angle - large_radial_rotation(d);
@@ -833,40 +844,40 @@ pub fn apply_large_radial_fields(d: &mut DimensionLargeRadial, field: &str, valu
     }
     match field {
         "definition_x" => {
-            let _ = assign_f64(value, &mut d.definition_point.x);
+            let _ = assign_length(value, &mut d.definition_point.x);
         }
         "definition_y" => {
-            let _ = assign_f64(value, &mut d.definition_point.y);
+            let _ = assign_length(value, &mut d.definition_point.y);
         }
         "definition_z" => {
-            let _ = assign_f64(value, &mut d.definition_point.z);
+            let _ = assign_length(value, &mut d.definition_point.z);
         }
         "chord_x" => {
-            let _ = assign_f64(value, &mut d.chord_point.x);
+            let _ = assign_length(value, &mut d.chord_point.x);
         }
         "chord_y" => {
-            let _ = assign_f64(value, &mut d.chord_point.y);
+            let _ = assign_length(value, &mut d.chord_point.y);
         }
         "chord_z" => {
-            let _ = assign_f64(value, &mut d.chord_point.z);
+            let _ = assign_length(value, &mut d.chord_point.z);
         }
         "override_x" => {
-            let _ = assign_f64(value, &mut d.override_center.x);
+            let _ = assign_length(value, &mut d.override_center.x);
         }
         "override_y" => {
-            let _ = assign_f64(value, &mut d.override_center.y);
+            let _ = assign_length(value, &mut d.override_center.y);
         }
         "override_z" => {
-            let _ = assign_f64(value, &mut d.override_center.z);
+            let _ = assign_length(value, &mut d.override_center.z);
         }
         "jog_x" => {
-            let _ = assign_f64(value, &mut d.jog_point.x);
+            let _ = assign_length(value, &mut d.jog_point.x);
         }
         "jog_y" => {
-            let _ = assign_f64(value, &mut d.jog_point.y);
+            let _ = assign_length(value, &mut d.jog_point.y);
         }
         "jog_z" => {
-            let _ = assign_f64(value, &mut d.jog_point.z);
+            let _ = assign_length(value, &mut d.jog_point.z);
         }
         "jog_angle" => {
             let _ = assign_deg(value, &mut d.jog_angle);

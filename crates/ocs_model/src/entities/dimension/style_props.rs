@@ -1417,7 +1417,7 @@ pub fn materialize_large_radial_text_position(
     handle: Handle,
     value: &str,
 ) {
-    if parse_f64(value).is_none() {
+    if parse_prop(value, PropKind::Length).is_none() {
         return;
     }
     let Some(EntityType::Dimension(dimension)) = document.get_entity(handle) else {

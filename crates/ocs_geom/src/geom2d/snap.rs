@@ -71,10 +71,14 @@ pub fn characteristic_points(curve: &Curve) -> Vec<SnapPoint> {
             let segments = curve.segments();
             let count = segments.len();
             for (index, segment) in segments.iter().enumerate() {
+                // A clockwise arc piece runs from the segment's end to its
+                // start, so its parameters count from the other end.
+                let reversed = curve.segment_reversed(index);
+                let along = |t: f64| if reversed { 1.0 - t } else { t };
                 let span = |t: f64| (index as f64 + t) / count as f64;
                 out.push(SnapPoint::new(
                     SnapKind::Endpoint,
-                    segment.point_at(0.0),
+                    segment.point_at(along(0.0)),
                     span(0.0),
                 ));
                 out.push(SnapPoint::new(
@@ -88,12 +92,20 @@ pub fn characteristic_points(curve: &Curve) -> Vec<SnapPoint> {
                     // an arc does.
                     let arc_quadrants =
                         quadrants(segment, arc.centre, Some((arc.start_angle, arc.end_angle)));
-                    out.extend(arc_quadrants.into_iter().map(|q| SnapPoint { t: span(q.t), ..q }));
+                    out.extend(arc_quadrants.into_iter().map(|q| SnapPoint {
+                        t: span(along(q.t)),
+                        ..q
+                    }));
                 }
             }
             if !polyline.closed {
                 if let Some(last) = segments.last() {
-                    out.push(SnapPoint::new(SnapKind::Endpoint, last.point_at(1.0), 1.0));
+                    let end = if curve.segment_reversed(count - 1) {
+                        0.0
+                    } else {
+                        1.0
+                    };
+                    out.push(SnapPoint::new(SnapKind::Endpoint, last.point_at(end), 1.0));
                 }
             }
         }
@@ -451,6 +463,49 @@ mod tests {
         let centres = of_kind(&characteristic_points(&chain), SnapKind::Centre);
         assert_eq!(centres.len(), 1);
         assert!(near(centres[0], [1.0, 0.0]));
+    }
+
+    #[test]
+    fn a_clockwise_arc_segment_offers_the_vertex_it_starts_from() {
+        let chain = Curve::Polyline(Polyline {
+            vertices: vec![
+                PolylineVertex::curved([0.0, 0.0], -0.5),
+                PolylineVertex::straight([10.0, 0.0]),
+                PolylineVertex::straight([20.0, 0.0]),
+            ],
+            closed: false,
+        });
+        let ends: Vec<SnapPoint> = characteristic_points(&chain)
+            .into_iter()
+            .filter(|p| p.kind == SnapKind::Endpoint)
+            .collect();
+        let expected = [([0.0, 0.0], 0.0), ([10.0, 0.0], 0.5), ([20.0, 0.0], 1.0)];
+        assert_eq!(ends.len(), expected.len(), "{ends:?}");
+        for (end, (point, t)) in ends.iter().zip(expected) {
+            assert!(
+                near(end.point, point) && (end.t - t).abs() < 1e-12,
+                "{ends:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clockwise_arc_segment_puts_each_point_at_its_own_parameter() {
+        // A clockwise half turn from (0,0) to (1,1), which passes two
+        // quadrants at different distances from its ends, then a straight run.
+        let chain = Curve::Polyline(Polyline {
+            vertices: vec![
+                PolylineVertex::curved([0.0, 0.0], -1.0),
+                PolylineVertex::straight([1.0, 1.0]),
+                PolylineVertex::straight([3.0, 1.0]),
+            ],
+            closed: false,
+        });
+        let points = characteristic_points(&chain);
+        assert_eq!(of_kind(&points, SnapKind::Quadrant).len(), 2, "{points:?}");
+        for p in points.iter().filter(|p| p.kind != SnapKind::Centre) {
+            assert!(near(chain.point_at(p.t), p.point), "{p:?} in {points:?}");
+        }
     }
 
     #[test]

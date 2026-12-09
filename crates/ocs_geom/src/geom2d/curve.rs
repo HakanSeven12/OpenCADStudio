@@ -248,6 +248,11 @@ impl Curve {
     ///
     /// Empty for everything else, which is what lets a caller ask without
     /// checking first.
+    ///
+    /// An [`Arc`] only runs counter-clockwise, so the piece for a clockwise
+    /// bulge runs from the segment's end back to its start. A caller that
+    /// walks the polyline in its own direction asks
+    /// [`segment_reversed`](Self::segment_reversed) which pieces those are.
     pub fn segments(&self) -> Vec<Curve> {
         let Self::Polyline(polyline) = self else {
             return Vec::new();
@@ -261,8 +266,7 @@ impl Curve {
                 match polyline.segment_arc(index) {
                     Some(arc) => {
                         // Arcs here run counter-clockwise, so a clockwise bulge
-                        // is stored with its ends the other way round. Only the
-                        // shape matters to the caller, not the direction.
+                        // is stored with its ends the other way round.
                         let (from, to) = if arc.sweep >= 0.0 {
                             (arc.start_angle, arc.start_angle + arc.sweep)
                         } else {
@@ -279,6 +283,21 @@ impl Curve {
                 }
             })
             .collect()
+    }
+
+    /// Whether the piece [`segments`](Self::segments) gives for segment
+    /// `index` runs backwards, from the segment's end to its start, as it
+    /// does for a clockwise bulge.
+    ///
+    /// Where it does, the piece's parameter `s` is the segment's `1 - s`.
+    /// False for anything that is not a polyline.
+    pub fn segment_reversed(&self, index: usize) -> bool {
+        let Self::Polyline(polyline) = self else {
+            return false;
+        };
+        polyline
+            .segment_arc(index)
+            .is_some_and(|arc| arc.sweep < 0.0)
     }
 
     /// Whether the curve returns to where it started.

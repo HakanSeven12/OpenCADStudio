@@ -99,6 +99,9 @@ pub static MENU: &[u8] = include_bytes!("../../../assets/icons/ui/menu.svg");
 
 pub static MOVE: &[u8] = include_bytes!("../../../assets/icons/ui/move.svg");
 
+/// The space bar's open box (U+2423), for the literal-spaces toggle.
+pub static SPACE: &[u8] = include_bytes!("../../../assets/icons/ui/space.svg");
+
 pub static RESIZE: &[u8] = include_bytes!("../../../assets/icons/ui/resize.svg");
 
 /// Move a dialog or pallet into a window of its own.

@@ -1411,7 +1411,7 @@ impl CommandLine {
         // #3646); a hand-typed leading `>` or `(` lights the button too (one
         // line only).
         let literal_active = self.allows_literal_spaces();
-        let literal_btn = button(text(">").size(ui_text::UI))
+        let literal_btn = button(crate::ui::icons::themed(crate::ui::icons::SPACE, km::BAR_ICON))
             .on_press(Message::CommandLine(CommandLineMsg::LiteralToggle))
             .padding(BUTTON_PAD)
             .style(move |theme: &Theme, status| {

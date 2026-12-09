@@ -1858,7 +1858,6 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
     },
 ];
 
-/// The variable with a handler of its own called `name`, if it is one.
 /// A value typed for SETVAR, read once for the handlers that read a plain
 /// number: arithmetic works (`=2*4`). HPGAPTOL, DONUTID, DONUTOD and
 /// CENTEREXE are lengths: unit names work. ANGBASE and SNAPANG are in degrees,
@@ -1885,6 +1884,7 @@ pub(crate) fn typed_value(name: &str, value: &str) -> String {
     number.map_or_else(|| value.to_string(), |n| n.to_string())
 }
 
+/// The variable with a handler of its own called `name`, if it is one.
 pub(crate) fn command_var(name: &str) -> Option<&'static CommandVar> {
     // `REVCLOUDAPPROXARCLEN@x,y,z`: a variable given as two points carries
     // the first one after `@` while it waits for the second.

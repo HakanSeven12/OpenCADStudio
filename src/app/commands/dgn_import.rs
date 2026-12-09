@@ -820,6 +820,16 @@ impl OpenCADStudio {
             ImportDialogMsg::DgnPrepared(tab_id, generation, request, prepared) => {
                 return self.finish_dgn_import(tab_id, generation, *request, *prepared);
             }
+            ImportDialogMsg::DgnBuilt(tab_id, generation, undo_steps, request, built, control) => {
+                if control {
+                    return self.finish_control_dgn_build(
+                        tab_id, generation, undo_steps, *request, *built,
+                    );
+                }
+                return self
+                    .finish_dgn_import_build(tab_id, generation, undo_steps, &request, *built)
+                    .0;
+            }
             ImportDialogMsg::DgnPicked(None) => {}
             ImportDialogMsg::DgnModel(k) => {
                 if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
@@ -989,15 +999,13 @@ impl OpenCADStudio {
                 return Task::none();
             }
         };
-        let i = if request.current_drawing {
-            match self.import_target(tab_id, generation) {
-                Some(i) => i,
-                None => return Task::none(),
-            }
-        } else {
-            self.active_tab
-        };
-        self.place_dgn_import(i, &request, prepared).0
+        if !request.current_drawing {
+            return self.build_dgn_import(request, prepared, false);
+        }
+        match self.import_target(tab_id, generation) {
+            Some(i) => self.place_dgn_import(i, &request, prepared).0,
+            None => Task::none(),
+        }
     }
 
     fn report_dgn_error(&mut self, error: dgn_import::DgnImportError) {
@@ -1026,23 +1034,25 @@ impl OpenCADStudio {
         request: &DgnImportRequest,
         prepared: dgn_import::PreparedImport,
     ) -> (Task<Message>, usize) {
+        if !request.current_drawing {
+            let task = self.update(Message::Tab(TabMsg::New));
+            let i = self.active_tab;
+            let scene = &self.tabs[i].scene;
+            let built = build_import_drawing(
+                scene.session.document.clone(),
+                scene.view_state.bg_color,
+                prepared,
+            );
+            return (task, self.install_import_drawing(i, request, built));
+        }
         let dgn_import::PreparedImport {
             import,
             converted,
             references,
         } = prepared;
         let entities = converted.entities.len();
-        let mut task = Task::none();
-        let i = if request.current_drawing {
-            i
-        } else {
-            task = self.update(Message::Tab(TabMsg::New));
-            self.active_tab
-        };
         self.push_undo_snapshot(i, "DGNIMPORT");
-        let naming = if !request.current_drawing {
-            Naming::Number
-        } else if request.prefix_duplicates {
+        let naming = if request.prefix_duplicates {
             let stem = std::path::Path::new(&request.path.replace('\\', "/"))
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -1053,27 +1063,148 @@ impl OpenCADStudio {
             Naming::Keep
         };
         let layers = place_converted(&mut self.tabs[i].scene, converted, &naming);
-        if request.references != ReferenceMode::Ignore {
-            let k = dgn_import::unit_scale(&import, request.sub_units);
-            // A reference is placed on the model's default level.
-            let layer = import
-                .levels
-                .get(&64)
-                .map(|l| dgn_import::symbol_name(&l.0))
-                .unwrap_or_else(|| "0".to_string());
-            let layer = layers.get(&layer).cloned().unwrap_or(layer);
-            for reference in references {
-                self.attach_dgn_reference(i, request, reference, k, &layer);
-            }
-        }
-        if !request.current_drawing {
-            self.tabs[i].scene.fit_all();
-        }
+        self.attach_dgn_references(i, request, &import, &layers, references);
         self.tabs[i].dirty = true;
         self.command_line.push_output("Regenerating model.");
         self.refresh_layer_panel();
         self.refresh_properties();
-        (task, entities)
+        (Task::none(), entities)
+    }
+
+    /// An import into a new drawing: a tab opens now, and its drawing is
+    /// built off the UI thread from the document that tab starts with
+    /// ([`build_import_drawing`]); [`Self::finish_dgn_import_build`]
+    /// installs it when it arrives. Placing 180k objects and tessellating
+    /// them for the first view held the UI thread for seconds.
+    pub(in crate::app) fn build_dgn_import(
+        &mut self,
+        request: DgnImportRequest,
+        prepared: dgn_import::PreparedImport,
+        control: bool,
+    ) -> Task<Message> {
+        let task = self.update(Message::Tab(TabMsg::New));
+        let i = self.active_tab;
+        let scene = &self.tabs[i].scene;
+        let base = scene.session.document.clone();
+        let background = scene.view_state.bg_color;
+        let (tab_id, generation) = (self.tabs[i].id, self.tabs[i].document_generation);
+        let undo_steps = self.tabs[i].history.undo_stack.len();
+        let build = crate::app::update::background_task(
+            "DGNIMPORT",
+            move || build_import_drawing(base, background, prepared),
+            move |built| {
+                Message::ImportDialog(ImportDialogMsg::DgnBuilt(
+                    tab_id,
+                    generation,
+                    undo_steps,
+                    Box::new(request),
+                    Box::new(built),
+                    control,
+                ))
+            },
+        );
+        Task::batch([task, build])
+    }
+
+    /// Installs a drawing built by [`Self::build_dgn_import`] into the tab
+    /// it was built for, while that tab is still the empty drawing it was
+    /// (`undo_steps` is its undo history then). It is passed over when it
+    /// was closed, replaced, edited, saved or is in the middle of a command
+    /// or block edit: the import then opens in another new drawing, so
+    /// nothing in it is overwritten. Returns the tab the import went into
+    /// and the model's object count.
+    pub(in crate::app) fn finish_dgn_import_build(
+        &mut self,
+        tab_id: u64,
+        generation: u64,
+        undo_steps: usize,
+        request: &DgnImportRequest,
+        built: dgn_import::BuiltImport,
+    ) -> (Task<Message>, usize, usize) {
+        let target = self.tabs.iter().position(|tab| {
+            tab.id == tab_id
+                && tab.document_generation == generation
+                && !tab.dirty
+                && tab.current_path.is_none()
+                && tab.history.undo_stack.len() == undo_steps
+                && tab.history.pending.is_none()
+                && tab.active_cmd.is_none()
+                && tab.active_block_edit_session().is_none()
+        });
+        let (task, i) = match target {
+            Some(i) => (Task::none(), i),
+            None => {
+                let task = self.update(Message::Tab(TabMsg::New));
+                (task, self.active_tab)
+            }
+        };
+        let entities = self.install_import_drawing(i, request, built);
+        (task, i, entities)
+    }
+
+    /// Puts a built import into drawing `i`, one undo step: the document
+    /// and its caches as an open installs them, then the reference
+    /// attachments, and the view fitted to it. Returns the model's object
+    /// count.
+    fn install_import_drawing(
+        &mut self,
+        i: usize,
+        request: &DgnImportRequest,
+        built: dgn_import::BuiltImport,
+    ) -> usize {
+        let dgn_import::BuiltImport {
+            document,
+            caches,
+            layers,
+            import,
+            references,
+            entities,
+            added,
+        } = built;
+        self.push_undo_snapshot(i, "DGNIMPORT");
+        // The drawing's own objects (a template's) are kept for undo as
+        // they are now, whatever the built document holds for them.
+        self.tabs[i].scene.session.document.record_all_entities_for_transaction();
+        self.tabs[i].scene.session.document = document;
+        self.note_entities_added(i, added);
+        // A new drawing opens on Model: no sheet is prepared to run after.
+        let _ = self.install_derived_caches(i, caches);
+        self.attach_dgn_references(i, request, &import, &layers, references);
+        // Measured from the wires prepared with the drawing, not a new
+        // tessellation of the whole model.
+        self.tabs[i].scene.fit_all();
+        self.tabs[i].dirty = true;
+        self.command_line.push_output("Regenerating model.");
+        self.refresh_layer_panel();
+        self.refresh_properties();
+        entities
+    }
+
+    /// The model's reference attachments, as the request keeps them, on
+    /// the model's default level (`layers` maps the model's layer names to
+    /// the names they were placed under).
+    fn attach_dgn_references(
+        &mut self,
+        i: usize,
+        request: &DgnImportRequest,
+        import: &crate::scene::model::underlay_vector::DgnImport,
+        layers: &HashMap<String, String>,
+        references: Vec<dgn_import::PreparedReference>,
+    ) {
+        if request.references == ReferenceMode::Ignore {
+            return;
+        }
+        let k = dgn_import::unit_scale(import, request.sub_units);
+        // A reference is placed on the model's default level.
+        let layer = import
+            .levels
+            .get(&64)
+            .map(|l| dgn_import::symbol_name(&l.0))
+            .unwrap_or_else(|| "0".to_string());
+        let layer = layers.get(&layer).cloned().unwrap_or(layer);
+        for reference in references {
+            self.attach_dgn_reference(i, request, reference, k, &layer);
+        }
     }
 
     /// One reference attachment, read off the UI thread with the import
@@ -1252,6 +1383,58 @@ pub(in crate::app) fn read_reference_drawings(
             base,
             None,
         )));
+    }
+}
+
+/// An import into a new drawing, built where the caller runs it (a worker,
+/// see [`OpenCADStudio::build_dgn_import`]): the converted objects placed
+/// into `base`, the document the new drawing starts with, as they are
+/// placed on the UI thread; then the scene caches and the first Model view
+/// on `background` prepared as an open prepares them.
+pub(in crate::app) fn build_import_drawing(
+    base: document::Document,
+    background: [f32; 4],
+    prepared: dgn_import::PreparedImport,
+) -> dgn_import::BuiltImport {
+    let dgn_import::PreparedImport {
+        import,
+        converted,
+        references,
+    } = prepared;
+    let entities = converted.entities.len();
+    let existing: std::collections::HashSet<document::Handle> =
+        base.entities().map(|entity| entity.common().handle).collect();
+    let mut scene = crate::scene::Scene::new();
+    scene.session.document = base;
+    let layers = place_converted(&mut scene, converted, &Naming::Number);
+    let document = std::mem::replace(&mut scene.session.document, document::Document::new());
+    drop(scene);
+    let added = document
+        .entities()
+        .map(|entity| entity.common().handle)
+        .filter(|handle| !existing.contains(handle))
+        .collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut caches = crate::scene::build_derived_caches_with_progress(&document, &|_| {}, None);
+    #[cfg(target_arch = "wasm32")]
+    let caches = crate::scene::build_derived_caches(&document);
+    #[cfg(not(target_arch = "wasm32"))]
+    let document = {
+        let (document, geometry) =
+            crate::scene::prepare_open_geometry(document, &mut caches, background);
+        caches.prepared_geometry = Some(geometry);
+        document
+    };
+    #[cfg(target_arch = "wasm32")]
+    let _ = background;
+    dgn_import::BuiltImport {
+        document,
+        caches,
+        layers,
+        import,
+        references,
+        entities,
+        added,
     }
 }
 
@@ -1452,11 +1635,14 @@ fn place_converted(
     if !records.is_empty() {
         scene.bump_entities_restyled_with_block_deps(&added, &records, &names);
     }
-    let mut handles = Vec::new();
-    for entity in converted.entities {
-        let entity = placed_dimension_text(&scene.session.document, fix(entity));
-        handles.push(scene.add_entity(entity));
-    }
+    // One batch: adding them one at a time published a geometry change per
+    // object, 2 s of a 180k-object import.
+    let entities = converted
+        .entities
+        .into_iter()
+        .map(|entity| placed_dimension_text(&scene.session.document, fix(entity)))
+        .collect();
+    let handles = scene.add_entities(entities);
     scene.bind_outline_hatches(&handles);
     layers
 }
@@ -1917,6 +2103,97 @@ mod dgn_worker_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         app.drive_headless_task(task).expect("the import task");
         assert!(app.tabs.len() > tabs, "a new drawing");
+        assert_eq!(lines(&app, app.active_tab), 1);
+    }
+
+    /// The read of an import into a new drawing, ended: the drawing it goes
+    /// into, and the task that builds it.
+    fn read_into_a_new_drawing(app: &mut OpenCADStudio, name: &str) -> (usize, Task<Message>) {
+        let path = v7_file(name);
+        let request = request(&path, false);
+        let prepared = dgn_import::prepare_import(&request).expect("read");
+        let origin = app.active_tab;
+        let (tab_id, generation) = (app.tabs[origin].id, app.tabs[origin].document_generation);
+        let task = app.finish_dgn_import(tab_id, generation, request, Ok(prepared));
+        (app.active_tab, task)
+    }
+
+    /// An import into a new drawing opens the drawing when its read ends,
+    /// but places nothing on the UI thread: the drawing is built on a
+    /// worker and goes into that tab when it arrives, as one undo step.
+    /// Undo takes the imported objects out again, redo puts them back.
+    #[test]
+    fn a_new_drawing_is_built_off_the_ui_thread() {
+        let mut app = app_with_new_drawing();
+        let tabs = app.tabs.len();
+        let (i, task) = read_into_a_new_drawing(&mut app, "build-new");
+        assert_eq!(app.tabs.len(), tabs + 1, "the new drawing opens at once");
+        assert_eq!(lines(&app, i), 0, "nothing is placed on the UI thread");
+        assert!(task.units() > 0, "the build runs as a task");
+        app.finish_all_pending_history();
+        let undo = app.tabs[i].history.undo_stack.len();
+        let empty: std::collections::HashSet<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle)
+            .collect();
+        app.drive_headless_task(task).expect("the build task");
+        let imported: Vec<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle)
+            .filter(|h| !empty.contains(h))
+            .collect();
+        assert!(!imported.is_empty());
+        assert_eq!(app.tabs.len(), tabs + 1, "no other drawing");
+        assert_eq!(lines(&app, i), 1);
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo + 1);
+        assert!(app.tabs[i].dirty);
+
+        app.undo_active_tab();
+        let document = &app.tabs[i].scene.session.document;
+        assert_eq!(document.entities().count(), empty.len(), "undo removes the import");
+        // A block record keeps listing an undone object (as for any undone
+        // add), so redo needs no re-linking; the object itself is gone.
+        assert!(
+            imported.iter().all(|h| document.get_entity(*h).is_none()),
+            "no imported object is left"
+        );
+        app.redo_active_tab();
+        assert_eq!(lines(&app, i), 1, "redo puts it back");
+    }
+
+    /// A new drawing saved while its import was built is left alone too.
+    #[test]
+    fn a_new_drawing_saved_during_the_build_is_left_alone() {
+        let mut app = app_with_new_drawing();
+        let tabs = app.tabs.len();
+        let (i, task) = read_into_a_new_drawing(&mut app, "build-saved");
+        // What saving it does: a path, and nothing unsaved.
+        app.tabs[i].current_path = Some(std::path::PathBuf::from("/tmp/ocs-dgn-saved.dwg"));
+        app.drive_headless_task(task).expect("the build task");
+        assert_eq!(lines(&app, i), 0, "the saved drawing is left alone");
+        assert_eq!(app.tabs.len(), tabs + 2, "another new drawing");
+        assert_eq!(lines(&app, app.active_tab), 1);
+    }
+
+    /// A new drawing changed while its import was built keeps the change:
+    /// the import opens in another new drawing instead.
+    #[test]
+    fn a_new_drawing_changed_during_the_build_is_left_alone() {
+        let mut app = app_with_new_drawing();
+        let tabs = app.tabs.len();
+        let (i, task) = read_into_a_new_drawing(&mut app, "build-edited");
+        // What an edit in the drawing does to it.
+        app.tabs[i].dirty = true;
+        app.drive_headless_task(task).expect("the build task");
+        assert_eq!(lines(&app, i), 0, "the changed drawing is left alone");
+        assert_eq!(app.tabs.len(), tabs + 2, "another new drawing");
+        assert_ne!(app.active_tab, i);
         assert_eq!(lines(&app, app.active_tab), 1);
     }
 

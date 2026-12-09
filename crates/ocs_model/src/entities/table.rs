@@ -3128,7 +3128,7 @@ pub fn tessellate_table(
                     } else {
                         entity_color
                     };
-                    if let Ok(mut atlas) = crate::text::sdf_atlas::text_atlas().lock() {
+                    {
                         for stroke in &layout.strokes {
                             let Some(run) = &stroke.run else {
                                 continue;
@@ -3174,8 +3174,7 @@ pub fn tessellate_table(
                                 continue;
                             }
                             let (quads, pen_adv) =
-                                crate::text::glyph_quads::layout_glyph_quads(
-                                    &mut atlas,
+                                crate::text::glyph_quads::layout_glyph_quads_shared(
                                     run.height,
                                     run.rotation,
                                     run.width_factor,

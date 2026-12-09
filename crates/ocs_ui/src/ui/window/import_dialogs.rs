@@ -145,6 +145,19 @@ pub enum ImportDialogMsg {
             >,
         >,
     ),
+    /// A DGN import into a new drawing, built off the UI thread once its
+    /// read ended: the new drawing's tab, that document's generation and
+    /// its undo history's length when the build started, the import's
+    /// choices, the built drawing, and whether the automation `dgn_import`
+    /// operation started it (its result is set when it is in).
+    DgnBuilt(
+        u64,
+        u64,
+        usize,
+        Box<crate::modules::insert::dgn_import::DgnImportRequest>,
+        Box<crate::modules::insert::dgn_import::BuiltImport>,
+        bool,
+    ),
     Help(&'static str),
 }
 

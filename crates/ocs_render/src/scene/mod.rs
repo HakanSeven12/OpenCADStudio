@@ -889,6 +889,7 @@ fn drop_stale_complex_lt(
 /// POINT this halves the per-entity cost of the layer and point targets
 /// (#4429). The three sets never share a handle.
 #[derive(Clone, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 struct DependencyTargets {
     own: HashSet<Handle>,
     render_only: HashSet<Handle>,
@@ -1016,6 +1017,7 @@ impl RenderHandles<'_> {
 }
 
 #[derive(Default)]
+#[cfg_attr(test, derive(PartialEq))]
 struct SceneDependencyIndex {
     layers: HashMap<String, DependencyTargets>,
     linetypes: HashMap<String, DependencyTargets>,
@@ -2404,6 +2406,26 @@ pub fn prepare_open_geometry_with_sheet(
     // Built before it, a sheet's sets keyed on complex linetypes the drawing
     // did not have yet and were never found.
     crate::catalog::linetypes::repair_document(&mut scene.session.document);
+    // Two jobs that read the drawing alone run on a thread of their own,
+    // from a copy, while the wires are tessellated (0.9 s on a 180k-object
+    // drawing): the layer/style reverse lookup, and the text styles. The
+    // Properties palette resolves each text style at its first refresh, on
+    // the UI thread; resolved here, the font files of the styles that no
+    // model-space text uses are read on a worker.
+    let dependency_job = {
+        let document = scene.session.document.clone();
+        std::thread::Builder::new()
+            .name("ocs-open-index".into())
+            .spawn(move || {
+                for style in document.text_styles.iter() {
+                    let _ = crate::entities::text_support::resolve_text_style(&style.name, &document);
+                }
+                let mut other = Scene::new();
+                other.session.document = document;
+                Arc::new(other.rebuild_dependency_index())
+            })
+            .ok()
+    };
     // Solid meshes give solid wires their corner snaps; lent to the scene
     // for the build and handed back below.
     scene.models.meshes = std::mem::take(&mut caches.meshes);
@@ -2413,12 +2435,6 @@ pub fn prepare_open_geometry_with_sheet(
     scene.view_state.bg_color = model_bg;
     scene.sync_annotation_scale_from_header();
     scene.session.current_layout = "Model".to_string();
-    // The Properties palette resolves each text style at its first refresh,
-    // on the UI thread. Resolve them here, so that the font files of the
-    // styles that no model-space text uses are read on this worker.
-    for style in scene.session.document.text_styles.iter() {
-        let _ = crate::entities::text_support::resolve_text_style(&style.name, &scene.session.document);
-    }
     let camera = scene.view_state.camera.borrow().clone();
     let perf = crate::perf::enabled();
     let t_wires = perf.then(iced::time::Instant::now);
@@ -2530,10 +2546,14 @@ pub fn prepare_open_geometry_with_sheet(
             .collect();
     // Layer changes are interactive. Build their reverse lookup beside the
     // other loader indexes so the first pick doesn't scan the whole DWG.
+    // A panic there fails the open as it did when the index was built here;
+    // building it again would only panic a second time.
+    let built = dependency_job.map(|job| job.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
     let dependency_index = scene
         .caches.dependency_index_cache
         .get_mut()
         .take()
+        .or(built)
         .unwrap_or_else(|| Arc::new(scene.rebuild_dependency_index()));
     let doc = std::mem::replace(&mut scene.session.document, Document::new());
     caches.meshes = std::mem::take(&mut scene.models.meshes);

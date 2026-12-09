@@ -1577,7 +1577,7 @@ fn tessellate_wires(
                 let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
                 {
-                    if let Ok(mut atlas) = crate::text::sdf_atlas::text_atlas().lock() {
+                    {
                         use crate::display::wire_model::clean_searchable_text;
                         use crate::display::wire_model::SearchableTextRun;
                         // Selection tints the whole run; otherwise inline `\C`
@@ -1609,8 +1609,7 @@ fn tessellate_wires(
                                 text_contrast_background(entity, bg_color),
                             );
                             let (quads, pen_adv) =
-                                crate::text::glyph_quads::layout_glyph_quads(
-                                    &mut atlas,
+                                crate::text::glyph_quads::layout_glyph_quads_shared(
                                     run.height,
                                     run.rotation,
                                     run.width_factor,

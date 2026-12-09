@@ -417,9 +417,9 @@ fn apply_stretched(
                     let resolved = resolve_dxf_special_chars(text);
                     // SDF: glyph quads at the insert point (rotation baked in by
                     // layout_glyph_quads), collected for the text wire.
-                    if let Ok(mut atlas) = crate::scene::text::sdf_atlas::text_atlas().lock() {
-                        let (quads, pen_adv) = crate::scene::text::glyph_quads::layout_glyph_quads(
-                            &mut atlas, *tx_scale, fwd_angle, 1.0, // width_factor
+                    {
+                        let (quads, pen_adv) = crate::scene::text::glyph_quads::layout_glyph_quads_shared(
+                            *tx_scale, fwd_angle, 1.0, // width_factor
                             0.0, // oblique
                             // tracking = 1.0 applies the font's natural
                             // letter_spacing; 0.0 zeroes it and cramps the glyphs

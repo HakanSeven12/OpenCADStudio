@@ -380,7 +380,17 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.document.end_entity_change_recording();
         self.reconcile_block_edit_membership(i);
         let structure_after = self.tabs[i].scene.session.document.snapshot_structure();
-        let before_images = pending.recorder.take_before_images();
+        let mut before_images = pending.recorder.take_before_images();
+        if !pending.added_by_replacement.is_empty() {
+            let recorded: rustc_hash::FxHashSet<Handle> =
+                before_images.iter().map(|(handle, _)| *handle).collect();
+            before_images.extend(
+                std::mem::take(&mut pending.added_by_replacement)
+                    .into_iter()
+                    .filter(|handle| !recorded.contains(handle))
+                    .map(|handle| (handle, None)),
+            );
+        }
         let added_handles: Vec<Handle> = before_images
             .iter()
             .filter_map(|(handle, before)| {
@@ -662,7 +672,19 @@ impl OpenCADStudio {
             keep_empty: false,
             held: false,
             graph_before: None,
+            added_by_replacement: Vec::new(),
         });
+    }
+
+    /// Entities that came into drawing `i` with a document put in place
+    /// inside the open step (a DGN import into a new drawing, built off the
+    /// UI thread). The step's recorder sees only edits made through the
+    /// document, so they are named here; the step records them as added,
+    /// and undo removes them.
+    pub(super) fn note_entities_added(&mut self, i: usize, handles: Vec<Handle>) {
+        if let Some(pending) = self.tabs[i].history.pending.as_mut() {
+            pending.added_by_replacement.extend(handles);
+        }
     }
 
     /// Record the pre-mutation value of a reference-only designation (API v9)

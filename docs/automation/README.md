@@ -983,8 +983,14 @@ with `code:"gui_required"`; REST clients get HTTP 409.
  "mapping":"Standard","codepage":1250}
 ```
 
-This invokes the same synchronous conversion and placement pipeline as
-`-DGNIMPORT`, without positional prompt answers. Model names resolve
+This invokes the same conversion and placement pipeline as `-DGNIMPORT`,
+without positional prompt answers. The model is read and converted off the UI
+thread, and an import into a new drawing is also built there; the operation
+settles once the import is placed (a large file replies `accepted`, polled
+with `operation`). If the new drawing is edited, saved or closed before the
+import is built, the import opens in another new drawing, and the operation's
+`state.document_id` names that drawing; `cancel` while it is built drops the
+import and leaves the new drawing empty. Model names resolve
 case-insensitively and omitted model selects the first design model. Units are
 `Master`/`Sub`; mapping is `Standard` (the command's `;codepage=N` suffix is
 accepted, with an explicit numeric `codepage` taking precedence). The result

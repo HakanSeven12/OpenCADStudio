@@ -1079,7 +1079,7 @@ impl Scene {
         }
         // Work from one compatible stale assembly. Geometry is shared by
         // the wire headers, so a small edit can survive a concurrent reader.
-        let (cached_epoch, backed_here, shared_header_bytes) = {
+        let (cached_epoch, backed_here, shared_header_bytes, cached_wires) = {
             let sets = self.tessellation.resident_wire_sets.borrow();
             let Some(entry) = sets.get(&key) else {
                 drop(sets);
@@ -1106,7 +1106,7 @@ impl Scene {
                     .borrow()
                     .set
                     .ptr_eq(&Arc::downgrade(&entry.wires));
-            (entry.epoch, backed_here, shared_header_bytes)
+            (entry.epoch, backed_here, shared_header_bytes, entry.wires.len())
         };
         let layer_walk = self.render_space_layer_walk(block, style_viewport);
         let Some(mut deltas) = self.replay_since(cached_epoch) else {
@@ -1150,6 +1150,18 @@ impl Scene {
                     crate::perf_record!("[perf] resident-patch untouched changes={}", deltas.len());
                 }
                 return Some(Arc::clone(&entry.wires));
+            }
+        }
+        // More objects added than the set holds (a DGN import of 180k objects
+        // into a nearly empty drawing) patch slower than a full build: each
+        // is tessellated on its own and placed into the old layout, 5.4 s
+        // against 2.4 s for that import. Objects shown again (a layer turned
+        // on) keep their wires and still patch.
+        const BULK_CHANGE: usize = 4096;
+        if !deriving && deltas.len() > BULK_CHANGE {
+            let added = deltas.iter().filter(|(_, kind)| *kind == ChangeKind::Added).count();
+            if added > BULK_CHANGE && added > cached_wires {
+                return declined("bulk-change");
             }
         }
         let visibility_only = self.visibility_changes_only_since(cached_epoch);

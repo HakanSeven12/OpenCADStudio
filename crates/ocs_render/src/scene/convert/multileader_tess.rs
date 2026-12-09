@@ -889,7 +889,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                 let mut coloured_deco: Vec<Deco> = Vec::new();
                 let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
-                if let Ok(mut atlas) = crate::text::sdf_atlas::text_atlas().lock() {
+                {
                     for ts in &layout.strokes {
                         let is_shaped = ts.run.as_ref().is_some_and(|r| {
                             crate::text::web_font::requires_shaping(&r.text)
@@ -931,8 +931,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                             continue;
                         }
                         let run = ts.run.as_ref().unwrap();
-                        let (quads, pen_adv) = crate::text::glyph_quads::layout_glyph_quads(
-                            &mut atlas,
+                        let (quads, pen_adv) = crate::text::glyph_quads::layout_glyph_quads_shared(
                             run.height,
                             run.rotation,
                             run.width_factor,

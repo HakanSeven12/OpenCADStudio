@@ -699,6 +699,47 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
     assert_eq!(scene.tessellation.resident_patch_hits.get(), hits + 1);
 }
 
+/// The layer/style lookup an open prepares on a thread of its own, from a
+/// copy of the drawing, is the one the scene builds from the drawing itself.
+#[test]
+fn the_prepared_dependency_index_is_the_scenes() {
+    use document::entities::{Insert, Line, Text};
+    use document::types::Vector3;
+
+    let line = |layer: &str, y: f64| {
+        let mut line = Line::from_points(Vector3::new(0.0, y, 0.0), Vector3::new(10.0, y, 0.0));
+        line.common.layer = layer.to_string();
+        line.common.linetype = "Dashed".to_string();
+        EntityType::Line(line)
+    };
+    let mut scene = Scene::new();
+    scene.add_entity(line("Walls", 0.0));
+    let mut text = Text::new();
+    text.value = "Parc. 12/3".to_string();
+    text.common.layer = "Labels".to_string();
+    scene.add_entity(EntityType::Text(text));
+    scene
+        .define_block_from_owned_entities_unbumped(
+            vec![line("Inside", 1.0)],
+            "CELL",
+            glam::DVec3::ZERO,
+        )
+        .expect("block");
+    scene.add_entity(EntityType::Insert(Insert::new("CELL", Vector3::new(5.0, 5.0, 0.0))));
+    let document = scene.session.document.clone();
+    let expected = {
+        let mut other = Scene::new();
+        other.session.document = document.clone();
+        other.rebuild_dependency_index()
+    };
+    assert!(expected.layers.len() >= 3 && !expected.block_roots.is_empty());
+
+    let mut caches = build_derived_caches_impl(&document, None, None);
+    let (_, prepared) = prepare_open_geometry(document, &mut caches, [0.0, 0.0, 0.0, 1.0]);
+    let prepared = prepared.dependency_index.expect("an index");
+    assert!(*prepared == expected, "the same index");
+}
+
 #[test]
 fn a_second_resident_set_still_patches_after_the_first_one_does() {
     use document::entities::Line;
@@ -738,6 +779,39 @@ fn a_second_resident_set_still_patches_after_the_first_one_does() {
              the set the next viewport was about to patch, and that viewport \
              then pays a full assembly plus an arena build on every edit"
     );
+}
+
+/// A change naming more objects than the resident set holds is built again
+/// in full instead of patched one object at a time (a DGN import of 180k
+/// objects into a new drawing: 5.4 s patched against 2.4 s built). The set
+/// holds every object either way.
+#[test]
+fn a_bulk_change_rebuilds_the_resident_set_instead_of_patching_it() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    fn line(y: f64) -> EntityType {
+        EntityType::Line(Line::from_points(
+            Vector3::new(0.0, y, 0.0),
+            Vector3::new(10.0, y, 0.0),
+        ))
+    }
+
+    let mut scene = Scene::new();
+    scene.add_entity(line(0.0));
+    let block = scene.model_space_block_handle();
+    let before = scene.resident_wires_for(&scene.view_spec(block, None, None, None, None)).len();
+
+    let hits = scene.tessellation.resident_patch_hits.get();
+    scene.add_entities((1..=5000).map(|y| line(f64::from(y))).collect());
+    let wires = scene.resident_wires_for(&scene.view_spec(block, None, None, None, None));
+    assert_eq!(scene.tessellation.resident_patch_hits.get(), hits, "built, not patched");
+    assert_eq!(wires.len(), before + 5000, "every new line is in the set");
+
+    // A small change to the set that now holds them still patches.
+    scene.add_entity(line(-1.0));
+    drop(scene.resident_wires_for(&scene.view_spec(block, None, None, None, None)));
+    assert_eq!(scene.tessellation.resident_patch_hits.get(), hits + 1);
 }
 
 #[test]

@@ -422,11 +422,15 @@ fn nearest_point(
                 // a polyline, and the parameter runs along that segment only.
                 if let KernelCurve::Polyline(_) = &planar.curve {
                     if reference.main_subent_type == 2 {
-                        let segment = planar
-                            .curve
-                            .segments()
-                            .into_iter()
-                            .nth(segment_index(reference)?)?;
+                        let index = segment_index(reference)?;
+                        let segment = planar.curve.segments().into_iter().nth(index)?;
+                        // A clockwise arc piece runs from the segment's end
+                        // back to its start.
+                        let parameter = if planar.curve.segment_reversed(index) {
+                            1.0 - parameter
+                        } else {
+                            parameter
+                        };
                         return Some(lift(&planar.plane, segment.point_at(parameter)));
                     }
                 }
@@ -580,9 +584,16 @@ fn imported_endpoint(
     let point = match &planar.curve {
         KernelCurve::Polyline(_) => {
             let segment = segment_index(reference)?;
+            // A clockwise arc piece runs from the segment's end back to its
+            // start.
+            let along = if planar.curve.segment_reversed(segment) {
+                1.0 - t
+            } else {
+                t
+            };
             let point = lift(
                 &planar.plane,
-                planar.curve.segments().get(segment)?.point_at(t),
+                planar.curve.segments().get(segment)?.point_at(along),
             );
             // Exporters can leave stale GS markers after editing a polyline.
             // Beyond the unambiguous first-edge convention, require a real

@@ -297,3 +297,164 @@ fn a_dialog_callback_can_use_the_drawing() {
     );
     assert!(r.eval("(entlast)").is_truthy());
 }
+
+struct FallbackDialogBridge {
+    inner: MockCadBridge,
+}
+
+impl lisp_cad::CadBridge for FallbackDialogBridge {
+    fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
+        self.inner.execute_command(cmd)
+    }
+    fn register_command(&mut self, name: &str, description: &str) -> Result<(), String> {
+        self.inner.register_command(name, description)
+    }
+    fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, lisp_cad::DxfValue)>, String> {
+        self.inner.ent_get(handle, app_list)
+    }
+    fn ent_mod(&mut self, elist: &[(i16, lisp_cad::DxfValue)]) -> Result<(), String> {
+        self.inner.ent_mod(elist)
+    }
+    fn ent_make(&mut self, elist: &[(i16, lisp_cad::DxfValue)]) -> Result<u64, String> {
+        self.inner.ent_make(elist)
+    }
+    fn ent_del(&mut self, handle: u64) -> Result<(), String> {
+        self.inner.ent_del(handle)
+    }
+    fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
+        self.inner.ent_next(handle)
+    }
+    fn ent_last(&self) -> Option<u64> {
+        self.inner.ent_last()
+    }
+    fn ss_get(&mut self, mode: &str, points: Option<&[[f64; 3]]>, filter: Option<&[(i16, lisp_cad::DxfValue)]>) -> Result<Option<u64>, String> {
+        self.inner.ss_get(mode, points, filter)
+    }
+    fn ss_length(&self, ss_handle: u64) -> usize {
+        self.inner.ss_length(ss_handle)
+    }
+    fn ss_name(&self, ss_handle: u64, index: usize) -> Option<u64> {
+        self.inner.ss_name(ss_handle, index)
+    }
+    fn ss_add(&mut self, ename: u64, ss_handle: Option<u64>) -> Result<u64, String> {
+        self.inner.ss_add(ename, ss_handle)
+    }
+    fn ss_del(&mut self, ename: u64, ss_handle: u64) -> Result<(), String> {
+        self.inner.ss_del(ename, ss_handle)
+    }
+    fn ss_memb(&self, ename: u64, ss_handle: u64) -> bool {
+        self.inner.ss_memb(ename, ss_handle)
+    }
+    fn get_point(&mut self, base_pt: Option<[f64; 3]>, prompt: &str) -> Result<Option<[f64; 3]>, String> {
+        self.inner.get_point(base_pt, prompt)
+    }
+    fn get_dist(&mut self, base_pt: Option<[f64; 3]>, prompt: &str) -> Result<Option<f64>, String> {
+        self.inner.get_dist(base_pt, prompt)
+    }
+    fn get_string(&mut self, has_spaces: bool, prompt: &str) -> Result<Option<String>, String> {
+        self.inner.get_string(has_spaces, prompt)
+    }
+    fn get_int(&mut self, prompt: &str) -> Result<Option<i64>, String> {
+        self.inner.get_int(prompt)
+    }
+    fn get_real(&mut self, prompt: &str) -> Result<Option<f64>, String> {
+        self.inner.get_real(prompt)
+    }
+    fn get_kword(&mut self, prompt: &str) -> Result<Option<String>, String> {
+        self.inner.get_kword(prompt)
+    }
+    fn init_get(&mut self, bits: i32, keywords: &str) {
+        self.inner.init_get(bits, keywords)
+    }
+    fn get_var(&self, name: &str) -> Result<lisp_cad::DxfValue, String> {
+        self.inner.get_var(name)
+    }
+    fn set_var(&mut self, name: &str, val: lisp_cad::DxfValue) -> Result<(), String> {
+        self.inner.set_var(name, val)
+    }
+    fn alert(&mut self, message: &str) {
+        self.inner.alert(message)
+    }
+    fn show_dialog_interactive(&mut self, dialog_json: &str, callback: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+        // Deliberately inherit default begin_dialog() -> Ok(None) to exercise the fallback lock path.
+        self.inner.show_dialog_interactive(dialog_json, callback)
+    }
+}
+
+#[test]
+fn fallback_show_dialog_interactive_does_not_deadlock() {
+    let dir = std::env::temp_dir().join(format!("dcl_fallback_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("demo.dcl"), DCL).unwrap();
+
+    let mut inner = MockCadBridge::new();
+    let ev = DialogEvent {
+        control_id: "go".into(),
+        action: "click".into(),
+        value: None,
+        current_values: HashMap::new(),
+    };
+    inner.mock_dialog_actions.push(serde_json::to_string(&ev).unwrap());
+    let ev_accept = DialogEvent {
+        control_id: "accept".into(),
+        action: "submit".into(),
+        value: None,
+        current_values: HashMap::new(),
+    };
+    inner.mock_dialog_actions.push(serde_json::to_string(&ev_accept).unwrap());
+
+    let bridge = Arc::new(Mutex::new(FallbackDialogBridge { inner }));
+    let mut env = create_cad_env(bridge.clone());
+    let file = dir.join("demo").to_string_lossy().replace('\\', "/");
+    let code = format!(
+        r#"(progn
+             (setq id (load_dialog "{file}"))
+             (new_dialog "demo" id)
+             (action_tile "go" "(load_dialog \"nosuch_in_cb\") (set_tile \"msg\" \"ok\")")
+             (start_dialog))"#
+    );
+    let res = eval_str(&code, &mut env).unwrap();
+    assert_eq!(res, Value::Int(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn nested_dialogs_isolate_list_and_image_state() {
+    let mut r = Run::new("nested_list_image");
+    // Open `demo` (many tiles -> `names` and `pic` have high tile indices) and start list + image,
+    // then open `second` (only 2 tiles) inside an action and call add_list / image drawing calls
+    // before closing `second` and continuing to add to `demo`'s list and image.
+    r.eval(
+        r#"(progn
+             (new_dialog "demo" id)
+             (start_list "names")
+             (add_list "before")
+             (start_image "pic")
+             (action_tile "go"
+               "(new_dialog \"second\" id)
+                (add_list \"should_ignore\")
+                (fill_image 0 0 5 5 1)
+                (vector_image 0 0 2 2 2)
+                (slide_image 0 0 3 3 \"s\")
+                (start_dialog)
+                (add_list \"after\")
+                (end_list)
+                (vector_image 0 0 5 3 1)
+                (end_image)"))"#,
+    );
+    r.event("go", "click", &[]);
+    r.event("accept", "submit", &[]);
+    assert_eq!(r.eval("(start_dialog)"), Value::Int(1));
+    let a = r.answers();
+    let DialogActionResponse::ReplaceDialog(def) = &a[0] else {
+        panic!("expected ReplaceDialog after second closed, got {a:?}");
+    };
+    assert!(matches!(
+        control(def, "names"),
+        DialogControl::ListBox { options, .. } if options == ["before", "after"]
+    ));
+    assert!(matches!(
+        control(def, "pic"),
+        DialogControl::Svg { svg, .. } if svg.contains("<line")
+    ));
+}

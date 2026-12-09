@@ -53,10 +53,13 @@ fn group(records: &[(i16, DxfValue)], span: &Range<usize>, code: i16) -> f64 {
 }
 
 /// Sets `code` inside the vertex, adding it after the vertex point when it is not there.
-fn set_group(records: &mut Records, span: &Range<usize>, code: i16, value: f64) {
+fn set_group(records: &mut Records, span: &mut Range<usize>, code: i16, value: f64) {
     match records[span.clone()].iter().position(|(c, _)| *c == code) {
         Some(i) => records[span.start + i].1 = DxfValue::Real(value),
-        None => records.insert(span.start + 1, (code, DxfValue::Real(value))),
+        None => {
+            records.insert(span.start + 1, (code, DxfValue::Real(value)));
+            span.end += 1;
+        }
     }
 }
 
@@ -79,9 +82,9 @@ fn spread_constant_width(records: &mut Records) {
     };
     let w = dxf_f64(records, 43).unwrap_or(0.0);
     records.remove(i);
-    for span in vertices(records).into_iter().rev() {
-        set_group(records, &span, 41, w);
-        set_group(records, &span, 40, w);
+    for mut span in vertices(records).into_iter().rev() {
+        set_group(records, &mut span, 41, w);
+        set_group(records, &mut span, 40, w);
     }
 }
 
@@ -161,9 +164,9 @@ pub(crate) fn invoke(
             }
             "SETBULGE" => {
                 count(args, 2, "2 (index bulge)")?;
-                let span = vertex(&records, &args[0])?;
+                let mut span = vertex(&records, &args[0])?;
                 let bulge = val_to_f64(&args[1])?;
-                set_group(&mut records, &span, 42, bulge);
+                set_group(&mut records, &mut span, 42, bulge);
                 br.ent_mod(&records)
                     .map(|_| Value::Nil)
                     .map_err(LispError::Cad)
@@ -176,9 +179,9 @@ pub(crate) fn invoke(
                     return Err(LispError::Cad("Invalid input: a width below zero".into()));
                 }
                 spread_constant_width(&mut records);
-                let span = vertex(&records, &args[0])?;
-                set_group(&mut records, &span, 41, end);
-                set_group(&mut records, &span, 40, start);
+                let mut span = vertex(&records, &args[0])?;
+                set_group(&mut records, &mut span, 41, end);
+                set_group(&mut records, &mut span, 40, start);
                 br.ent_mod(&records)
                     .map(|_| Value::Nil)
                     .map_err(LispError::Cad)
@@ -216,9 +219,9 @@ pub(crate) fn put_property(
         if w < 0.0 {
             return Err(LispError::Cad("Invalid input: a width below zero".into()));
         }
-        for span in vertices(&records).into_iter().rev() {
-            set_group(&mut records, &span, 41, w);
-            set_group(&mut records, &span, 40, w);
+        for mut span in vertices(&records).into_iter().rev() {
+            set_group(&mut records, &mut span, 41, w);
+            set_group(&mut records, &mut span, 40, w);
         }
         match records.iter().position(|(c, _)| *c == 43) {
             Some(i) => records[i].1 = DxfValue::Real(w),
@@ -309,6 +312,36 @@ mod tests {
         assert!(dxf_f64(&r, 43).is_none());
         for span in vertices(&r) {
             assert_eq!((group(&r, &span, 40), group(&r, &span, 41)), (0.5, 0.5));
+        }
+    }
+
+    #[test]
+    fn set_group_updates_existing_40_after_inserting_41() {
+        let mut r = pl(&[(10, 0.0), (40, 0.1)]);
+        let mut span = vertices(&r)[0].clone();
+        set_group(&mut r, &mut span, 41, 0.5);
+        set_group(&mut r, &mut span, 40, 0.25);
+
+        let v = &vertices(&r)[0];
+        let count_40 = r[v.clone()].iter().filter(|(c, _)| *c == 40).count();
+        let count_41 = r[v.clone()].iter().filter(|(c, _)| *c == 41).count();
+        assert_eq!(count_40, 1);
+        assert_eq!(count_41, 1);
+        assert_eq!((group(&r, v, 40), group(&r, v, 41)), (0.25, 0.5));
+    }
+
+    #[test]
+    fn put_constant_width_does_not_duplicate_existing_group_40() {
+        let r = pl(&[(10, 0.0), (40, 0.1), (10, 0.0), (40, 0.2)]);
+        let mut r_mod = r.clone();
+        for mut span in vertices(&r_mod).into_iter().rev() {
+            set_group(&mut r_mod, &mut span, 41, 0.75);
+            set_group(&mut r_mod, &mut span, 40, 0.75);
+        }
+        for v in vertices(&r_mod) {
+            assert_eq!(r_mod[v.clone()].iter().filter(|(c, _)| *c == 40).count(), 1);
+            assert_eq!(r_mod[v.clone()].iter().filter(|(c, _)| *c == 41).count(), 1);
+            assert_eq!((group(&r_mod, &v, 40), group(&r_mod, &v, 41)), (0.75, 0.75));
         }
     }
 }

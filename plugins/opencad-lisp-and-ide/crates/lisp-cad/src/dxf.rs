@@ -674,6 +674,83 @@ fn combine_results(results: &[bool], mode: &str) -> bool {
     }
 }
 
+pub(crate) fn ellipse_bbox_3d(elist: &[(i16, DxfValue)]) -> Option<([f64; 3], [f64; 3])> {
+    let real = |code: i16| {
+        elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+            DxfValue::Real(r) => Some(*r),
+            DxfValue::Int(n) => Some(*n as f64),
+            _ => None,
+        })
+    };
+    let point = |code: i16| {
+        elist.iter().find_map(|(c, v)| match v {
+            DxfValue::Point(p) if *c == code => Some(*p),
+            _ => None,
+        })
+    };
+
+    let center = point(10)?;
+    let major = point(11)?;
+    let ratio = real(40).unwrap_or(1.0);
+    let normal = point(210).unwrap_or([0.0, 0.0, 1.0]);
+    let t0 = real(41).unwrap_or(0.0);
+    let t1 = real(42).unwrap_or(std::f64::consts::TAU);
+    if !center.iter().all(|v| v.is_finite())
+        || !major.iter().all(|v| v.is_finite())
+        || !normal.iter().all(|v| v.is_finite())
+        || !ratio.is_finite()
+        || !t0.is_finite()
+        || !t1.is_finite()
+    {
+        return None;
+    }
+
+    let (t0, t1) = crate::param_curve::normalize_ellipse_params(t0, t1);
+    let sweep = t1 - t0;
+    let n_len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let n = if n_len > 1e-12 {
+        [normal[0] / n_len, normal[1] / n_len, normal[2] / n_len]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let minor = [
+        (n[1] * major[2] - n[2] * major[1]) * ratio,
+        (n[2] * major[0] - n[0] * major[2]) * ratio,
+        (n[0] * major[1] - n[1] * major[0]) * ratio,
+    ];
+
+    let eval = |t: f64| -> [f64; 3] {
+        let (s, c) = t.sin_cos();
+        [
+            center[0] + major[0] * c + minor[0] * s,
+            center[1] + major[1] * c + minor[1] * s,
+            center[2] + major[2] * c + minor[2] * s,
+        ]
+    };
+
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    let mut expand = |pt: [f64; 3]| {
+        for k in 0..3 {
+            min[k] = min[k].min(pt[k]);
+            max[k] = max[k].max(pt[k]);
+        }
+    };
+    expand(eval(t0));
+    expand(eval(t1));
+    for k in 0..3 {
+        if major[k].hypot(minor[k]) > 1e-15 {
+            let tc = minor[k].atan2(major[k]);
+            for cand in [tc, tc + std::f64::consts::PI] {
+                if (cand - t0).rem_euclid(std::f64::consts::TAU) <= sweep + 1e-9 {
+                    expand(eval(cand));
+                }
+            }
+        }
+    }
+    Some((min, max))
+}
+
 pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     let elist = crate::activex_attdef::own_groups(elist);
     if elist
@@ -683,6 +760,14 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
         return crate::activex_hatch::boundary_box(elist)
             .map(|(min, max)| [min[0], min[1], max[0], max[1]]);
     }
+    if elist
+        .iter()
+        .any(|(c, v)| *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("ELLIPSE")))
+    {
+        if let Some((min, max)) = ellipse_bbox_3d(elist) {
+            return Some([min[0], min[1], max[0], max[1]]);
+        }
+    }
     let mut points: Vec<[f64; 3]> = Vec::new();
     let mut p10 = None;
     let mut rad = None;
@@ -691,6 +776,11 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
     let is_text = elist.iter().any(|(code, val)| {
         *code == 0
             && matches!(val, DxfValue::Str(s) if ["TEXT", "ATTRIB", "ATTDEF"].iter().any(|t| s.eq_ignore_ascii_case(t)))
+    });
+    // Group 11 on MTEXT, RAY, and XLINE is a direction vector, not a spatial coordinate.
+    let is_dir11 = elist.iter().any(|(code, val)| {
+        *code == 0
+            && matches!(val, DxfValue::Str(s) if ["MTEXT", "RAY", "XLINE"].iter().any(|t| s.eq_ignore_ascii_case(t)))
     });
     // Group 73 is the vertical alignment of TEXT, but the field length of the other two.
     let is_plain_text = elist.iter().any(|(code, val)| {
@@ -710,7 +800,7 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
                 }
                 points.push(*p);
             }
-            (11, _) if is_text && !justified => {}
+            (11, _) if (is_text && !justified) || is_dir11 => {}
             (11..=16, DxfValue::Point(p)) => points.push(*p),
             (40, DxfValue::Real(r)) => rad = Some(*r),
             (40, DxfValue::Int(n)) => rad = Some(*n as f64),
@@ -723,6 +813,8 @@ pub fn get_entity_bbox(elist: &[(i16, DxfValue)]) -> Option<[f64; 4]> {
         || (points.len() == 1
             && !is_text
             && !etype.eq_ignore_ascii_case("MTEXT")
+            && !etype.eq_ignore_ascii_case("RAY")
+            && !etype.eq_ignore_ascii_case("XLINE")
             && !etype.eq_ignore_ascii_case("DIMENSION")
             && !etype.eq_ignore_ascii_case("ARC_DIMENSION")
             && !etype.eq_ignore_ascii_case("LARGE_RADIAL_DIMENSION"));

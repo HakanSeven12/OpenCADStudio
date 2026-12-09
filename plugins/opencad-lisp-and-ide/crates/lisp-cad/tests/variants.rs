@@ -146,3 +146,48 @@ fn activex_calls_take_variants_and_safearrays() {
         ),
     ]);
 }
+
+#[test]
+fn extreme_safearray_bounds_do_not_overflow_or_panic() {
+    run_all(&[
+        (
+            "(vlax-make-safearray vlax-vbDouble '(-2000000000 . 2000000000))",
+            "ERR ActiveX Server returned an error: Out of memory",
+        ),
+        (
+            "(vlax-make-safearray vlax-vbDouble '(0 . 2000000000) '(0 . 2000000000))",
+            "ERR ActiveX Server returned an error: Out of memory",
+        ),
+        (
+            "(progn (setq sa (vlax-make-safearray vlax-vbDouble '(0 . 1))) (vlax-safearray-get-l-bound sa -2147483647))",
+            "ERR ActiveX Server returned an error: Invalid index",
+        ),
+    ]);
+}
+
+#[test]
+fn cyclic_safearray_insertion_is_rejected() {
+    run_all(&[
+        (
+            "(progn (setq a (vlax-make-safearray vlax-vbVariant '(0 . 1))) (vlax-safearray-put-element a 0 a))",
+            "ERR ActiveX Server returned an error: Cyclic safearray reference",
+        ),
+        (
+            "(progn (setq a (vlax-make-safearray vlax-vbVariant '(0 . 1))) (vlax-safearray-put-element a 0 (vlax-make-variant a)))",
+            "ERR ActiveX Server returned an error: Cyclic safearray reference",
+        ),
+        (
+            "(progn (setq a (vlax-make-safearray vlax-vbVariant '(0 . 0))) (setq b (vlax-make-safearray vlax-vbVariant '(0 . 0))) (vlax-safearray-put-element b 0 a) (vlax-safearray-put-element a 0 b))",
+            "ERR ActiveX Server returned an error: Cyclic safearray reference",
+        ),
+        (
+            "(progn (setq a (vlax-make-safearray vlax-vbVariant '(0 . 1))) (vlax-safearray-put-element a 0 42) (vlax-safearray-fill a (list 1 a)))",
+            "ERR ActiveX Server returned an error: Cyclic safearray reference",
+        ),
+        // Original element 42 remains untouched when vlax-safearray-fill rejects the cycle.
+        (
+            "(vlax-variant-value (vlax-safearray-get-element a 0))",
+            "42",
+        ),
+    ]);
+}

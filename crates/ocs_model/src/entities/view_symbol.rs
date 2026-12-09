@@ -2,7 +2,7 @@ use crate::t;
 use document::entities::{SectionSymbol, ViewBorder};
 
 use crate::entities::common::{
-    edit_angle_prop, edit_prop, parse_prop, ro_prop, square_grip, PropKind,
+    edit_angle_prop, edit_factor_prop, edit_prop, parse_prop, ro_prop, square_grip, PropKind,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -227,7 +227,7 @@ impl PropertyEditable for ViewBorder {
                     "view_border_height",
                     format!("{:.6}", self.max[1] - self.min[1]),
                 ),
-                edit_prop(t!("Scale").as_ref(), "view_border_scale", self.scale),
+                edit_factor_prop(t!("Scale").as_ref(), "view_border_scale", self.scale),
                 edit_angle_prop(
                     t!("Rotation").as_ref(),
                     "view_border_rotation",

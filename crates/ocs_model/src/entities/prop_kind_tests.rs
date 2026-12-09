@@ -363,3 +363,69 @@ fn a_point_cloud_takes_back_the_rotation_its_row_shows() {
     }
     assert!(misread.is_empty(), "{misread:#?}");
 }
+
+#[test]
+fn factor_rows_take_back_the_values_they_show() {
+    use document::entities::{AttributeDefinition, Helix, Insert};
+    let insert = || EntityType::Insert(Insert::new("B".to_string(), Vector3::ZERO));
+    let rows: [(EntityType, EntityType, &str, f64); 6] = [
+        (
+            EntityType::Text(Text {
+                width_factor: 0.25,
+                ..Default::default()
+            }),
+            EntityType::Text(Text::default()),
+            "width_factor",
+            0.25,
+        ),
+        (set(insert(), "x_scale", "0.25"), insert(), "x_scale", 0.25),
+        (set(insert(), "y_scale", "0.25"), insert(), "y_scale", 0.25),
+        (set(insert(), "z_scale", "0.25"), insert(), "z_scale", 0.25),
+        (
+            EntityType::Helix(Box::new(Helix {
+                turns: 2.5,
+                ..Default::default()
+            })),
+            EntityType::Helix(Box::default()),
+            "turns",
+            2.5,
+        ),
+        (
+            EntityType::AttributeDefinition(AttributeDefinition {
+                width_factor: 0.25,
+                height: 2.5,
+                ..Default::default()
+            }),
+            EntityType::AttributeDefinition(AttributeDefinition {
+                width_factor: 1.0,
+                height: 2.5,
+                ..Default::default()
+            }),
+            "att_wf",
+            0.25,
+        ),
+    ];
+    let read = |entity: &EntityType, field: &str| match (entity, field) {
+        (EntityType::Text(t), _) => t.width_factor,
+        (EntityType::Insert(i), "x_scale") => i.x_scale(),
+        (EntityType::Insert(i), "y_scale") => i.y_scale(),
+        (EntityType::Insert(i), _) => i.z_scale(),
+        (EntityType::Helix(h), _) => h.turns,
+        (EntityType::AttributeDefinition(d), _) => d.width_factor,
+        _ => unreachable!(),
+    };
+    let mut misread = Vec::new();
+    for (lunits, aunits, auprec) in FORMATS {
+        let _formats = formats(lunits, aunits, auprec);
+        for (shown_from, target, field, want) in &rows {
+            let text = shown(shown_from, field);
+            let got = read(&set(target.clone(), field, &text), field);
+            if got != *want {
+                misread.push(format!(
+                    "LUNITS {lunits}: {field} `{text}` read as {got}, not {want}"
+                ));
+            }
+        }
+    }
+    assert!(misread.is_empty(), "{misread:#?}");
+}

@@ -8,8 +8,8 @@ use ocs_geom::geom2d::{
 };
 
 use crate::entities::common::{
-    center_grip, circle_grip, edit_angle_prop as edit_angle, edit_prop as edit, parse_prop,
-    ro_prop as ro, PropKind,
+    center_grip, circle_grip, edit_angle_prop as edit_angle, edit_factor_prop as edit_factor,
+    edit_prop as edit, parse_prop, ro_prop as ro, PropKind,
 };
 use crate::entities::traits::{FallbackTess, Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -472,7 +472,11 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
             "pattern_angle",
             h.pattern_angle.to_degrees(),
         ));
-        pattern_props.push(edit(t!("Scale").as_ref(), "pattern_scale", h.pattern_scale));
+        pattern_props.push(edit_factor(
+            t!("Scale").as_ref(),
+            "pattern_scale",
+            h.pattern_scale,
+        ));
         pattern_props.push(edit(t!("Origin X").as_ref(), "origin_x", 0.0));
         pattern_props.push(edit(t!("Origin Y").as_ref(), "origin_y", 0.0));
         pattern_props.push(ro(
@@ -515,7 +519,11 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
             // A predefined or custom pattern lists spacing, pen width and
             // double greyed after its origin (measured); an ISO pattern's
             // pen width stays editable.
-            pattern_props.push(edit(t!("Scale").as_ref(), "pattern_scale", h.pattern_scale));
+            pattern_props.push(edit_factor(
+                t!("Scale").as_ref(),
+                "pattern_scale",
+                h.pattern_scale,
+            ));
             // Origin edits are relative offsets.
             pattern_props.push(edit(t!("Origin X").as_ref(), "origin_x", 0.0));
             pattern_props.push(edit(t!("Origin Y").as_ref(), "origin_y", 0.0));

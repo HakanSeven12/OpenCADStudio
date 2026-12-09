@@ -1,7 +1,8 @@
 use document::entities::{Viewport, ViewportRenderMode};
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, parse_prop, ro_prop as ro, square_grip, PropKind,
+    center_grip, edit_factor_prop as edit_factor, edit_prop as edit, parse_prop, ro_prop as ro,
+    square_grip, PropKind,
 };
 use crate::entities::transform::EntityTransform;
 
@@ -144,7 +145,7 @@ fn properties(vp: &Viewport) -> Vec<PropSection> {
                         options: scale_opts,
                     },
                 },
-                edit("Custom scale", "vscale", effective_scale),
+                edit_factor("Custom scale", "vscale", effective_scale),
                 Property {
                     label: "UCS per viewport".into(),
                     field: "vp_ucs_per_vp",

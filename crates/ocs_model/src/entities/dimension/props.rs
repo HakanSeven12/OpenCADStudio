@@ -37,7 +37,7 @@ pub fn base_props(
             "horizontal_direction",
             base.horizontal_direction.to_degrees(),
         ),
-        edit(
+        edit_factor(
             t!("Line Spacing").as_ref(),
             "line_spacing_factor",
             base.line_spacing_factor,

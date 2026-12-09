@@ -848,22 +848,20 @@ impl Scene {
                     .and_then(|record| definitions.get(record))
             });
             let Some((record_handle, name)) = record else {
-                targets.render_handles.insert(handle);
+                targets.insert_render(handle);
                 continue;
             };
             // A host inside a block definition is drawn by every reference
             // to that block, and a table by its own block of cell texts.
             if let Some(index) = self.caches.dependency_index_cache.borrow().as_ref() {
                 if let Some(users) = index.block_roots.get(name) {
-                    targets.render_handles.extend(users.iter().copied());
+                    targets.extend_renders(users.iter().copied());
                 }
             }
-            targets
-                .render_handles
-                .extend(tables_of.get(record_handle).into_iter().flatten().copied());
+            targets.extend_renders(tables_of.get(record_handle).into_iter().flatten().copied());
             // The references draw from the cached definition: name the host
             // as a source so its definition (and those nesting it) rebuild.
-            targets.source_handles.insert(handle);
+            targets.insert_source(handle);
             targets.touches_block_definition = true;
         }
         self.invalidate_dependency_targets(targets);

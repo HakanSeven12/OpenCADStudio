@@ -270,6 +270,77 @@ fn adding_an_entity_leaves_existing_draw_depths_alone() {
     );
 }
 
+/// A model-space entity keeps no owner entry in the draw-depth cache (#4429),
+/// and an erased one still gets its own depth back on Undo, found from its
+/// tombstone in model space's order.
+#[test]
+fn an_erased_model_entity_gets_its_depth_back_without_an_owner_entry() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    fn add(scene: &mut Scene, x: f64) -> Handle {
+        scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(x, 0.0, 0.0),
+            Vector3::new(x + 1.0, 0.0, 0.0),
+        )))
+    }
+    let mut scene = Scene::new();
+    let handles = [add(&mut scene, 0.0), add(&mut scene, 1.0), add(&mut scene, 2.0)];
+    scene.caches.draw_depth_cache.borrow_mut().take();
+    let before = scene.draw_depth_map();
+    assert!(
+        scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.is_empty(),
+        "model-space entities at their own key need no owner entry",
+    );
+
+    let middle = handles[1];
+    let image = scene.session.document.get_entity_arc(middle).unwrap();
+    scene.erase_entities(&[middle]);
+    assert_eq!(scene.draw_depth_map().get(&middle.value()), None);
+
+    let restored = scene.apply_entity_delta(&[(middle, Some(image), None)], true);
+    for &(handle, _) in &restored {
+        scene.reseed_derived_caches(handle);
+    }
+    scene.bump_entities(&restored);
+    let after = scene.draw_depth_map();
+    assert_eq!(*after, *before, "Undo must restore the erased entity's own depth");
+    assert!(scene.caches.draw_depth_cache.borrow().as_ref().unwrap().owners.is_empty());
+}
+
+/// An entity that renders itself is held once, as a render and a source
+/// handle together, whatever order its two roles arrive in (#4429).
+#[test]
+fn dependency_targets_hold_a_self_rendering_entity_once() {
+    let mut targets = DependencyTargets::default();
+    targets.insert_render(h(1));
+    targets.insert_source(h(1));
+    targets.insert_source(h(2));
+    targets.insert_own(h(2));
+    targets.insert_own(h(3));
+    targets.insert_render(h(3));
+    targets.insert_render(h(4));
+    targets.insert_source(h(5));
+    assert_eq!(targets.own.len(), 3);
+    assert_eq!((targets.render_only.len(), targets.source_only.len()), (1, 1));
+
+    let mut renders: Vec<_> = targets.renders().collect();
+    renders.sort();
+    assert_eq!(renders, [h(1), h(2), h(3), h(4)]);
+    let mut sources: Vec<_> = targets.sources().collect();
+    sources.sort();
+    assert_eq!(sources, [h(1), h(2), h(3), h(5)]);
+    assert_eq!(targets.render_count(), 4);
+    assert!(targets.renders_contain(&h(4)) && !targets.renders_contain(&h(5)));
+
+    let mut combined = DependencyTargets::default();
+    combined.insert_source(h(4));
+    combined.insert_render(h(5));
+    combined.extend_from(&targets);
+    assert_eq!(combined.own.len(), 5);
+    assert!(combined.render_only.is_empty() && combined.source_only.is_empty());
+}
+
 /// A folded addition must match the full document-order scan.
 #[test]
 fn folding_one_addition_matches_the_full_scan() {
@@ -453,8 +524,8 @@ fn imported_model_space_hatch_without_layout_object_is_a_layer_target() {
     scene.invalidate_dependency_index();
 
     let targets = scene.dependency_targets(DependencyKind::Layer, &["Shadows".to_string()]);
-    assert!(targets.render_handles.contains(&handle));
-    assert!(targets.source_handles.contains(&handle));
+    assert!(targets.renders_contain(&handle));
+    assert!(targets.sources_contain(&handle));
     assert!(!targets.touches_block_definition);
 
     scene.session.document.layers.get_mut("Shadows").unwrap().flags.off = true;

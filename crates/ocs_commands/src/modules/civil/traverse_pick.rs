@@ -251,12 +251,14 @@ impl CadCommand for DirectionPick {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
-        if self.first.is_none() {
+        // A typed point first: with a decimal comma `10,20` also reads as
+        // one number, and at a pick it is the point.
+        let coordinate = is_typed_point(typed);
+        if self.first.is_none() && !coordinate {
             if let Some(d) = degrees(typed) {
                 return Some(self.back(Some(d)));
             }
         }
-        let coordinate = is_typed_point(typed);
         if typed.is_empty() || coordinate {
             return None;
         }

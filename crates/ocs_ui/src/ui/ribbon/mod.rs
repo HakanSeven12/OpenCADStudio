@@ -32,7 +32,7 @@ pub use context_tools::{
     UnderlayContext,
 };
 use widgets::{StyleContext, *};
-pub use widgets::{set_tool_enabled, tool_enabled, REDO_HISTORY_ID, UNDO_HISTORY_ID};
+pub use widgets::{set_disabled_tools, tool_enabled, REDO_HISTORY_ID, UNDO_HISTORY_ID};
 mod app_menu;
 mod collapse;
 mod floating;

@@ -6465,13 +6465,19 @@ mod tests {
         drop(host);
         let _ = request(&mut app, json!({"op":"action","name":"ribbon_press","value":"draw/LINE"}));
         assert!(app.tabs[tab].active_cmd.is_none(), "a greyed tool does not start");
-        assert_eq!(app.plugins.plugin_status["acme/terrain"], "Terrain: none");
+        assert_eq!(app.tabs[tab].plugin_status["acme/terrain"], "Terrain: none");
+        // Another drawing has its own ribbon and status state.
+        request(&mut app, json!({"op":"new"}));
+        assert_ne!(app.active_tab, tab);
+        assert!(app.tabs[app.active_tab].plugin_disabled_tools.is_empty());
+        assert!(app.tabs[app.active_tab].plugin_status.is_empty());
+        app.active_tab = tab;
         let mut host = crate::plugin::host::HostSession::new(&mut app, tab);
         assert!(host.set_ribbon_enabled("LINE", true));
         assert!(host.set_status_text("acme/terrain", None));
         drop(host);
-        assert!(crate::ui::ribbon::tool_enabled("LINE"));
-        assert!(app.plugins.plugin_status.is_empty());
+        assert!(app.tabs[tab].plugin_disabled_tools.is_empty());
+        assert!(app.tabs[tab].plugin_status.is_empty());
     }
 
     #[test]

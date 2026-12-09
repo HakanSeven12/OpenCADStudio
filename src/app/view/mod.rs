@@ -4051,6 +4051,8 @@ bg={bg_ms:.1}ms n={view_count}"
         }
         let center_stack: Element<'_, Message> = center_area.into();
 
+        // A plugin's greyed tools belong to the drawing it greyed them in.
+        crate::ui::ribbon::set_disabled_tools(&self.tabs[self.active_tab].plugin_disabled_tools);
         let main_ui = container({
             // Clean-screen mode drops the ribbon for a full-canvas view; the
             // menu bar and status bar stay so commands remain reachable and
@@ -4245,7 +4247,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                     labels: jobs.labels,
                                     percent: jobs.percent,
                                 }),
-                            plugin_status: self.plugins.plugin_status.values().map(String::as_str).collect(),
+                            plugin_status: tab.plugin_status.values().map(String::as_str).collect(),
                         },
                         crate::ui::statusbar::StatusBarModes {
                             grid: self.panels_shown.show_grid,

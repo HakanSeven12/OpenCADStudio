@@ -1399,7 +1399,9 @@ impl OpenCADStudio {
             }
             // A key tip, a search hit or `ribbon_press` reach a greyed tool
             // too; it does nothing, as its button does.
-            RibbonMsg::ToolClick { tool_id, .. } if !crate::ui::ribbon::tool_enabled(&tool_id) => {
+            RibbonMsg::ToolClick { tool_id, .. }
+                if self.tabs[self.active_tab].plugin_disabled_tools.contains(&tool_id) =>
+            {
                 Task::none()
             }
             RibbonMsg::ToolClick { tool_id, event } => {

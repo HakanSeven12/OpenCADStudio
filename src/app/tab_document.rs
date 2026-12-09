@@ -167,6 +167,12 @@ pub(super) struct DocumentTab {
     /// USERS1..USERS5: the drawing's string registers. Like the reference
     /// application they live with the open drawing and are not saved.
     pub(super) user_strings: [String; 5],
+    /// Ribbon tool ids a plugin greyed out for this drawing
+    /// (`HostApi::set_ribbon_enabled`); the ribbon shows the active tab's.
+    pub(super) plugin_disabled_tools: std::collections::HashSet<String>,
+    /// Status bar text plugins show for this drawing, by slot
+    /// (`HostApi::set_status_text`).
+    pub(super) plugin_status: std::collections::BTreeMap<String, String>,
     /// Direct Save is redirected to Save As after open-time repairs so the
     /// source drawing cannot be overwritten accidentally.
     pub(super) recovery_save_as_required: bool,
@@ -941,6 +947,8 @@ impl DocumentTab {
             disk_fingerprint: None,
             dirty: false,
             user_strings: Default::default(),
+            plugin_disabled_tools: Default::default(),
+            plugin_status: Default::default(),
             recovery_save_as_required: false,
             ifccad_alpha_acknowledged: false,
             ifccad_session: None,

@@ -247,11 +247,16 @@ impl HostApi for HostSession<'_> {
         if !self.app.ribbon.has_tool(tool_id) {
             return false;
         }
-        crate::ui::ribbon::set_tool_enabled(tool_id, enabled);
+        let tools = &mut self.app.tabs[self.tab].plugin_disabled_tools;
+        if enabled {
+            tools.remove(tool_id);
+        } else {
+            tools.insert(tool_id.to_owned());
+        }
         true
     }
     fn set_status_text(&mut self, slot: &str, text: Option<&str>) -> bool {
-        let status = &mut self.app.plugins.plugin_status;
+        let status = &mut self.app.tabs[self.tab].plugin_status;
         match text {
             Some(text) => status.insert(slot.to_owned(), text.to_owned()),
             None => status.remove(slot),

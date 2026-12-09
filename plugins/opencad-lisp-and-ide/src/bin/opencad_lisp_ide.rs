@@ -20,7 +20,7 @@ fn ensure_single_instance() -> bool {
         }
         let handle = CreateMutexW(std::ptr::null_mut(), 1, name.as_ptr());
         if GetLastError() == 183 { // ERROR_ALREADY_EXISTS
-            opencad_lisp::ide::app::force_foreground_ide();
+            opencad_lisp::ide::server::force_foreground_ide_sync();
             return false;
         }
         let _ = handle;

@@ -1430,6 +1430,7 @@ impl OpenCADStudio {
                 };
                 self.xref_ui.xref_manager.click_select(&id, extend);
                 self.xref_ui.xref_manager.keys_active = true;
+                self.highlight_selected_references();
                 Task::none()
             }
             XrefMsg::HelpOpen => {

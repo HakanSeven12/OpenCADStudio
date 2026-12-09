@@ -669,6 +669,38 @@ impl OpenCADStudio {
         )
     }
 
+    /// Light the references of the palette's selected rows in the drawing:
+    /// the inserts of a selected drawing reference and the images of a
+    /// selected image. The light goes when the cursor moves over the drawing.
+    pub(crate) fn highlight_selected_references(&mut self) {
+        use crate::io::xref_model::RefKind;
+        let panel = &self.xref_ui.xref_manager;
+        let picked: Vec<&crate::io::xref_model::ReferenceEntry> = panel
+            .selected
+            .iter()
+            .filter(|index| !panel.nested.contains(index))
+            .filter_map(|index| panel.entries.get(*index))
+            .collect();
+        let i = self.active_tab;
+        let handles: Vec<Handle> = self.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|e| match e {
+                AcadEntityType::Insert(ins) => picked
+                    .iter()
+                    .any(|r| r.kind == RefKind::DwgXref && ins.block_name.eq_ignore_ascii_case(&r.name)),
+                AcadEntityType::RasterImage(img) => img.definition_handle.is_some_and(|def| {
+                    picked.iter().any(|r| r.kind == RefKind::Image && r.key == def.value())
+                }),
+                _ => false,
+            })
+            .map(|e| e.common().handle)
+            .collect();
+        self.tabs[i].scene.set_box_hover_highlights(&handles);
+    }
+
     /// Rebuild the Reference Manager's entry list from the active drawing.
     /// Uses the tab's session sets (unloaded + stat baseline) so CLI and
     /// palette agree; writes fresh load-time mtimes back into the tab's stat

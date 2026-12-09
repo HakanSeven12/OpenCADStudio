@@ -840,9 +840,9 @@ fn drop_stale_text(
 ) {
     let now = crate::scene::text::sdf_atlas::generation();
     if cell.get() != now {
-        memo.retain(|handle, run| {
+        memo.retain(|_, run| {
             scene
-                .resolve_memo_run(*handle, run)
+                .resolve_memo_run(run)
                 .is_some_and(|hit| hit.wires().iter().all(|w| w.text_verts.is_empty()))
         });
         cell.set(now);
@@ -874,17 +874,25 @@ fn drop_stale_complex_lt(
         memo.remove(handle);
     }
     if let Some(index) = scene.caches.dependency_index_cache.borrow().as_ref() {
-        for handle in &index.annotation_wires.render_handles {
-            memo.remove(handle);
+        for handle in index.annotation_wires.renders() {
+            memo.remove(&handle);
         }
     }
     crate::perf_record!("[perf] memo-complex-lt-drop dropped={} of {before}", before - memo.len());
 }
 
+/// The entities a style, layer or category reaches: the handles to redraw
+/// (render) and the handles whose own definition changes (source).
+///
+/// An entity drawn by itself is both, which is nearly every entity of a large
+/// drawing, so it is held once in `own` instead of in two sets: on 100k
+/// POINT this halves the per-entity cost of the layer and point targets
+/// (#4429). The three sets never share a handle.
 #[derive(Clone, Default)]
 struct DependencyTargets {
-    render_handles: HashSet<Handle>,
-    source_handles: HashSet<Handle>,
+    own: HashSet<Handle>,
+    render_only: HashSet<Handle>,
+    source_only: HashSet<Handle>,
     /// Render handles reached through a block definition (INSERTs and other
     /// block users), as opposed to entities that carry the name themselves.
     block_users: HashSet<Handle>,
@@ -892,11 +900,76 @@ struct DependencyTargets {
 }
 
 impl DependencyTargets {
+    /// `handle` renders itself: a render and a source handle at once.
+    fn insert_own(&mut self, handle: Handle) {
+        self.render_only.remove(&handle);
+        self.source_only.remove(&handle);
+        self.own.insert(handle);
+    }
+
+    fn insert_render(&mut self, handle: Handle) {
+        if self.own.contains(&handle) {
+            return;
+        }
+        if self.source_only.remove(&handle) {
+            self.own.insert(handle);
+        } else {
+            self.render_only.insert(handle);
+        }
+    }
+
+    fn insert_source(&mut self, handle: Handle) {
+        if self.own.contains(&handle) {
+            return;
+        }
+        if self.render_only.remove(&handle) {
+            self.own.insert(handle);
+        } else {
+            self.source_only.insert(handle);
+        }
+    }
+
+    fn extend_renders(&mut self, handles: impl IntoIterator<Item = Handle>) {
+        for handle in handles {
+            self.insert_render(handle);
+        }
+    }
+
+    fn renders(&self) -> impl Iterator<Item = Handle> + '_ {
+        self.own.iter().chain(&self.render_only).copied()
+    }
+
+    fn sources(&self) -> impl Iterator<Item = Handle> + '_ {
+        self.own.iter().chain(&self.source_only).copied()
+    }
+
+    fn has_renders(&self) -> bool {
+        !self.own.is_empty() || !self.render_only.is_empty()
+    }
+
+    fn render_count(&self) -> usize {
+        self.own.len() + self.render_only.len()
+    }
+
+    fn renders_contain(&self, handle: &Handle) -> bool {
+        self.own.contains(handle) || self.render_only.contains(handle)
+    }
+
+    #[cfg(test)]
+    fn sources_contain(&self, handle: &Handle) -> bool {
+        self.own.contains(handle) || self.source_only.contains(handle)
+    }
+
     fn extend_from(&mut self, other: &DependencyTargets) {
-        self.render_handles
-            .extend(other.render_handles.iter().copied());
-        self.source_handles
-            .extend(other.source_handles.iter().copied());
+        for &handle in &other.own {
+            self.insert_own(handle);
+        }
+        for &handle in &other.render_only {
+            self.insert_render(handle);
+        }
+        for &handle in &other.source_only {
+            self.insert_source(handle);
+        }
         self.block_users.extend(other.block_users.iter().copied());
         self.touches_block_definition |= other.touches_block_definition;
     }
@@ -925,15 +998,16 @@ enum RenderHandles<'a> {
 impl RenderHandles<'_> {
     fn extend_into(&self, target: &mut DependencyTargets, source: Handle) {
         match self {
+            RenderHandles::SelfOnly(handle) if *handle == source => target.insert_own(source),
             RenderHandles::SelfOnly(handle) => {
-                target.render_handles.insert(*handle);
-                target.source_handles.insert(source);
+                target.insert_render(*handle);
+                target.insert_source(source);
             }
             RenderHandles::Block(roots) => {
-                target.source_handles.insert(source);
+                target.insert_source(source);
                 target.touches_block_definition = true;
                 if let Some(roots) = roots {
-                    target.render_handles.extend(roots.iter().copied());
+                    target.extend_renders(roots.iter().copied());
                     target.block_users.extend(roots.iter().copied());
                 }
             }
@@ -1239,11 +1313,30 @@ pub enum MemoRun {
     /// (hidden, or tessellated after the set was built).
     Owned(Arc<Vec<WireModel>>),
     /// Still valid, and the same wires the backing resident set holds for the
-    /// entity, so they are kept once instead of twice (#1542).
-    InSet,
+    /// entity at `start..start + len`, so they are kept once instead of twice
+    /// (#1542). The run carries its slots itself: the backing keeps no range
+    /// directory of its own beside the memo's (#4429).
+    InSet { start: u32, len: u32 },
     /// Tessellated into the resident set being built, which becomes the
     /// backing when it is done; until then the run reads as a miss.
     Pending,
+}
+
+impl MemoRun {
+    /// An `InSet` run over the resident slots `(start, len)`; `None` for a
+    /// range past what the run stores, which the caller then keeps no run for.
+    pub fn in_set((start, len): (usize, usize)) -> Option<MemoRun> {
+        Some(MemoRun::InSet {
+            start: u32::try_from(start).ok()?,
+            len: u32::try_from(len).ok()?,
+        })
+    }
+
+    /// The slots of an `InSet` run in `set`, when they are all there.
+    fn slots(start: u32, len: u32, set: &[WireModel]) -> Option<&[WireModel]> {
+        let start = start as usize;
+        set.get(start..start.checked_add(len as usize)?)
+    }
 }
 
 /// The resident set `MemoRun::InSet` runs live in. Held weakly so the set
@@ -1252,7 +1345,6 @@ pub enum MemoRun {
 #[derive(Clone, Default)]
 pub struct MemoBacking {
     set: std::sync::Weak<Vec<WireModel>>,
-    ranges: HashMap<Handle, (usize, usize)>,
     keep: Option<Arc<Vec<WireModel>>>,
 }
 
@@ -1860,6 +1952,29 @@ fn draw_depth_entry(order: &[DrawDepthEntry], handle: u64) -> Option<&DrawDepthE
         .or_else(|| order.iter().find(|entry| entry.handle == handle))
 }
 
+/// The block whose order holds `handle`'s entry, removed entities' tombstones
+/// included: the one `owners` lists, or else model space when its order has
+/// the entity at its own key.
+fn draw_depth_owner(
+    owners: &HashMap<u64, Handle>,
+    blocks: &HashMap<Handle, Vec<DrawDepthEntry>>,
+    model: Handle,
+    handle: u64,
+) -> Option<Handle> {
+    owners.get(&handle).copied().or_else(|| {
+        blocks
+            .get(&model)
+            .and_then(|order| draw_depth_entry_at_own_key(order, handle))
+            .map(|_| model)
+    })
+}
+
+/// Whether [`draw_depth_owner`] needs an `owners` entry to find `entry` in
+/// `block`'s order.
+fn draw_depth_owner_listed(block: Handle, model: Handle, entry: &DrawDepthEntry) -> bool {
+    block != model || entry.effective != entry.handle
+}
+
 #[derive(Clone)]
 pub struct DrawDepthCache {
     epoch: u64,
@@ -1868,6 +1983,9 @@ pub struct DrawDepthCache {
     /// symmetric Undo/Redo.
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
     /// Reverse owner lookup retained across removal for tombstone restoration.
+    /// Only the entries [`draw_depth_owner`] cannot find on their own are
+    /// listed: an entity of model space at its own key, nearly every entity
+    /// of a large drawing, costs no entry here (#4429).
     owners: HashMap<u64, Handle>,
 }
 
@@ -7450,7 +7568,8 @@ impl Scene {
                         ChangeKind::Modified => {}
                         ChangeKind::Removed => {
                             if let Some(old) = depths.remove(&handle.value()) {
-                                let block = cache.owners.get(&handle.value()).copied().unwrap_or(ms);
+                                let block = draw_depth_owner(&cache.owners, &cache.blocks, ms, handle.value())
+                                    .unwrap_or(ms);
                                 account(&mut prints, block, draw_depth_entry_print(handle.value(), old), false);
                             }
                         }
@@ -7477,7 +7596,7 @@ impl Scene {
                                 common.owner_handle
                             };
                             let value = handle.value();
-                            if let Some(&known_block) = cache.owners.get(&value) {
+                            if let Some(known_block) = draw_depth_owner(&cache.owners, &cache.blocks, ms, value) {
                                 if known_block != block {
                                     fallback = "owner-moved";
                                     incremental_ok = false;
@@ -7522,7 +7641,9 @@ impl Scene {
                                     half_label,
                                 },
                             );
-                            cache.owners.insert(value, block);
+                            if block != ms {
+                                cache.owners.insert(value, block);
+                            }
                             set_depth(depths, &mut prints, block, value, draw_depth_value(label, half_label));
                         }
                     }
@@ -7596,8 +7717,7 @@ impl Scene {
         let total_entries: usize = by_block.values().map(Vec::len).sum();
         let mut depth_map: HashMap<u64, [f32; 2]> =
             HashMap::with_capacity_and_hasher(total_entries, Default::default());
-        let mut owners: HashMap<u64, Handle> =
-            HashMap::with_capacity_and_hasher(total_entries, Default::default());
+        let mut owners: HashMap<u64, Handle> = HashMap::default();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
             HashMap::with_capacity_and_hasher(by_block.len(), Default::default());
         for (block, mut order) in by_block {
@@ -7608,7 +7728,9 @@ impl Scene {
                     entry.handle,
                     draw_depth_value(entry.label, entry.half_label),
                 );
-                owners.insert(entry.handle, block);
+                if draw_depth_owner_listed(block, ms, entry) {
+                    owners.insert(entry.handle, block);
+                }
             }
             blocks.insert(block, entries);
         }
@@ -11364,16 +11486,10 @@ impl Scene {
                     prev_valid = true;
                     prev_hit = match memo.get(&handle) {
                         Some(MemoRun::Owned(w)) => Some(MemoSliceRef::Owned(w)),
-                        Some(MemoRun::InSet) => {
-                            if let (Some(set), Some(&(start, len))) =
-                                (backing_set.as_ref(), backing_ref.ranges.get(&handle))
-                            {
-                                (start + len <= set.len())
-                                    .then_some(MemoSliceRef::Slice(set, start, len))
-                            } else {
-                                None
-                            }
-                        }
+                        Some(&MemoRun::InSet { start, len }) => backing_set
+                            .as_ref()
+                            .filter(|set| MemoRun::slots(start, len, set).is_some())
+                            .map(|set| MemoSliceRef::Slice(set, start as usize, len as usize)),
                         _ => None,
                     };
                 }
@@ -11895,8 +12011,8 @@ impl Scene {
         }
         let before = memo.len();
         if let Some(index) = self.caches.dependency_index_cache.borrow().as_ref() {
-            for handle in &index.annotation_wires.render_handles {
-                memo.remove(handle);
+            for handle in index.annotation_wires.renders() {
+                memo.remove(&handle);
             }
             for handle in self.caches.dependency_dirty.borrow().iter() {
                 memo.remove(handle);
@@ -13837,7 +13953,7 @@ impl Scene {
                                 document
                                     .get_entity(*handle)
                                     .is_some_and(|entity| !bakes_background(document, entity))
-                                    && self.resolve_memo_run(*handle, run).is_some_and(|hit| {
+                                    && self.resolve_memo_run(run).is_some_and(|hit| {
                                         hit.wires().iter().all(|wire| !wire_bakes_background(wire))
                                     })
                             });
@@ -13862,7 +13978,7 @@ impl Scene {
                 for e in &visible {
                     let h = e.common().handle;
                     let run = memo.get(&h);
-                    match run.and_then(|run| self.resolve_memo_run(h, run)) {
+                    match run.and_then(|run| self.resolve_memo_run(run)) {
                         Some(hit) => hit_arcs.push(hit),
                         None => {
                             unresolved += run.is_some() as usize;
@@ -14568,8 +14684,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let dirty = self.caches.dependency_dirty.borrow();
         for &handle in dirty.iter() {
             if self.session.document.get_entity(handle).is_some() {
-                targets.render_handles.insert(handle);
-                targets.source_handles.insert(handle);
+                targets.insert_own(handle);
             }
         }
         targets
@@ -15047,7 +15162,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             match document.layers.iter().find(|layer| layer.handle == handle) {
                 Some(layer) => {
                     if let Some(target) = index.layers.get(&normalize_name(&layer.name)) {
-                        hidden.extend(target.render_handles.iter().copied());
+                        hidden.extend(target.renders());
                         changed.extend(target.block_users.iter().copied());
                     }
                 }
@@ -15059,8 +15174,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         for &handle in restyled {
             if let Some(layer) = document.layers.iter().find(|layer| layer.handle == handle) {
                 if let Some(target) = index.layers.get(&normalize_name(&layer.name)) {
-                    hidden.extend(target.render_handles.iter().copied());
-                    changed.extend(target.render_handles.iter().copied());
+                    hidden.extend(target.renders());
+                    changed.extend(target.renders());
                 }
             }
         }
@@ -15098,7 +15213,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     fn invalidate_dependency_targets(&mut self, targets: DependencyTargets) {
-        if targets.render_handles.is_empty() {
+        if !targets.has_renders() {
             return;
         }
         // Rebuild only the definitions holding a changed member (and their
@@ -15106,11 +15221,10 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // all of them — 5,600 definitions, ~200 ms per viewport — for a
         // colour change on one layer.
         self.mark_layer_block_dependencies_dirty(&targets);
-        let sources: Vec<Handle> = targets.source_handles.iter().copied().collect();
+        let sources: Vec<Handle> = targets.sources().collect();
         self.recolor_meshes_for_handles(&sources);
         let changes: Vec<(Handle, ChangeKind)> = targets
-            .render_handles
-            .into_iter()
+            .renders()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         self.bump_entities_restyled(&changes);
@@ -15151,7 +15265,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         self.replace_selection_exact(&visible_selection);
 
         let targets = self.dependency_targets(DependencyKind::Layer, names);
-        if targets.render_handles.is_empty() {
+        if !targets.has_renders() {
             return;
         }
         self.mark_layer_block_dependencies_dirty(&targets);
@@ -15171,10 +15285,9 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let hide_pick_replacements = names.iter().all(|name| {
             self.session.document.layers.get(name)
                 .is_some_and(|layer| layer.flags.off || layer.flags.frozen)
-        }).then(|| targets.block_users.into_iter().collect());
+        }).then(|| targets.block_users.iter().copied().collect());
         let changes = targets
-            .render_handles
-            .into_iter()
+            .renders()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         self.publish_visibility_delta(changes, hide_pick_replacements);
@@ -15258,14 +15371,14 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 .collect();
             let mut touched = HashSet::default();
             let mut ownerless = HashSet::default();
-            for &handle in &targets.source_handles {
+            for handle in targets.sources() {
                 let Some(entity) = self.session.document.get_entity(handle) else {
                     continue;
                 };
                 let owner = entity.common().owner_handle;
                 if let Some(record) = records.get(&owner) {
                     touched.insert(record.name.clone());
-                } else if owner.is_null() && !targets.render_handles.contains(&handle) {
+                } else if owner.is_null() && !targets.renders_contain(&handle) {
                     ownerless.insert(handle);
                 }
             }
@@ -15286,13 +15399,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// definitions that contain a changed layer and restyle their references.
     pub fn invalidate_layer_locking(&mut self, names: &[String]) {
         let targets = self.dependency_targets(DependencyKind::Layer, names);
-        if targets.render_handles.is_empty() {
+        if !targets.has_renders() {
             return;
         }
         self.mark_layer_block_dependencies_dirty(&targets);
-        let sources: Vec<_> = targets.source_handles.iter().copied().collect();
+        let sources: Vec<_> = targets.sources().collect();
         self.recolor_meshes_for_handles(&sources);
-        let changes: Vec<_> = targets.render_handles.into_iter()
+        let changes: Vec<_> = targets.renders()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         self.bump_entities_restyled(&changes);
@@ -15375,13 +15488,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 let Some(target) = index.object_styles.get(handle) else {
                     continue;
                 };
-                combined
-                    .render_handles
-                    .extend(target.render_handles.iter().copied());
-                combined
-                    .source_handles
-                    .extend(target.source_handles.iter().copied());
-                combined.touches_block_definition |= target.touches_block_definition;
+                combined.extend_from(target);
             }
         }
         let combined = self.with_dirty_dependencies(combined);

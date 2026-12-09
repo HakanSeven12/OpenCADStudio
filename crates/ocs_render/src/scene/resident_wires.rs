@@ -590,7 +590,7 @@ impl Scene {
                     let mut faded: HashSet<Handle> = HashSet::default();
                     for name in &locked {
                         if let Some(target) = index.layers.get(name) {
-                            faded.extend(target.render_handles.iter().copied());
+                            faded.extend(target.renders());
                         }
                     }
                     for name in &xrefs {
@@ -598,10 +598,10 @@ impl Scene {
                             faded.extend(roots.iter().copied());
                         }
                     }
-                    let mut reached = index.annotation_wires.render_handles.clone();
+                    let mut reached: HashSet<Handle> = index.annotation_wires.renders().collect();
                     reached.extend(faded.iter().copied());
-                    let mut signature = index.annotation_wires.render_handles.len() as u64 ^ 0xBA5E_5E70_0000_0000;
-                    for handle in index.annotation_wires.render_handles.iter() {
+                    let mut signature = index.annotation_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
+                    for handle in index.annotation_wires.renders() {
                         signature ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
                     }
                     self.tessellation.base_family_sig.set(signature);
@@ -770,14 +770,13 @@ impl Scene {
 
     /// The wires a memoized run stands for; `None` when an `InSet` run's
     /// backing set is gone, so the caller tessellates afresh.
-    pub fn resolve_memo_run(&self, handle: Handle, run: &MemoRun) -> Option<MemoHit> {
+    pub fn resolve_memo_run(&self, run: &MemoRun) -> Option<MemoHit> {
         match run {
             MemoRun::Owned(wires) => Some(MemoHit::Owned(Arc::clone(wires))),
-            MemoRun::InSet => {
-                let backing = self.tessellation.resident_memo_backing.borrow();
-                let set = backing.set.upgrade()?;
-                let &(start, len) = backing.ranges.get(&handle)?;
-                (start + len <= set.len()).then_some(MemoHit::Slice(set, start, len))
+            &MemoRun::InSet { start, len } => {
+                let set = self.tessellation.resident_memo_backing.borrow().set.upgrade()?;
+                MemoRun::slots(start, len, &set)?;
+                Some(MemoHit::Slice(set, start as usize, len as usize))
             }
             MemoRun::Pending => None,
         }
@@ -816,23 +815,20 @@ impl Scene {
         let old = std::mem::take(&mut *self.tessellation.resident_memo_backing.borrow_mut());
         let old_set = old.set.upgrade();
         self.tessellation.resident_tess_memo.borrow_mut().retain(|handle, run| {
-            if ranges.contains_key(handle) {
-                *run = MemoRun::InSet;
+            if let Some(in_set) = ranges.get(handle).and_then(|&range| MemoRun::in_set(range)) {
+                *run = in_set;
             } else if let MemoRun::Pending = run {
                 return false;
-            } else if let MemoRun::InSet = run {
-                match old_set.as_ref().zip(old.ranges.get(handle)) {
-                    Some((wires, &(start, len))) if start + len <= wires.len() => {
-                        *run = MemoRun::Owned(Arc::new(wires[start..start + len].to_vec()));
-                    }
-                    _ => return false,
+            } else if let &mut MemoRun::InSet { start, len } = run {
+                match old_set.as_deref().and_then(|wires| MemoRun::slots(start, len, wires)) {
+                    Some(wires) => *run = MemoRun::Owned(Arc::new(wires.to_vec())),
+                    None => return false,
                 }
             }
             true
         });
         *self.tessellation.resident_memo_backing.borrow_mut() = MemoBacking {
             set: Arc::downgrade(set),
-            ranges: ranges.clone(),
             keep: None,
         };
     }
@@ -842,16 +838,14 @@ impl Scene {
     pub fn detach_memo_backing(&self) {
         let old = std::mem::take(&mut *self.tessellation.resident_memo_backing.borrow_mut());
         let set = old.set.upgrade();
-        self.tessellation.resident_tess_memo.borrow_mut().retain(|handle, run| {
+        self.tessellation.resident_tess_memo.borrow_mut().retain(|_, run| {
             if let MemoRun::Pending = run {
                 return false;
             }
-            if let MemoRun::InSet = run {
-                match set.as_ref().zip(old.ranges.get(handle)) {
-                    Some((wires, &(start, len))) if start + len <= wires.len() => {
-                        *run = MemoRun::Owned(Arc::new(wires[start..start + len].to_vec()));
-                    }
-                    _ => return false,
+            if let &mut MemoRun::InSet { start, len } = run {
+                match set.as_deref().and_then(|wires| MemoRun::slots(start, len, wires)) {
+                    Some(wires) => *run = MemoRun::Owned(Arc::new(wires.to_vec())),
+                    None => return false,
                 }
             }
             true
@@ -1004,10 +998,9 @@ impl Scene {
         };
         let mut changes: Vec<(Handle, ChangeKind)> = index
             .annotation_wires
-            .render_handles
-            .iter()
+            .renders()
             .filter(|handle| in_set(handle))
-            .map(|&handle| (handle, ChangeKind::Modified))
+            .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         if base {
             let handles = self.tessellation.base_fade_handles.borrow();
@@ -1389,12 +1382,12 @@ impl Scene {
                     let memo = self.tessellation.resident_tess_memo.borrow();
                     match memo.get(h)? {
                         MemoRun::Owned(wires) => Some(wires.as_ref().clone()),
-                        MemoRun::InSet if backed_here => {
+                        MemoRun::InSet { .. } if backed_here => {
                             let &(start, len) = layout.ranges.get(h)?;
                             owned.get(start..start + len).map(<[WireModel]>::to_vec)
                         }
                         run => self
-                            .resolve_memo_run(*h, run)
+                            .resolve_memo_run(run)
                             .map(|hit| hit.wires().to_vec()),
                     }
                 })
@@ -1660,7 +1653,7 @@ impl Scene {
                     if backed_here && !matches!(kind, ChangeKind::Removed) {
                         let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
                         if let Some(run) = memo.get_mut(&handle) {
-                            if matches!(run, MemoRun::InSet) {
+                            if matches!(run, MemoRun::InSet { .. }) {
                                 *run = MemoRun::Owned(Arc::new(
                                     owned[start..start + old_len]
                                         .iter_mut()
@@ -1917,14 +1910,19 @@ impl Scene {
             let mut backing = self.tessellation.resident_memo_backing.borrow_mut();
             for &(handle, _) in &deltas {
                 if let Some(&range) = layout.ranges.get(&handle) {
-                    backing.ranges.insert(handle, range);
-                    if let Some(run) = memo.get_mut(&handle) {
-                        *run = MemoRun::InSet;
+                    if let std::collections::hash_map::Entry::Occupied(mut run) = memo.entry(handle) {
+                        match MemoRun::in_set(range) {
+                            Some(in_set) => {
+                                run.insert(in_set);
+                            }
+                            None => {
+                                run.remove();
+                            }
+                        }
                     }
                 } else {
-                    backing.ranges.remove(&handle);
                     // Hide moves a kept run into an Owned entry above.
-                    if matches!(memo.get(&handle), Some(MemoRun::InSet | MemoRun::Pending)) {
+                    if matches!(memo.get(&handle), Some(MemoRun::InSet { .. } | MemoRun::Pending)) {
                         memo.remove(&handle);
                     }
                 }

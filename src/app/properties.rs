@@ -119,7 +119,12 @@ impl OpenCADStudio {
             &self.tabs[i].scene.session.document,
             handle,
         ));
-        sections.extend(crate::entities::civil::properties(entity, &self.tabs[i].scene.session.document));
+        // The civil rows (a parcel's address and tax id among them) come
+        // before the record's raw field dump, so they show without scrolling.
+        let civil = crate::entities::civil::properties(entity, &self.tabs[i].scene.session.document);
+        let raw = crate::t!("Record Fields");
+        let at = sections.iter().position(|s| s.title == raw.as_ref()).unwrap_or(sections.len());
+        sections.splice(at..at, civil);
 
         // Turn the Material row into an editable picker: the source
         // options (ByLayer / ByBlock) plus every named material the

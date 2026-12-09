@@ -56,6 +56,9 @@ pub struct ParcelCreateWindow {
     pub style_menu: Option<StyleList>,
     /// A parcel style being made or edited (shown over the window).
     pub style_edit: Option<StyleEditWindow>,
+    /// A marker style being copied or edited from the parcel style's
+    /// Section page (shown over it; Information only).
+    pub marker_edit: Option<StyleEditWindow>,
     /// Style Detail of a list (shown over the window).
     pub style_detail: Option<StyleDetailWindow>,
     /// The layer list open for the parcel (0) or segment (1) layer.
@@ -205,6 +208,26 @@ fn style_preview<'a>(color: (u8, u8, u8), fill: bool) -> Element<'a, Message> {
     iced::widget::svg(iced::widget::svg::Handle::from_memory(doc.into_bytes())).width(Fill).height(Length::Fixed(200.0)).into()
 }
 
+/// A marker style's preview: markers along a polyline that rises gently
+/// and falls (the sample the application previews in).
+fn marker_preview<'a>() -> Element<'a, Message> {
+    let path = [(0.0, 92.0), (60.0, 88.0), (120.0, 84.0), (190.0, 80.0), (240.0, 95.0), (300.0, 112.0), (360.0, 126.0), (400.0, 132.0)];
+    let mut marks = String::new();
+    for w in path.windows(2) {
+        let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+        for k in 0..4 {
+            let t = f64::from(k) / 4.0;
+            let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+            marks.push_str(&format!(r#"<path d="M{} {} h6 M{} {} v6" />"#, x - 3.0, y, x, y - 3.0));
+        }
+    }
+    let line: String = path.iter().map(|(x, y)| format!("{x},{y}")).collect::<Vec<_>>().join(" ");
+    let doc = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 214"><rect width="400" height="214" fill="rgb(33,40,48)"/><polyline points="{line}" fill="none" stroke="rgb(90,110,140)" stroke-width="1"/><g stroke="rgb(60,90,255)" stroke-width="1.4">{marks}</g></svg>"#
+    );
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(doc.into_bytes())).width(Fill).height(Length::Fixed(200.0)).into()
+}
+
 /// Renumber/Rename Parcels (the Renumber part; measured defaults: the
 /// site's next manual counter, increment 1).
 #[derive(Debug, Clone)]
@@ -235,6 +258,9 @@ pub struct RenumberWindow {
 
 /// The property fields a parcel style's name template takes (measured:
 /// the counter is not one of them).
+/// The Name Template window's name field (focused when the window opens).
+pub const TEMPLATE_NAME_ID: &str = "parcel-template-name";
+
 pub const TEMPLATE_FIELDS: [&str; 5] = ["Parcel Address", "Parcel Number", "Parcel Site Name", "Parcel Style Name", "Parcel Tax ID"];
 
 /// The counter field of a parcel name.
@@ -604,7 +630,7 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     if let Some(detail) = &state.style_detail {
         return view_style_detail(detail, sizing);
     }
-    if let Some(edit) = &state.style_edit {
+    if let Some(edit) = state.marker_edit.as_ref().or(state.style_edit.as_ref()) {
         return view_style_edit(edit, sizing);
     }
     if let Some(which) = state.layer_pick {
@@ -725,8 +751,8 @@ fn style_row<'a>(menu: Option<StyleList>, list: StyleList, combo: Element<'a, Me
     let menu = container(
         column![
             item("Create New", StyleAction::New, parcel),
-            item("Copy Current Selection", StyleAction::Copy, list != StyleList::Marker),
-            item("Edit Current Selection", StyleAction::Edit, parcel),
+            item("Copy Current Selection", StyleAction::Copy, true),
+            item("Edit Current Selection", StyleAction::Edit, parcel || list == StyleList::Marker),
             item("Pick from Drawing", StyleAction::Pick, parcel),
         ]
         .spacing(2),
@@ -896,7 +922,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         }
         _ => info(),
     };
-    let mut right = column![heading(PARCEL_ICON, t!("Parcel Style").into_owned(), state.name.clone()), page].spacing(10);
+    let mut right = column![heading(PARCEL_ICON, t!(if state.design.is_some() { "Parcel Style" } else { "Marker Style" }).into_owned(), state.name.clone()), page].spacing(10);
     if let Some(band) = error_band(&state.error) {
         right = right.push(band);
     }
@@ -939,7 +965,7 @@ fn view_template_edit<'a>(template: &'a Multiline, field: usize, sizing: crate::
                 ),
                 // A one-line editor: Insert puts the field at its cursor, in
                 // place of its selection (measured).
-                labelled(t!("Name").into_owned(), iced::widget::text_editor(&template.0).size(11).padding([4, 8]).height(Length::Fixed(28.0)).on_action(|a| msg(ParcelDialogMsg::StyleTemplateTextEdit(a)))),
+                labelled(t!("Name").into_owned(), iced::widget::text_editor(&template.0).id(TEMPLATE_NAME_ID).size(11).padding([4, 8]).height(Length::Fixed(28.0)).on_action(|a| msg(ParcelDialogMsg::StyleTemplateTextEdit(a)))),
             ]
             .spacing(8),
         ),
@@ -979,11 +1005,12 @@ fn view_style_detail<'a>(state: &'a StyleDetailWindow, sizing: crate::ui::modal:
         },
         {
             let preview = state.previews.get(state.current).copied().flatten();
-            let tabs = if preview.is_some() { vec!["Information", "Preview"] } else { vec!["Information"] };
+            let tabs = if preview.is_some() || state.list == StyleList::Marker { vec!["Information", "Preview"] } else { vec!["Information"] };
             row(tabs.into_iter().enumerate().map(|(k, l)| button(small(t!(l).into_owned())).on_press(msg(ParcelDialogMsg::DetailTab(k))).style(button_style(state.tab == k)).padding([4, 12]).into())).spacing(4)
         },
         match state.previews.get(state.current).copied().flatten().filter(|_| state.tab == 1) {
             Some((color, fill)) => card(t!("Preview").into_owned(), style_preview(color, fill)),
+            None if state.tab == 1 && state.list == StyleList::Marker => card(t!("Preview").into_owned(), marker_preview()),
             None => card(
                 t!("Information").into_owned(),
                 column![

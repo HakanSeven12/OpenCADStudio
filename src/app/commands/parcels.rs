@@ -235,6 +235,7 @@ impl OpenCADStudio {
             site_setups: Vec::new(),
             style_menu: None,
             style_edit: None,
+            marker_edit: None,
             style_detail: None,
             layer_pick: None,
         };
@@ -463,6 +464,7 @@ impl OpenCADStudio {
                     let mut text = Multiline::new(&d.name_template);
                     text.0.perform(iced::widget::text_editor::Action::SelectAll);
                     d.template_edit = Some((text, 0));
+                    return iced::widget::operation::focus(iced::widget::Id::new(crate::ui::window::parcel_dialogs::TEMPLATE_NAME_ID));
                 }
             }
             M::StyleTemplateText(_) | M::StyleTemplateTextEdit(_) | M::StyleTemplateField(_) | M::StyleTemplateInsert | M::StyleTemplateOk | M::StyleTemplateCancel => {
@@ -491,13 +493,13 @@ impl OpenCADStudio {
             M::StyleAction(list, action) => return self.parcel_style_action(list, action),
             M::StyleDetail(list) => self.parcel_style_detail(list),
             M::StyleEditName(v) => {
-                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     e.name = v;
                 }
             }
             M::StyleTab(_) | M::StyleObserve(_) | M::StyleFillDistance(_) | M::StyleTemplate(_) | M::StyleMarker(_) | M::StyleView(_) | M::StyleVisible(..) | M::StyleRowField(..) => {
-                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     if let M::StyleTab(t) = message {
                         e.tab = t;
@@ -531,22 +533,26 @@ impl OpenCADStudio {
                 }
             }
             M::StyleEditDescription(v) => {
-                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     e.description = Multiline::new(&v);
                 }
             }
             M::StyleEditDescriptionEdit(a) => {
-                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     e.description.0.perform(a.clone());
                 }
             }
             M::StyleEditCancel => {
                 if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
-                    w.style_edit = None;
+                    if w.marker_edit.take().is_none() {
+                        w.style_edit = None;
+                    }
                 }
             }
+            M::StyleEditOk if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.marker_edit.is_some()) => self.marker_style_edit_ok(true),
+            M::StyleEditApply if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.marker_edit.is_some()) => self.marker_style_edit_ok(false),
             M::StyleEditOk => self.parcel_style_edit_ok(true),
             M::StyleEditApply => self.parcel_style_edit_ok(false),
             M::DetailStyle(name) => {
@@ -2132,7 +2138,7 @@ fn user_name() -> String {
 /// local, `d.m.yyyy hh:mm:ss`.
 fn local_stamp(secs: Option<f64>) -> String {
     let Some(secs) = secs else { return String::new() };
-    let t = (secs + crate::entities::field::utc_offset_days() * 86_400.0).floor() as i64;
+    let t = (secs + crate::entities::field::utc_offset_days_at(secs.floor() as i64) * 86_400.0).floor() as i64;
     let (days, rest) = (t.div_euclid(86_400), t.rem_euclid(86_400));
     // Days since 1970 to the civil date (proleptic Gregorian).
     let z = days + 719_468;
@@ -2144,7 +2150,8 @@ fn local_stamp(secs: Option<f64>) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{d}.{m}.{y} {:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+    // Measured: the day unpadded, the month two digits ("1.03.2006").
+    format!("{d}.{m:02}.{y} {:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
 impl OpenCADStudio {
@@ -2214,11 +2221,35 @@ impl OpenCADStudio {
         let doc = &self.tabs[i].scene.session.document;
         // A name no style of the list has: the one given, then "(n)" after it.
         let free = |base: String| std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} ({n})"))).find(|n| !names.iter().any(|s| s.0.eq_ignore_ascii_case(n))).unwrap_or(base);
+        // Measured: a copy is "<name> [Copy]", then "<name> [Copy 1]", ...
+        let copy_name = |current: &str| std::iter::once(format!("{current} [Copy]")).chain((1..).map(|n| format!("{current} [Copy {n}]"))).find(|n| !names.iter().any(|s| s.0.eq_ignore_ascii_case(n))).unwrap_or_default();
         let now = local_stamp(Some(now_secs()));
         let edit = match (list, action) {
-            // Marker styles are only picked here: their own window is not
-            // offered, and a copy written without it is not listed by the
-            // application (measured).
+            // A marker style's own window (its Information): Copy shows the
+            // source's like a parcel style copy does, Edit the style's.
+            (StyleList::Marker, StyleAction::Copy | StyleAction::Edit) => {
+                let editing = action == StyleAction::Edit;
+                if let Some(info) = c3d::parcel_style_info(doc, Handle::new(source)) {
+                    let window = StyleEditWindow {
+                        source,
+                        editing,
+                        name: if editing { info.name.clone() } else { copy_name(current) },
+                        description: Multiline::new(&info.description),
+                        created_by: info.created_by,
+                        created: if editing { local_stamp(info.created) } else { now.clone() },
+                        modified_by: info.modified_by,
+                        modified: if editing { local_stamp(info.modified) } else { now },
+                        error: None,
+                        tab: 0,
+                        title: String::new(),
+                        design: None,
+                    };
+                    if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                        w.marker_edit = Some(StyleEditWindow { title: window.name.clone(), ..window });
+                    }
+                }
+                return Task::none();
+            }
             (StyleList::Marker, _) => None,
             (_, StyleAction::Pick) => return self.on_parcel_dialog(M::PickStyle),
             // Measured: Create New starts "New Parcel Style", made by the
@@ -2240,7 +2271,7 @@ impl OpenCADStudio {
                 Some(StyleEditWindow {
                     source,
                     editing: false,
-                    name: free(format!("{current} [Copy]")),
+                    name: copy_name(current),
                     description: Multiline::new(&info.as_ref().map(|i| i.description.clone()).unwrap_or_default()),
                     created_by: info.as_ref().map(|i| i.created_by.clone()).unwrap_or_default(),
                     created: now.clone(),
@@ -2397,6 +2428,64 @@ impl OpenCADStudio {
                     edit.error = Some(err.to_string());
                 }
             }
+        }
+    }
+
+    /// OK/Apply of the marker style window: a copy of the source written
+    /// with the name and description, or the style's Information.
+    fn marker_style_edit_ok(&mut self, close: bool) {
+        let i = self.active_tab;
+        let Some(e) = self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.marker_edit.clone()) else { return };
+        let name = e.name.trim().to_string();
+        let (names, _) = self.style_list(StyleList::Marker);
+        let error = if name.is_empty() {
+            Some(crate::t!("The name must be at least one character long.").into_owned())
+        } else if names.iter().any(|s| s.0.eq_ignore_ascii_case(&name) && !(e.editing && s.1 == e.source)) {
+            Some(crate::tf!("The name, {}, is already in use.", name).into_owned())
+        } else {
+            None
+        };
+        let set_error = |this: &mut Self, m: String| {
+            if let Some(edit) = this.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut()) {
+                edit.error = Some(m);
+            }
+        };
+        if let Some(m) = error {
+            return set_error(self, m);
+        }
+        self.push_undo_snapshot(i, "CREATEPARCELFROMOBJECTS");
+        let doc = &mut self.tabs[i].scene.session.document;
+        let result = if e.editing {
+            c3d::set_parcel_style_info(doc, Handle::new(e.source), &name, &e.description.text(), &user_name(), now_secs()).map(|_| Handle::new(e.source))
+        } else {
+            c3d::add_parcel_style(doc, Handle::new(e.source), &name, &e.description.text(), &e.created_by, &user_name(), now_secs())
+        };
+        match result {
+            Ok(h) => {
+                self.tabs[i].dirty = true;
+                self.finish_parcel_edit(i, &[]);
+                // The parcel style window lists the marker styles again with
+                // the one written picked.
+                let doc = &self.tabs[i].scene.session.document;
+                let fresh = self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.style_edit.as_ref()).and_then(|e| style_design(doc, Handle::new(e.source)));
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    if let (Some(d), Some(f)) = (w.style_edit.as_mut().and_then(|e| e.design.as_mut()), fresh) {
+                        d.markers = f.markers;
+                        d.marker_handles = f.marker_handles;
+                        if let Some(k) = d.marker_handles.iter().position(|m| *m == h.value()) {
+                            d.marker = d.markers[k].clone();
+                        }
+                    }
+                    if close {
+                        w.marker_edit = None;
+                    } else if let Some(edit) = w.marker_edit.as_mut() {
+                        edit.source = h.value();
+                        edit.editing = true;
+                        edit.name = name;
+                    }
+                }
+            }
+            Err(err) => set_error(self, err.to_string()),
         }
     }
 

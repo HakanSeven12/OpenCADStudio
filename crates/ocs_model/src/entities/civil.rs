@@ -1415,6 +1415,11 @@ pub const COGO_POINT_NAME: &str = "ext_civil_point_name";
 /// The Properties field of a pipe network part's name, which the part's record pins to a slot.
 pub const NETWORK_PART_NAME: &str = "ext_civil_part_name";
 
+/// The Properties fields of a parcel's address and tax id (measured: the
+/// Properties palette's Data rows, both editable).
+pub const PARCEL_ADDRESS: &str = "ext_civil_parcel_address";
+pub const PARCEL_TAX_ID: &str = "ext_civil_parcel_tax_id";
+
 /// Number, name, description and position of a selected COGO point.
 pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
@@ -1465,11 +1470,17 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
                 .filter(|name| !name.is_empty())
                 .map(|name| vec![row("Name", "ext_civil_name", name)])
                 .unwrap_or_default();
-            if let Some((_, description)) = data.face_name() {
+            let info = document::classes::civil::parcel_info(document, Handle::new(handle)).unwrap_or_default();
+            // An unnamed parcel's address is its fourth text, not a description.
+            let texts = data.decode().strings.len();
+            if let Some((_, description)) = data.face_name().filter(|_| info.address.is_none() || texts > 4) {
                 if !description.is_empty() {
                     rows.push(row("Description", "ext_civil_description", description));
                 }
             }
+            let text = |label: &str, field: &'static str, value: String| crate::entities::object::Property { label: crate::t!(label).into_owned(), field, value: crate::entities::object::PropValue::PlainText(value) };
+            rows.push(text("Parcel Address", PARCEL_ADDRESS, info.address.unwrap_or_default()));
+            rows.push(text("Parcel Tax ID", PARCEL_TAX_ID, info.tax_id.map(|t| t.to_string()).unwrap_or_default()));
             rows
         }
         "AECC_SAMPLE_LINE" => vec![

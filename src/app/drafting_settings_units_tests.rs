@@ -127,3 +127,67 @@ fn gridunit_shows_the_current_spacing_in_the_drawing_units() {
     let prompt = app.command_line.history.last().unwrap().text.clone();
     assert!(prompt.contains("<1'-0\",6\">"), "{prompt}");
 }
+
+#[test]
+fn the_major_line_interval_and_the_capture_radius_take_arithmetic() {
+    let mut app = app_with_units(2, 4);
+    open_dialog(&mut app);
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsGridMajorChanged(
+        "=2*3".into(),
+    )));
+    let _ = app.update(Message::Drafting(
+        DraftingMsg::SettingsOsnapApertureChanged("=4*5".into()),
+    ));
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsOk));
+    assert!(app.active_modal.is_none(), "OK closes the dialog");
+    assert_eq!(app.prefs.grid_major_every, 6);
+    assert_eq!(app.snapper.osnap_radius_px, 20.0);
+}
+
+#[test]
+fn a_number_box_says_why_its_text_does_not_read() {
+    use crate::entities::entry::{EntryKind, LENGTH};
+    use crate::ui::style::panel_look::number_error;
+    let _app = app_with_units(2, 4);
+    assert_eq!(number_error("2m+45cm", LENGTH), None);
+    assert_eq!(
+        number_error("", LENGTH),
+        None,
+        "an empty box shows its placeholder"
+    );
+    assert!(
+        number_error("45d", LENGTH).is_some(),
+        "an angle is no length"
+    );
+    assert!(
+        number_error("2.5", EntryKind::Count).is_some(),
+        "a count is whole"
+    );
+    assert!(
+        number_error("2m", EntryKind::Scalar).is_some(),
+        "a factor has no unit"
+    );
+}
+
+#[test]
+fn a_fraction_of_a_major_line_or_a_radius_with_a_unit_is_refused() {
+    for (major, radius) in [("2.5", "25"), ("5", "2cm")] {
+        let mut app = app_with_units(2, 4);
+        // A drawing in millimetres, where `2cm` would be a radius of 20.
+        let tab = app.active_tab;
+        app.tabs[tab].scene.session.document.header.insertion_units = 4;
+        let _ = app.update(Message::CommandInput(String::new()));
+        open_dialog(&mut app);
+        let _ = app.update(Message::Drafting(DraftingMsg::SettingsGridMajorChanged(
+            major.into(),
+        )));
+        let _ = app.update(Message::Drafting(
+            DraftingMsg::SettingsOsnapApertureChanged(radius.into()),
+        ));
+        let _ = app.update(Message::Drafting(DraftingMsg::SettingsOk));
+        assert!(
+            app.active_modal.is_some(),
+            "{major} / {radius}: the dialog stays open"
+        );
+    }
+}

@@ -510,14 +510,6 @@ impl OpenCADStudio {
             }
         }
         if self.tabs[i].active_cmd.is_some() {
-            // Free-form text is the content itself: no expression
-            // evaluation, or a cell value like `5*2` would commit as
-            // `10`. Single-token prompts keep the calculator behavior.
-            let free_text = self.tabs[i]
-                .active_cmd
-                .as_ref()
-                .map(|c| c.is_free_text_step())
-                .unwrap_or(false);
             let raw = self.command_line.input.trim().to_string();
             if raw.trim_start_matches('_').eq_ignore_ascii_case("FROM")
                 && self.point_modifier_step(i)
@@ -550,13 +542,9 @@ impl OpenCADStudio {
                 self.apply_snap_override(kind);
                 return self.focus_cmd_input();
             }
-            let text = if free_text {
-                raw
-            } else {
-                // Plain arithmetic for the bare-number readers; unit text the
-                // entry readers read themselves passes through unchanged.
-                crate::entities::entry::early_evaluation(&raw)
-            };
+            // The step's own reader evaluates the text with its kind (unit
+            // names, arithmetic); nothing evaluates it before.
+            let text = raw;
             self.command_line.input.clear();
             // Remember the token for the context menu's Recent Input
             // list (prose steps excluded: a table cell or text body

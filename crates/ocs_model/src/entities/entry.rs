@@ -922,9 +922,10 @@ pub fn entry_grammar_owns(text: &str) -> bool {
     })
 }
 
-/// The early evaluation the command line and the Properties rows run on
-/// typed text before its reader sees it: plain arithmetic for the readers
-/// that take only a bare number.
+/// The early evaluation the Properties rows run on typed text before the
+/// row's reader sees it: plain arithmetic for the readers that take only a
+/// bare number. The command line and dynamic input no longer run it: each
+/// step reads its text with its own kind.
 ///
 /// Text the early step reads whole (`12/2`, and feet and inches such as
 /// `5'6"`, which it reads as a length) becomes that number, as before, since

@@ -726,7 +726,7 @@ fn get_entity_property(
         }
     }
     if etype == activex_dim::DXF_NAME {
-        if let Some(value) = activex_dim::get_property(&records, prop_upper) {
+        if let Some(value) = activex_dim::get_property(br, handle, &records, prop_upper) {
             return Ok(value);
         }
     }
@@ -1049,7 +1049,7 @@ pub fn vlax_put_property(
         }
     }
     if etype == activex_dim::DXF_NAME {
-        if let Some(changed) = activex_dim::put_property(br, &records, prop_upper, val) {
+        if let Some(changed) = activex_dim::put_property(br, handle, &records, prop_upper, val) {
             let (code, value) = changed?;
             set_dxf_code(&mut records, code, value);
             return br.ent_mod(&records).map(|_| Value::Nil).map_err(LispError::Cad);

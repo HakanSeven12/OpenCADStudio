@@ -595,7 +595,12 @@ fn run_aabb(wires: &[&WireModel]) -> [f32; 4] {
         {
             return WireModel::UNBOUNDED_AABB;
         }
-        let pad = (wire.world_width * 0.5).max(0.0);
+        // The f32 box is rounded to the nearest float: at survey coordinates
+        // (Y ≈ 4e6, a step of 0.25) a horizontal line's box can land off a
+        // zoomed-in view that the line crosses (#4561). Widen it by a few
+        // steps so rounding never culls what the f64 geometry draws.
+        let slack = x0.abs().max(x1.abs()).max(y0.abs()).max(y1.abs()) * (2.0 * f32::EPSILON);
+        let pad = (wire.world_width * 0.5).max(0.0) + slack;
         out[0] = out[0].min(x0 - pad);
         out[1] = out[1].min(y0 - pad);
         out[2] = out[2].max(x1 + pad);

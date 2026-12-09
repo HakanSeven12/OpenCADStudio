@@ -1642,6 +1642,52 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
     }
 }
 
+/// Making a dimension style current loads its values into the DIM* variables, as other
+/// CAD programs do. A name the drawing does not have changes nothing.
+fn load_dimstyle_into_header(doc: &mut CadDocument, name: &str) {
+    let Some(ds) = doc.dim_styles.get(name).cloned() else {
+        return;
+    };
+    let real = |v: f64| DxfValue::Real(v);
+    let int = |v: i64| DxfValue::Int(v);
+    let flag = |v: bool| DxfValue::Int(i64::from(v));
+    let values = [
+        ("DIMSCALE", real(ds.dimscale)),
+        ("DIMASZ", real(ds.dimasz)),
+        ("DIMEXO", real(ds.dimexo)),
+        ("DIMDLI", real(ds.dimdli)),
+        ("DIMEXE", real(ds.dimexe)),
+        ("DIMRND", real(ds.dimrnd)),
+        ("DIMDLE", real(ds.dimdle)),
+        ("DIMTXT", real(ds.dimtxt)),
+        ("DIMCEN", real(ds.dimcen)),
+        ("DIMTSZ", real(ds.dimtsz)),
+        ("DIMLFAC", real(ds.dimlfac)),
+        ("DIMTVP", real(ds.dimtvp)),
+        ("DIMGAP", real(ds.dimgap)),
+        ("DIMZIN", int(i64::from(ds.dimzin))),
+        ("DIMTAD", int(i64::from(ds.dimtad))),
+        ("DIMADEC", int(i64::from(ds.dimadec))),
+        ("DIMDEC", int(i64::from(ds.dimdec))),
+        ("DIMAUNIT", int(i64::from(ds.dimaunit))),
+        ("DIMFRAC", int(i64::from(ds.dimfrac))),
+        ("DIMLUNIT", int(i64::from(ds.dimlunit))),
+        ("DIMTMOVE", int(i64::from(ds.dimtmove))),
+        ("DIMJUST", int(i64::from(ds.dimjust))),
+        ("DIMLWD", int(i64::from(ds.dimlwd))),
+        ("DIMLWE", int(i64::from(ds.dimlwe))),
+        ("DIMTOL", flag(ds.dimtol)),
+        ("DIMLIM", flag(ds.dimlim)),
+        ("DIMTIH", flag(ds.dimtih)),
+        ("DIMTOH", flag(ds.dimtoh)),
+        ("DIMALT", flag(ds.dimalt)),
+        ("DIMPOST", DxfValue::Str(ds.dimpost.clone())),
+    ];
+    for (key, value) in values {
+        let _ = write_header_var(doc, key, &value);
+    }
+}
+
 pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue) -> Option<DxfValue> {
     if key == "CETRANSPARENCY" {
         let n = valid_number_var(key, val).ok()?;
@@ -1691,6 +1737,7 @@ pub(crate) fn write_header_var(doc: &mut CadDocument, key: &str, val: &DxfValue)
         "DIMSTYLE" => {
             if let DxfValue::Str(s) = val {
                 h.current_dimstyle_name = s.clone();
+                load_dimstyle_into_header(doc, s);
                 Some(DxfValue::Str(s.clone()))
             } else {
                 None
@@ -2525,6 +2572,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
                 name: style_name.clone(),
             });
             host.document_mut().header.current_dimstyle_name = style_name.clone();
+            load_dimstyle_into_header(host.document_mut(), &style_name);
             Ok(DxfValue::Str(style_name))
         }
         "CTABLESTYLE" => {
@@ -10708,6 +10756,77 @@ mod tests {
                 }
             }
             other => panic!("Expected CommitManyAndEnd(4), got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn entmod_changes_the_dimension_style_of_a_dimension() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = crate::context::DebugHost::new(None);
+        let _ = host.document_mut().dim_styles.add(DimStyle::new("Site"));
+        host.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        // A dimension the drawing already holds, with a style of its own.
+        let mut held = ocs_plugin_api::host::codec::entities::DimensionLinear::new(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(6.0, 0.0, 0.0),
+        );
+        held.definition_point = Vector3::new(6.0, 2.0, 0.0);
+        held.base.definition_point = held.definition_point;
+        held.base.style_name = "Standard".into();
+        let held = host.add_entity(EntityType::Dimension(Box::new(CadDimension::Linear(held)))).value();
+        let code = format!(r#"
+          (setq h (handent "{held:X}"))
+          (setq e (entget h))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (setq held_style (cdr (assoc 3 (entget h))))
+        "#);
+        assert!(eval_lisp_expr(&code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        assert!(
+            host.document().get_entity(Handle::new(held)).is_some_and(|e| matches!(
+                e, EntityType::Dimension(d) if d.base().style_name == "Site"
+            )),
+            "held dimension keeps its old style"
+        );
+        let code = r#"
+          (defun show (k v) (princ (strcat k "=" (vl-prin1-to-string v))) (terpri))
+          (setq ms (vla-get-ModelSpace (vla-get-Document (vlax-ename->vla-object (entnext)))))
+          (setq a (vla-AddDimAligned ms (vlax-3d-point 0 0 0) (vlax-3d-point 3 4 0) (vlax-3d-point -4 3 0)))
+          (setq e (entget (vlax-vla-object->ename a)))
+          (show "BEFORE" (cdr (assoc 3 e)))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (show "AFTER" (cdr (assoc 3 (entget (vlax-vla-object->ename a)))))
+          (entmake '((0 . "DIMENSION") (8 . "Dims") (70 . 33) (10 0.0 2.0 0.0) (13 0.0 0.0 0.0) (14 5.0 0.0 0.0)))
+          (setq e (entget (entlast)))
+          (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+          (show "MADE" (cdr (assoc 3 (entget (entlast)))))
+          (entmod (list (assoc -1 e) (cons 3 "Standard")))
+          (show "SHORT" (cdr (assoc 3 (entget (entlast)))))
+          (foreach l '(((70 . 4) (10 5.0 0.0 0.0) (15 0.0 0.0 0.0))
+                       ((70 . 3) (10 5.0 0.0 0.0) (15 -5.0 0.0 0.0))
+                       ((70 . 2) (10 3.0 3.0 0.0) (13 5.0 0.0 0.0) (14 0.0 5.0 0.0) (15 0.0 0.0 0.0) (16 3.0 3.0 0.0))
+                       ((70 . 5) (10 3.0 3.0 0.0) (13 5.0 0.0 0.0) (14 0.0 5.0 0.0) (15 0.0 0.0 0.0))
+                       ((70 . 6) (10 1.0 1.0 0.0) (13 1.0 1.0 0.0) (14 2.0 3.0 0.0)))
+            (entmake (append '((0 . "DIMENSION") (8 . "Dims")) l))
+            (setq e (entget (entlast)))
+            (entmod (subst (cons 3 "Site") (assoc 3 e) e))
+            (show (strcat "KIND" (itoa (cdr (assoc 70 l)))) (cdr (assoc 3 (entget (entlast))))))
+        "#;
+        assert!(eval_lisp_expr(code, &mut host), "{:?}", host.captured_output.lock().unwrap());
+        let out = host.captured_output.lock().unwrap().join("|");
+        for want in [
+            r#"AFTER="Site""#,
+            r#"MADE="Site""#,
+            r#"SHORT="Standard""#,
+            r#"KIND4="Site""#,
+            r#"KIND3="Site""#,
+            r#"KIND2="Site""#,
+            r#"KIND5="Site""#,
+            r#"KIND6="Site""#,
+        ] {
+            assert!(out.contains(want), "missing {want}: {out}");
         }
     }
 

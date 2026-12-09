@@ -904,6 +904,36 @@ mod tests {
     }
 
     #[test]
+    fn setvar_dimstyle_loads_the_styles_values_into_the_dim_variables() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let mut ds = DimStyle::new("Site");
+        ds.dimtxt = 4.572;
+        ds.dimasz = 3.0;
+        ds.dimzin = 8;
+        ds.dimtad = 1;
+        ds.dimdec = 4;
+        ds.dimtih = false;
+        ds.dimpost = "<> mm".into();
+        let _ = host.doc.dim_styles.add(ds);
+        assert!(plugin.dispatch(&mut host, "(getvar \"DIMTXT\")"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("0.18"));
+        let cases = [
+            ("(progn (setvar \"DIMSTYLE\" \"Site\") (getvar \"DIMSTYLE\"))", "\"Site\""),
+            ("(getvar \"DIMTXT\")", "4.572"),
+            ("(list (getvar \"DIMASZ\") (getvar \"DIMZIN\") (getvar \"DIMTAD\") (getvar \"DIMDEC\"))", "(3.0 8 1 4)"),
+            ("(getvar \"DIMTIH\")", "0"),
+            ("(getvar \"DIMPOST\")", "\"<> mm\""),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
     fn activex_constants_and_ldata_default() {
         let mut host = MockHost::new();
         let plugin = OpenCadLispPlugin;

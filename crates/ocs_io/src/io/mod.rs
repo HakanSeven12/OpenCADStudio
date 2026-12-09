@@ -5,6 +5,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod connection_workers;
+pub mod confined;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod edit_lock;
 // Same split as web_session/web_autosave: the save-routing decision (and

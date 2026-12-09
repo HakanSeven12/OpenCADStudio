@@ -5117,9 +5117,62 @@ fn box_offscreen(
     clip_w: u32,
     clip_h: u32,
 ) -> bool {
+    match box_footprint(bounds, depth_ignored, view_rot, eye, clip_w, clip_h) {
+        BoxFootprint::Unbounded => false,
+        BoxFootprint::Behind => true,
+        BoxFootprint::Rect([min_px, min_py, max_px, max_py]) => {
+            let (mx, my) = offscreen_margins(clip_w, clip_h);
+            max_px < -mx || min_px > clip_w as f32 + mx || max_py < -my || min_py > clip_h as f32 + my
+        }
+    }
+}
+
+/// Whether the whole box lands inside the margin [`box_offscreen`] keeps, so
+/// that every box inside it is on screen too: the projection of a box in
+/// front of the eye stays inside the projection of any box holding it.
+fn box_onscreen(
+    bounds: [f64; 6],
+    depth_ignored: bool,
+    view_rot: glam::Mat4,
+    eye: glam::DVec3,
+    clip_w: u32,
+    clip_h: u32,
+) -> bool {
+    match box_footprint(bounds, depth_ignored, view_rot, eye, clip_w, clip_h) {
+        BoxFootprint::Rect([min_px, min_py, max_px, max_py]) => {
+            let (mx, my) = offscreen_margins(clip_w, clip_h);
+            min_px >= -mx && max_px <= clip_w as f32 + mx && min_py >= -my && max_py <= clip_h as f32 + my
+        }
+        BoxFootprint::Unbounded | BoxFootprint::Behind => false,
+    }
+}
+
+fn offscreen_margins(clip_w: u32, clip_h: u32) -> (f32, f32) {
+    (clip_w as f32 * OFFSCREEN_MARGIN_FRAC, clip_h as f32 * OFFSCREEN_MARGIN_FRAC)
+}
+
+/// Where a world box lands on screen.
+enum BoxFootprint {
+    /// Not bounded on screen: non-finite bounds, or a box straddling the eye
+    /// plane, whose projected corners bound nothing.
+    Unbounded,
+    /// Every corner is behind the eye.
+    Behind,
+    /// `[min_px, min_py, max_px, max_py]` in pixels.
+    Rect([f32; 4]),
+}
+
+fn box_footprint(
+    bounds: [f64; 6],
+    depth_ignored: bool,
+    view_rot: glam::Mat4,
+    eye: glam::DVec3,
+    clip_w: u32,
+    clip_h: u32,
+) -> BoxFootprint {
     let [x0, y0, z0, x1, y1, z1] = bounds;
     if ![x0, y0, z0, x1, y1, z1].into_iter().all(f64::is_finite) {
-        return false;
+        return BoxFootprint::Unbounded;
     }
     let (z0, z1) = if z0 <= z1 { (z0, z1) } else { (z1, z0) };
     let w = clip_w as f32;
@@ -5153,7 +5206,7 @@ fn box_offscreen(
         let Some(clip) =
             crate::scene::view::projection::project_clip(view_rot, eye, glam::DVec3::new(x, y, z))
         else {
-            return false;
+            return BoxFootprint::Unbounded;
         };
         if crate::scene::view::projection::behind_eye(clip) {
             behind += 1;
@@ -5161,7 +5214,7 @@ fn box_offscreen(
         }
         let c = clip.truncate() / clip.w;
         if !c.is_finite() {
-            return false;
+            return BoxFootprint::Unbounded;
         }
         let px = (c.x + 1.0) * 0.5 * w;
         let py = (1.0 - c.y) * 0.5 * h;
@@ -5179,14 +5232,12 @@ fn box_offscreen(
         }
     }
     if behind == corners.len() {
-        return true;
+        return BoxFootprint::Behind;
     }
     if behind > 0 {
-        return false;
+        return BoxFootprint::Unbounded;
     }
-    let mx = w * OFFSCREEN_MARGIN_FRAC;
-    let my = h * OFFSCREEN_MARGIN_FRAC;
-    max_px < -mx || min_px > w + mx || max_py < -my || min_py > h + my
+    BoxFootprint::Rect([min_px, min_py, max_px, max_py])
 }
 
 /// Whether a point's Z cannot move it on screen: a parallel projection looking

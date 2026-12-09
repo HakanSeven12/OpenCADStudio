@@ -109,6 +109,9 @@ pub struct WireArena {
     /// CPU mirror of the const buffer, used for in-place tail resize/patches.
     consts_cpu: Vec<WireConst>,
     slabs: FxHashMap<Handle, Slab>,
+    /// `slabs` in submission order, grouped for the camera cull; built on the
+    /// first cull after a build or patch.
+    cull_index: std::sync::OnceLock<WireCullIndex>,
     /// Temporarily hidden Modified slabs. Grip drag blanks these but keeps their
     /// offsets so commit/cancel can restore the original submission order.
     vacant: FxHashMap<Handle, Slab>,
@@ -509,6 +512,21 @@ impl WireCullView {
         )
     }
 
+    /// Whether every box inside `bounds` is kept on screen (see
+    /// [`super::box_onscreen`]).
+    fn onscreen(&self, bounds: RunBounds) -> bool {
+        let [x0, y0, x1, y1] = bounds.aabb.map(f64::from);
+        let [z0, z1] = bounds.z.map(f64::from);
+        super::box_onscreen(
+            [x0, y0, z0, x1, y1, z1],
+            self.ignores_depth,
+            self.projection,
+            self.eye,
+            self.width,
+            self.height,
+        )
+    }
+
     fn check_patch(reuse: &mut Option<Self>, slab: &Slab, bounds: RunBounds) {
         if slab.inst_len != 0
             && reuse.is_some_and(|view| view.offscreen(slab.bounds) != view.offscreen(bounds))
@@ -630,6 +648,7 @@ impl WireArena {
             const_tail: self.const_tail,
             consts_cpu: self.consts_cpu.clone(),
             slabs: self.slabs.clone(),
+            cull_index: std::sync::OnceLock::new(),
             vacant: self.vacant.clone(),
             tombstoned: self.tombstoned,
             mesh_edge: self.mesh_edge,
@@ -942,6 +961,7 @@ impl WireArena {
             const_tail,
             consts_cpu,
             slabs,
+            cull_index: std::sync::OnceLock::new(),
             vacant: FxHashMap::default(),
             tombstoned: 0,
             mesh_edge,
@@ -969,6 +989,8 @@ impl WireArena {
         depth_map: &FxHashMap<u64, [f32; 2]>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
+        // Any slab may move, appear or go: the cull regroups them next time.
+        self.cull_index = std::sync::OnceLock::new();
         // Prepare and validate every visible run before mutating either GPU
         // buffer. Growing/shrinking a Modified slab used to tombstone the old
         // range and append a new one. Repeated live-polyline updates could then
@@ -1316,7 +1338,10 @@ impl WireArena {
                     clip_h,
                 )
             }
-            None => visible_wire_ranges(self.slabs.values().map(cull_slab), view_rot, eye, clip_w, clip_h),
+            None => self
+                .cull_index
+                .get_or_init(|| WireCullIndex::new(self.slabs.values().map(cull_slab)))
+                .visible(view_rot, eye, clip_w, clip_h),
         };
         if ranges.is_empty() {
             return vec![];
@@ -1363,6 +1388,7 @@ struct PackedWireArena {
     inst_cap: u32,
     inst_tail: u32,
     slabs: FxHashMap<Handle, Slab>,
+    cull_index: std::sync::OnceLock<WireCullIndex>,
     vacant: FxHashMap<Handle, Slab>,
     tombstoned: u32,
     mesh_edge: bool,
@@ -1430,6 +1456,115 @@ fn cull_slab(slab: &Slab) -> WireCullSlab {
     }
 }
 
+/// Slabs per cull chunk: on 600k POINT a few thousand bounds tests per camera
+/// move instead of 600k, while a chunk on the view's edge tests few slabs.
+const WIRE_CULL_CHUNK: usize = 256;
+
+/// The camera cull's view of an arena: its slabs in submission order, grouped
+/// into chunks of consecutive slabs with the bounds of all of them.
+///
+/// A chunk wholly off screen is skipped and one wholly on screen keeps every
+/// slab without testing them; only a chunk across the view's edge tests its
+/// slabs one by one. The slabs inside a chunk's bounds answer as the chunk
+/// does, so the ranges match a per-slab cull exactly, at a cost that follows
+/// the chunks rather than the entities (#4429). The instance buffer keeps its
+/// order: draw order is untouched.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct WireCullIndex {
+    slabs: Vec<WireCullSlab>,
+    /// Each chunk's slabs joined where they touch.
+    runs: Vec<(u32, u32)>,
+    chunks: Vec<WireCullChunk>,
+}
+
+#[derive(Debug)]
+struct WireCullChunk {
+    slabs: std::ops::Range<usize>,
+    runs: std::ops::Range<usize>,
+    bounds: RunBounds,
+}
+
+impl WireCullIndex {
+    pub fn new(slabs: impl Iterator<Item = WireCullSlab>) -> Self {
+        let mut slabs: Vec<WireCullSlab> = slabs.filter(|slab| slab.inst_len > 0).collect();
+        slabs.sort_unstable_by_key(|slab| slab.inst_off);
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        let mut chunks = Vec::with_capacity(slabs.len().div_ceil(WIRE_CULL_CHUNK));
+        for (index, group) in slabs.chunks(WIRE_CULL_CHUNK).enumerate() {
+            let first_run = runs.len();
+            let mut aabb = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+            let mut z = [f32::INFINITY, f32::NEG_INFINITY];
+            let mut bounded = true;
+            for slab in group {
+                let range = (slab.inst_off, slab.inst_off + slab.inst_len);
+                let joins = runs.len() > first_run && runs.last().is_some_and(|last| last.1 == range.0);
+                match runs.last_mut() {
+                    Some(last) if joins => last.1 = range.1,
+                    _ => runs.push(range),
+                }
+                bounded &= slab.aabb.iter().chain(&slab.z).all(|value| value.is_finite());
+                aabb = [
+                    aabb[0].min(slab.aabb[0]),
+                    aabb[1].min(slab.aabb[1]),
+                    aabb[2].max(slab.aabb[2]),
+                    aabb[3].max(slab.aabb[3]),
+                ];
+                z = [z[0].min(slab.z[0]), z[1].max(slab.z[1])];
+            }
+            if !bounded {
+                // A slab with no finite bounds is kept by every view; so is
+                // its chunk, whose slabs are then tested one by one.
+                aabb = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
+                z = [0.0, 0.0];
+            }
+            let start = index * WIRE_CULL_CHUNK;
+            chunks.push(WireCullChunk {
+                slabs: start..start + group.len(),
+                runs: first_run..runs.len(),
+                bounds: RunBounds { aabb, z },
+            });
+        }
+        Self { slabs, runs, chunks }
+    }
+
+    /// [`visible_wire_ranges`] over the indexed slabs.
+    pub fn visible(
+        &self,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        clip_w: u32,
+        clip_h: u32,
+    ) -> Vec<(u32, u32)> {
+        use crate::par::prelude::*;
+        let view = WireCullView::new(view_rot, eye, clip_w, clip_h);
+        let parts: Vec<Vec<(u32, u32)>> = self
+            .chunks
+            .par_iter()
+            .map(|chunk| {
+                if view.offscreen(chunk.bounds) {
+                    Vec::new()
+                } else if view.onscreen(chunk.bounds) {
+                    self.runs[chunk.runs.clone()].to_vec()
+                } else {
+                    self.slabs[chunk.slabs.clone()]
+                        .iter()
+                        .filter(|slab| {
+                            !view.offscreen(RunBounds {
+                                aabb: slab.aabb,
+                                z: slab.z,
+                            })
+                        })
+                        .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
+                        .collect()
+                }
+            })
+            .collect();
+        // Chunks follow the buffer, so the parts come out sorted by offset.
+        merge_wire_ranges(parts.into_iter().flatten().collect(), &[])
+    }
+}
+
 /// Ranges of the instance buffer that can reach the viewport, merged and capped
 /// so the draw stays a handful of calls. Slabs are visited in map order and the
 /// survivors sorted by offset, so the returned ranges keep submission order.
@@ -1470,7 +1605,13 @@ pub fn visible_wire_ranges_around(
         .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
         .collect();
     ranges.sort_unstable_by_key(|range| range.0);
+    merge_wire_ranges(ranges, barriers)
+}
 
+/// Visible instance ranges, sorted by offset, joined where they touch and
+/// capped so the draw stays a handful of calls; a gap over one of `barriers`
+/// is never closed.
+fn merge_wire_ranges(ranges: Vec<(u32, u32)>, barriers: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut merged: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
     for (start, end) in ranges {
         if let Some((_, previous_end)) = merged.last_mut() {
@@ -1616,6 +1757,7 @@ impl PackedWireArena {
             inst_cap,
             inst_tail,
             slabs,
+            cull_index: std::sync::OnceLock::new(),
             vacant: FxHashMap::default(),
             tombstoned: 0,
             mesh_edge,
@@ -1639,6 +1781,8 @@ impl PackedWireArena {
         depth_map: &FxHashMap<u64, [f32; 2]>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
+        // Any slab may move, appear or go: the cull regroups them next time.
+        self.cull_index = std::sync::OnceLock::new();
         let mut prepared: FxHashMap<Handle, PreparedPackedPatchRun> = FxHashMap::default();
         for &(handle, kind) in changes {
             let run = runs.get(&handle).map(Vec::as_slice).unwrap_or(&[]);
@@ -1829,14 +1973,10 @@ impl PackedWireArena {
         if self.inst_tail == 0 {
             return Vec::new();
         }
-        visible_wire_ranges(
-            self.slabs.values().map(cull_slab),
-            view_rot,
-            eye,
-            clip_w,
-            clip_h,
-        )
-        .into_iter()
+        self.cull_index
+            .get_or_init(|| WireCullIndex::new(self.slabs.values().map(cull_slab)))
+            .visible(view_rot, eye, clip_w, clip_h)
+            .into_iter()
         .map(|(start, end)| WireGpu {
             instance_buffer: self.inst_buf.clone(),
             first_instance: start,
@@ -2582,6 +2722,75 @@ mod tests {
         cam.projection = Projection::Perspective;
         let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
         (cam.view_proj_rte(bounds), cam.eye())
+    }
+
+    /// The chunked cull keeps exactly the ranges a per-slab cull keeps, in
+    /// plan, tilted, perspective and front views, near and far, with slabs in
+    /// drawing order along a path, scattered ones, empty ones, gaps in the
+    /// buffer and slabs with no finite bounds.
+    #[test]
+    fn the_chunked_cull_keeps_what_a_per_slab_cull_keeps() {
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut slabs = Vec::new();
+        let mut offset = 0u32;
+        for index in 0..5_000u32 {
+            let len = (next() * 6.0) as u32;
+            // Drawn along a path, as survey points and polylines are, with
+            // every twentieth slab thrown somewhere else.
+            let (x, y) = if index % 20 == 7 {
+                (next() * 20_000.0 - 10_000.0, next() * 20_000.0 - 10_000.0)
+            } else {
+                (index as f64 * 3.0 - 7_500.0, (index as f64 * 0.01).sin() * 400.0)
+            };
+            let size = next() * 8.0;
+            let aabb = if index % 997 == 3 {
+                [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY]
+            } else {
+                [x as f32, y as f32, (x + size) as f32, (y + size) as f32]
+            };
+            let z = if index % 3 == 0 {
+                [0.0, 0.0]
+            } else {
+                [-(next() * 5.0) as f32, (next() * 5.0) as f32]
+            };
+            slabs.push(cull_entry(offset, len, aabb, z));
+            // Tombstones and hidden runs leave gaps between live slabs.
+            offset += len + u32::from(index % 11 == 0) * 4;
+        }
+        // The arena hands its slabs over in map order.
+        let mut shuffled = slabs.clone();
+        shuffled.reverse();
+        let index = WireCullIndex::new(shuffled.iter().copied());
+
+        let views = [
+            plan_camera(glam::DVec3::ZERO, 20_000.0),
+            plan_camera(glam::DVec3::ZERO, 2_000.0),
+            plan_camera(glam::DVec3::new(-6_000.0, 100.0, 0.0), 300.0),
+            plan_camera(glam::DVec3::new(4_000.0, -300.0, 0.0), 40.0),
+            plan_camera(glam::DVec3::new(90_000.0, 0.0, 0.0), 10.0),
+            tilted_camera(glam::DVec3::ZERO, 3_000.0),
+            tilted_camera(glam::DVec3::new(2_000.0, 0.0, 0.0), 200.0),
+            perspective_camera(5_000.0),
+            perspective_camera(50.0),
+            front_camera(glam::DVec3::ZERO, 1_000.0),
+        ];
+        let mut kept_some = 0;
+        for (number, (view, eye)) in views.into_iter().enumerate() {
+            let chunked = index.visible(view, eye, 800, 600);
+            kept_some += usize::from(!chunked.is_empty());
+            assert_eq!(
+                chunked,
+                visible_wire_ranges(slabs.iter().copied(), view, eye, 800, 600),
+                "view {number}",
+            );
+        }
+        assert!(kept_some >= 8, "most views must keep something to compare");
     }
 
     fn cull_entry(inst_off: u32, inst_len: u32, aabb: [f32; 4], z: [f32; 2]) -> WireCullSlab {

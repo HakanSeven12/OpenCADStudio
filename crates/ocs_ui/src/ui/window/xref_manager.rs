@@ -1215,13 +1215,13 @@ impl XrefManagerPanel {
                 entry
                     .is_some_and(|e| e.key == state.row.key && e.saved_path == state.row.saved_path)
             });
-            // IFC decisions belong at the start of Details, before the
-            // generic file properties can push them outside a short palette.
-            let mut details = column![];
+            // Preserve the usual file-property order. IFC-specific drawing
+            // controls follow in the same scrolling Details pane; pending
+            // method actions remain visible in the footer and reference row.
+            let mut details = column![kit::band(details_pane(entry, doc))];
             if let Some(state) = extra {
                 details = details.push(kit::band(super::ifc_xref_details::content(state)));
             }
-            details = details.push(kit::band(details_pane(entry, doc)));
             let mut pane = column![pane_tabs, container(kit::scroll_area(details)).height(Fill)];
             if let Some(state) = extra {
                 pane = pane.push(super::ifc_xref_details::footer(state));

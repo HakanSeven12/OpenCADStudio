@@ -95,7 +95,9 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
         }
     }
     if state.loading {
-        return rows.push(body(crate::tr!("ifc-xref", "checking"))).into();
+        // The saved method and the person's draft choice are already known.
+        // Only source diagnostics and applying the choice await inspection.
+        rows = rows.push(body(crate::tr!("ifc-xref", "checking")));
     }
     if state.error.is_some() {
         rows = rows.push(warning(crate::tr!("ifc-xref", "inspection-failed")));
@@ -276,7 +278,7 @@ mod tests {
         }
     }
     #[test]
-    fn ifc_xref_method_is_visible_above_file_properties_in_the_real_palette() {
+    fn ifc_xref_method_follows_file_properties_in_the_real_palette() {
         use super::super::xref_manager::XrefManagerPanel;
         use crate::io::xref_model::{RefKind, ReferenceEntry};
         let _guard = crate::ui::headless_ui_lock();
@@ -304,7 +306,17 @@ mod tests {
                 0,
                 &doc,
             );
-            let mut ui = Simulator::with_size(iced::Settings::default(), (800., 500.), view);
+            let mut ui = Simulator::with_size(iced::Settings::default(), (800., 760.), view);
+            let properties_y = ui.find(crate::t!("Found At").as_ref()).unwrap().bounds().y;
+            let method_y = ui
+                .find(crate::tr!("ifc-xref", "used-method").as_str())
+                .unwrap()
+                .bounds()
+                .y;
+            assert!(
+                properties_y < method_y,
+                "the ordinary file properties precede IFC drawing controls"
+            );
             // Pick-list placeholders are not text selector targets in this
             // Iced version. Inspect the actual control bounds by stable ID.
             if legacy {
@@ -323,7 +335,7 @@ mod tests {
                 let target = ui.find(label.as_str()).unwrap();
                 let visible = target
                     .visible_bounds()
-                    .expect("IFC method must be visible without scrolling past file properties");
+                    .expect("IFC method fits below ordinary properties in a normal-height palette");
                 assert!(
                     visible.height + 0.01 >= target.bounds().height,
                     "clipped IFC method control: {label}"
@@ -401,14 +413,53 @@ mod tests {
             .any(|m| matches!(m, Message::Xref(XrefMsg::IfcApplyMethod(_)))));
     }
     #[test]
-    fn ifc_xref_loading_does_not_offer_a_choice_before_source_diagnostics_are_known() {
+    fn ifc_xref_loading_shows_method_and_accepts_a_draft_choice_before_source_diagnostics() {
         let _guard = crate::ui::headless_ui_lock();
         let mut state = state();
         state.loading = true;
-        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 460.), content(&state));
-        assert!(ui.find(crate::tr!("ifc-xref", "checking").as_str()).is_ok());
+        state.selected = None;
+        state.geometry_warning = false;
+        state.warnings.clear();
+        state.expected_dimensions = 0;
+        state.expected_points = 0;
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500., 600.), content(&state));
         assert!(ui
-            .find(crate::tr!("ifc-xref", "choose-method").as_str())
-            .is_err());
+            .find(crate::tr!("ifc-xref", "used-method").as_str())
+            .is_ok());
+        assert!(ui.find(crate::tr!("ifc-xref", "checking").as_str()).is_ok());
+        let picker = iced::widget::Id::new("ifc-drawing-method");
+        assert!(
+            ui.find(picker.clone()).is_ok(),
+            "method choice comes from saved metadata, not IFC preparation"
+        );
+        // This Iced menu draws options without text-selector operations.
+        // Its supported command-wheel gesture selects the last option and
+        // exercises the actual pick-list callback while inspection is pending.
+        let bounds = ui.find(picker).unwrap().bounds();
+        ui.point_at(bounds.center());
+        ui.simulate([
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(
+                iced::keyboard::Modifiers::COMMAND,
+            )),
+            iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                delta: iced::mouse::ScrollDelta::Lines { x: 0., y: 1. },
+            }),
+        ]);
+        assert!(ui.into_messages().any(|m| matches!(
+            m,
+            Message::Xref(XrefMsg::IfcMethodChoice(_, DrawingMethod::Current))
+        )));
+        state.selected = Some(DrawingMethod::Current);
+        let mut footer =
+            Simulator::with_size(iced::Settings::default(), (500., 100.), footer(&state));
+        footer
+            .click(crate::tr!("ifc-xref", "apply-reload").as_str())
+            .unwrap();
+        assert!(
+            !footer
+                .into_messages()
+                .any(|m| matches!(m, Message::Xref(XrefMsg::IfcApplyMethod(_)))),
+            "only applying waits for checked source consequences"
+        );
     }
 }

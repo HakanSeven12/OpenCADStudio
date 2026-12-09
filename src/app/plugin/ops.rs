@@ -169,9 +169,12 @@ pub(crate) fn declared_commands_of(
     #[cfg(test)]
     let from_process = from_process.or_else(|| {
         crate::plugin::writes::test_declarations(plugin_id).and_then(|text| {
-            serde_json::from_str::<serde_json::Value>(text)
-                .ok()
-                .map(|json| ops::parse_declared_commands(&json).0)
+            serde_json::from_str::<serde_json::Value>(text).ok().map(|json| {
+                ops::parse_declared_commands(&json, &|id| {
+                    crate::plugin::kinds::find_kind(id).is_some()
+                })
+                .0
+            })
         })
     });
     from_process.unwrap_or_default()
@@ -219,7 +222,9 @@ pub(crate) fn declared_commands_all(
             continue;
         }
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(text) {
-            let (commands, _) = ops::parse_declared_commands(&json);
+            let (commands, _) = ops::parse_declared_commands(&json, &|id| {
+                crate::plugin::kinds::find_kind(id).is_some()
+            });
             if !commands.is_empty() {
                 plugins.push((plugin_id, commands));
             }

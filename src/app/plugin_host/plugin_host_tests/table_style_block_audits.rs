@@ -17,6 +17,7 @@ fn audit_python_layer_table_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dir = std::env::temp_dir();
@@ -222,6 +223,7 @@ fn audit_python_text_and_dim_styles_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dir = std::env::temp_dir();
@@ -459,6 +461,7 @@ fn audit_python_blocks_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dir = std::env::temp_dir();
@@ -726,6 +729,7 @@ fn audit_python_block_contents_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dir = std::env::temp_dir();
@@ -931,6 +935,7 @@ fn audit_python_linetypes_and_layouts_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dir = std::env::temp_dir();

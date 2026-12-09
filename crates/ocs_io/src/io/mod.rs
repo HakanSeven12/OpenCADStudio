@@ -2334,12 +2334,14 @@ pub fn save_owned_as_version_atomic(
             let Some(expected) = expected_fingerprint else {
                 return Ok(());
             };
+            // A network share may not give a file one stable identity, so a
+            // path that no longer names the opened file is judged by its own
+            // fingerprint: a replaced drawing has other content (#4524).
             let current = match verify_reader {
-                Some(mut file) => match edit_lock::path_matches_file(path, &file) {
-                    Ok(true) => edit_lock::FileFingerprint::capture_from(&mut file),
-                    Ok(false) | Err(_) => return Err(SaveFailure::externally_modified(path)),
-                },
-                None => edit_lock::FileFingerprint::capture(path),
+                Some(mut file) if edit_lock::path_matches_file(path, &file).unwrap_or(false) => {
+                    edit_lock::FileFingerprint::capture_from(&mut file)
+                }
+                _ => edit_lock::FileFingerprint::capture(path),
             };
             match current {
                 Ok(current) if current == expected => Ok(()),
@@ -2370,6 +2372,9 @@ pub fn verify_save_destination(logical: &Path, physical: &Path) -> Result<(), Sa
         std::fs::canonicalize(physical),
     ) {
         (Ok(logical), Ok(physical)) if logical == physical => Ok(()),
+        // Some network and virtual drives cannot be resolved at all; the
+        // writer then got the path as given (#4524).
+        (Err(_), Err(_)) if logical == physical => Ok(()),
         _ => Err(SaveFailure::externally_modified(logical)),
     }
 }

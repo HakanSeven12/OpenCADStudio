@@ -4304,13 +4304,57 @@ pub fn strip_resolved_xref_content(doc: &mut Document) {
             .map(|e| e.common().handle)
             .filter(|h| *h != begin && *h != end)
             .collect();
-        for h in owned {
-            doc.remove_entity(h);
-        }
+        remove_entities(doc, owned);
         if let Some(br) = doc.block_records.get_mut(&name) {
             br.entity_handles.clear();
         }
         remove_dependent_symbols(doc, &name, false);
+    }
+}
+
+/// Remove many entities as [`Document::remove_entity`] removes each one.
+///
+/// `remove_entity` sweeps every object of the drawing for the ones the entity
+/// owns, so removing a large xref's content one entity at a time costs
+/// entities × objects (seconds on a cadastral map) and deep-copies each entity
+/// a save copy still shares. One pass over the objects finds the entities
+/// that own any; only those, and the Arch-capable extended entities whose
+/// anchored entities go with them, take `remove_entity`. Every other one
+/// leaves exactly as `remove_entity` would remove it, through
+/// [`Document::remove_entity_arc`].
+///
+/// This mirrors acadrust's `remove_entity` (its `owned_by` chain rule, 24
+/// steps deep, and `is_architecture_entity`, both crate-private): re-check it
+/// when acadrust changes them. An xref made mostly of extended entities still
+/// pays one object sweep for each of them.
+fn remove_entities(doc: &mut Document, handles: Vec<Handle>) {
+    let doomed: HashSet<Handle> = handles.iter().copied().collect();
+    let mut owners: HashSet<Handle> = HashSet::default();
+    for &object in doc.objects.keys() {
+        // The owner chain `remove_entity` follows, objects up to an entity.
+        let mut handle = object;
+        for _ in 0..24 {
+            let Some(owner) = doc.object_owner(handle) else {
+                break;
+            };
+            if doomed.contains(&owner) {
+                owners.insert(owner);
+                break;
+            }
+            if owner.is_null() || owner == handle {
+                break;
+            }
+            handle = owner;
+        }
+    }
+    for handle in handles {
+        let cascades = owners.contains(&handle)
+            || matches!(doc.get_entity(handle), Some(EntityType::Extended(_)));
+        if cascades {
+            doc.remove_entity(handle);
+        } else {
+            doc.remove_entity_arc(handle);
+        }
     }
 }
 
@@ -4350,9 +4394,7 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
         .filter(|e| dep_brs.contains(&e.common().owner_handle))
         .map(|e| e.common().handle)
         .collect();
-    for h in owned {
-        doc.remove_entity(h);
-    }
+    remove_entities(doc, owned);
     {
         use document::objects::ObjectType;
         let dead: Vec<Handle> = doc
@@ -5173,6 +5215,76 @@ mod tests {
     use super::{ensure_block_entities, merged_copies, strip_resolved_xref_content};
     use document::types::{Handle, Vector3};
     use document::EntityType;
+
+    /// Removing many entities at once leaves the drawing exactly as removing
+    /// each with `Document::remove_entity` does: the entities, the objects
+    /// they own through an owner chain (an extension dictionary and what it
+    /// holds), and nothing else; an extended entity takes the cascading path.
+    #[test]
+    fn bulk_removal_matches_removing_each_entity() {
+        use document::entities::{EntityCommon, ExtendedEntity, ExtendedEntityData};
+        use document::objects::{ObjectType, XRecord};
+        let mut doc = document::Document::new();
+        let model = doc.header.model_space_block_handle;
+        let mut handles = Vec::new();
+        for i in 0..300 {
+            let mut line = document::entities::Line::new();
+            line.end = Vector3::new(i as f64, 1.0, 0.0);
+            line.common.owner_handle = model;
+            handles.push(doc.add_entity(EntityType::Line(line)).unwrap());
+        }
+        // Every fifth line owns an extension dictionary holding a record.
+        for &line in handles.iter().step_by(5) {
+            let dictionary = doc.ensure_extension_dictionary(line);
+            let record = doc.allocate_handle();
+            let mut xrecord = XRecord::new();
+            (xrecord.handle, xrecord.owner) = (record, dictionary);
+            doc.objects.insert(record, ObjectType::XRecord(xrecord));
+        }
+        let mut camera = EntityCommon::new();
+        camera.owner_handle = model;
+        let camera = doc
+            .add_entity(EntityType::Extended(Box::new(ExtendedEntity {
+                common: camera,
+                data: ExtendedEntityData::Camera {
+                    view_handle: Handle::NULL,
+                },
+            })))
+            .unwrap();
+        // A record no removed entity owns stays.
+        let kept_record = doc.allocate_handle();
+        let mut xrecord = XRecord::new();
+        (xrecord.handle, xrecord.owner) = (kept_record, model);
+        doc.objects.insert(kept_record, ObjectType::XRecord(xrecord));
+        // Every other line (half of the owners) and the camera go.
+        let mut doomed: Vec<Handle> = handles.iter().copied().step_by(2).collect();
+        doomed.push(camera);
+
+        let mut each = doc.clone();
+        for &handle in &doomed {
+            each.remove_entity(handle);
+        }
+        let mut bulk = doc.clone();
+        super::remove_entities(&mut bulk, doomed.clone());
+
+        let entity_handles = |d: &document::Document| {
+            let mut v: Vec<u64> = d.entities().map(|e| e.common().handle.value()).collect();
+            v.sort_unstable();
+            v
+        };
+        let object_handles = |d: &document::Document| {
+            let mut v: Vec<u64> = d.objects.keys().map(|h| h.value()).collect();
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(entity_handles(&bulk), entity_handles(&each));
+        assert_eq!(object_handles(&bulk), object_handles(&each));
+        assert_eq!(entity_handles(&bulk).len(), 150);
+        assert!(doomed.iter().all(|h| bulk.get_entity(*h).is_none()));
+        assert!(bulk.objects.contains_key(&kept_record));
+        // The owners that stay keep their dictionary and record.
+        assert_eq!(object_handles(&bulk).len(), object_handles(&doc).len() - 30 * 2);
+    }
 
     /// A host with a dimension association on the line of a DWG xref, as a
     /// session leaves it: the INSERT that places the xref, then the host's

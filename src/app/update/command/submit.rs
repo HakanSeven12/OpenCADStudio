@@ -3,6 +3,7 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_command_submit(&mut self) -> Task<Message> {
+        let typed_spaces = std::mem::take(&mut self.command_line.typed_spaces);
         if self.table_edit_ui.table_cell_editor.is_some() {
             if self.field_dialogs.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
@@ -483,7 +484,8 @@ impl OpenCADStudio {
             let raw = self.command_line.input.clone();
             if !raw.trim().starts_with('(') {
                 let toks: Vec<String> = raw.split_whitespace().map(String::from).collect();
-                if toks.len() > 1 && !wants_spaces {
+                // Spaces typed as part of one entry keep the line whole.
+                if toks.len() > 1 && !wants_spaces && !typed_spaces {
                     self.command_line.input.clear();
                     if self.tabs[i].active_cmd.is_some() {
                         let mut tasks = Vec::new();

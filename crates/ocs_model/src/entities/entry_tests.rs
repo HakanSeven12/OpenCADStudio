@@ -36,6 +36,7 @@ fn conventions_round_trip() {
         arithmetic_needs_equals: true,
         check_units: false,
         trig_unit: TrigUnit::Radians,
+        space_types_a_space: true,
     };
     set_entry_conventions(changed);
     assert_eq!(stored_entry_conventions(), changed);

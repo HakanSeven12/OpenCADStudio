@@ -1339,6 +1339,7 @@ mod tests {
             arithmetic_needs_equals: true,
             check_units: false,
             trig_unit: TrigUnit::Radians,
+            space_types_a_space: true,
         };
         let mut cfg = old;
         cfg.settings.typed_numbers = changed;

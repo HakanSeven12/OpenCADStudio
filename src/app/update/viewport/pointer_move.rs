@@ -2177,30 +2177,25 @@ impl OpenCADStudio {
                 }
             }
 
-            // Solid-face snaps (Nearest/Perpendicular to face): live
-            // mesh-triangle evaluation merged priority-aware with the wire
-            // snap above. Gated like ordinary point picks; the helper itself
-            // no-ops unless a face mode is on.
+            // Solid mesh snaps (Nearest/Perpendicular to face, and Nearest,
+            // Perpendicular and rim Centre on drawn solid edges): live mesh
+            // evaluation merged priority-aware with the wire snap above.
+            // Gated like ordinary point picks.
             if !needs_entity
                 && !is_gathering
                 && !needs_structure
                 && !needs_tan
                 && !free_point
-                && (self
-                    .snapper
-                    .is_on_3d(crate::snap::SnapType::FacePerpendicular)
-                    || self.snapper.is_on_3d(crate::snap::SnapType::NearestFace))
+                && self.snapper.solid_mesh_modes().any()
             {
-                let face_hit = self.tabs[i].scene.solid_face_snaps_with_clip(
+                let face_hit = self.tabs[i].scene.solid_mesh_snaps(
                     p,
                     view_rot,
                     eye,
                     bounds,
                     self.snapper.osnap_radius_px,
                     self.point_input.last_point,
-                    self.snapper
-                        .is_on_3d(crate::snap::SnapType::FacePerpendicular),
-                    self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
+                    self.snapper.solid_mesh_modes(),
                     self.snapper.viewport_clip(),
                 );
                 if face_hit.is_some() {

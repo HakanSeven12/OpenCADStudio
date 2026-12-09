@@ -3,6 +3,7 @@
 //! and logic are `ui::window::quick_calc`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use glam::DVec3;
@@ -16,50 +17,102 @@ use crate::ui::dock::PanelId;
 use crate::ui::window::quick_calc::{FormMsg, QuickCalcMsg, VarMsg, INPUT_ID};
 use crate::ui::command_line::CommandLineMsg;
 
+/// The drawing header's numeric system variables, by the names QuickCalc and
+/// the typed-entry reader's `getvar(...)` know them, in the order
+/// [`header_numbers`] gives their values.
+const HEADER_NUMBERS: [&str; 34] = [
+    "lunits",
+    "luprec",
+    "aunits",
+    "auprec",
+    "angbase",
+    "angdir",
+    "insunits",
+    "measurement",
+    "ltscale",
+    "celtscale",
+    "textsize",
+    "filletrad",
+    "chamfera",
+    "chamferb",
+    "pdmode",
+    "pdsize",
+    "plinewid",
+    "tracewid",
+    "sketchinc",
+    "thickness",
+    "elevation",
+    "dimscale",
+    "mirrtext",
+    "osmode",
+    "userr1",
+    "userr2",
+    "userr3",
+    "userr4",
+    "userr5",
+    "useri1",
+    "useri2",
+    "useri3",
+    "useri4",
+    "useri5",
+];
+
+/// The values of [`HEADER_NUMBERS`]: a few dozen numbers, cheap to read on
+/// every update.
+fn header_numbers(h: &document::document::HeaderVariables) -> [f64; 34] {
+    let i = |v: i16| f64::from(v);
+    [
+        i(h.linear_unit_format),
+        i(h.linear_unit_precision),
+        i(h.angular_unit_format),
+        i(h.angular_unit_precision),
+        h.angle_base,
+        i(h.angle_direction),
+        i(h.insertion_units),
+        i(h.measurement),
+        h.linetype_scale,
+        h.current_entity_linetype_scale,
+        h.text_height,
+        h.fillet_radius,
+        h.chamfer_distance_a,
+        h.chamfer_distance_b,
+        i(h.point_display_mode),
+        h.point_display_size,
+        h.polyline_width,
+        h.trace_width,
+        h.sketch_increment,
+        h.thickness,
+        h.elevation,
+        h.dim_scale,
+        f64::from(u8::from(h.mirror_text)),
+        f64::from(h.object_snap_mode),
+        h.user_real1,
+        h.user_real2,
+        h.user_real3,
+        h.user_real4,
+        h.user_real5,
+        i(h.user_int1),
+        i(h.user_int2),
+        i(h.user_int3),
+        i(h.user_int4),
+        i(h.user_int5),
+    ]
+}
+
 /// The drawing's system variables `getvar` can read, as of now.
 pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
     let h = &tab.scene.session.document.header;
     let n = |v: f64| SysVar::Number(v);
     let i = |v: i16| SysVar::Number(f64::from(v));
-    let mut map: HashMap<&'static str, SysVar> = HashMap::from([
-        ("lunits", i(h.linear_unit_format)),
-        ("luprec", i(h.linear_unit_precision)),
-        ("aunits", i(h.angular_unit_format)),
-        ("auprec", i(h.angular_unit_precision)),
-        ("angbase", n(h.angle_base)),
-        ("angdir", i(h.angle_direction)),
-        ("insunits", i(h.insertion_units)),
-        ("measurement", i(h.measurement)),
-        ("ltscale", n(h.linetype_scale)),
-        ("celtscale", n(h.current_entity_linetype_scale)),
-        ("textsize", n(h.text_height)),
-        ("filletrad", n(h.fillet_radius)),
-        ("chamfera", n(h.chamfer_distance_a)),
-        ("chamferb", n(h.chamfer_distance_b)),
-        ("pdmode", i(h.point_display_mode)),
-        ("pdsize", n(h.point_display_size)),
-        ("plinewid", n(h.polyline_width)),
-        ("tracewid", n(h.trace_width)),
-        ("sketchinc", n(h.sketch_increment)),
-        ("thickness", n(h.thickness)),
-        ("elevation", n(h.elevation)),
-        ("dimscale", n(h.dim_scale)),
-        ("mirrtext", n(f64::from(u8::from(h.mirror_text)))),
-        ("osmode", n(f64::from(h.object_snap_mode))),
+    let mut map: HashMap<&'static str, SysVar> = HEADER_NUMBERS
+        .into_iter()
+        .zip(header_numbers(h).map(n))
+        .collect();
+    map.extend([
         (
             "matchmode",
             n(f64::from(crate::entities::match_props::match_mode())),
         ),
-        ("userr1", n(h.user_real1)),
-        ("userr2", n(h.user_real2)),
-        ("userr3", n(h.user_real3)),
-        ("userr4", n(h.user_real4)),
-        ("userr5", n(h.user_real5)),
-        ("useri1", i(h.user_int1)),
-        ("useri2", i(h.user_int2)),
-        ("useri3", i(h.user_int3)),
-        ("useri4", i(h.user_int4)),
-        ("useri5", i(h.user_int5)),
         ("clayer", SysVar::Text),
         ("ctextstyle", SysVar::Text),
         ("celtype", SysVar::Text),
@@ -77,6 +130,47 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
         map.insert("extmax", SysVar::Point(max.as_dvec3()));
     }
     SysVars(Arc::new(move |name: &str| map.get(name).copied()))
+}
+
+/// What the typed-entry reader's `$name`, `ans` and `getvar(...)` read:
+/// QuickCalc's variables and last answer, and the drawing's numeric system
+/// variables. The reader runs where the app is not at hand, so it reads this
+/// copy, which [`OpenCADStudio::refresh_entry_lookups`] keeps current.
+struct EntryLookups {
+    variables: HashMap<String, f64>,
+    ans: Option<f64>,
+    numbers: [f64; 34],
+}
+
+impl crate::entities::entry::EntryHost for EntryLookups {
+    fn variable(&self, name: &str) -> Option<f64> {
+        // QuickCalc keeps a name lowercase and without its `$`.
+        let name = name.trim_start_matches('$').to_ascii_lowercase();
+        self.variables.get(&name).copied()
+    }
+
+    fn ans(&self) -> Option<f64> {
+        self.ans
+    }
+
+    fn sysvar(&self, name: &str) -> Option<f64> {
+        let name = name.to_ascii_lowercase();
+        HEADER_NUMBERS
+            .iter()
+            .position(|known| *known == name)
+            .map(|index| self.numbers[index])
+    }
+}
+
+/// Bumped by every QuickCalc message: a variable or `ans` may have changed.
+static QUICK_CALC_REVISION: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// The QuickCalc revision and header numbers the entry lookups were last
+    /// built from. Per thread: the app updates on one thread, and the apps
+    /// that tests run side by side each keep their own.
+    static LOOKUPS_BUILT_FROM: std::cell::Cell<Option<(u64, [f64; 34])>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Millimetres per drawing unit; a unitless drawing counts as millimetres.
@@ -140,6 +234,41 @@ impl OpenCADStudio {
             width,
             chrome,
         )
+    }
+
+    /// Rebuilds the typed-entry reader's lookups when QuickCalc or the
+    /// drawing's numeric system variables changed since they were built. Runs
+    /// on every update, so it compares a few dozen numbers and builds nothing
+    /// when they are the same.
+    pub(in crate::app) fn refresh_entry_lookups(&self) {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return;
+        };
+        let numbers = header_numbers(&tab.scene.session.document.header);
+        let key = (QUICK_CALC_REVISION.load(Ordering::Relaxed), numbers);
+        if LOOKUPS_BUILT_FROM.get() == Some(key) {
+            return;
+        }
+        // Variables and `ans` only: the system variables come from `numbers`,
+        // and QuickCalc's own map measures the drawing's extents, work an
+        // update must not do.
+        let ctx = self.palettes.quick_calc.context(base_unit(tab), None);
+        let number = |value: &crate::calc::Value| match value {
+            crate::calc::Value::Number(n) => Some(*n),
+            crate::calc::Value::Point(_) => None,
+        };
+        let variables = ctx
+            .vars
+            .iter()
+            .filter_map(|(name, value)| Some((name.clone(), number(value)?)))
+            .collect();
+        let ans = ctx.ans.as_ref().and_then(number);
+        crate::entities::entry::set_entry_host(Some(Arc::new(EntryLookups {
+            variables,
+            ans,
+            numbers,
+        })));
+        LOOKUPS_BUILT_FROM.set(Some(key));
     }
 
     fn quick_calc_context(&self) -> CalcContext {
@@ -215,6 +344,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_quick_calc(&mut self, msg: QuickCalcMsg) -> Task<Message> {
+        QUICK_CALC_REVISION.fetch_add(1, Ordering::Relaxed);
         use crate::ui::window::quick_calc::{QuickCalcEffect as Effect, QuickCalcPalette};
         // Only the messages that evaluate the input build the context: every
         // variable and the drawing's system variables, waste for a keystroke.

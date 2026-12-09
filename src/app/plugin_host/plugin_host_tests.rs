@@ -738,6 +738,7 @@ fn run_mesh_lifecycle(case: &MeshCase) {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1687,6 +1688,7 @@ fn audit_python_ole2frame_creation_rules_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1832,6 +1834,7 @@ fn audit_python_viewport_ids_and_scale_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -2056,6 +2059,7 @@ fn modify_wrappers_audit_body() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dir = std::env::temp_dir();
@@ -2465,6 +2469,7 @@ fn audit_python_nested_input_is_validated_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let script = std::env::temp_dir().join(format!("ocs_nested_{}.py", std::process::id()));
@@ -2665,6 +2670,7 @@ fn audit_python_raster_image_definition_linkage_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let script = dir.join(format!("ocs_link_{}.py", std::process::id()));
@@ -2810,6 +2816,7 @@ fn staged_python_point_pick_and_cancel_over_real_ipc() {
                 &mut host,
                 crate::plugin::v4_support::notification_handler(),
                 None,
+        &crate::plugin::external::plugin_kind_check,
             )
             .expect("spawn staged Python plugin"),
         )
@@ -2981,6 +2988,7 @@ else:
                 &mut host,
                 crate::plugin::v4_support::notification_handler(),
                 None,
+        &crate::plugin::external::plugin_kind_check,
             )
             .expect("spawn staged Python plugin"),
         )
@@ -3158,6 +3166,7 @@ fn staged_python_tabs_isolate_tokens_and_notifications() {
                 &mut host,
                 crate::plugin::v4_support::notification_handler(),
                 None,
+        &crate::plugin::external::plugin_kind_check,
             )
             .expect("spawn staged Python plugin"),
         )
@@ -4394,6 +4403,9 @@ fn parametric_staging_refusals_change_nothing_and_record_no_steps() {
 
 mod quad_panels;
 
+pub(super) mod context_menu;
+pub(super) mod double_click;
+
 // ── API v14: plugin class objects ──────────────────────────────────────
 
 /// Becomes the owner plugin in these tests: the in-process sink installs
@@ -5488,6 +5500,7 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .expect("spawn bundled opencad.lisp_and_ide runner");
 
@@ -5575,6 +5588,8 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
 }
 
 mod plugin_panels;
+
+mod plugin_bindings;
 
 mod language_restart;
 
@@ -11821,7 +11836,7 @@ fn declared_schema_limits_agree_between_the_load_parse_and_the_run_check() {
     // The two decisions for one schema: the load parse keeps or drops the
     // command, the host's limit check passes or refuses the schema.
     let decisions = |schema: &serde_json::Value| {
-        let (commands, problems) = parse_declared_commands(&declarations_of(schema));
+        let (commands, problems) = parse_declared_commands(&declarations_of(schema), &|_| true);
         let load = if commands.len() == 1 {
             assert!(problems.is_empty(), "{problems:?}");
             true
@@ -11922,6 +11937,7 @@ fn declared_command_parse_keeps_multi_byte_text_and_counts_characters() {
     use ocs_plugin_api::ops::{MAX_OP_ID_LEN, parse_declared_commands};
     let (commands, problems) = parse_declared_commands(
         &serde_json::from_str::<serde_json::Value>(TEST_MULTIBYTE_DECLARATIONS).unwrap(),
+        &|_| true,
     );
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(commands.len(), 1);
@@ -11937,11 +11953,11 @@ fn declared_command_parse_keeps_multi_byte_text_and_counts_characters() {
         })
     };
     let (commands, problems) =
-        parse_declared_commands(&declaration_of("ä".repeat(MAX_OP_ID_LEN)));
+        parse_declared_commands(&declaration_of("ä".repeat(MAX_OP_ID_LEN)), &|_| true);
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(commands[0].id, "ä".repeat(MAX_OP_ID_LEN));
     let (commands, problems) =
-        parse_declared_commands(&declaration_of("ä".repeat(MAX_OP_ID_LEN + 1)));
+        parse_declared_commands(&declaration_of("ä".repeat(MAX_OP_ID_LEN + 1)), &|_| true);
     assert!(commands.is_empty());
     assert!(
         problems[0].contains("longer than 128 characters"),
@@ -12124,6 +12140,7 @@ fn op_invoke_commands_read_bounds_an_answer_that_would_exceed_the_response_cap()
     // The premise: the big plugin's full answer does not fit the frame.
     let (big_commands, problems) = ocs_plugin_api::ops::parse_declared_commands(
         &serde_json::from_str::<serde_json::Value>(big).unwrap(),
+        &|_| true,
     );
     assert!(problems.is_empty(), "{problems:?}");
     let full = ocs_plugin_api::ops::commands_response(

@@ -299,12 +299,12 @@ fn format_signed_angle(value_rad: f64) -> String {
         1 => dms(value_rad.to_degrees(), prec),
         2 => {
             let g = value_rad.to_degrees() / 0.9;
-            format!("{:.*}g", prec, g)
+            format!("{}g", fixed(g, prec))
         }
-        3 => format!("{:.*}r", prec, value_rad),
+        3 => format!("{}r", fixed(value_rad, prec)),
         4 => surveyor(value_rad, prec),
         // Decimal degrees carry no mark.
-        _ => trailing_zeros(format!("{:.*}", prec, value_rad.to_degrees()), ctx.dimzin),
+        _ => trailing_zeros(fixed(value_rad.to_degrees(), prec), ctx.dimzin),
     }
 }
 
@@ -1579,6 +1579,23 @@ mod angle_format_tests {
         assert_eq!(shown(1, 2, 45.99999), "46d0'");
         assert_eq!(shown(1, 4, 45.5), "45d30'0\"");
         assert_eq!(shown(1, 6, 45.9999), "45d59'59.64\"");
+    }
+
+    /// An angle halfway between two values at AUPREC rounds away from zero,
+    /// as the drawing's lengths and areas do: 22.5° at no decimals reads 23,
+    /// not 22 beside a 2.5 length reading 3.
+    #[test]
+    fn decimal_angle_ties_round_away_from_zero() {
+        assert_eq!(shown(0, 0, 22.5), "23");
+        assert_eq!(shown(0, 0, -22.5), "-23");
+        assert_eq!(shown(0, 1, 200.25), "200.3");
+        // 20.25° is 22.5 grads.
+        assert_eq!(shown(2, 0, 20.25), "23g");
+        assert_eq!(shown(3, 1, 0.25f64.to_degrees()), "0.3r");
+        assert_eq!(shown(3, 0, 2.5f64.to_degrees()), "3r");
+        // Values that are not ties keep their reading.
+        assert_eq!(shown(0, 0, 22.4), "22");
+        assert_eq!(shown(0, 2, 26.565051177), "26.57");
     }
 
     #[test]

@@ -72,9 +72,84 @@ fn kind(records: &Records) -> i64 {
     dxf_i64(records, 70).unwrap_or(0) & 7
 }
 
+/// The dimension variables one dimension overrides: the `ACAD` XDATA record that starts
+/// with "DSTYLE" and lists (variable group code, typed value) pairs between braces.
+const DSTYLE_APP: &str = "ACAD";
+const DSTYLE_TAG: &str = "DSTYLE";
+/// DIMTXT, the text height, in the style's groups and in an override list.
+const DIMTXT_CODE: i16 = 140;
+
+type Override = (i16, (i16, DxfValue));
+
+fn dstyle_record(br: &dyn CadBridge, handle: u64) -> Option<Records> {
+    let records = br.ent_get(handle, Some(&[DSTYLE_APP.to_string()])).ok()?;
+    records.into_iter().find_map(|(code, value)| match value {
+        DxfValue::XData(apps) if code == -3 => {
+            apps.into_iter().find(|(app, _)| app.eq_ignore_ascii_case(DSTYLE_APP)).map(|(_, r)| r)
+        }
+        _ => None,
+    })
+}
+
+/// The overrides in a record, `None` when the record is not a DSTYLE list.
+fn dstyle_overrides(record: &Records) -> Option<Vec<Override>> {
+    match record.first() {
+        Some((1000, DxfValue::Str(tag))) if tag == DSTYLE_TAG => {}
+        _ => return None,
+    }
+    let mut out = Vec::new();
+    let mut it = record[1..].iter().filter(|(c, _)| *c != 1002);
+    while let Some((code, value)) = it.next() {
+        if *code != 1070 {
+            continue;
+        }
+        let (Some(var), Some(typed)) = (match value {
+            DxfValue::Int(n) => i16::try_from(*n).ok(),
+            _ => None,
+        }, it.next()) else {
+            break;
+        };
+        out.push((var, typed.clone()));
+    }
+    Some(out)
+}
+
+fn dstyle_record_from(overrides: &[Override]) -> Records {
+    let mut record = vec![(1000, DxfValue::Str(DSTYLE_TAG.into())), (1002, DxfValue::Str("{".into()))];
+    for (var, typed) in overrides {
+        record.push((1070, DxfValue::Int(i64::from(*var))));
+        record.push(typed.clone());
+    }
+    record.push((1002, DxfValue::Str("}".into())));
+    record
+}
+
+/// The text height of a dimension: its own override, else its style's, else DIMTXT.
+fn text_height(br: &dyn CadBridge, handle: u64, records: &Records) -> f64 {
+    let own = dstyle_record(br, handle)
+        .as_ref()
+        .and_then(dstyle_overrides)
+        .and_then(|list| list.into_iter().find(|(var, _)| *var == DIMTXT_CODE))
+        .and_then(|(_, (_, value))| match value {
+            DxfValue::Real(r) => Some(r),
+            DxfValue::Int(n) => Some(n as f64),
+            _ => None,
+        });
+    own.or_else(|| {
+        let style = dxf_str(records, 3)?;
+        dxf_f64(&br.tbl_search("DIMSTYLE", style)?, DIMTXT_CODE)
+    })
+    .or_else(|| match br.get_var("DIMTXT") {
+        Ok(DxfValue::Real(r)) => Some(r),
+        Ok(DxfValue::Int(n)) => Some(n as f64),
+        _ => None,
+    })
+    .unwrap_or(0.0)
+}
+
 pub(crate) fn has_property(records: &Records, prop: &str, write: bool) -> bool {
     match prop {
-        "TEXTSTRING" | "TEXTOVERRIDE" | "TEXTROTATION" | "STYLENAME" => true,
+        "TEXTSTRING" | "TEXTOVERRIDE" | "TEXTROTATION" | "STYLENAME" | "TEXTHEIGHT" => true,
         "MEASUREMENT" => !write,
         "EXTLINE1POINT" | "EXTLINE2POINT" => kind(records) <= 1,
         "ROTATION" => kind(records) == 0,
@@ -83,7 +158,7 @@ pub(crate) fn has_property(records: &Records, prop: &str, write: bool) -> bool {
 }
 
 /// `None`: not a property of its own, the common ones answer.
-pub(crate) fn get_property(records: &Records, prop: &str) -> Option<Value> {
+pub(crate) fn get_property(br: &dyn CadBridge, handle: u64, records: &Records, prop: &str) -> Option<Value> {
     if prop == "OBJECTNAME" {
         return match kind(records) {
             0 => Some(Value::Str("AcDbRotatedDimension".into())),
@@ -103,6 +178,7 @@ pub(crate) fn get_property(records: &Records, prop: &str) -> Option<Value> {
     let text = |code| Value::Str(dxf_str(records, code).unwrap_or("").to_string());
     let point = |code| pt_to_lisp(dxf_pt(records, code).unwrap_or([0.0; 3]));
     Some(match prop {
+        "TEXTHEIGHT" => Value::Real(text_height(br, handle, records)),
         "STYLENAME" => text(3),
         "MEASUREMENT" => real(42),
         "TEXTROTATION" => real(53),
@@ -116,6 +192,7 @@ pub(crate) fn get_property(records: &Records, prop: &str) -> Option<Value> {
 /// The group a new value goes to. `None`: not a property of its own.
 pub(crate) fn put_property(
     br: &dyn CadBridge,
+    handle: u64,
     records: &Records,
     prop: &str,
     val: &Value,
@@ -135,6 +212,25 @@ pub(crate) fn put_property(
                     return Err(LispError::Cad(format!("Dimension style '{}' not found", style)));
                 }
                 (3, DxfValue::Str(style))
+            }
+            "TEXTHEIGHT" => {
+                let height = val_to_f64(val)?;
+                if !height.is_finite() || height <= 0.0 {
+                    return Err(LispError::Cad("The text height must be greater than zero".into()));
+                }
+                // Only this dimension's own DIMTXT changes; the other overrides stay.
+                let mut overrides = match dstyle_record(br, handle) {
+                    None => Vec::new(),
+                    Some(record) => dstyle_overrides(&record).ok_or_else(|| {
+                        LispError::Cad("This dimension's ACAD data is not a dimension variable list".into())
+                    })?,
+                };
+                let typed = (1040, DxfValue::Real(height));
+                match overrides.iter_mut().find(|(var, _)| *var == DIMTXT_CODE) {
+                    Some(slot) => slot.1 = typed,
+                    None => overrides.push((DIMTXT_CODE, typed)),
+                }
+                (-3, DxfValue::XData(vec![(DSTYLE_APP.to_string(), dstyle_record_from(&overrides))]))
             }
             "TEXTROTATION" => (53, DxfValue::Real(val_to_f64(val)?)),
             "ROTATION" => (50, DxfValue::Real(val_to_f64(val)?)),

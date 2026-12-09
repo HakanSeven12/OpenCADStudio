@@ -242,6 +242,58 @@ impl OpenCADStudio {
         letter_continues_unit(&typed, kind, &options).then_some(a)
     }
 
+    /// Whether a space typed now is part of the entry, not its end: the
+    /// user's "Typed numbers" choice, at a step that reads a point, a
+    /// distance or an angle. Other steps (names, selection, free text) keep
+    /// their own rule for the space.
+    pub(in crate::app) fn space_types_into_entry(&self) -> bool {
+        let i = self.active_tab;
+        crate::entities::entry::entry_conventions().space_types_a_space
+            && self.tabs[i].active_cmd.is_some()
+            && !self.is_free_text_active()
+            && self.point_modifier_step(i)
+    }
+
+    /// The space key with the viewport focused (`COMMANDSPACE`): with the
+    /// "Typed numbers" choice, put the space into the entry being typed (the
+    /// focused dynamic input field, or the command line) and say so. An
+    /// empty entry takes no space: the key ends it, as Enter does.
+    pub(super) fn type_space_into_entry(&mut self) -> bool {
+        if !self.space_types_into_entry() {
+            return false;
+        }
+        let i = self.active_tab;
+        let grip_copy = self.tabs[i]
+            .active_grip
+            .as_ref()
+            .is_some_and(|grip| grip.mode.uses_scalar_dynamic_input());
+        if self.prefs.dyn_input
+            && !self.tabs[i].dyn_fields.is_empty()
+            && (self.command_line.input.is_empty() || grip_copy)
+        {
+            let a = self.tabs[i]
+                .dyn_active
+                .min(self.tabs[i].dyn_fields.len() - 1);
+            if let Some(buffer) = self.tabs[i].dyn_fields[a]
+                .buffer
+                .as_mut()
+                .filter(|b| !b.trim().is_empty())
+            {
+                buffer.push(' ');
+                if grip_copy {
+                    self.command_line.input.push(' ');
+                }
+                return true;
+            }
+        }
+        if self.command_line.input.trim().is_empty() {
+            return false;
+        }
+        self.command_line.input.push(' ');
+        self.command_line.typed_spaces = true;
+        true
+    }
+
     pub(super) fn on_command_backspace(&mut self) -> Task<Message> {
         if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
             self.mtext_backspace();
@@ -998,3 +1050,5 @@ mod tablestyle_buffer_tests;
 mod tablestyle_ribbon_tests;
 #[cfg(test)]
 mod transparency_property_tests;
+#[cfg(test)]
+mod typed_space_tests;

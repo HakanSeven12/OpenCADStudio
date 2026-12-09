@@ -1280,27 +1280,22 @@ impl OpenCADStudio {
                         snap_hit = merged;
                     }
                 }
-                // Solid-face snaps (Nearest/Perpendicular to face), mirroring
+                // Solid mesh snaps (faces and drawn solid edges), mirroring
                 // the cursor-move pass so click and preview agree. Merged
                 // before the accepted-snap record so face sources associate.
                 if !needs_entity_click
                     && !needs_tan
                     && !free_point
-                    && (self
-                        .snapper
-                        .is_on_3d(crate::snap::SnapType::FacePerpendicular)
-                        || self.snapper.is_on_3d(crate::snap::SnapType::NearestFace))
+                    && self.snapper.solid_mesh_modes().any()
                 {
-                    let face_hit = self.tabs[i].scene.solid_face_snaps_with_clip(
+                    let face_hit = self.tabs[i].scene.solid_mesh_snaps(
                         p,
                         view_rot,
                         eye,
                         bounds,
                         self.snapper.osnap_radius_px,
                         self.point_input.last_point,
-                        self.snapper
-                            .is_on_3d(crate::snap::SnapType::FacePerpendicular),
-                        self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
+                        self.snapper.solid_mesh_modes(),
                         self.snapper.viewport_clip(),
                     );
                     if face_hit.is_some() {

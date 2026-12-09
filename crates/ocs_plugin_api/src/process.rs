@@ -45,6 +45,7 @@ use crate::ribbon::owned::{OwnedPluginManifest, OwnedRibbonGroup as OwnedRibbonG
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 
+mod entity_hooks;
 mod manager;
 mod v4;
 pub use manager::{
@@ -513,7 +514,7 @@ fn base_max_floor(base: Duration, kind: &'static str) -> Duration {
         | "GetRibbonTabs"
         | "GetRibbonTitle"
         | "GetDeclarations" => Duration::from_secs(5),
-        "Dispatch" | "CustomGripSettle" => Duration::from_secs(10),
+        "Dispatch" | "CustomGripSettle" | "DoubleClick" | "ContextMenu" => Duration::from_secs(10),
         "InteractiveEvent" | "GetPrompt" | "NeedsEntityPick" | "CustomGripBegin"
         | "CustomGripCancel" => Duration::from_secs(2),
         "CursorMove" | "CustomGripMove" => Duration::from_millis(500),
@@ -588,6 +589,8 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::ListTools => "ListTools",
         HostRequest::CallTool { .. } => "CallTool",
         HostRequest::GetInputKind { .. } => "GetInputKind",
+        HostRequest::DoubleClick { .. } => "DoubleClick",
+        HostRequest::ContextMenu { .. } => "ContextMenu",
         HostRequest::Shutdown => "Shutdown",
     }
 }
@@ -716,6 +719,7 @@ impl PluginProcess {
         host: &mut dyn HostApi,
         notification_handler: NotificationHandler,
         expected_plugin_id: Option<&str>,
+        known_kind: &dyn Fn(&str) -> bool,
     ) -> Result<Self, PluginError> {
         let socket_name = generate_socket_name();
         let socket_name_ref: interprocess::local_socket::Name = socket_name
@@ -952,10 +956,12 @@ impl PluginProcess {
             // too (API v47, S07): a command that fails validation is dropped
             // with one error line for the plugin — the channel the
             // record-write gate reports its problems through — and never
-            // stops the other commands or the plugin.
+            // stops the other commands or the plugin. `known_kind` is the
+            // host's kind registry: an `applies_to` naming an unserved kind
+            // drops its command the same way.
             let (parsed_commands, command_problems) = declarations_json
                 .as_ref()
-                .map(crate::ops::parse_declared_commands)
+                .map(|json| crate::ops::parse_declared_commands(json, known_kind))
                 .unwrap_or_else(|| (Vec::new(), Vec::new()));
             for problem in &command_problems {
                 host.push_error(&format!(
@@ -2675,6 +2681,7 @@ mod timeout_tests {
             &mut host,
             Arc::new(|_, _, _| {}),
             None,
+            &|_| true,
         );
         let elapsed = start.elapsed();
 

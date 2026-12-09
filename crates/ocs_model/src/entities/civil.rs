@@ -1199,6 +1199,19 @@ pub fn cogo_point_position(entity: &EntityType, document: &document::Document) -
     Some(glam::DVec3::new(p.position.x, p.position.y, p.position.z))
 }
 
+/// A COGO point entity's number, position and raw description (empty when
+/// it has none), as a point table lists them.
+pub fn cogo_point_row(entity: &EntityType, document: &document::Document) -> Option<(u32, glam::DVec3, String)> {
+    let EntityType::Extended(x) = entity else { return None };
+    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    if data.dxf_name != "AECC_COGO_POINT" {
+        return None;
+    }
+    let p = cogo_point_of(data, document)?;
+    let position = glam::DVec3::new(p.position.x, p.position.y, p.position.z);
+    Some((p.number, position, p.description.unwrap_or_default()))
+}
+
 /// The point database entry a COGO point entity shows.
 /// W1: the whole point database, decoded once and shared by every point
 /// entity (was: one full AECC_POINT_NODE decode per point entity; measured

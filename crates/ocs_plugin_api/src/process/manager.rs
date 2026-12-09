@@ -65,6 +65,10 @@ struct LoadedPlugin {
     /// Extra tabs (API v27), in `process.ribbon_tabs()` order; ids are
     /// `<plugin id>:<tab id>`.
     tabs: Vec<SharedCadModule>,
+    /// The declared commands' own tab (stage S07), synthesized from the
+    /// parsed commands' ribbon bindings; `None` when no command declares a
+    /// binding. It joins the other tabs in [`Self::ribbon_modules`].
+    declared_tab: Option<SharedCadModule>,
     /// API v13 notification-attach state (interior: broadcasts reach the
     /// manager through a shared reference): notifications to this process
     /// are deferred (parked) until its runner acks
@@ -198,18 +202,17 @@ impl PluginManager {
 
     /// Spawn `cdylib_path` as a separate plugin process, build its ribbon
     /// module, and store it. Returns the plugin id on success.
+    /// `known_kind` is the host's kind registry, for the declared
+    /// commands' `applies_to` check.
     pub fn load(
         &mut self,
         cdylib_path: &Path,
         host: &mut dyn HostApi,
+        known_kind: &dyn Fn(&str) -> bool,
     ) -> Result<String, PluginError> {
-        self.load_with_expected_id(cdylib_path, None, host)
+        self.load_with_expected_id(cdylib_path, None, host, known_kind)
     }
 
-    /// Like [`PluginManager::load`], but with the package's expected plugin id:
-    /// the runner's self-declared manifest id must match (the transport stays
-    /// the verified identity), the id must not collide with an already-loaded
-    /// plugin, and the spawn bootstrap's declaration window carries it.
     /// Unload a running plugin by id (case-insensitive), shutting down its
     /// runner subprocess and removing its shadow-copied binary.
     pub fn unload(&mut self, id: &str) -> bool {
@@ -219,11 +222,16 @@ impl PluginManager {
         self.plugins.len() != before
     }
 
+    /// Like [`PluginManager::load`], but with the package's expected plugin id:
+    /// the runner's self-declared manifest id must match (the transport stays
+    /// the verified identity), the id must not collide with an already-loaded
+    /// plugin, and the spawn bootstrap's declaration window carries it.
     pub fn load_with_expected_id(
         &mut self,
         cdylib_path: &Path,
         expected_id: Option<&str>,
         host: &mut dyn HostApi,
+        known_kind: &dyn Fn(&str) -> bool,
     ) -> Result<String, PluginError> {
         if let Some(expected) = expected_id {
             if self
@@ -264,7 +272,7 @@ impl PluginManager {
             self.begin_boot(id);
         }
         let load = (|| {
-            let process = PluginProcess::spawn(cdylib_path, host, handler, expected_id)?;
+            let process = PluginProcess::spawn(cdylib_path, host, handler, expected_id, known_kind)?;
             let id = process.id().to_string();
             if self
                 .plugins
@@ -292,12 +300,20 @@ impl PluginManager {
                     )
                 })
                 .collect();
+            // The declared commands' own tab (stage S07): one tab with a
+            // button per bound command, built from the parsed commands the
+            // spawn validated. No binding declares no tab.
+            let declared_tab = crate::ribbon::owned::declared_commands_tab(&id, process.commands())
+                .map(|(title, groups)| {
+                    to_shared_module(format!("{id}::declared_commands"), title, groups)
+                });
             self.plugins.push(LoadedPlugin {
                 process: Arc::new(process),
                 library: cdylib_path.to_path_buf(),
                 expected_id: expected_id.map(str::to_string),
                 module,
                 tabs,
+                declared_tab,
                 attach: std::sync::Mutex::new(NotificationAttach {
                     grace_deadline: Some(std::time::Instant::now() + notification_boot_grace()),
                     ..Default::default()
@@ -552,6 +568,7 @@ impl PluginManager {
                 let order = p.process.manifest().ribbon_order;
                 std::iter::once(&p.module)
                     .chain(&p.tabs)
+                    .chain(p.declared_tab.iter())
                     .map(move |module| (order, module.clone()))
             })
             .collect();
@@ -657,6 +674,28 @@ impl PluginManager {
                 p.process.is_alive(),
             )
         })
+    }
+
+    /// The live, enabled plugins whose manifest `xdata_apps` name one of
+    /// `apps`, in load order (API v53 double-click routing).
+    pub fn xdata_owners(
+        &self,
+        apps: &[&str],
+        disabled: impl Fn(&str) -> bool,
+    ) -> Vec<Arc<PluginProcess>> {
+        self.plugins
+            .iter()
+            .map(|p| &p.process)
+            .filter(|process| !disabled(process.id()) && process.is_alive())
+            .filter(|process| {
+                process
+                    .manifest()
+                    .xdata_apps
+                    .iter()
+                    .any(|app| apps.iter().any(|a| a.eq_ignore_ascii_case(app)))
+            })
+            .map(Arc::clone)
+            .collect()
     }
 
     /// Mark a plugin's boot as in flight: between this and [`Self::end_boot`],
@@ -1017,6 +1056,7 @@ impl PluginManager {
     pub fn restart_all(
         &mut self,
         host: &mut dyn HostApi,
+        known_kind: &dyn Fn(&str) -> bool,
     ) -> Vec<(String, Result<(), PluginError>)> {
         let plugins = std::mem::take(&mut self.plugins);
         let mut results = Vec::with_capacity(plugins.len());
@@ -1024,7 +1064,12 @@ impl PluginManager {
             let id = plugin.process.id().to_string();
             plugin.process.shutdown();
             let result = self
-                .load_with_expected_id(&plugin.library, plugin.expected_id.as_deref(), host)
+                .load_with_expected_id(
+                    &plugin.library,
+                    plugin.expected_id.as_deref(),
+                    host,
+                    known_kind,
+                )
                 .map(|_| ());
             results.push((id, result));
         }
@@ -1310,6 +1355,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.live".into(), "Live".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 grace_deadline: Some(std::time::Instant::now() + notification_boot_grace()),
                 ..Default::default()
@@ -1321,6 +1367,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.plain".into(), "Plain".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 grace_deadline: Some(std::time::Instant::now() + notification_boot_grace()),
                 ..Default::default()
@@ -1334,6 +1381,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.off".into(), "Off".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 grace_deadline: Some(std::time::Instant::now() + notification_boot_grace()),
                 ..Default::default()
@@ -1370,6 +1418,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.live".into(), "Live".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 grace_deadline: Some(std::time::Instant::now() + notification_boot_grace()),
                 ..Default::default()
@@ -1470,7 +1519,7 @@ mod tests {
     /// and validated from the declarations text (API v47, S07).
     fn with_commands(mut process: PluginProcess, text: &str) -> PluginProcess {
         let json = serde_json::from_str::<serde_json::Value>(text).expect("declarations JSON");
-        let (commands, problems) = crate::ops::parse_declared_commands(&json);
+        let (commands, problems) = crate::ops::parse_declared_commands(&json, &|_| true);
         assert!(problems.is_empty(), "{problems:?}");
         process.commands = commands;
         process
@@ -1485,6 +1534,7 @@ mod tests {
                 expected_id: None,
                 module: to_shared_module("test".into(), "Test".into(), vec![]),
                 tabs: Vec::new(),
+                declared_tab: None,
                 attach: std::sync::Mutex::new(NotificationAttach {
                     attached: true,
                     ..Default::default()
@@ -1492,6 +1542,67 @@ mod tests {
             });
         }
         manager
+    }
+
+    /// Stage S07: the declared commands' tab joins the plugin's other
+    /// ribbon modules in load order of the same ribbon_order, and a plugin
+    /// without bindings contributes none. A disabled plugin drops out with
+    /// its other modules.
+    #[test]
+    fn ribbon_modules_carry_the_declared_commands_tab() {
+        use crate::ribbon::CadModule;
+        let process = with_commands(
+            PluginProcess::fake(plain_manifest("test.decl")),
+            r#"{"capabilities":["ui.ribbon@1"],"commands":[
+                { "id": "test.one", "title": "One", "kind": "Command",
+                  "undo_label": "One",
+                  "ribbon": { "tab": "Commands", "group": "Tools" } }]}"#,
+        );
+        let declared_tab = crate::ribbon::owned::declared_commands_tab(
+            process.id(),
+            process.commands(),
+        )
+        .map(|(title, groups)| {
+            to_shared_module(format!("{}::declared_commands", process.id()), title, groups)
+        });
+        let mut manager = PluginManager::new();
+        manager.plugins.push(LoadedPlugin {
+            declared_tab,
+            ..manager_with(vec![process]).plugins.remove(0)
+        });
+        let modules = manager.ribbon_modules(|_| false);
+        let declared: Vec<_> = modules
+            .iter()
+            .map(|(_, module)| (CadModule::id(module), CadModule::title(module)))
+            .filter(|(id, _)| id.ends_with("::declared_commands"))
+            .collect();
+        assert_eq!(
+            declared,
+            vec![("test.decl::declared_commands", "Commands")]
+        );
+        // The declared tab carries the group with the bound command.
+        let (_, module) = modules
+            .iter()
+            .find(|(_, module)| CadModule::id(module) == "test.decl::declared_commands")
+            .expect("the declared tab");
+        let groups = module.ribbon_groups();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].title, "Tools");
+        assert_eq!(groups[0].tools.len(), 1);
+
+        // A plugin without bindings adds no declared tab.
+        let plain = manager_with(vec![PluginProcess::fake(plain_manifest("test.plain"))]);
+        let modules = plain.ribbon_modules(|_| false);
+        assert!(
+            modules
+                .iter()
+                .all(|(_, module)| !CadModule::id(module).ends_with("::declared_commands")),
+            "{:?}",
+            modules.iter().map(|(_, m)| CadModule::id(m)).collect::<Vec<_>>()
+        );
+        // A disabled plugin drops its declared tab with its other modules.
+        let modules = manager.ribbon_modules(|id| id == "test.decl");
+        assert!(modules.is_empty());
     }
 
     /// API v47: the schema for a record app is found on the plugin that
@@ -1737,6 +1848,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.delta.pre27".into(), "Pre27".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 attached: true,
                 ..Default::default()
@@ -1748,6 +1860,7 @@ mod tests {
             expected_id: None,
             module: to_shared_module("test.delta.v27".into(), "V27".into(), vec![]),
             tabs: Vec::new(),
+            declared_tab: None,
             attach: std::sync::Mutex::new(NotificationAttach {
                 attached: true,
                 ..Default::default()

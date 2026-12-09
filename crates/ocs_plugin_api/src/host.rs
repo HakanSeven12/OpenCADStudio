@@ -1336,8 +1336,49 @@ pub trait BuiltinPlugin: Send + Sync {
     ///   an error line naming the key. A declared command places nothing
     ///   in a ribbon or a context menu yet; it is listed by the command
     ///   reads and runs through the dispatch or the op it names.
+    /// - `context_menu` (API v53): a list of `{ "id", "label" }` entries.
+    ///   While the selection holds an entity carrying XDATA of one of the
+    ///   manifest's `xdata_apps`, the host shows them as their own group at
+    ///   the end of its right-click menu; picking one calls
+    ///   [`Self::on_context_menu`] with the entry's `id`.
     fn declarations(&self) -> Option<&'static str> {
         None
+    }
+
+    /// A double-click on `handle`, an entity carrying XDATA of one of this
+    /// plugin's manifest `xdata_apps` (API v53). `point` is the clicked
+    /// world point. Return `true` when the plugin handled it (opened its own
+    /// dialog or panel, say); `false` lets the host open its own editor, as
+    /// it does for any other entity.
+    ///
+    /// The host asks before its built-in editors, after its locked-layer
+    /// check, and wraps the call in one undo step: everything the plugin
+    /// writes from here undoes together. The host guards this call: a panic
+    /// or a transport error counts as `false`. The runner only calls this
+    /// for plugins whose exported `ocs_plugin_api_version` reports API
+    /// major 53 or newer.
+    fn on_double_click(
+        &mut self,
+        _host: &mut dyn HostApi,
+        _handle: Handle,
+        _point: [f64; 3],
+    ) -> bool {
+        false
+    }
+
+    /// A pick of the right-click menu entry `id`, one of this plugin's
+    /// declared `context_menu` entries (API v53). `handles` are the selected
+    /// entities carrying XDATA of one of the manifest's `xdata_apps`, in
+    /// selection order; there is at least one. Return `true` when the plugin
+    /// handled the pick.
+    ///
+    /// The host wraps the call in one undo step, as for
+    /// [`Self::on_double_click`], and guards it the same way: a panic or a
+    /// transport error counts as `false`. The runner only calls this for
+    /// plugins whose exported `ocs_plugin_api_version` reports API major 53
+    /// or newer.
+    fn on_context_menu(&mut self, _host: &mut dyn HostApi, _id: &str, _handles: &[Handle]) -> bool {
+        false
     }
 }
 

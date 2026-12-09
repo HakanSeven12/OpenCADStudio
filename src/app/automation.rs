@@ -37,8 +37,11 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 #[cfg(not(target_arch = "wasm32"))]
+use iced::Task;
+#[cfg(not(target_arch = "wasm32"))]
 use sha2::{Digest, Sha256};
 
+use super::Message;
 use super::OpenCADStudio;
 use super::control::{layout_listing, page_setup_read};
 use crate::ui::messages::HistoryMsg;
@@ -1688,6 +1691,13 @@ impl OpenCADStudio {
                         "op": command.op,
                         "input_schema": command.input_schema,
                         "undo_label": command.undo_label,
+                        "applies_to": command.applies_to,
+                        "ribbon": command.ribbon.as_ref().map(|binding| json!({
+                            "tab": binding.tab,
+                            "group": binding.group,
+                            "size": binding.size.as_str(),
+                        })),
+                        "quad": command.quad,
                     })
                 })
             })
@@ -1707,7 +1717,10 @@ impl OpenCADStudio {
     /// label. A plugin the user turned off and one whose process is gone
     /// are refused first, the way the list read and `plugin_call` refuse
     /// them. A `Command` kind is refused with the route that already
-    /// works: the plugin carries it out itself through the dispatch.
+    /// works: the plugin carries it out itself through the dispatch. A
+    /// command with an `applies_to` list runs only when the active tab's
+    /// selection carries one of its kinds (the invocation check the plan
+    /// gives; the placed buttons are enabled on the same verdict).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn plugin_command_run(&mut self, req: &Value) -> Value {
         const OP: &str = "plugin_command";
@@ -1717,12 +1730,42 @@ impl OpenCADStudio {
         let Some(command_id) = req["command"].as_str() else {
             return err(format!("{OP}: missing \"command\""));
         };
-        // The list read hides a plugin the user turned off and one whose
-        // process is gone, and `plugin_call` refuses both; the run refuses
-        // them too, before it resolves the command.
-        if self.plugin_ui.disabled_plugins.contains(plugin_id) {
+        let command = match self.plugin_command_resolved(plugin_id, command_id) {
+            Ok(command) => command,
+            Err(reason) => return err(format!("{OP}: {reason}")),
+        };
+        if command.op.is_none() {
             return err(format!(
-                "{OP}: plugin {plugin_id:?} is disabled; its commands are refused \
+                "{OP}: command {command_id:?} is a Command kind the plugin carries out \
+                 itself; send it through the existing dispatch: \
+                 {{\"op\":\"run\",\"cmd\":\"{}\"}}",
+                command.id
+            ));
+        }
+        if let Err(reason) = self.plugin_command_applies_verdict(plugin_id, &command) {
+            return err(format!("{OP}: {reason}"));
+        }
+        let args = match req.get("args") {
+            None | Some(Value::Null) => json!({}),
+            Some(args) if args.is_object() => args.clone(),
+            Some(_) => return err(format!("{OP}: \"args\" must be a JSON object")),
+        };
+        self.plugin_command_run_core(plugin_id, &command, args)
+    }
+
+    /// The checks the bridge run and the placed commands' route share
+    /// (stage S07): the plugin is enabled and alive, and it declares the
+    /// command. Each refusal names what it refused, the way the list read
+    /// and `plugin_call` refuse.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plugin_command_resolved(
+        &self,
+        plugin_id: &str,
+        command_id: &str,
+    ) -> Result<ocs_plugin_api::ops::DeclaredCommand, String> {
+        if self.plugin_ui.disabled_plugins.contains(plugin_id) {
+            return Err(format!(
+                "plugin {plugin_id:?} is disabled; its commands are refused \
                  until it is enabled"
             ));
         }
@@ -1736,29 +1779,146 @@ impl OpenCADStudio {
         #[cfg(test)]
         let running = running || crate::plugin::writes::test_declarations(plugin_id).is_some();
         if !running {
-            return err(format!(
-                "{OP}: plugin {plugin_id:?} is not running; plugin_commands lists the \
+            return Err(format!(
+                "plugin {plugin_id:?} is not running; plugin_commands lists the \
                  commands of the plugins that are"
             ));
         }
-        let Some(command) = crate::plugin::ops::declared_command_of(plugin_id, command_id) else {
-            return err(format!(
-                "{OP}: plugin {plugin_id:?} declares no command {command_id:?}; \
+        crate::plugin::ops::declared_command_of(plugin_id, command_id).ok_or_else(|| {
+            format!(
+                "plugin {plugin_id:?} declares no command {command_id:?}; \
                  plugin_commands lists what is declared"
-            ));
+            )
+        })
+    }
+
+    /// The `applies_to` invocation check (stage S07): a command that names
+    /// kinds runs only when the active tab's selection carries one of them.
+    /// The verdict the placed buttons' enable state applies too, so a run
+    /// that arrives here despite a stale state is refused with the reason.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plugin_command_applies_verdict(
+        &self,
+        plugin_id: &str,
+        command: &ocs_plugin_api::ops::DeclaredCommand,
+    ) -> Result<(), String> {
+        if command.applies_to.is_empty() {
+            return Ok(());
+        }
+        let kinds = self
+            .tabs
+            .get(self.active_tab)
+            .map(|tab| {
+                let handles = tab.scene.selected_handles_in_order();
+                crate::plugin::bindings::selection_kinds(&tab.scene.session.document, &handles)
+            })
+            .unwrap_or_default();
+        if crate::plugin::bindings::command_applies(command, &kinds) {
+            return Ok(());
+        }
+        Err(format!(
+            "command {:?} of plugin {plugin_id:?} does not apply to the current \
+             selection: it applies to the kinds {:?}",
+            command.id, command.applies_to,
+        ))
+    }
+
+    /// Stage S07: the placed declared commands' route. The ribbon buttons
+    /// and the context-menu entries the host places dispatch the
+    /// `plugincommand:` scheme, and typed input that names it arrives here
+    /// the same way. The shared checks run first (identity, liveness, the
+    /// `applies_to` kinds against the active selection), then:
+    ///
+    /// - a `HostOp` runs its op with no arguments through the registry — a
+    ///   schema that needs arguments answers with its per-field reasons;
+    /// - a `Command` kind is handed to the ordinary command dispatch, the
+    ///   existing route the declaring plugin carries its own commands out
+    ///   through.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn plugin_command_ui_run(&mut self, cmd: &str) -> Task<Message> {
+        let unknown = |app: &mut Self| {
+            app.command_line
+                .push_error(crate::tf!("Unknown command: {cmd}").as_ref());
+            Task::none()
         };
+        let Some((plugin_id, command_id)) = crate::plugin::bindings::split_plugin_command(cmd)
+        else {
+            return unknown(self);
+        };
+        // The canonical ids: the scheme may arrive uppercased from the
+        // command line, and the ids are the same in any letter case.
+        let Some((plugin_id, command_id)) =
+            crate::plugin::bindings::canonical_plugin_command(plugin_id, command_id)
+        else {
+            let reason = format!("Unknown command: {cmd} (no loaded plugin declares it)");
+            self.command_line.push_error(crate::tf!("{reason}").as_ref());
+            return Task::none();
+        };
+        let command = match self.plugin_command_resolved(&plugin_id, &command_id) {
+            Ok(command) => command,
+            Err(reason) => {
+                let reason = format!("Unknown command: {cmd} ({reason})");
+                self.command_line.push_error(crate::tf!("{reason}").as_ref());
+                return Task::none();
+            }
+        };
+        if let Err(reason) = self.plugin_command_applies_verdict(&plugin_id, &command) {
+            self.command_line.push_error(crate::tf!("{reason}").as_ref());
+            return Task::none();
+        }
+        match command.kind {
+            ocs_plugin_api::ops::DeclaredCommandKind::Command => {
+                // The plugin carries it out itself: the ordinary dispatch
+                // reaches the declaring plugin's own command handler, with
+                // the suspension and undo rules the dispatch applies.
+                self.update(Message::Command(command.id))
+            }
+            ocs_plugin_api::ops::DeclaredCommandKind::HostOp => {
+                let result = self.plugin_command_run_core(&plugin_id, &command, json!({}));
+                if result["ok"] != true {
+                    let from_items = || {
+                        result["results"].as_array().and_then(|results| {
+                            results.iter().find_map(|result| {
+                                result["message"].as_str().map(|message| {
+                                    format!(
+                                        "{}: {}",
+                                        result["code"].as_str().unwrap_or("?"),
+                                        message
+                                    )
+                                })
+                            })
+                        })
+                    };
+                    let error = match result["error"].as_str() {
+                        Some(error) => Some(error.to_owned()),
+                        None => from_items(),
+                    };
+                    if let Some(error) = error {
+                        self.command_line.push_error(crate::tf!("{error}").as_ref());
+                    }
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// The op run the bridge and the placed commands' route share: the
+    /// arguments against the command's schema, then one registry request
+    /// under the declaring plugin's identity with the command's undo
+    /// label. Answers the bridge's JSON shape.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plugin_command_run_core(
+        &mut self,
+        plugin_id: &str,
+        command: &ocs_plugin_api::ops::DeclaredCommand,
+        args: Value,
+    ) -> Value {
+        const OP: &str = "plugin_command";
         let Some(op_id) = command.op.as_deref() else {
             return err(format!(
-                "{OP}: command {command_id:?} is a Command kind the plugin carries out \
-                 itself; send it through the existing dispatch: \
-                 {{\"op\":\"run\",\"cmd\":\"{}\"}}",
+                "{OP}: command {:?} is a Command kind the plugin carries out itself",
                 command.id
             ));
-        };
-        let args = match req.get("args") {
-            None | Some(Value::Null) => json!({}),
-            Some(args) if args.is_object() => args.clone(),
-            Some(_) => return err(format!("{OP}: \"args\" must be a JSON object")),
         };
         if let Some(schema) = &command.input_schema {
             if let Err(reason) =

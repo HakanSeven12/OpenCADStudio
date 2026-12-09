@@ -3,7 +3,8 @@
 use glam::DVec3;
 use ocs_solid::model::{self, r, BooleanOp, Brep};
 
-use crate::scene::model::mesh_model::{MassProperties, MeshLodSet, MeshModel};
+use crate::scene::model::mesh_model::{BrepSnaps, MassProperties, MeshLodSet, MeshModel};
+use ocs_geom::geom2d::{Arc, Circle, Curve};
 use crate::scene::model::silhouette::SilhouetteSource;
 use crate::scene::model::wire_model::WireModel;
 pub use crate::display::solid_mesh::{tessellate, DisplayTolerance};
@@ -416,24 +417,151 @@ pub fn planar_face_ucs(body: &Brep, face: u32, pick: [f64; 3]) -> Option<documen
     Some(ucs)
 }
 
-/// Centre of every B-rep face: the average of its boundary-loop vertices. Exact for planar
-/// faces; for curved faces the loop average floats slightly inside the surface. Capped like the
-/// edge snaps.
-pub fn face_centers(body: &Brep) -> Vec<[f64; 3]> {
-    const MAX_FACE_CENTERS: usize = 2048;
-    let mut out = Vec::new();
-    for face in 0..body.faces.len() as u32 {
-        let corners: Vec<[f64; 3]> = face_vertices(body, face).into_iter().map(|(_, p)| p).collect();
-        if corners.len() >= 3 {
-            let n = corners.len() as f64;
-            out.push([0, 1, 2].map(|k| corners.iter().map(|p| p[k]).sum::<f64>() / n));
+/// What a body offers to snap to, from its B-rep rather than from the chords that draw it: its
+/// vertices, the true middle of each edge, the centre and quadrants of each circular edge, and
+/// the area centre of each planar face. `drawn` are the edges a wireframe draws, by record edge,
+/// as [`tessellate`] gives them: only those are offered, as only those are seen.
+pub fn brep_snaps(body: &Brep, drawn: &[(u32, Vec<[f64; 3]>)]) -> BrepSnaps {
+    use crate::scene::model::wire_model::SnapHint;
+    use ocs_geom::geom2d::snap::{characteristic_points, SnapKind};
+    const MAX_EDGES: usize = 2048;
+    let mut out = BrepSnaps {
+        edge_verts: drawn.iter().map(|(_, points)| 2 * points.len().saturating_sub(1)).sum(),
+        ..BrepSnaps::default()
+    };
+    let mut vertices = std::collections::HashSet::new();
+    let step = drawn.len().div_ceil(MAX_EDGES).max(1);
+    for (index, points) in drawn.iter().step_by(step) {
+        let Some(edge) = body.edges.get(*index as usize) else {
+            continue;
+        };
+        for v in edge.vertices {
+            if vertices.insert(v) {
+                if let Some(vertex) = body.vertices.get(v as usize) {
+                    out.points.push((vertex.point, SnapHint::Vertex));
+                }
+            }
+        }
+        let closed = edge.vertices[0] == edge.vertices[1];
+        if let Some((centre, normal, radius)) = circle_through(edge, points) {
+            let axes = document::types::Matrix3::arbitrary_axis(document::types::Vector3::new(normal[0], normal[1], normal[2])).m;
+            let Some(plane) = ocs_geom::space::Plane::orthonormal(centre, [axes[0][0], axes[1][0], axes[2][0]], normal) else {
+                continue;
+            };
+            let angle = |p: &[f64; 3]| plane.project(*p).map_or(0.0, |uv| uv[1].atan2(uv[0]));
+            let curve = if closed {
+                Curve::Circle(Circle { centre: [0.0, 0.0], radius })
+            } else {
+                let (start, end, middle) = (angle(&points[0]), angle(&points[points.len() - 1]), angle(&points[points.len() / 2]));
+                let (start_angle, end_angle) = if ocs_geom::geom2d::angle::angle_within_arc(middle, start, end) { (start, end) } else { (end, start) };
+                Curve::Arc(Arc { centre: [0.0, 0.0], radius, start_angle, end_angle })
+            };
+            for point in characteristic_points(&curve) {
+                let hint = match point.kind {
+                    SnapKind::Midpoint => SnapHint::EdgeMidpoint,
+                    SnapKind::Centre => SnapHint::Center,
+                    SnapKind::Quadrant => SnapHint::Quadrant,
+                    _ => continue,
+                };
+                out.points.push((plane.point_at(point.point), hint));
+            }
+            out.circles.push((centre, normal, radius));
+        } else if !closed {
+            if let Some(middle) = halfway_along(points) {
+                out.points.push((middle, SnapHint::EdgeMidpoint));
+            }
         }
     }
-    if out.len() > MAX_FACE_CENTERS {
-        let step = out.len().div_ceil(MAX_FACE_CENTERS);
-        out = out.into_iter().step_by(step).collect();
+    let by_edge: std::collections::HashMap<u32, &Vec<[f64; 3]>> = drawn.iter().map(|(index, points)| (*index, points)).collect();
+    let step = body.faces.len().div_ceil(MAX_EDGES).max(1);
+    for face in (0..body.faces.len() as u32).step_by(step) {
+        if let Some(centre) = planar_face_centre(body, face, &by_edge) {
+            out.points.push((centre, SnapHint::FaceCenter));
+        }
     }
     out
+}
+
+/// [`brep_snaps`] for a body no mesh was kept of: its edges as the default display draws them.
+pub fn brep_snaps_of(body: &Brep) -> BrepSnaps {
+    tessellation(body).map(|mesh| brep_snaps(body, &mesh.edges)).unwrap_or_default()
+}
+
+/// The circle an edge runs on, as centre, unit normal and radius: what its record names it, or
+/// the one every drawn point of it lies on.
+fn circle_through(edge: &r::Edge, points: &[[f64; 3]]) -> Option<([f64; 3], [f64; 3], f64)> {
+    if let r::Curve::Circle { frame, radius } = &edge.curve {
+        let normal = DVec3::from_array(frame.x_axis).cross(DVec3::from_array(frame.y_axis)).normalize_or_zero();
+        return (normal != DVec3::ZERO).then_some((frame.origin, normal.to_array(), *radius));
+    }
+    if matches!(edge.curve, r::Curve::Line { .. }) || points.len() < 4 {
+        return None;
+    }
+    let p: Vec<DVec3> = points.iter().copied().map(DVec3::from_array).collect();
+    let last = if p[0].distance(p[p.len() - 1]) <= f64::EPSILON * p[0].length().max(1.0) { p.len() - 1 } else { p.len() };
+    let (a, b, c) = (p[0], p[last / 3], p[2 * last / 3]);
+    let (ab, ac) = (b - a, c - a);
+    let n = ab.cross(ac);
+    let nn = n.length_squared();
+    if !(nn.is_finite() && nn.sqrt() > 1e-6 * ab.length() * ac.length()) {
+        return None;
+    }
+    let centre = a + (n.cross(ab) * ac.length_squared() + ac.cross(n) * ab.length_squared()) * (0.5 / nn);
+    let radius = a.distance(centre);
+    let normal = n / nn.sqrt();
+    // ponytail: two ten-thousandths of the radius take the spline a modeller stores a circle as
+    // (Revit's bends sit 8e-5 off); an ellipse that round would pass too.
+    let tolerance = 2e-4 * radius;
+    p.iter()
+        .all(|q| (q.distance(centre) - radius).abs() <= tolerance && (*q - centre).dot(normal).abs() <= tolerance)
+        .then_some((centre.to_array(), normal.to_array(), radius))
+}
+
+/// The point halfway along a polyline by length.
+fn halfway_along(points: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let p: Vec<DVec3> = points.iter().copied().map(DVec3::from_array).collect();
+    let total: f64 = p.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut left = total * 0.5;
+    for w in p.windows(2) {
+        let length = w[0].distance(w[1]);
+        if length >= left && length > 0.0 {
+            return Some(w[0].lerp(w[1], left / length).to_array());
+        }
+        left -= length;
+    }
+    None
+}
+
+/// The area centre of a planar face, from its boundary loops: each edge as drawn, or sampled
+/// where it is not drawn (a seam, or a smooth join to a curved face).
+fn planar_face_centre(body: &Brep, face: u32, drawn: &std::collections::HashMap<u32, &Vec<[f64; 3]>>) -> Option<[f64; 3]> {
+    let (_, normal) = model::face_plane(body, face)?;
+    let normal = DVec3::from_array(normal);
+    let mut origin = None;
+    let (mut area, mut moment) = (0.0, DVec3::ZERO);
+    for (index, forward) in model::face_edges(body, face) {
+        let edge = body.edges.get(index as usize)?;
+        let mut points: Vec<DVec3> = match drawn.get(&index) {
+            Some(points) => points.iter().copied().map(DVec3::from_array).collect(),
+            None => model::edge_points(body, index, 16)?.into_iter().map(DVec3::from_array).collect(),
+        };
+        // From the edge's first vertex, then the way the loop runs.
+        let first = DVec3::from_array(body.vertices.get(edge.vertices[0] as usize)?.point);
+        let last = DVec3::from_array(body.vertices.get(edge.vertices[1] as usize)?.point);
+        if points.first()?.distance_squared(first) > points.first()?.distance_squared(last) {
+            points.reverse();
+        }
+        if !forward {
+            points.reverse();
+        }
+        let o = *origin.get_or_insert(points[0]);
+        for w in points.windows(2) {
+            let twice = normal.dot((w[0] - o).cross(w[1] - o));
+            area += twice;
+            moment += (o + w[0] + w[1]) * twice;
+        }
+    }
+    (area.abs() > f64::EPSILON).then(|| (moment / (3.0 * area)).to_array())
 }
 
 // ── Boolean operations ──────────────────────────────────────────────────────
@@ -524,7 +652,9 @@ pub fn display_from_solid(
         .iter()
         .map(|(_, points)| document::entities::Wire::from_points(points.iter().map(|p| Vector3::new(p[0], p[1], p[2])).collect()))
         .collect();
+    let snaps = brep_snaps(body, &tessellation.edges);
     let mut mesh = mesh_from_tessellation(tessellation, color)?;
+    mesh.brep_snaps = Some(std::sync::Arc::new(snaps));
     if model::is_solid(body) {
         if let Ok(estimate) = model::mass_properties(body) {
             mesh.apply_mass_properties(MassProperties::from_estimate(&estimate));
@@ -566,10 +696,23 @@ mod tests {
         assert!(tri_count(&pyramid_solid(c, 5.0, 9.0, 6).unwrap()) >= 8, "pyramid");
     }
 
+    fn snaps_of(body: &Brep) -> BrepSnaps {
+        let mesh = tessellate(body, DisplayTolerance::new(DEFAULT_ANGLE)).unwrap();
+        brep_snaps(body, &mesh.edges)
+    }
+
+    fn at(snaps: &BrepSnaps, hint: crate::scene::model::wire_model::SnapHint) -> Vec<[f64; 3]> {
+        let kind = std::mem::discriminant(&hint);
+        snaps.points.iter().filter(|(_, h)| std::mem::discriminant(h) == kind).map(|(p, _)| *p).collect()
+    }
+
     #[test]
-    fn box_face_centers_are_six() {
-        let body = box_solid([0.0, 0.0, 0.0], 10.0, 10.0, 10.0).unwrap();
-        let centers = face_centers(&body);
+    fn box_snaps_are_its_corners_edge_middles_and_face_centres() {
+        use crate::scene::model::wire_model::SnapHint;
+        let snaps = snaps_of(&box_solid([0.0, 0.0, 0.0], 10.0, 10.0, 10.0).unwrap());
+        assert_eq!(at(&snaps, SnapHint::Vertex).len(), 8);
+        assert_eq!(at(&snaps, SnapHint::EdgeMidpoint).len(), 12);
+        let centers = at(&snaps, SnapHint::FaceCenter);
         assert_eq!(centers.len(), 6, "a box has six faces: {centers:?}");
         for expected in [
             [5.0, 0.0, 0.0],
@@ -584,6 +727,20 @@ mod tests {
                 "missing face center {expected:?} in {centers:?}"
             );
         }
+    }
+
+    #[test]
+    fn cylinder_rims_snap_at_their_centres_and_quadrants_not_their_chords() {
+        use crate::scene::model::wire_model::SnapHint;
+        let snaps = snaps_of(&cylinder_solid([0.0, 0.0, 0.0], 5.0, 12.0).unwrap());
+        let centres = at(&snaps, SnapHint::Center);
+        for z in [0.0, 12.0] {
+            assert!(centres.iter().any(|c| (c[0].abs() + c[1].abs() + (c[2] - z).abs()) < 1e-6), "no centre at z={z}: {centres:?}");
+            // The cap's own centre is its face centre too.
+            assert!(at(&snaps, SnapHint::FaceCenter).iter().any(|c| (c[0].abs() + c[1].abs() + (c[2] - z).abs()) < 1e-6));
+        }
+        assert_eq!(at(&snaps, SnapHint::Quadrant).len() % 4, 0);
+        assert!(at(&snaps, SnapHint::Vertex).len() <= 4, "chord joints are no vertices: {:?}", at(&snaps, SnapHint::Vertex));
     }
 
     #[test]

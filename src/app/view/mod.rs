@@ -4055,6 +4055,12 @@ bg={bg_ms:.1}ms n={view_count}"
 
         // A plugin's greyed tools belong to the drawing it greyed them in.
         crate::ui::ribbon::set_disabled_tools(&self.tabs[self.active_tab].plugin_disabled_tools);
+        // Stage S07: the declared commands' buttons follow the same
+        // drawing's selection — the refresh rebuilds the whole disabled
+        // set (greyed tools included), so the ribbon never shows a stale
+        // selection state.
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::plugin::bindings::refresh_declared_command_tools(self);
         let main_ui = container({
             // Clean-screen mode drops the ribbon for a full-canvas view; the
             // menu bar and status bar stay so commands remain reachable and

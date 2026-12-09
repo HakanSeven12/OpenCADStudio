@@ -114,6 +114,9 @@ pub enum MenuAction {
     DropMove,
     DropCopy,
     DropBlock,
+    /// A plugin's own entry (plugin API v53): hand the pick of `entry` with
+    /// the selection to plugin `plugin`.
+    Plugin { plugin: String, entry: String },
 }
 
 /// One selectable row.
@@ -1427,6 +1430,19 @@ pub fn user_rows(custom: &MenuCustomization) -> Vec<MenuRow> {
                     .command_icon(command.split_whitespace().next().unwrap_or("")),
             )
         })
+        .collect()
+}
+
+/// The group of plugin entries the idle menu ends with: a separator, then
+/// one row per `(plugin id, entry id, label)`. Empty for no entries.
+pub fn plugin_rows(entries: Vec<(String, String, String)>) -> Vec<MenuRow> {
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once(MenuRow::Separator)
+        .chain(entries.into_iter().map(|(plugin, entry, label)| {
+            MenuRow::Item(MenuItem::new(label, MenuAction::Plugin { plugin, entry }))
+        }))
         .collect()
 }
 

@@ -27,6 +27,7 @@ fn staged_python_plugin_line_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .expect("spawn staged Python plugin");
     assert_eq!(process.id(), "opencad.python");
@@ -172,6 +173,7 @@ fn staged_python_tolerance_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .expect("spawn staged Python plugin");
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -385,6 +387,7 @@ fn staged_python_shape_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .expect("spawn staged Python plugin");
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -607,6 +610,7 @@ fn staged_python_attribute_definition_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .expect("spawn staged Python plugin");
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -894,6 +898,7 @@ fn staged_python_attribute_entity_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1099,6 +1104,7 @@ fn staged_python_hatch_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1358,6 +1364,7 @@ fn staged_python_leader_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1709,6 +1716,7 @@ fn staged_python_mline_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -2031,6 +2039,7 @@ fn staged_python_dimension_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -2421,6 +2430,7 @@ fn staged_python_multileader_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -2692,6 +2702,7 @@ fn staged_python_table_lifecycle_over_real_ipc() {
         &mut host,
         crate::plugin::v4_support::notification_handler(),
         None,
+        &crate::plugin::external::plugin_kind_check,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {

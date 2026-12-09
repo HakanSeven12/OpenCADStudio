@@ -349,15 +349,25 @@ pub const OP_LIST: &str = "entity.list@1";
 /// — the `commands` key of the plugin's declarations, parsed and validated
 /// once when the plugin loaded ([`parse_declared_commands`]). The op needs
 /// the calling plugin's id, which only the host's registry dispatch carries,
-/// so the stateless builtin invoker lists it without answering it. A
-/// declared command places nothing in a ribbon or a context menu yet — the
-/// reads list it and the host runs it, no button does. The declaration key
-/// `applies_to` and the kind `Recipe` wait for a later stage.
+/// so the stateless builtin invoker lists it without answering it. The
+/// stage S07 placement keys (`applies_to`, `ribbon`, `quad`) are read since
+/// S07's binding stage; the host places the bound commands and enables them
+/// only where they apply. The kind `Recipe` waits for a later stage.
 pub const OP_COMMANDS: &str = "ops.commands@1";
 
 /// Most commands one plugin may declare; the excess is dropped with one
 /// problem line for the plugin.
 pub const MAX_COMMANDS: usize = 256;
+
+/// The dispatch scheme a placed declared command rides (stage S07):
+/// `plugincommand:<plugin id>:<command id>`. The host routes it to the
+/// declared command's run — a `HostOp` kind through the host's registry
+/// under the declaring plugin's identity, a `Command` kind through the
+/// ordinary command dispatch the plugin carries out itself. The ribbon
+/// buttons and context-menu entries the host places for declared commands
+/// dispatch exactly this string, and the host's dispatcher answers it;
+/// typed input that names it reaches the same checked run.
+pub const PLUGIN_COMMAND_PREFIX: &str = "plugincommand:";
 
 /// The control op that grants a plugin its read budget (stage S03d). Each
 /// item carries the row, byte and window sizes it wants
@@ -1221,7 +1231,68 @@ pub struct DeclaredCommand {
     pub input_schema: Option<serde_json::Value>,
     /// The undo label a host-side run of the command opens its step with.
     pub undo_label: String,
+    /// The kind ids the command applies to (stage S07); empty means every
+    /// kind. Each id was checked against the host's kind registry at load
+    /// (the registry check is the parse's `known_kind` predicate), so every
+    /// id here is served.
+    pub applies_to: Vec<String>,
+    /// Where the host places a button for the command in the ribbon, if the
+    /// command declares one (stage S07). A binding that fails validation is
+    /// dropped and the command stays — command line and bridge run still
+    /// serve it.
+    pub ribbon: Option<DeclaredRibbonBinding>,
+    /// Whether the command is declared into the context menu (the quad,
+    /// `"quad": true`, stage S07). The entry is offered for the kinds of
+    /// `applies_to`; an empty list offers it everywhere.
+    pub quad: bool,
 }
+
+/// How large the host draws one declared ribbon button (plan 6.6 names
+/// `"size": "large"`; the ribbon vocabulary's other plain button is the
+/// small, labeled one-row tool).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaredButtonSize {
+    /// One row: icon and the command's title.
+    Small,
+    /// Three rows: icon, title below; full ribbon height.
+    Large,
+}
+
+impl DeclaredButtonSize {
+    /// The name the declarations spell and every read reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeclaredButtonSize::Small => "small",
+            DeclaredButtonSize::Large => "large",
+        }
+    }
+}
+
+/// Where one declared command's ribbon button stands: the tab title and the
+/// group title the host draws it under, in the plugin's own declared
+/// commands tab. The plan's sketch (6.6) names a tab, a group id and a
+/// size; per command the binding carries the same three.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredRibbonBinding {
+    /// The tab title the button appears under. One plugin declares one
+    /// commands tab: a binding naming another tab is dropped with a reason.
+    pub tab: String,
+    /// The group title the button appears under, in declaration order.
+    pub group: String,
+    /// The button size.
+    pub size: DeclaredButtonSize,
+}
+
+/// Most kinds one `applies_to` may name (the plan gives no number; a
+/// command is one gesture, and the summary-list cap of the plan is 64 —
+/// this sits well under it).
+pub const MAX_COMMAND_APPLIES_TO: usize = 16;
+/// The capability a declaration must list for a command to carry a ribbon
+/// binding (plan 6.6's capability list).
+pub const CAP_UI_RIBBON: &str = "ui.ribbon@1";
+/// The capability a declaration must list for a command to be declared
+/// into the context menu (plan 6.6's capability list).
+pub const CAP_UI_QUAD: &str = "ui.quad@1";
 
 /// The bounded-schema limits one declared schema sits within — a command's
 /// `input_schema` and a declared record schema alike: at most 10,000
@@ -1443,8 +1514,17 @@ fn command_schema_is_well_formed(schema: &serde_json::Value) -> Result<(), Strin
 /// line per dropped command; the host shows each line as an error for the
 /// plugin, the channel the record-write gate reports its problems through.
 /// An invalid command never stops the others or the plugin.
+/// Parses and validates the declared commands of one plugin's declarations
+/// (API v47, stage S07). `known_kind` is the host's kind registry: an
+/// `applies_to` id the predicate refuses drops the command with a reason,
+/// the way an op id the registry does not serve does. A binding (ribbon or
+/// quad) that fails validation is dropped with a problem line and its
+/// command stays; a command itself that fails validation is dropped whole.
+/// Returns the accepted commands beside the problem lines, in declaration
+/// order.
 pub fn parse_declared_commands(
     declarations: &serde_json::Value,
+    known_kind: &dyn Fn(&str) -> bool,
 ) -> (Vec<DeclaredCommand>, Vec<String>) {
     let mut problems = Vec::new();
     let Some(entries) = declarations.get("commands") else {
@@ -1454,6 +1534,16 @@ pub fn parse_declared_commands(
         problems.push("the commands key is not a list; every command is dropped".to_owned());
         return (Vec::new(), problems);
     };
+    // The capabilities the declarations list: a ribbon or quad binding is
+    // accepted only when its capability is among them (plan 6.6: every
+    // extension is gated by a manifest capability). A missing or broken
+    // capabilities key lists none, so it gates every binding off — the
+    // fail-closed rule the write ops' capability gate follows.
+    let capabilities: Vec<&str> = declarations
+        .get("capabilities")
+        .and_then(serde_json::Value::as_array)
+        .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+        .unwrap_or_default();
     let mut commands = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         if commands.len() == MAX_COMMANDS {
@@ -1462,8 +1552,11 @@ pub fn parse_declared_commands(
             ));
             break;
         }
-        match declared_command_from(index, entry, &commands) {
-            Ok(command) => commands.push(command),
+        match declared_command_from(index, entry, &commands, known_kind, &capabilities) {
+            Ok((command, binding_problems)) => {
+                problems.extend(binding_problems);
+                commands.push(command);
+            }
             Err(problem) => problems.push(problem),
         }
     }
@@ -1475,11 +1568,19 @@ pub fn parse_declared_commands(
 /// declared limits, a `Command` names no op, and a `Recipe` is refused in
 /// this stage. Ids must be unique within the plugin. A key the host does
 /// not read is refused with a visible reason, never silently ignored.
+/// The stage S07 keys are read: `applies_to` (the kinds the command
+/// applies to, checked against `known_kind`), `ribbon` (the button
+/// placement, gated on the `ui.ribbon@1` capability) and `quad` (the
+/// context-menu entry, gated on `ui.quad@1`). Returns the command beside
+/// the problems that dropped a binding but not the command; `Err` drops
+/// the command whole.
 fn declared_command_from(
     index: usize,
     entry: &serde_json::Value,
     accepted: &[DeclaredCommand],
-) -> Result<DeclaredCommand, String> {
+    known_kind: &dyn Fn(&str) -> bool,
+    capabilities: &[&str],
+) -> Result<(DeclaredCommand, Vec<String>), String> {
     let entry = entry
         .as_object()
         .ok_or_else(|| format!("command {index} is not an object"))?;
@@ -1503,12 +1604,11 @@ fn declared_command_from(
         }
         None => return Err(format!("command {index} has no usable \"id\"")),
     };
-    // The keys the host reads; any other key — the plan's `applies_to`,
-    // or a key of a later stage — is refused with a visible reason, the
-    // way the `Recipe` kind is, so a declaration is never ignored
-    // silently.
-    const READ_KEYS: [&str; 6] = [
-        "id", "title", "kind", "op", "input_schema", "undo_label",
+    // The keys the host reads. `applies_to`, `ribbon` and `quad` are read
+    // since stage S07; any other key is refused with a visible reason, the
+    // way the `Recipe` kind is, so a declaration is never ignored silently.
+    const READ_KEYS: [&str; 9] = [
+        "id", "title", "kind", "op", "input_schema", "undo_label", "applies_to", "ribbon", "quad",
     ];
     if let Some(key) = entry.keys().find(|key| !READ_KEYS.contains(&key.as_str())) {
         return Err(format!(
@@ -1621,14 +1721,216 @@ fn declared_command_from(
             ));
         }
     };
-    Ok(DeclaredCommand {
-        id: id.to_owned(),
-        title: title.to_owned(),
-        kind,
-        op,
-        input_schema,
-        undo_label: undo_label.to_owned(),
-    })
+    // The kinds the command applies to (stage S07). A list that fails any
+    // rule drops the command whole: the filter is the command's identity,
+    // and a command that would run everywhere because its filter did not
+    // parse would fail open. Empty (or the key absent) means every kind.
+    let applies_to = match entry.get("applies_to") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(list @ serde_json::Value::Array(_)) => {
+            let list = list.as_array().expect("checked above");
+            if list.len() > MAX_COMMAND_APPLIES_TO {
+                return Err(format!(
+                    "command {id:?} applies to more than {MAX_COMMAND_APPLIES_TO} kinds"
+                ));
+            }
+            let mut kinds = Vec::with_capacity(list.len());
+            for item in list {
+                let kind = item.as_str().filter(|kind| !kind.trim().is_empty()).ok_or_else(
+                    || format!("command {id:?} applies_to carries an entry that is not a usable kind id"),
+                )?;
+                if kind.chars().count() > MAX_OP_ID_LEN {
+                    return Err(format!(
+                        "command {id:?} applies_to carries a kind id longer than \
+                         {MAX_OP_ID_LEN} characters"
+                    ));
+                }
+                if let Some(bad) = kind
+                    .chars()
+                    .find(|c| c.is_control() || matches!(*c, '\u{2028}' | '\u{2029}'))
+                {
+                    return Err(format!(
+                        "command {id:?} applies_to carries a kind id with a character an id \
+                         may not carry ({bad:?})"
+                    ));
+                }
+                if kinds.iter().any(|declared| declared == kind) {
+                    return Err(format!(
+                        "command {id:?} applies_to names the kind {kind:?} twice"
+                    ));
+                }
+                if !known_kind(kind) {
+                    return Err(format!(
+                        "command {id:?} applies_to names the kind {kind:?}, which this host \
+                         does not serve"
+                    ));
+                }
+                kinds.push(kind.to_owned());
+            }
+            kinds
+        }
+        Some(_) => {
+            return Err(format!(
+                "command {id:?} \"applies_to\" is a list of kind ids"
+            ));
+        }
+    };
+    // A binding that fails validation is dropped and its command stays:
+    // the command line and the bridge run still serve the command.
+    let mut binding_problems = Vec::new();
+    let drop_binding = |reason: String, problems: &mut Vec<String>| {
+        problems.push(format!("command {id:?}: {reason} (the command stays, without the \
+                               placement)"));
+    };
+    // The ribbon button placement (stage S07): a tab title, a group title
+    // and the button size, gated on the ui.ribbon@1 capability. One
+    // commands tab per plugin: the first accepted binding names it, a
+    // binding naming another tab is dropped.
+    let ribbon = match entry.get("ribbon") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(binding) => {
+            if !capabilities.contains(&CAP_UI_RIBBON) {
+                drop_binding(
+                    format!(
+                        "the declarations do not list the capability {CAP_UI_RIBBON:?}, so the \
+                         ribbon binding is not accepted"
+                    ),
+                    &mut binding_problems,
+                );
+                None
+            } else {
+                match DeclaredRibbonBinding::from_declaration(binding) {
+                    Ok(binding) => {
+                        let declared_tab = accepted.iter().find_map(|command| {
+                            command.ribbon.as_ref().map(|binding| binding.tab.as_str())
+                        });
+                        if let Some(tab) = declared_tab {
+                            if tab != binding.tab {
+                                drop_binding(
+                                    format!(
+                                        "the ribbon binding names the tab {:?}, but the plugin \
+                                         already declares its commands tab {:?}: one plugin \
+                                         declares one commands tab",
+                                        binding.tab, tab
+                                    ),
+                                    &mut binding_problems,
+                                );
+                                None
+                            } else {
+                                Some(binding)
+                            }
+                        } else {
+                            Some(binding)
+                        }
+                    }
+                    Err(reason) => {
+                        drop_binding(reason, &mut binding_problems);
+                        None
+                    }
+                }
+            }
+        }
+    };
+    // The context-menu (quad) entry (stage S07): `"quad": true`, gated on
+    // the ui.quad@1 capability. The entry is offered for the kinds of
+    // `applies_to`.
+    let quad = match entry.get("quad") {
+        None | Some(serde_json::Value::Null) | Some(serde_json::Value::Bool(false)) => false,
+        Some(serde_json::Value::Bool(true)) => {
+            if capabilities.contains(&CAP_UI_QUAD) {
+                true
+            } else {
+                drop_binding(
+                    format!(
+                        "the declarations do not list the capability {CAP_UI_QUAD:?}, so the \
+                         context-menu entry is not accepted"
+                    ),
+                    &mut binding_problems,
+                );
+                false
+            }
+        }
+        Some(other) => {
+            let reason = if other.is_object() {
+                format!(
+                    "\"quad\" takes no keys: declare it as true (the entry is offered for the \
+                     kinds of applies_to)"
+                )
+            } else {
+                "\"quad\" is true or false".to_owned()
+            };
+            drop_binding(reason, &mut binding_problems);
+            false
+        }
+    };
+    Ok((
+        DeclaredCommand {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            kind,
+            op,
+            input_schema,
+            undo_label: undo_label.to_owned(),
+            applies_to,
+            ribbon,
+            quad,
+        },
+        binding_problems,
+    ))
+}
+
+impl DeclaredRibbonBinding {
+    /// Reads one `ribbon` binding value: an object with the tab and group
+    /// titles and the optional size. Bounded, character-counted text with
+    /// no control characters; an unknown key is refused with its name.
+    fn from_declaration(value: &serde_json::Value) -> Result<Self, String> {
+        const READ_KEYS: [&str; 3] = ["tab", "group", "size"];
+        let entry = value
+            .as_object()
+            .ok_or_else(|| "\"ribbon\" is an object with \"tab\" and \"group\"".to_owned())?;
+        if let Some(key) = entry.keys().find(|key| !READ_KEYS.contains(&key.as_str())) {
+            return Err(format!(
+                "the ribbon binding names the key {key:?}, which is not read (the keys read \
+                 are {READ_KEYS:?})"
+            ));
+        }
+        let text = |key: &str| -> Result<String, String> {
+            let text = entry
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .filter(|text| !text.trim().is_empty())
+                .ok_or_else(|| format!("the ribbon binding needs a usable {key:?} title"))?;
+            if text.chars().count() > MAX_OP_TEXT_LEN {
+                return Err(format!(
+                    "the ribbon binding {key:?} title is longer than {MAX_OP_TEXT_LEN} \
+                     characters"
+                ));
+            }
+            if let Some(bad) = text
+                .chars()
+                .find(|c| c.is_control() || matches!(*c, '\u{2028}' | '\u{2029}'))
+            {
+                return Err(format!(
+                    "the ribbon binding {key:?} title carries a character a title may not \
+                     carry ({bad:?}): no control characters, no line break"
+                ));
+            }
+            Ok(text.to_owned())
+        };
+        let tab = text("tab")?;
+        let group = text("group")?;
+        let size = match entry.get("size") {
+            None | Some(serde_json::Value::Null) => DeclaredButtonSize::Small,
+            Some(serde_json::Value::String(size)) if size == "small" => DeclaredButtonSize::Small,
+            Some(serde_json::Value::String(size)) if size == "large" => DeclaredButtonSize::Large,
+            Some(_) => {
+                return Err(
+                    "the ribbon binding \"size\" is \"small\" or \"large\"".to_owned()
+                );
+            }
+        };
+        Ok(DeclaredRibbonBinding { tab, group, size })
+    }
 }
 
 /// One declared command as the reads report it.
@@ -1640,6 +1942,13 @@ pub fn declared_command_json(command: &DeclaredCommand) -> serde_json::Value {
         "op": command.op,
         "input_schema": command.input_schema,
         "undo_label": command.undo_label,
+        "applies_to": command.applies_to,
+        "ribbon": command.ribbon.as_ref().map(|binding| serde_json::json!({
+            "tab": binding.tab,
+            "group": binding.group,
+            "size": binding.size.as_str(),
+        })),
+        "quad": command.quad,
     })
 }
 
@@ -1719,6 +2028,13 @@ pub fn commands_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parse with a kind registry that serves every id — the shape the
+    /// pre-S07 tests were written against. The registry-aware tests below
+    /// call [`parse_declared_commands`] with their own predicate.
+    fn parse(declarations: &serde_json::Value) -> (Vec<DeclaredCommand>, Vec<String>) {
+        parse_declared_commands(declarations, &|_| true)
+    }
 
     /// A JSON text of exactly `len` bytes (`len` at least 10): the wrapper
     /// `{"pad":"..."}` is 10 characters.
@@ -2638,7 +2954,7 @@ mod tests {
                 }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].kind, DeclaredCommandKind::HostOp);
@@ -2662,7 +2978,7 @@ mod tests {
                   "undo_label": "Again" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].title, "One");
         assert_eq!(problems.len(), 1);
@@ -2691,7 +3007,7 @@ mod tests {
                   "undo_label": "Blank" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(commands.len(), 1, "only the multi-byte id stands");
         assert_eq!(commands[0].id, "cvifc.гут");
         assert_eq!(problems.len(), 5, "{problems:?}");
@@ -2721,7 +3037,7 @@ mod tests {
                   "undo_label": "Digit" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(commands.len(), 2, "the case-only repeat is dropped");
         assert_eq!(commands[1].id, "cvifc.цифра");
         assert_eq!(problems.len(), 1, "{problems:?}");
@@ -2753,7 +3069,7 @@ mod tests {
                   "undo_label": "Swapped" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(
             commands.len(),
             4,
@@ -2784,7 +3100,7 @@ mod tests {
                   "input_schema": { "type": "object" }, "undo_label": "Bad" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(commands.len(), 1, "the valid command stands");
         assert_eq!(commands[0].id, "cvifc.good");
         assert_eq!(problems.len(), 1);
@@ -2798,7 +3114,7 @@ mod tests {
     #[test]
     fn declared_commands_drop_a_schema_over_a_limit() {
         let command = |schema: serde_json::Value| {
-            parse_declared_commands(&serde_json::json!({
+            parse(&serde_json::json!({
                 "commands": [ { "id": "cvifc.host", "title": "Host",
                     "kind": "HostOp", "op": "entity.create@1",
                     "input_schema": schema, "undo_label": "Host" } ]
@@ -2838,7 +3154,7 @@ mod tests {
                   "undo_label": "Ok" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].id, "cvifc.ok");
         assert_eq!(problems.len(), 1);
@@ -2856,31 +3172,328 @@ mod tests {
                   "op": "entity.create@1", "undo_label": "Mixed" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert!(commands.is_empty());
         assert!(problems[0].contains("names no op"), "{problems:?}");
     }
 
-    /// A command entry with a key the host does not read — here the plan's
-    /// `applies_to` — is refused with a problem naming the key and the
-    /// later stage; its valid sibling stands.
+    /// A command entry with a key the host does not read is refused with a
+    /// problem naming the key; its valid sibling stands. (The plan's
+    /// `applies_to`, `ribbon` and `quad` are read since the S07 binding
+    /// stage, so an unknown key here is one no stage has declared.)
     #[test]
     fn declared_commands_refuse_a_key_the_host_does_not_read() {
         let declarations = serde_json::json!({
             "commands": [
                 { "id": "cvifc.zone", "title": "Zone", "kind": "HostOp",
                   "op": "entity.create@1", "input_schema": { "type": "object" },
-                  "undo_label": "Zone", "applies_to": ["cogo_point"] },
+                  "undo_label": "Zone", "menu": ["cogo_point"] },
                 { "id": "cvifc.ok", "title": "Ok", "kind": "Command",
                   "undo_label": "Ok" }
             ]
         });
-        let (commands, problems) = parse_declared_commands(&declarations);
+        let (commands, problems) = parse(&declarations);
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].id, "cvifc.ok");
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("applies_to"), "{problems:?}");
+        assert!(problems[0].contains("menu"), "{problems:?}");
         assert!(problems[0].contains("later stage"), "{problems:?}");
+    }
+
+    // ── S07 binding: applies_to, ribbon and quad declarations ─────────────
+
+    /// The declarations the binding tests build on: a HostOp command with
+    /// the full set of placement keys.
+    fn binding_declarations(command: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "capabilities": ["entity.write.cogo_point@1", CAP_UI_RIBBON, CAP_UI_QUAD],
+            "commands": [command]
+        })
+    }
+
+    fn hostop_with(extra: serde_json::Value) -> serde_json::Value {
+        let mut entry = serde_json::json!({
+            "id": "cvifc.zone", "title": "Zone", "kind": "HostOp",
+            "op": "entity.create@1", "input_schema": { "type": "object" },
+            "undo_label": "Zone"
+        });
+        let object = entry.as_object_mut().expect("a fresh object");
+        for (key, value) in extra.as_object().expect("an object of keys") {
+            object.insert(key.clone(), value.clone());
+        }
+        entry
+    }
+
+    /// `applies_to` is read: a served kind id is kept and reported, the
+    /// key's absence still parses (every older declaration), and an id the
+    /// registry refuses drops the command with the reason that names the
+    /// kind — the same wording an unserved op id gets.
+    #[test]
+    fn applies_to_is_read_and_checked_against_the_registry() {
+        let known = |kind: &str| matches!(kind, "cogo_point" | "tin_surface");
+        let declarations = binding_declarations(hostop_with(serde_json::json!({
+            "applies_to": ["cogo_point", "tin_surface"]
+        })));
+        let (commands, problems) = parse_declared_commands(&declarations, &known);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands[0].applies_to, vec!["cogo_point", "tin_surface"]);
+        let listed = declared_command_json(&commands[0]);
+        assert_eq!(listed["applies_to"][0], "cogo_point");
+
+        let unknown = binding_declarations(hostop_with(serde_json::json!({
+            "applies_to": ["cogo_point", "gradient"]
+        })));
+        let (commands, problems) = parse_declared_commands(&unknown, &known);
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("gradient"), "{problems:?}");
+        assert!(problems[0].contains("which this host does not serve"), "{problems:?}");
+
+        // Without the key at all — an older declaration — the command
+        // parses and applies everywhere.
+        let (commands, problems) = parse(&binding_declarations(hostop_with(serde_json::json!({}))));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(commands[0].applies_to.is_empty());
+    }
+
+    /// The `applies_to` structure rules: a count cap, no duplicates, kind
+    /// ids that are bounded visible words, every entry a string. Each
+    /// refusal names the rule and drops the command whole (fail-closed: a
+    /// command whose filter did not parse must not run everywhere).
+    #[test]
+    fn applies_to_structure_rules_are_refused_with_reasons() {
+        let known = |_: &str| true;
+        let parse_applies = |applies: serde_json::Value| {
+            parse_declared_commands(
+                &binding_declarations(hostop_with(serde_json::json!({ "applies_to": applies }))),
+                &known,
+            )
+        };
+        let over_cap: Vec<String> = (0..=MAX_COMMAND_APPLIES_TO)
+            .map(|index| format!("kind{index}"))
+            .collect();
+        let (commands, problems) = parse_applies(serde_json::json!(over_cap));
+        assert!(commands.is_empty());
+        assert!(
+            problems[0].contains(&MAX_COMMAND_APPLIES_TO.to_string()),
+            "{problems:?}"
+        );
+        let (commands, problems) =
+            parse_applies(serde_json::json!(["cogo_point", "cogo_point"]));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("twice"), "{problems:?}");
+        let (commands, problems) =
+            parse_applies(serde_json::json!(["cogo_point", ""]));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("not a usable kind id"), "{problems:?}");
+        let (commands, problems) =
+            parse_applies(serde_json::json!(["cogo_point", 7]));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("not a usable kind id"), "{problems:?}");
+        let (commands, problems) =
+            parse_applies(serde_json::json!(["cogo_point", "a\u{7}b"]));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("may not carry"), "{problems:?}");
+        let long = "ä".repeat(MAX_OP_ID_LEN + 1);
+        let (commands, problems) =
+            parse_applies(serde_json::json!(["cogo_point", long]));
+        assert!(commands.is_empty());
+        assert!(
+            problems[0].contains(&MAX_OP_ID_LEN.to_string()),
+            "{problems:?}"
+        );
+        let (commands, problems) = parse_applies(serde_json::json!("cogo_point"));
+        assert!(commands.is_empty());
+        assert!(problems[0].contains("is a list"), "{problems:?}");
+        // Multi-byte kind ids are counted in characters, never sliced by
+        // bytes: a length at the cap is accepted whole.
+        let at_cap = "ä".repeat(MAX_OP_ID_LEN);
+        let (commands, problems) = parse_applies(serde_json::json!([at_cap]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands[0].applies_to, vec!["ä".repeat(MAX_OP_ID_LEN)]);
+    }
+
+    /// The ribbon binding is read: tab, group and the optional size, within
+    /// the capability gate. A binding that fails any rule is dropped with a
+    /// reason and its command stays.
+    #[test]
+    fn ribbon_binding_is_read_and_gated_on_the_capability() {
+        let declarations = binding_declarations(hostop_with(serde_json::json!({
+            "ribbon": { "tab": "Civil", "group": "Design", "size": "large" }
+        })));
+        let (commands, problems) = parse(&declarations);
+        assert!(problems.is_empty(), "{problems:?}");
+        let binding = commands[0].ribbon.as_ref().expect("the binding stands");
+        assert_eq!((binding.tab.as_str(), binding.group.as_str()), ("Civil", "Design"));
+        assert_eq!(binding.size, DeclaredButtonSize::Large);
+        assert_eq!(declared_command_json(&commands[0])["ribbon"]["size"], "large");
+
+        // The size default is small.
+        let (commands, problems) = parse(&binding_declarations(hostop_with(
+            serde_json::json!({ "ribbon": { "tab": "T", "group": "G" } }),
+        )));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands[0].ribbon.as_ref().expect("binding").size, DeclaredButtonSize::Small);
+
+        // Without the capability the binding is dropped with the reason and
+        // the command stays.
+        let declarations = serde_json::json!({
+            "capabilities": ["entity.write.cogo_point@1"],
+            "commands": [hostop_with(serde_json::json!({
+                "ribbon": { "tab": "Civil", "group": "Design" }
+            }))]
+        });
+        let (commands, problems) = parse(&declarations);
+        assert_eq!(commands.len(), 1, "the command stays");
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains(CAP_UI_RIBBON), "{problems:?}");
+        assert!(problems[0].contains("without the placement"), "{problems:?}");
+
+        // A broken capabilities key gates the binding off too (fail-closed,
+        // the write gate's rule).
+        let declarations = serde_json::json!({
+            "capabilities": "all",
+            "commands": [hostop_with(serde_json::json!({
+                "ribbon": { "tab": "Civil", "group": "Design" }
+            }))]
+        });
+        let (commands, problems) = parse(&declarations);
+        assert_eq!(commands.len(), 1);
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains(CAP_UI_RIBBON), "{problems:?}");
+    }
+
+    /// The ribbon binding's own rules: one commands tab per plugin, bounded
+    /// visible-word titles, known size names, unknown keys refused — each
+    /// drop keeps the command.
+    #[test]
+    fn ribbon_binding_rules_are_refused_with_reasons() {
+        let with_ribbon = |ribbon: serde_json::Value| {
+            parse(&binding_declarations(hostop_with(
+                serde_json::json!({ "ribbon": ribbon }),
+            )))
+        };
+        let (commands, problems) = with_ribbon(serde_json::json!({ "group": "G" }));
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains("tab"), "{problems:?}");
+        let (commands, problems) = with_ribbon(serde_json::json!({ "tab": "T" }));
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains("group"), "{problems:?}");
+        let (commands, problems) =
+            with_ribbon(serde_json::json!({ "tab": "T", "group": "G", "size": "huge" }));
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains("size"), "{problems:?}");
+        let (commands, problems) =
+            with_ribbon(serde_json::json!({ "tab": "T", "group": "G", "icon": "x" }));
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains("icon"), "{problems:?}");
+        let (commands, problems) =
+            with_ribbon(serde_json::json!({ "tab": "T\u{a}X", "group": "G" }));
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains("may not carry"), "{problems:?}");
+        let long = "t".repeat(MAX_OP_TEXT_LEN + 1);
+        let (commands, problems) =
+            with_ribbon(serde_json::json!({ "tab": long, "group": "G" }));
+        assert!(commands[0].ribbon.is_none());
+        assert!(
+            problems[0].contains(&MAX_OP_TEXT_LEN.to_string()),
+            "{problems:?}"
+        );
+        let (commands, problems) = with_ribbon(serde_json::json!("Civil"));
+        assert!(commands[0].ribbon.is_none());
+        assert!(problems[0].contains("is an object"), "{problems:?}");
+
+        // One commands tab per plugin: the first binding names it, a second
+        // command naming another tab loses its binding with the reason.
+        let declarations = serde_json::json!({
+            "capabilities": [CAP_UI_RIBBON],
+            "commands": [
+                hostop_with(serde_json::json!({
+                    "ribbon": { "tab": "Civil", "group": "Design" }
+                })),
+                {
+                    "id": "cvifc.second", "title": "Second", "kind": "Command",
+                    "undo_label": "Second",
+                    "ribbon": { "tab": "Other", "group": "Design" }
+                }
+            ]
+        });
+        let (commands, problems) = parse(&declarations);
+        assert_eq!(commands.len(), 2);
+        assert!(commands[0].ribbon.is_some());
+        assert!(commands[1].ribbon.is_none());
+        assert!(problems[0].contains("one commands tab"), "{problems:?}");
+        // The same tab accepts the second binding.
+        let declarations = serde_json::json!({
+            "capabilities": [CAP_UI_RIBBON],
+            "commands": [
+                hostop_with(serde_json::json!({
+                    "ribbon": { "tab": "Civil", "group": "Design" }
+                })),
+                {
+                    "id": "cvifc.second", "title": "Second", "kind": "Command",
+                    "undo_label": "Second",
+                    "ribbon": { "tab": "Civil", "group": "Review" }
+                }
+            ]
+        });
+        let (commands, problems) = parse(&declarations);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands[1].ribbon.as_ref().expect("binding").group, "Review");
+
+        // Multi-byte tab and group titles are kept exactly.
+        let (commands, problems) = with_ribbon(serde_json::json!({
+            "tab": "Bürgerbauten", "group": "Prüfung"
+        }));
+        assert!(problems.is_empty(), "{problems:?}");
+        let binding = commands[0].ribbon.as_ref().expect("binding");
+        assert_eq!((binding.tab.as_str(), binding.group.as_str()), ("Bürgerbauten", "Prüfung"));
+    }
+
+    /// The context-menu declaration is read: `"quad": true` within the
+    /// capability gate; the key takes no value but true or false; a
+    /// declaration without the key parses unchanged.
+    #[test]
+    fn quad_binding_is_read_and_gated_on_the_capability() {
+        let (commands, problems) = parse(&binding_declarations(hostop_with(
+            serde_json::json!({ "quad": true }),
+        )));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(commands[0].quad);
+        assert_eq!(declared_command_json(&commands[0])["quad"], true);
+
+        let (commands, problems) = parse(&binding_declarations(hostop_with(
+            serde_json::json!({ "quad": false }),
+        )));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(!commands[0].quad);
+
+        // Without the capability the entry is not accepted; the command stays.
+        let declarations = serde_json::json!({
+            "capabilities": [CAP_UI_RIBBON],
+            "commands": [hostop_with(serde_json::json!({ "quad": true }))]
+        });
+        let (commands, problems) = parse(&declarations);
+        assert_eq!(commands.len(), 1);
+        assert!(!commands[0].quad);
+        assert!(problems[0].contains(CAP_UI_QUAD), "{problems:?}");
+
+        // The key takes no object and no text: every such value drops the
+        // entry with the reason.
+        for value in [serde_json::json!({}), serde_json::json!({"when": {}}), serde_json::json!("yes")] {
+            let (commands, problems) = parse(&binding_declarations(
+                hostop_with(serde_json::json!({ "quad": value })),
+            ));
+            assert_eq!(commands.len(), 1);
+            assert!(!commands[0].quad);
+            assert!(!problems.is_empty(), "{problems:?}");
+        }
+
+        // An older declaration without the key at all is unchanged.
+        let (commands, problems) = parse(&binding_declarations(hostop_with(serde_json::json!({}))));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(!commands[0].quad);
+        assert!(commands[0].ribbon.is_none());
+        assert!(commands[0].applies_to.is_empty());
     }
 
     /// An argument schema that is an object but not a valid JSON Schema —
@@ -2890,7 +3503,7 @@ mod tests {
     #[test]
     fn declared_commands_drop_a_schema_that_is_not_valid_json_schema() {
         let command = |schema: serde_json::Value| {
-            parse_declared_commands(&serde_json::json!({
+            parse(&serde_json::json!({
                 "commands": [ { "id": "cvifc.host", "title": "Host",
                     "kind": "HostOp", "op": "entity.create@1",
                     "input_schema": schema, "undo_label": "Host" } ]
@@ -2924,7 +3537,7 @@ mod tests {
             })
             .collect();
         let (commands, problems) =
-            parse_declared_commands(&serde_json::json!({ "commands": entries }));
+            parse(&serde_json::json!({ "commands": entries }));
         assert_eq!(commands.len(), MAX_COMMANDS);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("256"), "{problems:?}");
@@ -2944,6 +3557,9 @@ mod tests {
             op: Some(OP_CREATE.to_owned()),
             input_schema: Some(serde_json::json!({ "type": "object" })),
             undo_label: "Plugin point".to_owned(),
+            applies_to: Vec::new(),
+            ribbon: None,
+            quad: false,
         }];
         let response = commands_response("test.commands.plugin", &commands, &request()).unwrap();
         assert_eq!(response.request_id, 21);

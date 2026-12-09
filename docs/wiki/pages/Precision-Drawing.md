@@ -36,6 +36,8 @@ At a command prompt, in a typed coordinate, in the dynamic input fields and at a
 
 **Angle units:** `deg` or `d` or `°`, `rad` or `r`, `grad` or `g`, and degrees, minutes and seconds (`45d30'15"`). A surveyor's bearing (`N45d30'E`) must be the whole entry. In an angle, `'` and `"` are minutes and seconds; in a length, they are feet and inches.
 
+**QuickCalc names** work in any typed value: a QuickCalc variable as `$name` (`=$w*2`), the last QuickCalc result as `ans`, and a system variable as `getvar(name)` (`=getvar(textsize)*2`).
+
 **Counts and factors** (the sides of a polygon, the degree of a spline, the scale of a multiline or a hatch) take arithmetic (`=2*4`) but no unit names, and a count must be a whole number. **A rotation** typed for text, an attribute definition or dimension text (`DIMTEDIT`, `DIMEDIT`), or at a text grip's Rotation prompt, is a direction: it is in the drawing's angle unit and counts from the base angle (`ANGBASE`) in the direction `ANGDIR` sets, as `MTEXT` and a typed coordinate do.
 
 **Feet and inches** are typed as the drawing shows them: `5'-9 1/2"`, `5'9`, `9 1/2"`, `1/2"`. A fraction in front of a unit is one number, so `1/2"` is half an inch. A dash right after the feet mark joins feet and inches (`5'-9"`). In a drawing that shows architectural or fractional units, a dash between a whole number and a fraction also joins, so `9-1/2` is 9.5. In other drawings that dash subtracts, so `9-1/2` is 8.5.
@@ -44,7 +46,7 @@ Feet and inch marks convert to the drawing's unit: `5'` is 1524 in a drawing in 
 
 A value whose units do not fit is refused with a message: `2m * 3m` is an area, not a length, and `2m + 30deg` mixes a length and an angle. When a point prompt refuses an entry that tried to be a number, the reason follows the message, for example `Invalid point. (unknown unit 'Q')`.
 
-At the command line and in the dynamic input fields a space ends the entry, so type sums there without spaces (`2m+45cm`).
+At the command line and in the dynamic input fields a space ends the entry, so type sums there without spaces (`2m+45cm`), or turn on the preference "A space at a point, distance or angle prompt types a space" (below).
 
 **The COGO point commands** (`CREATEPOINTMANUAL`, the slope, surface, interpolation, intersection, object and alignment point commands, `CREATEPTGEODETICDIR`) read elevations, distances, offsets, stations and spacings as lengths, and grades and slopes as factors. Their angles, azimuths and bearings are in degrees, as their unit line says: a plain number is degrees whatever the drawing's angle unit, and an angle unit name converts (`100g` is 90). A bearing or azimuth typed as spaced degrees, minutes and seconds (`45 30 15.5`) takes no arithmetic. The traverse adjustment's typed direction and the parcel layout's arc degree are degrees in the same way, the parcel layout's radius and a corridor station are lengths, and a typed point at their pick prompts takes units (`2m,30cm`).
 
@@ -65,6 +67,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 | Arithmetic needs a leading `=` | Off | On: type `=2m+45cm`. `1/2"` and `9 1/2` stay numbers. |
 | Check units in arithmetic | On (`2m * 3m` is refused as a length) | Off: it gives a number |
 | Trigonometry reads plain angles in | The drawing's angle unit | Radians. An angle with a unit (`sin(30deg)`) is always correct. |
+| A space at a point, distance or angle prompt types a space | Off: a space ends the entry, as Enter does | On: type `2 m`, `9 1/2"` or `2m + 45cm`, then press **Enter**. A space on an empty entry still ends it, and a pasted line still splits at its spaces. |
 
 ## Dynamic input
 

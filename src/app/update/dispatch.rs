@@ -305,8 +305,18 @@ impl OpenCADStudio {
                 // token, a pasted `LINE 0,0 10,10`, or API-fed text all run their
                 // spaces as step separators. A leading `>` or `(` keeps spaces
                 // literal, as does an active free-form text prompt.
+                // The "Typed numbers" choice: at a point, distance or angle
+                // step a typed space is part of the entry (`2 m`, `9 1/2"`).
+                // A paste (more than one character at once) and a space on an
+                // empty entry still submit as above.
+                let typed_by_key = s.chars().count() <= self.command_line.input.chars().count() + 1;
+                let keep_spaces =
+                    typed_by_key && !s.trim().is_empty() && self.space_types_into_entry();
+                if keep_spaces && s.contains(' ') {
+                    self.command_line.typed_spaces = true;
+                }
                 let sweep = self.sync_active_field_if_any();
-                if !text_with_spaces && !literal && s.contains(' ') {
+                if !text_with_spaces && !literal && !keep_spaces && s.contains(' ') {
                     self.command_line.input = s;
                     return Task::batch(vec![sweep, self.on_command_submit()]);
                 }

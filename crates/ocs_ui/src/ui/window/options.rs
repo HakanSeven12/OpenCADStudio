@@ -1554,6 +1554,14 @@ pub fn view_window<'a>(
                     .desc(crate::t!(
                         "The unit of a number with no angle unit in sin, cos and tan. An angle with a unit (30deg) is always correct."
                     )),
+                    Setting::new(
+                        crate::t!("A space at a point, distance or angle prompt types a space"),
+                        switch(typed.space_types_a_space)
+                            .on_toggle(move |on| typed_msg(EntryConventions { space_types_a_space: on, ..typed })),
+                    )
+                    .desc(crate::t!(
+                        "Off: a space ends the entry, as Enter does. On: type 2 m, 9 1/2\" or 2m + 45cm, then press Enter. A space on an empty entry still ends it, and a pasted line still splits at its spaces."
+                    )),
                 ],
             ),
             Section::new(

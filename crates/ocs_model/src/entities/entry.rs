@@ -62,6 +62,10 @@ pub struct EntryConventions {
     pub arithmetic_needs_equals: bool,
     pub check_units: bool,
     pub trig_unit: TrigUnit,
+    /// At a point, distance or angle prompt of the command line and dynamic
+    /// input, a typed space is part of the entry (`2 m`, `9 1/2"`) instead of
+    /// its end.
+    pub space_types_a_space: bool,
 }
 
 impl EntryConventions {
@@ -74,6 +78,7 @@ impl EntryConventions {
         arithmetic_needs_equals: false,
         check_units: true,
         trig_unit: TrigUnit::DrawingAngleUnit,
+        space_types_a_space: false,
     };
 }
 
@@ -129,24 +134,29 @@ pub trait EntryHost: Send + Sync {
 static HOST: RwLock<Option<Arc<dyn EntryHost>>> = RwLock::new(None);
 
 pub fn set_entry_host(host: Option<Arc<dyn EntryHost>>) {
+    // As for the conventions: a test reads its own thread's host (below), so
+    // the apps that tests run side by side cannot read each other's.
+    #[cfg(any(test, feature = "test-hooks"))]
+    TEST_HOST.with(|t| *t.borrow_mut() = host.clone());
     // Poisoned lock: recover, the stored value is still a valid Option.
     *HOST.write().unwrap_or_else(|e| e.into_inner()) = host;
 }
 
 /// The host the app set, if any.
 pub(crate) fn entry_host() -> Option<Arc<dyn EntryHost>> {
-    // As for the conventions: a unit test reads only its thread's override.
-    #[cfg(test)]
+    // As for the conventions: a test reads only its thread's host.
+    #[cfg(any(test, feature = "test-hooks"))]
     {
         TEST_HOST.with(|h| h.borrow().clone())
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-hooks")))]
     {
         stored_entry_host()
     }
 }
 
 /// The process-wide host, whatever a test override says.
+#[cfg(any(test, not(feature = "test-hooks")))]
 pub(crate) fn stored_entry_host() -> Option<Arc<dyn EntryHost>> {
     HOST.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -157,7 +167,7 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
     static TEST_HOST: RefCell<Option<Arc<dyn EntryHost>>> = const { RefCell::new(None) };
 }

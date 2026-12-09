@@ -61,7 +61,7 @@ The marketplace list is curated in [`plugins/registry.json`](https://github.com/
 
 ### LISP
 
-The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in the open drawing. Its commands are also on the **OpenCAD LISP** ribbon tab.
+The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in the open drawing. Its commands are also on the **OpenCAD LISP** ribbon tab. It comes with the Windows installer (`.msi`), the Linux AppImage and the macOS app; the single-file Windows portable `.exe` carries no plugins, so LISP needs the installer there.
 
 | Command | What it does |
 |---|---|

@@ -265,6 +265,11 @@ pub struct CommandLine {
     /// line behaves as if it started with `>` — Space stays in the input
     /// instead of submitting. Saved in the user config.
     pub literal_spaces: bool,
+    /// The input holds spaces typed as part of one entry (the "Typed
+    /// numbers" choice for a space at a point or number prompt), so the
+    /// submit keeps the line whole instead of splitting it into answers.
+    /// Taken at each submit.
+    pub typed_spaces: bool,
     pub history: Vec<HistoryEntry>,
     pub error_revision: u64,
     pub last_error: Option<String>,
@@ -364,6 +369,7 @@ impl Default for CommandLine {
             typed_at: None,
             rendered_input: Default::default(),
             literal_spaces: false,
+            typed_spaces: false,
             history: Vec::new(),
             error_revision: 0,
             last_error: None,

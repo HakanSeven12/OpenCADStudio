@@ -7311,6 +7311,84 @@ mod tests {
         assert_eq!(tool_schema_digest(), TOOL_SCHEMA_DIGEST);
     }
 
+    /// Release 1 coverage (S12a): every operation of the host's registry
+    /// must name the bridge call that reaches it, so an operation added to
+    /// `builtin_ops()` without a bridge path fails here before it ships.
+    /// The bridge pins its tool surface, so a path rides an existing tool:
+    /// the two catalog reads are served directly by `ocs_read` ops, and
+    /// every other operation is reached through the declared-command run
+    /// `plugin_command` (`ocs_execute`), which forwards the operation frame
+    /// under the declaring plugin's identity once the plugin declares a
+    /// HostOp command that names the operation. The declaration each
+    /// operation needs is checked with the host's own command parser, so a
+    /// registry operation the validation refuses also fails here.
+    #[test]
+    fn every_registry_operation_has_a_bridge_path() {
+        // (operation, ocs_read op): the host answers both reads from the
+        // same registry the operation catalog read serves a plugin.
+        const DIRECT_READS: &[(&str, &str)] = &[
+            (ocs_plugin_api::ops::OP_CATALOG, "plugin_ops"),
+            (ocs_plugin_api::ops::OP_COMMANDS, "plugin_commands"),
+        ];
+        const COMMAND_RUN: &str = "plugin_command";
+        assert!(
+            EXECUTE_OPS.contains(&COMMAND_RUN),
+            "the declared-command run {COMMAND_RUN} left the execute facade"
+        );
+        for read_op in ["plugin_ops", "plugin_commands"] {
+            assert!(
+                READ_OPS.contains(&read_op),
+                "the bridge read {read_op} left the read facade"
+            );
+        }
+        let ops = ocs_plugin_api::ops::builtin_ops();
+        for op in ops {
+            if let Some((_, read_op)) =
+                DIRECT_READS.iter().find(|(op_id, _)| *op_id == op.op_id)
+            {
+                assert!(
+                    READ_OPS.contains(read_op),
+                    "operation {} names the bridge read {read_op}, which the \
+                     bridge does not serve",
+                    op.op_id
+                );
+                continue;
+            }
+            // The path runs through `plugin_command`, and the run takes
+            // only an operation a plugin may declare as a HostOp command;
+            // the host's own parser is the gate the declaration passes.
+            let id = format!(
+                "bridge_path_{}",
+                op.op_id.replace('.', "_").replace('@', "_")
+            );
+            let declarations = serde_json::json!({
+                "commands": [{
+                    "id": id,
+                    "title": "Coverage: the bridge path of one operation",
+                    "kind": "HostOp",
+                    "op": op.op_id,
+                    "input_schema": { "type": "object" },
+                    "undo_label": "Coverage",
+                }]
+            });
+            let (commands, problems) =
+                ocs_plugin_api::ops::parse_declared_commands(&declarations, &|_| true);
+            assert!(
+                problems.is_empty(),
+                "operation {} cannot be declared for the bridge run: {}",
+                op.op_id,
+                problems.join("; ")
+            );
+            assert_eq!(commands.len(), 1, "operation {}", op.op_id);
+            assert_eq!(
+                commands[0].op.as_deref(),
+                Some(op.op_id),
+                "operation {}",
+                op.op_id
+            );
+        }
+    }
+
     #[test]
     fn find_text_accepts_text_alias_and_audit_accepts_document_id() {
         let tools = tool_definitions();

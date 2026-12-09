@@ -158,6 +158,8 @@ impl OpenCADStudio {
                 menu.rows,
                 &self.menus.context_menu_custom,
             );
+            #[cfg(not(target_arch = "wasm32"))]
+            rows.extend(self.plugin_context_menu_rows());
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             menu = ContextMenu::from_rows(rows);
         }
@@ -417,6 +419,13 @@ impl OpenCADStudio {
             MenuAction::ConstraintDelete(id) => self.update(Message::Prop(PropMsg::ConstraintDelete(id))),
             MenuAction::Grip(cmd) => self.on_grip_context_pick(cmd),
             MenuAction::DropMove | MenuAction::DropCopy | MenuAction::DropBlock => self.drop_selection(action, dropped),
+            MenuAction::Plugin { plugin, entry } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.plugin_context_menu_pick(&plugin, &entry);
+                #[cfg(target_arch = "wasm32")]
+                let _ = (plugin, entry);
+                Task::none()
+            }
             MenuAction::ToggleSubmenu(_) | MenuAction::Customize => Task::none(),
         };
         Task::batch(vec![focus, task])
@@ -804,9 +813,23 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         if let Some(handle) = tab.scene.highlights.hover_highlight {
             if let Some(entity) = tab.scene.session.document.get_entity(handle) {
+                let type_key = crate::entities::traits::entity_type_name(entity).to_string();
+                // Stage S07 (U2): the registered kinds join the entity type
+                // names as filter keys, so a declared command's
+                // `applies_to` names its kinds and the quad model's own
+                // matching does the work.
+                #[cfg(not(target_arch = "wasm32"))]
+                let kind_key = crate::plugin::reads::kind_of_handle(
+                    &tab.scene.session.document,
+                    handle,
+                )
+                .map(|kind| kind.id.to_string());
+                #[cfg(target_arch = "wasm32")]
+                let kind_key: Option<String> = None;
                 return QuadTarget::Hovered {
                     handle,
-                    type_key: crate::entities::traits::entity_type_name(entity).to_string(),
+                    type_key,
+                    kind_key,
                 };
             }
         }
@@ -816,21 +839,33 @@ impl OpenCADStudio {
     /// The active tab's selection set as a quad target (`QuadTarget::None`
     /// on an empty selection) — the variant a Selection quad presents even
     /// while its cursor still hovers one of the selected objects.
-    fn quad_selection_target(&self) -> QuadTarget {
+    /// The active tab's selection set as a quad target (`QuadTarget::None`
+    /// on an empty selection) — the variant a Selection quad presents even
+    /// while its cursor still hovers one of the selected objects.
+    /// `pub(in crate::app)` for the S07 binding tests: they read the kind
+    /// keys the selection target carries.
+    pub(in crate::app) fn quad_selection_target(&self) -> QuadTarget {
         let tab = &self.tabs[self.active_tab];
         if tab.scene.session.selection_set.selected.is_empty() {
             return QuadTarget::None;
         }
         let handles = tab.scene.selected_handles_in_order();
-        let type_keys = handles
-            .iter()
-            .filter_map(|handle| {
-                tab.scene
-                    .session.document
-                    .get_entity(*handle)
-                    .map(|entity| crate::entities::traits::entity_type_name(entity).to_string())
-            })
-            .collect();
+        // Stage S07 (U2): a served kind's id joins the object's type name,
+        // so a declared command's `applies_to` kinds filter the panels the
+        // quad model offers.
+        let mut type_keys = Vec::with_capacity(handles.len() * 2);
+        for handle in &handles {
+            if let Some(entity) = tab.scene.session.document.get_entity(*handle) {
+                type_keys
+                    .push(crate::entities::traits::entity_type_name(entity).to_string());
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(kind) =
+                crate::plugin::reads::kind_of_handle(&tab.scene.session.document, *handle)
+            {
+                type_keys.push(kind.id.to_string());
+            }
+        }
         QuadTarget::Selection { handles, type_keys }
     }
 
@@ -1057,16 +1092,25 @@ impl OpenCADStudio {
             .input
             .right_click_entered = false;
         // MRU: plain commands remember against the target's type key; plugin
-        // quad actions ride their own host dispatch unrecorded (they are not
+        // quad actions and the declared commands' `plugincommand:` scheme
+        // (stage S07) ride their own host dispatch unrecorded (they are not
         // entity commands yet).
-        let is_plugin_action = item.command.starts_with(QUAD_PLUGIN_PREFIX);
-        if !is_plugin_action {
+        #[cfg(not(target_arch = "wasm32"))]
+        let is_declared =
+            crate::plugin::bindings::split_plugin_command(&item.command).is_some();
+        #[cfg(target_arch = "wasm32")]
+        let is_declared = false;
+        let is_quad_action = item.command.starts_with(QUAD_PLUGIN_PREFIX);
+        if !is_quad_action && !is_declared {
             self.quad_record_mru(&open_target, &item.command);
         }
         let focus = self.focus_cmd_input();
-        let task = if is_plugin_action {
+        let task = if is_quad_action {
             self.quad_plugin_action(&item.command)
         } else {
+            // A declared command's scheme routes inside the dispatcher (the
+            // shared checks and the applies_to verdict run there); a plain
+            // command is the ordinary dispatch.
             self.update(Message::Command(item.command))
         };
         Task::batch(vec![focus, task])
@@ -1139,7 +1183,7 @@ impl OpenCADStudio {
         // is not an open-and-act: like the void's, it opens the No
         // Selection quad — quick right-click launches, hold displays.
         if self.prefs.quad_command_launch {
-            if let QuadTarget::Hovered { handle, type_key } = &target {
+            if let QuadTarget::Hovered { handle, type_key, .. } = &target {
                 if held_ms >= self.prefs.right_click_hold_ms {
                     if self.open_quad(QuadMode::NoSelection, at) {
                         return Some(self.unfocus_widgets());

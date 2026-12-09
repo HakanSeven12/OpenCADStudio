@@ -7372,7 +7372,7 @@ mod tests {
                 }]
             });
             let (commands, problems) =
-                ocs_plugin_api::ops::parse_declared_commands(&declarations);
+                ocs_plugin_api::ops::parse_declared_commands(&declarations, &|_| true);
             assert!(
                 problems.is_empty(),
                 "operation {} cannot be declared for the bridge run: {}",

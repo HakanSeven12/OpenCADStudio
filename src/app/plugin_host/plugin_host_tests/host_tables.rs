@@ -22,14 +22,14 @@ fn points_panel(control_id: &str, with_description: bool, grant: &str) -> PanelD
             label: "Handle".to_owned(),
             path: "ref".to_owned(),
             format: "text".to_owned(),
-            write: None,
+            ..Default::default()
         },
         HostTableColumn {
             id: "kind".to_owned(),
             label: "Kind".to_owned(),
             path: "kind".to_owned(),
             format: "text".to_owned(),
-            write: None,
+            ..Default::default()
         },
     ];
     if with_description {
@@ -39,6 +39,7 @@ fn points_panel(control_id: &str, with_description: bool, grant: &str) -> PanelD
             path: String::new(),
             format: "text".to_owned(),
             write: Some("/civil/description".to_owned()),
+            ..Default::default()
         });
     }
     PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
@@ -245,6 +246,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
         path: path.to_owned(),
         format: "text".to_owned(),
         write: write.map(str::to_owned),
+        ..Default::default()
     };
     let table = |op: &str, args: &str, columns: Vec<HostTableColumn>| {
         let key = columns
@@ -359,6 +361,424 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
     .contains("does not list it as a /civil field"));
 }
 
+/// The columns of the coordinates table: the row's handle as its key and
+/// the three elements of the `/civil/position` field as read columns, one
+/// element per column.
+fn coordinates_panel(control_id: &str, grant: &str) -> PanelDef {
+    let read = |id: &str, label: &str, index: u32| HostTableColumn {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        path: String::new(),
+        format: "number".to_owned(),
+        read: Some("/civil/position".to_owned()),
+        index: Some(index),
+        ..Default::default()
+    };
+    PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+        id: control_id.to_owned(),
+        label: Some("Points".to_owned()),
+        op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+        args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+        columns: vec![
+            HostTableColumn {
+                id: "ref".to_owned(),
+                label: "Handle".to_owned(),
+                path: "ref".to_owned(),
+                format: "text".to_owned(),
+                ..Default::default()
+            },
+            read("easting", "Easting (X)", 0),
+            read("northing", "Northing (Y)", 1),
+            read("elevation", "Elevation (Z)", 2),
+        ],
+        key_column: "ref".to_owned(),
+        tree: false,
+        grant_id: Some(grant.to_owned()),
+        child: None,
+    })
+}
+
+/// The appended read columns (API v52) at the registration: a read path
+/// the row kind's catalog does not list refuses the registration, and the
+/// reason names both the kind and the path.
+#[test]
+fn a_read_column_whose_path_the_kind_does_not_list_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    // The reads are budget reads: the owner acquires its grant first, so
+    // the refusal below is the catalog's, not the grant check's.
+    let _grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    let panel =
+        PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+            id: "points".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+            key_column: "ref".to_owned(),
+            columns: vec![
+                HostTableColumn {
+                    id: "ref".to_owned(),
+                    label: "Handle".to_owned(),
+                    path: "ref".to_owned(),
+                    format: "text".to_owned(),
+                    ..Default::default()
+                },
+                HostTableColumn {
+                    id: "vertex".to_owned(),
+                    label: "Vertex".to_owned(),
+                    path: String::new(),
+                    format: "number".to_owned(),
+                    // A field the tin surface lists and the point does not.
+                    read: Some("/civil/vertices".to_owned()),
+                    index: Some(0),
+                    ..Default::default()
+                },
+            ],
+            tree: false,
+            grant_id: Some("OCSGR1-textual".to_owned()),
+            child: None,
+        });
+    let reason =
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+            .err()
+            .expect("the read column the kind does not list is refused");
+    assert!(reason.contains("cogo_point"), "{reason}");
+    assert!(reason.contains("/civil/vertices"), "{reason}");
+    assert!(
+        !register(&mut app, "acme.points", panel),
+        "the registration refuses the unlisted read path"
+    );
+}
+
+/// A page-source table's columns take no read path at all: the source
+/// names no kind, so nothing can check the path against a catalog — the
+/// registration refuses the column with a reason naming the table and the
+/// path, and a page-source table without read columns behaves as before.
+#[test]
+fn a_page_source_table_refuses_a_column_with_a_read_path() {
+    let panel = PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+        id: "grid".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+        args_json: r#"{"handle":"2A","collection":"/civil/point_numbers"}"#.to_owned(),
+        key_column: "ref".to_owned(),
+        columns: vec![
+            HostTableColumn {
+                id: "ref".to_owned(),
+                label: "Handle".to_owned(),
+                path: "ref".to_owned(),
+                format: "text".to_owned(),
+                ..Default::default()
+            },
+            HostTableColumn {
+                id: "first".to_owned(),
+                label: "First".to_owned(),
+                path: String::new(),
+                format: "number".to_owned(),
+                read: Some("/civil/position".to_owned()),
+                index: Some(0),
+                ..Default::default()
+            },
+        ],
+        tree: false,
+        grant_id: Some("OCSGR1-textual".to_owned()),
+        child: None,
+    });
+    let reason =
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+            .err()
+            .expect("the page source's read column is refused");
+    assert!(reason.contains("grid"), "{reason}");
+    assert!(reason.contains("/civil/position"), "{reason}");
+    // A page source whose columns carry no read path still checks clean.
+    let plain = PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
+        id: "grid".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
+        args_json: r#"{"handle":"2A","collection":"/civil/point_numbers"}"#.to_owned(),
+        key_column: "ref".to_owned(),
+        columns: vec![HostTableColumn {
+            id: "ref".to_owned(),
+            label: "Handle".to_owned(),
+            path: "ref".to_owned(),
+            format: "text".to_owned(),
+            ..Default::default()
+        }],
+        tree: false,
+        grant_id: Some("OCSGR1-textual".to_owned()),
+        child: None,
+    });
+    assert!(
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&plain.controls).is_ok(),
+        "a page source without read columns behaves as before"
+    );
+}
+
+/// The appended read columns (API v52) served: the `/civil/position`
+/// field's elements — easting at 0, northing at 1, elevation at 2 — are
+/// one get per page away and show in the columns' `number` format.
+#[test]
+fn a_read_column_serves_the_stored_elements_of_its_list_path() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(10.5, 20.25, 4.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(2),
+            document::types::Vector3::new(30.0, 40.5, 6.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+    }
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(
+        register(&mut app, "acme.points", coordinates_panel("points", &grant)),
+        "the coordinates table registers"
+    );
+    let rows = &app.plugin_panels["survey"].host_tables["points"].rows;
+    assert_eq!(rows.len(), 2, "both points are served");
+    assert_eq!(rows[0].cells[1], "10.5", "the easting rides index 0");
+    assert_eq!(rows[0].cells[2], "20.25", "the northing rides index 1");
+    assert_eq!(rows[0].cells[3], "4.0", "the elevation rides index 2");
+    assert_eq!(rows[1].cells[1], "30.0");
+    assert_eq!(rows[1].cells[2], "40.5");
+    assert_eq!(rows[1].cells[3], "6.0");
+}
+
+/// A `null` element of a read path shows as an empty cell and never a
+/// panic: a point stored without an elevation reports none of it, and its
+/// elevation column stays empty while the easting and northing still show.
+#[test]
+fn a_null_element_of_a_read_path_shows_as_an_empty_cell() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(7.5, 8.25, document::classes::civil::NO_ELEVATION),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+    }
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(
+        register(&mut app, "acme.points", coordinates_panel("points", &grant)),
+        "the coordinates table registers"
+    );
+    let rows = &app.plugin_panels["survey"].host_tables["points"].rows;
+    assert_eq!(rows.len(), 1, "the point is served");
+    assert_eq!(rows[0].cells[1], "7.5", "the easting shows");
+    assert_eq!(rows[0].cells[2], "8.25", "the northing shows");
+    assert_eq!(
+        rows[0].cells[3], "",
+        "the elevation stored as none shows as an empty cell"
+    );
+    // An index past the list's length shows empty the same way.
+    let wide =
+        PanelDef::new("pastpanel", "Past the end").with_control(DialogControl::HostPagedTable {
+            id: "past".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+            key_column: "first".to_owned(),
+            columns: vec![HostTableColumn {
+                id: "first".to_owned(),
+                label: "First".to_owned(),
+                path: String::new(),
+                format: "number".to_owned(),
+                read: Some("/civil/position".to_owned()),
+                index: Some(99),
+                ..Default::default()
+            }],
+            tree: false,
+            grant_id: Some(grant),
+            child: None,
+        });
+    assert!(
+        register(&mut app, "acme.points", wide),
+        "the wide index registers"
+    );
+    let rows = &app.plugin_panels["pastpanel"].host_tables["past"].rows;
+    assert_eq!(
+        rows[0].cells[0], "",
+        "the element past the list shows empty"
+    );
+}
+
+/// A committed edit of a read column writes nothing and delivers nothing:
+/// no undo step, no write op, no `table_edit` action reaches the owner —
+/// the refusal shows in the panel instead.
+#[test]
+fn an_edit_of_a_read_column_writes_nothing_and_delivers_nothing() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(12.5, 13.75, 4.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+    }
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(
+        register(&mut app, "acme.points", coordinates_panel("points", &grant)),
+        "the coordinates table registers"
+    );
+    let _ = take_test_dispatch_log();
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    commit_cell(&mut app, "survey", "points", 0, 1, "99.0");
+    assert_eq!(
+        app.tabs[0].history.undo_stack.len(),
+        undo_before,
+        "the read column's edit opens no undo step"
+    );
+    // The stored value is untouched, and the owner sees nothing at all.
+    let position = crate::app::civil_values(
+        &app.tabs[0].scene.session.document,
+        app.host_table_state("survey", "points")
+            .and_then(|state| state.rows.first().map(|row| row.key.to_owned()))
+            .and_then(|key| crate::plugin::reads::parse_handle(&key))
+            .expect("the served row carries a handle"),
+        "cogo_point",
+        &["/civil/position".to_owned()],
+    )
+    .into_iter()
+    .next();
+    assert_eq!(
+        position.and_then(|value| value.as_array().map(|array| array[0].clone())),
+        Some(serde_json::json!(12.5)),
+        "the read column's edit writes nothing"
+    );
+    let log = take_test_dispatch_log();
+    assert!(
+        log.iter().all(|entry| !entry.contains("PanelAction")),
+        "the read column's edit delivers nothing: {log:?}"
+    );
+    assert!(
+        log.iter().all(|entry| !entry.contains("table_edit")),
+        "the read column's edit reaches the owner as no action: {log:?}"
+    );
+    let errors = &app.plugin_panels["survey"].cell_errors;
+    assert!(
+        errors.iter().any(|error| error.code == "CommitRefused"),
+        "the refusal shows in the panel: {errors:?}"
+    );
+}
+
+/// The appended read columns (API v52) on the wire: a legacy column
+/// payload — the bytes an older binding serialized, ending right after
+/// them — decodes with the read path and the element index both absent.
+#[test]
+fn an_older_column_payload_decodes_with_both_fields_absent() {
+    let legacy = {
+        let mut bytes = bincode::serialize(&"north".to_string()).expect("id encodes");
+        bytes.extend_from_slice(&bincode::serialize(&"Northing".to_string()).expect("label"));
+        bytes.extend_from_slice(&bincode::serialize(&"ref".to_string()).expect("path"));
+        bytes.extend_from_slice(&bincode::serialize(&"number".to_string()).expect("format"));
+        bytes.extend_from_slice(
+            &bincode::serialize(&Some("/civil/number".to_string())).expect("write"),
+        );
+        bytes
+    };
+    let older: HostTableColumn = bincode::deserialize(&legacy).expect("the older payload decodes");
+    assert_eq!(older.id, "north");
+    assert_eq!(older.write.as_deref(), Some("/civil/number"));
+    assert_eq!(older.read, None, "the older payload carries no read path");
+    assert_eq!(
+        older.index, None,
+        "the older payload carries no element index"
+    );
+}
+
+/// A table whose read columns need more paths than the one `entity.get@1`
+/// item a page reads through takes, refuses at the registration with that
+/// reason — never while a page is served.
+#[test]
+fn a_table_with_more_read_columns_than_the_get_paths_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let _grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    let columns: Vec<HostTableColumn> = (0..=ocs_plugin_api::ops::MAX_GET_PATHS as u32)
+        .map(|index| HostTableColumn {
+            id: format!("c{index}"),
+            label: format!("C{index}"),
+            path: String::new(),
+            format: "number".to_owned(),
+            read: Some("/civil/position".to_owned()),
+            index: Some(index),
+            ..Default::default()
+        })
+        .collect();
+    let wide =
+        PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+            id: "points".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+            key_column: "c0".to_owned(),
+            columns,
+            tree: false,
+            grant_id: Some("OCSGR1-textual".to_owned()),
+            child: None,
+        });
+    let reason = crate::app::plugin_host::host_tables::validate_host_table_bindings(&wide.controls)
+        .err()
+        .expect("the over-wide read table is refused");
+    assert!(reason.contains("65 read columns"), "{reason}");
+    assert!(reason.contains("entity.get@1"), "{reason}");
+    assert!(!register(&mut app, "acme.points", wide));
+    // Exactly 64 read columns fit: the columns exceed the count by one.
+    let columns: Vec<HostTableColumn> = (0..ocs_plugin_api::ops::MAX_GET_PATHS as u32)
+        .map(|index| HostTableColumn {
+            id: format!("c{index}"),
+            label: format!("C{index}"),
+            path: String::new(),
+            format: "number".to_owned(),
+            read: Some("/civil/position".to_owned()),
+            index: Some(index),
+            ..Default::default()
+        })
+        .collect();
+    let fitting =
+        PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+            id: "points".to_owned(),
+            label: None,
+            op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+            args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+            key_column: "c0".to_owned(),
+            columns,
+            tree: false,
+            grant_id: Some("OCSGR1-textual".to_owned()),
+            child: None,
+        });
+    assert!(
+        crate::app::plugin_host::host_tables::validate_host_table_bindings(&fitting.controls)
+            .is_ok(),
+        "64 read columns fit the paths one get item takes"
+    );
+}
+
 /// S08, part 1: row counts that change between pages — the op cursor is
 /// bound to the drawing revision, so a page asked after the drawing moved
 /// refuses with the op's `Conflict` and the table keeps the rows it holds.
@@ -387,7 +807,7 @@ fn a_page_after_the_drawing_moved_refuses_instead_of_serving_a_mixed_page() {
             label: "Handle".to_owned(),
             path: "ref".to_owned(),
             format: "text".to_owned(),
-            write: None,
+            ..Default::default()
         }];
         PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
             id: "points".to_owned(),
@@ -641,7 +1061,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
                 label: "Handle".to_owned(),
                 path: "ref".to_owned(),
                 format: "text".to_owned(),
-                write: None,
+                ..Default::default()
             },
             HostTableColumn {
                 id: "number".to_owned(),
@@ -649,6 +1069,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
                 path: String::new(),
                 format: "number".to_owned(),
                 write: Some("/civil/number".to_owned()),
+                ..Default::default()
             },
         ];
         PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
@@ -947,21 +1368,21 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
             label: "Handle".to_owned(),
             path: "ref".to_owned(),
             format: "text".to_owned(),
-            write: None,
+            ..Default::default()
         },
         HostTableColumn {
             id: "kind".to_owned(),
             label: "Kind".to_owned(),
             path: "kind".to_owned(),
             format: "text".to_owned(),
-            write: None,
+            ..Default::default()
         },
         HostTableColumn {
             id: "member".to_owned(),
             label: "Member".to_owned(),
             path: String::new(),
             format: "number".to_owned(),
-            write: None,
+            ..Default::default()
         },
     ];
     let panel = PanelDef::new("groups", "Groups").with_control(DialogControl::HostPagedTable {
@@ -1045,7 +1466,7 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
                 label: "Member".to_owned(),
                 path: String::new(),
                 format: "number".to_owned(),
-                write: None,
+                ..Default::default()
             }],
             tree: true,
             // The same owner, so the same grant still serves: the acquire
@@ -1087,7 +1508,7 @@ fn grant_test_panel(grant_id: Option<String>) -> PanelDef {
             label: "Handle".to_owned(),
             path: "ref".to_owned(),
             format: "text".to_owned(),
-            write: None,
+            ..Default::default()
         }],
         tree: false,
         grant_id,

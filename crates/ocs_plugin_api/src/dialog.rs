@@ -447,7 +447,12 @@ pub enum DialogControl {
     /// direct cell binding ([`HostTableColumn::write`]) is written by the
     /// host itself: the commit becomes an `entity.update@1` write under the
     /// panel owner's rights, with one undo step per commit, and no round
-    /// trip to the plugin.
+    /// trip to the plugin. A column with a `read` path
+    /// ([`HostTableColumn::read`]) shows the stored value at it — or the
+    /// element its `index` names — which the host reads with the one
+    /// bounded `entity.get@1` per page that already serves the write
+    /// columns; an edit of such a read-only cell writes nothing and
+    /// reaches no plugin.
     ///
     /// The reads the host serves for the table are the plugin's own
     /// budget reads: the binding names the read grant the plugin
@@ -501,7 +506,7 @@ pub struct HostTableChild {
 pub const MAX_HOST_TABLE_COLUMNS: usize = 64;
 
 /// One column of a [`DialogControl::HostPagedTable`] (API v51, stage S08).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostTableColumn {
     /// Stable column id the panel actions carry back.
     pub id: String,
@@ -524,6 +529,48 @@ pub struct HostTableColumn {
     /// `table_edit` panel action instead.
     #[serde(default)]
     pub write: Option<String>,
+    /// A read path: a `/civil` field path of the row's kind that the
+    /// kind's catalog lists (any listed field, writable or not, a list
+    /// field included). The cell shows the stored value there — or the
+    /// element of it the [`HostTableColumn::index`] names — formatted by
+    /// the column's `format`; a `null` value or a missing element shows as
+    /// an empty cell. The host reads it with the one bounded
+    /// `entity.get@1` per page that already serves the write columns, so
+    /// the read spends the panel owner's read grant exactly as before. Only
+    /// an object list serves read columns — a page-source binding names no
+    /// kind, so its columns take no read path — and a column whose only
+    /// binding is the read path takes no edit: a committed edit of it
+    /// writes nothing and goes nowhere.
+    #[serde(default, deserialize_with = "tolerant_host_table_read")]
+    pub read: Option<String>,
+    /// Which element of a list-valued [`HostTableColumn::read`] the cell
+    /// shows, `0` the first. Without an `index` the whole value is shown;
+    /// with one, a field that is no list — like an index past the list's
+    /// length — shows as an empty cell.
+    #[serde(default, deserialize_with = "tolerant_host_table_index")]
+    pub index: Option<u32>,
+}
+
+/// A host-paged table column's trailing `read` path, appended after the
+/// shapes earlier bindings serialized. Its decode is tolerant of every
+/// failure: bincode 1 cannot tell an absent trailing field apart from a
+/// field that fails to decode mid-stream, so either way — an older payload
+/// that ends immediately before it, or a stream that stops partway into
+/// the field — the field settles at none.
+fn tolerant_host_table_read<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).or(Ok(None))
+}
+
+/// The trailing element `index` of a host-paged table column, decoded the
+/// same tolerant way as its `read` path.
+fn tolerant_host_table_index<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<u32>::deserialize(deserializer).or(Ok(None))
 }
 
 /// Bounded deserialize helper for a [`DialogControl::HostPagedTable`]'s
@@ -560,6 +607,7 @@ impl HostTableColumn {
             ("a column label", self.label.as_str()),
             ("a column path", self.path.as_str()),
             ("a column format", self.format.as_str()),
+            ("a column read path", self.read.as_deref().unwrap_or("")),
         ] {
             if text.chars().count() > MAX_HOST_TABLE_TEXT_LEN {
                 return Err(format!(
@@ -1696,7 +1744,7 @@ mod tests {
                     label: "Handle".to_owned(),
                     path: "ref".to_owned(),
                     format: "text".to_owned(),
-                    write: None,
+                    ..Default::default()
                 },
                 crate::dialog::HostTableColumn {
                     id: "description".to_owned(),
@@ -1704,6 +1752,7 @@ mod tests {
                     path: "kind".to_owned(),
                     format: "text".to_owned(),
                     write: Some("/civil/description".to_owned()),
+                    ..Default::default()
                 },
             ],
             key_column: "ref".to_owned(),
@@ -1731,7 +1780,7 @@ mod tests {
                         label: "Handle".to_owned(),
                         path: "ref".to_owned(),
                         format: "text".to_owned(),
-                        write: None,
+                        ..Default::default()
                     },
                     crate::dialog::HostTableColumn {
                         id: "description".to_owned(),
@@ -1739,6 +1788,7 @@ mod tests {
                         path: "kind".to_owned(),
                         format: "text".to_owned(),
                         write: Some("/civil/description".to_owned()),
+                        ..Default::default()
                     },
                 ],
                 "ref",
@@ -1788,7 +1838,7 @@ mod tests {
                     label: String::new(),
                     path: String::new(),
                     format: "text".to_owned(),
-                    write: None,
+                    ..Default::default()
                 })
                 .collect(),
             key_column: "c0".to_owned(),
@@ -1798,6 +1848,45 @@ mod tests {
         };
         let bytes = bincode::serialize(&wide).expect("serialize");
         assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
+    }
+
+    /// The appended read columns (API v52): a column that names a read
+    /// path and an element index round-trips over bincode with its tag
+    /// unchanged, and a legacy column payload — one that ends after the
+    /// fields the older bindings knew — decodes with the read path and
+    /// index both absent.
+    #[test]
+    fn host_table_column_read_path_and_index_round_trip() {
+        let column = crate::dialog::HostTableColumn {
+            id: "easting".to_owned(),
+            label: "Easting (X)".to_owned(),
+            path: "ref".to_owned(),
+            format: "number".to_owned(),
+            read: Some("/civil/position".to_owned()),
+            index: Some(0),
+            ..Default::default()
+        };
+        let bytes = bincode::serialize(&column).expect("serialize column");
+        let restored: crate::dialog::HostTableColumn =
+            bincode::deserialize(&bytes).expect("decode column");
+        assert_eq!(restored, column);
+
+        // The older payload: the five fields a column serialized before the
+        // read path existed, ending directly after them.
+        let legacy = {
+            let mut bytes = bincode::serialize(&"easting".to_string()).unwrap();
+            bytes.extend_from_slice(&bincode::serialize(&"Easting (X)".to_string()).unwrap());
+            bytes.extend_from_slice(&bincode::serialize(&"ref".to_string()).unwrap());
+            bytes.extend_from_slice(&bincode::serialize(&"number".to_string()).unwrap());
+            bytes.extend_from_slice(
+                &bincode::serialize(&Some("/civil/number".to_string())).unwrap(),
+            );
+            bytes
+        };
+        let older: crate::dialog::HostTableColumn =
+            bincode::deserialize(&legacy).expect("the older payload decodes");
+        assert_eq!(older.read, None, "the older payload carries no read path");
+        assert_eq!(older.index, None, "the older payload carries no index");
     }
 
     /// API v51 (stage S08): the v7 `UpdatePanel` request keeps its value-map

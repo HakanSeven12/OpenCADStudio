@@ -36,6 +36,8 @@ At a command prompt, in a typed coordinate, in the dynamic input fields and at a
 
 **Angle units:** `deg` or `d` or `°`, `rad` or `r`, `grad` or `g`, and degrees, minutes and seconds (`45d30'15"`). A surveyor's bearing (`N45d30'E`) must be the whole entry. In an angle, `'` and `"` are minutes and seconds; in a length, they are feet and inches.
 
+**QuickCalc names** work in any typed value: a QuickCalc variable as `$name` (`=$w*2`), the last QuickCalc result as `ans`, and a system variable as `getvar(name)` (`=getvar(textsize)*2`).
+
 **Counts and factors** (the sides of a polygon, the degree of a spline, the scale of a multiline or a hatch) take arithmetic (`=2*4`) but no unit names, and a count must be a whole number. **A rotation** typed for text, an attribute definition or dimension text (`DIMTEDIT`, `DIMEDIT`), or at a text grip's Rotation prompt, is a direction: it is in the drawing's angle unit and counts from the base angle (`ANGBASE`) in the direction `ANGDIR` sets, as `MTEXT` and a typed coordinate do.
 
 **Feet and inches** are typed as the drawing shows them: `5'-9 1/2"`, `5'9`, `9 1/2"`, `1/2"`. A fraction in front of a unit is one number, so `1/2"` is half an inch. A dash right after the feet mark joins feet and inches (`5'-9"`). In a drawing that shows architectural or fractional units, a dash between a whole number and a fraction also joins, so `9-1/2` is 9.5. In other drawings that dash subtracts, so `9-1/2` is 8.5.

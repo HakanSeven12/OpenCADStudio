@@ -146,3 +146,49 @@ fn a_typed_point_evaluates_its_parts() {
     assert_eq!((line.start.x, line.start.y), (5.0, 0.0));
     assert_eq!((line.end.x, line.end.y), (11.0, 0.0));
 }
+
+/// A drawing in millimetres with one circle of radius 5 selected and shown in
+/// the Properties panel.
+fn circle_selected() -> OpenCADStudio {
+    let mut app = drawing(4);
+    app.panels_shown.show_properties = true;
+    app.automation_op(r#"{"op":"run","cmd":"CIRCLE 0,0 5"}"#);
+    let handle = app.automation_op(r#"{"op":"query","type":"Circle","detail":"summary"}"#)
+        ["entities"][0]["handle"]
+        .as_str()
+        .expect("the circle has a handle")
+        .to_owned();
+    app.automation_op(&format!(r#"{{"op":"select","handles":["{handle}"]}}"#));
+    app.refresh_properties();
+    app
+}
+
+/// Types `value` into the Properties row `field` and moves the focus away.
+fn commit_row(app: &mut OpenCADStudio, field: &'static str, value: &str) {
+    use crate::ui::properties::{FieldKey, PropMsg};
+    let key = FieldKey::Geom(field);
+    let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(key.widget_id()))));
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
+        field,
+        value: value.to_string(),
+    }));
+    let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
+}
+
+fn circle_radius(app: &mut OpenCADStudio) -> f64 {
+    let q = app.automation_op(r#"{"op":"query","type":"Circle","detail":"geometry"}"#);
+    q["entities"][0]["radius"].as_f64().expect("radius")
+}
+
+/// A Properties row reads its text itself, with its kind: nothing turns an
+/// angle into a radius or a length into an area first.
+#[test]
+fn a_properties_row_reads_the_text_as_typed() {
+    let mut app = circle_selected();
+    commit_row(&mut app, "radius", "45d");
+    assert_eq!(circle_radius(&mut app), 5.0, "an angle is no radius");
+    commit_row(&mut app, "area", "2m");
+    assert_eq!(circle_radius(&mut app), 5.0, "an area has no unit name");
+    commit_row(&mut app, "radius", "1cm");
+    assert_eq!(circle_radius(&mut app), 10.0, "a length with a unit");
+}

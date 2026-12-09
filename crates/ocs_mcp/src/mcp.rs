@@ -506,6 +506,8 @@ fn interactive_timeout(wait_seconds: f64) -> bool {
 
 struct BatchExecution {
     id: String,
+    /// The MCP client that made it; another client's id never finds it.
+    client: String,
     request: Value,
     steps: Vec<Value>,
     next: usize,
@@ -634,8 +636,148 @@ fn decode_uri_segment(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// What the MCP server remembers for each client (HTTP session or stdio):
+/// captures, tiles and manifests are never shared across clients.
 #[derive(Default)]
 struct ResourceStore {
+    clients: HashMap<String, ClientResources>,
+}
+
+impl ResourceStore {
+    fn for_client(&mut self, client: &str) -> &mut ClientResources {
+        self.clients.entry(client.to_string()).or_default()
+    }
+
+    fn of_client(&self, client: &str) -> Option<&ClientResources> {
+        self.clients.get(client)
+    }
+
+    fn get_by_uri(&self, client: &str, uri: &str) -> Option<&CachedSnapshot> {
+        self.of_client(client)?.get_by_uri(uri)
+    }
+
+    fn find_snapshot(
+        &self,
+        client: &str,
+        id: &str,
+        session_id: Option<&str>,
+    ) -> Result<&CachedSnapshot, String> {
+        match self.of_client(client) {
+            Some(resources) => resources.find_snapshot(id, session_id),
+            None => Err(format!("Cached capture not found for '{id}'")),
+        }
+    }
+
+    fn get_layout_manifest(&self, client: &str, session_id: &str, layout: &str) -> Option<&Value> {
+        self.of_client(client)?.get_layout_manifest(session_id, layout)
+    }
+
+    fn latest_snapshot(&self, client: &str, session_id: &str) -> Option<&CachedSnapshot> {
+        let resources = self.of_client(client)?;
+        resources.snapshots.get(resources.latest.get(session_id)?)
+    }
+
+    /// The newest snapshot of `client` that `matches`, in capture order.
+    fn latest_snapshot_where(
+        &self,
+        client: &str,
+        mut matches: impl FnMut(&CachedSnapshot) -> bool,
+    ) -> Option<&CachedSnapshot> {
+        let resources = self.of_client(client)?;
+        resources
+            .order
+            .iter()
+            .rev()
+            .filter_map(|uri| resources.snapshots.get(uri))
+            .find(|snapshot| matches(snapshot))
+    }
+
+    fn pyramid_manifest(&self, client: &str, session_id: &str) -> Option<&Value> {
+        self.of_client(client)?.pyramid_manifests.get(session_id)
+    }
+
+    fn has_pyramid_manifest(&self, client: &str, session_id: &str) -> bool {
+        self.of_client(client)
+            .is_some_and(|resources| resources.pyramid_manifests.contains_key(session_id))
+    }
+
+    fn list_resources(&self, client: &str, active_session_ids: &[String]) -> Vec<Value> {
+        self.of_client(client)
+            .map(|resources| resources.list_resources(active_session_ids))
+            .unwrap_or_default()
+    }
+}
+
+/// The single-client form the tests use: they exercise one captured client.
+#[cfg(test)]
+impl ResourceStore {
+    fn insert(
+        &mut self,
+        session_id: &str,
+        hash: &str,
+        data_base64: String,
+        bytes_len: usize,
+        metadata: Value,
+    ) -> String {
+        self.for_client("stdio")
+            .insert(session_id, hash, data_base64, bytes_len, metadata)
+    }
+
+    fn insert_tile(
+        &mut self,
+        session_id: &str,
+        level: u32,
+        x: u32,
+        y: u32,
+        data_base64: String,
+        bytes_len: usize,
+        metadata: Value,
+    ) -> String {
+        self.for_client("stdio")
+            .insert_tile(session_id, level, x, y, data_base64, bytes_len, metadata)
+    }
+
+    fn insert_tile_for_layout(
+        &mut self,
+        session_id: &str,
+        layout: Option<&str>,
+        level: u32,
+        x: u32,
+        y: u32,
+        data_base64: String,
+        bytes_len: usize,
+        metadata: Value,
+    ) -> String {
+        self.for_client("stdio").insert_tile_for_layout(
+            session_id,
+            layout,
+            level,
+            x,
+            y,
+            data_base64,
+            bytes_len,
+            metadata,
+        )
+    }
+
+    fn insert_pyramid_manifest(&mut self, session_id: &str, manifest: Value) -> String {
+        self.for_client("stdio")
+            .insert_pyramid_manifest(session_id, manifest)
+    }
+
+    fn insert_layout_manifest(
+        &mut self,
+        session_id: &str,
+        layout: &str,
+        manifest: Value,
+    ) -> String {
+        self.for_client("stdio")
+            .insert_layout_manifest(session_id, layout, manifest)
+    }
+}
+
+#[derive(Default)]
+struct ClientResources {
     snapshots: HashMap<String, CachedSnapshot>,
     order: VecDeque<String>,
     latest: HashMap<String, String>,
@@ -648,7 +790,7 @@ struct ResourceStore {
 const MAX_STORED_SNAPSHOTS: usize = 32;
 const MAX_STORED_TILES: usize = 64;
 
-impl ResourceStore {
+impl ClientResources {
     fn insert(
         &mut self,
         session_id: &str,
@@ -2241,13 +2383,25 @@ impl GuiClient {
 
     fn execute_batch(
         &mut self,
+        client: &str,
         request: Value,
         wait_seconds: f64,
         pump: &mut CancelPump,
         mcp_id: Option<&Value>,
     ) -> Result<Value, CallError> {
         let id = required_string(&request, "request_id")?.to_owned();
-        let mut batch = if let Some(position) = self.batches.iter().position(|batch| batch.id == id)
+        if self
+            .batches
+            .iter()
+            .any(|batch| batch.id == id && batch.client != client)
+        {
+            // Another client's id: never reveal or resume its batch.
+            return Err("request_id was already used for a different batch".into());
+        }
+        let mut batch = if let Some(position) = self
+            .batches
+            .iter()
+            .position(|batch| batch.id == id && batch.client == client)
         {
             let batch = self
                 .batches
@@ -2265,6 +2419,7 @@ impl GuiClient {
                 .ok_or_else(|| "batch requires a steps array".to_string())?;
             BatchExecution {
                 id,
+                client: client.to_string(),
                 request,
                 steps,
                 next: 0,
@@ -2634,13 +2789,14 @@ fn summarize_batch_response(mut response: Value, session_id: &str) -> Value {
 }
 
 fn cached_batch_result(
+    client: &str,
     clients: &HashMap<String, GuiClient>,
     session_id: &str,
     request_id: &str,
 ) -> Result<Value, CallError> {
     // Do not connect, poll, resume or recreate a batch on this read-only path.
     let batch = clients.get(session_id)
-        .and_then(|gui| gui.batches.iter().find(|batch| batch.id == request_id))
+        .and_then(|gui| gui.batches.iter().find(|batch| batch.id == request_id && batch.client == client))
         .ok_or_else(|| CallError::Tool(
             "Batch result absent or expired in this MCP connection; do not replay a mutation to retrieve it".into()
         ))?;
@@ -2973,6 +3129,7 @@ fn parse_tile_subpath(trimmed: &str) -> Option<(u32, u32, u32, bool)> {
 
 #[allow(clippy::too_many_arguments)]
 fn serve_tile_resource(
+    client_id: &str,
     uri: &str,
     session_id: &str,
     layout_opt: Option<&str>,
@@ -2985,9 +3142,12 @@ fn serve_tile_resource(
     pump: &mut CancelPump,
     mcp_id: Option<&Value>,
 ) -> Result<Value, String> {
-    let png_uri = ResourceStore::tile_uri_for(session_id, layout_opt, level, x, y);
+    let png_uri = ClientResources::tile_uri_for(session_id, layout_opt, level, x, y);
     if is_json {
-        if let Some(tile_snap) = resources.tiles.get(&png_uri) {
+        if let Some(tile_snap) = resources
+            .of_client(client_id)
+            .and_then(|resources| resources.tiles.get(&png_uri))
+        {
             let meta_text = serde_json::to_string_pretty(&tile_snap.metadata)
                 .unwrap_or_else(|_| tile_snap.metadata.to_string());
             return Ok(json!({
@@ -3001,7 +3161,10 @@ fn serve_tile_resource(
             }));
         }
     }
-    if let Some(tile_snap) = resources.tiles.get(&png_uri) {
+    if let Some(tile_snap) = resources
+        .of_client(client_id)
+        .and_then(|resources| resources.tiles.get(&png_uri))
+    {
         return Ok(json!({
             "contents": [
                 {
@@ -3014,10 +3177,10 @@ fn serve_tile_resource(
     }
 
     let manifest = match layout_opt {
-        Some(lay) => Some(resources.get_layout_manifest(session_id, lay).ok_or_else(|| {
+        Some(lay) => Some(resources.get_layout_manifest(client_id, session_id, lay).ok_or_else(|| {
             format!("No cached pyramid manifest for layout '{lay}'; capture layout '{lay}' first")
         })?),
-        None => resources.pyramid_manifests.get(session_id),
+        None => resources.pyramid_manifest(client_id, session_id),
     };
     let manifest_layout = layout_opt
         .or_else(|| {
@@ -3066,7 +3229,7 @@ fn serve_tile_resource(
     drop(_capture_guard);
     let b64 = BASE64.encode(&bytes);
     let bytes_len = bytes.len();
-    let manifest_uri = ResourceStore::manifest_uri_for(session_id, layout_opt);
+    let manifest_uri = ClientResources::manifest_uri_for(session_id, layout_opt);
     let mut meta = result.get("result").cloned().unwrap_or_else(|| json!({}));
     if let Some(obj) = meta.as_object_mut() {
         obj.remove("path");
@@ -3083,7 +3246,7 @@ fn serve_tile_resource(
             }),
         );
     }
-    resources.insert_tile_for_layout(
+    resources.for_client(client_id).insert_tile_for_layout(
         session_id,
         layout_opt,
         level,
@@ -3117,6 +3280,7 @@ fn serve_tile_resource(
 }
 
 fn read_resource(
+    client_id: &str,
     uri: &str,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
@@ -3130,7 +3294,7 @@ fn read_resource(
         return Err(format!("Unsupported resource URI scheme: {uri}"));
     }
     // Check cached snapshot image: cad://session/{session_id}/snapshot/{hash}.png or latest.png
-    if let Some(snapshot) = resources.get_by_uri(uri) {
+    if let Some(snapshot) = resources.get_by_uri(client_id, uri) {
         return Ok(json!({
             "contents": [
                 {
@@ -3144,7 +3308,7 @@ fn read_resource(
     // Check snapshot metadata json: cad://session/{session_id}/snapshot/{hash}.json
     if uri.ends_with(".json") {
         let png_uri = format!("{}.png", uri.trim_end_matches(".json"));
-        if let Some(snapshot) = resources.get_by_uri(&png_uri) {
+        if let Some(snapshot) = resources.get_by_uri(client_id, &png_uri) {
             return Ok(json!({
                 "contents": [
                     {
@@ -3161,7 +3325,7 @@ fn read_resource(
     if let Some(rest) = uri.strip_prefix("cad://session/") {
         if let Some((session_id, subpath)) = rest.split_once('/') {
             if subpath == "pyramid/manifest.json" {
-                if let Some(manifest) = resources.pyramid_manifests.get(session_id) {
+                if let Some(manifest) = resources.pyramid_manifest(client_id, session_id) {
                     let text = serde_json::to_string_pretty(manifest)
                         .unwrap_or_else(|_| manifest.to_string());
                     return Ok(json!({
@@ -3176,9 +3340,8 @@ fn read_resource(
                 }
                 let mut bounds = [-100.0, -100.0, 100.0, 100.0];
                 let mut unit = "Millimeters".to_string();
-                if let Some(latest_uri) = resources.latest.get(session_id) {
-                    if let Some(snap) = resources.snapshots.get(latest_uri) {
-                        if let Some(spatial) = snap.metadata.get("_spatial") {
+                if let Some(snap) = resources.latest_snapshot(client_id, session_id) {
+                    if let Some(spatial) = snap.metadata.get("_spatial") {
                             if let Some(u) = spatial.get("unit").and_then(Value::as_str) {
                                 unit = u.to_string();
                             }
@@ -3201,12 +3364,13 @@ fn read_resource(
                             }
                         }
                     }
-                }
                 let manifest = ocs_render::tiling::compute_pyramid_manifest(
                     session_id, &unit, bounds, 4, 512,
                 );
                 let manifest_val = serde_json::to_value(&manifest).map_err(|e| e.to_string())?;
-                resources.insert_pyramid_manifest(session_id, manifest_val.clone());
+                resources
+                    .for_client(client_id)
+                    .insert_pyramid_manifest(session_id, manifest_val.clone());
                 let text = serde_json::to_string_pretty(&manifest_val)
                     .unwrap_or_else(|_| manifest_val.to_string());
                 return Ok(json!({
@@ -3228,7 +3392,7 @@ fn read_resource(
                 };
                 if tail == "pyramid/manifest.json" {
                     let manifest = resources
-                        .get_layout_manifest(session_id, &layout)
+                        .get_layout_manifest(client_id, session_id, &layout)
                         .ok_or_else(|| {
                             format!("No cached pyramid manifest for layout '{layout}'; capture layout '{layout}' first")
                         })?;
@@ -3246,6 +3410,7 @@ fn read_resource(
                 } else if let Some(trimmed) = tail.strip_prefix("tile/") {
                     if let Some((level, x, y, is_json)) = parse_tile_subpath(trimmed) {
                         return serve_tile_resource(
+                            client_id,
                             uri,
                             session_id,
                             Some(&layout),
@@ -3264,6 +3429,7 @@ fn read_resource(
             } else if let Some(trimmed) = subpath.strip_prefix("tile/") {
                 if let Some((level, x, y, is_json)) = parse_tile_subpath(trimmed) {
                     return serve_tile_resource(
+                        client_id,
                         uri, session_id, None, level, x, y, is_json, clients, resources, pump,
                         mcp_id,
                     );
@@ -3293,7 +3459,9 @@ fn read_resource(
                 let bytes_len = bytes.len();
                 let meta = result.get("result").cloned().unwrap_or_else(|| json!({}));
 
-                resources.insert(session_id, &hash, b64.clone(), bytes_len, meta);
+                resources
+                    .for_client(client_id)
+                    .insert(session_id, &hash, b64.clone(), bytes_len, meta);
 
                 return Ok(json!({
                     "contents": [
@@ -3395,10 +3563,10 @@ fn call_tool_for(
                 };
                 let (mut response, diff_png, target_session) = {
                     let snap_a = resources
-                        .find_snapshot(hash_a, session_hint)
+                        .find_snapshot(client_id, hash_a, session_hint)
                         .map_err(CallError::Tool)?;
                     let snap_b = resources
-                        .find_snapshot(hash_b, session_hint)
+                        .find_snapshot(client_id, hash_b, session_hint)
                         .map_err(CallError::Tool)?;
                     let target_session = session_hint
                         .map(str::to_string)
@@ -3416,7 +3584,7 @@ fn call_tool_for(
                         "changed_pixels": response["changed_pixels"],
                         "changed_bounds": response["changed_bounds"],
                     });
-                    let diff_uri = resources.insert_with_latest(
+                    let diff_uri = resources.for_client(client_id).insert_with_latest(
                         &target_session,
                         &diff_hash,
                         BASE64.encode(&png_bytes),
@@ -3434,7 +3602,7 @@ fn call_tool_for(
             let session_id = session_id.as_str();
             if op == "batch_result" {
                 let request_id = required_string(&arguments["parameters"], "request_id")?;
-                return cached_batch_result(clients, session_id, request_id);
+                return cached_batch_result(client_id, clients, session_id, request_id);
             }
             if op == "capture" {
                 // The GUI capture op needs a file path and lives behind the
@@ -3503,7 +3671,7 @@ fn call_tool_for(
             let gui = client(clients, session_id)?;
             gui.guard(request.as_object_mut().expect("request is an object"), pump)?;
             let mut response = if is_batch {
-                gui.execute_batch(request, wait, pump, mcp_id)?
+                gui.execute_batch(client_id, request, wait, pump, mcp_id)?
             } else {
                 gui.request(request, wait, pump, mcp_id)?
             };
@@ -3555,6 +3723,7 @@ fn call_tool_for(
                     tile_val.get("y").and_then(Value::as_u64),
                 ) {
                     let base_bounds = resolve_tile_base_bounds(
+                        client_id,
                         arguments,
                         resources,
                         session_id,
@@ -3678,7 +3847,7 @@ fn call_tool_for(
             let b64 = BASE64.encode(&bytes);
             let bytes_len = bytes.len();
 
-            let uri = resources.insert_with_latest(
+            let uri = resources.for_client(client_id).insert_with_latest(
                 session_id,
                 &hash,
                 b64.clone(),
@@ -3707,8 +3876,8 @@ fn call_tool_for(
 
             let mut final_uri = uri.clone();
             if let Some((level, x, y, tb)) = tile_info {
-                let tile_uri = ResourceStore::tile_uri_for(session_id, tile_layout, level, x, y);
-                let manifest_uri = ResourceStore::manifest_uri_for(session_id, tile_layout);
+                let tile_uri = ClientResources::tile_uri_for(session_id, tile_layout, level, x, y);
+                let manifest_uri = ClientResources::manifest_uri_for(session_id, tile_layout);
                 final_uri = tile_uri.clone();
                 let pyr = json!({
                     "level": level,
@@ -3723,7 +3892,7 @@ fn call_tool_for(
                     obj.insert("uri".into(), Value::String(final_uri.clone()));
                 }
                 if !targets_other_doc {
-                    resources.insert_tile_for_layout(
+                    resources.for_client(client_id).insert_tile_for_layout(
                         session_id,
                         tile_layout,
                         level,
@@ -3740,16 +3909,16 @@ fn call_tool_for(
                 want_manifest
                     || (!targets_other_doc
                         && tile_info.is_none()
-                        && resources.get_layout_manifest(session_id, eff_lay).is_none())
+                        && resources.get_layout_manifest(client_id, session_id, eff_lay).is_none())
             } else {
                 let manifest_stale = manifest_layout_differs(
-                    resources.pyramid_manifests.get(session_id),
+                    resources.pyramid_manifest(client_id, session_id),
                     effective_layout.as_deref(),
                 );
                 want_manifest
                     || (!targets_other_doc
                         && tile_info.is_none()
-                        && (!resources.pyramid_manifests.contains_key(session_id)
+                        && (!resources.has_pyramid_manifest(client_id, session_id)
                             || manifest_stale))
             };
             if needs_manifest {
@@ -3775,8 +3944,8 @@ fn call_tool_for(
                     }
                     let manifest_for_meta = if let Some(eff_lay) = tile_layout {
                         if !targets_other_doc {
-                            resources.insert_layout_manifest(session_id, eff_lay, manifest_val);
-                            resources.get_layout_manifest(session_id, eff_lay).cloned()
+                            resources.for_client(client_id).insert_layout_manifest(session_id, eff_lay, manifest_val);
+                            resources.get_layout_manifest(client_id, session_id, eff_lay).cloned()
                         } else {
                             let enc = encode_uri_segment(eff_lay);
                             if let Some(obj) = manifest_val.as_object_mut() {
@@ -3797,7 +3966,7 @@ fn call_tool_for(
                             }
                         }
                         if !targets_other_doc {
-                            resources.insert_pyramid_manifest(session_id, manifest_val.clone());
+                            resources.for_client(client_id).insert_pyramid_manifest(session_id, manifest_val.clone());
                         }
                         Some(manifest_val)
                     };
@@ -4051,6 +4220,7 @@ fn spatial_world_bounds(meta: &Value) -> Option<[f64; 4]> {
 }
 
 fn resolve_tile_base_bounds(
+    client_id: &str,
     arguments: &Value,
     resources: &ResourceStore,
     session_id: &str,
@@ -4067,15 +4237,14 @@ fn resolve_tile_base_bounds(
     }
     if let Some(req_lay) = requested_layout {
         if let Some(bounds) = resources
-            .get_layout_manifest(session_id, req_lay)
+            .get_layout_manifest(client_id, session_id, req_lay)
             .and_then(|m| m.get("world_bounds").and_then(Value::as_array))
             .and_then(|arr| bounds_from_array(arr, true))
         {
             return Ok(bounds);
         }
         if let Some(bounds) = resources
-            .pyramid_manifests
-            .get(session_id)
+            .pyramid_manifest(client_id, session_id)
             .filter(|m| capture_layout_matches(m, Some(req_lay)))
             .and_then(|m| m.get("world_bounds").and_then(Value::as_array))
             .and_then(|arr| bounds_from_array(arr, true))
@@ -4083,20 +4252,14 @@ fn resolve_tile_base_bounds(
             return Ok(bounds);
         }
         if let Some(bounds) = resources
-            .latest
-            .get(session_id)
-            .and_then(|latest_uri| resources.snapshots.get(latest_uri))
+            .latest_snapshot(client_id, session_id)
             .filter(|snap| capture_layout_matches(&snap.metadata, Some(req_lay)))
             .and_then(|snap| spatial_world_bounds(&snap.metadata))
         {
             return Ok(bounds);
         }
         if let Some(bounds) = resources
-            .order
-            .iter()
-            .rev()
-            .filter_map(|uri| resources.snapshots.get(uri))
-            .find(|snap| {
+            .latest_snapshot_where(client_id, |snap| {
                 snap.session_id == session_id
                     && capture_layout_matches(&snap.metadata, Some(req_lay))
             })
@@ -4109,8 +4272,7 @@ fn resolve_tile_base_bounds(
         ));
     }
     if let Some(manifest) = resources
-        .pyramid_manifests
-        .get(session_id)
+        .pyramid_manifest(client_id, session_id)
         .filter(|m| capture_layout_matches(m, None))
     {
         if let Some(bounds) = manifest
@@ -4122,9 +4284,7 @@ fn resolve_tile_base_bounds(
         }
     }
     if let Some(snap) = resources
-        .latest
-        .get(session_id)
-        .and_then(|latest_uri| resources.snapshots.get(latest_uri))
+        .latest_snapshot(client_id, session_id)
         .filter(|snap| capture_layout_matches(&snap.metadata, None))
     {
         if let Some(bounds) = spatial_world_bounds(&snap.metadata) {
@@ -4475,26 +4635,28 @@ fn handle_message_for(
                     session_ids.push(k.clone());
                 }
             }
-            for k in resources.latest.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
+            if let Some(own) = resources.of_client(client_id) {
+                for k in own.latest.keys() {
+                    if !session_ids.contains(k) {
+                        session_ids.push(k.clone());
+                    }
                 }
-            }
-            for k in resources.pyramid_manifests.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
+                for k in own.pyramid_manifests.keys() {
+                    if !session_ids.contains(k) {
+                        session_ids.push(k.clone());
+                    }
                 }
-            }
-            for (k, _) in resources.layout_manifests.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
+                for (k, _) in own.layout_manifests.keys() {
+                    if !session_ids.contains(k) {
+                        session_ids.push(k.clone());
+                    }
                 }
             }
             // Deterministic order: HashMap iteration is random, and stable
             // ordering keeps client caches and prompt caches hitting.
             session_ids.sort();
             let mut list = guide_resources();
-            list.extend(resources.list_resources(&session_ids));
+            list.extend(resources.list_resources(client_id, &session_ids));
             response(
                 id,
                 protocol_result(json!({ "resources": list }), modern, Some(RESOURCE_TTL_MS)),
@@ -4504,7 +4666,7 @@ fn handle_message_for(
             let Some(uri) = params["uri"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing resource uri"));
             };
-            match read_resource(uri, clients, resources, pump, Some(&id)) {
+            match read_resource(client_id, uri, clients, resources, pump, Some(&id)) {
                 Ok(contents) => {
                     response(id, protocol_result(contents, modern, Some(RESOURCE_TTL_MS)))
                 }
@@ -5987,18 +6149,19 @@ mod tests {
         );
 
         assert_eq!(
-            resolve_tile_base_bounds(&json!({}), &resources, "s1", Some("model")).unwrap(),
+            resolve_tile_base_bounds("stdio", &json!({}), &resources, "s1", Some("model")).unwrap(),
             [0.0, 0.0, 1000.0, 500.0]
         );
         assert_eq!(
-            resolve_tile_base_bounds(&json!({}), &resources, "s1", Some("sheet 1")).unwrap(),
+            resolve_tile_base_bounds("stdio", &json!({}), &resources, "s1", Some("sheet 1")).unwrap(),
             [0.0, 0.0, 297.0, 210.0]
         );
         assert!(
-            resolve_tile_base_bounds(&json!({}), &resources, "s1", Some("Uncaptured")).is_err()
+            resolve_tile_base_bounds("stdio", &json!({}), &resources, "s1", Some("Uncaptured")).is_err()
         );
         assert_eq!(
             resolve_tile_base_bounds(
+                "stdio",
                 &json!({"bounds": [0.0, 0.0, 420.0, 297.0]}),
                 &resources,
                 "s1",
@@ -6313,6 +6476,7 @@ mod tests {
     fn only_a_first_step_stale_state_is_retryable() {
         let stale = json!({"ok":false,"code":"stale_state"});
         let batch = |next| BatchExecution {
+            client: "stdio".into(),
             id: "b".into(),
             request: json!({}),
             steps: Vec::new(),
@@ -6642,7 +6806,7 @@ mod tests {
                 .contains("/entities/0/center/0")
         );
         assert!(clients.is_empty());
-        assert!(resources.latest.is_empty());
+        assert!(resources.clients.values().all(|r| r.latest.is_empty()));
         let rejected = call_tool(
             "ocs_execute",
             &json!({"ocs_session_id":"offline","request":{"op":"entities_create","request_id":"invalid","entities":[{"type":"Circle","center":[0,0],"radius":-1}]}}),
@@ -6714,6 +6878,7 @@ mod tests {
                     .any(|r| r["uri"] == uri)
             );
             let resource = read_resource(
+                "stdio",
                 &uri,
                 &mut clients,
                 &mut resources,
@@ -6737,6 +6902,7 @@ mod tests {
         }
         assert!(
             read_resource(
+                "stdio",
                 "cad://guides/missing",
                 &mut clients,
                 &mut resources,
@@ -6811,6 +6977,7 @@ mod tests {
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
             batches: VecDeque::from([BatchExecution {
+                client: "stdio".into(),
                 id: "binding-test".into(),
                 request: request.clone(),
                 steps: request["steps"].as_array().unwrap().clone(),
@@ -6824,13 +6991,13 @@ mod tests {
             }]),
         };
         let failed = client
-            .execute_batch(request.clone(), 0.0, &mut detached_pump(), None)
+            .execute_batch("stdio", request.clone(), 0.0, &mut detached_pump(), None)
             .unwrap();
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["results"][1]["code"], "invalid_batch_binding");
         assert_eq!(
             client
-                .execute_batch(request, 0.0, &mut detached_pump(), None)
+                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             failed
         );
@@ -6912,6 +7079,7 @@ mod tests {
     #[test]
     fn batch_details_are_read_only_session_scoped_and_expire() {
         let batch = BatchExecution {
+            client: "stdio".into(),
             id: "b1".into(),
             request: json!({"op":"batch","request_id":"b1","steps":[{"op":"run","cmd":"LINE 0,0 1,1"}]}),
             steps: vec![json!({"op":"run","cmd":"LINE 0,0 1,1"})],
@@ -6947,7 +7115,7 @@ mod tests {
             },
         );
         clients.get_mut("s1").unwrap().batches.push_back(batch);
-        assert_eq!(cached_batch_result(&clients, "s1", "b1").unwrap(), running);
+        assert_eq!(cached_batch_result("stdio", &clients, "s1", "b1").unwrap(), running);
         assert_eq!(clients["s1"].batches[0].next, 0);
         let mut batch = clients.get_mut("s1").unwrap().batches.pop_front().unwrap();
         batch.next = 1;
@@ -6996,7 +7164,7 @@ mod tests {
             clients
                 .get_mut("s1")
                 .unwrap()
-                .execute_batch(request, 0.0, &mut detached_pump(), None)
+                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             full
         );
@@ -7006,6 +7174,7 @@ mod tests {
                 .unwrap()
                 .batches
                 .push_back(BatchExecution {
+                    client: "stdio".into(),
                     id: format!("other-{i}"),
                     request: json!({}),
                     steps: vec![],
@@ -7306,8 +7475,8 @@ mod tests {
         resources.insert("s1", "cccc777788889999", b64_c, len_c, json!({}));
 
         // Diff two different captures using short prefixes + diff overlay PNG
-        let snap_a = resources.find_snapshot("aaaa1111", Some("s1")).unwrap();
-        let snap_b = resources.find_snapshot("bbbb4444", Some("s1")).unwrap();
+        let snap_a = resources.find_snapshot("stdio", "aaaa1111", Some("s1")).unwrap();
+        let snap_b = resources.find_snapshot("stdio", "bbbb4444", Some("s1")).unwrap();
         let (diff, diff_png) = compare_cached_captures(
             snap_a,
             snap_b,
@@ -7358,7 +7527,7 @@ mod tests {
         assert!(same_png.is_none());
 
         // Dimension mismatch
-        let snap_c = resources.find_snapshot("cccc7777", Some("s1")).unwrap();
+        let snap_c = resources.find_snapshot("stdio", "cccc7777", Some("s1")).unwrap();
         let (mismatch, mismatch_png) = compare_cached_captures(
             snap_a,
             snap_c,
@@ -7475,5 +7644,48 @@ mod parser_properties {
         assert_eq!(parse_tile_subpath("1/2/3.json"), Some((1, 2, 3, true)));
         assert_eq!(parse_tile_subpath("1/2"), None);
         assert_eq!(parse_tile_subpath("4294967296/0/0"), None);
+    }
+}
+
+/// What one MCP client stores is invisible to another, whichever store it is.
+#[cfg(test)]
+mod isolation_tests {
+    use super::*;
+
+    #[test]
+    fn tasks_batches_and_captures_stay_with_their_client() {
+        let mut tasks = TaskStore::default();
+        tasks.insert_for(
+            "client-a",
+            McpTask {
+                id: "t-1".into(),
+                name: "ocs_inspect".into(),
+                arguments: json!({}),
+                created_at: iso8601_now(),
+                last_updated_at: iso8601_now(),
+                result: None,
+                error: None,
+                cancelled: false,
+            },
+        );
+        assert!(tasks.get_mut_for("client-a", "t-1").is_some());
+        assert!(tasks.get_mut_for("client-b", "t-1").is_none());
+
+        let mut resources = ResourceStore::default();
+        let uri = resources.for_client("client-a").insert(
+            "s1",
+            "aaaa111122223333",
+            "AAAA".into(),
+            3,
+            json!({}),
+        );
+        assert!(resources.get_by_uri("client-a", &uri).is_some());
+        assert!(resources.get_by_uri("client-b", &uri).is_none());
+        assert!(resources
+            .find_snapshot("client-a", "aaaa1111", Some("s1"))
+            .is_ok());
+        assert!(resources
+            .find_snapshot("client-b", "aaaa1111", Some("s1"))
+            .is_err());
     }
 }

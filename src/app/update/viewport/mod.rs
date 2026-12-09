@@ -485,6 +485,9 @@ mod tab_menu_release_tests;
 mod hatch_double_click_tests;
 
 #[cfg(test)]
+mod entity_activated_tests;
+
+#[cfg(test)]
 mod scroll_intent_tests;
 
 #[cfg(test)]

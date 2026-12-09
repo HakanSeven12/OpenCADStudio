@@ -1159,6 +1159,11 @@ internal field.
   (a set) is applied as no change and lands no undo step.
 - The dependents closure is known for alignments and profiles only; a
   dependents token binds whatever closure the lookup returns.
+- A table of child rows cannot have direct write bindings: the update
+  operation writes whole fields, so a commit on such a table is delivered to
+  the plugin instead of applied by the host.
+- A real plugin process was not exercised in the tests: they use stand-ins
+  for the process, the socket and the drawn user interface.
 - Schemas (record and command) are bounded by structure — nodes, depth,
   references, patterns — with no size measure in bytes.
 - The read-grant maxima are the host's declared values; a request above them

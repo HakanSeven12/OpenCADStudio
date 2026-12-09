@@ -19,6 +19,8 @@ use OpenCADStudio::{cli, io, mcp, mcp_http};
 fn main() -> iced::Result {
     #[cfg(not(target_arch = "wasm32"))]
     OpenCADStudio::sys::startup_times::mark("main entry");
+    // Before any picker, drop or drawing load asks `image` about a .jp2.
+    OpenCADStudio::media::image_source::register_jpeg2000();
     // Web (wasm) uses the single-window entry; native uses the multi-window
     // daemon. Trunk calls `main` from its generated JS bootstrap. The web build
     // takes no CLI args, so it skips parsing entirely.

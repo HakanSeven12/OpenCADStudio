@@ -141,7 +141,9 @@ pub struct XAttachCommand {
 const NONZERO: &str = "Value must be nonzero.";
 
 /// Raster image files ATTACH places as images.
-pub const IMAGE_EXTENSIONS: &[&str] = &["bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp"];
+pub const IMAGE_EXTENSIONS: &[&str] = &[
+    "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp", "jp2",
+];
 
 impl XAttachCommand {
     pub fn new(request: XrefAttachRequest, placement: XrefPlacement, label: &'static str) -> Self {

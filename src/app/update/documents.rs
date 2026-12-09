@@ -387,7 +387,7 @@ impl OpenCADStudio {
                 // A picture is attached as IMAGEATTACH attaches it.
                 if matches!(
                     ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif"
+                    "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
                 ) {
                     return self.update(Message::Image(ImageMsg::PickResult(crate::io::image_file_size(path))));
                 }

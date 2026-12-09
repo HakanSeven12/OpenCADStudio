@@ -3017,6 +3017,16 @@ else:
             id,
         )),
     );
+    // A point is a deferred step (`PluginStep`) the app runs with the drawing
+    // behind it, as the command driver does.
+    let on_point = |app: &mut OpenCADStudio, point: glam::DVec3| {
+        let result = app.tabs[0].active_cmd.as_mut().unwrap().on_point(point);
+        if matches!(result, crate::command::CmdResult::PluginStep) {
+            app.run_plugin_step(0)
+        } else {
+            result
+        }
+    };
     let command = app.tabs[0].active_cmd.as_mut().unwrap();
     assert_eq!(command.prompt(), "Base");
     assert!(
@@ -3029,10 +3039,11 @@ else:
         glam::DVec3::new(12.0, 0.0, 0.0),
     ] {
         assert!(matches!(
-            command.on_point(point),
+            on_point(&mut app, point),
             crate::command::CmdResult::NeedPoint
         ));
     }
+    let command = app.tabs[0].active_cmd.as_mut().unwrap();
     assert_eq!(command.prompt(), "End");
     // 6.5 units along a 2-unit vector: the rubber line and three copies
     assert_eq!(
@@ -3041,7 +3052,7 @@ else:
             .len(),
         4
     );
-    let result = command.on_point(glam::DVec3::new(16.5, 3.0, 0.0));
+    let result = on_point(&mut app, glam::DVec3::new(16.5, 3.0, 0.0));
     let crate::command::CmdResult::Script(line) = result else {
         panic!("the last point runs the script again");
     };

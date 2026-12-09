@@ -578,6 +578,15 @@ fn record_test_dispatch(notification: &HostNotification) {
             sequence,
             event,
         } => format!("PanelSurfaceEvent({panel_id}, seq {sequence}, {event:?})"),
+        // API v51 (S08): one entry per owner-targeted panel action, with
+        // the action name — a table edit or row activation of a host-paged
+        // table rides the v7 frame.
+        HostNotification::PanelAction {
+            panel_id,
+            control_id,
+            action,
+            ..
+        } => format!("PanelAction({panel_id}.{control_id}, {action})"),
         _ => "Other".to_string(),
     };
     TEST_DISPATCH_LOG.with(|log| log.borrow_mut().push(kind));

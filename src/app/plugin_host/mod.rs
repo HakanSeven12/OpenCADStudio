@@ -73,6 +73,7 @@ mod commands;
 mod entities;
 mod groups_save;
 mod host_api;
+pub(crate) mod host_tables;
 mod interactive;
 mod parametric_grips;
 mod quad;

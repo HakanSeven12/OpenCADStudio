@@ -759,6 +759,14 @@ pub(super) struct OpenCADStudio {
     /// Persistent dockable side panels registered by plugins.
     pub(crate) plugin_panels:
         std::collections::BTreeMap<String, crate::ui::window::plugin_panel::PluginPanelState>,
+    /// Host-paged tables (api v51, S08): the host-side state of every
+    /// host-paged table a registered panel carries, keyed by panel id and
+    /// control id. The host serves the pages into it and commits direct
+    /// cell edits from it; the panel state carries only the display
+    /// projection.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) plugin_host_tables:
+        std::collections::HashMap<(String, String), crate::app::plugin_host::host_tables::HostTableState>,
     /// Declarative scene surfaces published by plugins (api v29), keyed by
     /// panel id and owned by the authenticated plugin; a pure store — the
     /// UI projects from it, nothing here draws.
@@ -3608,6 +3616,8 @@ impl OpenCADStudio {
             thumbnail_capture_clean: false,
             active_modal: None,
             plugin_panels: std::collections::BTreeMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            plugin_host_tables: std::collections::HashMap::new(),
             panel_surfaces:
                 crate::app::panel_surfaces::PanelSurfaceStore::default(),
             panel_event_router:
@@ -3725,6 +3735,32 @@ impl OpenCADStudio {
         def: ocs_plugin_api::dialog::DialogDef,
         explicit_plugin_id: Option<String>,
     ) {
+        // A host-paged table is a dock-panel binding: a modal dialog that
+        // carries one opens with the control in place of a note, and no
+        // page is ever served for it.
+        for control in &def.rows {
+            for control in &control.controls {
+                let mut stack = vec![control];
+                while let Some(control) = stack.pop() {
+                    match control {
+                        ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                            eprintln!(
+                                "[plugin] dialog {:?}: the host-paged table {id:?} opens in \
+                                 a dock panel, not in a dialog",
+                                def.title
+                            );
+                            return;
+                        }
+                        ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. } => {
+                            stack.extend(controls.iter());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         let (tab_id, plugin_id, command_id) = if let Some(t) = self.tabs.get(tab) {
             let pid = explicit_plugin_id.or_else(|| {
                 t.active_cmd

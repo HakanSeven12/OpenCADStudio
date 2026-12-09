@@ -285,7 +285,14 @@
 /// v50 appends `InteractiveInputKind::Number` (a number step the host reads
 /// with its entry reader). A v49 host cannot decode it, so a plugin that
 /// sends it declares v50.
-pub const API_VERSION: u32 = 50;
+/// v51 appends the host-paged table binding
+/// ([`crate::dialog::DialogControl::HostPagedTable`] with its child source)
+/// and the two optional direct-edit fields of a panel update
+/// ([`crate::dialog::UpdatePanelValues`], stage S08), carried by the new
+/// `UpdatePanelValues` request and the trait method that serves it; the v7
+/// `UpdatePanel` request keeps its map payload. A v50 host cannot decode the
+/// new control, so a plugin that sends it declares v51.
+pub const API_VERSION: u32 = 51;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

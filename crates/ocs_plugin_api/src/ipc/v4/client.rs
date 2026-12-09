@@ -1599,6 +1599,27 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn update_panel_values_extended(
+        &mut self,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        match self.request(PluginRequest::UpdatePanelValues {
+            panel_id: panel_id.to_string(),
+            values,
+        }) {
+            Ok(PluginResponse::PanelUpdated(b)) => b,
+            Ok(other) => {
+                eprintln!("[plugin] unexpected UpdatePanelValues response: {other:?}");
+                false
+            }
+            Err(e) => {
+                eprintln!("[plugin] UpdatePanelValues request failed: {e}");
+                false
+            }
+        }
+    }
+
     fn toggle_panel(&mut self, panel_id: &str, show: Option<bool>) -> bool {
         match self.request(PluginRequest::TogglePanel {
             panel_id: panel_id.to_string(),

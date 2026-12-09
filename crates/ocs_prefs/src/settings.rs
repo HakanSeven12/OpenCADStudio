@@ -604,6 +604,8 @@ pub struct UserSettings {
     pub command_history_height: f32,
     /// Width of the command line in logical pixels.
     pub command_line_width: f32,
+    /// Enter, node graph and MCP buttons folded away on the command line.
+    pub command_line_tools_hidden: bool,
     /// Running object-snap set + master toggle as an `$OSMODE`-style bitmask.
     /// App-level, not per-drawing: modern DWG (R2000+) has no file slot for
     /// OSMODE (it moved to the registry), so the set follows the user. A
@@ -1099,6 +1101,7 @@ impl Default for UserSettings {
             plugin_repos: Vec::new(),
             command_history_height: crate::ui::command_line::HISTORY_HEIGHT_DEFAULT,
             command_line_width: crate::ui::command_line::WIDTH_DEFAULT,
+            command_line_tools_hidden: false,
             // Snapper::default(): END|MID|CEN|NODE|QUAD|INT (63), master on.
             // Object snap is a drafting aid users expect to be live from the
             // first click; the suppress bit (16384) is left for the user to

@@ -232,6 +232,11 @@ impl OpenCADStudio {
                 let moved = self.cycle_object_snap_back();
                 Task::batch([moved, self.focus_cmd_input()])
             }
+            CommandLineMsg::ToolsToggle => {
+                self.command_line.tools_hidden = !self.command_line.tools_hidden;
+                self.save_config();
+                self.focus_cmd_input()
+            }
             CommandLineMsg::LiteralToggle => {
                 self.command_line.literal_spaces = !self.command_line.literal_spaces;
                 self.save_config();

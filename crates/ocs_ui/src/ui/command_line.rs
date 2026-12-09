@@ -293,6 +293,9 @@ pub struct CommandLine {
     pub history_height: f32,
     /// Persisted width of the command line in logical pixels.
     pub width: f32,
+    /// Enter, node graph and MCP buttons folded away behind the arrow at the
+    /// right end of the input row (#4486). Persisted.
+    pub tools_hidden: bool,
     /// Offset of the floating command line from its docked spot (bottom
     /// centre of the drawing area), in logical pixels. Zero is docked.
     pub float_offset: iced::Vector,
@@ -366,6 +369,7 @@ impl Default for CommandLine {
             history_open: false,
             history_height: 0.0,
             width: WIDTH_DEFAULT,
+            tools_hidden: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             contextual_suggestions: Vec::new(),
@@ -1596,17 +1600,33 @@ impl CommandLine {
             t!("Drag to resize; double-click to reset"),
             crate::ui::kit::TipPosition::Top,
         );
-        let input_row = row![
-            move_grip,
-            literal_btn,
-            input_with_history,
-            enter_btn,
-            graph_btn,
-            mcp_btn,
-            width_grip
-        ]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
+        // The arrow folds the buttons after it away and brings them back
+        // (#4486).
+        let tools_hidden = self.tools_hidden;
+        let tools_toggle = button(if tools_hidden {
+            crate::ui::icons::themed_arrow_left(11.0)
+        } else {
+            crate::ui::icons::themed_arrow_right(11.0)
+        })
+        .on_press(Message::CommandLine(CommandLineMsg::ToolsToggle))
+        .style(crate::ui::kit::flat_button_style(false))
+        .padding([km::LINE * 2.0, km::TOOL_GAP]);
+        let tools_toggle = crate::ui::kit::tooltip(
+            tools_toggle,
+            if tools_hidden {
+                t!("Show tools")
+            } else {
+                t!("Hide tools")
+            },
+            crate::ui::kit::TipPosition::Top,
+        );
+        let mut input_row = row![move_grip, literal_btn, input_with_history, tools_toggle]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center);
+        if !tools_hidden {
+            input_row = input_row.push(enter_btn).push(graph_btn).push(mcp_btn);
+        }
+        let input_row = input_row.push(width_grip);
 
         // Full backlog dropdown — appears ABOVE the input pill when open. The
         // whole log is rendered in ONE read-only `text_editor` (backed by
@@ -2082,6 +2102,8 @@ pub enum CommandLineMsg {
     /// every command line behaves as if it started with `>` — Space stays in
     /// the input instead of submitting. Saved in the user config.
     LiteralToggle,
+    /// Fold the Enter, node graph and MCP buttons away, or bring them back.
+    ToolsToggle,
     /// User clicked an autocomplete suggestion — fill the input with
     /// the chosen command name and dispatch it.
     SuggestionPick(String),

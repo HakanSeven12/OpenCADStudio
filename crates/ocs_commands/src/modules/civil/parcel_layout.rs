@@ -212,17 +212,25 @@ pub struct ParcelLayoutCommand {
     picks: Picks,
     /// The bearing's quadrant (1 NE, 2 SE, 3 SW, 4 NW).
     quadrant: u8,
+    /// The solved lines Accept result shows.
+    preview: Vec<[DVec3; 2]>,
 }
 
 impl ParcelLayoutCommand {
     pub fn new(tool: Tool, last_radius: f64) -> Self {
-        ParcelLayoutCommand { tool, points: Vec::new(), radius: Radius::Asking, last_radius, step: tool.first_step(), picks: Picks::default(), quadrant: 1 }
+        ParcelLayoutCommand { tool, points: Vec::new(), radius: Radius::Asking, last_radius, step: tool.first_step(), picks: Picks::default(), quadrant: 1, preview: Vec::new() }
     }
 
     /// The tool at `step` with what it has taken (the application hands a
     /// tool back after a pick it checked or a line it solved).
     pub fn at(tool: Tool, step: Step, picks: Picks, last_radius: f64) -> Self {
         ParcelLayoutCommand { step, picks, ..Self::new(tool, last_radius) }
+    }
+
+    /// The lines Accept result shows while it asks.
+    pub fn with_preview(mut self, lines: Vec<[DVec3; 2]>) -> Self {
+        self.preview = lines;
+        self
     }
 
     /// A step of the slide, swing, free form and PI tools.
@@ -469,12 +477,16 @@ impl ParcelLayoutCommand {
         format!("{:.3}m", self.last_radius)
     }
 
-    /// The degree of curvature of the last radius (arc definition: the
-    /// angle a 100-unit arc subtends), as the prompt offers it.
+    /// The degree of curvature of the last radius, as the prompt offers it.
     fn degree_text(&self) -> String {
-        let d = if self.last_radius > 0.0 { 100.0 * 180.0 / (std::f64::consts::PI * self.last_radius) } else { 0.0 };
+        let d = if self.last_radius > 0.0 { unit_arc() * 180.0 / (std::f64::consts::PI * self.last_radius) } else { 0.0 };
         format!("{d:.4}")
     }
+}
+
+/// The unit arc of the degree of curvature: 100 feet, in drawing units.
+fn unit_arc() -> f64 {
+    length("100ft").unwrap_or(100.0)
 }
 
 /// The bulge of the arc through `a`, `b` (on it) and `c`; `None` when the
@@ -506,9 +518,36 @@ pub fn radius_bulge(a: DVec3, b: DVec3, r: f64, clockwise: bool) -> Option<f64> 
     Some(if clockwise { -bulge } else { bulge })
 }
 
+impl crate::command::PreviewExtras for ParcelLayoutCommand {
+    /// The solved lines while Accept result asks.
+    fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
+        if self.step != Step::Accept || self.preview.is_empty() {
+            return Vec::new();
+        }
+        let mut points = Vec::new();
+        for [a, b] in &self.preview {
+            if !points.is_empty() {
+                points.push([f64::NAN; 3]);
+            }
+            points.extend([[a.x, a.y, a.z], [b.x, b.y, b.z]]);
+        }
+        let mut w = crate::scene::model::wire_model::WireModel::solid_f64("parcel_layout_solution".into(), points, [1.0, 0.0, 0.0, 1.0], false);
+        w.set_fixed_screen_width(3.0);
+        vec![w]
+    }
+}
+
 impl CadCommand for ParcelLayoutCommand {
     fn name(&self) -> &'static str {
         "CREATEPARCELBYLAYOUT"
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
     }
 
     fn prompt(&self) -> String {
@@ -594,7 +633,6 @@ impl CadCommand for ParcelLayoutCommand {
                 }
                 Radius::Asking if !coordinate => match length(&typed).filter(|v| *v > 0.0) {
                     Some(r) => {
-                        self.last_radius = r;
                         self.radius = Radius::Direction(r);
                         Some(CmdResult::NeedPoint)
                     }
@@ -606,10 +644,11 @@ impl CadCommand for ParcelLayoutCommand {
                     Some(CmdResult::NeedPoint)
                 }
                 Radius::Degree => match degrees(&typed).filter(|v| *v > 0.0) {
-                    // Arc definition: the angle a 100-unit arc subtends.
+                    // Measured (curve calculator): arc definition, the
+                    // angle a unit arc of 100 feet subtends (30.480m in a
+                    // metric drawing).
                     Some(d) => {
-                        let r = 100.0 * 180.0 / (std::f64::consts::PI * d);
-                        self.last_radius = r;
+                        let r = unit_arc() * 180.0 / (std::f64::consts::PI * d);
                         self.radius = Radius::Direction(r);
                         Some(CmdResult::NeedPoint)
                     }
@@ -684,7 +723,6 @@ impl CadCommand for ParcelLayoutCommand {
                         if r <= 0.0 {
                             return CmdResult::ReportError(crate::t!("Invalid input").into_owned());
                         }
-                        self.last_radius = r;
                         self.radius = Radius::Direction(r);
                         CmdResult::NeedPoint
                     }
@@ -801,7 +839,7 @@ mod typed_unit_tests {
         c.points.push(DVec3::ZERO);
         let r = in_units(4, || c.on_text_input("2m"));
         assert!(matches!(r, Some(CmdResult::NeedPoint)));
-        assert_eq!(c.last_radius, 2000.0);
+        assert!(matches!(c.radius, Radius::Direction(r) if r == 2000.0));
         // A typed point with units at a pick is handed on as a point.
         let mut c = ParcelLayoutCommand::new(Tool::DeleteSub, 5.0);
         assert!(in_units(4, || c.on_text_input("2m,30cm")).is_none());
@@ -858,5 +896,113 @@ impl CadCommand for DialogPickCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch(format!("{DIALOG_PICK} {}", self.what))
+    }
+}
+
+/// Renumber/Rename Parcels' path: `_PARCELRENUMBER <x y ...>` (a path's
+/// points) or `_PARCELRENUMBER P <handle ...>` (polylines), `S` for its
+/// Site window, `E` to end.
+pub const RENUMBER: &str = "_PARCELRENUMBER";
+
+/// The path Renumber takes the parcels along (measured: "Specify start
+/// point or [Polylines/Site]:", "End point or [Undo]:", Enter renumbers
+/// and asks "Start point:" for the next path; Enter there ends;
+/// Polylines: "Select polyline paths:").
+pub struct RenumberCommand {
+    points: Vec<DVec3>,
+    polylines: Option<Vec<document::Handle>>,
+    again: bool,
+}
+
+impl RenumberCommand {
+    pub fn new(again: bool) -> Self {
+        RenumberCommand { points: Vec::new(), polylines: None, again }
+    }
+}
+
+impl CadCommand for RenumberCommand {
+    fn name(&self) -> &'static str {
+        "EDITPARCELNUMBERS"
+    }
+
+    fn prompt(&self) -> String {
+        if self.polylines.is_some() {
+            return crate::t!("Select polyline paths:").into_owned();
+        }
+        match (self.points.is_empty(), self.again) {
+            (true, false) => crate::t!("Specify start point or [Polylines/Site]:"),
+            (true, true) => crate::t!("Start point:"),
+            (false, _) => crate::t!("End point or [Undo]:"),
+        }
+        .into_owned()
+    }
+
+    fn options(&self) -> Vec<CmdOption> {
+        let o = |label: &str, key: &str| CmdOption::new(label, key);
+        match (self.polylines.is_some(), self.points.is_empty(), self.again) {
+            (true, _, _) => Vec::new(),
+            (false, true, false) => vec![o("Polylines", "P"), o("Site", "S")],
+            (false, true, true) => Vec::new(),
+            (false, false, _) => vec![o("Undo", "U")],
+        }
+    }
+
+    fn input_kind(&self) -> InputKind {
+        InputKind::Point
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.polylines.is_some()
+    }
+
+    fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
+        if let Some(list) = self.polylines.as_mut() {
+            if !list.contains(&handle) {
+                list.push(handle);
+            }
+        }
+        CmdResult::NeedPoint
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if self.polylines.is_none() {
+            self.points.push(pt);
+        }
+        CmdResult::NeedPoint
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let typed = text.trim().to_uppercase();
+        if self.polylines.is_some() {
+            return None;
+        }
+        match (typed.as_str(), self.points.is_empty(), self.again) {
+            ("P" | "POLYLINES", true, false) => {
+                self.polylines = Some(Vec::new());
+                Some(CmdResult::NeedPoint)
+            }
+            ("S" | "SITE", true, false) => Some(CmdResult::Dispatch(format!("{RENUMBER} S"))),
+            ("U" | "UNDO", false, _) => {
+                self.points.pop();
+                Some(CmdResult::NeedPoint)
+            }
+            _ if is_typed_point(text) => None,
+            _ => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        if let Some(list) = &self.polylines {
+            if list.is_empty() {
+                return CmdResult::Done;
+            }
+            let handles: Vec<String> = list.iter().map(|h| format!("{:X}", h.value())).collect();
+            return CmdResult::Dispatch(format!("{RENUMBER} P {}", handles.join(" ")));
+        }
+        if self.points.len() < 2 {
+            return CmdResult::Done;
+        }
+        let coords: Vec<String> = self.points.iter().map(|p| format!("{} {}", p.x, p.y)).collect();
+        CmdResult::Dispatch(format!("{RENUMBER} {}", coords.join(" ")))
     }
 }

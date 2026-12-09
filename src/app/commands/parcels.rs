@@ -13,7 +13,7 @@ use crate::modules::civil::parcel_solve::{self as solve, Frontage, Sizing};
 use glam::{DVec2, DVec3};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RowWindow, SitePropsWindow, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -42,6 +42,17 @@ pub struct ParcelDialogs {
     /// A slide or swing line solved, waiting for Accept result: the tool,
     /// its picks, the parcel, the lines and their attachment angle.
     pending: Option<(Tool, Picks, Handle, Vec<(DVec2, DVec2)>, f64)>,
+    /// The values Site Properties of a new site took last (measured: the
+    /// next new site starts from them).
+    last_site: Option<SitePropsWindow>,
+    /// Site Properties of an existing site: the site, the window, the
+    /// drawing's layers.
+    pub site_edit: Option<(Handle, SitePropsWindow, Vec<String>)>,
+    /// Renumber/Rename Parcels and the sites it lists.
+    pub renumber: Option<RenumberWindow>,
+    renumber_sites: Vec<Handle>,
+    /// The Renumber tool's site, next number and increment.
+    renumbering: Option<(Handle, i32, i32)>,
 }
 
 /// What the layout tools' lot lines and parcels take.
@@ -215,6 +226,10 @@ impl OpenCADStudio {
             error: None,
             site_props: None,
             site_setups: Vec::new(),
+            style_menu: None,
+            style_edit: None,
+            style_detail: None,
+            layer_pick: None,
         };
         let d = &mut self.dialogs.parcel_dialogs;
         d.sites = found.into_iter().map(|s| s.0).collect();
@@ -231,6 +246,9 @@ impl OpenCADStudio {
         // Measured: the lot lines are written last selected first, so the
         // parcels they close are numbered in that arrangement's face order;
         // objects picked from a reference keep the order of the picks.
+        // Measured: once Xref picks are made, the objects selected before
+        // them are dropped (neither written nor erased).
+        let objects = if xref.is_empty() { objects } else { &[] };
         let mut entities: Vec<EntityType> = objects.iter().rev().filter_map(|h| doc.get_entity(*h).cloned()).collect();
         entities.extend(xref.iter().filter_map(|(h, p)| xref_object_at(doc, *h, DVec2::new(p.x, p.y))));
         let mut lines = Vec::new();
@@ -288,6 +306,8 @@ impl OpenCADStudio {
                 *k = p;
             }
         };
+        let last_site = self.dialogs.parcel_dialogs.last_site.clone();
+        let mut remember = None;
         if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
             match &message {
                 M::Site(s) => {
@@ -300,7 +320,8 @@ impl OpenCADStudio {
                 // 0.1, construction layers 0, counters 1.
                 M::NewSite => {
                     let name = std::iter::once("Site".to_string()).chain((1..).map(|n| format!("Site {n}"))).find(|n| !w.sites.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap_or_default();
-                    w.site_props = Some(SitePropsWindow {
+                    // The values given last, under a name of its own.
+                    w.site_props = last_site.map(|l| SitePropsWindow { tab: 0, name: name.clone(), error: None, ..l }).or(Some(SitePropsWindow {
                         tab: 0,
                         name,
                         description: String::new(),
@@ -313,26 +334,25 @@ impl OpenCADStudio {
                         next_auto: "1".into(),
                         next_manual: "1".into(),
                         error: None,
-                    });
+                    }));
                 }
                 M::SiteCancel => w.site_props = None,
+                M::SiteApply if w.site_props.is_some() => {
+                    if let Some(p) = w.site_props.as_mut() {
+                        p.error = site_error(p, w.sites.iter().any(|t| t.eq_ignore_ascii_case(p.name.trim())));
+                        if p.error.is_none() {
+                            remember = Some(p.clone());
+                        }
+                    }
+                }
                 M::SiteOk => {
                     if let Some(p) = w.site_props.as_mut() {
-                        let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
-                        let count = |v: &str| v.trim().parse::<i32>().ok().filter(|v| *v >= 1);
                         let name = p.name.trim().to_string();
-                        p.error = if name.is_empty() {
-                            Some(crate::t!("The name must be at least one character long.").into_owned())
-                        } else if w.sites.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
-                            Some(crate::tf!("The name, {}, is already in use.", name).into_owned())
-                        } else if number(&p.elevation).is_none() || number(&p.tessellation).is_none_or(|v| v <= 0.0) || count(&p.next_auto).is_none() || count(&p.next_manual).is_none() {
-                            Some(crate::t!("Enter a number.").into_owned())
-                        } else {
-                            None
-                        };
+                        p.error = site_error(p, w.sites.iter().any(|t| t.eq_ignore_ascii_case(&name)));
                         if p.error.is_none() {
                             p.name = name.clone();
                             let setup = w.site_props.take().unwrap_or_else(|| unreachable!());
+                            remember = Some(setup.clone());
                             w.site_setups.push(setup);
                             w.sites.push(name);
                             w.site = w.sites.len() - 1;
@@ -359,6 +379,12 @@ impl OpenCADStudio {
                         }
                     }
                 }
+                M::LayerPickOpen(k) => w.layer_pick = Some(*k),
+                M::LayerPickCancel => w.layer_pick = None,
+                M::LayerPicked(l) => {
+                    if w.layer_pick == Some(0) { w.parcel_layer = l.clone() } else { w.segment_layer = l.clone() }
+                    w.layer_pick = None;
+                }
                 M::Style(s) => pick(&w.styles, s, &mut w.style),
                 M::ParcelLayer(s) => w.parcel_layer = s.clone(),
                 M::SegmentLayer(s) => w.segment_layer = s.clone(),
@@ -369,6 +395,9 @@ impl OpenCADStudio {
                 M::Erase(b) => w.erase = *b,
                 _ => {}
             }
+        }
+        if remember.is_some() {
+            self.dialogs.parcel_dialogs.last_site = remember;
         }
         if let Some(w) = self.dialogs.parcel_dialogs.row.as_mut() {
             let method = |s: &str| Cleanup::ALL.into_iter().find(|c| crate::t!(c.label()) == s || c.label() == s);
@@ -381,7 +410,83 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
+        if let Some((_, p, _)) = self.dialogs.parcel_dialogs.site_edit.as_mut() {
+            site_field(p, &message);
+        }
+        if let Some(w) = self.dialogs.parcel_dialogs.renumber.as_mut() {
+            w.error = None;
+            match &message {
+                M::RenumberSite(s) => {
+                    if let Some(k) = w.sites.iter().position(|n| n == s) {
+                        w.site = k;
+                    }
+                }
+                M::RenumberStart(v) => w.start = v.clone(),
+                M::RenumberIncrement(v) => w.increment = v.clone(),
+                _ => {}
+            }
+        }
         match message {
+            M::StyleMenu(list) => {
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    w.style_menu = if w.style_menu == Some(list) { None } else { Some(list) };
+                }
+            }
+            M::StyleAction(list, action) => return self.parcel_style_action(list, action),
+            M::StyleDetail(list) => self.parcel_style_detail(list),
+            M::StyleEditName(v) => {
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                    e.error = None;
+                    e.name = v;
+                }
+            }
+            M::StyleEditDescription(v) => {
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                    e.error = None;
+                    e.description = v;
+                }
+            }
+            M::StyleEditCancel => {
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    w.style_edit = None;
+                }
+            }
+            M::StyleEditOk => self.parcel_style_edit_ok(),
+            M::DetailStyle(name) => {
+                if let Some(d) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_detail.as_mut()) {
+                    if let Some(k) = d.names.iter().position(|n| *n == name) {
+                        d.current = k;
+                    }
+                }
+            }
+            M::DetailClose => {
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    if let Some(d) = w.style_detail.take() {
+                        let k = d.current;
+                        match d.list {
+                            StyleList::Parcel => w.style = k,
+                            StyleList::Area => w.area_label = k,
+                            StyleList::Line => w.line_label = k,
+                            StyleList::Curve => w.curve_label = k,
+                        }
+                    }
+                }
+            }
+            M::SiteOk if self.dialogs.parcel_dialogs.create.is_none() && self.dialogs.parcel_dialogs.site_edit.is_some() => self.parcel_site_edit_ok(true),
+            M::SiteApply if self.dialogs.parcel_dialogs.create.is_none() && self.dialogs.parcel_dialogs.site_edit.is_some() => self.parcel_site_edit_ok(false),
+            M::SiteCancel if self.dialogs.parcel_dialogs.create.is_none() && self.dialogs.parcel_dialogs.site_edit.is_some() => {
+                self.dialogs.parcel_dialogs.site_edit = None;
+                self.active_modal = None;
+            }
+            M::RenumberPickSite => {
+                use crate::command::CadCommand;
+                let i = self.active_tab;
+                self.active_modal = None;
+                let c = crate::modules::civil::parcel_layout::DialogPickCommand::new("renumber");
+                self.command_line.push_info(&c.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(c));
+            }
+            M::RenumberOk => self.parcel_renumber_ok(),
             M::PickSite | M::PickStyle => {
                 use crate::command::CadCommand;
                 let i = self.active_tab;
@@ -396,6 +501,8 @@ impl OpenCADStudio {
                 crate::t!(match topic {
                     "objects" => "The selected lines, arcs and polylines become lot lines of the site; every area they close becomes a parcel with the style, layer and area label style picked.",
                     "layout" => "The layout tools draw lot lines on the site with these settings; every area they close becomes a parcel.",
+                    "site" => "The site's name and description, how its members show in 3D, the layers of its construction geometry and the counters its parcels are numbered from.",
+                    "renumber" => "The site's parcels take numbers from the starting number, by the increment, in the order a path drawn through them crosses them.",
                     _ => "Lot lines are drawn at the offset to both sides of the site's alignments through the selected parcels, with their ends cleaned up at the parcel boundaries.",
                 })
                 .as_ref(),
@@ -699,7 +806,18 @@ impl OpenCADStudio {
     fn start_parcel_layout_at(&mut self, tool: Tool, step: Step, picks: Picks) {
         let i = self.active_tab;
         self.palettes.parcel_layout.current = Some(tool.keyword());
-        let c = ParcelLayoutCommand::at(tool, step, picks, self.dialogs.parcel_dialogs.last_radius);
+        let mut c = ParcelLayoutCommand::at(tool, step, picks, self.dialogs.parcel_dialogs.last_radius);
+        if step == Step::Accept {
+            if let Some((_, _, parcel, lines, _)) = self.dialogs.parcel_dialogs.pending.clone() {
+                // Measured: the parcel's outline and the lines solved show
+                // in red, thick, while Accept result asks.
+                let mut shown: Vec<[DVec3; 2]> = lines.iter().map(|(a, b)| [a.extend(0.0), b.extend(0.0)]).collect();
+                if let Some(ring) = self.parcel_ring(parcel) {
+                    shown.extend((0..ring.len()).map(|k| [ring[k].extend(0.0), ring[(k + 1) % ring.len()].extend(0.0)]));
+                }
+                c = c.with_preview(shown);
+            }
+        }
         let (prompt, options) = (crate::command::CadCommand::prompt(&c), crate::command::CadCommand::options(&c));
         self.command_line.push_info(&prompt);
         self.command_line.set_step_options(options);
@@ -1212,7 +1330,7 @@ impl OpenCADStudio {
                 c3d::set_lot_line(doc, segment, &[(run, false)], Some(angle)).map(|_| ()).map_err(|e| e.to_string())
             } else {
                 self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
-                self.add_attached_lines(i, parcel, &lines, angle, index)
+                self.add_attached_lines(i, parcel, &lines, angle, index, true)
             };
             match result {
                 Ok(()) => self.parcel_layout_edited(i),
@@ -1224,7 +1342,9 @@ impl OpenCADStudio {
 
     /// Adds attached lot lines on `parcel`'s site with the layout tools'
     /// settings (Create Parcels - Layout), each attached at `angle`.
-    fn add_attached_lines(&mut self, i: usize, parcel: Handle, lines: &[(DVec2, DVec2)], angle: f64, index: f64) -> Result<(), String> {
+    /// Slide and swing lines (`empty_first`) come after an empty lot line,
+    /// as the application writes them (one per accepted solution).
+    fn add_attached_lines(&mut self, i: usize, parcel: Handle, lines: &[(DVec2, DVec2)], angle: f64, index: f64, empty_first: bool) -> Result<(), String> {
         let doc = &mut self.tabs[i].scene.session.document;
         let site = match doc.get_entity(parcel) {
             Some(EntityType::Extended(x)) => match &x.data {
@@ -1240,6 +1360,9 @@ impl OpenCADStudio {
             None => (None, c3d::LotLineOptions::default()),
         };
         options.attach = Some((angle, index));
+        if empty_first {
+            c3d::add_empty_lot_line(doc, site, layer.as_deref()).map_err(|e| e.to_string())?;
+        }
         for (a, b) in lines {
             let run = [(Vector2::new(a.x, a.y), 0.0), (Vector2::new(b.x, b.y), 0.0)];
             c3d::add_lot_line_with(doc, site, &run, false, layer.as_deref(), &options).map_err(|e| e.to_string())?;
@@ -1297,7 +1420,7 @@ impl OpenCADStudio {
             let e = solve::nearest_on(&ring, q).map_or(DVec2::X, |(_, e)| e.normalize());
             let angle = std::f64::consts::FRAC_PI_2 - e.angle_to((to - q).normalize());
             self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
-            match self.add_attached_lines(i, parcel, &[(q, to)], angle, 0.0) {
+            match self.add_attached_lines(i, parcel, &[(q, to)], angle, 0.0, false) {
                 Ok(()) => self.parcel_layout_edited(i),
                 Err(e) => self.command_line.push_error(&e),
             }
@@ -1459,6 +1582,21 @@ impl OpenCADStudio {
                 }),
             }
         });
+        if what == "editsite" {
+            if let Some(site) = found {
+                self.open_site_edit(Handle::new(site));
+            }
+            return;
+        }
+        if what == "renumber" {
+            if let (Some(w), Some(site)) = (self.dialogs.parcel_dialogs.renumber.as_mut(), found) {
+                if let Some(k) = self.dialogs.parcel_dialogs.renumber_sites.iter().position(|s| s.value() == site) {
+                    w.site = k;
+                }
+            }
+            self.active_modal = Some(ModalKind::ParcelMisc);
+            return;
+        }
         let d = &mut self.dialogs.parcel_dialogs;
         if let (Some(w), Some(found)) = (d.create.as_mut(), found) {
             match what {
@@ -1479,6 +1617,479 @@ impl OpenCADStudio {
         }
     }
 }
+
+/// A Site Properties field typed (the window over Create Parcels or on
+/// its own).
+fn site_field(p: &mut SitePropsWindow, message: &M) {
+    let use_flatten = crate::t!("Flatten to elevation").into_owned();
+    match message {
+        M::SiteTab(t) => p.tab = *t,
+        M::SiteName(v) => p.name = v.clone(),
+        M::SiteDescription(v) => p.description = v.clone(),
+        M::SiteDisplay(v) => p.flatten = *v == use_flatten,
+        M::SiteElevation(v) => p.elevation = v.clone(),
+        M::SiteTessellation(v) => p.tessellation = v.clone(),
+        M::SiteLineLayer(v) => p.line_layer = v.clone(),
+        M::SiteArcLayer(v) => p.arc_layer = v.clone(),
+        M::SiteSpiralLayer(v) => p.spiral_layer = v.clone(),
+        M::SiteNextAuto(v) => p.next_auto = v.clone(),
+        M::SiteNextManual(v) => p.next_manual = v.clone(),
+        _ => return,
+    }
+    p.error = None;
+}
+
+/// What is wrong with Site Properties' values (`taken`: another site has
+/// the name).
+fn site_error(p: &SitePropsWindow, taken: bool) -> Option<String> {
+    let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    let count = |v: &str| v.trim().parse::<i32>().ok().filter(|v| *v >= 1);
+    let name = p.name.trim();
+    if name.is_empty() {
+        Some(crate::t!("The name must be at least one character long.").into_owned())
+    } else if taken {
+        Some(crate::tf!("The name, {}, is already in use.", name).into_owned())
+    } else if number(&p.elevation).is_none() || number(&p.tessellation).is_none_or(|v| v <= 0.0) || count(&p.next_auto).is_none() || count(&p.next_manual).is_none() {
+        Some(crate::t!("Enter a number.").into_owned())
+    } else {
+        None
+    }
+}
+
+/// Seconds since 1970 now.
+fn now_secs() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// The user a style's Information names (measured: the login name).
+fn user_name() -> String {
+    std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+}
+
+/// A time (seconds since 1970, UTC) as the style Information shows it:
+/// local, `d.m.yyyy hh:mm:ss`.
+fn local_stamp(secs: Option<f64>) -> String {
+    let Some(secs) = secs else { return String::new() };
+    let t = (secs + crate::entities::field::utc_offset_days() * 86_400.0).floor() as i64;
+    let (days, rest) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // Days since 1970 to the civil date (proleptic Gregorian).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{d}.{m}.{y} {:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+impl OpenCADStudio {
+    fn style_list(&self, list: StyleList) -> (Vec<(String, u64)>, usize) {
+        let Some(w) = self.dialogs.parcel_dialogs.create.as_ref() else { return (Vec::new(), 0) };
+        match list {
+            StyleList::Parcel => (w.styles.clone(), w.style),
+            StyleList::Area => (w.area_labels.clone(), w.area_label),
+            StyleList::Line => (w.line_labels.clone(), w.line_label),
+            StyleList::Curve => (w.curve_labels.clone(), w.curve_label),
+        }
+    }
+
+    /// The create window's style lists read again, `select` picked in
+    /// `list`.
+    fn refresh_style_lists(&mut self, list: StyleList, select: Handle) {
+        let i = self.active_tab;
+        let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() else { return };
+        let command = match w.form {
+            ParcelForm::Objects => "AeccCreateParcelFromObjects",
+            ParcelForm::Layout => "AeccCreateParcelByLayout",
+        };
+        let choices = c3d::parcel_style_choices(&self.tabs[i].scene.session.document, command);
+        let keep = |old: &[(String, u64)], k: usize, new: &[(String, u64)]| old.get(k).and_then(|o| new.iter().position(|n| n.1 == o.1)).unwrap_or(0);
+        let styles = sorted(&choices.parcel_styles);
+        let area = sorted(&choices.area_label_styles);
+        let line = sorted(&choices.line_label_styles);
+        let curve = sorted(&choices.curve_label_styles);
+        w.style = keep(&w.styles, w.style, &styles);
+        w.area_label = keep(&w.area_labels, w.area_label, &area);
+        w.line_label = keep(&w.line_labels, w.line_label, &line);
+        w.curve_label = keep(&w.curve_labels, w.curve_label, &curve);
+        let pick = |l: &[(String, u64)]| l.iter().position(|s| s.1 == select.value());
+        match list {
+            StyleList::Parcel => w.style = pick(&styles).unwrap_or(w.style),
+            StyleList::Area => w.area_label = pick(&area).unwrap_or(w.area_label),
+            StyleList::Line => w.line_label = pick(&line).unwrap_or(w.line_label),
+            StyleList::Curve => w.curve_label = pick(&curve).unwrap_or(w.curve_label),
+        }
+        (w.styles, w.area_labels, w.line_labels, w.curve_labels) = (styles, area, line, curve);
+        self.dialogs.parcel_dialogs.choices = choices;
+    }
+
+    /// A style button's menu item.
+    fn parcel_style_action(&mut self, list: StyleList, action: StyleAction) -> Task<Message> {
+        let i = self.active_tab;
+        if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+            w.style_menu = None;
+        }
+        let (names, k) = self.style_list(list);
+        let Some(&(ref current, source)) = names.get(k) else { return Task::none() };
+        let doc = &self.tabs[i].scene.session.document;
+        // A name no style of the list has: the one given, then "(n)" after it.
+        let free = |base: String| std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} ({n})"))).find(|n| !names.iter().any(|s| s.0.eq_ignore_ascii_case(n))).unwrap_or(base);
+        let now = local_stamp(Some(now_secs()));
+        let edit = match (list, action) {
+            (_, StyleAction::Pick) => return self.on_parcel_dialog(M::PickStyle),
+            // Measured: Create New starts "New Parcel Style", made by the
+            // user, without a description.
+            (StyleList::Parcel, StyleAction::New) => {
+                let default = self.dialogs.parcel_dialogs.choices.parcel_style.map_or(source, |h| h.value());
+                Some(StyleEditWindow { source: default, editing: false, name: free(crate::t!("New Parcel Style").into_owned()), description: String::new(), created_by: user_name(), created: now.clone(), modified_by: user_name(), modified: now, error: None })
+            }
+            // Measured: Copy Current Selection names the copy "<name> [Copy]"
+            // and keeps the description and the creator.
+            (StyleList::Parcel, StyleAction::Copy) => {
+                let info = c3d::parcel_style_info(doc, Handle::new(source));
+                Some(StyleEditWindow {
+                    source,
+                    editing: false,
+                    name: free(format!("{current} [Copy]")),
+                    description: info.as_ref().map(|i| i.description.clone()).unwrap_or_default(),
+                    created_by: info.as_ref().map(|i| i.created_by.clone()).unwrap_or_default(),
+                    created: now.clone(),
+                    // Measured: the window shows the source's last modifier;
+                    // the copy is written with the user's.
+                    modified_by: info.map(|i| i.modified_by).unwrap_or_default(),
+                    modified: now,
+                    error: None,
+                })
+            }
+            (StyleList::Parcel, StyleAction::Edit) => c3d::parcel_style_info(doc, Handle::new(source)).map(|info| StyleEditWindow {
+                source,
+                editing: true,
+                name: info.name,
+                description: info.description,
+                created_by: info.created_by,
+                created: local_stamp(info.created),
+                modified_by: info.modified_by,
+                modified: local_stamp(info.modified),
+                error: None,
+            }),
+            // A label style copies straight away (its editor is the label
+            // style composer).
+            (_, StyleAction::Copy) => {
+                let name = free(format!("{current} [Copy]"));
+                self.push_undo_snapshot(i, "CREATEPARCELFROMOBJECTS");
+                match c3d::add_label_style(&mut self.tabs[i].scene.session.document, Handle::new(source), &name, |_| {}) {
+                    Ok(h) => {
+                        self.tabs[i].dirty = true;
+                        self.refresh_style_lists(list, h);
+                    }
+                    Err(e) => {
+                        if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                            w.error = Some(e.to_string());
+                        }
+                    }
+                }
+                None
+            }
+            _ => None,
+        };
+        if let (Some(w), Some(edit)) = (self.dialogs.parcel_dialogs.create.as_mut(), edit) {
+            w.style_edit = Some(edit);
+        }
+        Task::none()
+    }
+
+    /// Style Detail of a list: each style's Information.
+    fn parcel_style_detail(&mut self, list: StyleList) {
+        let i = self.active_tab;
+        let (names, k) = self.style_list(list);
+        let doc = &self.tabs[i].scene.session.document;
+        let infos = names
+            .iter()
+            .map(|n| match c3d::parcel_style_info(doc, Handle::new(n.1)) {
+                Some(info) => [info.description, info.created_by, local_stamp(info.created), info.modified_by, local_stamp(info.modified)],
+                None => Default::default(),
+            })
+            .collect();
+        if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+            w.style_menu = None;
+            w.style_detail = Some(StyleDetailWindow { list, names: names.into_iter().map(|n| n.0).collect(), infos, current: k });
+        }
+    }
+
+    /// The parcel style window's OK: the style is written (a new one added
+    /// to the drawing at once, as the application adds it) and picked.
+    fn parcel_style_edit_ok(&mut self) {
+        let i = self.active_tab;
+        let Some(e) = self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.style_edit.clone()) else { return };
+        let name = e.name.trim().to_string();
+        let (names, _) = self.style_list(StyleList::Parcel);
+        let error = if name.is_empty() {
+            Some(crate::t!("The name must be at least one character long.").into_owned())
+        } else if names.iter().any(|s| s.0.eq_ignore_ascii_case(&name) && !(e.editing && s.1 == e.source)) {
+            Some(crate::tf!("The name, {}, is already in use.", name).into_owned())
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            if let Some(edit) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                edit.error = Some(error);
+            }
+            return;
+        }
+        self.push_undo_snapshot(i, "CREATEPARCELFROMOBJECTS");
+        let doc = &mut self.tabs[i].scene.session.document;
+        let result = if e.editing {
+            c3d::set_parcel_style_info(doc, Handle::new(e.source), &name, &e.description, &user_name(), now_secs()).map(|_| Handle::new(e.source))
+        } else {
+            c3d::add_parcel_style(doc, Handle::new(e.source), &name, &e.description, &e.created_by, &user_name(), now_secs())
+        };
+        match result {
+            Ok(h) => {
+                self.tabs[i].dirty = true;
+                self.finish_parcel_edit(i, &[]);
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    w.style_edit = None;
+                }
+                self.refresh_style_lists(StyleList::Parcel, h);
+            }
+            Err(err) => {
+                if let Some(edit) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
+                    edit.error = Some(err.to_string());
+                }
+            }
+        }
+    }
+
+    /// Site Properties of an existing site (`AECCEDITSITE`, the site of the
+    /// object picked).
+    fn open_site_edit(&mut self, site: Handle) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(st) = c3d::site_settings(doc, site) else { return };
+        let layer = |h: Handle| doc.layers.iter().find(|l| l.handle == h).map_or_else(|| "0".to_string(), |l| l.name.clone());
+        let name = sites(doc).into_iter().find(|s| s.0 == site).map(|s| s.1).unwrap_or_default();
+        let description = match doc.get_entity(site) {
+            Some(EntityType::Extended(x)) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) => a.decode().strings.get(3).cloned().unwrap_or_default(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        let mut layers: Vec<String> = doc.layers.iter().map(|l| l.name.clone()).collect();
+        layers.sort_by_key(|l| l.to_lowercase());
+        let w = SitePropsWindow {
+            tab: 0,
+            name,
+            description,
+            flatten: st.flatten,
+            elevation: format!("{:.3}", st.elevation),
+            tessellation: format!("{:.3}", st.tessellation),
+            line_layer: layer(st.line_layer),
+            arc_layer: layer(st.arc_layer),
+            spiral_layer: layer(st.spiral_layer),
+            next_auto: st.next_auto.to_string(),
+            next_manual: st.next_manual.to_string(),
+            error: None,
+        };
+        self.dialogs.parcel_dialogs.site_edit = Some((site, w, layers));
+        self.active_modal = Some(ModalKind::ParcelMisc);
+    }
+
+    /// OK (`close`) or Apply of an existing site's Site Properties.
+    fn parcel_site_edit_ok(&mut self, close: bool) {
+        let i = self.active_tab;
+        let Some((site, p, _)) = self.dialogs.parcel_dialogs.site_edit.clone() else { return };
+        let doc = &self.tabs[i].scene.session.document;
+        let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let count = |v: &str| v.trim().parse::<i32>().ok().filter(|v| *v >= 1);
+        let name = p.name.trim().to_string();
+        let taken = sites(doc).into_iter().any(|s| s.0 != site && s.1.eq_ignore_ascii_case(&name));
+        let error = site_error(&p, taken);
+        if let Some(error) = error {
+            if let Some((_, w, _)) = self.dialogs.parcel_dialogs.site_edit.as_mut() {
+                w.error = Some(error);
+            }
+            return;
+        }
+        let layer = |n: &str| doc.layers.get(n).map(|l| l.handle);
+        let Some(mut st) = c3d::site_settings(doc, site) else { return };
+        st.flatten = p.flatten;
+        st.elevation = number(&p.elevation).unwrap_or(st.elevation);
+        st.tessellation = number(&p.tessellation).unwrap_or(st.tessellation);
+        st.line_layer = layer(&p.line_layer).unwrap_or(st.line_layer);
+        st.arc_layer = layer(&p.arc_layer).unwrap_or(st.arc_layer);
+        st.spiral_layer = layer(&p.spiral_layer).unwrap_or(st.spiral_layer);
+        st.next_auto = count(&p.next_auto).unwrap_or(st.next_auto);
+        st.next_manual = count(&p.next_manual).unwrap_or(st.next_manual);
+        self.push_undo_snapshot(i, "AECCEDITSITE");
+        let doc = &mut self.tabs[i].scene.session.document;
+        let result = c3d::set_site_settings(doc, site, &st).and_then(|_| c3d::set_site_name(doc, site, &name)).and_then(|_| c3d::set_site_description(doc, site, &p.description));
+        match result {
+            Ok(()) => {
+                self.finish_parcel_edit(i, &[]);
+                if close {
+                    self.dialogs.parcel_dialogs.site_edit = None;
+                    self.active_modal = None;
+                }
+            }
+            Err(e) => {
+                if let Some((_, w, _)) = self.dialogs.parcel_dialogs.site_edit.as_mut() {
+                    w.error = Some(e.to_string());
+                }
+            }
+        }
+    }
+
+    /// Renumber/Rename Parcels (`EDITPARCELNUMBERS`): the window, on the
+    /// drawing's last site, starting at its next manual counter.
+    fn open_parcel_renumber(&mut self, site_only: bool) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let found = sites(doc);
+        if found.is_empty() {
+            self.command_line.push_error(&crate::t!("The drawing has no site."));
+            return;
+        }
+        let site = match self.dialogs.parcel_dialogs.renumbering {
+            Some((s, _, _)) => found.iter().position(|f| f.0 == s).unwrap_or(found.len() - 1),
+            None => found.len() - 1,
+        };
+        let start = c3d::site_settings(doc, found[site].0).map_or(1, |s| s.next_manual);
+        let increment = self.dialogs.parcel_dialogs.renumbering.map_or(1, |r| r.2);
+        self.dialogs.parcel_dialogs.renumber = Some(RenumberWindow { sites: found.iter().map(|f| f.1.clone()).collect(), site, start: start.to_string(), increment: increment.to_string(), site_only, error: None });
+        self.dialogs.parcel_dialogs.renumber_sites = found.into_iter().map(|f| f.0).collect();
+        self.active_modal = Some(ModalKind::ParcelMisc);
+    }
+
+    fn parcel_renumber_ok(&mut self) {
+        let Some(w) = self.dialogs.parcel_dialogs.renumber.clone() else { return };
+        let site = self.dialogs.parcel_dialogs.renumber_sites.get(w.site).copied();
+        let (start, increment) = (w.start.trim().parse::<i32>().ok(), w.increment.trim().parse::<i32>().ok());
+        let (Some(site), Some(start), Some(increment)) = (site, start, increment) else {
+            if let Some(w) = self.dialogs.parcel_dialogs.renumber.as_mut() {
+                w.error = Some(crate::t!("Enter a number.").into_owned());
+            }
+            return;
+        };
+        let (start, increment) = match (w.site_only, self.dialogs.parcel_dialogs.renumbering) {
+            (true, Some((_, n, inc))) => (n, inc),
+            _ => (start, increment),
+        };
+        self.dialogs.parcel_dialogs.renumbering = Some((site, start, increment));
+        self.dialogs.parcel_dialogs.renumber = None;
+        self.active_modal = None;
+        self.parcel_renumber_resume(false);
+    }
+
+    /// The Renumber tool's path prompt, after its site line (measured:
+    /// "Site:  Site 1").
+    pub(in crate::app) fn parcel_renumber_resume(&mut self, again: bool) {
+        use crate::command::CadCommand;
+        let i = self.active_tab;
+        let Some((site, _, _)) = self.dialogs.parcel_dialogs.renumbering else { return };
+        let name = sites(&self.tabs[i].scene.session.document).into_iter().find(|s| s.0 == site).map(|s| s.1).unwrap_or_default();
+        if !again {
+            self.command_line.push_info(&format!("{}  {name}", crate::t!("Site:")));
+        }
+        let c = crate::modules::civil::parcel_layout::RenumberCommand::new(again);
+        self.command_line.push_info(&c.prompt());
+        self.command_line.set_step_options(c.options());
+        self.tabs[i].active_cmd = Some(Box::new(c));
+    }
+
+    /// A Renumber path answered: its parcels (of the site) in the order it
+    /// crosses them take the next numbers.
+    fn parcel_renumber_path(&mut self, args: &str) {
+        let i = self.active_tab;
+        let args = args.trim();
+        if args == "S" {
+            return self.open_parcel_renumber(true);
+        }
+        let Some((site, start, increment)) = self.dialogs.parcel_dialogs.renumbering else { return };
+        let doc = &self.tabs[i].scene.session.document;
+        let mut paths: Vec<Vec<Vector2>> = Vec::new();
+        if let Some(rest) = args.strip_prefix('P') {
+            for h in rest.split_whitespace().filter_map(|h| u64::from_str_radix(h, 16).ok()) {
+                if let Some(e) = doc.get_entity(Handle::new(h)) {
+                    if let Ok(points) = crate::app::civil::vertices(e) {
+                        paths.push(points.iter().map(|p| Vector2::new(p.0.x, p.0.y)).collect());
+                    }
+                }
+            }
+        } else {
+            let v: Vec<f64> = args.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            paths.push(v.chunks(2).filter(|c| c.len() == 2).map(|c| Vector2::new(c[0], c[1])).collect());
+        }
+        let in_site = |h: Handle| match doc.get_entity(h) {
+            Some(EntityType::Extended(x)) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) => a.parcel_site() == Some(site.value()),
+                _ => false,
+            },
+            _ => false,
+        };
+        // ponytail: the path is walked in small steps (a thousandth of
+        // the site's extent) for the parcels it enters; an exact
+        // crossing order when a parcel narrower than a step matters.
+        let extent = paths.iter().flatten().fold(0.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs())).max(1.0);
+        let mut order: Vec<Handle> = Vec::new();
+        for path in &paths {
+            for w in path.windows(2) {
+                let len = ((w[1].x - w[0].x).powi(2) + (w[1].y - w[0].y).powi(2)).sqrt();
+                let steps = ((len / (extent * 1e-3)).ceil() as usize).clamp(1, 20_000);
+                for k in 0..=steps {
+                    let t = k as f64 / steps as f64;
+                    let p = Vector2::new(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t);
+                    if let Some(h) = c3d::parcel_at(doc, p).filter(|h| in_site(*h)) {
+                        if !order.contains(&h) {
+                            order.push(h);
+                        }
+                    }
+                }
+            }
+        }
+        if !order.is_empty() {
+            self.push_undo_snapshot(i, "EDITPARCELNUMBERS");
+            match c3d::renumber_parcels(&mut self.tabs[i].scene.session.document, site, &order, start, increment) {
+                Ok(()) => {
+                    self.finish_parcel_edit(i, &[]);
+                    self.dialogs.parcel_dialogs.renumbering = Some((site, start + increment * order.len() as i32, increment));
+                }
+                Err(e) => self.command_line.push_error(&e.to_string()),
+            }
+        }
+        self.parcel_renumber_resume(true);
+    }
+}
+
+fn start_editsite(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let i = app.active_tab;
+    let c = crate::modules::civil::parcel_layout::DialogPickCommand::new("editsite");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart { names: &["AECCEDITSITE"], start: start_editsite });
+
+fn start_editparcelnumbers(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_parcel_renumber(false);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart { names: &["EDITPARCELNUMBERS"], start: start_editparcelnumbers });
+
+fn start_renumber_path(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let i = app.active_tab;
+    app.tabs[i].active_cmd = None;
+    app.parcel_renumber_path(&command_text[crate::modules::civil::parcel_layout::RENUMBER.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: crate::modules::civil::parcel_layout::RENUMBER, start: start_renumber_path });
 
 fn start_dialog_pick(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let i = app.active_tab;

@@ -555,6 +555,13 @@ impl OpenCADStudio {
                 }
             }
             Some(ParcelRow) => self.dialogs.parcel_dialogs.row = None,
+            Some(ParcelMisc) => {
+                self.dialogs.parcel_dialogs.site_edit = None;
+                // Cancel in the Renumber tool's Site window: back to its path.
+                if self.dialogs.parcel_dialogs.renumber.take().is_some_and(|w| w.site_only) {
+                    self.parcel_renumber_resume(false);
+                }
+            }
             Some(PointBlocks) => self.point_ui.point_tools.blocks = None,
             // Cancel stops the conversion; the blocks made stay.
             Some(BlockDuplicate) => self.finish_block_job(),

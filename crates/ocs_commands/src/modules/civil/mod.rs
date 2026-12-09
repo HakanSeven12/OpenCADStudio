@@ -55,7 +55,7 @@ inventory::submit!(crate::command::CommandRegistration {
 });
 
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["CREATEPARCELBYLAYOUT"]
+    names: &["CREATEPARCELBYLAYOUT", "AECCEDITSITE", "EDITPARCELNUMBERS"]
 });
 
 inventory::submit!(crate::command::CommandRegistration {

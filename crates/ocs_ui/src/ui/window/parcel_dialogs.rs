@@ -2,7 +2,7 @@
 //! layout tools' own form), Create Right of Way, and the Parcel Layout
 //! Tools pallet.
 
-use iced::widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input, tooltip};
+use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input, tooltip};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
 use crate::t;
@@ -52,6 +52,72 @@ pub struct ParcelCreateWindow {
     pub site_props: Option<SitePropsWindow>,
     /// The settings of each site the window added (by name).
     pub site_setups: Vec<SitePropsWindow>,
+    /// The style list whose button menu is open.
+    pub style_menu: Option<StyleList>,
+    /// A parcel style being made or edited (shown over the window).
+    pub style_edit: Option<StyleEditWindow>,
+    /// Style Detail of a list (shown over the window).
+    pub style_detail: Option<StyleDetailWindow>,
+    /// The layer list open for the parcel (0) or segment (1) layer.
+    pub layer_pick: Option<usize>,
+}
+
+/// The style lists of Create Parcels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StyleList {
+    Parcel,
+    Area,
+    Line,
+    Curve,
+}
+
+/// What a style button's menu does (measured: Create New, Copy Current
+/// Selection, Edit Current Selection, Pick from Drawing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StyleAction {
+    New,
+    Copy,
+    Edit,
+    Pick,
+}
+
+/// A parcel style's Information while it is made or edited.
+#[derive(Debug, Clone)]
+pub struct StyleEditWindow {
+    /// The style edited, or the one a new style copies.
+    pub source: u64,
+    pub editing: bool,
+    pub name: String,
+    pub description: String,
+    pub created_by: String,
+    pub created: String,
+    pub modified_by: String,
+    pub modified: String,
+    pub error: Option<String>,
+}
+
+/// Style Detail: the Information of each style of a list.
+#[derive(Debug, Clone)]
+pub struct StyleDetailWindow {
+    pub list: StyleList,
+    pub names: Vec<String>,
+    /// Description, created by, date created, last modified by, date
+    /// modified.
+    pub infos: Vec<[String; 5]>,
+    pub current: usize,
+}
+
+/// Renumber/Rename Parcels (the Renumber part; measured defaults: the
+/// site's next manual counter, increment 1).
+#[derive(Debug, Clone)]
+pub struct RenumberWindow {
+    pub sites: Vec<String>,
+    pub site: usize,
+    pub start: String,
+    pub increment: String,
+    /// Only the site row (the tool's Site option).
+    pub site_only: bool,
+    pub error: Option<String>,
 }
 
 /// Site Properties of a new site (measured fields and defaults).
@@ -206,7 +272,25 @@ pub enum ParcelDialogMsg {
     SiteNextAuto(String),
     SiteNextManual(String),
     SiteOk,
+    SiteApply,
+    LayerPickOpen(usize),
+    LayerPicked(String),
+    LayerPickCancel,
     SiteCancel,
+    StyleMenu(StyleList),
+    StyleAction(StyleList, StyleAction),
+    StyleDetail(StyleList),
+    StyleEditName(String),
+    StyleEditDescription(String),
+    StyleEditOk,
+    StyleEditCancel,
+    DetailStyle(String),
+    DetailClose,
+    RenumberSite(String),
+    RenumberPickSite,
+    RenumberStart(String),
+    RenumberIncrement(String),
+    RenumberOk,
     Style(String),
     ParcelLayer(String),
     SegmentLayer(String),
@@ -302,6 +386,10 @@ fn footer<'a>(help: &'static str, ok: Message) -> Element<'a, Message> {
 static SITE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/site.svg");
 static PARCEL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/parcel.svg");
 static PICK_ICON: &[u8] = include_bytes!("../../../../../assets/icons/blocks/select_objects.svg");
+static MENU_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/pencil.svg");
+static DETAIL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/search.svg");
+static NEW_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/plus.svg");
+static LAYER_ICON: &[u8] = include_bytes!("../../../../../assets/icons/bylayer.svg");
 
 /// A heading with a round badge.
 fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
@@ -336,6 +424,15 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     if let Some(props) = &state.site_props {
         return view_site_props(props, &state.layers, sizing);
     }
+    if let Some(edit) = &state.style_edit {
+        return view_style_edit(edit, sizing);
+    }
+    if let Some(detail) = &state.style_detail {
+        return view_style_detail(detail, sizing);
+    }
+    if let Some(which) = state.layer_pick {
+        return view_layer_pick(state, which, sizing);
+    }
     let small_button = |icon: &'static [u8], tip: &'static str, m: ParcelDialogMsg| -> Element<'a, Message> {
         tooltip(
             button(crate::ui::icons::themed(icon, 13.0)).on_press(msg(m)).style(button_style(false)).padding([3, 7]),
@@ -346,41 +443,39 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     };
     let site = row![
         choice(state.sites.get(state.site).cloned().unwrap_or_default(), state.sites.clone(), ParcelDialogMsg::Site, true),
-        small_button(SITE_ICON, "Create a new site", ParcelDialogMsg::NewSite),
-        small_button(PICK_ICON, "Pick from drawing", ParcelDialogMsg::PickSite),
+        small_button(NEW_ICON, "Create a new site", ParcelDialogMsg::NewSite),
+        small_button(DETAIL_ICON, "Pick from drawing", ParcelDialogMsg::PickSite),
     ]
     .spacing(6)
     .align_y(iced::Center);
-    let style = row![
-        choice(picked(&state.styles, state.style), names(&state.styles), ParcelDialogMsg::Style, true),
-        small_button(PICK_ICON, "Pick from drawing", ParcelDialogMsg::PickStyle),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
+    let style = style_row(state, StyleList::Parcel, choice(picked(&state.styles, state.style), names(&state.styles), ParcelDialogMsg::Style, true), true);
     let site_card = column![
         labelled(t!("Site").into_owned(), site),
         labelled(t!("Parcel style").into_owned(), style),
     ]
     .spacing(8);
+    let layer = |current: &'a str, on: fn(String) -> ParcelDialogMsg, which: usize| -> Element<'a, Message> {
+        row![choice(current.to_string(), state.layers.clone(), on, true), small_button(LAYER_ICON, "Layer", ParcelDialogMsg::LayerPickOpen(which))].spacing(6).align_y(iced::Center).into()
+    };
     let layers = row![
-        column![labelled(t!("Parcel layer").into_owned(), choice(state.parcel_layer.clone(), state.layers.clone(), ParcelDialogMsg::ParcelLayer, true))].width(Fill),
-        column![labelled(t!("Parcel segment layer").into_owned(), choice(state.segment_layer.clone(), state.layers.clone(), ParcelDialogMsg::SegmentLayer, true))].width(Fill),
+        column![labelled(t!("Parcel layer").into_owned(), layer(&state.parcel_layer, ParcelDialogMsg::ParcelLayer, 0))].width(Fill),
+        column![labelled(t!("Parcel segment layer").into_owned(), layer(&state.segment_layer, ParcelDialogMsg::SegmentLayer, 1))].width(Fill),
     ]
     .spacing(10);
     let auto = state.auto_labels;
-    let segment_labels = |label: String, list: &'a [Named], k: usize, on: fn(String) -> ParcelDialogMsg| {
+    let segment_labels = |label: String, list: &'a [Named], k: usize, on: fn(String) -> ParcelDialogMsg, which: StyleList| {
         let mut l = small(label);
         if !auto {
             l = l.style(muted_style);
         }
-        column![l, choice(picked(list, k), names(list), on, auto)].spacing(3)
+        column![l, style_row(state, which, choice(picked(list, k), names(list), on, auto), auto)].spacing(3)
     };
     let labels = column![
-        labelled(t!("Area label style").into_owned(), choice(picked(&state.area_labels, state.area_label), names(&state.area_labels), ParcelDialogMsg::AreaLabel, true)),
-        checkbox(auto).label(t!("Automatically add segment labels").into_owned()).on_toggle(|b| msg(ParcelDialogMsg::AutoLabels(b))).text_size(11).size(14),
+        labelled(t!("Area label style").into_owned(), style_row(state, StyleList::Area, choice(picked(&state.area_labels, state.area_label), names(&state.area_labels), ParcelDialogMsg::AreaLabel, true), true)),
+        switch_row(t!("Automatically add segment labels").into_owned(), auto, ParcelDialogMsg::AutoLabels),
         row![
-            segment_labels(t!("Line segment label style").into_owned(), &state.line_labels, state.line_label, ParcelDialogMsg::LineLabel).width(Fill),
-            segment_labels(t!("Curve segment label style").into_owned(), &state.curve_labels, state.curve_label, ParcelDialogMsg::CurveLabel).width(Fill),
+            segment_labels(t!("Line segment label style").into_owned(), &state.line_labels, state.line_label, ParcelDialogMsg::LineLabel, StyleList::Line).width(Fill),
+            segment_labels(t!("Curve segment label style").into_owned(), &state.curve_labels, state.curve_label, ParcelDialogMsg::CurveLabel, StyleList::Curve).width(Fill),
         ]
         .spacing(10),
     ]
@@ -393,7 +488,7 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     ]
     .spacing(10);
     if state.form == ParcelForm::Objects && state.erasable {
-        body = body.push(checkbox(state.erase).label(t!("Erase existing entities").into_owned()).on_toggle(|b| msg(ParcelDialogMsg::Erase(b))).text_size(11).size(14));
+        body = body.push(container(switch_row(t!("Erase existing entities").into_owned(), state.erase, ParcelDialogMsg::Erase)).padding([0, 4]));
     }
     if let Some(band) = error_band(&state.error) {
         body = body.push(band);
@@ -405,11 +500,161 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     column![scrollable(body).height(Fill), footer(help, msg(ParcelDialogMsg::Ok))].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
-/// Site Properties of a new site: three tabs as in the drawing's own
-/// window (Information, 3D Geometry, Numbering), shown over Create Parcels.
+/// A label with a switch at the row's end.
+fn switch_row<'a>(label: String, on: bool, m: fn(bool) -> ParcelDialogMsg) -> Element<'a, Message> {
+    row![small(label).width(Fill), iced::widget::toggler(on).on_toggle(move |b| msg(m(b))).size(16.0)].spacing(8).align_y(iced::Center).into()
+}
+
+/// The layers to pick a parcel (0) or segment (1) layer from.
+fn view_layer_pick<'a>(state: &'a ParcelCreateWindow, which: usize, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let current = if which == 0 { &state.parcel_layer } else { &state.segment_layer };
+    let rows = column(state.layers.iter().map(|l| {
+        button(small(l.clone())).on_press(msg(ParcelDialogMsg::LayerPicked(l.clone()))).style(button_style(l == current)).width(Fill).padding([4, 10]).into()
+    }))
+    .spacing(2);
+    let title = if which == 0 { t!("Parcel layer") } else { t!("Parcel segment layer") };
+    let footer = row![Space::new().width(Fill), dialog_button(t!("Cancel"), msg(ParcelDialogMsg::LayerPickCancel), false)].spacing(6);
+    column![heading(PARCEL_ICON, title.into_owned(), current.clone()), card(t!("Layers").into_owned(), scrollable(rows).height(Fill)), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// A style list with its button menu (Create New, Copy Current Selection,
+/// Edit Current Selection, Pick from Drawing) and its Style Detail button.
+/// Label styles copy only: their editor (the label style composer) and
+/// their pick are not offered.
+fn style_row<'a>(state: &'a ParcelCreateWindow, list: StyleList, combo: Element<'a, Message>, enabled: bool) -> Element<'a, Message> {
+    let tip = |b: iced::widget::Button<'a, Message>, label: &'static str| -> Element<'a, Message> {
+        tooltip(b, container(small(t!(label).into_owned())).padding(4).style(container::rounded_box), tooltip::Position::Top).into()
+    };
+    let icon_button = |icon: &'static [u8], on: Option<ParcelDialogMsg>| button(crate::ui::icons::themed(icon, 13.0)).on_press_maybe(on.filter(|_| enabled).map(msg)).style(button_style(false)).padding([3, 7]);
+    let top = row![
+        combo,
+        tip(icon_button(MENU_ICON, Some(ParcelDialogMsg::StyleMenu(list))), "Edit"),
+        tip(icon_button(DETAIL_ICON, Some(ParcelDialogMsg::StyleDetail(list))), "Style Detail"),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    if state.style_menu != Some(list) || !enabled {
+        return top.into();
+    }
+    let parcel = list == StyleList::Parcel;
+    let item = |label: &'static str, action: StyleAction, on: bool| -> Element<'a, Message> {
+        button(small(t!(label).into_owned()))
+            .on_press_maybe(on.then(|| msg(ParcelDialogMsg::StyleAction(list, action))))
+            .style(button_style(false))
+            .width(Fill)
+            .padding([4, 10])
+            .into()
+    };
+    let menu = container(
+        column![
+            item("Create New", StyleAction::New, parcel),
+            item("Copy Current Selection", StyleAction::Copy, true),
+            item("Edit Current Selection", StyleAction::Edit, parcel),
+            item("Pick from Drawing", StyleAction::Pick, parcel),
+        ]
+        .spacing(2),
+    )
+    .padding(4)
+    .style(container::rounded_box);
+    column![top, menu].spacing(4).into()
+}
+
+/// A parcel style's Information: name and description (editable), who
+/// made and last changed it and when.
+fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let shown = |label: &'static str, value: &'a str| labelled(t!(label).into_owned(), text_input("", value).size(11).padding([4, 8]).style(field_style));
+    let info = column![
+        labelled(t!("Name").into_owned(), text_input("", &state.name).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::StyleEditName(s)))),
+        labelled(t!("Description").into_owned(), text_input("", &state.description).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::StyleEditDescription(s)))),
+        row![column![shown("Created by", &state.created_by)].width(Fill), column![shown("Date created", &state.created)].width(Fill)].spacing(10),
+        row![column![shown("Last modified by", &state.modified_by)].width(Fill), column![shown("Date modified", &state.modified)].width(Fill)].spacing(10),
+    ]
+    .spacing(8);
+    let mut body = column![heading(PARCEL_ICON, t!("Parcel Style").into_owned(), state.name.clone()), card(t!("Information").into_owned(), info)].spacing(10);
+    if let Some(band) = error_band(&state.error) {
+        body = body.push(band);
+    }
+    let footer = row![
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), msg(ParcelDialogMsg::StyleEditCancel), false),
+        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::StyleEditOk)), button::primary),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    column![scrollable(body).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// Style Detail: a list's styles and the Information of the one picked.
+fn view_style_detail<'a>(state: &'a StyleDetailWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let current = state.names.get(state.current).cloned().unwrap_or_default();
+    let info = state.infos.get(state.current).cloned().unwrap_or_default();
+    let shown = |label: &'static str, value: String| labelled(t!(label).into_owned(), text(value).size(11));
+    let [description, created_by, created, modified_by, modified] = info;
+    let body = column![
+        heading(PARCEL_ICON, t!("Style Detail").into_owned(), current.clone()),
+        labelled(t!("Style").into_owned(), pick_list(Some(current), state.names.clone(), |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::DetailStyle(s))).text_size(11).padding([4, 8]).width(Fill)),
+        card(
+            t!("Information").into_owned(),
+            column![
+                shown("Description", description),
+                row![column![shown("Created by", created_by)].width(Fill), column![shown("Date created", created)].width(Fill)].spacing(10),
+                row![column![shown("Last modified by", modified_by)].width(Fill), column![shown("Date modified", modified)].width(Fill)].spacing(10),
+            ]
+            .spacing(8),
+        ),
+    ]
+    .spacing(10);
+    let footer = row![Space::new().width(Fill), crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::DetailClose)), button::primary)].spacing(6);
+    column![scrollable(body).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// Site Properties of an existing site (on its own).
+pub fn view_site_edit<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    view_site_props(state, layers, sizing)
+}
+
+/// Renumber/Rename Parcels, Renumber; or the tool's Site window.
+pub fn view_renumber<'a>(state: &'a RenumberWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let site = row![
+        choice(state.sites.get(state.site).cloned().unwrap_or_default(), state.sites.clone(), ParcelDialogMsg::RenumberSite, true),
+        tooltip(
+            button(crate::ui::icons::themed(PICK_ICON, 13.0)).on_press(msg(ParcelDialogMsg::RenumberPickSite)).style(button_style(false)).padding([3, 7]),
+            container(small(t!("Pick from drawing").into_owned())).padding(4).style(container::rounded_box),
+            tooltip::Position::Top,
+        ),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let field = |value: &'a str, on: fn(String) -> ParcelDialogMsg| text_input("", value).size(11).padding([4, 8]).width(Length::Fixed(120.0)).style(field_style).on_input(move |s| msg(on(s)));
+    let line = |label: String, content: Element<'a, Message>| -> Element<'a, Message> { row![small(label).width(Fill), content].spacing(8).align_y(iced::Center).into() };
+    let mut body = column![
+        heading(PARCEL_ICON, t!(if state.site_only { "Site" } else { "Renumber/Rename Parcels" }).into_owned(), t!("Parcels are renumbered in the order a path crosses them.").into_owned()),
+        card(t!("Site").into_owned(), site),
+    ]
+    .spacing(10);
+    if !state.site_only {
+        body = body.push(card(
+            t!("Renumber").into_owned(),
+            column![
+                line(t!("Starting number").into_owned(), field(&state.start, ParcelDialogMsg::RenumberStart).into()),
+                line(t!("Increment value").into_owned(), field(&state.increment, ParcelDialogMsg::RenumberIncrement).into()),
+            ]
+            .spacing(6),
+        ));
+    }
+    if let Some(band) = error_band(&state.error) {
+        body = body.push(band);
+    }
+    column![scrollable(body).height(Fill), footer("renumber", msg(ParcelDialogMsg::RenumberOk))].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// Site Properties (a new site, or an existing one's): the sections listed
+/// on the left (Information, 3D Geometry, Numbering), the one picked on
+/// the right as cards, label left and field right.
 fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    const FIELD: f32 = 170.0;
     let field = |value: &'a str, on: fn(String) -> ParcelDialogMsg, enabled: bool| {
-        let f = text_input("", value).size(11).padding([4, 8]).width(Length::Fixed(140.0)).style(field_style);
+        let f = text_input("", value).size(11).padding([4, 8]).width(Length::Fixed(FIELD)).style(field_style);
         if enabled { f.on_input(move |s| msg(on(s))) } else { f }
     };
     let line = |label: String, content: Element<'a, Message>, enabled: bool| -> Element<'a, Message> {
@@ -420,15 +665,24 @@ fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing:
         row![l, content].spacing(8).align_y(iced::Center).into()
     };
     let layer = |current: &'a str, on: fn(String) -> ParcelDialogMsg| -> Element<'a, Message> {
-        pick_list(Some(current.to_string()), layers.to_vec(), |s: &String| s.clone()).on_select(move |s| msg(on(s))).text_size(11).padding([4, 8]).width(Length::Fixed(140.0)).into()
+        pick_list(Some(current.to_string()), layers.to_vec(), |s: &String| s.clone()).on_select(move |s| msg(on(s))).text_size(11).padding([4, 8]).width(Length::Fixed(FIELD)).into()
     };
-    let tabs = row(
-        ["Information", "3D Geometry", "Numbering"]
-            .into_iter()
-            .enumerate()
-            .map(|(k, label)| button(small(t!(label).into_owned())).on_press(msg(ParcelDialogMsg::SiteTab(k))).style(button_style(state.tab == k)).padding([4, 10]).into()),
-    )
-    .spacing(4);
+    // The sections, the picked one marked by a bar on its left.
+    let nav = column(["Information", "3D Geometry", "Numbering"].into_iter().enumerate().map(|(k, label)| {
+        let on = state.tab == k;
+        let bar = container(Space::new().width(3).height(18)).style(move |theme: &Theme| container::Style {
+            background: on.then(|| Background::Color(theme.palette().primary.base.color)),
+            ..Default::default()
+        });
+        button(row![bar, small(t!(label).into_owned())].spacing(10).align_y(iced::Center))
+            .on_press(msg(ParcelDialogMsg::SiteTab(k)))
+            .style(button_style(on))
+            .width(Fill)
+            .padding([6, 6])
+            .into()
+    }))
+    .spacing(2)
+    .width(Length::Fixed(140.0));
     let page: Element<'a, Message> = match state.tab {
         1 => {
             let modes = vec![t!("Use elevation").into_owned(), t!("Flatten to elevation").into_owned()];
@@ -437,7 +691,7 @@ fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing:
                 card(
                     t!("3D Geometry").into_owned(),
                     column![
-                        line(t!("Site Display Mode").into_owned(), pick_list(Some(mode), modes, |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::SiteDisplay(s))).text_size(11).padding([4, 8]).width(Length::Fixed(140.0)).into(), true),
+                        line(t!("Site Display Mode").into_owned(), pick_list(Some(mode), modes, |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::SiteDisplay(s))).text_size(11).padding([4, 8]).width(Length::Fixed(FIELD)).into(), true),
                         line(t!("Site Elevation").into_owned(), field(&state.elevation, ParcelDialogMsg::SiteElevation, state.flatten).into(), state.flatten),
                         line(t!("Curve Tessellation: Mid-ordinate distance").into_owned(), field(&state.tessellation, ParcelDialogMsg::SiteTessellation, true).into(), true),
                     ]
@@ -456,14 +710,18 @@ fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing:
             .spacing(10)
             .into()
         }
-        2 => card(
-            t!("Parcels").into_owned(),
-            column![
-                line(t!("Parcel: Next Automatic Area Counter").into_owned(), field(&state.next_auto, ParcelDialogMsg::SiteNextAuto, true).into(), true),
-                line(t!("Parcel: Next Manual Area Counter").into_owned(), field(&state.next_manual, ParcelDialogMsg::SiteNextManual, true).into(), true),
-            ]
-            .spacing(6),
-        )
+        2 => column![
+            card(
+                t!("Parcels").into_owned(),
+                column![
+                    line(t!("Parcel: Next Automatic Area Counter").into_owned(), field(&state.next_auto, ParcelDialogMsg::SiteNextAuto, true).into(), true),
+                    line(t!("Parcel: Next Manual Area Counter").into_owned(), field(&state.next_manual, ParcelDialogMsg::SiteNextManual, true).into(), true),
+                ]
+                .spacing(6),
+            ),
+            small(t!("New parcels take the automatic counter; Renumber/Rename Parcels starts at the manual one.").into_owned()).style(muted_style),
+        ]
+        .spacing(8)
         .into(),
         _ => card(
             t!("Information").into_owned(),
@@ -475,18 +733,25 @@ fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing:
         )
         .into(),
     };
-    let mut body = column![heading(SITE_ICON, t!("Site Properties").into_owned(), state.name.clone()), tabs, page].spacing(10);
+    let mut right = column![heading(SITE_ICON, t!("Site Properties").into_owned(), state.name.clone()), page].spacing(10);
     if let Some(band) = error_band(&state.error) {
-        body = body.push(band);
+        right = right.push(band);
     }
     let footer = row![
+        button(text("?").size(12)).on_press(msg(ParcelDialogMsg::Help("site"))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
+        dialog_button(t!("Apply"), msg(ParcelDialogMsg::SiteApply), false),
         dialog_button(t!("Cancel"), msg(ParcelDialogMsg::SiteCancel), false),
         crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::SiteOk)), button::primary),
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![scrollable(body).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+    let nav = container(nav).padding([4, 0]).height(Fill).style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(theme.palette().background.weak.color)),
+        border: Border { radius: 6.0.into(), ..Default::default() },
+        ..Default::default()
+    });
+    column![row![nav, scrollable(right).height(Fill).width(Fill)].spacing(12).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
 pub fn view_row<'a>(state: &'a RowWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {

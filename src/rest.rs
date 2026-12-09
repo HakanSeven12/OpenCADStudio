@@ -247,20 +247,6 @@ fn refuse_error(
     Ok(None)
 }
 
-/// Answer a peer whose request line or header block blew a size cap — RFC
-/// 9110's `431` — then hand the caller `Ok(None)` so it closes without
-/// dispatching. Writing the refusal from here keeps the headless `--http`
-/// server and the GUI-hosted bridge (`app::control::http_bridge`), which both
-/// call `read_request`, answering identically.
-fn refuse_oversized(stream: &mut TcpStream) -> std::io::Result<Option<HttpRequest>> {
-    refuse_error(
-        stream,
-        431,
-        "header_too_large",
-        "Request line or headers exceed the size limit.",
-    )
-}
-
 /// Parse one HTTP/1.1 request. `Ok(None)` = the peer hung up cleanly, or the
 /// request failed validation / auth (the corresponding HTTP error response has
 /// already been written).

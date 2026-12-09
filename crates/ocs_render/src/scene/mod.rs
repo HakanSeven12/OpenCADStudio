@@ -1832,6 +1832,27 @@ pub struct WireGpuPatch {
     pub rebuild_handle_index: bool,
 }
 
+impl WireGpuPatch {
+    /// This patch for a set cut from the one it was made for (a drawing's
+    /// lines without its 3D faces): the same changes, but the index edits
+    /// address the source set, so the drawn set's handle index is rebuilt.
+    pub fn for_derived_set(self: Arc<Self>) -> Arc<Self> {
+        if self.rebuild_handle_index {
+            return self;
+        }
+        Arc::new(WireGpuPatch {
+            preserve_hidden: self.preserve_hidden,
+            changes: Arc::clone(&self.changes),
+            runs: Arc::clone(&self.runs),
+            index_edits: Arc::new(Vec::new()),
+            new_handles_are_suffix: self.new_handles_are_suffix,
+            face_pass_changed: self.face_pass_changed,
+            text_pass_changed: self.text_pass_changed,
+            rebuild_handle_index: true,
+        })
+    }
+}
+
 /// Combine consecutive resident edits when they happen before the renderer
 /// prepares a frame. A single point acceptance can add a line and then update
 /// it again while inferred constraints are applied; exposing only the final

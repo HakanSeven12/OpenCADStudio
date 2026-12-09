@@ -477,24 +477,12 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, "XREF-RELOAD");
                 let handles = [Handle::new(id)].into_iter().collect();
                 let xref_session = self.tabs[i].ifccad_session.clone();
-                let (infos, upgrades) = crate::io::xref::resolve_xrefs_for_keys_with_ifc_upgrades(
+                let (infos, _upgrades) = crate::io::xref::resolve_xrefs_for_keys_with_ifc_upgrades(
                     &mut self.tabs[i].scene.session.document,
                     &base_dir,
                     &handles,
                     xref_session.as_ref(),
                 );
-                if !upgrades.is_empty() {
-                    let unresolved: usize = upgrades
-                        .iter()
-                        .map(|p| p.summary.unresolved_references)
-                        .sum();
-                    self.discard_last_undo_entry(i);
-                    self.offer_ifc_upgrades(i, upgrades);
-                    self.set_control_result(
-                        json!({"requires_confirmation":true,"unresolved_references":unresolved}),
-                    );
-                    return Ok(Task::none());
-                }
                 let Some(info) = infos
                     .iter()
                     .find(|info| info.name.eq_ignore_ascii_case(&target.name))

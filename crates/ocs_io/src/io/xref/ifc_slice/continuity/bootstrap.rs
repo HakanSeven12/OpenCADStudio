@@ -159,6 +159,8 @@ pub fn stage_v2_upgrade(
         handles.push(h);
     }
     let baseline = SavedIfcXrefSnapshotV1 {
+        diagnostics: None,
+        features: None,
         schema: 1,
         token: token.into(),
         view: previous,

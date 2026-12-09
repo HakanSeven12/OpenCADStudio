@@ -11,8 +11,6 @@ use crate::ui::window::import_dialogs::{ImportDialogMsg, ReadTicket};
 
 #[derive(Debug, Clone)]
 pub enum IfcPlanMsg {
-    UpgradeAccept,
-    UpgradeKeep,
     Browse,
     Picked(ReadTicket, Option<String>),
     Loaded(ReadTicket, Result<Arc<PlanModel>, String>),
@@ -53,11 +51,6 @@ pub struct IfcXrefTarget {
 pub struct IfcPlanDialog {
     pub filename: String,
     pub xref: Option<IfcXrefTarget>,
-    pub upgrades: Option<(
-        u64,
-        u64,
-        Vec<Arc<ocs_io::io::xref::ifc_slice::continuity::runtime::PendingUpgrade>>,
-    )>,
     pub model: Option<Arc<PlanModel>>,
     pub choices: Vec<StoreyChoice>,
     pub selected: Option<StoreyChoice>,
@@ -73,7 +66,6 @@ impl IfcPlanDialog {
         Self {
             filename,
             xref: None,
-            upgrades: None,
             model: None,
             choices: Vec::new(),
             selected: None,
@@ -155,48 +147,6 @@ fn msg(message: IfcPlanMsg) -> Message {
 }
 
 pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
-    if let Some((_, _, queue)) = &state.upgrades {
-        if let Some(pending) = queue.last() {
-            let s = &pending.summary;
-            let mut controls = column![
-                text(crate::tr!("ifc2plan", "upgrade-title")).size(16),
-                text(&pending.name).size(13),
-                text(crate::tr!(
-                    "ifc2plan",
-                    "upgrade-summary",
-                    retained = s.retained_lines.to_string(),
-                    fresh = s.fresh_lines.to_string(),
-                    unresolved = s.unresolved_references.to_string()
-                ))
-                .size(13),
-                text(crate::tr!("ifc2plan", "upgrade-explanation")).size(12),
-            ]
-            .spacing(10);
-            if let Some(error) = &state.error {
-                controls = controls.push(text(error).size(12));
-            }
-            return controls
-                .push(
-                    row![
-                        Space::new().width(Fill),
-                        dialog_button(
-                            crate::tr!("ifc2plan", "upgrade-keep"),
-                            msg(IfcPlanMsg::UpgradeKeep),
-                            false
-                        ),
-                        dialog_button(
-                            crate::tr!("ifc2plan", "upgrade-accept"),
-                            msg(IfcPlanMsg::UpgradeAccept),
-                            true
-                        ),
-                    ]
-                    .spacing(8),
-                )
-                .padding(16)
-                .width(sizing.width)
-                .into();
-        }
-    }
     let label = |title| text(title).size(12);
     let editable = !state.pending && state.model.is_some();
     let storeys = pick_list(

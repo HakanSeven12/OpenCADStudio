@@ -12339,3 +12339,52 @@ parcel-cmd =
     .parcel-no-solution-found = No solution found.
     .parcel-unable-to-delete-pi = Unable to delete PI.
     .parcel-parcel-has-no-site = The parcel has no site.
+
+ifc-xref =
+    .section = IFC-tekening
+    .used-method = Tekenmethode
+    .legacy-used = Vorige tekenmethode
+    .current-used = Huidige tekenmethode
+    .legacy-choice = Vorige tekenmethode behouden
+    .current-choice = Nieuwe tekenmethode gebruiken
+    .new-method = Er is een nieuwe versie van de tekenmethode beschikbaar.
+    .checking = IFC-bron controleren…
+    .inspection-failed = De IFC-bron kon niet worden gecontroleerd. De bestaande tekening is niet gewijzigd.
+    .geometry-warning = Openingen of randen kunnen onjuist zijn.
+    .object-warning = { $count ->
+        [one] 1 IFC-object mogelijk onjuist getekend.
+       *[other] { $count } IFC-objecten mogelijk onjuist getekend.
+    }
+    .check-boundaries = Controleer openingen en randen.
+    .source-warnings = Het IFC-bestand bevat waarschuwingen.
+    .reload-with = Herladen met
+    .choose-method = Kies een tekenmethode…
+    .remember-choice = De toegepaste keuze geldt voor deze verwijzing en wordt met de tekening bewaard.
+    .drawing-can-change = De tekening kan veranderen. Onzekere maatkoppelingen moet je opnieuw koppelen.
+    .will-need-repair = { $count ->
+        [one] 1 bemating straks opnieuw koppelen.
+       *[other] { $count } bematingen straks opnieuw koppelen.
+    }
+    .last-values = Deze behouden hun laatste getoonde waarde totdat je ze opnieuw koppelt.
+    .need-repair = { $count ->
+        [one] 1 bemating opnieuw koppelen.
+       *[other] { $count } bematingen opnieuw koppelen.
+    }
+    .show-dimensions = Betrokken bematingen tonen
+    .reassociate = Bematingen opnieuw koppelen
+    .technical-details = Technische details
+    .point-counts = Onopgeloste ankerpunten: { $affected }. Extra punten na deze herlaadactie: { $expected }.
+    .check-source = Bron controleren
+    .apply-reload = Toepassen en herladen
+    .choose-first = Kies de tekenmethode voor ‘{ $name }’ in Externe verwijzingen voordat je herlaadt. De bestaande tekening blijft staan.
+    .method-applied = De tekenmethode is toegepast en voor deze verwijzing onthouden.
+    .geometry-command = IFC-openingen of randen kunnen onjuist zijn. Zie Externe verwijzingen voor details.
+    .source-changed = Het IFC-bestand is gewijzigd. Controleer de bron opnieuw voordat je deze keuze toepast.
+    .stale-review = De verwijzing of gekoppelde bematingen zijn gewijzigd. Controleer de bron opnieuw.
+    .no-affected = Deze verwijzing heeft geen onopgeloste maatkoppelingen.
+    .selected = { $count } betrokken bematingen geselecteerd. Gebruik DIMREASSOCIATE om ze opnieuw te koppelen.
+    .accepted-warning = De getoonde tekening bevat waarschuwingen.
+    .accepted-details = Waarschuwingen bij de opgeslagen tekening
+    .next-source-details = Bron gecontroleerd voor de volgende herlaadactie
+    .diagnostics-truncated = Aanvullende details zijn weggelaten om het opgeslagen verslag begrensd te houden.
+    .snap-advice = Automatisch volgen ondersteunt eindpunten en middelpunten. Andere snaps kunnen na herladen opnieuw koppelen vereisen.

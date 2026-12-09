@@ -35,9 +35,12 @@ pub struct ReloadSummary {
     pub retained_lines: usize,
     pub fresh_lines: usize,
     pub unresolved_references: usize,
+    pub unresolved_dimensions: usize,
 }
 #[derive(Clone, Debug)]
 pub struct PendingUpgrade {
+    pub new_unresolved_dimensions: usize,
+    pub new_unresolved_references: usize,
     pub name: String,
     pub block: Handle,
     pub path: String,
@@ -57,19 +60,94 @@ pub enum Applied {
     Preview(PendingUpgrade),
 }
 
+/// Compute an overview result on a disposable clone, without changing the host.
+pub fn review(
+    doc: &Document,
+    name: &str,
+    block: Handle,
+    read: &XrefRead,
+) -> Result<PendingUpgrade, String> {
+    let mut candidate = doc.clone();
+    let summary = match apply(&mut candidate, name, block, read, true)? {
+        Applied::Committed(summary) => summary,
+        Applied::Preview(_) => return Err("Unexpected IFC review state".into()),
+    };
+    let path = doc
+        .block_records
+        .iter()
+        .find(|b| b.handle == block)
+        .ok_or("Missing IFC block")?
+        .xref_path
+        .clone();
+    let before = super::super::unresolved_slots(doc, None, Some(block));
+    let after = super::super::unresolved_slots(&candidate, None, Some(block));
+    let additional: Vec<_> = after.difference(&before).copied().collect();
+    let before_dimensions: BTreeSet<_> = before.iter().map(|(h, _)| *h).collect();
+    let additional_dimensions: BTreeSet<_> = additional
+        .iter()
+        .map(|(h, _)| *h)
+        .filter(|h| {
+            !before_dimensions.contains(h)
+                && matches!(candidate.get_entity(*h), Some(EntityType::Dimension(_)))
+        })
+        .collect();
+    Ok(PendingUpgrade {
+        new_unresolved_dimensions: additional_dimensions.len(),
+        new_unresolved_references: additional.len(),
+        name: name.into(),
+        block,
+        path,
+        summary,
+        read: Box::new(read.clone()),
+    })
+}
+
+fn accepted_diagnostics(
+    model: &PlanModel,
+    cad: &CadPlan,
+    packet: &SavedIfcXrefSnapshotV1,
+    extra: Option<&str>,
+) -> wire::SavedDiagnostics {
+    let quality = model.geometry_quality();
+    let geometry_warning = quality.unlocalized
+        || !quality.affected_step_ids.is_empty()
+        || packet.view.lines.iter().any(|l| {
+            matches!(
+                l.eligibility,
+                bim_drawing::compare::LineEligibility::Ineligible(
+                    bim_drawing::compare::IneligibilityReason::UncertainSupport
+                        | bim_drawing::compare::IneligibilityReason::PreparationFailure
+                        | bim_drawing::compare::IneligibilityReason::IncompleteCoverage
+                )
+            )
+        });
+    wire::SavedDiagnostics::bounded(
+        model
+            .preparation_warnings
+            .iter()
+            .map(|w| format!("IFC preparation: {w}"))
+            .chain(cad.warnings.iter().map(|w| format!("Projection: {w}")))
+            .chain(extra.map(|w| format!("Line correspondence: {w}"))),
+        geometry_warning,
+        quality.unlocalized,
+        quality.affected_step_ids.iter().copied(),
+    )
+}
+fn record_diagnostics(
+    model: &PlanModel,
+    cad: &CadPlan,
+    packet: &mut SavedIfcXrefSnapshotV1,
+    extra: Option<&str>,
+) {
+    packet.diagnostics = Some(accepted_diagnostics(model, cad, packet, extra));
+    packet.schema = 3;
+}
+
 pub fn initial(
     model: &PlanModel,
     path: &Path,
     view: &View,
 ) -> Result<(document::ReadOutcome, PendingReload), String> {
-    try_initial(model, path, view)?
-        .ok_or_else(|| "Unqualified IFC geometry requires the frozen v2 attachment route".into())
-}
-pub fn try_initial(
-    model: &PlanModel,
-    path: &Path,
-    view: &View,
-) -> Result<Option<(document::ReadOutcome, PendingReload)>, String> {
     let token = view.token.as_deref().ok_or("Missing tracked IFC scope")?;
     let file = path.file_name().unwrap_or_default().to_string_lossy();
     let slice = project_cad_slice(
@@ -84,20 +162,16 @@ pub fn try_initial(
         return Err("No lines at this cut height or within the view depth.".into());
     }
     let captured = capture_view(&slice).map_err(|e| e.to_string())?;
-    if captured.completion != bim_drawing::output::Completion::Complete
-        || captured.preparation != bim_drawing::compare::PreparationQualification::Qualified
-    {
-        return Ok(None);
-    }
     let digest = captured
         .sources
         .first()
         .ok_or("Missing IFC source")?
         .revision
         .clone();
-    let staged = reconcile::stage_initial(&slice, &digest, token, &BTreeSet::new())?;
+    let mut staged = reconcile::stage_initial(&slice, &digest, token, &BTreeSet::new())?;
+    record_diagnostics(model, &staged.cad, &mut staged.packet, None);
     let outcome = source_document(staged.cad, &staged.packet, &model.preparation_warnings)?;
-    Ok(Some((
+    Ok((
         outcome,
         PendingReload {
             packet: staged.packet,
@@ -106,7 +180,7 @@ pub fn try_initial(
             bootstrap: false,
             guard: None,
         },
-    )))
+    ))
 }
 
 pub fn prepare(
@@ -142,9 +216,20 @@ pub fn prepare(
             ProjectionProfile::ObjectScopedV3,
             token,
         )?;
-        let next = reconcile::stage_reload(&previous, &slice, input.digest(), &BTreeSet::new())?;
+        let mut next =
+            reconcile::stage_reload(&previous, &slice, input.digest(), &BTreeSet::new())?;
+        record_diagnostics(
+            model,
+            &next.cad,
+            &mut next.packet,
+            next.reuse_refusal.as_deref(),
+        );
         let target = view.tracked(ProjectionProfile::ObjectScopedV3, token)?;
-        let out = source_document(next.cad, &next.packet, &model.preparation_warnings)?;
+        let mut warnings = model.preparation_warnings.clone();
+        if let Some(refusal) = next.reuse_refusal {
+            warnings.push(format!("IFC line bindings were not reused: {refusal}"));
+        }
+        let out = source_document(next.cad, &next.packet, &warnings)?;
         Ok((
             out,
             PendingReload {
@@ -171,7 +256,14 @@ pub fn prepare(
             depth: view.depth,
             profile: ProjectionProfile::SharedV2,
         };
-        let upgrade = bootstrap::stage_v2_upgrade(input, path, &recipe, &token, &BTreeSet::new())?;
+        let mut upgrade =
+            bootstrap::stage_v2_upgrade(input, path, &recipe, &token, &BTreeSet::new())?;
+        record_diagnostics(
+            model,
+            &upgrade.next.cad,
+            &mut upgrade.next.packet,
+            upgrade.next.reuse_refusal.as_deref(),
+        );
         let target = view.tracked(ProjectionProfile::ObjectScopedV3, &token)?;
         let out = source_document(
             upgrade.next.cad,
@@ -470,6 +562,9 @@ pub fn apply(
         .as_ref()
         .and_then(|r| r.as_ref().ok())
         .ok_or("IFC projection failed")?;
+    if pending.packet.view.lines.is_empty() {
+        return Err("No lines at this cut height or within the view depth. The accepted reference is unchanged.".into());
+    }
     if out.stats.recovered()
         || !out.stats.stream_completed
         || out.stats.skipped_source_records != 0
@@ -487,11 +582,17 @@ pub fn apply(
         .map(Ok)
         .unwrap_or_else(|| transaction::ReloadGuard::capture(doc, block))?;
     let mut packet = pending.packet.clone();
-    if pending.bootstrap {
+    if pending.bootstrap
+        && !accept
+        && super::super::reload_policy::choice(doc, block)?
+            != Some(super::super::reload_policy::Choice::Current)
+    {
+        return Err(super::super::METHOD_CHOICE_REQUIRED.into());
+    }
+    let mut historical = BTreeSet::new();
+    if pending.bootstrap || pending.baseline.is_none() {
         if let Some(keys) = super::super::source_keys(doc, block) {
-            packet
-                .issued_handles
-                .extend(keys.values().map(|h| h.value()).filter(|h| *h != 0));
+            historical.extend(keys.into_values().map(|h| h.value()));
         }
         let inserts: HashSet<_> = doc
             .entities()
@@ -503,41 +604,61 @@ pub fn apply(
             })
             .collect();
         for object in doc.objects.values() {
-            if let ObjectType::Associative(o) = object {
-                if let AssociativeData::DimensionAssociation(a) = &o.data {
-                    for r in a.references.iter().flatten() {
-                        for (chain, paths) in [
-                            (&r.xrefs, &r.xref_paths),
-                            (&r.intersection_objects, &r.intersection_xref_paths),
-                        ] {
-                            if chain.last().is_some_and(|h| inserts.contains(h)) {
-                                packet.issued_handles.extend(
-                                    paths
-                                        .iter()
-                                        .filter_map(|s| u64::from_str_radix(s.trim(), 16).ok())
-                                        .filter(|h| *h != 0),
-                                );
-                            }
-                        }
+            let ObjectType::Associative(o) = object else {
+                continue;
+            };
+            let AssociativeData::DimensionAssociation(a) = &o.data else {
+                continue;
+            };
+            for r in a.references.iter().flatten() {
+                for (chain, paths) in [
+                    (&r.xrefs, &r.xref_paths),
+                    (&r.intersection_objects, &r.intersection_xref_paths),
+                ] {
+                    if chain.last().is_some_and(|h| inserts.contains(h)) {
+                        historical.extend(
+                            paths
+                                .iter()
+                                .filter_map(|s| u64::from_str_radix(s.trim(), 16).ok())
+                                .filter(|h| *h != 0),
+                        );
                     }
                 }
             }
         }
+        packet.issued_handles.extend(&historical);
     } else if let Some(previous) = &pending.baseline {
         validate_loaded_copies(doc, block, previous)?;
     }
     let mut source = out.document.clone();
     validate_source(&source, &packet)?;
+    if pending.baseline.is_none() {
+        retire_keys(&mut source, &mut packet, &historical)?;
+    }
     if pending.bootstrap {
         let mut probe = doc.clone();
         host::store_references_by_source(&mut probe, block);
-        let rejected = qualify_bootstrap(
+        let mut rejected = qualify_bootstrap(
             &mut probe,
             block,
             pending
                 .baseline
                 .as_ref()
                 .ok_or("Missing v2 key recovery baseline")?,
+        );
+        let baseline = pending
+            .baseline
+            .as_ref()
+            .ok_or("Missing v2 key recovery baseline")?;
+        // Historical unresolved paths may be in the tracked namespace even
+        // though this is an imported V2 drawing. Never make a FRESH line use
+        // such a key; only an independently retained baseline key may survive.
+        rejected.extend(
+            packet
+                .source_handles
+                .iter()
+                .filter(|h| historical.contains(&h.value()) && !baseline.source_handles.contains(h))
+                .map(|h| h.value()),
         );
         retire_keys(&mut source, &mut packet, &rejected)?;
     }
@@ -624,6 +745,13 @@ pub fn apply(
             // DWG/DXF writers retain this XDATA only with a registered APPID.
             // Register on the candidate so packet and view tag persist atomically.
             super::super::ensure_app(candidate);
+            if accept && (pending.bootstrap || pending.baseline.is_none()) {
+                super::super::reload_policy::set_choice(
+                    candidate,
+                    block,
+                    super::super::reload_policy::Choice::Current,
+                )?;
+            }
             for e in candidate.entities_mut() {
                 if let EntityType::Insert(i) = e {
                     if i.block_name.eq_ignore_ascii_case(name) {
@@ -656,23 +784,10 @@ pub fn apply(
                 retained_lines: retained,
                 fresh_lines: packet.source_handles.len() - retained,
                 unresolved_references: super::super::unresolved(candidate, None, Some(block)),
+                unresolved_dimensions: super::super::unresolved_dimensions(candidate, Some(block))
+                    .len(),
             })
         })?;
-    if pending.bootstrap && summary.unresolved_references > 0 && !accept {
-        return Ok(Applied::Preview(PendingUpgrade {
-            name: name.into(),
-            block,
-            path: doc
-                .block_records
-                .iter()
-                .find(|b| b.handle == block)
-                .ok_or("Missing IFC block")?
-                .xref_path
-                .clone(),
-            summary,
-            read: Box::new(read.clone()),
-        }));
-    }
     transaction::commit_candidate(doc, candidate);
     Ok(Applied::Committed(summary))
 }

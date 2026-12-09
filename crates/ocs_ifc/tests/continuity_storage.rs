@@ -97,6 +97,8 @@ fn packet(token: &str) -> wire::SavedIfcXrefSnapshotV1 {
     };
     let handle = (1u64 << 51) + 1;
     wire::SavedIfcXrefSnapshotV1 {
+        diagnostics: None,
+        features: None,
         schema: 1,
         token: token.into(),
         view,
@@ -372,7 +374,7 @@ fn retired_handles_do_not_resurrect_on_geometry_return_or_contributor_change() {
 }
 
 #[test]
-fn staging_rejects_bad_snapshot_incomplete_results_and_collisions_without_mutating_previous() {
+fn staging_rejects_corruption_and_collisions_but_accepts_usable_partial_output_with_fresh_keys() {
     let old = packet("scope-A");
     let bytes = wire::encode_packet(&old).unwrap();
     let mut invalid = old.clone();
@@ -386,7 +388,11 @@ fn staging_rejects_bad_snapshot_incomplete_results_and_collisions_without_mutati
     .is_err());
     let mut partial = old.view.clone();
     partial.completion = Completion::Partial;
-    assert!(reconcile::stage_lines(&old, partial, &"cd".repeat(32), &BTreeSet::new()).is_err());
+    let partial =
+        reconcile::stage_lines(&old, partial, &"cd".repeat(32), &BTreeSet::new()).unwrap();
+    assert!(partial.report.matches.is_empty());
+    assert_eq!(partial.packet.view.completion, Completion::Partial);
+    assert_ne!(partial.packet.source_handles, old.source_handles);
     assert!(reconcile::stage_lines(
         &old,
         old.view.clone(),
@@ -947,8 +953,17 @@ fn new_tracked_views_get_fresh_keys_and_keep_warning_qualification() {
         recorded.view.preparation,
         PreparationQualification::UnlocalizedFailure
     );
-    assert!(
-        reconcile::stage_reload(&recorded, &slice, &"ab".repeat(32), &BTreeSet::new()).is_err()
+    let fresh =
+        reconcile::stage_reload(&recorded, &slice, &"ab".repeat(32), &BTreeSet::new()).unwrap();
+    assert!(fresh.report.matches.is_empty());
+    assert!(fresh
+        .packet
+        .source_handles
+        .iter()
+        .all(|h| !recorded.source_handles.contains(h)));
+    assert_eq!(
+        recorded.view.preparation,
+        PreparationQualification::UnlocalizedFailure
     );
 }
 
@@ -1028,4 +1043,135 @@ fn complete_empty_v2_projection_can_bootstrap_to_corrected_v3_open_boundaries() 
         .source_handles
         .iter()
         .all(|h| h.value() < 1 << 52));
+}
+
+#[test]
+fn tracked_ifc_translation_and_extension_retain_feature_handles_after_codec_roundtrip() {
+    use ocs_ifc::comparison::{capture_view, project_cad_slice};
+    let bytes = include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc").as_slice();
+    let model = ocs_ifc::load_model(bytes).unwrap();
+    let old = project_cad_slice(
+        &model,
+        "house.ifc",
+        1.2,
+        1.5,
+        ProjectionProfile::ObjectScopedV3,
+        "scope-A",
+    )
+    .unwrap();
+    let first =
+        reconcile::stage_initial(&old, &"ab".repeat(32), "scope-A", &BTreeSet::new()).unwrap();
+    assert!(first.packet.features.is_some());
+    let encoded = wire::encode_packet(&first.packet).unwrap();
+    let saved = wire::decode_packet(&encoded).unwrap();
+    for (needle, replacement) in [
+        ("(6.,0.,0.)", "(7.,0.,0.)"),
+        ("#21,0.2,4.)", "#21,0.2,4.5)"),
+    ] {
+        let changed = std::str::from_utf8(bytes)
+            .unwrap()
+            .replace(needle, replacement);
+        assert_ne!(changed.as_bytes(), bytes);
+        let model = ocs_ifc::load_model(changed.as_bytes()).unwrap();
+        let current = project_cad_slice(
+            &model,
+            "house.ifc",
+            1.2,
+            1.5,
+            ProjectionProfile::ObjectScopedV3,
+            "scope-A",
+        )
+        .unwrap();
+        let view = capture_view(&current).unwrap();
+        let staged =
+            reconcile::stage_reload(&saved, &current, &"cd".repeat(32), &BTreeSet::new()).unwrap();
+        assert_eq!(staged.report.matches.len(), saved.view.lines.len());
+        assert_eq!(
+            staged.packet.source_handles.iter().collect::<BTreeSet<_>>(),
+            saved.source_handles.iter().collect::<BTreeSet<_>>()
+        );
+        assert!(staged
+            .report
+            .matches
+            .iter()
+            .any(|m| m.kind != FeatureMatchKind::Unchanged));
+        assert_eq!(view.lines.len(), staged.packet.view.lines.len());
+    }
+}
+
+#[test]
+fn usable_preparation_warning_retires_old_keys_without_forging_a_qualified_baseline() {
+    let previous = packet("scope-A");
+    let mut current = previous.view.clone();
+    current.result_id.value = "warning-result".into();
+    current.preparation = PreparationQualification::UnlocalizedFailure;
+    let staged =
+        reconcile::stage_lines(&previous, current, &"cd".repeat(32), &BTreeSet::new()).unwrap();
+    assert!(staged.report.matches.is_empty());
+    assert_ne!(staged.packet.source_handles, previous.source_handles);
+    assert_eq!(
+        staged.packet.view.preparation,
+        PreparationQualification::UnlocalizedFailure
+    );
+    let reopened = wire::decode_packet(&wire::encode_packet(&staged.packet).unwrap()).unwrap();
+    assert_eq!(
+        reopened.view.preparation,
+        PreparationQualification::UnlocalizedFailure
+    );
+    assert!(reopened
+        .issued_handles
+        .contains(&previous.source_handles[0].value()));
+}
+
+#[path = "../../ocs_io/src/io/xref/ifc_slice/reload_policy.rs"]
+mod reload_policy;
+
+#[test]
+fn reload_choice_is_logical_reference_scoped_and_survives_dwg_dxf() {
+    use reload_policy::{choice, set_choice, Choice};
+    let (mut doc, a, b) = host();
+    assert_eq!(choice(&doc, a).unwrap(), None);
+    set_choice(&mut doc, a, Choice::Legacy).unwrap();
+    assert_eq!(choice(&doc, a).unwrap(), Some(Choice::Legacy));
+    assert_eq!(choice(&doc, b).unwrap(), None);
+    for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
+        let (bytes, loss) = format.write(&doc).unwrap();
+        assert!(loss.is_empty());
+        let (mut reopened, loss) = format.read(&bytes).unwrap();
+        assert!(loss.is_empty());
+        let a = reopened.block_records.get("IFC-A").unwrap().handle;
+        let b = reopened.block_records.get("IFC-B").unwrap().handle;
+        assert_eq!(choice(&reopened, a).unwrap(), Some(Choice::Legacy));
+        assert_eq!(choice(&reopened, b).unwrap(), None);
+        set_choice(&mut reopened, a, Choice::Current).unwrap();
+        assert_eq!(choice(&reopened, a).unwrap(), Some(Choice::Current));
+        assert_eq!(choice(&reopened, b).unwrap(), None);
+    }
+    let before = doc.clone();
+    assert!(set_choice(&mut doc, Handle::new(u64::MAX), Choice::Current).is_err());
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn conflicting_method_choices_do_not_silently_pick_one_instance() {
+    use reload_policy::{choice, set_choice, Choice, APPLICATION};
+    let (mut doc, a, _) = host();
+    set_choice(&mut doc, a, Choice::Legacy).unwrap();
+    let insert = doc
+        .entities()
+        .find_map(|e| match e {
+            document::EntityType::Insert(i) if i.block_name == "IFC-A" => Some(i.common.handle),
+            _ => None,
+        })
+        .unwrap();
+    let document::EntityType::Insert(i) = doc.get_entity_mut(insert).unwrap() else {
+        panic!()
+    };
+    let mut record = document::xdata::ExtendedDataRecord::new(APPLICATION);
+    record.add_value(document::xdata::XDataValue::String("invalid-policy".into()));
+    i.common.extended_data.upsert_record(record);
+    assert!(choice(&doc, a).is_err());
+    let before = doc.clone();
+    assert!(set_choice(&mut doc, a, Choice::Current).is_err());
+    assert_eq!(doc, before);
 }

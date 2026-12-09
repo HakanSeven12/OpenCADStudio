@@ -722,6 +722,7 @@ impl OpenCADStudio {
         }
         self.xref_ui.xref_manager.source_tab_id = Some(tab_id);
         self.xref_ui.xref_manager.source_edit_revision = revision;
+        self.sync_ifc_reference_review();
     }
 
     /// Re-scan when the palette is open but showing another tab's drawing or
@@ -1059,17 +1060,6 @@ impl OpenCADStudio {
                 );
                 let reload_keys: Vec<_> = dwg_picked.iter().map(|(key,_)|*key).collect();
                 self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
-                if done == 0
-                    && !upgrades.is_empty()
-                    && infos
-                        .iter()
-                        .all(|i| i.status != crate::io::xref::XrefStatus::Loaded)
-                {
-                    self.discard_last_undo_entry(i);
-                    self.offer_ifc_upgrades(i, upgrades);
-                    return;
-                }
-                self.offer_ifc_upgrades(i, upgrades);
                 // Targeted reload updates baselines only for selected rows.
                 {
                     let fresh = crate::io::xref::collect_entries_with_prev(
@@ -1093,7 +1083,7 @@ impl OpenCADStudio {
                     match infos.iter().find(|n| n.name.eq_ignore_ascii_case(name)) {
                         Some(info) => {
                             self.report_xref_status(info);
-                            done += 1;
+                            if matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered) {done += 1;}
                         }
                         None => self.command_line.push_error(
                             crate::tf!("XREF: no references match '{}'.", name).as_ref(),
@@ -1227,6 +1217,8 @@ impl OpenCADStudio {
         }
         if done > 0 {
             self.post_ref_op(i);
+        } else {
+            self.discard_last_undo_entry(i);
         }
         self.refresh_xref_manager();
     }
@@ -1265,16 +1257,8 @@ impl OpenCADStudio {
             &base_dir,
         );
         self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
-        if !upgrades.is_empty()
-            && infos
-                .iter()
-                .all(|i| i.status != crate::io::xref::XrefStatus::Loaded)
-        {
-            self.discard_last_undo_entry(i);
-            self.offer_ifc_upgrades(i, upgrades);
-            return;
-        }
-        self.offer_ifc_upgrades(i, upgrades);
+        let reloaded=infos.iter().any(|info|matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered));
+        if !reloaded {self.discard_last_undo_entry(i);}
         let fresh = crate::io::xref::collect_entries_with_prev(
             &self.tabs[i].scene.session.document,
             &base_dir,
@@ -1291,7 +1275,7 @@ impl OpenCADStudio {
         for info in &infos {
             self.report_xref_status(info);
         }
-        self.post_ref_op(i);
+        if reloaded {self.post_ref_op(i);}
         self.refresh_xref_manager();
     }
 }

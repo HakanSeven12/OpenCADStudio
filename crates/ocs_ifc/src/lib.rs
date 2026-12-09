@@ -39,6 +39,9 @@ pub struct PlanModel {
 }
 
 impl PlanModel {
+    pub fn geometry_quality(&self) -> &bim_drawing_ifc::IfcGeometryQuality {
+        self.prepared.geometry_quality()
+    }
     pub fn ambiguous_global_ids(&self) -> impl Iterator<Item = &str> {
         self.prepared.ambiguous_global_ids()
     }

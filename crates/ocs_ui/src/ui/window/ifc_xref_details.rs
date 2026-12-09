@@ -1,0 +1,306 @@
+//! IFC controls inside the existing External References Details pane.
+use super::xref_manager::{XrefMsg, XrefRowId};
+use crate::ui::{
+    kit,
+    message::Message,
+    style::{chrome, kit_metrics as km, text as ui_text},
+};
+use iced::widget::{column, container, pick_list, row, text};
+use iced::{Element, Length};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawingMethod {
+    Legacy,
+    Current,
+}
+impl std::fmt::Display for DrawingMethod {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let value = match self {
+            Self::Legacy => crate::tr!("ifc-xref", "legacy-choice"),
+            Self::Current => crate::tr!("ifc-xref", "current-choice"),
+        };
+        f.write_str(&value)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct IfcDetailsState {
+    pub accepted_diagnostics:
+        Option<crate::io::xref::ifc_slice::continuity::wire::SavedDiagnostics>,
+    pub row: XrefRowId,
+    pub generation: u64,
+    pub loading: bool,
+    pub legacy: bool,
+    pub selected: Option<DrawingMethod>,
+    pub current_available: bool,
+    pub legacy_available: bool,
+    pub geometry_warning: bool,
+    pub known_affected_objects: Option<usize>,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+    pub affected_dimensions: usize,
+    pub affected_points: usize,
+    pub expected_dimensions: usize,
+    pub expected_points: usize,
+    pub details_open: bool,
+}
+
+fn msg(event: XrefMsg) -> Message {
+    Message::Xref(event)
+}
+fn body(value: String) -> Element<'static, Message> {
+    text(value)
+        .size(ui_text::UI)
+        .line_height(ui_text::line())
+        .width(Length::Fill)
+        .into()
+}
+fn warning(value: String) -> Element<'static, Message> {
+    text(value)
+        .size(ui_text::UI)
+        .line_height(ui_text::line())
+        .width(Length::Fill)
+        .style(|theme| iced::widget::text::Style {
+            color: Some(chrome::warning(theme)),
+        })
+        .into()
+}
+
+pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
+    let mut rows =
+        column![kit::section_bar(crate::tr!("ifc-xref", "section"), vec![])].spacing(km::TOOL_GAP);
+    let used = if state.legacy {
+        crate::tr!("ifc-xref", "legacy-used")
+    } else {
+        crate::tr!("ifc-xref", "current-used")
+    };
+    rows = rows.push(kit::row_view(
+        kit::name_text(crate::tr!("ifc-xref", "used-method")),
+        kit::value_cell(used, false),
+        false,
+        None,
+    ));
+    if state.legacy {
+        rows = rows.push(body(crate::tr!("ifc-xref", "new-method")));
+    }
+    if let Some(d) = state
+        .accepted_diagnostics
+        .as_ref()
+        .filter(|d| d.geometry_warning || !d.messages.is_empty())
+    {
+        rows = rows.push(warning(crate::tr!("ifc-xref", "accepted-warning")));
+        if d.geometry_warning {
+            rows = rows.push(body(crate::tr!("ifc-xref", "check-boundaries")));
+        }
+    }
+    if state.loading {
+        return rows.push(body(crate::tr!("ifc-xref", "checking"))).into();
+    }
+    if state.error.is_some() {
+        rows = rows.push(warning(crate::tr!("ifc-xref", "inspection-failed")));
+    }
+    if state.geometry_warning {
+        let title = state.known_affected_objects.map_or_else(
+            || crate::tr!("ifc-xref", "geometry-warning"),
+            |count| crate::tr!("ifc-xref", "object-warning", count = count as i64),
+        );
+        rows = rows
+            .push(warning(title))
+            .push(body(crate::tr!("ifc-xref", "check-boundaries")));
+    } else if !state.warnings.is_empty() {
+        rows = rows.push(warning(crate::tr!("ifc-xref", "source-warnings")));
+    }
+    if state.legacy {
+        let row = state.row.clone();
+        rows = rows
+            .push(body(crate::tr!("ifc-xref", "reload-with")))
+            .push(
+                pick_list(
+                    state.selected,
+                    [DrawingMethod::Legacy, DrawingMethod::Current],
+                    ToString::to_string,
+                )
+                .on_select(move |method| msg(XrefMsg::IfcMethodChoice(row.clone(), method)))
+                .placeholder(crate::tr!("ifc-xref", "choose-method"))
+                .text_size(ui_text::UI)
+                .padding(kit::BOX_PAD)
+                .style(kit::pick_list_style)
+                .menu_style(kit::pick_menu_style)
+                .width(Length::Fill),
+            )
+            .push(body(crate::tr!("ifc-xref", "remember-choice")));
+        if state.selected == Some(DrawingMethod::Current) {
+            rows = rows.push(body(crate::tr!("ifc-xref", "drawing-can-change")));
+        }
+    }
+    if state.selected != Some(DrawingMethod::Legacy) && state.expected_dimensions > 0 {
+        rows = rows.push(warning(crate::tr!(
+            "ifc-xref",
+            "will-need-repair",
+            count = state.expected_dimensions as i64
+        )));
+        rows = rows.push(body(crate::tr!("ifc-xref", "last-values")));
+    }
+    if state.affected_dimensions > 0 {
+        rows = rows.push(warning(crate::tr!(
+            "ifc-xref",
+            "need-repair",
+            count = state.affected_dimensions as i64
+        )));
+        rows = rows.push(kit::text_button(
+            crate::tr!("ifc-xref", "show-dimensions"),
+            Some(msg(XrefMsg::IfcShowAffected(state.row.clone(), false))),
+            false,
+        ));
+        rows = rows.push(kit::text_button(
+            crate::tr!("ifc-xref", "reassociate"),
+            Some(msg(XrefMsg::IfcShowAffected(state.row.clone(), true))),
+            false,
+        ));
+    }
+    if state
+        .accepted_diagnostics
+        .as_ref()
+        .is_some_and(|d| d.geometry_warning || !d.messages.is_empty())
+        || !state.warnings.is_empty()
+        || state.error.is_some()
+        || state.affected_points > 0
+        || state.expected_points > 0
+    {
+        rows = rows.push(kit::category_bar(
+            crate::tr!("ifc-xref", "technical-details"),
+            !state.details_open,
+            msg(XrefMsg::IfcDetailsToggle),
+        ));
+        if state.details_open {
+            if let Some(d) = &state.accepted_diagnostics {
+                rows = rows.push(body(crate::tr!("ifc-xref", "accepted-details")));
+                for message in &d.messages {
+                    rows = rows.push(body(message.clone()));
+                }
+                if !d.affected_step_ids.is_empty() {
+                    rows = rows.push(body(format!(
+                        "IFC STEP: {}",
+                        d.affected_step_ids
+                            .iter()
+                            .map(|id| format!("#{id}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                }
+                if d.truncated {
+                    rows = rows.push(body(crate::tr!("ifc-xref", "diagnostics-truncated")));
+                }
+            }
+            if !state.warnings.is_empty() {
+                rows = rows.push(body(crate::tr!("ifc-xref", "next-source-details")));
+            }
+            for value in state.warnings.iter().chain(state.error.iter()) {
+                rows = rows.push(body(value.clone()));
+            }
+            rows = rows.push(body(crate::tr!(
+                "ifc-xref",
+                "point-counts",
+                affected = state.affected_points as i64,
+                expected = state.expected_points as i64
+            )));
+            rows = rows.push(body(crate::tr!("ifc-xref", "snap-advice")));
+        }
+    }
+    rows.into()
+}
+
+/// Keep the action outside the scrolling detail text, like other OCS palettes.
+pub fn footer(state: &IfcDetailsState) -> Element<'_, Message> {
+    let target_available = match state.selected.unwrap_or(DrawingMethod::Current) {
+        DrawingMethod::Legacy => state.legacy_available,
+        DrawingMethod::Current => state.current_available,
+    };
+    let enabled = target_available && !state.loading && (!state.legacy || state.selected.is_some());
+    kit::band(
+        row![
+            kit::text_button(
+                crate::tr!("ifc-xref", "check-source"),
+                (!state.loading).then(|| msg(XrefMsg::IfcInspect(state.row.clone()))),
+                false
+            ),
+            container(kit::text_button(
+                crate::tr!("ifc-xref", "apply-reload"),
+                enabled.then(|| msg(XrefMsg::IfcApplyMethod(state.row.clone()))),
+                true
+            ))
+            .width(Length::Fill)
+        ]
+        .spacing(km::TOOL_GAP),
+    )
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use iced_test::Simulator;
+
+    fn state() -> IfcDetailsState {
+        IfcDetailsState {
+            accepted_diagnostics: None,
+            row: XrefRowId::of(7, "building.ifc"),
+            generation: 1,
+            loading: false,
+            legacy: true,
+            selected: Some(DrawingMethod::Current),
+            current_available: true,
+            legacy_available: true,
+            geometry_warning: true,
+            known_affected_objects: None,
+            warnings: vec!["Detailed source diagnostic ".repeat(200)],
+            error: None,
+            affected_dimensions: 2,
+            affected_points: 3,
+            expected_dimensions: 1,
+            expected_points: 2,
+            details_open: true,
+        }
+    }
+    #[test]
+    fn ifc_xref_usable_warning_does_not_disable_explicit_current_regeneration() {
+        let _guard = crate::ui::headless_ui_lock();
+        let state = state();
+        let label = crate::tr!("ifc-xref", "apply-reload");
+        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 140.), footer(&state));
+        ui.click(label.as_str()).unwrap();
+        assert!(ui
+            .into_messages()
+            .any(|m| matches!(m,Message::Xref(XrefMsg::IfcApplyMethod(row)) if row.key==7)));
+    }
+    #[test]
+    fn ifc_xref_unselected_legacy_does_not_apply_and_long_details_leave_footer_visible() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = state();
+        state.selected = None;
+        let label = crate::tr!("ifc-xref", "apply-reload");
+        let panel = iced::widget::column![
+            container(kit::scroll_area(content(&state))).height(Length::Fill),
+            footer(&state)
+        ]
+        .height(Length::Fill);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 460.), panel);
+        let target = ui.find(label.as_str()).unwrap();
+        let visible = target.visible_bounds().expect("footer must remain visible");
+        assert!(visible.height + 0.01 >= target.bounds().height);
+        ui.click(label.as_str()).unwrap();
+        assert!(!ui
+            .into_messages()
+            .any(|m| matches!(m, Message::Xref(XrefMsg::IfcApplyMethod(_)))));
+    }
+    #[test]
+    fn ifc_xref_loading_does_not_offer_a_choice_before_source_diagnostics_are_known() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = state();
+        state.loading = true;
+        let mut ui = Simulator::with_size(iced::Settings::default(), (360., 460.), content(&state));
+        assert!(ui.find(crate::tr!("ifc-xref", "checking").as_str()).is_ok());
+        assert!(ui
+            .find(crate::tr!("ifc-xref", "choose-method").as_str())
+            .is_err());
+    }
+}

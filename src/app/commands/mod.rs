@@ -48,6 +48,7 @@ mod geometry_cleanup;
 #[cfg(test)]
 mod geometry_cleanup_tests;
 mod ifc_plan;
+mod ifc_xref_actions;
 #[cfg(test)]
 mod layer_variable_tests;
 #[cfg(test)]

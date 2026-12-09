@@ -7,9 +7,94 @@ use std::collections::BTreeSet;
 
 pub const MAX_PACKET_BYTES: usize = 64 * 1024 * 1024;
 
+/// Bounded diagnostics of the ACCEPTED generation, independent of future reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedDiagnostics {
+    pub messages: Vec<String>,
+    pub geometry_warning: bool,
+    pub unlocalized: bool,
+    pub affected_step_ids: BTreeSet<u32>,
+    pub truncated: bool,
+}
+impl SavedDiagnostics {
+    pub fn bounded(
+        messages: impl IntoIterator<Item = String>,
+        geometry_warning: bool,
+        unlocalized: bool,
+        steps: impl IntoIterator<Item = u32>,
+    ) -> Self {
+        let mut result = Self {
+            messages: vec![],
+            geometry_warning,
+            unlocalized,
+            affected_step_ids: BTreeSet::new(),
+            truncated: false,
+        };
+        for message in messages {
+            if result.messages.len() == 32 {
+                result.truncated = true;
+                break;
+            }
+            let shortened: String = message.chars().take(2048).collect();
+            result.truncated |= shortened.len() != message.len();
+            result.messages.push(shortened);
+        }
+        for id in steps {
+            if result.affected_step_ids.len() == 256 {
+                result.truncated = true;
+                break;
+            }
+            result.affected_step_ids.insert(id);
+        }
+        result
+    }
+}
+fn jdiagnostics(d: &SavedDiagnostics) -> Value {
+    json!({"messages":d.messages,"geometry_warning":d.geometry_warning,"unlocalized":d.unlocalized,
+        "affected_step_ids":d.affected_step_ids,"truncated":d.truncated})
+}
+fn diagnostics(v: &Value) -> Result<SavedDiagnostics, String> {
+    fields(
+        v,
+        &[
+            "messages",
+            "geometry_warning",
+            "unlocalized",
+            "affected_step_ids",
+            "truncated",
+        ],
+    )?;
+    let steps: Vec<_> = array(get(v, "affected_step_ids")?)?
+        .iter()
+        .map(number)
+        .collect::<Result<_, _>>()?;
+    let ids: BTreeSet<_> = steps.iter().copied().collect();
+    if ids.len() != steps.len() {
+        return Err("Duplicate accepted diagnostic object".into());
+    }
+    Ok(SavedDiagnostics {
+        messages: array(get(v, "messages")?)?
+            .iter()
+            .map(string)
+            .collect::<Result<_, _>>()?,
+        geometry_warning: get(v, "geometry_warning")?
+            .as_bool()
+            .ok_or("Invalid geometry warning flag")?,
+        unlocalized: get(v, "unlocalized")?
+            .as_bool()
+            .ok_or("Invalid diagnostic scope flag")?,
+        affected_step_ids: ids,
+        truncated: get(v, "truncated")?
+            .as_bool()
+            .ok_or("Invalid diagnostic truncation flag")?,
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct SavedIfcXrefSnapshotV1 {
+    pub diagnostics: Option<SavedDiagnostics>,
     pub schema: u32,
+    pub features: Option<FeatureEvidenceSet>,
     pub token: String,
     pub view: ComparisonView,
     pub source_handles: Vec<Handle>,
@@ -368,8 +453,53 @@ fn handle(v: &Value) -> Result<u64, String> {
     }
     Ok(h)
 }
+
+fn jfeatures(e: &FeatureEvidenceSet) -> Value {
+    json!({"version":e.contract_version,"result":jid(&e.result_id),"producer":jrevision(&e.producer),"objects":e.objects.iter().map(|o|json!({"object":jkey(&o.object),"bounds":o.bounds_metres,"orientation":o.source_orientation,"digest":o.normalized_shape_digest,"class":match o.class {GeometryFeatureClass::EvaluatedMesh=>"mesh",GeometryFeatureClass::CompleteAxisAlignedBox{outward:true}=>"box-out",GeometryFeatureClass::CompleteAxisAlignedBox{outward:false}=>"box-in"}})).collect::<Vec<_>>()})
+}
+fn features(v: &Value) -> Result<FeatureEvidenceSet, String> {
+    fields(v, &["version", "result", "producer", "objects"])?;
+    let objects = array(get(v, "objects")?)?;
+    if objects.len() > 1_000_000 {
+        return Err("Feature evidence exceeds object limit".into());
+    }
+    Ok(FeatureEvidenceSet {
+        contract_version: number(get(v, "version")?)?,
+        result_id: pid(get(v, "result")?)?,
+        producer: revision(get(v, "producer")?)?,
+        objects: objects
+            .iter()
+            .map(|o| {
+                fields(o, &["object", "bounds", "orientation", "digest", "class"])?;
+                Ok(ObjectFeatureEvidence {
+                    object: key(get(o, "object")?)?,
+                    bounds_metres: serde_json::from_value(get(o, "bounds")?.clone())
+                        .map_err(|e| e.to_string())?,
+                    source_orientation: serde_json::from_value(get(o, "orientation")?.clone())
+                        .map_err(|e| e.to_string())?,
+                    normalized_shape_digest: serde_json::from_value(get(o, "digest")?.clone())
+                        .map_err(|e| e.to_string())?,
+                    class: match get(o, "class")?.as_str() {
+                        Some("mesh") => GeometryFeatureClass::EvaluatedMesh,
+                        Some("box-out") => {
+                            GeometryFeatureClass::CompleteAxisAlignedBox { outward: true }
+                        }
+                        Some("box-in") => {
+                            GeometryFeatureClass::CompleteAxisAlignedBox { outward: false }
+                        }
+                        _ => return Err("Unknown geometric feature class".into()),
+                    },
+                })
+            })
+            .collect::<Result<_, String>>()?,
+    })
+}
+
 fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
-    if p.schema != 1 {
+    if ![1, 2, 3].contains(&p.schema)
+        || (p.schema == 1 && p.features.is_some())
+        || (p.schema < 3 && p.diagnostics.is_some())
+    {
         return Err("Unsupported IFC snapshot schema".into());
     }
     if p.token.trim().is_empty()
@@ -379,7 +509,19 @@ fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
     {
         return Err("Invalid IFC snapshot scope/digest".into());
     }
+    if let Some(d) = &p.diagnostics {
+        if d.messages.len() > 32
+            || d.messages.iter().any(|m| m.chars().count() > 2048)
+            || d.affected_step_ids.len() > 256
+            || d.affected_step_ids.contains(&0)
+        {
+            return Err("Accepted diagnostics exceed their supported bounds".into());
+        }
+    }
     validate_snapshot(&p.view).map_err(|e| e.to_string())?;
+    if let Some(e) = &p.features {
+        validate_feature_evidence(&p.view, e).map_err(|e| e.to_string())?;
+    }
     let expected = PersistentId {
         scheme: "ocs.ifc.xref.source".into(),
         value: p.token.clone(),
@@ -402,8 +544,16 @@ fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
         return Err("Unsupported saved IFC generation semantics".into());
     }
     let policy = ComparisonPolicy::unchanged_visible_v1();
-    if p.policy.identity != policy.identity.identity
-        || p.policy.revision != policy.identity.revision
+    if !(p.policy.identity == policy.identity.identity
+        && p.policy.revision == policy.identity.revision)
+        && !(p.schema >= 2
+            && p.policy.identity.scheme == "bim-drawing.comparison"
+            && p.policy.identity.value == "source-features"
+            && p.policy.revision == "1")
+        && !(p.schema >= 2
+            && p.policy.identity.scheme == "ocs.ifc.comparison"
+            && p.policy.identity.value == "fresh-regeneration"
+            && p.policy.revision == "1")
     {
         return Err("Unsupported saved IFC comparison policy".into());
     }
@@ -421,7 +571,18 @@ fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
 }
 pub fn encode_packet(p: &SavedIfcXrefSnapshotV1) -> Result<Vec<u8>, String> {
     validate(p)?;
-    let bytes=serde_json::to_vec(&json!({"schema":p.schema,"token":p.token,"view":jview(&p.view),"source_handles":p.source_handles.iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),"issued_handles":p.issued_handles.iter().map(|h|format!("{h:X}")).collect::<Vec<_>>(),"source_digest":p.source_digest,"policy":jrevision(&p.policy)})).map_err(|e|e.to_string())?;
+    let mut payload = json!({"schema":p.schema,"token":p.token,"view":jview(&p.view),"source_handles":p.source_handles.iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),"issued_handles":p.issued_handles.iter().map(|h|format!("{h:X}")).collect::<Vec<_>>(),"source_digest":p.source_digest,"policy":jrevision(&p.policy)});
+    if p.schema >= 2 {
+        payload["features"] = p.features.as_ref().map(jfeatures).unwrap_or(Value::Null);
+    }
+    if p.schema == 3 {
+        payload["diagnostics"] = p
+            .diagnostics
+            .as_ref()
+            .map(jdiagnostics)
+            .unwrap_or(Value::Null);
+    }
+    let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
     if bytes.len() > MAX_PACKET_BYTES {
         return Err("IFC snapshot exceeds 64 MiB".into());
     }
@@ -432,22 +593,25 @@ pub fn decode_packet(bytes: &[u8]) -> Result<SavedIfcXrefSnapshotV1, String> {
         return Err("IFC snapshot exceeds 64 MiB".into());
     }
     let v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    fields(
-        &v,
-        &[
-            "schema",
-            "token",
-            "view",
-            "source_handles",
-            "issued_handles",
-            "source_digest",
-            "policy",
-        ],
-    )?;
     let schema = number(get(&v, "schema")?)?;
-    if schema != 1 {
+    let mut names = vec![
+        "schema",
+        "token",
+        "view",
+        "source_handles",
+        "issued_handles",
+        "source_digest",
+        "policy",
+    ];
+    if schema == 2 || schema == 3 {
+        names.push("features");
+        if schema == 3 {
+            names.push("diagnostics");
+        }
+    } else if schema != 1 {
         return Err("Unsupported IFC snapshot schema".into());
     }
+    fields(&v, &names)?;
     let handles = array(get(&v, "source_handles")?)?
         .iter()
         .map(handle)
@@ -461,6 +625,16 @@ pub fn decode_packet(bytes: &[u8]) -> Result<SavedIfcXrefSnapshotV1, String> {
         return Err("Duplicate reserved IFC handle".into());
     }
     let p = SavedIfcXrefSnapshotV1 {
+        diagnostics: if schema == 3 {
+            option(get(&v, "diagnostics")?, diagnostics)?
+        } else {
+            None
+        },
+        features: if schema >= 2 {
+            option(get(&v, "features")?, features)?
+        } else {
+            None
+        },
         schema,
         token: string(get(&v, "token")?)?,
         view: view(get(&v, "view")?)?,

@@ -104,3 +104,5 @@ pub mod wblock;
 pub mod xref_attach;
 pub mod xref_help;
 pub mod xref_manager;
+
+pub mod ifc_xref_details;

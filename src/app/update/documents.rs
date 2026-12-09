@@ -1430,8 +1430,14 @@ impl OpenCADStudio {
                 };
                 self.xref_ui.xref_manager.click_select(&id, extend);
                 self.xref_ui.xref_manager.keys_active = true;
-                Task::none()
+                self.select_ifc_reference_details()
             }
+            XrefMsg::IfcInspectSelection => self.select_ifc_reference_details(),
+            XrefMsg::IfcInspect(row) => self.inspect_ifc_reference(row),
+            XrefMsg::IfcReviewReady {tab_id,document_generation,generation,row,result} =>
+                self.finish_ifc_reference_review(tab_id,document_generation,generation,row,*result),
+            XrefMsg::IfcApplyMethod(row) => self.apply_ifc_reference_method(row),
+            XrefMsg::IfcShowAffected(row,repair) => self.show_ifc_affected_dimensions(row,repair),
             XrefMsg::HelpOpen => {
                 self.active_modal = Some(super::super::ModalKind::XrefHelp);
                 Task::none()

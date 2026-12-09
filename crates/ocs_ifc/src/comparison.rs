@@ -14,6 +14,7 @@ pub struct ProjectedCadSlice {
     pub cad: CadPlan,
     comparison: ComparisonView,
     source_fingerprints: Vec<[u8; 32]>,
+    features: FeatureEvidenceSet,
 }
 #[derive(Clone, Debug)]
 pub struct ComparisonCaptureError(pub String);
@@ -45,13 +46,28 @@ pub fn project_cad_slice(
         .iter()
         .map(source_fingerprint)
         .collect::<Result<_, _>>()?;
+    let features = model.prepared.feature_evidence(
+        comparison.result_id.clone(),
+        comparison.sources[0].identity.clone(),
+    );
     let slice = ProjectedCadSlice {
+        features,
         cad,
         comparison,
         source_fingerprints,
     };
     capture_view(&slice).map_err(|e| e.to_string())?;
     Ok(slice)
+}
+
+/// Optional complete source evidence bound to the same validated CAD capture.
+pub fn capture_features(
+    slice: &ProjectedCadSlice,
+) -> Result<FeatureEvidenceSet, ComparisonCaptureError> {
+    let view = capture_view(slice)?;
+    validate_feature_evidence(&view, &slice.features)
+        .map_err(|e| ComparisonCaptureError(e.to_string()))?;
+    Ok(slice.features.clone())
 }
 
 /// Re-check the binding to actual CAD entities; a locally edited slice is not
@@ -163,7 +179,7 @@ fn build_view(
         })
         .collect::<Result<_, String>>()?;
     let coverage: HashMap<_, _> = view.coverage.iter().map(|c| (c.object.0, c)).collect();
-    let objects = object_keys
+    let mut objects: Vec<ComparisonObject> = object_keys
         .iter()
         .enumerate()
         .map(|(i, key)| {
@@ -182,6 +198,11 @@ fn build_view(
             })
         })
         .collect::<Result<_, String>>()?;
+    apply_preparation_scope(
+        &mut objects,
+        model.prepared.objects(),
+        model.geometry_quality(),
+    );
     let mut uncertain_objects = HashSet::new();
     let mut uncertain_all = false;
     for d in &evidence.diagnostics {
@@ -275,4 +296,26 @@ fn build_view(
             materialization:stamp("cad-lines","millimetres;rounded-uv-key=0.000001m;cut-first;site-terrain-layer;full-contributors"),
             recipe:stamp("ocs-ifc-generation",&format!("OCS-baseline=eb97af198;IFClite=30.0.0;prepared-f32;projection={}:{} /{};CAD-XDATA-v1",g.generator.semantics.identity.scheme,g.generator.semantics.identity.value,g.generator.semantics.revision)),projection_configuration,generation:g.generator,scene_revision:g.scene_revision,preparation_revision:g.preparation.revision},
         sources:vec![SourceSnapshot{identity:source,revision:view.sources[0].revision.clone()}],objects,lines,completion:view.completion,preparation:model.comparison_preparation})
+}
+
+pub(super) fn apply_preparation_scope(
+    objects: &mut [ComparisonObject],
+    metadata: &[bim_drawing_ifc::IfcObjectMetadata],
+    quality: &bim_drawing_ifc::IfcGeometryQuality,
+) {
+    let affected: HashSet<_> = metadata
+        .iter()
+        .filter(|o| quality.affected_step_ids.contains(&o.step_id))
+        .filter_map(|o| o.global_id.as_deref())
+        .collect();
+    for object in objects {
+        if object.eligibility != LineEligibility::Eligible {
+            continue;
+        }
+        let known = matches!(&object.key.identity,Identity::Persistent(id) if id.scheme=="ifc.globalid" && affected.contains(id.value.as_str()));
+        if quality.unlocalized || known {
+            object.eligibility =
+                LineEligibility::Ineligible(IneligibilityReason::PreparationFailure);
+        }
+    }
 }

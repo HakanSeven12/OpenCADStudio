@@ -20,10 +20,16 @@ fn attached_with_floor(path: &Path, tracked: bool, floor: u64) -> (Document, Han
     if floor != 0 {
         // Keep this test's deliberate global-map collision between its TWO
         // documents, away from other tests' normal low handle namespaces.
-        let mut reservation=document::entities::Line::from_points(Vector3::ZERO,Vector3::new(1.,0.,0.));
-        reservation.common.handle=Handle::new(floor);
-        let h=doc.add_entity(EntityType::Line(reservation)).unwrap();doc.remove_entity(h);
-        doc.block_records.get_mut("*Model_Space").unwrap().entity_handles.retain(|v|*v!=h);
+        let mut reservation =
+            document::entities::Line::from_points(Vector3::ZERO, Vector3::new(1., 0., 0.));
+        reservation.common.handle = Handle::new(floor);
+        let h = doc.add_entity(EntityType::Line(reservation)).unwrap();
+        doc.remove_entity(h);
+        doc.block_records
+            .get_mut("*Model_Space")
+            .unwrap()
+            .entity_handles
+            .retain(|v| *v != h);
     }
     let mut b = document::tables::BlockRecord::new("IFC");
     b.handle = doc.allocate_handle();
@@ -155,7 +161,7 @@ fn tracked_ifc_reload_survives_fresh_dwg_dxf_and_unrelated_ifc_additions() {
 }
 
 #[test]
-fn v2_upgrade_preview_cancel_accept_and_later_reload_never_reassign_unproven_anchor() {
+fn v2_overview_review_cancel_apply_and_later_reload_never_reassign_unproven_anchor() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("building.ifc");
     std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
@@ -167,15 +173,16 @@ fn v2_upgrade_preview_cancel_accept_and_later_reload_never_reassign_unproven_anc
         .unwrap();
     let assoc = association(&mut doc, insert, copy, Vector3::new(1e8, 1e8, 0.));
     let before = doc.clone();
-    let (infos, mut upgrades) = reload(&mut doc, &path, block);
+    let (infos, upgrades) = reload(&mut doc, &path, block);
     assert_eq!(infos[0].status, XrefStatus::Failed);
-    assert_eq!(upgrades.len(), 1);
+    assert!(upgrades.is_empty());
     assert_eq!(doc, before);
-    // Dropping a preview is the keep-v2 operation, with no document mutation.
-    upgrades.clear();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
     assert_eq!(doc, before);
-    let (_, mut upgrades) = reload(&mut doc, &path, block);
-    let pending = upgrades.pop().unwrap();
+    drop(review); // Cancelling inspection saves neither a choice nor geometry.
+    assert_eq!(doc, before);
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    let pending = review.current.unwrap();
     assert_eq!(pending.summary.unresolved_references, 1);
     pending.accept(&mut doc).unwrap();
     let packet = storage::read_snapshot(&doc, block).unwrap().unwrap();
@@ -217,14 +224,10 @@ fn v2_reversed_historical_endpoints_are_recovered_only_from_the_saved_snap_point
     std::mem::swap(&mut line.start, &mut line.end);
     let point = line.start;
     let assoc = association(&mut doc, insert, copy, point);
-    let (infos, upgrades) = reload(&mut doc, &path, block);
-    assert!(upgrades.is_empty());
-    assert_eq!(
-        infos[0].status,
-        XrefStatus::Loaded,
-        "{:?}",
-        infos[0].diagnostics
-    );
+    super::method_review::prepare(&doc, block, dir.path())
+        .unwrap()
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .unwrap();
     let r = reference(&doc, assoc);
     assert!(r.xref_paths.is_empty());
     let EntityType::Line(line) = doc.get_entity(*r.xrefs.last().unwrap()).unwrap() else {
@@ -329,6 +332,17 @@ fn explicit_v2_reload_keeps_legacy_nearest_references_and_cannot_downgrade_v3() 
     };
     a.references[0][0].osnap_type = 10;
     a.references[0][0].osnap_distance = 0.5;
+    let before = doc.clone();
+    let blocked = reload_v2(&mut doc, dir.path());
+    assert_eq!(blocked[0].status, XrefStatus::Failed);
+    assert_eq!(
+        doc, before,
+        "legacy alias cannot bypass the overview choice"
+    );
+    super::method_review::prepare(&doc, block, dir.path())
+        .unwrap()
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Legacy)
+        .unwrap();
     let infos = reload_v2(&mut doc, dir.path());
     assert_eq!(
         infos[0].status,
@@ -441,8 +455,8 @@ fn accepted_upgrade_records_removed_changed_and_added_live_entities_for_undo() {
     let (mut doc, block, insert) = attached(&path, false);
     let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
     association(&mut doc, insert, copy, Vector3::new(1e8, 1e8, 0.));
-    let (_, mut upgrades) = reload(&mut doc, &path, block);
-    let pending = upgrades.pop().unwrap();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    let pending = review.current.unwrap();
     let before = doc.clone();
     let recorder = doc.begin_entity_change_recording();
     pending.accept(&mut doc).unwrap();
@@ -517,8 +531,8 @@ fn parent_insert_move_invalidates_upgrade_preview() {
         panic!()
     };
     a.references[0][0].osnap_type = 10;
-    let (_, mut upgrades) = reload(&mut doc, &path, block);
-    let pending = upgrades.pop().unwrap();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    let pending = review.current.unwrap();
     let EntityType::Insert(p) = doc.get_entity_mut(parent).unwrap() else {
         panic!()
     };
@@ -608,6 +622,10 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
         reference(&control, dim).xref_paths,
         vec![format!("{:X}", source.value())]
     );
+    let review = super::method_review::prepare(&ifc, block, dir.path()).unwrap();
+    review
+        .apply(&mut ifc, dir.path(), super::reload_policy::Choice::Legacy)
+        .unwrap();
     let infos = reload_v2(&mut ifc, dir.path());
     host::strip_resolved_xref_content(&mut dwg);
     let paths = reference(&dwg, dim).xref_paths.clone();
@@ -638,39 +656,31 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
 
 #[test]
 #[ignore = "explicit user-model warning qualification"]
-fn warning_model_cannot_install_an_irrecoverable_tracked_initial_packet() {
+fn warning_model_keeps_current_generation_and_roundtrips_with_its_actual_quality() {
     let path = std::env::var("BIM_DRAWING_SAMPLE_HOUSE_PATH").expect("explicit IFC path");
-    let bytes = std::fs::read(&path).unwrap();
+    let bytes = std::fs::read(path).unwrap();
     let model = ifc_plan::load_model(&bytes).unwrap();
     assert!(
-        model
-            .preparation_warnings
-            .iter()
-            .any(|w| w.contains("ifc.csg_fallback")),
-        "input must actually exercise an unqualified CSG fallback"
+        !model.preparation_warnings.is_empty(),
+        "input must actually exercise source warnings"
     );
     let view = tracked_view(&model, 0, 1.2, 1.5).unwrap();
-    assert!(
-        from_model(&model, Path::new(&path), &view).is_err(),
-        "explicit tracked initial must refuse an unqualified snapshot"
-    );
     let dir = tempfile::tempdir().unwrap();
     let local = dir.path().join("building.ifc");
     std::fs::write(&local, &bytes).unwrap();
     let ready = prepare_attachment(&model, &local, &view).unwrap();
-    assert_eq!(ready.view.profile, ProjectionProfile::SharedV2);
-    assert!(ready.view.token.is_none());
-    assert!(ready
-        .read
-        .outcome
-        .as_ref()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .document
-        .notifications
-        .iter()
-        .any(|w| w.message.contains("frozen v2")));
+    assert_eq!(ready.view.profile, ProjectionProfile::ObjectScopedV3);
+    assert!(ready.view.token.is_some());
+    let pending = ready.read.ifc_reload.as_ref().unwrap();
+    assert_eq!(
+        pending.packet.view.preparation,
+        if model.geometry_quality().unlocalized {
+            bim_drawing::compare::PreparationQualification::UnlocalizedFailure
+        } else {
+            bim_drawing::compare::PreparationQualification::Qualified
+        }
+    );
+    let quality = pending.packet.view.preparation.clone();
     let (mut original, block, insert) = attached(&local, false);
     ensure_app(&mut original);
     let EntityType::Insert(i) = original.get_entity_mut(insert).unwrap() else {
@@ -689,34 +699,44 @@ fn warning_model_cannot_install_an_irrecoverable_tracked_initial_packet() {
         &mut infos,
         None,
     );
-    assert_eq!(infos[0].status, XrefStatus::Loaded);
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Loaded,
+        "{:?}",
+        infos[0].diagnostics
+    );
     host::strip_resolved_xref_content(&mut original);
     for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
         let (saved, loss) = format.write(&original).unwrap();
         assert!(loss.is_empty(), "{loss:?}");
         let (mut fresh, loss) = format.read(&saved).unwrap();
         assert!(loss.is_empty(), "{loss:?}");
-        assert_eq!(
-            host::resolve_xrefs(&mut fresh, dir.path())[0].status,
-            XrefStatus::Loaded
-        );
-        assert!(storage::read_snapshot(&fresh, block).unwrap().is_none());
-        // Remove only the faulty product representation in the private fixture.
-        let repaired = std::str::from_utf8(&bytes)
-            .unwrap()
-            .replace("#1801,#2323,", "#1801,$,");
-        assert_ne!(repaired.as_bytes(), bytes.as_slice());
-        std::fs::write(&local, repaired).unwrap();
-        let (infos, upgrades) = reload(&mut fresh, &local, block);
-        assert!(upgrades.is_empty(), "no attached dimensions require review");
+        let infos = host::resolve_xrefs(&mut fresh, dir.path());
         assert_eq!(
             infos[0].status,
             XrefStatus::Loaded,
             "{:?}",
             infos[0].diagnostics
         );
-        assert!(storage::read_snapshot(&fresh, block).unwrap().is_some());
-        std::fs::write(&local, &bytes).unwrap();
+        let packet = storage::read_snapshot(&fresh, block).unwrap().unwrap();
+        assert_eq!(packet.view.context.generation.semantics.revision, "3");
+        assert_eq!(packet.view.preparation, quality);
+        let (infos, upgrades) = reload(&mut fresh, &local, block);
+        assert!(upgrades.is_empty());
+        assert_eq!(
+            infos[0].status,
+            XrefStatus::Loaded,
+            "{:?}",
+            infos[0].diagnostics
+        );
+        assert_eq!(
+            storage::read_snapshot(&fresh, block)
+                .unwrap()
+                .unwrap()
+                .view
+                .preparation,
+            quality
+        );
     }
 }
 
@@ -793,5 +813,290 @@ fn ifc_continuity_snapshot_measurements() {
             "{}",
             serde_json::json!({"case":name,"mode":"tracked-v3","lines":lines,"persisted_snapshot_bytes":continuity::wire::encode_packet(previous).unwrap().len(),"next_snapshot_bytes":continuity::wire::encode_packet(&staged.packet).unwrap().len(),"issued_handles":staged.packet.issued_handles.len(),"candidate_pairs":report.candidate_pairs,"retained":report.matches.len(),"unmatched_reasons":unmatched_reasons,"comparison_ms_indicative":ms})
         );
+    }
+}
+
+#[test]
+fn ordinary_reload_requires_an_explicit_legacy_method_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, false);
+    let before = doc.clone();
+    let (infos, upgrades) = reload(&mut doc, &path, block);
+    assert!(upgrades.is_empty(), "choices belong in External References");
+    assert_eq!(infos[0].status, XrefStatus::Failed);
+    assert!(infos[0]
+        .diagnostics
+        .iter()
+        .any(|d| d.contains("External References")));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn overview_method_choice_is_transactional_and_current_reload_does_not_ask_again() {
+    use super::reload_policy::{choice, Choice};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, false);
+    let before = doc.clone();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    assert_eq!(doc, before, "inspection is read-only");
+    review.apply(&mut doc, dir.path(), Choice::Legacy).unwrap();
+    assert_eq!(choice(&doc, block).unwrap(), Some(Choice::Legacy));
+    assert!(storage::read_snapshot(&doc, block).unwrap().is_none());
+    let (infos, upgrades) = reload(&mut doc, &path, block);
+    assert!(upgrades.is_empty());
+    assert_eq!(infos[0].status, XrefStatus::Loaded);
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    review.apply(&mut doc, dir.path(), Choice::Current).unwrap();
+    assert_eq!(choice(&doc, block).unwrap(), Some(Choice::Current));
+    assert_eq!(
+        storage::read_snapshot(&doc, block)
+            .unwrap()
+            .unwrap()
+            .view
+            .context
+            .generation
+            .semantics
+            .revision,
+        "3"
+    );
+    let (infos, upgrades) = reload(&mut doc, &path, block);
+    assert!(upgrades.is_empty());
+    assert_eq!(infos[0].status, XrefStatus::Loaded);
+}
+
+#[test]
+fn overview_review_refuses_a_changed_source_without_saving_a_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, false);
+    let before = doc.clone();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    std::fs::write(&path, b"not an IFC model anymore").unwrap();
+    assert!(review
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .is_err());
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn current_reload_follows_end_and_midpoint_of_a_translated_or_extended_wall() {
+    for (needle, replacement, x_shift, new_y) in [
+        ("(6.,0.,0.)", "(7.,0.,0.)", 1000., 2000.),
+        ("#21,0.2,4.)", "#21,0.2,4.5)", 0., 2250.),
+    ] {
+        for midpoint in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("building.ifc");
+            std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+            let (mut doc, block, insert) = attached(&path, true);
+            let packet = storage::read_snapshot(&doc, block).unwrap().unwrap();
+            let index=packet.view.lines.iter().position(|l| l.ends_metres.iter().all(|p|p[1]>1.9) && l.contributors.iter().any(|c|matches!(&c.object.identity,bim_drawing::output::Identity::Persistent(id) if id.value=="0000000000000000000007"))).unwrap();
+            let source_key = packet.source_handles[index];
+            let copy = source_keys(&doc, block)
+                .unwrap()
+                .into_iter()
+                .find(|(_, key)| *key == source_key)
+                .unwrap()
+                .0;
+            let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+                panic!()
+            };
+            let old_start = line.start;
+            let point = if midpoint {
+                (line.start + line.end) * 0.5
+            } else {
+                line.start
+            };
+            let assoc = association(&mut doc, insert, copy, point);
+            if midpoint {
+                let ObjectType::Associative(a) = doc.objects.get_mut(&assoc).unwrap() else {
+                    panic!()
+                };
+                let AssociativeData::DimensionAssociation(a) = &mut a.data else {
+                    panic!()
+                };
+                a.references[0][0].osnap_type = 2;
+                a.references[0][0].osnap_distance = 0.5;
+            }
+            let text = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+                .unwrap()
+                .replace(needle, replacement);
+            std::fs::write(&path, text).unwrap();
+            let (infos, upgrades) = reload(&mut doc, &path, block);
+            assert!(upgrades.is_empty());
+            assert_eq!(
+                infos[0].status,
+                XrefStatus::Loaded,
+                "{:?}",
+                infos[0].diagnostics
+            );
+            let r = reference(&doc, assoc);
+            assert!(r.xref_paths.is_empty());
+            let EntityType::Line(line) = doc.get_entity(*r.xrefs.last().unwrap()).unwrap() else {
+                panic!()
+            };
+            assert!((line.start.x - old_start.x - x_shift).abs() < 0.01);
+            assert!((line.start.y - new_y).abs() < 0.01);
+            assert_eq!(
+                source_keys(&doc, block).unwrap()[r.xrefs.last().unwrap()],
+                source_key
+            );
+        }
+    }
+}
+
+#[test]
+fn usable_changed_view_context_gets_fresh_keys_instead_of_blocking_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, true);
+    let old = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    let point = line.start;
+    let assoc = association(&mut doc, insert, copy, point);
+    let text=std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap()
+        .replace("'Ground floor',$,$,#5", "'Ground floor',$,$,#82")
+        .replace("#42=", "#80=IFCCARTESIANPOINT((0.,0.,1.));\n#81=IFCAXIS2PLACEMENT3D(#80,#2,#3);\n#82=IFCLOCALPLACEMENT($,#81);\n#42=");
+    std::fs::write(&path, text).unwrap();
+    let (infos, upgrades) = reload(&mut doc, &path, block);
+    assert!(upgrades.is_empty());
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Loaded,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    let new = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert!((new.view.context.view.frame.origin_metres[2] - 2.2).abs() < 1e-8);
+    assert!(new
+        .source_handles
+        .iter()
+        .all(|h| !old.source_handles.contains(h)));
+    assert!(old
+        .source_handles
+        .iter()
+        .all(|h| new.issued_handles.contains(&h.value())));
+    assert_eq!(unresolved(&doc, None, Some(block)), 1);
+    assert!(!reference(&doc, assoc).xref_paths.is_empty());
+}
+
+#[test]
+fn explicit_v1_current_method_is_a_fresh_regeneration_with_unproven_bindings_retained_for_repair() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, false);
+    let model = ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let mut old_view = View::new(&model, 0, 1.2, 1.5).unwrap();
+    old_view.profile = ProjectionProfile::OcsLegacyV1;
+    let EntityType::Insert(i) = doc.get_entity_mut(insert).unwrap() else {
+        panic!()
+    };
+    old_view.set_on_insert(i);
+    let read = from_model(&model, &path, &old_view).unwrap();
+    let mut infos = vec![];
+    host::merge_xref_reads(
+        &mut doc,
+        vec![("IFC".into(), path.to_string_lossy().into(), block, read)],
+        &mut infos,
+        None,
+    );
+    assert_eq!(infos[0].status, XrefStatus::Loaded);
+    let keys = source_keys(&doc, block).unwrap();
+    let (&copy, &key) = keys.iter().next().unwrap();
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    let point = line.start;
+    let assoc = association(&mut doc, insert, copy, point);
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    review
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .unwrap();
+    let new = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert_eq!(new.view.context.generation.semantics.revision, "3");
+    assert!(!new.source_handles.contains(&key));
+    assert!(new.issued_handles.contains(&key.value()));
+    assert!(!reference(&doc, assoc).xref_paths.is_empty());
+    assert_eq!(unresolved_dimensions(&doc, Some(block)).len(), 1);
+}
+
+#[test]
+fn review_apply_refuses_a_new_exact_source_replacing_the_inspected_basename_fallback() {
+    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("model.ifc");
+    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc,block,_)=attached(&path,false);
+    doc.block_records.get_mut("IFC").unwrap().xref_path="sub/model.ifc".into();
+    let review=super::method_review::prepare(&doc,block,dir.path()).unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("sub/model.ifc"),std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap().replace("(6.,0.,0.)","(7.,0.,0.)")).unwrap();
+    let before=doc.clone();
+    assert!(review.apply(&mut doc, dir.path(), super::reload_policy::Choice::Current).is_err());
+    assert_eq!(doc,before);
+}
+#[test]
+fn review_empty_current_candidate_cannot_clear_the_accepted_ifc() {
+    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("building.ifc");
+    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc,block,_)=attached(&path,true);let before=doc.clone();
+    let text=std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap()
+        .replace("'Ground floor',$,$,#5","'Ground floor',$,$,#82")
+        .replace("#42=","#80=IFCCARTESIANPOINT((0.,0.,10.));\n#81=IFCAXIS2PLACEMENT3D(#80,#2,#3);\n#82=IFCLOCALPLACEMENT($,#81);\n#42=");
+    std::fs::write(&path,text).unwrap();
+    let (infos,upgrades)=reload(&mut doc,&path,block);
+    assert!(upgrades.is_empty());
+    assert_eq!(infos[0].status,XrefStatus::Failed,"{:?}",infos[0].diagnostics);
+    assert_eq!(doc,before);
+}
+#[test]
+fn review_v2_bootstrap_never_reactivates_an_unresolved_historical_tracked_range_key() {
+    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("building.ifc");
+    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc,block,insert)=attached(&path,false);
+    let copy=*source_keys(&doc,block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line)=doc.get_entity(copy).unwrap() else {panic!()};let point=line.start;
+    let assoc=association(&mut doc,insert,copy,point);
+    let ObjectType::Associative(a)=doc.objects.get_mut(&assoc).unwrap() else {panic!()};
+    let AssociativeData::DimensionAssociation(a)=&mut a.data else {panic!()};
+    a.references[0][0].xrefs=vec![insert];
+    a.references[0][0].xref_paths=vec!["8000000000000".into()];
+    std::fs::write(&path,std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap().replace("0000000000000000000007","0000000000000000000006")).unwrap();
+    let review=super::method_review::prepare(&doc,block,dir.path()).unwrap();
+    review.apply(&mut doc, dir.path(), super::reload_policy::Choice::Current).unwrap();
+    assert_eq!(reference(&doc,assoc).xref_paths,vec!["8000000000000"],"never attach an unproven old path to a fresh line");
+    let packet=storage::read_snapshot(&doc,block).unwrap().unwrap();
+    assert!(packet.issued_handles.contains(&(1<<51)));
+    assert!(!packet.source_handles.contains(&Handle::new(1<<51)));
+}
+#[test]
+fn review_accepted_source_warning_survives_offline_dwg_dxf_reopen() {
+    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("building.ifc");
+    std::fs::write(&path,ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc,block,insert)=attached(&path,false);
+    let mut model=ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    model.preparation_warnings.push("ifc.review_warning: accepted source diagnostic".into());
+    let view=tracked_view(&model,0,1.2,1.5).unwrap();
+    let ready=prepare_attachment(&model,&path,&view).unwrap();
+    let EntityType::Insert(i)=doc.get_entity_mut(insert).unwrap() else {panic!()};ready.view.set_on_insert(i);
+    let mut infos=vec![];
+    host::merge_xref_reads(&mut doc,vec![("IFC".into(),path.to_string_lossy().into(),block,ready.read)],&mut infos,None);
+    assert_eq!(infos[0].status,XrefStatus::Loaded);
+    host::strip_resolved_xref_content(&mut doc);std::fs::remove_file(&path).unwrap();
+    for format in [&document::Dwg as &dyn Format,&document::Dxf as &dyn Format] {
+        let (bytes,loss)=format.write(&doc).unwrap();assert!(loss.is_empty(),"{loss:?}");
+        let (fresh,loss)=format.read(&bytes).unwrap();assert!(loss.is_empty(),"{loss:?}");
+        let packet=storage::read_snapshot(&fresh,block).unwrap().unwrap();
+        let bytes=continuity::wire::encode_packet(&packet).unwrap();
+        let payload:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
+        assert!(payload.get("diagnostics").is_some_and(|d|d.to_string().contains("ifc.review_warning")),"accepted warning must be available without rereading the IFC");
     }
 }

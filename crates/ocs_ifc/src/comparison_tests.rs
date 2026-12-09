@@ -178,3 +178,27 @@ fn new_ifc2plan_calls_use_object_scoped_v3_but_explicit_v2_stays_frozen() {
         new.entities
     );
 }
+
+#[test]
+fn localized_preparation_uncertainty_excludes_only_proven_affected_objects() {
+    let model = load_model(TWO_WALLS_FIXTURE).unwrap();
+    let slice = slice(&model, "scope-A", "house.ifc");
+    let mut view = comparison::capture_view(&slice).unwrap();
+    let quality = bim_drawing_ifc::IfcGeometryQuality {
+        unlocalized: false,
+        affected_step_ids: [model.prepared.objects()[1].step_id].into_iter().collect(),
+    };
+    comparison::apply_preparation_scope(&mut view.objects, model.prepared.objects(), &quality);
+    assert_eq!(view.objects[0].eligibility, LineEligibility::Eligible);
+    assert_eq!(
+        view.objects[1].eligibility,
+        LineEligibility::Ineligible(IneligibilityReason::PreparationFailure)
+    );
+    let mut quality = quality;
+    quality.unlocalized = true;
+    comparison::apply_preparation_scope(&mut view.objects, model.prepared.objects(), &quality);
+    assert!(view
+        .objects
+        .iter()
+        .all(|o| matches!(o.eligibility, LineEligibility::Ineligible(_))));
+}

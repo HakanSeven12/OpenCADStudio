@@ -20,6 +20,9 @@ pub struct Ready {
 mod view;
 pub use view::View;
 pub mod continuity;
+pub mod method_review;
+pub mod reload_policy;
+pub const METHOD_CHOICE_REQUIRED: &str = "Choose an IFC drawing method in External References before reloading. The existing drawing is unchanged.";
 mod legacy;
 
 pub fn is_ifc(path: &Path) -> bool {
@@ -124,10 +127,46 @@ impl ReadBatch {
         block: Handle,
         offer_upgrade: bool,
     ) -> XrefRead {
+        let choice = match reload_policy::choice(doc, block) {
+            Ok(choice) => choice,
+            Err(error) => return failed_read(raw, base, &error),
+        };
+        if view.token.is_some() && choice == Some(reload_policy::Choice::Legacy) {
+            return failed_read(
+                raw,
+                base,
+                "A tracked IFC reference cannot silently return to an earlier drawing method",
+            );
+        }
+        if offer_upgrade && view.token.is_none() {
+            match choice {
+                None => return failed_read(raw, base, METHOD_CHOICE_REQUIRED),
+                Some(reload_policy::Choice::Legacy) => {
+                    match continuity::storage::read_snapshot(doc, block) {
+                        Ok(None) => return self.read(raw, base, view),
+                        Ok(Some(_)) => {
+                            return failed_read(
+                                raw,
+                                base,
+                                "Saved IFC snapshot has no matching tracked view tag",
+                            )
+                        }
+                        Err(error) => return failed_read(raw, base, &error),
+                    }
+                }
+                Some(reload_policy::Choice::Current) => {}
+            }
+        }
         if !offer_upgrade && view.profile == ProjectionProfile::SharedV2 && view.token.is_none() {
             match continuity::storage::read_snapshot(doc, block) {
                 Ok(None) => return self.read(raw, base, view),
-                Ok(Some(_)) => return failed_read(raw, base, "Saved IFC snapshot has no matching tracked view tag"),
+                Ok(Some(_)) => {
+                    return failed_read(
+                        raw,
+                        base,
+                        "Saved IFC snapshot has no matching tracked view tag",
+                    )
+                }
                 Err(error) => return failed_read(raw, base, &error),
             }
         }
@@ -264,61 +303,61 @@ pub fn source_keys(doc: &Document, block: Handle) -> Option<HashMap<Handle, Hand
 
 /// The references of `dimension` (or of every dimension) that point into an
 /// IFC XREF (of `block`, or of any) by a path: the ones reported unresolved.
-pub fn unresolved(doc: &Document, dimension: Option<Handle>, block: Option<Handle>) -> usize {
-    // Only a reference that names a path into an XREF can count, and most
-    // dimensions have none: find those first, so the Properties panel does
-    // not walk every entity of the drawing for each selected dimension
-    // (#3231).
-    let into_xrefs: Vec<_> = doc
-        .objects
-        .values()
-        .filter_map(|object| {
-            let ObjectType::Associative(object) = object else {
-                return None;
-            };
-            let AssociativeData::DimensionAssociation(assoc) = &object.data else {
-                return None;
-            };
-            dimension
-                .is_none_or(|id| id == assoc.dimension)
-                .then_some(assoc)
-        })
-        .flat_map(|assoc| assoc.references.iter().flatten())
-        .filter(|reference| {
-            !reference.xref_paths.is_empty() || !reference.intersection_xref_paths.is_empty()
-        })
-        .collect();
-    if into_xrefs.is_empty() {
-        return 0;
-    }
-    let ifc_inserts: HashSet<_> = doc
+fn unresolved_slots(
+    doc: &Document,
+    dimension: Option<Handle>,
+    block: Option<Handle>,
+) -> std::collections::BTreeSet<(Handle, usize)> {
+    let inserts: HashSet<_> = doc
         .entities()
-        .filter_map(|entity| {
-            let EntityType::Insert(insert) = entity else {
+        .filter_map(|e| {
+            let EntityType::Insert(i) = e else {
                 return None;
             };
-            let br = doc.block_records.get(&insert.block_name)?;
-            (block.is_none_or(|handle| handle == br.handle)
-                && is_ifc(Path::new(&br.xref_path))
-                && View::from_insert(insert).is_some())
-            .then_some(insert.common.handle)
+            let b = doc.block_records.get(&i.block_name)?;
+            (block.is_none_or(|h| h == b.handle)
+                && is_ifc(Path::new(&b.xref_path))
+                && View::from_insert(i).is_some())
+            .then_some(i.common.handle)
         })
         .collect();
-    into_xrefs
+    let mut slots = std::collections::BTreeSet::new();
+    for object in doc.objects.values() {
+        let ObjectType::Associative(object) = object else {
+            continue;
+        };
+        let AssociativeData::DimensionAssociation(a) = &object.data else {
+            continue;
+        };
+        if dimension.is_some_and(|h| h != a.dimension) {
+            continue;
+        }
+        for (slot, refs) in a.references.iter().enumerate() {
+            if refs.iter().any(|r| {
+                (!r.xref_paths.is_empty() && r.xrefs.last().is_some_and(|h| inserts.contains(h)))
+                    || (!r.intersection_xref_paths.is_empty()
+                        && r.intersection_objects
+                            .last()
+                            .is_some_and(|h| inserts.contains(h)))
+            }) {
+                slots.insert((a.dimension, slot));
+            }
+        }
+    }
+    slots
+}
+pub fn unresolved(doc: &Document, dimension: Option<Handle>, block: Option<Handle>) -> usize {
+    unresolved_slots(doc, dimension, block).len()
+}
+/// Distinct surviving CAD dimensions, for ordinary selection and DIMREASSOCIATE.
+pub fn unresolved_dimensions(doc: &Document, block: Option<Handle>) -> Vec<Handle> {
+    unresolved_slots(doc, None, block)
         .into_iter()
-        .filter(|reference| {
-            (!reference.xref_paths.is_empty()
-                && reference
-                    .xrefs
-                    .last()
-                    .is_some_and(|id| ifc_inserts.contains(id)))
-                || (!reference.intersection_xref_paths.is_empty()
-                    && reference
-                        .intersection_objects
-                        .last()
-                        .is_some_and(|id| ifc_inserts.contains(id)))
-        })
-        .count()
+        .map(|(h, _)| h)
+        .filter(|h| matches!(doc.get_entity(*h), Some(EntityType::Dimension(_))))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 pub(super) fn warn_unresolved(
@@ -362,48 +401,60 @@ mod continuity_tests;
 
 /// Explicit opt-out for existing untracked v2 references. Does not downgrade
 /// tracked references and never fabricates a comparison baseline.
-pub fn reload_v2(doc:&mut Document,base:&Path)->Vec<XrefInfo> {
-    let views=view_requests(doc);
-    let entries:Vec<_>=doc.block_records.iter().filter_map(|b| {
-        let view=views.get(&b.handle)?.as_ref().ok()?;
-        (view.profile==ProjectionProfile::SharedV2 && view.token.is_none())
-            .then(||(b.name.clone(),b.xref_path.clone(),b.handle,view.clone()))
-    }).collect();
-    let batch=ReadBatch::default();let mut result=vec![];
-    for (name,path,block,view) in entries {
-        let mut read=if continuity::storage::read_snapshot(doc,block).map(|p|p.is_some()).unwrap_or(true) {
-            failed_read(&path,base,"v2 view conflicts with tracked or corrupt snapshot metadata")
-        } else {batch.read(&path,base,&view)};
+pub fn reload_v2(doc: &mut Document, base: &Path) -> Vec<XrefInfo> {
+    let views = view_requests(doc);
+    let entries: Vec<_> = doc
+        .block_records
+        .iter()
+        .filter_map(|b| {
+            let view = views.get(&b.handle)?.as_ref().ok()?;
+            (view.profile == ProjectionProfile::SharedV2 && view.token.is_none())
+                .then(|| (b.name.clone(), b.xref_path.clone(), b.handle, view.clone()))
+        })
+        .collect();
+    let batch = ReadBatch::default();
+    let mut result = vec![];
+    for (name, path, block, view) in entries {
+        let mut read = if continuity::storage::read_snapshot(doc, block)
+            .map(|p| p.is_some())
+            .unwrap_or(true)
+        {
+            failed_read(
+                &path,
+                base,
+                "v2 view conflicts with tracked or corrupt snapshot metadata",
+            )
+        } else {
+            batch.read_for_host(&path, base, &view, doc, block, true)
+        };
         // Candidate-only legacy relinking keeps errors from modifying the
         // accepted source paths. Existing v2 source keys/anchor rules are used.
-        let mut candidate=doc.clone();
-        if matches!(read.outcome.as_ref(),Some(Ok(_))) {super::store_references_by_source(&mut candidate,block);}
-        read.guard=None;
-        let mut infos=vec![];super::merge_xref_reads(&mut candidate,vec![(name,path,block,read)],&mut infos,None);
-        if infos.iter().any(|i|i.status==XrefStatus::Loaded) {continuity::transaction::commit_candidate(doc,candidate);}
+        let mut candidate = doc.clone();
+        if matches!(read.outcome.as_ref(), Some(Ok(_))) {
+            super::store_references_by_source(&mut candidate, block);
+        }
+        read.guard = None;
+        let mut infos = vec![];
+        super::merge_xref_reads(
+            &mut candidate,
+            vec![(name, path, block, read)],
+            &mut infos,
+            None,
+        );
+        if infos.iter().any(|i| i.status == XrefStatus::Loaded) {
+            continuity::transaction::commit_candidate(doc, candidate);
+        }
         result.extend(infos);
     }
     result
 }
 
-/// Prepare the actual new-attachment view and read together. Unqualified
-/// geometry remains usable in frozen v2 without installing an unusable tracked
-/// baseline. Explicit tracked callers still fail closed.
-pub fn prepare_attachment(model:&PlanModel,path:&Path,view:&View)->Result<Ready,String> {
-    let mut selected=view.clone();
-    let read = if selected.token.is_some() {
-        if let Some((out,pending))=continuity::runtime::try_initial(model,path,&selected)? {
-            let mut read=read_result(Some(path.to_path_buf()),Some(Ok(out)));
-            read.ifc_reload=Some(Box::new(pending));read
-        } else {
-            selected.profile=ProjectionProfile::SharedV2;selected.token=None;
-            let mut read=from_model(model,path,&selected)?;
-            if let Some(Ok(out))=read.outcome.as_mut() {
-                out.document.notifications.notify(document::notification::NotificationType::Warning,
-                    "IFC geometry is usable but not qualified for tracked comparison; this reference uses frozen v2.");
-            }
-            read
-        }
-    } else {from_model(model,path,&selected)?};
-    Ok(Ready{path:path.to_path_buf(),view:selected,read})
+/// Keep the explicitly selected attachment method. Usable tracked geometry
+/// retains its actual qualification; warnings never silently select frozen v2.
+pub fn prepare_attachment(model: &PlanModel, path: &Path, view: &View) -> Result<Ready, String> {
+    Ok(Ready {
+        path: path.to_path_buf(),
+        view: view.clone(),
+        read: from_model(model, path, view)?,
+    })
 }

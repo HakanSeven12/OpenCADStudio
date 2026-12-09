@@ -12,10 +12,11 @@ const END_TRACKED: u64 = 1 << 52;
 
 #[derive(Clone, Debug)]
 pub struct StagedLines {
+    pub reuse_refusal: Option<String>,
     pub packet: SavedIfcXrefSnapshotV1,
     /// Indices in the ORIGINAL current output whose CAD endpoints must swap.
     pub reverse_current: BTreeSet<usize>,
-    pub report: CorrespondenceReport,
+    pub report: FeatureCorrespondenceReport,
 }
 
 fn policy() -> ComparisonPolicy {
@@ -41,14 +42,80 @@ fn policy() -> ComparisonPolicy {
 /// host-copy handles. Callers must also bind/validate the actual materialization.
 pub fn stage_lines(
     previous: &SavedIfcXrefSnapshotV1,
+    current: ComparisonView,
+    digest: &str,
+    occupied: &BTreeSet<u64>,
+) -> Result<StagedLines, String> {
+    stage_feature_lines(previous, current, None, digest, occupied)
+}
+
+fn stage_feature_lines(
+    previous: &SavedIfcXrefSnapshotV1,
     mut current: ComparisonView,
+    features: Option<FeatureEvidenceSet>,
     digest: &str,
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedLines, String> {
     // A corrupt saved packet is never treated as an empty/new baseline.
     wire::encode_packet(previous)?;
     let policy = policy();
-    let report = compare_views(&previous.view, &current, &policy).map_err(|e| e.to_string())?;
+    // Structural and evidence validity remain mandatory even when this pair
+    // cannot be compared. A valid changed view may regenerate with fresh keys;
+    // corrupt source bindings must never take that fallback.
+    validate_snapshot(&current).map_err(|e| e.to_string())?;
+    for (view, evidence) in [
+        (&previous.view, previous.features.as_ref()),
+        (&current, features.as_ref()),
+    ] {
+        if let Some(evidence) = evidence {
+            validate_feature_evidence(view, evidence).map_err(|e| e.to_string())?;
+        }
+    }
+    let comparison = compare_feature_views(
+        &previous.view,
+        &current,
+        previous.features.as_ref(),
+        features.as_ref(),
+        &policy,
+    );
+    let (report, reuse_refusal) = match comparison {
+        Ok(report) => (report, None),
+        Err(error)
+            if matches!(
+                error.code,
+                ComparisonErrorCode::IncompatibleContext
+                    | ComparisonErrorCode::UnsupportedSemantics
+            ) =>
+        {
+            let unmatched = |view: &ComparisonView| {
+                (0..view.lines.len())
+                    .map(|i| UnmatchedLine {
+                        line: ComparisonLineIndex(i),
+                        reason: UnmatchedReason::Ineligible(IneligibilityReason::UncertainSupport),
+                    })
+                    .collect()
+            };
+            (
+                FeatureCorrespondenceReport {
+                    previous_result_id: previous.view.result_id.clone(),
+                    current_result_id: current.result_id.clone(),
+                    policy: RevisionedId {
+                        identity: PersistentId {
+                            scheme: "ocs.ifc.comparison".into(),
+                            value: "fresh-regeneration".into(),
+                        },
+                        revision: "1".into(),
+                    },
+                    matches: vec![],
+                    previous_unmatched: unmatched(&previous.view),
+                    current_unmatched: unmatched(&current),
+                    candidate_pairs: 0,
+                },
+                Some(error.to_string()),
+            )
+        }
+        Err(error) => return Err(error.to_string()),
+    };
     let mut handles = vec![None; current.lines.len()];
     let mut reverse_current = BTreeSet::new();
     for matched in &report.matches {
@@ -79,16 +146,19 @@ pub fn stage_lines(
         assigned.push(handle);
     }
     let packet = SavedIfcXrefSnapshotV1 {
-        schema: 1,
+        diagnostics:None,
+        features,
+        schema: 2,
         token: previous.token.clone(),
         view: current,
         source_handles: assigned,
         issued_handles: issued,
         source_digest: digest.into(),
-        policy: policy.identity,
+        policy: report.policy.clone(),
     };
     wire::encode_packet(&packet)?;
     Ok(StagedLines {
+        reuse_refusal,
         packet,
         reverse_current,
         report,
@@ -97,9 +167,10 @@ pub fn stage_lines(
 
 #[derive(Clone, Debug)]
 pub struct StagedReload {
+    pub reuse_refusal: Option<String>,
     pub packet: SavedIfcXrefSnapshotV1,
     pub cad: ocs_ifc::CadPlan,
-    pub report: CorrespondenceReport,
+    pub report: FeatureCorrespondenceReport,
 }
 
 /// Bind handle/orientation decisions to the validated FINAL CAD strokes, not
@@ -111,9 +182,11 @@ pub fn stage_reload(
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedReload, String> {
     let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
-    let staged = stage_lines(previous, view, digest, occupied)?;
+    let features = ocs_ifc::comparison::capture_features(slice).map_err(|e| e.to_string())?;
+    let staged = stage_feature_lines(previous, view, Some(features), digest, occupied)?;
     let cad = bind_cad(slice, &staged.packet, &staged.reverse_current)?;
     Ok(StagedReload {
+        reuse_refusal: staged.reuse_refusal,
         packet: staged.packet,
         cad,
         report: staged.report,
@@ -184,6 +257,8 @@ pub fn initial_packet(
         .map(|_| fresh_handle(&mut next, &mut issued, occupied))
         .collect::<Result<Vec<_>, _>>()?;
     let packet = SavedIfcXrefSnapshotV1 {
+        diagnostics: None,
+        features: None,
         schema: 1,
         token: token.into(),
         view,
@@ -203,7 +278,11 @@ pub fn stage_initial(
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedInitial, String> {
     let view = ocs_ifc::comparison::capture_view(slice).map_err(|e| e.to_string())?;
-    let packet = initial_packet(view, digest, token, occupied)?;
+    let mut packet = initial_packet(view, digest, token, occupied)?;
+    packet.features =
+        Some(ocs_ifc::comparison::capture_features(slice).map_err(|e| e.to_string())?);
+    packet.schema = 2;
+    wire::encode_packet(&packet)?;
     let cad = bind_cad(slice, &packet, &BTreeSet::new())?;
     Ok(StagedInitial { packet, cad })
 }

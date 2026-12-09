@@ -1047,8 +1047,8 @@ impl OpenCADStudio {
                 let state = self.dialogs.import_dialogs.ifc_plan.as_ref()?;
                 sized_flow(
                     ex,
-                    if state.upgrades.is_some() { 520 } else { 430 },
-                    if state.upgrades.is_some() { 355 } else { 285 },
+                    430,
+                    285,
                     |flow| crate::ui::window::ifc_plan::view(state, flow),
                 )
             }

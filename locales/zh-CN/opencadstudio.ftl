@@ -12310,3 +12310,52 @@ parcel-cmd =
     .parcel-no-solution-found = No solution found.
     .parcel-unable-to-delete-pi = Unable to delete PI.
     .parcel-parcel-has-no-site = The parcel has no site.
+
+ifc-xref =
+    .section = IFC drawing
+    .used-method = Drawing method
+    .legacy-used = Earlier drawing method
+    .current-used = Current drawing method
+    .legacy-choice = Keep the earlier drawing method
+    .current-choice = Use the new drawing method
+    .new-method = A new version of the drawing method is available.
+    .checking = Checking the IFC source…
+    .inspection-failed = The IFC source could not be checked. The existing drawing is unchanged.
+    .geometry-warning = Openings or boundaries may be inaccurate.
+    .object-warning = { $count ->
+        [one] 1 IFC object may be drawn incorrectly.
+       *[other] { $count } IFC objects may be drawn incorrectly.
+    }
+    .check-boundaries = Check openings and boundaries.
+    .source-warnings = The IFC source contains warnings.
+    .reload-with = Reload with
+    .choose-method = Choose a drawing method…
+    .remember-choice = The applied choice is remembered for this reference and saved with the drawing.
+    .drawing-can-change = The drawing may change. Unproven dimension bindings need reassociation.
+    .will-need-repair = { $count ->
+        [one] 1 dimension will need reassociation.
+       *[other] { $count } dimensions will need reassociation.
+    }
+    .last-values = Their last displayed values are retained until you reconnect them.
+    .need-repair = { $count ->
+        [one] 1 dimension needs reassociation.
+       *[other] { $count } dimensions need reassociation.
+    }
+    .show-dimensions = Show affected dimensions
+    .reassociate = Reassociate dimensions
+    .technical-details = Technical details
+    .point-counts = Unresolved anchor points: { $affected }. Additional points after this reload: { $expected }.
+    .check-source = Check source
+    .apply-reload = Apply and reload
+    .choose-first = Choose a drawing method for “{ $name }” in External References before reloading. The existing drawing is unchanged.
+    .method-applied = The drawing method was applied and remembered for this reference.
+    .geometry-command = IFC openings or boundaries may be inaccurate. See External References for details.
+    .source-changed = The IFC file changed. Check the source again before applying this choice.
+    .stale-review = The reference or its dimensions changed. Check the source again.
+    .no-affected = This reference has no unresolved dimension bindings.
+    .selected = { $count } affected dimensions selected. Use DIMREASSOCIATE to reconnect them.
+    .accepted-warning = The displayed drawing contains warnings.
+    .accepted-details = Warnings saved with the displayed drawing
+    .next-source-details = Source inspected for the next reload
+    .diagnostics-truncated = Additional diagnostic details were omitted to keep the saved report bounded.
+    .snap-advice = Automatic following supports endpoint and midpoint snaps. Other snaps may need reassociation after reloading.

@@ -60,6 +60,11 @@ impl OpenCADStudio {
     /// Shared per-reference status reporting for XRELOAD and XREF Reload.
     /// Extracted verbatim from the XRELOAD arm â€” no behavior change.
     pub(in crate::app) fn report_xref_status(&mut self, info: &crate::io::xref::XrefInfo) {
+        let is_ifc=crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&info.path));
+        if is_ifc && info.diagnostics.iter().any(|d|d==crate::io::xref::ifc_slice::METHOD_CHOICE_REQUIRED) {
+            self.command_line.push_info(&crate::tr!("ifc-xref","choose-first",name=info.name.clone()));
+            return;
+        }
         match info.status {
             crate::io::xref::XrefStatus::Loaded => {
                 self.command_line
@@ -95,9 +100,14 @@ impl OpenCADStudio {
                     .push_info(crate::tf!("XREF  Unloaded (skipped): \"{}\"", info.name).as_ref());
             }
         }
-        if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&info.path)) {
-            for diagnostic in &info.diagnostics {
-                self.command_line.push_warning(diagnostic);
+        if is_ifc && !info.diagnostics.is_empty() {
+            let dimension_count=self.tabs[self.active_tab].scene.session.document.block_records.get(&info.name)
+                .map_or(0,|b|crate::io::xref::ifc_slice::unresolved_dimensions(&self.tabs[self.active_tab].scene.session.document,Some(b.handle)).len());
+            if dimension_count>0 {
+                self.command_line.push_warning(&crate::tr!("ifc-xref","need-repair",count=dimension_count as i64));
+            }
+            if info.diagnostics.iter().any(|d|!d.starts_with("IFC XREF:")) {
+                self.command_line.push_warning(&crate::tr!("ifc-xref","source-warnings"));
             }
         }
     }
@@ -560,12 +570,8 @@ impl OpenCADStudio {
                                 xref_session.as_ref(),
                             );
                             self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
-                            if !upgrades.is_empty() && infos.iter().all(|i|i.status != crate::io::xref::XrefStatus::Loaded) {
-                                self.discard_last_undo_entry(i);
-                                self.offer_ifc_upgrades(i, upgrades);
-                                return Some(self.finish_dispatch(cmd));
-                            }
-                            self.offer_ifc_upgrades(i, upgrades);
+                            let reloaded=infos.iter().any(|info|matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered));
+                            if !reloaded {self.discard_last_undo_entry(i);}
                             // Targeted reload updates only the selected rows.
                             {
                                 let fresh = crate::io::xref::collect_entries_with_prev(
@@ -604,7 +610,7 @@ impl OpenCADStudio {
                                     self.report_xref_status(info);
                                 }
                             }
-                            self.post_ref_op(i);
+                            if reloaded {self.post_ref_op(i);}
                         }
                     } else {
                         self.command_line.push_error(
@@ -2231,16 +2237,8 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
                 base_dir,
             );
             app.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
-            if !upgrades.is_empty()
-                && infos
-                    .iter()
-                    .all(|i| i.status != crate::io::xref::XrefStatus::Loaded)
-            {
-                app.discard_last_undo_entry(i);
-                app.offer_ifc_upgrades(i, upgrades);
-                return Some(app.finish_dispatch(command_text));
-            }
-            app.offer_ifc_upgrades(i, upgrades);
+            let reloaded=infos.iter().any(|info|matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered));
+            if !reloaded {app.discard_last_undo_entry(i);}
             // `resolve_xrefs` re-merges ALL references â€” refresh stat
             // baselines for every currently-Loaded entry so no row
             // reports false Stale.
@@ -2271,7 +2269,7 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             }
             #[cfg(target_arch = "wasm32")]
             app.warn_unresolved_xrefs(&infos);
-            app.post_ref_op(i);
+            if reloaded {app.post_ref_op(i);}
         }
     } else {
         app.command_line.push_error(

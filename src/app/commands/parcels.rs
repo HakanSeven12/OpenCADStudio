@@ -8,10 +8,12 @@ use document::{EntityType, Handle};
 use iced::Task;
 
 use crate::app::{Message, ModalKind, OpenCADStudio};
-use crate::modules::civil::parcel_layout::{ParcelLayoutCommand, Tool, LAYOUT_ADD, LAYOUT_END, LAYOUT_JOIN, LAYOUT_PICK, LAYOUT_TOOL};
+use crate::modules::civil::parcel_layout::{ParcelLayoutCommand, Picks, Step, Tool, LAYOUT_ACCEPT, LAYOUT_ADD, LAYOUT_END, LAYOUT_FREE, LAYOUT_JOIN, LAYOUT_PI, LAYOUT_PICK, LAYOUT_SOLVE, LAYOUT_TOOL};
+use crate::modules::civil::parcel_solve::{self as solve, Frontage, Sizing};
+use glam::{DVec2, DVec3};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RowWindow, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, LayoutMenu, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RowWindow, SitePropsWindow, LAYOUT_PARAMETERS};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -37,6 +39,9 @@ pub struct ParcelDialogs {
     last_radius: f64,
     /// Parcel Union: the destination, then the parcels picked to join it.
     union: Vec<Handle>,
+    /// A slide or swing line solved, waiting for Accept result: the tool,
+    /// its picks, the parcel, the lines and their attachment angle.
+    pending: Option<(Tool, Picks, Handle, Vec<(DVec2, DVec2)>, f64)>,
 }
 
 /// What the layout tools' lot lines and parcels take.
@@ -44,6 +49,8 @@ pub struct ParcelDialogs {
 struct LayoutSettings {
     site: Option<Handle>,
     site_name: String,
+    /// Site Properties of a site the window adds.
+    site_setup: Option<SitePropsWindow>,
     options: c3d::LotLineOptions,
     segment_layer: String,
     labels: Option<(Handle, Handle)>,
@@ -203,7 +210,11 @@ impl OpenCADStudio {
             curve_labels: curve,
             auto_labels: false,
             erase: true,
+            // Measured: objects from references only have nothing to erase.
+            erasable: !self.dialogs.parcel_dialogs.sources.is_empty(),
             error: None,
+            site_props: None,
+            site_setups: Vec::new(),
         };
         let d = &mut self.dialogs.parcel_dialogs;
         d.sites = found.into_iter().map(|s| s.0).collect();
@@ -214,14 +225,16 @@ impl OpenCADStudio {
 
     /// Create Parcel from Objects, the objects picked: the window over
     /// their lot lines.
-    pub(in crate::app) fn start_parcel_from_objects(&mut self, objects: &[Handle]) -> Result<(), String> {
+    pub(in crate::app) fn start_parcel_from_objects(&mut self, objects: &[Handle], xref: &[(Handle, DVec3)]) -> Result<(), String> {
         let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
-        let mut lines = Vec::new();
         // Measured: the lot lines are written last selected first, so the
-        // parcels they close are numbered in that arrangement's face order.
-        for h in objects.iter().rev() {
-            let Some(e) = doc.get_entity(*h) else { continue };
+        // parcels they close are numbered in that arrangement's face order;
+        // objects picked from a reference keep the order of the picks.
+        let mut entities: Vec<EntityType> = objects.iter().rev().filter_map(|h| doc.get_entity(*h).cloned()).collect();
+        entities.extend(xref.iter().filter_map(|(h, p)| xref_object_at(doc, *h, DVec2::new(p.x, p.y))));
+        let mut lines = Vec::new();
+        for e in &entities {
             let mut points = crate::app::civil::vertices(e)?;
             let closed = points.len() > 3 && points.first().map(|p| (p.0.x, p.0.y)) == points.last().map(|p| (p.0.x, p.0.y));
             if closed {
@@ -248,7 +261,9 @@ impl OpenCADStudio {
         if parcels.is_empty() {
             return;
         }
-        let unit = |v: f64| format!("{v:.3}");
+        // Measured: the values show the drawing's unit ("20.000m").
+        let mark = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
+        let unit = |v: f64| format!("{v:.3}{mark}");
         self.dialogs.parcel_dialogs.row = Some(RowWindow {
             parcels,
             offset: unit(20.0),
@@ -280,10 +295,69 @@ impl OpenCADStudio {
                         w.site = k;
                     }
                 }
+                // Measured: Create New opens Site Properties for a site
+                // named "Site" (then "Site 1", ...): elevation 5, mid-ordinate
+                // 0.1, construction layers 0, counters 1.
                 M::NewSite => {
-                    let name = next_site_name(&w.sites);
-                    w.sites.push(name);
-                    w.site = w.sites.len() - 1;
+                    let name = std::iter::once("Site".to_string()).chain((1..).map(|n| format!("Site {n}"))).find(|n| !w.sites.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap_or_default();
+                    w.site_props = Some(SitePropsWindow {
+                        tab: 0,
+                        name,
+                        description: String::new(),
+                        flatten: false,
+                        elevation: "5.000".into(),
+                        tessellation: "0.100".into(),
+                        line_layer: "0".into(),
+                        arc_layer: "0".into(),
+                        spiral_layer: "0".into(),
+                        next_auto: "1".into(),
+                        next_manual: "1".into(),
+                        error: None,
+                    });
+                }
+                M::SiteCancel => w.site_props = None,
+                M::SiteOk => {
+                    if let Some(p) = w.site_props.as_mut() {
+                        let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                        let count = |v: &str| v.trim().parse::<i32>().ok().filter(|v| *v >= 1);
+                        let name = p.name.trim().to_string();
+                        p.error = if name.is_empty() {
+                            Some(crate::t!("The name must be at least one character long.").into_owned())
+                        } else if w.sites.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+                            Some(crate::tf!("The name, {}, is already in use.", name).into_owned())
+                        } else if number(&p.elevation).is_none() || number(&p.tessellation).is_none_or(|v| v <= 0.0) || count(&p.next_auto).is_none() || count(&p.next_manual).is_none() {
+                            Some(crate::t!("Enter a number.").into_owned())
+                        } else {
+                            None
+                        };
+                        if p.error.is_none() {
+                            p.name = name.clone();
+                            let setup = w.site_props.take().unwrap_or_else(|| unreachable!());
+                            w.site_setups.push(setup);
+                            w.sites.push(name);
+                            w.site = w.sites.len() - 1;
+                        }
+                    }
+                }
+                M::SiteTab(_) | M::SiteName(_) | M::SiteDescription(_) | M::SiteDisplay(_) | M::SiteElevation(_) | M::SiteTessellation(_) | M::SiteLineLayer(_) | M::SiteArcLayer(_) | M::SiteSpiralLayer(_) | M::SiteNextAuto(_) | M::SiteNextManual(_) if w.site_props.is_some() => {
+                    let use_flatten = crate::t!("Flatten to elevation").into_owned();
+                    if let Some(p) = w.site_props.as_mut() {
+                        p.error = None;
+                        match &message {
+                            M::SiteTab(t) => p.tab = *t,
+                            M::SiteName(v) => p.name = v.clone(),
+                            M::SiteDescription(v) => p.description = v.clone(),
+                            M::SiteDisplay(v) => p.flatten = *v == use_flatten,
+                            M::SiteElevation(v) => p.elevation = v.clone(),
+                            M::SiteTessellation(v) => p.tessellation = v.clone(),
+                            M::SiteLineLayer(v) => p.line_layer = v.clone(),
+                            M::SiteArcLayer(v) => p.arc_layer = v.clone(),
+                            M::SiteSpiralLayer(v) => p.spiral_layer = v.clone(),
+                            M::SiteNextAuto(v) => p.next_auto = v.clone(),
+                            M::SiteNextManual(v) => p.next_manual = v.clone(),
+                            _ => {}
+                        }
+                    }
                 }
                 M::Style(s) => pick(&w.styles, s, &mut w.style),
                 M::ParcelLayer(s) => w.parcel_layer = s.clone(),
@@ -308,6 +382,14 @@ impl OpenCADStudio {
             }
         }
         match message {
+            M::PickSite | M::PickStyle => {
+                use crate::command::CadCommand;
+                let i = self.active_tab;
+                self.active_modal = None;
+                let c = crate::modules::civil::parcel_layout::DialogPickCommand::new(if matches!(message, M::PickSite) { "site" } else { "style" });
+                self.command_line.push_info(&c.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(c));
+            }
             M::Ok => return self.parcel_create_ok(),
             M::RowOk => self.parcel_row_ok(),
             M::Help(topic) => self.command_line.push_info(
@@ -404,10 +486,12 @@ impl OpenCADStudio {
         Ok(LayoutSettings {
             site: d.sites.get(w.site).copied().filter(|_| w.site < w.existing_sites),
             site_name: w.sites.get(w.site).cloned().unwrap_or_default(),
+            site_setup: w.sites.get(w.site).filter(|_| w.site >= w.existing_sites).and_then(|name| w.site_setups.iter().find(|p| &p.name == name)).cloned(),
             options: c3d::LotLineOptions {
                 parcel_layer: Some(w.parcel_layer.clone()),
                 parcel_style: w.styles.get(w.style).map(|s| Handle::new(s.1)),
                 area_label_style: w.area_labels.get(w.area_label).map(|s| Handle::new(s.1)),
+                attach: None,
             },
             segment_layer: w.segment_layer.clone(),
             labels,
@@ -426,7 +510,24 @@ impl OpenCADStudio {
         let site = match s.site {
             Some(site) => site,
             None => {
-                let site = c3d::add_site(doc, &s.site_name, "").map_err(refused)?;
+                let description = s.site_setup.as_ref().map_or("", |p| p.description.as_str());
+                let site = c3d::add_site(doc, &s.site_name, description).map_err(refused)?;
+                if let Some(p) = &s.site_setup {
+                    let layer = |name: &str| doc.layers.get(name).map_or(Handle::new(0), |l| l.handle);
+                    let number = |v: &str| v.trim().parse::<f64>().unwrap_or(0.0);
+                    let count = |v: &str| v.trim().parse::<i32>().unwrap_or(1);
+                    let settings = c3d::SiteSettings {
+                        flatten: p.flatten,
+                        elevation: number(&p.elevation),
+                        tessellation: number(&p.tessellation),
+                        line_layer: layer(&p.line_layer),
+                        arc_layer: layer(&p.arc_layer),
+                        spiral_layer: layer(&p.spiral_layer),
+                        next_manual: count(&p.next_manual),
+                        next_auto: count(&p.next_auto),
+                    };
+                    c3d::set_site_settings(doc, site, &settings).map_err(refused)?;
+                }
                 s.site = Some(site);
                 site
             }
@@ -510,7 +611,7 @@ impl OpenCADStudio {
     fn parcel_row_ok(&mut self) {
         let i = self.active_tab;
         let Some(w) = self.dialogs.parcel_dialogs.row.clone() else { return };
-        let number = |s: &str| s.trim().trim_end_matches('m').trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let number = |s: &str| s.trim().trim_end_matches(['m', '\'']).trim().parse::<f64>().ok().filter(|v| v.is_finite());
         let (Some(offset), Some(boundary), Some(alignment)) = (number(&w.offset), number(&w.boundary_radius), number(&w.alignment_radius)) else {
             if let Some(w) = self.dialogs.parcel_dialogs.row.as_mut() {
                 w.error = Some(crate::t!("Enter a number.").into_owned());
@@ -594,6 +695,17 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = Some(Box::new(c));
     }
 
+    /// The tool `tool` again at `step` with what it has taken.
+    fn start_parcel_layout_at(&mut self, tool: Tool, step: Step, picks: Picks) {
+        let i = self.active_tab;
+        self.palettes.parcel_layout.current = Some(tool.keyword());
+        let c = ParcelLayoutCommand::at(tool, step, picks, self.dialogs.parcel_dialogs.last_radius);
+        let (prompt, options) = (crate::command::CadCommand::prompt(&c), crate::command::CadCommand::options(&c));
+        self.command_line.push_info(&prompt);
+        self.command_line.set_step_options(options);
+        self.tabs[i].active_cmd = Some(Box::new(c));
+    }
+
     /// A pallet button (or its command form `_PARCELLAYOUT_TOOL <tool>`).
     pub(in crate::app) fn parcel_layout_tool(&mut self, tool: &str) -> Task<Message> {
         if !self.palettes.parcel_layout.open {
@@ -614,7 +726,7 @@ impl OpenCADStudio {
         match Tool::from_keyword(tool) {
             // Measured: the first drawing tool after the pallet opens asks
             // Create Parcels - Layout first.
-            Some(t) if !self.palettes.parcel_layout.settled && !t.picks() => {
+            Some(t) if !self.palettes.parcel_layout.settled && !t.picks() && !matches!(t, Tool::InsertPi | Tool::DeletePi | Tool::BreakPi) => {
                 self.dialogs.parcel_dialogs.resume = Some(t);
                 self.open_parcel_create(ParcelForm::Layout);
             }
@@ -676,6 +788,22 @@ impl OpenCADStudio {
         l.menu = None;
         self.dock_set_open(PanelId::ParcelLayoutTools, false)
     }
+}
+
+fn ring_area(r: &[Vector2]) -> f64 {
+    let n = r.len();
+    (0..n).map(|i| r[i].x * r[(i + 1) % n].y - r[(i + 1) % n].x * r[i].y).sum::<f64>().abs()
+}
+
+fn signed_area(r: &[DVec2]) -> f64 {
+    let n = r.len();
+    (0..n).map(|i| r[i].perp_dot(r[(i + 1) % n])).sum::<f64>()
+}
+
+fn seg_distance(a: DVec2, b: DVec2, p: DVec2) -> f64 {
+    let e = b - a;
+    let t = if e.length_squared() == 0.0 { 0.0 } else { ((p - a).dot(e) / e.length_squared()).clamp(0.0, 1.0) };
+    (a + e * t).distance(p)
 }
 
 /// A quadrant bearing as the layout tools show it (`N90° 00' 00"E`).
@@ -740,6 +868,53 @@ fn piece_distance(piece: &c3d::LotLinePiece, p: Vector2) -> f64 {
             (w[0] + d * t - p).length()
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// The line, arc or polyline inside reference `insert` nearest `p` (in
+/// the drawing's coordinates).
+fn xref_object_at(doc: &document::Document, insert: Handle, p: DVec2) -> Option<EntityType> {
+    // A reference's block refuses the plain explode: its objects, moved
+    // from the block's base point, placed by each reference in turn.
+    fn children(ins: &document::entities::Insert, doc: &document::Document) -> Vec<EntityType> {
+        let Some(br) = doc.block_records.get(&ins.block_name) else { return Vec::new() };
+        let base = match doc.get_entity(br.block_entity_handle) {
+            Some(EntityType::Block(block)) => block.base_point,
+            _ => br.base_point,
+        };
+        let to_base = document::types::Transform::from_translation(base * -1.0);
+        let local: Vec<EntityType> = br
+            .entity_handles
+            .iter()
+            .filter_map(|h| doc.get_entity(*h).cloned())
+            .map(|mut e| {
+                e.as_entity_mut().apply_transform(&to_base);
+                e
+            })
+            .collect();
+        ins.explode(&local)
+    }
+    fn leaves(e: &EntityType, doc: &document::Document, depth: usize, out: &mut Vec<EntityType>) {
+        match e {
+            EntityType::Insert(ins) if depth < 8 => children(ins, doc).iter().for_each(|c| leaves(c, doc, depth + 1, out)),
+            _ if crate::app::civil::vertices(e).is_ok() => out.push(e.clone()),
+            _ => {}
+        }
+    }
+    // A pick may land on the reference or on an object inside it: then
+    // the reference placing that object's block.
+    let e = match doc.get_entity(insert)? {
+        e @ EntityType::Insert(_) => e,
+        picked => {
+            let owner = picked.common().owner_handle;
+            doc.entities().find(|e| matches!(e, EntityType::Insert(i) if doc.block_records.get(&i.block_name).is_some_and(|br| br.handle == owner)))?
+        }
+    };
+    let mut out = Vec::new();
+    leaves(e, doc, 0, &mut out);
+    out.into_iter()
+        .filter_map(|e| crate::entities::curve::entity_curve(&e).map(|c| (ocs_geom::geom2d::closest_point(&c.curve, [p.x, p.y]).distance, e)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, e)| e)
 }
 
 /// The record's class name (`AECC_PARCEL_SEGMENT`, `AECC_PARCEL`).
@@ -866,10 +1041,366 @@ impl OpenCADStudio {
                     }
                 }
             }
+            Tool::SlideEdit | Tool::SwingEdit => {
+                // Measured: a lot line the tools did not attach is passed
+                // over without a word.
+                let doc = &self.tabs[i].scene.session.document;
+                if let Some((segment, _, _)) = self.lot_line_piece_at(picked, p).filter(|(h, _, _)| c3d::lot_line_attachment(doc, *h).is_some()) {
+                    let picks = Picks { line: segment.value(), ..Picks::default() };
+                    self.start_parcel_layout_at(tool, Step::AdjustParcel, picks);
+                    return task;
+                }
+                self.start_parcel_layout_at(tool, Step::AttachedLine, Picks::default());
+                return task;
+            }
+            Tool::InsertPi | Tool::DeletePi | Tool::BreakPi => {
+                let step = match self.lot_line_piece_at(picked, p) {
+                    Some((segment, _, _)) => {
+                        let picks = Picks { line: segment.value(), ..Picks::default() };
+                        self.start_parcel_layout_at(tool, Step::PiPoint, picks);
+                        return task;
+                    }
+                    None => Step::LotLine,
+                };
+                self.start_parcel_layout_at(tool, step, Picks::default());
+                return task;
+            }
             _ => next = Tool::Idle,
         }
         self.start_parcel_layout_command(next);
         task
+    }
+
+    /// The layout parameters the pallet's grid holds.
+    fn layout_sizing(&self) -> Sizing {
+        let v = &self.palettes.parcel_layout.parameters;
+        let number = |k: usize, d: f64| v.get(k).and_then(|t| t.trim_start().split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or(d);
+        let yes = |k: usize| v.get(k).is_none_or(|t| t == "Yes" || t == "On");
+        let d = Sizing::default();
+        Sizing {
+            min_area: number(0, d.min_area),
+            min_frontage: number(1, d.min_frontage),
+            frontage_at_offset: yes(2),
+            frontage_offset: number(3, d.frontage_offset),
+            min_width: number(4, d.min_width),
+            min_depth: number(5, d.min_depth),
+            use_max_depth: yes(6),
+            max_depth: number(7, d.max_depth),
+            automatic: yes(9),
+        }
+    }
+
+    fn parcel_ring(&self, parcel: Handle) -> Option<Vec<DVec2>> {
+        parcel_ring_in(&self.tabs[self.active_tab].scene.session.document, parcel)
+    }
+}
+
+/// A parcel's outline (its largest ring), counterclockwise.
+fn parcel_ring_in(doc: &document::Document, parcel: Handle) -> Option<Vec<DVec2>> {
+    {
+        let Some(EntityType::Extended(x)) = doc.get_entity(parcel) else { return None };
+        let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+        let faces: Vec<i32> = match a.parcel_entries() {
+            Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
+            None => vec![a.parcel_face()?.1],
+        };
+        let Some(EntityType::Extended(site)) = doc.get_entity(Handle::new(a.parcel_site()?)) else { return None };
+        let document::entities::ExtendedEntityData::Arch(sa) = &site.data else { return None };
+        let container = Handle::new(sa.typed_handles().get(5)?.0);
+        let Some(document::objects::ObjectType::Arch(o)) = doc.objects.get(&container) else { return None };
+        let t = o.topology()?;
+        let mut ring: Vec<DVec2> = faces.iter().flat_map(|f| t.face_polylines(*f)).max_by(|a, b| ring_area(a).total_cmp(&ring_area(b)))?.into_iter().map(|p| DVec2::new(p.x, p.y)).collect();
+        if ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
+        }
+        if signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        Some(ring)
+    }
+}
+
+impl OpenCADStudio {
+
+    /// The parcel a pick names: its record, else the one around the point.
+    fn layout_parcel(&self, h: u64, at: DVec2) -> Option<Handle> {
+        self.parcel_at_pick(Handle::new(h), Vector2::new(at.x, at.y))
+    }
+
+    /// A slide or swing line asked for (`_PARCELLAYOUT_SOLVE`): solved,
+    /// then Accept result, or "No solution found." and the parameters'
+    /// question.
+    pub(in crate::app) fn parcel_layout_solve(&mut self, args: &str) {
+        let mut parts = args.split_whitespace();
+        let tool = parts.next().and_then(Tool::from_keyword).unwrap_or(Tool::Idle);
+        let hex = |t: Option<&str>| t.and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0);
+        let parcel_pick = hex(parts.next());
+        let num = |t: Option<&str>| t.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let at = DVec2::new(num(parts.next()), num(parts.next()));
+        let line = hex(parts.next());
+        let (a, b) = (DVec2::new(num(parts.next()), num(parts.next())), DVec2::new(num(parts.next()), num(parts.next())));
+        let how = parts.next().unwrap_or("A").to_string();
+        let (x, y) = (num(parts.next()), num(parts.next()));
+        let picks = Picks { parcel: Some((parcel_pick, glam::DVec3::new(at.x, at.y, 0.0))), line, start: Some(a.extend(0.0)), end: Some(b.extend(0.0)), at: None };
+        let none = |app: &mut Self| {
+            app.command_line.push_info(&crate::t!("No solution found."));
+            app.start_parcel_layout_at(tool, Step::NoSolution, picks);
+        };
+        // Editing, the attached line goes first: the parcel it parts is
+        // solved again as a whole.
+        let edited = (line != 0).then(|| {
+            let mut doc = self.tabs[self.active_tab].scene.session.document.clone();
+            c3d::set_lot_line(&mut doc, Handle::new(line), &[], None).ok().map(|_| doc)
+        }).flatten();
+        let found = match &edited {
+            Some(doc) => c3d::parcel_at(doc, Vector2::new(at.x, at.y)).and_then(|p| parcel_ring_in(doc, p).map(|r| (p, r))),
+            None => self.layout_parcel(parcel_pick, at).and_then(|p| self.parcel_ring(p).map(|r| (p, r))),
+        };
+        let Some((parcel, ring)) = found else { return none(self) };
+        // The frontage's ends on the parcel's boundary.
+        let (Some((fa, _)), Some((fb, _))) = (solve::nearest_on(&ring, a), solve::nearest_on(&ring, b)) else { return none(self) };
+        if fa.distance(fb) < 1e-9 {
+            return none(self);
+        }
+        let f = Frontage { start: fa, end: fb };
+        let sizing = self.layout_sizing();
+        let dir = (fb - fa).normalize();
+        let (lines, angle) = match how.as_str() {
+            "S" => {
+                let swing = DVec2::new(x, y);
+                let l: Vec<(DVec2, DVec2)> = solve::swing_line(&ring, &f, swing, &sizing).into_iter().collect();
+                let angle = l.first().map_or(0.0, |(p, q)| std::f64::consts::FRAC_PI_2 - dir.angle_to(*q - *p));
+                (l, angle)
+            }
+            _ => {
+                // An angle is turned from the frontage; a bearing or azimuth
+                // (D) and a point give the direction itself.
+                let rel = match how.as_str() {
+                    "P" => dir.angle_to(DVec2::new(x, y) - fa),
+                    "D" => dir.angle_to(DVec2::from_angle(x)),
+                    _ => x.to_radians(),
+                };
+                (solve::slide_lines(&ring, &f, rel, &sizing), std::f64::consts::FRAC_PI_2 - rel)
+            }
+        };
+        if lines.is_empty() {
+            return none(self);
+        }
+        self.dialogs.parcel_dialogs.pending = Some((tool, picks, parcel, lines, angle));
+        self.start_parcel_layout_at(tool, Step::Accept, picks);
+    }
+
+    /// Accept result answered: the solved lines are added (or, editing,
+    /// the attached line moves), and the tool asks for the next parcel.
+    pub(in crate::app) fn parcel_layout_accept(&mut self, yes: bool) {
+        let i = self.active_tab;
+        let Some((tool, picks, parcel, lines, angle)) = self.dialogs.parcel_dialogs.pending.take() else {
+            return self.start_parcel_layout_command(Tool::Idle);
+        };
+        if !yes {
+            let step = if matches!(tool, Tool::SwingCreate | Tool::SwingEdit) { Step::Swing } else { Step::Angle };
+            return self.start_parcel_layout_at(tool, step, picks);
+        }
+        {
+            let edit = matches!(tool, Tool::SlideEdit | Tool::SwingEdit);
+            let index = if matches!(tool, Tool::SwingCreate | Tool::SwingEdit) { 4.0 } else { 0.0 };
+            let result = if edit {
+                let segment = Handle::new(picks.line);
+                let run = lines.first().map(|(a, b)| vec![(Vector2::new(a.x, a.y), 0.0), (Vector2::new(b.x, b.y), 0.0)]).unwrap_or_default();
+                self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+                let doc = &mut self.tabs[i].scene.session.document;
+                c3d::set_lot_line(doc, segment, &[(run, false)], Some(angle)).map(|_| ()).map_err(|e| e.to_string())
+            } else {
+                self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+                self.add_attached_lines(i, parcel, &lines, angle, index)
+            };
+            match result {
+                Ok(()) => self.parcel_layout_edited(i),
+                Err(e) => self.command_line.push_error(&e),
+            }
+        }
+        self.start_parcel_layout_at(tool, tool.first_step(), Picks::default());
+    }
+
+    /// Adds attached lot lines on `parcel`'s site with the layout tools'
+    /// settings (Create Parcels - Layout), each attached at `angle`.
+    fn add_attached_lines(&mut self, i: usize, parcel: Handle, lines: &[(DVec2, DVec2)], angle: f64, index: f64) -> Result<(), String> {
+        let doc = &mut self.tabs[i].scene.session.document;
+        let site = match doc.get_entity(parcel) {
+            Some(EntityType::Extended(x)) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) => a.parcel_site().map(Handle::new),
+                _ => None,
+            },
+            _ => None,
+        }
+        .ok_or_else(|| crate::t!("The parcel has no site.").into_owned())?;
+        let settings = self.dialogs.parcel_dialogs.layout.clone();
+        let (layer, mut options) = match &settings {
+            Some(s) => (Some(s.segment_layer.clone()), s.options.clone()),
+            None => (None, c3d::LotLineOptions::default()),
+        };
+        options.attach = Some((angle, index));
+        for (a, b) in lines {
+            let run = [(Vector2::new(a.x, a.y), 0.0), (Vector2::new(b.x, b.y), 0.0)];
+            c3d::add_lot_line_with(doc, site, &run, false, layer.as_deref(), &options).map_err(|e| e.to_string())?;
+        }
+        let l = &mut self.palettes.parcel_layout;
+        l.settled = true;
+        Ok(())
+    }
+
+    /// A free form line (`_PARCELLAYOUT_FREE`): from the attachment point
+    /// on the boundary, square to it or along the direction given, to the
+    /// boundary it meets.
+    pub(in crate::app) fn parcel_layout_free(&mut self, args: &str) {
+        let i = self.active_tab;
+        let mut parts = args.split_whitespace();
+        let num = |t: Option<&str>| t.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let at = DVec2::new(num(parts.next()), num(parts.next()));
+        let how = parts.next().unwrap_or("P").to_string();
+        let (x, y) = (num(parts.next()), num(parts.next()));
+        let tool = Tool::FreeForm;
+        // The parcel whose boundary passes nearest the point.
+        let doc = &self.tabs[i].scene.session.document;
+        let parcels: Vec<Handle> = doc
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Extended(x) => match &x.data {
+                    document::entities::ExtendedEntityData::Arch(a) if a.parcel_site().is_some() => Some(x.common.handle),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let mut best: Option<(f64, Handle, Vec<DVec2>, DVec2, DVec2)> = None;
+        for h in parcels {
+            let Some(ring) = self.parcel_ring(h) else { continue };
+            let Some((q, e)) = solve::nearest_on(&ring, at) else { continue };
+            let inward = e.normalize().perp();
+            let d = match how.as_str() {
+                "A" => DVec2::from_angle(x),
+                "T" => (DVec2::new(x, y) - q).normalize(),
+                _ => inward,
+            };
+            // The parcel the line runs into.
+            if d.dot(inward) <= 1e-12 {
+                continue;
+            }
+            let dist = q.distance(at);
+            if best.as_ref().is_none_or(|b| dist < b.0 - 1e-9) {
+                if let Some(to) = solve::exit(&ring, q, d) {
+                    best = Some((dist, h, ring, q, to));
+                }
+            }
+        }
+        if let Some((_, parcel, ring, q, to)) = best {
+            let e = solve::nearest_on(&ring, q).map_or(DVec2::X, |(_, e)| e.normalize());
+            let angle = std::f64::consts::FRAC_PI_2 - e.angle_to((to - q).normalize());
+            self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+            match self.add_attached_lines(i, parcel, &[(q, to)], angle, 0.0) {
+                Ok(()) => self.parcel_layout_edited(i),
+                Err(e) => self.command_line.push_error(&e),
+            }
+        }
+        self.start_parcel_layout_at(tool, Step::Attach, Picks::default());
+    }
+
+    /// A PI tool's point (`_PARCELLAYOUT_PI`): Insert PI adds a vertex
+    /// there, Delete PI removes the vertex near it ("Unable to delete
+    /// PI." when none is), Break Apart PI parts the line there by the
+    /// distance back along each of its segments.
+    pub(in crate::app) fn parcel_layout_pi(&mut self, args: &str) {
+        let i = self.active_tab;
+        let mut parts = args.split_whitespace();
+        let tool = parts.next().and_then(Tool::from_keyword).unwrap_or(Tool::Idle);
+        let segment = Handle::new(parts.next().and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0));
+        let num = |t: Option<&str>| t.and_then(|v| v.parse::<f64>().ok());
+        let p = DVec2::new(num(parts.next()).unwrap_or(0.0), num(parts.next()).unwrap_or(0.0));
+        let distance = num(parts.next());
+        let picks = Picks { line: segment.value(), ..Picks::default() };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(pieces) = c3d::lot_line_pieces(doc, segment) else { return self.start_parcel_layout_at(tool, Step::LotLine, Picks::default()) };
+        let closed = pieces.len() > 1 && pieces.first().map(|q| q.start) == pieces.last().map(|q| q.end);
+        let mut run: Vec<(DVec2, f64)> = pieces.iter().map(|q| (DVec2::new(q.start.x, q.start.y), q.bulge)).collect();
+        if !closed {
+            if let Some(q) = pieces.last() {
+                run.push((DVec2::new(q.end.x, q.end.y), 0.0));
+            }
+        }
+        // Vertices the tools pick: within the pick box of the point.
+        let tolerance = self.layout_pick_tolerance();
+        let near = run.iter().position(|(v, _)| v.distance(p) <= tolerance);
+        let to_runs = |runs: Vec<(Vec<(DVec2, f64)>, bool)>| runs.into_iter().map(|(r, c)| (r.into_iter().map(|(v, b)| (Vector2::new(v.x, v.y), b)).collect::<Vec<_>>(), c)).collect::<Vec<_>>();
+        let runs = match tool {
+            Tool::InsertPi => {
+                // After the segment nearest the point.
+                let n = run.len();
+                let seg = (0..if closed { n } else { n - 1 }).min_by(|&a, &b| seg_distance(run[a].0, run[(a + 1) % n].0, p).total_cmp(&seg_distance(run[b].0, run[(b + 1) % n].0, p)));
+                seg.map(|k| {
+                    let mut r = run.clone();
+                    r[k].1 = 0.0;
+                    r.insert(k + 1, (p, 0.0));
+                    vec![(r, closed)]
+                })
+            }
+            Tool::DeletePi => near.filter(|_| run.len() > if closed { 3 } else { 2 }).map(|k| {
+                let mut r = run.clone();
+                r.remove(k);
+                if k > 0 {
+                    r[k - 1].1 = 0.0;
+                }
+                vec![(r, closed)]
+            }),
+            _ => near.and_then(|k| {
+                let d = distance?;
+                let n = run.len();
+                let prev = if k > 0 { Some(run[k - 1].0) } else if closed { Some(run[n - 1].0) } else { None };
+                let next = if k + 1 < n { Some(run[k + 1].0) } else if closed { Some(run[0].0) } else { None };
+                let (prev, next) = (prev?, next?);
+                let v = run[k].0;
+                let before = v + (prev - v).normalize() * d;
+                let after = v + (next - v).normalize() * d;
+                if closed {
+                    // Measured: the closed line opens there, from the point
+                    // after the PI round to the one before it.
+                    let mut r: Vec<(DVec2, f64)> = vec![(after, 0.0)];
+                    for j in 1..n {
+                        r.push(run[(k + j) % n]);
+                    }
+                    r.push((before, 0.0));
+                    Some(vec![(r, false)])
+                } else {
+                    let mut first: Vec<(DVec2, f64)> = run[..k].to_vec();
+                    first.push((before, 0.0));
+                    let mut second = vec![(after, 0.0)];
+                    second.extend_from_slice(&run[k + 1..]);
+                    Some(vec![(first, false), (second, false)])
+                }
+            }),
+        };
+        match runs {
+            Some(runs) => {
+                self.push_undo_snapshot(i, "CREATEPARCELBYLAYOUT");
+                let doc = &mut self.tabs[i].scene.session.document;
+                match c3d::set_lot_line(doc, segment, &to_runs(runs), None) {
+                    Ok(_) => self.parcel_layout_edited(i),
+                    Err(e) => self.command_line.push_error(&e.to_string()),
+                }
+            }
+            None if tool == Tool::DeletePi => self.command_line.push_error(&crate::t!("Unable to delete PI.")),
+            None => {}
+        }
+        // Measured: each PI tool asks for the next point on the same line.
+        self.start_parcel_layout_at(tool, Step::PiPoint, picks);
+    }
+
+    /// How near a picked point must lie to a PI: the pick box in drawing
+    /// units.
+    fn layout_pick_tolerance(&self) -> f64 {
+        let i = self.active_tab;
+        let (_, pixels) = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels).max(1.0);
+        f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px
     }
 
     /// Parcel Union's parcels picked (Enter): the union is made and the
@@ -899,12 +1430,99 @@ impl OpenCADStudio {
     }
 }
 
+impl OpenCADStudio {
+    /// Pick from Drawing answered (`site|style [handle]`): the site the
+    /// object lies in, or the parcel's style, becomes the window's; the
+    /// window comes back either way.
+    fn parcel_dialog_pick(&mut self, args: &str) {
+        let i = self.active_tab;
+        let mut parts = args.split_whitespace();
+        let what = parts.next().unwrap_or("");
+        let picked = parts.next().and_then(|h| u64::from_str_radix(h, 16).ok()).map(Handle::new);
+        let doc = &self.tabs[i].scene.session.document;
+        let arch = |h: Handle| match doc.get_entity(h) {
+            Some(EntityType::Extended(x)) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) => Some(a.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let found = picked.and_then(|h| {
+            let a = arch(h)?;
+            match what {
+                "style" => a.parcel_style(),
+                _ if a.dxf_name == "AECC_PARCEL" => a.parcel_site().or_else(|| (a.face_name().is_some()).then_some(h.value())),
+                // A member of a site: the container listing it belongs to the site.
+                _ => doc.objects.values().find_map(|o| match o {
+                    document::objects::ObjectType::Arch(c) if c.site_members().contains(&h.value()) => Some(c.owner.value()),
+                    _ => None,
+                }),
+            }
+        });
+        let d = &mut self.dialogs.parcel_dialogs;
+        if let (Some(w), Some(found)) = (d.create.as_mut(), found) {
+            match what {
+                "style" => {
+                    if let Some(k) = w.styles.iter().position(|s| s.1 == found) {
+                        w.style = k;
+                    }
+                }
+                _ => {
+                    if let Some(k) = d.sites.iter().position(|s| s.value() == found).filter(|k| *k < w.existing_sites) {
+                        w.site = k;
+                    }
+                }
+            }
+        }
+        if self.dialogs.parcel_dialogs.create.is_some() {
+            self.active_modal = Some(ModalKind::ParcelCreate);
+        }
+    }
+}
+
+fn start_dialog_pick(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let i = app.active_tab;
+    app.tabs[i].active_cmd = None;
+    app.parcel_dialog_pick(&command_text[crate::modules::civil::parcel_layout::DIALOG_PICK.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: crate::modules::civil::parcel_layout::DIALOG_PICK, start: start_dialog_pick });
+
 fn start_layout_pick(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let task = app.parcel_layout_pick(&command_text[LAYOUT_PICK.len()..]);
     Some(task.chain(app.finish_dispatch(command_text)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_PICK, start: start_layout_pick });
+
+fn start_layout_solve(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.parcel_layout_solve(&command_text[LAYOUT_SOLVE.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_SOLVE, start: start_layout_solve });
+
+fn start_layout_accept(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.parcel_layout_accept(command_text[LAYOUT_ACCEPT.len()..].trim() != "N");
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_ACCEPT, start: start_layout_accept });
+
+fn start_layout_free(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.parcel_layout_free(&command_text[LAYOUT_FREE.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_FREE, start: start_layout_free });
+
+fn start_layout_pi(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.parcel_layout_pi(&command_text[LAYOUT_PI.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: LAYOUT_PI, start: start_layout_pi });
 
 fn start_layout_join(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.parcel_layout_join();

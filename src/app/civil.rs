@@ -1040,7 +1040,7 @@ impl OpenCADStudio {
                 crate::t!("Feature line edited.").into_owned()
             }
             "CREATEPARCELFROMOBJECTS" => {
-                self.start_parcel_from_objects(&req.objects[0])?;
+                self.start_parcel_from_objects(&req.objects[0], &req.picks[0])?;
                 return Ok(String::new());
             }
             "CREATEPARCELROW" => {

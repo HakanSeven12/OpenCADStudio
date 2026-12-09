@@ -150,14 +150,12 @@ impl OpenCADStudio {
         self.prefs.polar = state.polar_on;
         self.drafting_settings.ortho_mode = state.ortho_on;
         self.prefs.polar_increment_deg = state.polar_increment_deg;
-        let aperture = state
-            .osnap_aperture_input
-            .trim()
-            .parse::<f32>()
-            .ok()
-            .filter(|v| {
-                (crate::snap::MIN_OSNAP_RADIUS_PX..=crate::snap::MAX_OSNAP_RADIUS_PX).contains(v)
-            });
+        let aperture =
+            crate::ui::window::drafting_settings::parse_osnap_aperture(&state.osnap_aperture_input)
+                .filter(|v| {
+                    (crate::snap::MIN_OSNAP_RADIUS_PX..=crate::snap::MAX_OSNAP_RADIUS_PX)
+                        .contains(v)
+                });
         let Some(aperture) = aperture else {
             self.command_line
                 .push_error("OSNAP capture radius must be between 4 and 40 pixels.");

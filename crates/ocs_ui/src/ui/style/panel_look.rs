@@ -432,6 +432,48 @@ pub fn input_danger_style(theme: &Theme, status: text_input::Status) -> text_inp
     }
 }
 
+/// Why `text` does not read as a value of `kind`, as the typed-entry reader
+/// says it; `None` when it reads, and for empty text (the field shows its
+/// placeholder).
+pub fn number_error(text: &str, kind: crate::entities::entry::EntryKind) -> Option<String> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    crate::entities::entry::parse_entry(text, kind)
+        .err()
+        .map(|error| error.to_string())
+}
+
+/// A number box: an input whose text the typed-entry reader reads with
+/// `kind` (arithmetic, and unit names where the kind has a unit). While the
+/// text does not read, the box has a red edge and the reader's reason shows
+/// when the pointer rests on it. The dialog reads the text on OK; until then
+/// the value it holds does not change.
+pub fn number_field<'a, M: Clone + 'a>(
+    placeholder: &str,
+    value: &'a str,
+    kind: crate::entities::entry::EntryKind,
+    width: impl Into<Length>,
+    on: impl Fn(String) -> M + 'a,
+) -> Element<'a, M> {
+    let error = number_error(value, kind);
+    let style: fn(&Theme, text_input::Status) -> text_input::Style = if error.is_some() {
+        input_danger_style
+    } else {
+        input_style
+    };
+    let field = text_input(placeholder, value)
+        .on_input(on)
+        .size(11)
+        .padding([4, 7])
+        .width(width)
+        .style(style);
+    match error {
+        Some(reason) => tooltip(field, tip_box(reason), tooltip::Position::Bottom).into(),
+        None => field.into(),
+    }
+}
+
 pub fn input<'a, M: Clone + 'a>(
     placeholder: &str,
     value: &str,

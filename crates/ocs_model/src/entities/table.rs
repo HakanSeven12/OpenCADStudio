@@ -4465,7 +4465,7 @@ impl PropertyEditable for Table {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        use crate::entities::common::parse_f64;
+        use crate::entities::common::{parse_prop, PropKind};
         use document::entities::table::{
             BreakOptionFlags, CellStateFlags, CellStyle, CellStylePropertyFlags,
         };
@@ -4475,9 +4475,10 @@ impl PropertyEditable for Table {
             && !self.rows.is_empty()
             && !self.columns.is_empty()
         {
-            if let (Some(range), Some(number)) =
-                (prop_cell_range(), parse_f64(value).filter(|n| *n > 0.0))
-            {
+            if let (Some(range), Some(number)) = (
+                prop_cell_range(),
+                parse_prop(value, PropKind::Length).filter(|n| *n > 0.0),
+            ) {
                 let (r0, c0, r1, c1) = widen_to_merged(self, range);
                 let several = range_owner_cells(self, range).len() >= 2;
                 let sizes: Vec<&mut f64> = if field == "tbl_cell_width" {
@@ -4679,7 +4680,7 @@ impl PropertyEditable for Table {
                     if !format_editable {
                         return;
                     }
-                    if let Some(rotation) = parse_f64(value) {
+                    if let Some(rotation) = parse_prop(value, PropKind::Angle) {
                         if let Some(cell) = self.cell_mut(row, column) {
                             let style = cell.style.get_or_insert_with(CellStyle::new);
                             style.rotation = rotation.to_radians();
@@ -4900,7 +4901,12 @@ impl PropertyEditable for Table {
                 _ => {}
             }
         }
-        let Some(number) = parse_f64(value) else {
+        let kind = match field {
+            "tbl_direction" => PropKind::Angle,
+            "tbl_rows" | "tbl_cols" => PropKind::Factor,
+            _ => PropKind::Length,
+        };
+        let Some(number) = parse_prop(value, kind) else {
             if field == "tbl_break_direction" {
                 if !self.break_options.contains(BreakOptionFlags::ENABLE_BREAKS)
                     || self

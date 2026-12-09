@@ -1306,7 +1306,9 @@ impl PropertyEditable for MLine {
             }
             _ => {}
         }
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let Some(v) =
+            crate::entities::common::parse_prop(value, crate::entities::common::PropKind::Factor)
+        else {
             return;
         };
         if field == "ml_scale" {

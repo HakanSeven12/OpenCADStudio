@@ -1427,7 +1427,16 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
 }
 
 pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
-    let f64 = |s: &str| -> Option<f64> { s.trim().parse().ok() };
+    // Each row reads with its kind: a length takes unit names, an angle is in
+    // the drawing's angle unit, a factor has no unit.
+    let kind = match field {
+        "block_rotation" | "text_rotation" => crate::entities::common::PropKind::Angle,
+        "background_scale_factor" | "scale_factor" | "block_scale" | "line_spacing" => {
+            crate::entities::common::PropKind::Factor
+        }
+        _ => crate::entities::common::PropKind::Length,
+    };
+    let f64 = |s: &str| -> Option<f64> { crate::entities::common::parse_prop(s, kind) };
     let value = yes_no_value(field, value);
     let value = value.as_str();
 

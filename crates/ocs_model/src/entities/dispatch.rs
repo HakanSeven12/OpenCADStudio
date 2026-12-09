@@ -168,7 +168,10 @@ pub fn apply_common_prop(entity: &mut EntityType, field: &str, value: &str) {
             };
         }
         "linetype_scale" => {
-            if let Ok(v) = value.trim().parse::<f64>() {
+            if let Some(v) = crate::entities::common::parse_prop(
+                value,
+                crate::entities::common::PropKind::Factor,
+            ) {
                 if v > 0.0 {
                     entity.common_mut().linetype_scale = v;
                 }
@@ -231,7 +234,10 @@ pub fn apply_common_prop(entity: &mut EntityType, field: &str, value: &str) {
             }
         }
         "thickness" => {
-            if let Ok(v) = value.trim().parse::<f64>() {
+            if let Some(v) = crate::entities::common::parse_prop(
+                value,
+                crate::entities::common::PropKind::Length,
+            ) {
                 set_entity_thickness(entity, v);
             }
         }

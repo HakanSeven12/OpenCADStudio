@@ -223,7 +223,15 @@ pub fn parse_flag(value: &str, current: bool) -> bool {
 /// Checks a value typed into an underlay row before it is written. The
 /// messages are the reference's.
 pub fn validate_property(field: &str, value: &str) -> Result<(), &'static str> {
-    let number = || value.trim().parse::<f64>().ok();
+    // A size is a length; contrast, fade, brightness and a scale have no unit.
+    let number = || {
+        let kind = if matches!(field, "ul_width" | "ul_height") {
+            crate::entities::common::PropKind::Length
+        } else {
+            crate::entities::common::PropKind::Factor
+        };
+        crate::entities::common::parse_prop(value, kind)
+    };
     match field {
         // A raster image's Image Adjust rows take the same range.
         "ul_contrast" | "ul_fade" | "ri_bright" | "ri_contrast" | "ri_fade" => match number() {
@@ -246,7 +254,7 @@ pub fn size_to_scale(
     field: &str,
     value: &str,
 ) -> Option<String> {
-    let v = value.trim().parse::<f64>().ok()?;
+    let v = crate::entities::common::parse_prop(value, crate::entities::common::PropKind::Length)?;
     let (w, h) = shown_local_extent(u, document)?;
     let base = match field {
         "ul_width" => w,
@@ -426,7 +434,12 @@ impl PropertyEditable for Underlay {
         if validate_property(field, value).is_err() {
             return;
         }
-        let Some(v) = crate::entities::common::parse_f64(value) else {
+        let kind = match field {
+            "ul_scale" | "ul_contrast" | "ul_fade" => crate::entities::common::PropKind::Factor,
+            "ul_rot" => crate::entities::common::PropKind::Angle,
+            _ => crate::entities::common::PropKind::Length,
+        };
+        let Some(v) = crate::entities::common::parse_prop(value, kind) else {
             return;
         };
         match field {

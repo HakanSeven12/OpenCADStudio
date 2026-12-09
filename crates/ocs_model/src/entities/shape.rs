@@ -305,7 +305,12 @@ impl PropertyEditable for Shape {
             self.style_name = value.to_string();
             return;
         }
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let kind = match field {
+            "shp_rot" | "shp_ob" => crate::entities::common::PropKind::Angle,
+            "shp_xs" | "shp_nx" | "shp_ny" | "shp_nz" => crate::entities::common::PropKind::Factor,
+            _ => crate::entities::common::PropKind::Length,
+        };
+        let Some(v) = crate::entities::common::parse_prop(value, kind) else {
             return;
         };
         match field {

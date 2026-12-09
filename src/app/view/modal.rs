@@ -98,10 +98,24 @@ impl OpenCADStudio {
             Some(K::GradingGroupSelect) => crate::t!("Select Grading Group").into_owned(),
             Some(K::CorridorSurfaces) => crate::t!("Create Corridor Surfaces").into_owned(),
             Some(K::CropSurface) => crate::t!("Create Cropped Surface").into_owned(),
+            // The window's title follows the page it shows over Create
+            // Parcels (measured: each is its own window there).
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.site_props.is_some()) => {
+                format!("{} - {}", crate::t!("Site Properties"), self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.site_props.as_ref()).map_or("", |p| p.name.as_str()))
+            }
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.style_detail.is_some()) => crate::t!("Style Detail").into_owned(),
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.style_edit.as_ref()).and_then(|e| e.design.as_ref()).is_some_and(|d| d.template_edit.is_some()) => {
+                crate::t!("Name Template").into_owned()
+            }
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.style_edit.is_some()) => {
+                format!("{} - {}", crate::t!("Parcel Style"), self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.style_edit.as_ref()).map_or("", |e| e.name.as_str()))
+            }
             Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.form == crate::ui::window::parcel_dialogs::ParcelForm::Layout) => crate::t!("Create Parcels - Layout").into_owned(),
             Some(K::ParcelCreate) => crate::t!("Create Parcels - From objects").into_owned(),
             Some(K::ParcelRow) => crate::t!("Create Right Of Way").into_owned(),
-            Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.site_edit.is_some() => crate::t!("Site Properties").into_owned(),
+            Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.site_edit.is_some() => {
+                format!("{} - {}", crate::t!("Site Properties"), self.dialogs.parcel_dialogs.site_edit.as_ref().map_or("", |(_, p, _)| p.name.as_str()))
+            }
             Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.renumber.as_ref().is_some_and(|w| w.site_only) => crate::t!("Site").into_owned(),
             Some(K::ParcelMisc) => crate::t!("Renumber/Rename Parcels").into_owned(),
             Some(K::PointBlocks) => crate::t!("Create Blocks from COGO Points").into_owned(),

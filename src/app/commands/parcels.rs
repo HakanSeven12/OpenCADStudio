@@ -447,9 +447,38 @@ impl OpenCADStudio {
             }
         }
         match message {
+            M::StyleMenu(StyleList::Marker) => {
+                if let Some(d) = self.parcel_style_design() {
+                    d.marker_menu = !d.marker_menu;
+                }
+            }
             M::StyleMenu(list) => {
                 if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
                     w.style_menu = if w.style_menu == Some(list) { None } else { Some(list) };
+                }
+            }
+            M::StyleTemplateEdit => {
+                if let Some(d) = self.parcel_style_design() {
+                    d.template_edit = Some((d.name_template.clone(), 0));
+                }
+            }
+            M::StyleTemplateText(_) | M::StyleTemplateField(_) | M::StyleTemplateInsert | M::StyleTemplateOk | M::StyleTemplateCancel => {
+                if let Some(d) = self.parcel_style_design() {
+                    match (&message, d.template_edit.as_mut()) {
+                        (M::StyleTemplateText(v), Some(t)) => t.0 = v.clone(),
+                        (M::StyleTemplateField(k), Some(t)) => t.1 = *k,
+                        // Measured: Insert puts `<[field]>` in the name.
+                        (M::StyleTemplateInsert, Some(t)) => {
+                            let field = crate::ui::window::parcel_dialogs::TEMPLATE_FIELDS.get(t.1).copied().unwrap_or("Parcel Number");
+                            t.0.push_str(&format!("<[{field}]>"));
+                        }
+                        (M::StyleTemplateOk, Some(_)) => {
+                            if let Some((text, _)) = d.template_edit.take() {
+                                d.name_template = text;
+                            }
+                        }
+                        _ => d.template_edit = None,
+                    }
                 }
             }
             M::StyleAction(list, action) => return self.parcel_style_action(list, action),
@@ -511,7 +540,8 @@ impl OpenCADStudio {
                     w.style_edit = None;
                 }
             }
-            M::StyleEditOk => self.parcel_style_edit_ok(),
+            M::StyleEditOk => self.parcel_style_edit_ok(true),
+            M::StyleEditApply => self.parcel_style_edit_ok(false),
             M::DetailStyle(name) => {
                 if let Some(d) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_detail.as_mut()) {
                     if let Some(k) = d.names.iter().position(|n| *n == name) {
@@ -533,8 +563,20 @@ impl OpenCADStudio {
                             StyleList::Area => w.area_label = k,
                             StyleList::Line => w.line_label = k,
                             StyleList::Curve => w.curve_label = k,
+                            StyleList::Marker => {
+                                if let Some(design) = w.style_edit.as_mut().and_then(|e| e.design.as_mut()) {
+                                    if let Some(name) = d.names.get(k) {
+                                        design.marker = name.clone();
+                                    }
+                                }
+                            }
                         }
                     }
+                }
+            }
+            M::DetailCancel => {
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    w.style_detail = None;
                 }
             }
             M::SiteOk if self.dialogs.parcel_dialogs.create.is_none() && self.dialogs.parcel_dialogs.site_edit.is_some() => self.parcel_site_edit_ok(true),
@@ -1905,16 +1947,17 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
     let st = c3d::parcel_style_settings(doc, style)?;
     let layer = |h: Handle| doc.layers.iter().find(|l| l.handle == h).map_or_else(|| "0".into(), |l| l.name.clone());
     let linetype = |h: Handle| doc.line_types.iter().find(|l| l.handle == h).map_or_else(|| "ByLayer".into(), |l| l.name.clone());
-    let markers: Vec<(String, u64)> = doc
-        .objects
-        .iter()
-        .filter_map(|(h, o)| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_ROADWAYMARKER_STYLE" => a.decode().strings.first().filter(|n| !n.is_empty()).map(|n| (n.clone(), h.value())),
-            _ => None,
-        })
-        .collect();
-    // A style without a marker style shows "No Markers" (measured).
+    // Measured: the list starts with "_No Markers" (the style record of that
+    // name, or no record at all), the style's marker shown by name.
+    let all = marker_styles(doc);
+    let no_markers = all.iter().find(|m| m.0 == "_No Markers").map(|m| m.1);
+    let markers: Vec<(String, u64)> = all.into_iter().filter(|m| m.0 != "_No Markers").collect();
     let none = crate::t!("No Markers").into_owned();
+    let none_handle = match st.marker_style.value() {
+        0 => 0,
+        h if Some(h) == no_markers => h,
+        _ => no_markers.unwrap_or(0),
+    };
     let marker = markers.iter().find(|m| m.1 == st.marker_style.value()).map_or(none.clone(), |m| m.0.clone());
     let row = |list: usize| -> Vec<StyleRow> {
         st.lists.get(list).map_or_else(Vec::new, |l| {
@@ -1940,16 +1983,20 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
                 // not used (measured: the record's "ANSI31" shows as "user
                 // single", angle 0, scale 1.000).
                 pattern: if h.kind == 0 { crate::t!("user single").into_owned() } else { h.pattern.clone() },
-                angle: format!("{:.4}", h.angle.to_degrees()),
+                angle: with_units(doc, || crate::entities::common::format_angle(h.angle)),
                 scale: "1.000".into(),
             }).collect()
         })
     };
     let mut markers_shown: Vec<String> = vec![none];
-    markers_shown.extend(markers.into_iter().map(|m| m.0));
+    let mut marker_handles = vec![none_handle];
+    for m in markers {
+        markers_shown.push(m.0);
+        marker_handles.push(m.1);
+    }
     Some(StyleDesign {
         observe_fill: st.observe_fill,
-        fill_distance: format!("{:.3}", st.fill_distance),
+        fill_distance: format!("{:.3}{}", st.fill_distance, distance_suffix(doc)),
         name_template: template_text(&st.name_template, true),
         marker,
         markers: markers_shown,
@@ -1958,22 +2005,58 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         hatch: [hatch(4), hatch(5), Vec::new()],
         layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
         linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
+        marker_handles,
+        marker_menu: false,
+        template_edit: None,
     })
+}
+
+/// The drawing's marker styles (named ones), by name and record.
+/// The drawing's marker styles: those of the collection most of them share,
+/// sorted by name as the style lists are.
+fn marker_styles(doc: &document::CadDocument) -> Vec<(String, u64)> {
+    let all: Vec<(String, Handle, Handle)> = doc
+        .objects
+        .iter()
+        .filter_map(|(h, o)| match o {
+            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_ROADWAYMARKER_STYLE" => a.decode().strings.first().filter(|n| !n.is_empty()).map(|n| (n.clone(), *h, a.owner)),
+            _ => None,
+        })
+        .collect();
+    let owner = all.iter().map(|m| m.2).max_by_key(|o| all.iter().filter(|m| m.2 == *o).count());
+    // Records named by a GUID are kept for other styles' use and not listed
+    // (measured).
+    let guid = |n: &str| n.len() == 36 && n.char_indices().all(|(k, c)| if [8, 13, 18, 23].contains(&k) { c == '-' } else { c.is_ascii_hexdigit() });
+    let named: Vec<(String, Handle)> = all.into_iter().filter(|m| Some(m.2) == owner && !guid(&m.0)).map(|m| (m.0, m.1)).collect();
+    sorted(&named)
+}
+
+/// The unit mark a distance of the style window carries (measured: "5.000m"
+/// in a meter drawing; feet `'`).
+fn distance_suffix(doc: &document::CadDocument) -> &'static str {
+    match doc.header.insertion_units {
+        6 => "m",
+        2 => "'",
+        _ => "",
+    }
+}
+
+/// `f` with the units of `doc` (angles and lengths written as it writes them).
+fn with_units<T>(doc: &document::CadDocument, f: impl FnOnce() -> T) -> T {
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    let saved = unit_context();
+    set_unit_context(UnitContext::from_header(&doc.header));
+    let out = f();
+    set_unit_context(saved);
+    out
 }
 
 /// `st` with the window's Design, Section and Display values.
 fn apply_design(doc: &document::CadDocument, mut st: c3d::ParcelStyleSettings, d: &StyleDesign) -> Result<c3d::ParcelStyleSettings, String> {
     st.observe_fill = d.observe_fill;
-    st.fill_distance = d.fill_distance.trim().trim_end_matches('m').parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
+    st.fill_distance = d.fill_distance.trim().trim_end_matches(['m', '\'']).trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
     st.name_template = template_text(&d.name_template, false);
-    st.marker_style = doc
-        .objects
-        .iter()
-        .find_map(|(h, o)| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_ROADWAYMARKER_STYLE" && a.decode().strings.first() == Some(&d.marker) => Some(*h),
-            _ => None,
-        })
-        .unwrap_or(Handle::new(0));
+    st.marker_style = Handle::new(d.markers.iter().position(|m| *m == d.marker).and_then(|k| d.marker_handles.get(k).copied()).unwrap_or(0));
     for (view, list) in [(0, 0), (1, 1), (2, 3)] {
         for (r, (c, _)) in d.rows[view].iter().zip(st.lists[list].iter_mut()) {
             c.visible = r.visible;
@@ -2058,6 +2141,15 @@ impl OpenCADStudio {
             StyleList::Area => (w.area_labels.clone(), w.area_label),
             StyleList::Line => (w.line_labels.clone(), w.line_label),
             StyleList::Curve => (w.curve_labels.clone(), w.curve_label),
+            // The named marker styles; none is picked while the style has
+            // No Markers.
+            StyleList::Marker => match w.style_edit.as_ref().and_then(|e| e.design.as_ref()) {
+                Some(d) => (
+                    d.markers.iter().cloned().zip(d.marker_handles.iter().copied()).skip(1).collect(),
+                    d.markers.iter().position(|m| *m == d.marker).and_then(|k| k.checked_sub(1)).unwrap_or(usize::MAX),
+                ),
+                None => (Vec::new(), usize::MAX),
+            },
         }
     }
 
@@ -2086,9 +2178,15 @@ impl OpenCADStudio {
             StyleList::Area => w.area_label = pick(&area).unwrap_or(w.area_label),
             StyleList::Line => w.line_label = pick(&line).unwrap_or(w.line_label),
             StyleList::Curve => w.curve_label = pick(&curve).unwrap_or(w.curve_label),
+            StyleList::Marker => {}
         }
         (w.styles, w.area_labels, w.line_labels, w.curve_labels) = (styles, area, line, curve);
         self.dialogs.parcel_dialogs.choices = choices;
+    }
+
+    /// The Design, Section and Display settings of the parcel style window.
+    fn parcel_style_design(&mut self) -> Option<&mut StyleDesign> {
+        self.dialogs.parcel_dialogs.create.as_mut()?.style_edit.as_mut()?.design.as_mut()
     }
 
     /// A style button's menu item.
@@ -2104,6 +2202,10 @@ impl OpenCADStudio {
         let free = |base: String| std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} ({n})"))).find(|n| !names.iter().any(|s| s.0.eq_ignore_ascii_case(n))).unwrap_or(base);
         let now = local_stamp(Some(now_secs()));
         let edit = match (list, action) {
+            // Marker styles are only picked here: their own window is not
+            // offered, and a copy written without it is not listed by the
+            // application (measured).
+            (StyleList::Marker, _) => None,
             (_, StyleAction::Pick) => return self.on_parcel_dialog(M::PickStyle),
             // Measured: Create New starts "New Parcel Style", made by the
             // user, without a description.
@@ -2206,13 +2308,17 @@ impl OpenCADStudio {
             .collect();
         if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
             w.style_menu = None;
-            w.style_detail = Some(StyleDetailWindow { list, names: names.into_iter().map(|n| n.0).collect(), infos, current: k, previews, tab: 0 });
+            let current = if k < names.len() { k } else { 0 };
+            if let Some(d) = w.style_edit.as_mut().and_then(|e| e.design.as_mut()) {
+                d.marker_menu = false;
+            }
+            w.style_detail = Some(StyleDetailWindow { list, names: names.into_iter().map(|n| n.0).collect(), infos, current, previews, tab: 0 });
         }
     }
 
     /// The parcel style window's OK: the style is written (a new one added
     /// to the drawing at once, as the application adds it) and picked.
-    fn parcel_style_edit_ok(&mut self) {
+    fn parcel_style_edit_ok(&mut self, close: bool) {
         let i = self.active_tab;
         let Some(e) = self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.style_edit.clone()) else { return };
         let name = e.name.trim().to_string();
@@ -2255,7 +2361,15 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
                 self.finish_parcel_edit(i, &[]);
                 if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
-                    w.style_edit = None;
+                    if close {
+                        w.style_edit = None;
+                    } else if let Some(edit) = w.style_edit.as_mut() {
+                        // Apply: the window stays on the style written, now
+                        // edited in place.
+                        edit.source = h.value();
+                        edit.editing = true;
+                        edit.name = name.clone();
+                    }
                 }
                 self.refresh_style_lists(StyleList::Parcel, h);
             }

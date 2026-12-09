@@ -69,6 +69,8 @@ pub enum StyleList {
     Area,
     Line,
     Curve,
+    /// The parcel segments marker style of the parcel style being edited.
+    Marker,
 }
 
 /// What a style button's menu does (measured: Create New, Copy Current
@@ -115,6 +117,13 @@ pub struct StyleDesign {
     pub hatch: [Vec<StyleHatchRow>; 3],
     pub layers: Vec<String>,
     pub linetypes: Vec<String>,
+    /// The marker styles' records, in `markers`' order (0 for No Markers).
+    pub marker_handles: Vec<u64>,
+    /// Whether the marker style's button menu is open.
+    pub marker_menu: bool,
+    /// Name Template over the Design page: the template and the property
+    /// field Insert puts in it.
+    pub template_edit: Option<(String, usize)>,
 }
 
 /// A component's display in one view direction.
@@ -172,9 +181,10 @@ pub struct StyleDetailWindow {
     pub tab: usize,
 }
 
-/// A parcel style's preview: two lots on a curved road frontage, the lot
-/// lines in the style's segment color, the lots hatched when its area fill
-/// shows.
+/// A parcel style's preview: a square lot with one rounded corner, a road
+/// band crossing it and a diagonal lot line (the sample the application
+/// previews in), the lines in the style's segment color, the lot hatched
+/// when its area fill shows.
 fn style_preview<'a>(color: (u8, u8, u8), fill: bool) -> Element<'a, Message> {
     let (r, g, b) = color;
     let stroke = format!("rgb({r},{g},{b})");
@@ -185,7 +195,7 @@ fn style_preview<'a>(color: (u8, u8, u8), fill: bool) -> Element<'a, Message> {
     };
     let area = if fill { "url(#h)" } else { "none" };
     let doc = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="rgb(33,40,48)"/><defs>{hatch}</defs><g fill="{area}" stroke="{stroke}" stroke-width="1.6"><path d="M30 30 L160 30 L160 128 Q95 150 30 120 Z"/><path d="M160 30 L290 30 L290 112 Q225 142 160 128 Z"/></g><path d="M20 140 Q160 185 300 128" fill="none" stroke="{stroke}" stroke-width="1" stroke-dasharray="6 4" opacity="0.7"/></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 408 214"><rect width="408" height="214" fill="rgb(33,40,48)"/><defs>{hatch}</defs><g fill="none" stroke="{stroke}" stroke-width="1.4"><path d="M100 2 L308 2 L308 212 L150 212 Q100 212 100 162 Z" fill="{area}" stroke-width="1"/><path d="M100 2 C190 70 230 90 260 140 S300 205 308 210"/><path d="M100 57 C170 100 210 120 253 212"/><path d="M308 2 L216 90" stroke-width="1"/></g></svg>"#
     );
     iced::widget::svg(iced::widget::svg::Handle::from_memory(doc.into_bytes())).width(Fill).height(Length::Fixed(200.0)).into()
 }
@@ -217,6 +227,10 @@ pub struct RenumberWindow {
     /// The property field the Insert button puts in the name.
     pub field: usize,
 }
+
+/// The property fields a parcel style's name template takes (measured:
+/// the counter is not one of them).
+pub const TEMPLATE_FIELDS: [&str; 5] = ["Parcel Address", "Parcel Number", "Parcel Site Name", "Parcel Style Name", "Parcel Tax ID"];
 
 /// The counter field of a parcel name.
 pub const NEXT_COUNTER: &str = "<[Next Counter]>";
@@ -419,10 +433,20 @@ pub enum ParcelDialogMsg {
     StyleEditDescription(String),
     StyleEditDescriptionEdit(iced::widget::text_editor::Action),
     StyleEditOk,
+    StyleEditApply,
     StyleEditCancel,
+    /// Name Template: open, its text, its property field, Insert, OK,
+    /// Cancel.
+    StyleTemplateEdit,
+    StyleTemplateText(String),
+    StyleTemplateField(usize),
+    StyleTemplateInsert,
+    StyleTemplateOk,
+    StyleTemplateCancel,
     DetailStyle(String),
     DetailTab(usize),
     DetailClose,
+    DetailCancel,
     RenumberSite(String),
     RenumberPickSite,
     RenumberStart(String),
@@ -570,11 +594,12 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     if let Some(props) = &state.site_props {
         return view_site_props(props, &state.layers, sizing);
     }
-    if let Some(edit) = &state.style_edit {
-        return view_style_edit(edit, sizing);
-    }
+    // Style Detail of the marker style list shows over the parcel style.
     if let Some(detail) = &state.style_detail {
         return view_style_detail(detail, sizing);
+    }
+    if let Some(edit) = &state.style_edit {
+        return view_style_edit(edit, sizing);
     }
     if let Some(which) = state.layer_pick {
         return view_layer_pick(state, which, sizing);
@@ -594,7 +619,7 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
     ]
     .spacing(6)
     .align_y(iced::Center);
-    let style = style_row(state, StyleList::Parcel, choice(picked(&state.styles, state.style), names(&state.styles), ParcelDialogMsg::Style, true), true);
+    let style = style_row(state.style_menu, StyleList::Parcel, choice(picked(&state.styles, state.style), names(&state.styles), ParcelDialogMsg::Style, true), true);
     let site_card = column![
         labelled(t!("Site").into_owned(), site),
         labelled(t!("Parcel style").into_owned(), style),
@@ -614,10 +639,10 @@ pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::
         if !auto {
             l = l.style(muted_style);
         }
-        column![l, style_row(state, which, choice(picked(list, k), names(list), on, auto), auto)].spacing(3)
+        column![l, style_row(state.style_menu, which, choice(picked(list, k), names(list), on, auto), auto)].spacing(3)
     };
     let labels = column![
-        labelled(t!("Area label style").into_owned(), style_row(state, StyleList::Area, choice(picked(&state.area_labels, state.area_label), names(&state.area_labels), ParcelDialogMsg::AreaLabel, true), true)),
+        labelled(t!("Area label style").into_owned(), style_row(state.style_menu, StyleList::Area, choice(picked(&state.area_labels, state.area_label), names(&state.area_labels), ParcelDialogMsg::AreaLabel, true), true)),
         switch_row(t!("Automatically add segment labels").into_owned(), auto, ParcelDialogMsg::AutoLabels),
         row![
             segment_labels(t!("Line segment label style").into_owned(), &state.line_labels, state.line_label, ParcelDialogMsg::LineLabel, StyleList::Line).width(Fill),
@@ -666,8 +691,8 @@ fn view_layer_pick<'a>(state: &'a ParcelCreateWindow, which: usize, sizing: crat
 /// A style list with its button menu (Create New, Copy Current Selection,
 /// Edit Current Selection, Pick from Drawing) and its Style Detail button.
 /// Label styles copy only: their editor (the label style composer) and
-/// their pick are not offered.
-fn style_row<'a>(state: &'a ParcelCreateWindow, list: StyleList, combo: Element<'a, Message>, enabled: bool) -> Element<'a, Message> {
+/// their pick are not offered; marker styles are only picked from the list.
+fn style_row<'a>(menu: Option<StyleList>, list: StyleList, combo: Element<'a, Message>, enabled: bool) -> Element<'a, Message> {
     let tip = |b: iced::widget::Button<'a, Message>, label: &'static str| -> Element<'a, Message> {
         tooltip(b, container(small(t!(label).into_owned())).padding(4).style(container::rounded_box), tooltip::Position::Top).into()
     };
@@ -679,7 +704,7 @@ fn style_row<'a>(state: &'a ParcelCreateWindow, list: StyleList, combo: Element<
     ]
     .spacing(6)
     .align_y(iced::Center);
-    if state.style_menu != Some(list) || !enabled {
+    if menu != Some(list) || !enabled {
         return top.into();
     }
     let parcel = list == StyleList::Parcel;
@@ -694,7 +719,7 @@ fn style_row<'a>(state: &'a ParcelCreateWindow, list: StyleList, combo: Element<
     let menu = container(
         column![
             item("Create New", StyleAction::New, parcel),
-            item("Copy Current Selection", StyleAction::Copy, true),
+            item("Copy Current Selection", StyleAction::Copy, list != StyleList::Marker),
             item("Edit Current Selection", StyleAction::Edit, parcel),
             item("Pick from Drawing", StyleAction::Pick, parcel),
         ]
@@ -708,6 +733,9 @@ fn style_row<'a>(state: &'a ParcelCreateWindow, list: StyleList, combo: Element<
 /// A parcel style's Information: name and description (editable), who
 /// made and last changed it and when.
 fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    if let Some((template, field)) = state.design.as_ref().and_then(|d| d.template_edit.as_ref()) {
+        return view_template_edit(template, *field, sizing);
+    }
     let shown = |label: &'static str, value: &'a str| labelled(t!(label).into_owned(), text_input("", value).size(11).padding([4, 8]).style(field_style));
     let line = |label: String, content: Element<'a, Message>| -> Element<'a, Message> { row![small(label).width(Fill), content].spacing(8).align_y(iced::Center).into() };
     let tabs: &[&str] = if state.design.is_some() { &["Information", "Design", "Section", "Display", "Summary"] } else { &["Information"] };
@@ -751,15 +779,32 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                 ]
                 .spacing(6),
             ),
-            card(t!("Parcel name template").into_owned(), text_input("", &d.name_template).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::StyleTemplate(s)))),
+            card(
+                t!("Parcel name template").into_owned(),
+                row![
+                    text_input("", &d.name_template).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::StyleTemplate(s))),
+                    tooltip(
+                        button(crate::ui::icons::themed(MENU_ICON, 13.0)).on_press(msg(ParcelDialogMsg::StyleTemplateEdit)).style(button_style(false)).padding([3, 7]),
+                        container(small(t!("Name Template").into_owned())).padding(4).style(container::rounded_box),
+                        tooltip::Position::Top,
+                    ),
+                ]
+                .spacing(6)
+                .align_y(iced::Center),
+            ),
         ]
         .spacing(10)
         .into(),
         (Some(d), 2) => card(
             t!("Object Display").into_owned(),
-            line(
+            labelled(
                 t!("Parcel Segments Marker Style").into_owned(),
-                pick_list(Some(d.marker.clone()), d.markers.clone(), |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::StyleMarker(s))).text_size(11).padding([4, 8]).width(Length::Fixed(200.0)).into(),
+                style_row(
+                    d.marker_menu.then_some(StyleList::Marker),
+                    StyleList::Marker,
+                    pick_list(Some(d.marker.clone()), d.markers.clone(), |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::StyleMarker(s))).text_size(11).padding([4, 8]).width(Fill).into(),
+                    true,
+                ),
             ),
         )
         .into(),
@@ -769,44 +814,53 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
             let pick = |current: &'a str, options: Vec<String>, k: usize, f: StyleField, w: f32| -> Element<'a, Message> {
                 pick_list(Some(current.to_string()), options, |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::StyleRowField(k, f, s))).text_size(10).padding([2, 4]).width(Length::Fixed(w)).into()
             };
-            let head = |label: &'static str, w: f32| -> Element<'a, Message> { container(small(t!(label).into_owned()).style(muted_style)).width(Length::Fixed(w)).into() };
-            let mut rows = column![row![head("Component", 110.0), head("Visible", 44.0), head("Layer", 90.0), head("Color", 80.0), head("Linetype", 90.0), head("LT Scale", 56.0), head("Lineweight", 80.0), head("Plot Style", 60.0)].spacing(4)].spacing(3);
-            for (k, r) in d.rows[d.view.min(2)].iter().enumerate() {
-                rows = rows.push(
-                    row![
-                        container(small(t!(r.component.as_str()).into_owned())).width(Length::Fixed(110.0)),
-                        container(iced::widget::toggler(r.visible).on_toggle(move |b| msg(ParcelDialogMsg::StyleVisible(k, b))).size(14.0)).width(Length::Fixed(44.0)),
-                        pick(&r.layer, d.layers.clone(), k, StyleField::Layer, 90.0),
-                        pick(&r.color, STYLE_COLORS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Color, 80.0),
-                        pick(&r.linetype, d.linetypes.clone(), k, StyleField::Linetype, 90.0),
-                        text_input("", &r.scale).size(10).padding([2, 4]).width(Length::Fixed(56.0)).style(field_style).on_input(move |s| msg(ParcelDialogMsg::StyleRowField(k, StyleField::Scale, s))),
-                        pick(&r.lineweight, STYLE_LINEWEIGHTS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Lineweight, 80.0),
-                        container(small(t!("ByBlock").into_owned()).style(muted_style)).width(Length::Fixed(60.0)),
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Center),
-                );
-            }
+            // A component per column, a property per row: every property
+            // shows at the window's width.
+            const LABEL: f32 = 80.0;
+            const CELL: f32 = 96.0;
+            let label = |l: &'static str| -> Element<'a, Message> { container(small(t!(l).into_owned()).style(muted_style)).width(Length::Fixed(LABEL)).into() };
+            let cell = |e: Element<'a, Message>| -> Element<'a, Message> { container(e).width(Length::Fixed(CELL)).into() };
+            let rows = &d.rows[d.view.min(2)];
+            let line_of = |l: &'static str, f: &dyn Fn(usize, &'a StyleRow) -> Element<'a, Message>| -> Element<'a, Message> {
+                let mut r = row![label(l)].spacing(6).align_y(iced::Center);
+                for (k, c) in rows.iter().enumerate() {
+                    r = r.push(cell(f(k, c)));
+                }
+                r.into()
+            };
+            let table = column![
+                line_of("Component", &|_, r| small(t!(r.component.as_str()).into_owned()).into()),
+                line_of("Visible", &|k, r| iced::widget::toggler(r.visible).on_toggle(move |b| msg(ParcelDialogMsg::StyleVisible(k, b))).size(14.0).into()),
+                line_of("Layer", &|k, r| pick(&r.layer, d.layers.clone(), k, StyleField::Layer, CELL)),
+                line_of("Color", &|k, r| pick(&r.color, STYLE_COLORS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Color, CELL)),
+                line_of("Linetype", &|k, r| pick(&r.linetype, d.linetypes.clone(), k, StyleField::Linetype, CELL)),
+                line_of("LT Scale", &|k, r| text_input("", &r.scale).size(10).padding([2, 4]).width(Length::Fixed(CELL)).style(field_style).on_input(move |s| msg(ParcelDialogMsg::StyleRowField(k, StyleField::Scale, s))).into()),
+                line_of("Lineweight", &|k, r| pick(&r.lineweight, STYLE_LINEWEIGHTS.iter().map(|c| t!(*c).into_owned()).collect(), k, StyleField::Lineweight, CELL)),
+                line_of("Plot Style", &|_, _| small(t!("ByBlock").into_owned()).style(muted_style).into()),
+            ]
+            .spacing(4);
             let mut body = column![
                 line(t!("View Direction").into_owned(), pick_list(Some(view), views.clone(), |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::StyleView(views.iter().position(|v| *v == s).unwrap_or(0)))).text_size(11).padding([4, 8]).width(Length::Fixed(160.0)).into()),
-                card(t!("Component display").into_owned(), scrollable(rows).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::new().spacing(6.0)))),
+                card(t!("Component display").into_owned(), table),
             ]
             .spacing(10);
             let hatch = &d.hatch[d.view.min(2)];
             if !hatch.is_empty() {
-                let mut h = column![row![head("Component Type", 120.0), head("Pattern", 100.0), head("Angle", 70.0), head("Scale", 60.0)].spacing(4)].spacing(3);
-                for r in hatch {
-                    h = h.push(
-                        row![
-                            container(small(t!(r.component.as_str()).into_owned())).width(Length::Fixed(120.0)),
-                            container(small(r.pattern.clone())).width(Length::Fixed(100.0)),
-                            container(small(r.angle.clone())).width(Length::Fixed(70.0)),
-                            container(small(r.scale.clone())).width(Length::Fixed(60.0)),
-                        ]
-                        .spacing(4),
-                    );
-                }
-                body = body.push(card(t!("Component hatch display").into_owned(), scrollable(h).direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::new().spacing(6.0)))));
+                let hatch_line = |l: &'static str, f: &dyn Fn(&'a StyleHatchRow) -> String| -> Element<'a, Message> {
+                    let mut r = row![label(l)].spacing(6).align_y(iced::Center);
+                    for h in hatch {
+                        r = r.push(cell(small(f(h)).into()));
+                    }
+                    r.into()
+                };
+                let h = column![
+                    hatch_line("Component Type", &|h| t!(h.component.as_str()).into_owned()),
+                    hatch_line("Pattern", &|h| h.pattern.clone()),
+                    hatch_line("Angle", &|h| h.angle.clone()),
+                    hatch_line("Scale", &|h| h.scale.clone()),
+                ]
+                .spacing(4);
+                body = body.push(card(t!("Component hatch display").into_owned(), h));
             }
             body.into()
         }
@@ -843,6 +897,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
     let footer = row![
         button(text("?").size(12)).on_press(msg(ParcelDialogMsg::Help("style"))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
+        dialog_button(t!("Apply"), msg(ParcelDialogMsg::StyleEditApply), false),
         dialog_button(t!("Cancel"), msg(ParcelDialogMsg::StyleEditCancel), false),
         crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::StyleEditOk)), button::primary),
     ]
@@ -856,6 +911,43 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
     column![row![nav, scrollable(right).height(Fill).width(Fill)].spacing(12).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
+/// Name Template of a parcel style (measured: the property fields without
+/// the counter; Insert puts the field picked in the name).
+fn view_template_edit<'a>(template: &'a str, field: usize, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    let fields: Vec<String> = TEMPLATE_FIELDS.iter().map(|f| t!(*f).into_owned()).collect();
+    let current = fields.get(field).cloned();
+    let shown = fields.clone();
+    let body = column![
+        heading(PARCEL_ICON, t!("Name Template").into_owned(), t!("Parcel name template").into_owned()),
+        card(
+            t!("Name formatting template").into_owned(),
+            column![
+                labelled(
+                    t!("Property fields").into_owned(),
+                    row![
+                        pick_list(current, fields, |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::StyleTemplateField(shown.iter().position(|x| *x == s).unwrap_or(0)))).text_size(11).padding([4, 8]).width(Fill),
+                        button(small(t!("Insert").into_owned())).on_press(msg(ParcelDialogMsg::StyleTemplateInsert)).style(button_style(false)).padding([4, 8]),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
+                ),
+                labelled(t!("Name").into_owned(), text_input("", template).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::StyleTemplateText(s)))),
+            ]
+            .spacing(8),
+        ),
+    ]
+    .spacing(10);
+    let footer = row![
+        button(text("?").size(12)).on_press(msg(ParcelDialogMsg::Help("style"))).style(button_style(false)).padding([5, 11]),
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), msg(ParcelDialogMsg::StyleTemplateCancel), false),
+        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::StyleTemplateOk)), button::primary),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    column![scrollable(body).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
 /// Style Detail: a list's styles and the Information of the one picked.
 fn view_style_detail<'a>(state: &'a StyleDetailWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     let current = state.names.get(state.current).cloned().unwrap_or_default();
@@ -864,7 +956,19 @@ fn view_style_detail<'a>(state: &'a StyleDetailWindow, sizing: crate::ui::modal:
     let [description, created_by, created, modified_by, modified] = info;
     let body = column![
         heading(PARCEL_ICON, t!("Style Detail").into_owned(), current.clone()),
-        labelled(t!("Style").into_owned(), pick_list(Some(current), state.names.clone(), |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::DetailStyle(s))).text_size(11).padding([4, 8]).width(Fill)),
+        {
+            let style: Element<'a, Message> = labelled(t!("Style").into_owned(), pick_list(Some(current), state.names.clone(), |s: &String| s.clone()).on_select(|s| msg(ParcelDialogMsg::DetailStyle(s))).text_size(11).padding([4, 8]).width(Fill));
+            // Measured: the preview list names the style type (Parcel
+            // Style, Marker Style), its only item.
+            match state.list {
+                StyleList::Parcel | StyleList::Marker => {
+                    let kind = t!(if state.list == StyleList::Parcel { "Parcel Style" } else { "Marker Style" }).into_owned();
+                    let preview: Element<'a, Message> = labelled(t!("Preview").into_owned(), pick_list(Some(kind.clone()), vec![kind], |s: &String| s.clone()).text_size(11).padding([4, 8]).width(Fill));
+                    row![column![style].width(Fill), column![preview].width(Fill)].spacing(10).into()
+                }
+                _ => style,
+            }
+        },
         {
             let preview = state.previews.get(state.current).copied().flatten();
             let tabs = if preview.is_some() { vec!["Information", "Preview"] } else { vec!["Information"] };
@@ -884,7 +988,12 @@ fn view_style_detail<'a>(state: &'a StyleDetailWindow, sizing: crate::ui::modal:
         },
     ]
     .spacing(10);
-    let footer = row![Space::new().width(Fill), crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::DetailClose)), button::primary)].spacing(6);
+    let footer = row![
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), msg(ParcelDialogMsg::DetailCancel), false),
+        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::DetailClose)), button::primary),
+    ]
+    .spacing(6);
     column![scrollable(body).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 

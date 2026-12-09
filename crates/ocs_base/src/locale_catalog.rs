@@ -9287,6 +9287,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Insert Next Counter" => Some(("parcel-cmd", "parcel-insert-counter")),
         "user single" => Some(("parcel-cmd", "parcel-user-single")),
         "No Markers" => Some(("parcel-cmd", "parcel-no-markers")),
+        "Name formatting template" => Some(("parcel-cmd", "parcel-name-formatting-template")),
+        "Marker Style" => Some(("parcel-cmd", "parcel-marker-style-kind")),
         "Parcel Address" => Some(("parcel-cmd", "parcel-field-address")),
         "Parcel Number" => Some(("parcel-cmd", "parcel-field-number")),
         "Parcel Site Name" => Some(("parcel-cmd", "parcel-field-site-name")),

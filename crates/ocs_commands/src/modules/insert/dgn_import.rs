@@ -128,6 +128,36 @@ impl std::fmt::Debug for PreparedImport {
     }
 }
 
+/// An import into a new drawing, built off the UI thread from a
+/// [`PreparedImport`]: the drawing the new tab started with, with the
+/// converted objects placed in it, and the scene caches and first view
+/// prepared as an open prepares them, so the UI thread only installs it.
+/// The model and its references stay as read: the references are attached
+/// on the UI thread once the drawing is in.
+#[derive(Clone)]
+pub struct BuiltImport {
+    pub document: document::Document,
+    pub caches: crate::scene::DerivedCaches,
+    /// The model's layer names, each with the name it was placed under.
+    pub layers: HashMap<String, String>,
+    pub import: DgnImport,
+    pub references: Vec<PreparedReference>,
+    /// The model's top-level converted objects (see `place_dgn_import`).
+    pub entities: usize,
+    /// Every entity the import added to the drawing it started from (block
+    /// members included), for the undo step that installs it.
+    pub added: Vec<document::Handle>,
+}
+
+impl std::fmt::Debug for BuiltImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BuiltImport")
+            .field("entities", &self.entities)
+            .field("references", &self.references.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A reference attachment that is placed: the attachment, the file it
 /// names as found beside the host file, and the model it shows. For a
 /// translation, `converted` is the model to write as "<file>-<model>.dwg";

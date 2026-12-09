@@ -55,6 +55,70 @@ pub fn layout_glyph_quads(
     bold: bool,
     text: &str,
 ) -> (Vec<GlyphQuad>, f32) {
+    let solid = atlas.solid_uv();
+    layout_with(
+        &mut |family, ch, bold| atlas.get_or_insert(family, ch, bold),
+        solid,
+        height,
+        rotation,
+        width_factor,
+        oblique_angle,
+        tracking,
+        font_name,
+        bold,
+        text,
+    )
+}
+
+/// [`layout_glyph_quads`] on the process-wide atlas, for text laid out on
+/// many threads at once (tessellation): glyphs come from the thread's copy
+/// of the atlas entries ([`crate::text::sdf_atlas::shared_entry`]), and the
+/// atlas is locked only to bake a glyph that thread has not used yet.
+#[allow(clippy::too_many_arguments)]
+pub fn layout_glyph_quads_shared(
+    height: f32,
+    rotation: f32,
+    width_factor: f32,
+    oblique_angle: f32,
+    tracking: f32,
+    font_name: &str,
+    bold: bool,
+    text: &str,
+) -> (Vec<GlyphQuad>, f32) {
+    // A panic while the atlas was locked poisons it: no text, as when its
+    // callers took the lock themselves.
+    if text.is_empty() || height <= 0.0 || crate::text::sdf_atlas::text_atlas().is_poisoned() {
+        return (vec![], 0.0);
+    }
+    layout_with(
+        &mut crate::text::sdf_atlas::shared_entry,
+        crate::text::sdf_atlas::shared_solid_uv(),
+        height,
+        rotation,
+        width_factor,
+        oblique_angle,
+        tracking,
+        font_name,
+        bold,
+        text,
+    )
+}
+
+/// The layout of [`layout_glyph_quads`], with the atlas lookup and the
+/// atlas's solid texel given.
+#[allow(clippy::too_many_arguments)]
+fn layout_with(
+    entry: &mut dyn FnMut(&str, char, bool) -> Option<crate::text::sdf_atlas::AtlasEntry>,
+    solid: [f32; 2],
+    height: f32,
+    rotation: f32,
+    width_factor: f32,
+    oblique_angle: f32,
+    tracking: f32,
+    font_name: &str,
+    bold: bool,
+    text: &str,
+) -> (Vec<GlyphQuad>, f32) {
     if text.is_empty() || height <= 0.0 {
         return (vec![], 0.0);
     }
@@ -85,7 +149,6 @@ pub fn layout_glyph_quads(
     const STRIKE_Y: f32 = 4.5;
     const DECO_HALF: f32 = 0.35;
 
-    let solid = atlas.solid_uv();
     let face = Face::resolve(font_name);
     let mut cursor_x = 0.0f32;
     let mut quads = Vec::new();
@@ -139,7 +202,7 @@ pub fn layout_glyph_quads(
                 continue;
             }
         };
-        match atlas.get_or_insert(font_name, ch, bold) {
+        match entry(font_name, ch, bold) {
             Some(e) => {
                 let (lo, hi) = (e.plane_min, e.plane_max);
                 quads.push(GlyphQuad {
@@ -315,6 +378,57 @@ mod tests {
             "decoration must not move the pen: {under_adv} vs {plain_adv}"
         );
         assert!(plain_adv > 0.0, "two glyphs advance the pen");
+    }
+
+    /// The layout tessellation uses, from the thread's copy of the shared
+    /// atlas's entries, is the layout over the locked atlas, quad for quad.
+    #[test]
+    fn the_shared_layout_is_the_locked_one() {
+        let text = "Parc. 1234/5 \\LOK\\l";
+        loop {
+            let generation = crate::text::sdf_atlas::generation();
+            let locked = {
+                let mut atlas = crate::text::sdf_atlas::text_atlas().lock().unwrap();
+                layout_glyph_quads(&mut atlas, 10.0, 0.3, 0.8, 0.1, 1.0, "txt", false, text)
+            };
+            let shared = layout_glyph_quads_shared(10.0, 0.3, 0.8, 0.1, 1.0, "txt", false, text);
+            // Another test reset the atlas meanwhile: its UVs moved, try again.
+            if crate::text::sdf_atlas::generation() != generation {
+                continue;
+            }
+            assert_eq!(locked.1, shared.1, "the same advance");
+            assert_eq!(locked.0.len(), shared.0.len());
+            assert!(locked.0.len() > 5);
+            for (a, b) in locked.0.iter().zip(&shared.0) {
+                assert_eq!(a.corners, b.corners);
+                assert_eq!(a.uv_min, b.uv_min);
+                assert_eq!(a.uv_max, b.uv_max);
+                assert_eq!(a.pen, b.pen);
+            }
+            break;
+        }
+    }
+
+    /// A reset of the shared atlas drops a thread's copies: the glyph comes
+    /// back from the atlas as it is baked again.
+    #[test]
+    fn a_reset_drops_the_threads_copies() {
+        use crate::text::sdf_atlas::{generation, reset_font_entries, shared_entry, text_atlas};
+        let _ = shared_entry("txt", 'Q', false).expect("baked");
+        loop {
+            reset_font_entries();
+            let after_reset = generation();
+            // A glyph baked first after the reset moves to the atlas's start.
+            let _ = shared_entry("txt", 'W', false);
+            let copy = shared_entry("txt", 'Q', false).expect("baked again");
+            let atlas = text_atlas().lock().unwrap().get_or_insert("txt", 'Q', false).unwrap();
+            if generation() != after_reset {
+                continue;
+            }
+            assert_eq!(copy.uv_min, atlas.uv_min, "the copy is the atlas's entry now");
+            assert_eq!(copy.uv_max, atlas.uv_max);
+            break;
+        }
     }
 
     #[test]

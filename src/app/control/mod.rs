@@ -1913,16 +1913,33 @@ impl OpenCADStudio {
         let previous = self.active_tab;
         let target = self.control.pending.as_ref().and_then(|p| p.document_id);
         if let Some(doc) = target {
-            let Some(i) = self.tabs.iter().position(|t| t.id == doc) else {
-                self.command_line
-                    .push_error(crate::t!("Automation target document closed").as_ref());
-                return Task::none();
-            };
-            self.active_tab = i;
+            match self.tabs.iter().position(|t| t.id == doc) {
+                Some(i) => self.active_tab = i,
+                // A DGN import built for a new drawing that was closed
+                // meanwhile still arrives: it opens another new drawing.
+                None if matches!(
+                    &msg,
+                    Message::ImportDialog(
+                        crate::ui::window::import_dialogs::ImportDialogMsg::DgnBuilt(..)
+                    )
+                ) => {}
+                None => {
+                    self.command_line
+                        .push_error(crate::t!("Automation target document closed").as_ref());
+                    return Task::none();
+                }
+            }
         }
         self.control.routing = true;
         let task = self.update(msg);
         self.control.routing = false;
+        // The step named the drawing the request goes on with
+        // (`control_follow_document`): it stays the active one.
+        let followed = self
+            .control
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.document_id != target);
         let mut moved_to_new_tab = false;
         if let Some(pending) = self.control.pending.as_mut() {
             let op = pending.request["op"].as_str();
@@ -1938,10 +1955,21 @@ impl OpenCADStudio {
                 moved_to_new_tab = op == Some("dgn_import");
             }
         }
-        if target.is_some() && !moved_to_new_tab && previous < self.tabs.len() {
+        if target.is_some() && !moved_to_new_tab && !followed && previous < self.tabs.len() {
             self.active_tab = previous;
         }
         self.control_track(task)
+    }
+
+    /// The pending request goes on with drawing `i` (a DGN import that went
+    /// into another new drawing than the one it was built for): its state
+    /// and result describe that drawing, which stays the active one.
+    pub(in crate::app) fn control_follow_document(&mut self, i: usize) {
+        let id = self.tabs[i].id;
+        if let Some(pending) = self.control.pending.as_mut() {
+            pending.document_id = Some(id);
+            self.active_tab = i;
+        }
     }
     pub(super) fn control_task_done(&mut self, id: &str) {
         if let Some(p) = self.control.pending.as_mut().filter(|p| p.id == id) {

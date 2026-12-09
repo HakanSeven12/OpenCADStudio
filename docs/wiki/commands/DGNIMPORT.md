@@ -28,6 +28,7 @@ The interactive dialog exposes the same choice for V7 files as the **V7 text cod
 ## Notes
 - When [`FILEDIA`](FILEDIA-System-Variable) is 0, `DGNIMPORT` uses the command-line form.
 - [`DGNIMPORTMODE`](DGNIMPORTMODE-System-Variable) sets the target the dialog starts with.
+- An import into a new drawing opens the drawing at once and fills it when the import is built, so the window stays responsive with large files. If that drawing is edited, saved or closed before then, the import opens in another new drawing.
 - V7 files name no text code page. The default decoding is Windows-1252; Czech and Slovak Czech files (and other Western/Central European pages) need the explicit code page above.
 - You can also open DGN files through [`IMPORT`](IMPORT-Command).
 - Invalid or unsupported DGN files are rejected with a message.

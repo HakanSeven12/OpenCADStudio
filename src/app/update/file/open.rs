@@ -594,12 +594,50 @@ impl OpenCADStudio {
         self.plot_ui.plot_window = None;
     }
 
+    /// Installs the caches built off the UI thread beside the document tab
+    /// `i` now holds (an open's, or a DGN import's into a new drawing):
+    /// fills, images, meshes, object data and, when prepared, the first
+    /// view's wires and indexes. Returns the sheet preparation still to run,
+    /// with the epochs its result is matched against.
+    pub(in crate::app) fn install_derived_caches(
+        &mut self,
+        i: usize,
+        mut caches: crate::scene::DerivedCaches,
+    ) -> Option<(Box<crate::scene::SheetPrewarmJob>, u64, u64)> {
+        self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
+        self.tabs[i].scene.display_settings.local_center = caches.local_center;
+        self.tabs[i].scene.models.hatches = caches.hatches;
+        self.tabs[i].scene.models.images = caches.images;
+        self.tabs[i].scene.models.meshes = caches.meshes;
+        self.tabs[i].scene.models.block_meshes = caches.block_meshes;
+        // The caches hold the meshes at the default VSEDGESMOOTH.
+        self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
+        self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
+        self.tabs[i].scene.caches.object_data_cache = caches.object_data;
+        let prepared_geometry = caches.prepared_geometry.take();
+        // Invalidate the wire cache so the new document is tessellated.
+        self.tabs[i].scene.bump_geometry();
+        let mut pending_sheet_job = None;
+        if let Some(mut prepared) = prepared_geometry {
+            let sheet_job = prepared.sheet_job.take();
+            let sheet_ready = prepared.sheet_ready.take();
+            self.tabs[i].scene.install_prepared_open_geometry(prepared);
+            let scene = &self.tabs[i].scene;
+            let (epoch, block_epoch) = (scene.epochs.geometry_epoch, scene.epochs.block_epoch);
+            if let Some(ready) = sheet_ready {
+                scene.install_prepared_sheet(*ready, epoch, block_epoch);
+            }
+            pending_sheet_job = sheet_job.map(|job| (job, epoch, block_epoch));
+        }
+        pending_sheet_job
+    }
+
     pub(in crate::app) fn on_file_opened(
         &mut self,
         name: String,
         path: std::path::PathBuf,
         doc: document::Document,
-        mut caches: crate::scene::DerivedCaches,
+        caches: crate::scene::DerivedCaches,
         ifccad_session: Option<ocs_save::IfccadSession>,
     ) -> Task<Message> {
         // If the user clicked Cancel while the parser was running, the
@@ -884,31 +922,7 @@ impl OpenCADStudio {
         );
 
         // Caches were built on the background thread inside open_path().
-        self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
-        self.tabs[i].scene.display_settings.local_center = caches.local_center;
-        self.tabs[i].scene.models.hatches = caches.hatches;
-        self.tabs[i].scene.models.images = caches.images;
-        self.tabs[i].scene.models.meshes = caches.meshes;
-        self.tabs[i].scene.models.block_meshes = caches.block_meshes;
-        // The open built the meshes at the default VSEDGESMOOTH.
-        self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
-        self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
-        self.tabs[i].scene.caches.object_data_cache = caches.object_data;
-        let prepared_geometry = caches.prepared_geometry.take();
-        // Invalidate the wire cache so the new document is tessellated.
-        self.tabs[i].scene.bump_geometry();
-        let mut pending_sheet_job = None;
-        if let Some(mut prepared) = prepared_geometry {
-            let sheet_job = prepared.sheet_job.take();
-            let sheet_ready = prepared.sheet_ready.take();
-            self.tabs[i].scene.install_prepared_open_geometry(prepared);
-            let scene = &self.tabs[i].scene;
-            let (epoch, block_epoch) = (scene.epochs.geometry_epoch, scene.epochs.block_epoch);
-            if let Some(ready) = sheet_ready {
-                scene.install_prepared_sheet(*ready, epoch, block_epoch);
-            }
-            pending_sheet_job = sheet_job.map(|job| (job, epoch, block_epoch));
-        }
+        let pending_sheet_job = self.install_derived_caches(i, caches);
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());

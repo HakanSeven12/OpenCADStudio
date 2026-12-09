@@ -1595,6 +1595,10 @@ pub(super) struct PendingHistorySnapshot {
     pub(super) held: bool,
     /// The node graph when a graph evaluation opened this step.
     pub(super) graph_before: Option<crate::ui::node_graph::GraphUndo>,
+    /// Entities that came in with a document put in place inside this step
+    /// (see `note_entities_added`): the recorder sees only edits made
+    /// through the document, so the step records these as added.
+    pub(super) added_by_replacement: Vec<Handle>,
 }
 
 #[cfg(test)]

@@ -714,36 +714,8 @@ impl OpenCADStudio {
         names.dedup_by_key(|n| n.to_ascii_uppercase());
         // The grid follows the current table style's text: rows as the
         // TABLE command sizes them, columns scaled from the 0.18 default.
-        let style = crate::app::annotation_data::current_table_style(doc);
-        let heights = crate::modules::annotate::table_cmd::row_heights_for(
-            style.as_ref().map(|c| &c.style),
-            ["Header", "Data", "Data"],
-            false,
-            true,
-            names.len(),
-            1,
-        );
-        let data_height = heights.last().copied().unwrap_or(0.36);
-        let k = (data_height / 0.36).max(1e-6);
-        let mut table = document::entities::TableBuilder::new(names.len() + 1, 2)
-            .at(document::types::Vector3::new(point[0], point[1], point[2]))
-            .row_height(data_height)
-            .column_width(3.6 * k)
-            .build();
-        table.set_column_width(1, 1.08 * k);
-        for (row, h) in table.rows.iter_mut().zip(&heights) {
-            row.height = *h;
-        }
-        table.table_style_handle = style.map(|c| c.handle);
-        // As the reference writes it: no title row, data rows centred
-        // (table and cell overrides), header cells without overrides.
-        table.value_flags = 22;
-        table.legacy_style_override = Some(document::entities::table::LegacyTableStyleOverride {
-            flags: 0x10001,
-            title_suppressed: Some(true),
-            row_alignments: vec![5],
-            ..Default::default()
-        });
+        let mut table =
+            crate::app::annotation_data::styled_grid_table(doc, point, names.len(), &[3.6, 1.08]);
         table.set_cell_text(0, 0, "Item");
         table.set_cell_text(0, 1, "Count");
         for (r, name) in names.iter().enumerate() {
@@ -756,22 +728,7 @@ impl OpenCADStudio {
                 cell.cell_type = document::entities::table::CellType::Text;
             }
         }
-        for (r, row) in table.rows.iter_mut().enumerate() {
-            for cell in &mut row.cells {
-                if let Some(content) = cell.contents.first_mut().filter(|c| c.value.flags != 1) {
-                    content.value.flags = 6;
-                }
-                if r == 0 {
-                    cell.flag = 0x40000;
-                } else {
-                    cell.flag = 0x40001;
-                    let mut style = document::entities::CellStyle::new();
-                    style.override_flags = 0x01;
-                    style.alignment = 5;
-                    cell.style = Some(style);
-                }
-            }
-        }
+        crate::app::annotation_data::finish_grid_cells(&mut table);
         let codes: Vec<String> = names
             .iter()
             .map(|n| self.block_field_code(i, n, &CountKey::default()))

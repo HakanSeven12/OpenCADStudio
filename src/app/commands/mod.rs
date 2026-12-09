@@ -92,6 +92,7 @@ mod surface_list;
 mod import_points;
 mod process_linework;
 pub(super) mod point_tools;
+mod point_table;
 pub(crate) mod surfaces;
 pub(crate) mod parcels;
 mod dem_files;

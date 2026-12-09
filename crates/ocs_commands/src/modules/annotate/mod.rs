@@ -30,6 +30,7 @@ pub mod mleader_cmd;
 pub mod mleader_edit;
 pub mod mtext;
 pub mod ordinate_dim;
+pub mod point_table_cmd;
 pub mod qdim;
 pub mod radius_dim;
 pub mod table_cmd;

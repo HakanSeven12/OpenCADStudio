@@ -4115,6 +4115,11 @@ impl Scene {
         // current. Standard stays available for imperial work.
         self.session.document.header.measurement = 1;
         self.session.document.header.insertion_units = 6;
+        // And the metric template's limits, an A3 sheet from the origin:
+        // ZOOM All, and the view a new drawing opens on, show the origin at
+        // the lower left (#4517).
+        self.session.document.header.model_space_limits_min = document::types::Vector2::new(0.0, 0.0);
+        self.session.document.header.model_space_limits_max = document::types::Vector2::new(420.0, 297.0);
         // Its solids are drawn with eight isolines.
         self.session.document.header.isolines = 8;
         let iso = crate::scene::creation_style::ensure_iso_dim_style(&mut self.session.document);

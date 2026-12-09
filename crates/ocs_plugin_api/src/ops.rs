@@ -360,7 +360,6 @@ pub const OP_COMMANDS: &str = "ops.commands@1";
 pub const MAX_COMMANDS: usize = 256;
 
 /// The control op that grants a plugin its read budget (stage S03d). Each
-/// The control op that grants a plugin its read budget (stage S03d). Each
 /// item carries the row, byte and window sizes it wants
 /// (`requested_rows`, `requested_bytes`, `window_ms`, each an unsigned
 /// number above zero) and the host answers with the grant it holds from

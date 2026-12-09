@@ -1208,3 +1208,38 @@ fn drawn_thumbnail(path: &Path) -> Option<iced::widget::image::Handle> {
         rgba,
     ))
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use crate::app::{Message, OpenCADStudio};
+    use crate::ui::window::block_palette::{BlockPaletteMsg, OptionMsg};
+
+    fn send(app: &mut OpenCADStudio, option: OptionMsg) {
+        let _ = app.update(Message::BlockPalette(BlockPaletteMsg::Option(option)));
+    }
+
+    #[test]
+    fn the_insert_options_read_scales_as_factors_and_the_angle_in_degrees() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        // A drawing that shows grads: the option angle is still degrees.
+        let i = app.active_tab;
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .header
+            .angular_unit_format = 2;
+        send(&mut app, OptionMsg::X("=3/2".into()));
+        assert_eq!(app.block_dialogs.block_palette.options.x, 1.5);
+        send(&mut app, OptionMsg::X("2m".into()));
+        assert_eq!(
+            app.block_dialogs.block_palette.options.x, 1.5,
+            "a scale has no unit"
+        );
+        send(&mut app, OptionMsg::Angle("45".into()));
+        assert_eq!(app.block_dialogs.block_palette.options.angle, 45.0);
+        send(&mut app, OptionMsg::Angle("100g".into()));
+        assert!((app.block_dialogs.block_palette.options.angle - 90.0).abs() < 1e-9);
+    }
+}

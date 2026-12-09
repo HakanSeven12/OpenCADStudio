@@ -1169,10 +1169,11 @@ impl OpenCADStudio {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// A press on a host-paged table row's key cell: the second press on
-    /// the same row within the double-click window activates the row (the
-    /// owner plugin receives the `activate` action with the row object's
-    /// reference and kind).
+    /// A press on a host-paged table row's key cell: a press that does not
+    /// fire the double-click window selects the row (the owner plugin
+    /// receives the `select` action with the row object's reference and
+    /// kind); the second press on the same row within the window still
+    /// activates the row (`activate` as before).
     pub(crate) fn host_table_row_clicked(
         &mut self,
         panel_id: &str,

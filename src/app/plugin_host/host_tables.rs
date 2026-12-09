@@ -1383,11 +1383,13 @@ impl<'a> HostSession<'a> {
         self.host_table_publish(panel_id, control_id);
     }
 
-    /// A press on a row's key cell. The second press on the same row within
-    /// the double-click window activates the row: the owner plugin receives
-    /// the `activate` panel action with the row object's reference and its
-    /// registered kind. A row whose key is no registered object activates
-    /// nothing.
+    /// A press on a row's key cell. A press that does not fire the
+    /// double-click window reports its row to the owner plugin as a
+    /// `select` panel action; the second press on the same row within the
+    /// window activates the row as before: the owner plugin receives the
+    /// `activate` panel action. Either action carries the row object's
+    /// reference and its registered kind. A row whose key is no registered
+    /// object reports nothing, on a click and on a double click alike.
     pub(crate) fn host_table_row_clicked(
         &mut self,
         plugin_id: &str,
@@ -1398,9 +1400,6 @@ impl<'a> HostSession<'a> {
         let activated = self
             .app
             .list_double_click(format!("host_table:{panel_id}:{control_id}"), row_index);
-        if !activated {
-            return;
-        }
         let Some(key) = self
             .app
             .host_table_state(panel_id, control_id)
@@ -1417,12 +1416,13 @@ impl<'a> HostSession<'a> {
         let Some(kind_id) = kind_id else {
             return;
         };
+        let action = if activated { "activate" } else { "select" };
         crate::plugin::v4_support::publish_panel_action_to_plugin(
             Some(plugin_id),
             None,
             panel_id.to_owned(),
             control_id.to_owned(),
-            "activate".to_owned(),
+            action.to_owned(),
             Some(DialogValue::Fields(HashMap::from([
                 (
                     "ref".to_owned(),

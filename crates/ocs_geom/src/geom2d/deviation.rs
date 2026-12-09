@@ -162,6 +162,10 @@ impl Curve {
         let mut out: Vec<[f64; 2]> = Vec::new();
         for (index, segment) in self.segments().into_iter().enumerate() {
             let mut points = segment.tessellate_within(tolerance);
+            // A clockwise arc piece runs from the segment's end to its start.
+            if self.segment_reversed(index) {
+                points.reverse();
+            }
             if let (Some(first), Some(vertex)) =
                 (points.first_mut(), polyline.vertices.get(index))
             {
@@ -620,6 +624,40 @@ mod tests {
         }
         assert_eq!(points.first(), Some(&[0.0, 0.0]));
         assert_eq!(points.last(), Some(&[200.0, 0.0]));
+    }
+
+    #[test]
+    fn a_clockwise_bulge_is_walked_from_its_start_to_its_end() {
+        // A clockwise half turn from (0,0) over (1,1) to (2,0).
+        let polyline = Curve::Polyline(Polyline {
+            vertices: vec![
+                PolylineVertex {
+                    position: [0.0, 0.0],
+                    bulge: -1.0,
+                },
+                PolylineVertex {
+                    position: [2.0, 0.0],
+                    bulge: 0.0,
+                },
+            ],
+            closed: false,
+        });
+        let points = polyline.tessellate_within(0.05);
+        assert!(points.len() > 3, "{points:?}");
+        assert_eq!(points.first(), Some(&[0.0, 0.0]));
+        assert_eq!(points.last(), Some(&[2.0, 0.0]));
+        // Along that arc x only grows, and no chord jumps across it.
+        for pair in points.windows(2) {
+            assert!(pair[1][0] > pair[0][0], "{points:?}");
+            assert!(
+                Vec2::from(pair[0]).distance(Vec2::from(pair[1])) < 1.0,
+                "{points:?}"
+            );
+        }
+        assert!(
+            worst_sag(&polyline, &points) <= 0.05 * 1.000_001,
+            "{points:?}"
+        );
     }
 
     /// A NURBS half-circle, which has a known answer to measure against.

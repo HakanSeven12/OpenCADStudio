@@ -106,7 +106,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "c330a92d4f5e38a2f38d64d14a0b807bf52c61e205986f5e85aafce2a70cc7eb";
+const TOOL_SCHEMA_DIGEST: &str = "8483d1ecf6aa3eda41a2443f609ea0110c42493515bc343e075aa5bf11271cf5";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

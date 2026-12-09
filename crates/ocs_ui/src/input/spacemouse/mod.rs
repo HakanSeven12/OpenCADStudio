@@ -327,7 +327,7 @@ impl Hash for Service {
 }
 impl Service {
     pub fn status(&self) -> Status {
-        if !cfg!(any(windows, target_os = "linux", test)) {
+        if !cfg!(any(windows, target_os = "linux", test, feature = "test-hooks")) {
             return Status::Unsupported;
         }
         self.0

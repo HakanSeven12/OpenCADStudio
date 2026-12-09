@@ -501,15 +501,11 @@ pub fn handle_plugin_request(
         } else {
             host.register_panel_for_plugin(plugin_id, panel)
         }),
-        // The v7 request keeps its map payload; the transport with no
-        // identity keeps the unowned panel calls, as ShowDialog does.
-        UpdatePanel { panel_id, values } => PluginResponse::PanelUpdated(
-            if plugin_id.is_empty() {
-                host.update_panel_values(&panel_id, values)
-            } else {
-                host.update_panel_values_for_plugin(plugin_id, &panel_id, values)
-            },
-        ),
+        UpdatePanel { panel_id, values } => PluginResponse::PanelUpdated(if plugin_id.is_empty() {
+            host.update_panel(&panel_id, values)
+        } else {
+            host.update_panel_for_plugin(plugin_id, &panel_id, values)
+        }),
         // API v51: the payload carries the two optional direct-edit fields
         // beside the values; a host that predates the fields answers through
         // the v7 path above.
@@ -1148,7 +1144,7 @@ mod tests {
         let values = HashMap::from([("length".to_owned(), DialogValue::Text("2.5".to_owned()))]);
 
         // The trait keeps the map-taking call the plugin already makes.
-        assert!(host.update_panel_values("panel", values.clone()));
+        assert!(host.update_panel("panel", values.clone()));
         // The extended call, which the plugin does not implement, forwards
         // to it with the values and drops the two direct-edit fields.
         assert!(host.update_panel_values_extended(

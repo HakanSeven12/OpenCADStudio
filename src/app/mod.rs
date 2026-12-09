@@ -3736,7 +3736,7 @@ impl OpenCADStudio {
         explicit_plugin_id: Option<String>,
     ) {
         // A host-paged table is a dock-panel binding: a modal dialog that
-        // carries one opens with the control in place of a note, and no
+        // carries one opens with a note in place of the control, and no
         // page is ever served for it.
         for control in &def.rows {
             for control in &control.controls {
@@ -3749,7 +3749,6 @@ impl OpenCADStudio {
                                  a dock panel, not in a dialog",
                                 def.title
                             );
-                            return;
                         }
                         ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }

@@ -2176,7 +2176,8 @@ impl<'a> FormControlView<'a> {
                     )
                     .size(11)
                     .into(),
-                }            }
+                }
+            }
         }
     }
 }

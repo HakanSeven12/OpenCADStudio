@@ -2632,30 +2632,6 @@ pub trait HostApi {
         self.update_panel(panel_id, values)
     }
 
-    /// Update the control values of a panel (the v7 call, kept name-for-name
-    /// and byte-for-byte): the value map every plugin since v7 sends. The two
-    /// optional direct-edit fields of API v51 (`cell_errors`, `kpis`) travel
-    /// on [`Self::update_panel_values_extended`] instead.
-    fn update_panel_values(
-        &mut self,
-        panel_id: &str,
-        values: std::collections::HashMap<String, crate::dialog::DialogValue>,
-    ) -> bool {
-        self.update_panel(panel_id, values)
-    }
-
-    /// [`Self::update_panel_values`] for the transport's authenticated
-    /// owner. The default keeps the legacy values behavior — through the
-    /// authenticated legacy path.
-    fn update_panel_values_for_plugin(
-        &mut self,
-        plugin_id: &str,
-        panel_id: &str,
-        values: std::collections::HashMap<String, crate::dialog::DialogValue>,
-    ) -> bool {
-        self.update_panel_for_plugin(plugin_id, panel_id, values)
-    }
-
     /// Toggle only a panel owned by the authenticated caller.
     fn toggle_panel_for_plugin(
         &mut self,
@@ -2963,7 +2939,7 @@ pub trait HostApi {
     /// Update a panel with the two optional direct-edit fields
     /// (`cell_errors`, `kpis`) of API v51 beside the values (additive;
     /// appended at the ABI tail). The default drops the two fields and
-    /// answers through [`Self::update_panel_values`]: a host that predates
+    /// answers through [`Self::update_panel`]: a host that predates
     /// the fields has no place to show them, and a plugin that does not
     /// implement this call keeps compiling.
     fn update_panel_values_extended(
@@ -2971,7 +2947,7 @@ pub trait HostApi {
         panel_id: &str,
         values: crate::dialog::UpdatePanelValues,
     ) -> bool {
-        self.update_panel_values(panel_id, values.values)
+        self.update_panel(panel_id, values.values)
     }
 
     /// [`Self::update_panel_values_extended`] for the transport's
@@ -2983,7 +2959,7 @@ pub trait HostApi {
         panel_id: &str,
         values: crate::dialog::UpdatePanelValues,
     ) -> bool {
-        self.update_panel_values_for_plugin(plugin_id, panel_id, values.values)
+        self.update_panel_for_plugin(plugin_id, panel_id, values.values)
     }
 }
 

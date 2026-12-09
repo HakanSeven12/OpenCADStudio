@@ -172,6 +172,97 @@ fn clip_path(ops: &mut Vec<Op>, rings: Vec<Vec<[f32; 2]>>) {
     });
 }
 
+/// JPEG quality for photographs at a plot quality.
+fn photo_jpeg_quality(quality: PlotQuality) -> u8 {
+    match quality {
+        PlotQuality::Low => 75,
+        PlotQuality::Normal => 85,
+        PlotQuality::High => 92,
+    }
+}
+
+/// Whether 8-bit RGB pixels look like a photograph: many distinct colours
+/// in an even sample. Line art, scans of drawings and flat logos have few
+/// and stay lossless; so do small images, where JPEG gains little.
+fn looks_photographic(rgb: &[u8]) -> bool {
+    let count = rgb.len() / 3;
+    if count < 128 * 128 {
+        return false;
+    }
+    let samples = 16_384.min(count);
+    let step = count / samples;
+    let mut seen = std::collections::HashSet::with_capacity(samples);
+    for i in 0..samples {
+        let p = &rgb[i * step * 3..i * step * 3 + 3];
+        seen.insert(u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]));
+    }
+    seen.len() * 8 >= samples
+}
+
+/// Re-encode the photographic RGB images of `lo` as JPEG at `quality`, when
+/// that is smaller than their Flate stream. An image with a soft mask keeps
+/// it: the mask is its own stream and stays lossless.
+fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
+    for object in lo.objects.values_mut() {
+        let Ok(stream) = object.as_stream_mut() else {
+            continue;
+        };
+        let dict = &stream.dict;
+        let name_is = |key: &[u8], value: &[u8]| {
+            dict.get(key)
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == value)
+        };
+        let number = |key: &[u8]| dict.get(key).and_then(lopdf::Object::as_i64).ok();
+        if !name_is(b"Subtype", b"Image")
+            || !name_is(b"ColorSpace", b"DeviceRGB")
+            || !name_is(b"Filter", b"FlateDecode")
+            || number(b"BitsPerComponent") != Some(8)
+        {
+            continue;
+        }
+        let size = |key: &[u8]| number(key).and_then(|v| u32::try_from(v).ok());
+        let (Some(width), Some(height)) = (size(b"Width"), size(b"Height")) else {
+            continue;
+        };
+        let Ok(rgb) = stream.decompressed_content() else {
+            continue;
+        };
+        if rgb.len() != width as usize * height as usize * 3 || !looks_photographic(&rgb) {
+            continue;
+        }
+        let mut jpeg = Vec::new();
+        let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
+            .encode(&rgb, width, height, image::ExtendedColorType::Rgb8);
+        if encoded.is_err() || jpeg.len() >= stream.content.len() {
+            continue;
+        }
+        stream
+            .dict
+            .set("Filter", lopdf::Object::Name(b"DCTDecode".to_vec()));
+        stream.dict.remove(b"DecodeParms");
+        stream.set_content(jpeg);
+    }
+}
+
+/// RGBA pixels as opaque RGB, through the brightness/contrast table `lut`
+/// and blended `fade` percent toward paper white.
+fn opaque_rgb(rgba: &[u8], lut: Option<&[u8; 256]>, fade: u8) -> Vec<u8> {
+    let fade = u16::from(fade.min(100));
+    let mut out = Vec::with_capacity(rgba.len() / 4 * 3);
+    for pixel in rgba.chunks_exact(4) {
+        for &channel in &pixel[..3] {
+            let c = lut.map_or(channel, |lut| lut[usize::from(channel)]);
+            out.push(if fade == 0 {
+                c
+            } else {
+                ((u16::from(c) * (100 - fade) + 255 * fade + 50) / 100) as u8
+            });
+        }
+    }
+    out
+}
+
 /// Pixel dimensions that keep the image at most `target_dpi` when drawn at
 /// `effective_dpi`. Returns the input unchanged when already within target
 /// (or when a dimension would collapse), so native quality never resamples.
@@ -184,15 +275,212 @@ fn downsample_target(width: u32, height: u32, effective_dpi: f64, target_dpi: u3
     (scaled(width), scaled(height))
 }
 
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct ImageResourceKey {
+    source: usize,
+    size: [u32; 2],
+    paper_fade: u8,
+    region: Option<[u32; 4]>,
+}
+
+type ImageResources = std::collections::HashMap<ImageResourceKey, printpdf::XObjectId>;
+
+/// One tile of a region-decoded image read again for a plot: the file pixels
+/// (`[x, y, w, h]`, top-left origin), the output size and the tile's quad in
+/// paper millimetres.
+struct RegionPrintTile {
+    source_rect: [u32; 4],
+    size: [u32; 2],
+    corners: [[f64; 2]; 4],
+}
+
+/// Longest side of one region print tile, in output pixels.
+const REGION_PRINT_TILE: u32 = 2048;
+/// Most output pixels of the box of one region-decoded placement on one sheet; past it
+/// the plot takes a lower resolution for that image.
+const REGION_PRINT_MAX_PIXELS: f64 = 256.0 * 1024.0 * 1024.0;
+
+/// Whether the axis-aligned box `[l, b, r, t]` and the triangle `tri` overlap
+/// (separating axes: the box's two and the triangle's three edge normals).
+fn box_meets_triangle([l, b, r, t]: [f64; 4], tri: [[f64; 2]; 3]) -> bool {
+    let corners = [[l, b], [r, b], [r, t], [l, t]];
+    let separated = |axis: [f64; 2]| {
+        let project = |p: &[f64; 2]| p[0] * axis[0] + p[1] * axis[1];
+        let (bmin, bmax) = corners
+            .iter()
+            .map(project)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+                (lo.min(x), hi.max(x))
+            });
+        let (tmin, tmax) = tri
+            .iter()
+            .map(project)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+                (lo.min(x), hi.max(x))
+            });
+        bmax < tmin || tmax < bmin
+    };
+    if separated([1.0, 0.0]) || separated([0.0, 1.0]) {
+        return false;
+    }
+    (0..3).all(|i| {
+        let (p, q) = (tri[i], tri[(i + 1) % 3]);
+        !separated([q[1] - p[1], p[0] - q[0]])
+    })
+}
+
+/// The tiles a region-decoded placement is read in for a plot at `target_dpi`: the part
+/// of the image inside its clip, the plot's clips and the plot window, at the
+/// plot resolution up to the file's own pixels, cut in tiles of at most
+/// [`REGION_PRINT_TILE`] pixels; tiles wholly outside the image's clip are left
+/// out, so a clip along a diagonal route reads only the strip. `None` when
+/// the image has no region decoder or the plot needs no more pixels than it already has.
+fn region_print_tiles(
+    plot: &PlotImage,
+    paper_scale: f64,
+    target_dpi: u32,
+    plot_window: Option<[[f64; 2]; 4]>,
+) -> Option<Vec<RegionPrintTile>> {
+    plot.region_adjustments?;
+    let image = &plot.image;
+    let (file_width, file_height) =
+        ocs_model::media::region_decoder::region_decoder(&image.file_path)
+            .map(|(_, info)| (info.width, info.height))?;
+    let corner =
+        |i: usize| {
+            glam::DVec2::from_array([0, 1].map(|axis| {
+                f64::from(image.corners[i][axis]) + f64::from(image.corners_low[i][axis])
+            }))
+        };
+    let origin = corner(0);
+    let (u, v) = (corner(1) - origin, corner(3) - origin);
+    let det = u.perp_dot(v);
+    let max_span = u.length().max(v.length());
+    if !det.is_finite() || det == 0.0 || (corner(2) - origin - u - v).length() > max_span * 1e-5 {
+        return None;
+    }
+    let uv = |point: [f64; 2]| {
+        let p = glam::DVec2::from_array(point) - origin;
+        [p.perp_dot(v) / det, u.perp_dot(p) / det]
+    };
+    let bounds = |points: &mut dyn Iterator<Item = [f64; 2]>| {
+        points.fold([1.0_f64, 1.0, 0.0, 0.0], |[x0, y0, x1, y1], [x, y]| {
+            [x0.min(x), y0.min(y), x1.max(x), y1.max(y)]
+        })
+    };
+    let [mut x0, mut y0, mut x1, mut y1] = bounds(
+        &mut image
+            .verts
+            .iter()
+            .map(|v| [f64::from(v.uv[0]), 1.0 - f64::from(v.uv[1])]),
+    );
+    for clip in plot
+        .clips
+        .iter()
+        .map(Vec::as_slice)
+        .chain(plot_window.as_ref().map(|p| &p[..]))
+    {
+        let [l, b, r, t] = bounds(&mut clip.iter().copied().map(uv));
+        (x0, y0, x1, y1) = (x0.max(l), y0.max(b), x1.min(r), y1.min(t));
+    }
+    (x0, y0, x1, y1) = (x0.max(0.0), y0.max(0.0), x1.min(1.0), y1.min(1.0));
+    if !(x1 > x0 && y1 > y0) {
+        return None;
+    }
+    let (fw, fh) = (f64::from(file_width), f64::from(file_height));
+    let axis = |lo: f64, hi: f64, size: f64| {
+        // Include a source pixel on either side for filtering at a clip edge.
+        (
+            (lo.mul_add(size, -1.0).floor().max(0.0)) as u32,
+            (hi.mul_add(size, 1.0).ceil().min(size)) as u32,
+        )
+    };
+    let (left, right) = axis(x0, x1, fw);
+    let (top, bottom) = axis(1.0 - y1, 1.0 - y0, fh);
+    let (width, height) = (right - left, bottom - top);
+    let (fraction_x, fraction_y) = (f64::from(width) / fw, f64::from(height) / fh);
+    let pixels_per_mm = f64::from(target_dpi) * paper_scale / 25.4;
+    let out_width = (u.length() * fraction_x * pixels_per_mm)
+        .ceil()
+        .clamp(1.0, f64::from(width));
+    let out_height = (v.length() * fraction_y * pixels_per_mm)
+        .ceil()
+        .clamp(1.0, f64::from(height));
+    // A guard for a huge sheet at a high DPI, not a quality cap: tiles keep
+    // each decode small, and tiles outside the clip are not read.
+    let reduction = (REGION_PRINT_MAX_PIXELS / (out_width * out_height))
+        .sqrt()
+        .min(1.0);
+    let (out_w, out_h) = (
+        (out_width * reduction).floor().max(1.0) as u32,
+        (out_height * reduction).floor().max(1.0) as u32,
+    );
+    if f64::from(out_w) <= f64::from(image.width) * fraction_x * 1.05
+        && f64::from(out_h) <= f64::from(image.height) * fraction_y * 1.05
+    {
+        return None;
+    }
+    // The image's own clip, in picture UV (y up), to leave out empty tiles.
+    let triangles: Vec<[[f64; 2]; 3]> = image
+        .verts
+        .chunks_exact(3)
+        .map(|tri| {
+            std::array::from_fn(|i| [f64::from(tri[i].uv[0]), 1.0 - f64::from(tri[i].uv[1])])
+        })
+        .collect();
+    // File pixels per output pixel along each axis.
+    let (step_x, step_y) = (
+        f64::from(width) / f64::from(out_w),
+        f64::from(height) / f64::from(out_h),
+    );
+    let edges = |out: u32, step: f64, start: u32, len: u32| -> Vec<(u32, u32, u32)> {
+        // (first file pixel, file pixels, output pixels) of each tile; one
+        // file pixel of overlap with the next tile hides seams between draws.
+        (0..out.div_ceil(REGION_PRINT_TILE))
+            .map(|i| {
+                let o0 = i * REGION_PRINT_TILE;
+                let o1 = (o0 + REGION_PRINT_TILE).min(out);
+                let s0 = (f64::from(o0) * step).floor() as u32;
+                let s1 = ((f64::from(o1) * step).ceil() as u32 + u32::from(o1 < out)).min(len);
+                let n = (f64::from(s1 - s0) / step).round().max(1.0) as u32;
+                (start + s0, s1 - s0, n)
+            })
+            .collect()
+    };
+    let columns = edges(out_w, step_x, left, width);
+    let rows = edges(out_h, step_y, top, height);
+    let mut tiles = Vec::new();
+    for &(y, h, oh) in &rows {
+        for &(x, w, ow) in &columns {
+            let (l, r) = (f64::from(x) / fw, f64::from(x + w) / fw);
+            let (b, t) = (1.0 - f64::from(y + h) / fh, 1.0 - f64::from(y) / fh);
+            if !triangles
+                .iter()
+                .any(|tri| box_meets_triangle([l, b, r, t], *tri))
+            {
+                continue;
+            }
+            tiles.push(RegionPrintTile {
+                source_rect: [x, y, w, h],
+                size: [ow, oh],
+                corners: [[l, b], [r, b], [r, t], [l, t]]
+                    .map(|[x, y]| (origin + u * x + v * y).to_array()),
+            });
+        }
+    }
+    Some(tiles)
+}
+
 fn emit_image(
     doc: &mut PdfDocument,
-    resources: &mut std::collections::HashMap<(usize, u32, u32), printpdf::XObjectId>,
+    resources: &mut ImageResources,
     ops: &mut Vec<Op>,
     plot: &PlotImage,
     ox: f64,
     oy: f64,
     scale: f32,
     options: PdfPlotOptions,
+    plot_window: Option<[[f64; 2]; 4]>,
 ) -> Result<(), String> {
     let image = &plot.image;
     let expected_byte_count = (image.width as usize)
@@ -235,8 +523,140 @@ fn emit_image(
     // / MM_TO_PT and × the page CTM `scale` give on-paper mm.
     let mut width = image.width;
     let mut height = image.height;
+    // With plot transparency on the existing image opacity supplies the fade.
+    // Otherwise blend only IMAGE fade toward paper white in the pixels.
+    let paper_fade = if options.transparency {
+        0
+    } else {
+        plot.raster_fade.min(100)
+    };
+    let source = std::sync::Arc::as_ptr(&image.pixels) as usize | usize::from(!image.use_alpha);
     let mut pixels: std::borrow::Cow<[u8]> = std::borrow::Cow::Borrowed(image.pixels.as_slice());
-    if let Some(target) = options.raster_dpi.or(options.quality.target_dpi()) {
+    let target_dpi = options.raster_dpi.or(options.quality.target_dpi());
+    let resource_key = |size, region| ImageResourceKey {
+        source,
+        size,
+        paper_fade,
+        region,
+    };
+    // An image with a region decoder is read again from its file at the plot resolution, in
+    // tiles; the image as shown is the fallback when a tile cannot be read.
+    let mut region_tiles: Vec<(printpdf::XObjectId, [[f32; 2]; 4])> = Vec::new();
+    if let Some([brightness, contrast]) = plot.region_adjustments {
+        let dpi = target_dpi.unwrap_or(if options.quality == PlotQuality::High {
+            600
+        } else {
+            300
+        });
+        if let Some(tiles) = region_print_tiles(plot, f64::from(scale), dpi, plot_window) {
+            let lut = ([brightness, contrast] != [50, 50]).then(|| {
+                ocs_model::media::image_source::brightness_contrast_lut(brightness, contrast)
+            });
+            for tile in &tiles {
+                let key = resource_key(tile.size, Some(tile.source_rect));
+                let id = match resources.get(&key) {
+                    Some(id) => id.clone(),
+                    None => {
+                        let Some(decoded) = ocs_model::media::region_decoder::decode_region(
+                            &image.file_path,
+                            tile.source_rect,
+                            (tile.size[0], tile.size[1]),
+                        ) else {
+                            region_tiles.clear();
+                            break;
+                        };
+                        let rgb = opaque_rgb(&decoded.pixels, lut.as_ref(), paper_fade);
+                        let id = printpdf::XObjectId::new();
+                        doc.resources.xobjects.map.insert(
+                            id.clone(),
+                            printpdf::XObject::Image(printpdf::RawImage {
+                                pixels: printpdf::RawImageData::U8(rgb),
+                                width: decoded.width as usize,
+                                height: decoded.height as usize,
+                                data_format: printpdf::RawImageFormat::RGB8,
+                                tag: Vec::new(),
+                            }),
+                        );
+                        resources.insert(key, id.clone());
+                        id
+                    }
+                };
+                let corners = tile.corners.map(|[x, y]| {
+                    [
+                        ((x + ox) * f64::from(MM_TO_PT)) as f32,
+                        ((y + oy) * f64::from(MM_TO_PT)) as f32,
+                    ]
+                });
+                region_tiles.push((id, corners));
+            }
+        }
+    }
+    if !region_tiles.is_empty() {
+        ops.push(Op::SaveGraphicsState);
+        if options.transparency && image.opacity < 1.0 {
+            let alpha = image.opacity.clamp(0.0, 1.0);
+            let gs = doc.add_graphics_state(
+                ExtendedGraphicsState::default()
+                    .with_current_fill_alpha(alpha)
+                    .with_current_stroke_alpha(alpha),
+            );
+            ops.push(Op::LoadGraphicsState { gs });
+        }
+        for clip in &plot.clips {
+            clip_path(
+                ops,
+                vec![clip
+                    .iter()
+                    .map(|p| {
+                        [
+                            ((p[0] + ox) * MM_TO_PT as f64) as f32,
+                            ((p[1] + oy) * MM_TO_PT as f64) as f32,
+                        ]
+                    })
+                    .collect()],
+            );
+        }
+        // The image's own clip, then every tile mapped onto its quad.
+        clip_path(
+            ops,
+            image
+                .verts
+                .chunks_exact(3)
+                .map(|tri| {
+                    tri.iter()
+                        .map(|vertex| to_page(vertex.pos, vertex.pos_low))
+                        .collect()
+                })
+                .collect(),
+        );
+        for (id, c) in region_tiles {
+            let (u, v) = (
+                [c[1][0] - c[0][0], c[1][1] - c[0][1]],
+                [c[3][0] - c[0][0], c[3][1] - c[0][1]],
+            );
+            ops.push(Op::SaveGraphicsState);
+            ops.push(Op::SetTransformationMatrix {
+                matrix: printpdf::CurTransMat::Raw([u[0], u[1], v[0], v[1], c[0][0], c[0][1]]),
+            });
+            let (w, h) = match doc.resources.xobjects.map.get(&id) {
+                Some(printpdf::XObject::Image(raw)) => (raw.width as f32, raw.height as f32),
+                _ => (1.0, 1.0),
+            };
+            ops.push(Op::UseXobject {
+                id,
+                transform: printpdf::XObjectTransform {
+                    dpi: Some(72.0),
+                    scale_x: Some(1.0 / w),
+                    scale_y: Some(1.0 / h),
+                    ..Default::default()
+                },
+            });
+            ops.push(Op::RestoreGraphicsState);
+        }
+        ops.push(Op::RestoreGraphicsState);
+        return Ok(());
+    }
+    if let Some(target) = target_dpi {
         let dist =
             |a: [f32; 2], b: [f32; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
         let width_edge = dist(corners[0], corners[1]);
@@ -252,11 +672,8 @@ fn emit_image(
             // The same image placed repeatedly (a title block on every layout)
             // resamples once: an existing XObject at the target dims means
             // only the draw transform below is new work.
-            let already_embedded = resources.contains_key(&(
-                std::sync::Arc::as_ptr(&image.pixels) as usize | usize::from(!image.use_alpha),
-                w,
-                h,
-            ));
+            let already_embedded =
+                needs_resample && resources.contains_key(&resource_key([w, h], None));
             if needs_resample && !already_embedded {
                 if let Some(buffer) =
                     image::RgbaImage::from_raw(width, height, image.pixels.as_ref().clone())
@@ -280,28 +697,30 @@ fn emit_image(
     // The low bit (free: the pixel buffer is aligned) keeps the opaque copy
     // of a picture apart from its transparent one. Keyed on the final
     // (post-resample) dims: the same pixels placed at different effective
-    // DPIs embed one image each, matching their own draw transforms.
-    let key = (
-        std::sync::Arc::as_ptr(&image.pixels) as usize | usize::from(!image.use_alpha),
-        width,
-        height,
-    );
+    // DPIs or paper fades embed separate images.
+    let key = resource_key([width, height], None);
     let id = resources
         .entry(key)
         .or_insert_with(|| {
             let id = printpdf::XObjectId::new();
+            let mut rgba = pixels.into_owned();
+            if paper_fade != 0 {
+                let fade = u16::from(paper_fade);
+                for pixel in rgba.chunks_exact_mut(4) {
+                    for channel in &mut pixel[..3] {
+                        *channel =
+                            ((u16::from(*channel) * (100 - fade) + 255 * fade + 50) / 100) as u8;
+                    }
+                }
+            }
+            if !image.use_alpha {
+                rgba.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
+            }
             // add_image clones its argument; the public map accepts owned pixels.
             doc.resources.xobjects.map.insert(
                 id.clone(),
                 printpdf::XObject::Image(printpdf::RawImage {
-                    pixels: printpdf::RawImageData::U8(if image.use_alpha {
-                        pixels.into_owned()
-                    } else {
-                        // Transparency off: every pixel opaque in its colour.
-                        let mut opaque = pixels.into_owned();
-                        opaque.chunks_exact_mut(4).for_each(|px| px[3] = 255);
-                        opaque
-                    }),
+                    pixels: printpdf::RawImageData::U8(rgba),
                     width: width as usize,
                     height: height as usize,
                     data_format: printpdf::RawImageFormat::RGBA8,
@@ -356,10 +775,23 @@ fn emit_image(
     };
     let u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
     let v = [corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]];
-    let affine = (0..2).all(|axis| {
-        (corners[2][axis] - corners[0][axis] - u[axis] - v[axis]).abs()
-            <= 1e-5 * (u[axis].abs() + v[axis].abs()).max(1.0)
-    });
+    let tolerance = 1e-5
+        * u[0]
+            .abs()
+            .max(u[1].abs())
+            .max(v[0].abs())
+            .max(v[1].abs())
+            .max(1.0);
+    let affine = (0..2)
+        .all(|axis| (corners[2][axis] - corners[0][axis] - u[axis] - v[axis]).abs() <= tolerance)
+        && image.verts.iter().all(|vertex| {
+            let point = to_page(vertex.pos, vertex.pos_low);
+            (0..2).all(|axis| {
+                let mapped =
+                    corners[0][axis] + u[axis] * vertex.uv[0] + v[axis] * (1.0 - vertex.uv[1]);
+                (point[axis] - mapped).abs() <= tolerance
+            })
+        });
     if affine {
         // A single draw preserves intrinsic IMAGE clipping without overlapping image draws.
         clip_path(
@@ -678,6 +1110,33 @@ pub fn render_pdf_document(
         ..PdfSaveOptions::default()
     };
     let mut lo = printpdf::to_lopdf_doc(&doc, &save_options, &mut warnings);
+    // Photographs (orthophotos, site photos) are re-encoded as JPEG at the
+    // quality the plot asks for, keeping their pixels: unlike #3635 nothing
+    // is downsampled, and line art stays lossless.
+    let jpeg_quality = pages
+        .iter()
+        .map(|page| photo_jpeg_quality(page.options.quality))
+        .max()
+        .unwrap_or_else(|| photo_jpeg_quality(PlotQuality::default()));
+    photos_as_jpeg(&mut lo, jpeg_quality);
+    // Let PDF viewers interpolate photo pixels at zoom or print scales that
+    // differ from their native grid. Keep bilevel line art crisp.
+    for object in lo.objects.values_mut() {
+        if let Ok(stream) = object.as_stream_mut() {
+            let dict = &mut stream.dict;
+            if dict
+                .get(b"Subtype")
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == b"Image")
+                && dict
+                    .get(b"BitsPerComponent")
+                    .and_then(lopdf::Object::as_i64)
+                    .is_ok_and(|bits| bits > 1)
+            {
+                dict.set("Interpolate", lopdf::Object::Boolean(true));
+            }
+        }
+    }
     // printpdf writes page boxes rounded to whole points (an A3 sheet came
     // out 1191 x 842 instead of 1190.55 x 841.89); write the exact size.
     for (page, id) in pages.iter().zip(lo.get_pages().into_values()) {
@@ -1011,7 +1470,7 @@ pub fn link_annotation(rect: [f32; 4], action: &LinkAction) -> lopdf::Dictionary
 
 fn append_pdf_page(
     doc: &mut PdfDocument,
-    image_resources: &mut std::collections::HashMap<(usize, u32, u32), printpdf::XObjectId>,
+    image_resources: &mut ImageResources,
     text_fonts: &mut TextFonts,
     layer_ids: &mut std::collections::HashMap<String, printpdf::LayerInternalId>,
     shadings: &mut GradientShadings,
@@ -1043,6 +1502,19 @@ fn append_pdf_page(
     let (paper_w, paper_h) = (page.paper_w as f32, page.paper_h as f32);
     let (ox, oy) = (page.offset_x, page.offset_y);
     let (rotation_deg, scale, clip) = (page.rotation_deg, page.scale, page.clip);
+    let plot_window = (scale.is_finite() && scale > 0.0).then(|| {
+        let (w, h) = if matches!(rotation_deg, 90 | 270) {
+            (paper_h, paper_w)
+        } else {
+            (paper_w, paper_h)
+        };
+        let (x, y, w, h) = clip.unwrap_or((0.0, 0.0, w / scale, h / scale));
+        let (sin, cos) = page.content_rotation.sin_cos();
+        [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|[x, y]| {
+            let (x, y) = (f64::from(x), f64::from(y));
+            [cos * x + sin * y - ox, -sin * x + cos * y - oy]
+        })
+    });
     let plot_style = page.plot_style.as_ref().or(fallback_plot_style);
     let options = page.options;
     let line_step = vector_step(options, scale);
@@ -1462,6 +1934,7 @@ fn append_pdf_page(
                         oy,
                         scale,
                         options,
+                        plot_window,
                     )?;
                     continue;
                 }
@@ -3833,6 +4306,81 @@ pub fn pdf_stream_text(bytes: &[u8]) -> String {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    /// A Flate RGB image stream of `rgb`, `width` × `height`.
+    fn rgb_image_stream(rgb: Vec<u8>, width: i64, height: i64) -> lopdf::Stream {
+        let mut dict = lopdf::Dictionary::new();
+        dict.set("Type", lopdf::Object::Name(b"XObject".to_vec()));
+        dict.set("Subtype", lopdf::Object::Name(b"Image".to_vec()));
+        dict.set("Width", lopdf::Object::Integer(width));
+        dict.set("Height", lopdf::Object::Integer(height));
+        dict.set("ColorSpace", lopdf::Object::Name(b"DeviceRGB".to_vec()));
+        dict.set("BitsPerComponent", lopdf::Object::Integer(8));
+        let mut stream = lopdf::Stream::new(dict, rgb);
+        stream.compress().unwrap();
+        stream
+    }
+
+    /// A photograph becomes JPEG with its size kept; line art and a small
+    /// image stay Flate.
+    #[test]
+    fn photographs_become_jpeg_and_line_art_stays_lossless() {
+        let (w, h) = (256_usize, 256_usize);
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let photo: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                // A smooth gradient with noise, like an aerial photograph.
+                let (x, y) = ((i % w) as u32, (i / w) as u32);
+                let n = (seed % 24) as u32;
+                [
+                    (x / 2 + n) as u8,
+                    (y / 2 + n) as u8,
+                    ((x + y) / 4 + n) as u8,
+                ]
+            })
+            .collect();
+        let line_art: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                if i % 97 == 0 {
+                    [0, 0, 0]
+                } else {
+                    [255, 255, 255]
+                }
+            })
+            .collect();
+        let small: Vec<u8> = photo[..64 * 64 * 3].to_vec();
+
+        let mut doc = lopdf::Document::with_version("1.7");
+        let photo_id = doc.add_object(rgb_image_stream(photo, w as i64, h as i64));
+        let art_id = doc.add_object(rgb_image_stream(line_art, w as i64, h as i64));
+        let small_id = doc.add_object(rgb_image_stream(small, 64, 64));
+        super::photos_as_jpeg(&mut doc, 85);
+
+        let filter = |id| {
+            let stream = doc.get_object(id).unwrap().as_stream().unwrap();
+            stream
+                .dict
+                .get(b"Filter")
+                .unwrap()
+                .as_name()
+                .unwrap()
+                .to_vec()
+        };
+        assert_eq!(filter(photo_id), b"DCTDecode");
+        assert_eq!(filter(art_id), b"FlateDecode");
+        assert_eq!(filter(small_id), b"FlateDecode");
+        let jpeg = &doc
+            .get_object(photo_id)
+            .unwrap()
+            .as_stream()
+            .unwrap()
+            .content;
+        let decoded = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (w as u32, h as u32));
+    }
+
     #[test]
     fn vector_step_is_one_dpi_step_on_paper_at_any_plot_scale() {
         let mut options = super::PdfPlotOptions::default();

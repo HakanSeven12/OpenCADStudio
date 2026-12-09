@@ -17,7 +17,10 @@ use std::{
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::{
+        mpsc::{Receiver, Sender, TryRecvError},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -69,6 +72,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The windows of the Create Points tools: `points_tool_dialog`.
 /// The windows of the Surfaces menu: `surface_dialog`.
 /// The question a drawing with large surfaces asks as it opens: `surface_detail_dialog`.
+/// The windows and the layout pallet of the Parcel menu: `parcel_dialog`.
 /// The Create Points pallet's bars fold, its point group list drops down and
 /// picks, the picked group's properties open, and it floats and docks from a
 /// script: `points_pallet`.
@@ -105,7 +109,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "db242718b4b325fe9dfc512c1a0489808536066b1f76ff70ff9f4239e3c98432";
+const TOOL_SCHEMA_DIGEST: &str = "8483d1ecf6aa3eda41a2443f609ea0110c42493515bc343e075aa5bf11271cf5";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -160,6 +164,8 @@ pub(crate) const READ_OPS: &[&str] = &[
     "capture",
     "compare_captures",
     "plugin_panels",
+    "plugin_ops",
+    "plugin_commands",
 ];
 pub(crate) const EXECUTE_OPS: &[&str] = &[
     "new",
@@ -225,6 +231,7 @@ pub(crate) const EXECUTE_OPS: &[&str] = &[
     "page_setup_set",
     "viewport_create",
     "draworder",
+    "plugin_command",
     "file_identity",
     "save",
     "save_verified",
@@ -232,14 +239,18 @@ pub(crate) const EXECUTE_OPS: &[&str] = &[
     "batch",
 ];
 use crate::mcp_ops::MAX_BATCH_STEPS;
-const FACADE_TOOL_NAMES: &[&str] = &["ocs_sessions", "ocs_read", "ocs_execute", "ocs_capture"];
-
+/// The tools this server offers, by name, read from the one catalog so a new
+/// tool cannot be listed in one place and forgotten in the other.
 fn available_tool_names() -> Vec<&'static str> {
-    FACADE_TOOL_NAMES
-        .iter()
-        .copied()
-        .chain(crate::mcp_intent::DESCRIPTORS.iter().map(|d| d.name))
-        .collect()
+    tool_definitions_cached()
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Deserialize)]
@@ -1685,15 +1696,20 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("json"))
         .collect();
     paths.sort();
+    {
+        // A descriptor that is gone takes its cached probe with it.
+        let current: std::collections::HashSet<PathBuf> = paths.iter().cloned().collect();
+        probe_cache().lock().unwrap().retain(|path, _| current.contains(path));
+    }
 
     #[cfg(any(windows, target_os = "macos"))]
     let live_pids = live_pids_cached();
     let mut found = Vec::new();
-    for path in paths {
-        if !private_descriptor(&path) {
+    for path in &paths {
+        if !private_descriptor(path) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
         let Ok(descriptor) = serde_json::from_str::<Descriptor>(&text) else {
@@ -1706,7 +1722,7 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         // a spawn, and a newborn pid missing from it must never read "dead".
         // Unknown file age counts as newborn (fail open, probe instead).
         #[cfg(any(windows, target_os = "macos"))]
-        let file_age = std::fs::metadata(&path)
+        let file_age = std::fs::metadata(path)
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|modified| SystemTime::now().duration_since(modified).ok())
@@ -1733,11 +1749,38 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
             None => false,
         };
         if pid_dead {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(path);
             continue;
         }
-        let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1)) else {
-            continue;
+        // Each probe is a TCP round trip with a one-second timeout, and the
+        // MCP loop asks for descriptors on every sessions, resources and
+        // connect call: reuse the answer while the file is unchanged.
+        let stamp = std::fs::metadata(path)
+            .map(|meta| (meta.modified().ok(), meta.len()))
+            .unwrap_or((None, 0));
+        let cached = probe_cache()
+            .lock()
+            .unwrap()
+            .get(path)
+            .filter(|probe| probe.stamp == stamp && probe.at.elapsed() < PROBE_TTL)
+            .map(|probe| probe.state.clone());
+        let state = match cached {
+            Some(state) => state,
+            None => {
+                let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
+                else {
+                    continue;
+                };
+                probe_cache().lock().unwrap().insert(
+                    path.clone(),
+                    CachedProbe {
+                        stamp,
+                        at: Instant::now(),
+                        state: state.clone(),
+                    },
+                );
+                state
+            }
         };
         if state["ok"].as_bool() == Some(true)
             && state["session_id"].as_str() == Some(descriptor.session_id.as_str())
@@ -1746,6 +1789,24 @@ fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         }
     }
     Ok(found)
+}
+
+/// What a descriptor last answered, with the file stamp it answered for.
+struct CachedProbe {
+    stamp: (Option<SystemTime>, u64),
+    at: Instant,
+    state: Value,
+}
+
+/// How long a probe answer is reused. Discovery is a TCP round trip per GUI,
+/// up to its one-second timeout; a changed descriptor is probed at once, so
+/// this only bounds how long a hung port can go unretried.
+const PROBE_TTL: Duration = Duration::from_secs(1);
+
+fn probe_cache() -> &'static Mutex<HashMap<PathBuf, CachedProbe>> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<PathBuf, CachedProbe>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn log_file() -> Result<File, String> {
@@ -1829,12 +1890,43 @@ fn release_startup_lock(directory: &Path) {
     let _ = std::fs::remove_file(startup_lock_path_for(directory));
 }
 
+static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HEADLESS_READ_ONLY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// `--mcp --headless`: when no editor runs, start a session without a window.
+pub fn set_headless() {
+    HEADLESS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `--mcp --headless --read-only`: the session without a window that this
+/// server starts is read-only.
+pub fn set_headless_read_only() {
+    HEADLESS_READ_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn headless() -> bool {
+    HEADLESS.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("OCS_MCP_HEADLESS").is_ok_and(|v| v == "1")
+}
+
+/// The arguments that start a session: the desktop editor in a new process,
+/// or a session without a window, read-only when asked.
+fn launch_args(headless: bool, read_only: bool) -> &'static [&'static str] {
+    match (headless, read_only) {
+        (false, _) => &["--new-instance"],
+        (true, false) => &["--headless-session"],
+        (true, true) => &["--headless-session", "--read-only"],
+    }
+}
+
 fn start_gui() -> Result<Child, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let log = log_file()?;
     let stderr = log.try_clone().map_err(|error| error.to_string())?;
+    let read_only = HEADLESS_READ_ONLY.load(std::sync::atomic::Ordering::Relaxed);
     Command::new(executable)
-        .arg("--new-instance")
+        .args(launch_args(headless(), read_only))
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(stderr))
@@ -3808,6 +3900,14 @@ pub(crate) fn capture_input_schema() -> Value {
     })
 }
 
+/// The tool catalog is fixed for the life of the process, and building it
+/// allocates a large JSON tree, so it is built once: every handshake and
+/// every tools/list asked for it again.
+fn tool_definitions_cached() -> &'static Value {
+    static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(tool_definitions)
+}
+
 pub fn tool_definitions() -> Value {
     let mut tools = json!([
         {
@@ -4098,10 +4198,15 @@ fn with_bridge_identity(mut value: Value) -> Value {
 /// stamp so MCP clients can detect a stale bridge (running an older binary
 /// than the one on disk) without guessing.
 fn tool_schema_digest() -> String {
-    let canonical = serde_json::to_string(&tool_definitions()).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(canonical.as_bytes());
-    ocs_io::io::recovery::hex_digest(hasher.finalize())
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST
+        .get_or_init(|| {
+            let canonical = serde_json::to_string(tool_definitions_cached()).unwrap_or_default();
+            let mut hasher = Sha256::new();
+            hasher.update(canonical.as_bytes());
+            ocs_io::io::recovery::hex_digest(hasher.finalize())
+        })
+        .clone()
 }
 
 fn modern_request(params: &Value) -> bool {
@@ -4389,7 +4494,7 @@ fn handle_message(
         "tools/list" => response(
             id,
             protocol_result(
-                json!({"tools":tool_definitions()}),
+                json!({"tools":tool_definitions_cached()}),
                 modern,
                 Some(CACHE_TTL_MS),
             ),
@@ -6882,8 +6987,10 @@ mod tests {
         // Generates cleanly without exponential blowup: compact schema budget
         // accounts for the execute ops (including records_create, script_run,
         // command) and batch read-step schema without duplicating $defs.
+        // The declared-command run `plugin_command` (api v47, S07) joined the
+        // execute facade, so the budget follows it.
         assert!(
-            json_str.len() < 56_000,
+            json_str.len() < 57_500,
             "schema size is {} bytes",
             json_str.len()
         );
@@ -7024,6 +7131,13 @@ mod tests {
         assert_eq!(stamped["ok"], true);
         // Non-objects pass through untouched.
         assert_eq!(with_bridge_identity(json!([1, 2])), json!([1, 2]));
+    }
+
+    #[test]
+    fn a_headless_launch_can_be_read_only() {
+        assert_eq!(launch_args(false, true), ["--new-instance"]);
+        assert_eq!(launch_args(true, false), ["--headless-session"]);
+        assert_eq!(launch_args(true, true), ["--headless-session", "--read-only"]);
     }
 
     #[test]
@@ -7243,5 +7357,73 @@ mod tests {
         let resolved = resolve_batch_step(&batch_req["steps"][1], 1, &[read_reply])
             .expect("binding from read step must resolve");
         assert_eq!(resolved["handle"], json!("2A"));
+    }
+}
+
+/// Property-style checks for the hand-written parsers on the MCP boundary:
+/// arbitrary input must never panic, and what a parser accepts must rebuild
+/// to the same value. A small deterministic generator keeps a failure
+/// reproducible without adding a fuzzing dependency.
+#[cfg(test)]
+mod parser_properties {
+    use super::*;
+
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+
+        /// A string from a pool of the characters these parsers split on.
+        fn text(&mut self, max_len: usize) -> String {
+            const POOL: &[&str] = &[
+                "%", "2", "F", "0", "/", ":", "[", "]", "-", ".", "p", "n", "g", " ", "\t",
+                "\"", "é", "中", "\u{2028}", "\\", "+", "&", "=", "1", "9",
+            ];
+            let len = (self.next() as usize) % (max_len + 1);
+            (0..len).map(|_| POOL[(self.next() as usize) % POOL.len()]).collect()
+        }
+    }
+
+    #[test]
+    fn the_uri_segment_codec_is_a_round_trip_and_never_panics() {
+        let mut rng = Lcg(7);
+        for _ in 0..2000 {
+            let text = rng.text(24);
+            assert_eq!(decode_uri_segment(&encode_uri_segment(&text)), Some(text));
+            // Whatever an untrusted URI holds, decoding answers, it does not panic.
+            let _ = decode_uri_segment(&rng.text(24));
+        }
+        for bad in ["%", "%2", "%zz", "%FF", "%C3"] {
+            assert_eq!(decode_uri_segment(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_tile_subpath_parser_never_panics_and_round_trips() {
+        let mut rng = Lcg(11);
+        for _ in 0..2000 {
+            let raw = rng.text(32);
+            if let Some((level, x, y, is_json)) = parse_tile_subpath(&raw) {
+                let rebuilt = format!(
+                    "{level}/{x}/{y}{}",
+                    if is_json { ".json" } else { ".png" }
+                );
+                assert_eq!(
+                    parse_tile_subpath(&rebuilt),
+                    Some((level, x, y, is_json)),
+                    "{raw:?}"
+                );
+            }
+        }
+        assert_eq!(parse_tile_subpath("1/2/3"), Some((1, 2, 3, false)));
+        assert_eq!(parse_tile_subpath("1/2/3.json"), Some((1, 2, 3, true)));
+        assert_eq!(parse_tile_subpath("1/2"), None);
+        assert_eq!(parse_tile_subpath("4294967296/0/0"), None);
     }
 }

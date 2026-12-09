@@ -1,4 +1,5 @@
 pub mod activex;
+pub mod handle_space;
 mod activex_dim;
 mod activex_hatch;
 mod activex_mtext;
@@ -34,7 +35,7 @@ use std::sync::{Arc, Mutex};
 
 pub use bridge::{CadBridge, DxfValue, GrReadEvent};
 pub use cad_builtins::register_cad_builtins;
-pub use dxf::{check_spatial, check_spatial_entity, dxf_to_lisp, dxf_wildcard_match, eval_dxf_filter, get_entity_bbox, lisp_to_dxf};
+pub use dxf::{check_spatial, check_spatial_entity, dxf_to_lisp, dxf_wildcard_match, eval_dxf_filter, eval_dxf_filter_known, get_entity_bbox, lisp_to_dxf};
 pub use mock::MockCadBridge;
 pub use ui_builtins::register_ui_builtins;
 pub use ui_types::*;
@@ -538,6 +539,35 @@ mod tests {
                 index: 1,
                 text: String::new()
             })
+        );
+    }
+
+    #[test]
+    fn ssget_distinguishes_point_filters_from_spatial_points() {
+        let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock.clone());
+
+        eval_str(
+            r#"
+            (entmake '((0 . "POINT") (10 5.0 5.0 0.0)))
+            (entmake '((0 . "POINT") (10 50.0 50.0 0.0)))
+            "#,
+            &mut env,
+        )
+        .unwrap();
+
+        // Filter-only calls with point group 10 must NOT treat (10 5.0 5.0) as a spatial pick.
+        assert_eq!(eval_str(r#"(sslength (ssget '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget "X" '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget "_X" '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget ":S" '((10 5.0 5.0))))"#, &mut env).unwrap(), Value::Int(1));
+
+        // Spatial selection still works for point pick, Window, and Window Polygon.
+        assert_eq!(eval_str(r#"(sslength (ssget '(5.0 5.0 0.0)))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str(r#"(sslength (ssget "W" '(0.0 0.0 0.0) '(10.0 10.0 0.0)))"#, &mut env).unwrap(), Value::Int(1));
+        assert_eq!(
+            eval_str(r#"(sslength (ssget "WP" '((0.0 0.0) (10.0 0.0) (10.0 10.0) (0.0 10.0))))"#, &mut env).unwrap(),
+            Value::Int(1)
         );
     }
 }

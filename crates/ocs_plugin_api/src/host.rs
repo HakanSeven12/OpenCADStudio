@@ -40,6 +40,14 @@ use crate::scene::{PanelScene, SceneRevision, SurfaceReject, SurfaceRejectCode};
 /// Out-of-process V4 plugins implement this; in-process hosts may return `None`.
 pub trait PluginRequestSender: Send + Sync {
     fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError>;
+
+    /// Send a request without waiting immediately for its response.
+    /// Ordering on the wire is still preserved when called from a single thread;
+    /// implementations may fall back to [`Self::request`] when pipelining is unavailable
+    /// or its in-flight window is full.
+    fn post(&self, req: PluginRequest) -> Result<(), PluginRequestError> {
+        self.request(req).map(|_| ())
+    }
 }
 
 /// One page of [`HostApi::query_entities`] (API v14).
@@ -416,6 +424,19 @@ pub enum TableOperation {
         object: Handle,
         style: Option<Handle>,
         label_style: Option<Handle>,
+    },
+    /// Set one dynamic property of the block reference `insert`, as its row
+    /// in the Properties palette does: `property` is the row's label (such as
+    /// a parameter's `Distance1` or its own label) or its control API field id
+    /// (`dyn_<parameter>_<component>`); `value` is a number or expression for
+    /// a length, angle or position, or the option's name for a flip state,
+    /// lookup or table row. One undo step; returns `insert`. Refused for an
+    /// unknown property, a value the parameter does not accept and on a
+    /// locked layer (API v49).
+    BlockParameterSet {
+        insert: Handle,
+        property: String,
+        value: String,
     },
 }
 
@@ -1284,6 +1305,40 @@ pub trait BuiltinPlugin: Send + Sync {
     fn ribbon_tabs(&self) -> Vec<RibbonTab> {
         Vec::new()
     }
+
+    /// The plugin's declarations as JSON text (API v47, additive):
+    /// capabilities, record schemas and commands; later versions add kinds.
+    /// `None` for a plugin without declarations (the default).
+    ///
+    /// The text is data of the plugin binary, returned as text and not as a
+    /// struct so that a plugin compiled against an older API keeps loading
+    /// when the declarations grow. The runner calls this only for plugins
+    /// whose exported `ocs_plugin_api_version` reports API major 47 or
+    /// newer.
+    ///
+    /// Top-level keys the host reads today:
+    ///
+    /// - `record_schemas`: a list of `{ "app", "schema_version", "schema" }`,
+    ///   one per record app the plugin's manifest declares. `schema` is a
+    ///   JSON Schema of the record's JSON form; a schema for an app the
+    ///   manifest does not declare is ignored.
+    /// - `capabilities`: a list of names.
+    /// - `commands`: a list of `{ "id", "title", "kind", "op",
+    ///   "input_schema", "undo_label" }` (stage S07). `kind` is `Command`
+    ///   (the plugin carries the command out itself, through the existing
+    ///   dispatch) or `HostOp` (the host runs the operation `op` names,
+    ///   validating arguments against `input_schema` and opening the
+    ///   command's `undo_label` step). `Recipe` is refused in this stage.
+    ///   Commands are validated once when the plugin loads; an invalid one
+    ///   is dropped with an error line and never stops the others. These
+    ///   are the only keys read: a command that names any other key — the
+    ///   plan's `applies_to`, or a key of a later stage — is dropped with
+    ///   an error line naming the key. A declared command places nothing
+    ///   in a ribbon or a context menu yet; it is listed by the command
+    ///   reads and runs through the dispatch or the op it names.
+    fn declarations(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// One operation a plugin offers to AI clients (API v25): see
@@ -1311,6 +1366,22 @@ pub enum InteractiveInputKind {
     /// Free-form command-line text: preserves letter case, bypasses math
     /// evaluation, and keeps Space literal until Enter submits.
     FreeText,
+    /// A number of the given kind (API v50), submitted as a
+    /// [`InteractiveInputKind::SingleToken`] step is. The host reads the typed
+    /// text with its entry reader (arithmetic such as `=2*4`) and hands the
+    /// plugin the plain number; text that does not read as one, such as a
+    /// keyword, reaches the plugin as typed.
+    Number(NumberKind),
+}
+
+/// What an [`InteractiveInputKind::Number`] step reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "host", derive(serde::Serialize, serde::Deserialize))]
+pub enum NumberKind {
+    /// A real number with no unit.
+    Real,
+    /// A whole number.
+    Integer,
 }
 
 /// A point-driven interactive command a plugin starts via
@@ -1426,6 +1497,18 @@ pub trait InteractiveCommand: Send {
     /// Command-line text submitted while [`Self::input_kind`] awaits text (API v27).
     fn on_text_input(&mut self, _text: &str) -> CommandStep {
         CommandStep::NeedPoint
+    }
+
+    /// An object pick answered as a reference (API v52, additive): the same
+    /// pick [`Self::on_object_pick`] serves, with the registry kind of the
+    /// picked object and, where the host can name one from the pick point,
+    /// the zero-based slot of the picked element. The host sends this answer
+    /// only to plugins whose manifest declares v52 or newer, and only for an
+    /// object of a registered kind; every other pick stays on
+    /// [`Self::on_object_pick`]. The default declines, exactly like the
+    /// legacy pick default.
+    fn on_object_pick_ref(&mut self, _pick: ObjectPickRef) -> CommandStep {
+        CommandStep::Cancel
     }
 }
 
@@ -1560,6 +1643,56 @@ pub enum PluginGripShape {
     Square,
     Circle,
     Triangle,
+}
+
+/// The reference a grip is anchored to (API v52, additive): the object
+/// reference plus the field path — and, where the field decodes to a list,
+/// the slot in it — whose current value is the grip's position. The host
+/// computes the grip point from the object's record at declaration time
+/// through the same decode the bounded reads serve, so the grip sits where
+/// the record says instead of where a possibly stale absolute point said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginGripRef {
+    /// The registry kind of the anchored object (the kind `entity.resolve@1`
+    /// reports for the handle).
+    pub kind: String,
+    /// The anchored object's handle.
+    pub handle: Handle,
+    /// The field path under the kind's catalog (e.g.
+    /// `"/civil/geometry_points"`) whose value holds the grip position.
+    pub path: String,
+    /// The zero-based slot in the field's value when it decodes to a list
+    /// (an alignment geometry point, a surface point); `None` when the
+    /// field's value is itself a point.
+    #[serde(default)]
+    pub slot: Option<u32>,
+}
+
+/// One grip declaration of the v52 reference-anchored batch (API v52,
+/// additive; the payload of [`HostApi::set_plugin_grips_ref`]).
+///
+/// The declaration carries today's [`PluginGrip`] untouched — its id, its
+/// optional ownership anchor, its constraints and its shape — beside an
+/// optional reference anchor. `reference: Some` anchors the grip to a
+/// record value: the host computes the point from the object's record at
+/// declaration time and the computed point replaces `grip.point`; the
+/// existing axis and XY-plane constraints and every drag rule apply to the
+/// computed point exactly as to an absolute one. `reference: None` behaves
+/// exactly like the same grip in the v11 declaration.
+///
+/// The v11 [`PluginGrip`] struct keeps its exact shape: a bincode payload
+/// shorter than its struct is a decode error, so the struct must not grow —
+/// the anchor rides the new batch instead (the v51 `UpdatePanelValues`
+/// law: a new capability is a new tail variant, the old variant's bytes
+/// stay byte-identical).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginGripDecl {
+    /// The grip as it declares today.
+    pub grip: PluginGrip,
+    /// The reference anchor, when the grip is anchored to a record value
+    /// instead of an absolute point.
+    #[serde(default)]
+    pub reference: Option<PluginGripRef>,
 }
 
 /// A plugin-declared custom grip point (API v11).
@@ -1833,6 +1966,22 @@ pub trait HostApi {
     /// Close the step [`HostApi::begin_undo_group`] opened.
     fn end_undo_group(&mut self) {}
 
+    /// Open the undo group the plugin `plugin_id` names with
+    /// [`HostApi::begin_undo_group`], binding the group to that plugin: a
+    /// write request the plugin joins later names this group, and another
+    /// plugin's join is refused. The host's dispatch knows the calling
+    /// plugin here; the default opens the group unbound.
+    fn begin_undo_group_for_plugin(&mut self, _plugin_id: &str, label: &str) {
+        self.begin_undo_group(label);
+    }
+
+    /// Close the undo group `plugin_id` still holds open on this session's
+    /// tab (teardown): the group lands as one step when something changed
+    /// in it and is discarded when nothing did. A host calls this when the
+    /// plugin's command ends, is cancelled, hits its deadline, or its
+    /// process disconnects or dies. The default does nothing.
+    fn close_plugin_undo_groups(&mut self, _plugin_id: &str) {}
+
     /// The entities matching `query`, one page at a time (API v14). `query`
     /// is the JSON of the control API's `query` operation, e.g.
     /// `{"layer":"*-OPENBARE_RUIMTE_*","type":"Mesh","xdata_app":"OPENINFRA",
@@ -1950,7 +2099,8 @@ pub trait HostApi {
     /// The desktop host reads `CLAYER`, `CTAB`, `CTEXTSTYLE`, `CELTYPE` and
     /// `SNAPANG`; the editing context: `TILEMODE` (1 on the Model tab),
     /// `CVPORT` (1 on a layout's paper, else the `id` of the active
-    /// `Viewport` entity of the current layout), `CANNOSCALE` and
+    /// `Viewport` entity of the current layout; on the Model tab the current
+    /// tiled viewport, 2, 3, … in pane order), `CANNOSCALE` and
     /// `CANNOSCALEVALUE` (paper units per drawing unit of the current
     /// annotation scale); and the drawing's numeric and point variables (`INSUNITS`,
     /// `MEASUREMENT`, `LUNITS`, `LUPREC`, `LTSCALE`, `PDMODE`, `PDSIZE`,
@@ -2419,6 +2569,15 @@ pub trait HostApi {
         false
     }
 
+    /// A command name the plugin made available at runtime (a LISP `C:NAME`,
+    /// say), for the command line's autocomplete. API v48, additive; the
+    /// default does nothing, so a plugin on an older host keeps working.
+    fn register_command_name(&mut self, _name: &str) {}
+
+    /// Forget a name registered with [`HostApi::register_command_name`]
+    /// (API v48, additive): the command was undefined or its tab closed.
+    fn unregister_command_name(&mut self, _name: &str) {}
+
     /// Update control values in a persistent dockable side panel or an active
     /// modal dialog (API v7, additive).
     fn update_panel(
@@ -2771,6 +2930,121 @@ pub trait HostApi {
     /// was removed, `false` when absent or on a locked layer).
     fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
         handles.into_iter().map(|h| self.remove_entity(h)).collect()
+    }
+
+    // ---- Host operations (API v47, additive; appended at ABI tail). ----
+
+    /// Run a host operation of the host's registry and return the verdict
+    /// on every item (API v47, additive).
+    ///
+    /// The request names an op (the op [`crate::ops::OP_CATALOG`] lists the
+    /// registry) and carries JSON text arguments for each item. The host
+    /// checks the request against the op's caps and rules before the op runs,
+    /// and answers every item as applied or rejected with a reason. The
+    /// plugin receives no document record for an op.
+    ///
+    /// `Err` means the request was not run: its frame broke a rule, or the
+    /// host does not serve the op. The default serves the operations that
+    /// need no host state (today the catalog read) and refuses every other
+    /// op; a host overrides it with its registry.
+    ///
+    /// The undo settings in the request are accepted only for mutating ops.
+    /// A mutating request that applied an item opened exactly one undo step,
+    /// named in the response.
+    fn op_invoke(
+        &mut self,
+        request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        crate::ops::invoke_builtin(request)
+    }
+
+    /// Checks a plugin's write of an application record before it is stored
+    /// (API v47, additive). `caller_plugin_id` is the authenticated id of the
+    /// plugin that asked for the write, `app_name` the record's application
+    /// name and `record_json` the record in its JSON form
+    /// ([`crate::records::xdata_record_json`]).
+    ///
+    /// `Err` holds the reason the write is refused, for the caller's error
+    /// log. The default accepts every write; a host overrides it with its
+    /// registry of declared record schemas.
+    fn check_plugin_record_write(
+        &mut self,
+        _caller_plugin_id: &str,
+        _app_name: &str,
+        _record_json: &serde_json::Value,
+    ) -> Result<(), String> {
+        let _ = _caller_plugin_id;
+        let _ = _app_name;
+        let _ = _record_json;
+        Ok(())
+    }
+
+    /// [`HostApi::op_invoke`] with the calling plugin's authenticated
+    /// identity (API v47, additive; appended at ABI tail).
+    ///
+    /// `plugin_id` is the manifest id the transport authenticated for the
+    /// calling process — fixed by the connection, never carried on the wire.
+    /// The operations that need no identity answer exactly as
+    /// [`HostApi::op_invoke`] would; the ops that check the caller's rights
+    /// (today `entity.create@1`, which needs the capability
+    /// `entity.write.<kind>@1` in the caller's declarations) read them here.
+    /// The additive twin keeps every existing host and the trait's older
+    /// users unchanged: the default ignores the id and delegates.
+    fn op_invoke_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        let _ = plugin_id;
+        self.op_invoke(request)
+    }
+
+    /// Update a panel with the two optional direct-edit fields
+    /// (`cell_errors`, `kpis`) of API v51 beside the values (additive;
+    /// appended at the ABI tail). The default drops the two fields and
+    /// answers through [`Self::update_panel`]: a host that predates
+    /// the fields has no place to show them, and a plugin that does not
+    /// implement this call keeps compiling.
+    fn update_panel_values_extended(
+        &mut self,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        self.update_panel(panel_id, values.values)
+    }
+
+    /// [`Self::update_panel_values_extended`] for the transport's
+    /// authenticated owner. The default keeps the legacy values behavior —
+    /// through the authenticated legacy path — and drops the two fields.
+    fn update_panel_values_extended_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        panel_id: &str,
+        values: crate::dialog::UpdatePanelValues,
+    ) -> bool {
+        self.update_panel_for_plugin(plugin_id, panel_id, values.values)
+    }
+
+    /// Declare (or clear, with an empty batch) the calling plugin's custom
+    /// grip points with the API v52 reference anchors (additive; appended
+    /// at the ABI tail). Each declaration is today's [`PluginGrip`] beside
+    /// an optional [`PluginGripRef`]; a reference anchor makes the host
+    /// compute the grip's point from the object's record at declaration
+    /// time — the same decode the bounded reads serve — and the existing
+    /// axis and XY-plane constraints and drag rules apply to the computed
+    /// point exactly as to an absolute one. A reference that reads nothing
+    /// point-shaped refuses the declaration with a reason.
+    ///
+    /// The v11 [`Self::set_plugin_grips`] keeps its exact payload, so an
+    /// older plugin's bytes decode unchanged; the new batch is its tail
+    /// twin. The default refuses with a reason, so a plugin that does not
+    /// implement this call keeps compiling.
+    fn set_plugin_grips_ref(
+        &mut self,
+        _plugin_id: &str,
+        _grips: Vec<PluginGripDecl>,
+    ) -> Result<(), String> {
+        Err("Reference-anchored grips are not supported by this host".to_owned())
     }
 }
 
@@ -3466,6 +3740,31 @@ mod repl {
 #[cfg(feature = "host")]
 pub use repl::{CommandSource, ExecutionResult, execute_code_guard};
 
+/// An object pick answered as a reference through the kind registry
+/// (API v52, additive; the carrier of
+/// [`InteractiveCommand::on_object_pick_ref`]).
+///
+/// The host computes both answer fields at pick time: `kind` is the registry
+/// kind of the picked object (the kind `entity.resolve@1` reports for the
+/// same handle), and `element` is the zero-based slot of the picked element
+/// in the kind's element collection where the host can name one from the
+/// pick point (an alignment element under the cursor, a surface triangle
+/// under it). `element` is `None` when the kind keeps no elements or the
+/// pick point names none of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectPickRef {
+    /// The picked object's handle — the same handle the legacy pick event
+    /// carries, so a plugin can key both answers the same way.
+    pub handle: Handle,
+    /// The pick point in world space.
+    pub pt: [f64; 3],
+    /// The registry kind of the picked object.
+    pub kind: String,
+    /// The picked element's zero-based slot in the kind's element
+    /// collection, where the host can name one from the pick point.
+    pub element: Option<u32>,
+}
+
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
@@ -3751,5 +4050,29 @@ mod tests {
                 bytes.len()
             );
         }
+    }
+
+    /// API v52 (stage S09): the reference-pick slot sits at the tail of
+    /// `InteractiveCommand`, and its default answers `Cancel` — the legacy
+    /// pick default — so an older plugin keeps compiling and behaving.
+    #[test]
+    fn object_pick_ref_tail_default_declines() {
+        struct Plain;
+        impl InteractiveCommand for Plain {
+            fn prompt(&self) -> String {
+                String::new()
+            }
+            fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+                CommandStep::Cancel
+            }
+        }
+        let mut command = Plain;
+        let step = command.on_object_pick_ref(ObjectPickRef {
+            handle: Handle::from(1),
+            pt: [0.0; 3],
+            kind: "alignment".to_owned(),
+            element: None,
+        });
+        assert!(matches!(step, CommandStep::Cancel));
     }
 }

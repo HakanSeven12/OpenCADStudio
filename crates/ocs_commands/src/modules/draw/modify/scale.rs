@@ -225,13 +225,17 @@ impl CadCommand for ScaleCommand {
                     self.step = Step::RefFirst { base };
                     return Some(CmdResult::NeedPoint);
                 }
-                let factor: f64 = t.replace(',', ".").parse().ok()?;
-                (factor.is_finite() && factor > 0.0).then(|| self.commit(base, factor))
+                let factor = crate::entities::entry::parse_entry(
+                    t,
+                    crate::entities::entry::EntryKind::Scalar,
+                )
+                .ok()?;
+                (factor > 0.0).then(|| self.commit(base, factor))
             }
             Step::RefFirst { base } => {
                 let base = *base;
-                let ref_dist: f64 = t.replace(',', ".").parse().ok()?;
-                if ref_dist.is_finite() && ref_dist > 0.0 {
+                let ref_dist = crate::entities::common::parse_typed_length(t)?;
+                if ref_dist > 0.0 {
                     self.step = Step::RefNew { base, ref_dist };
                     return Some(CmdResult::NeedPoint);
                 }
@@ -240,7 +244,7 @@ impl CadCommand for ScaleCommand {
             Step::RefSecond { .. } => None,
             Step::RefNew { base, ref_dist } => {
                 let (base, ref_dist) = (*base, *ref_dist);
-                let new_len: f64 = t.replace(',', ".").parse().ok()?;
+                let new_len = crate::entities::common::parse_typed_length(t)?;
                 let factor = new_len / ref_dist;
                 (factor.is_finite() && factor > 0.0).then(|| self.commit(base, factor))
             }
@@ -369,3 +373,40 @@ fn drag_unit(wires: &[WireModel]) -> f64 {
 #[cfg(test)]
 #[path = "scale/scaling_tests.rs"]
 mod scaling_tests;
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::command::result::DocumentEdit;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn factor(result: Option<CmdResult>) -> f64 {
+        match result {
+            Some(CmdResult::Edit(DocumentEdit::TransformSelected(
+                _,
+                EntityTransform::Scale { factor, .. },
+            ))) => factor,
+            _ => panic!("expected a scale"),
+        }
+    }
+
+    /// SCALE reads its factor as a factor and its reference lengths as lengths.
+    #[test]
+    fn scale_reads_its_factor_and_reference_lengths() {
+        in_units(4, || {
+            let mut command = ScaleCommand::new(vec![], vec![]);
+            command.on_point(DVec3::ZERO);
+            assert!(
+                command.on_text_input("2m").is_none(),
+                "a length is no factor"
+            );
+            assert_eq!(factor(command.on_text_input("=3/2")), 1.5);
+
+            let mut command = ScaleCommand::new(vec![], vec![]);
+            command.on_point(DVec3::ZERO);
+            command.on_text_input("R");
+            command.on_text_input("50cm");
+            assert_eq!(factor(command.on_text_input("2m")), 4.0);
+        });
+    }
+}

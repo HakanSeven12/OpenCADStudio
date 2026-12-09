@@ -1988,36 +1988,52 @@ impl Pipeline {
             ))),
         });
 
+        let blit_entries = [
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ];
         let blit_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("blit.bgl"),
+            entries: &blit_entries,
+        });
+        // The halo composite also reads the full-size mask.
+        let glow_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
+            label: Some("glow.bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                blit_entries[0],
+                blit_entries[1],
+                blit_entries[2],
+                wgpu::BindGroupLayoutEntry { binding: 3, ..blit_entries[0] },
             ],
+        });
+        let glow_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+            label: Some("glow.pipeline_layout"),
+            bind_group_layouts: &[&glow_bgl].map(Some),
+            immediate_size: 0,
         });
 
         // UV crop uniform: [uv_offset_x, uv_offset_y, uv_scale_x, uv_scale_y]
@@ -2076,40 +2092,47 @@ impl Pipeline {
             cache: None,
         });
 
-        // Nearest highlighted pixel per row, read by the halo composite.
-        let halo_rows_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
-            label: Some("halo_rows.pipeline"),
-            layout: Some(&blit_layout),
-            vertex: wgpu::VertexState {
-                module: &blit_shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &blit_shader,
-                entry_point: Some("fs_halo_rows"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: super::HALO_ROWS_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        // The halo is found at half size, and only when the mask changes.
+        let halo_pass = |label: &'static str, entry: &'static str, target: wgpu::TextureFormat| {
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&blit_layout),
+                vertex: wgpu::VertexState {
+                    module: &blit_shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &[],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &blit_shader,
+                    entry_point: Some(entry),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let halo_down_pipeline = halo_pass("halo_down.pipeline", "fs_halo_down", format);
+        let halo_rows_pipeline =
+            halo_pass("halo_rows.pipeline", "fs_halo_rows", super::HALO_FORMAT);
+        let halo_bake_pipeline =
+            halo_pass("halo_bake.pipeline", "fs_halo_bake", super::HALO_FORMAT);
 
         // The hover / selection halo, composited from the highlight overlay.
         let glow_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("glow.pipeline"),
-            layout: Some(&blit_layout),
+            layout: Some(&glow_layout),
             vertex: wgpu::VertexState {
                 module: &blit_shader,
                 entry_point: Some("vs_main"),
@@ -2150,6 +2173,14 @@ impl Pipeline {
             label: Some("blit.sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
+        // Filters the half-size halo up to the frame.
+        let halo_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("halo.sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
 
@@ -2279,9 +2310,13 @@ impl Pipeline {
             blit_pipeline,
             glow_pipeline,
             halo_glow: std::sync::atomic::AtomicBool::new(true),
+            halo_down_pipeline,
             halo_rows_pipeline,
+            halo_bake_pipeline,
             blit_bind_group_layout: blit_bgl,
+            glow_bind_group_layout: glow_bgl,
             blit_sampler,
+            halo_sampler,
             blit_bind_group,
             blit_uniform_buffer,
             surface_format: format,

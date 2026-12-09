@@ -1266,11 +1266,11 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str, selection_cycling: i16) 
         "clayer" => json!(header.current_layer_name),
         "ctextstyle" => json!(header.current_text_style_name),
         "extmin" => {
-            let (min, _) = scene.model_space_extents()?;
+            let (min, _) = scene.model_space_extents_exact()?;
             json!([min.x, min.y, min.z])
         }
         "extmax" => {
-            let (_, max) = scene.model_space_extents()?;
+            let (_, max) = scene.model_space_extents_exact()?;
             json!([max.x, max.y, max.z])
         }
         // Constraint state per active space: the scope the solver is working

@@ -156,7 +156,7 @@ impl CadCommand for ShellCommand {
                 _ => return Some(CmdResult::NeedPoint),
             },
             ShellStep::Distance => {
-                let Ok(distance) = value.parse::<f64>() else {
+                let Some(distance) = crate::entities::common::parse_typed_length(value) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("A numeric shell offset distance is required.").into_owned(),
                     ));
@@ -269,5 +269,22 @@ mod tests {
             command.on_text_input("0.25"),
             Some(CmdResult::Edit(DocumentEdit::SolidShell { distance: 0.25, .. }))
         ));
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// SHELL reads its offset distance as a length.
+    #[test]
+    fn shell_reads_its_distance_with_units() {
+        in_units(4, || {
+            let mut command = ShellCommand::direct(Some(Handle::new(7)));
+            command.step = ShellStep::Distance;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.default_distance, 10.0);
+        });
     }
 }

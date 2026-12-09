@@ -74,9 +74,11 @@ pub struct IdeApp {
 /// The help page, built into the plugin so it opens wherever the plugin is installed.
 const HELP_PAGE: &[u8] = include_bytes!("../../docs/help.html");
 
-/// Write the help page to the temp folder and open it in the default browser.
+/// Write the help page into the user-private plugin data directory and open it in the default browser.
 fn open_help_page() -> std::io::Result<()> {
-    let path = std::env::temp_dir().join("opencad-lisp-help.html");
+    let dir = crate::paths::plugin_data_dir();
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("opencad-lisp-help.html");
     std::fs::write(&path, HELP_PAGE)?;
     open_in_browser(&path)
 }
@@ -85,10 +87,34 @@ fn open_help_page() -> std::io::Result<()> {
 fn open_in_browser(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(path)
-            .spawn()?;
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                lpOperation: *const u16,
+                lpFile: *const u16,
+                lpParameters: *const u16,
+                lpDirectory: *const u16,
+                nShowCmd: i32,
+            ) -> isize;
+        }
+        let verb: Vec<u16> = std::ffi::OsStr::new("open").encode_wide().chain([0]).collect();
+        let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: `verb` and `file` are valid NUL-terminated UTF-16 strings passed to Win32 `ShellExecuteW`.
+        let rc = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if rc <= 32 {
+            return Err(std::io::Error::last_os_error());
+        }
         return Ok(());
     }
     #[cfg(target_os = "macos")]
@@ -247,6 +273,70 @@ impl IdeApp {
         }
     }
 
+    fn close_tab_at(&mut self, idx: usize) {
+        if idx >= self.tabs.len() {
+            return;
+        }
+        let removed = self.tabs.remove(idx);
+        self.client.send(IdeToPlugin::SyncBreakpoints {
+            file: removed.title,
+            breakpoints: Vec::new(),
+        });
+        if self.tabs.is_empty() {
+            self.tabs.push(IdeTab::new_empty("untitled.lsp".to_string()));
+            self.active_tab = 0;
+        } else if idx < self.active_tab {
+            self.active_tab -= 1;
+        } else if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        }
+        if let Some(tab) = self.tabs.get(self.active_tab) {
+            self.repl_mode = if tab.is_lisp() {
+                crate::ide::protocol::ReplMode::Lisp
+            } else {
+                crate::ide::protocol::ReplMode::Python
+            };
+            let bps: Vec<crate::ide::protocol::ParenBreakpoint> =
+                tab.breakpoints.iter().copied().collect();
+            self.client.send(IdeToPlugin::SyncBreakpoints {
+                file: tab.title.clone(),
+                breakpoints: bps,
+            });
+        }
+        self.refresh_find_matches();
+    }
+
+    fn line_matches_search(
+        line_str: &str,
+        m: &crate::ide::SearchMatch,
+        query: &str,
+        match_case: bool,
+    ) -> bool {
+        if query.is_empty() || m.col + m.len > line_str.len() {
+            return false;
+        }
+        if !line_str.is_char_boundary(m.col) || !line_str.is_char_boundary(m.col + m.len) {
+            return false;
+        }
+        let slice = &line_str[m.col..m.col + m.len];
+        if match_case {
+            slice == query
+        } else if slice.is_ascii() && query.is_ascii() {
+            slice.eq_ignore_ascii_case(query)
+        } else {
+            slice.to_lowercase() == query.to_lowercase()
+        }
+    }
+
+    fn find_match_still_valid(&self, line_str: &str, m: &crate::ide::SearchMatch) -> bool {
+        Self::line_matches_search(
+            line_str,
+            m,
+            &self.find_replace.find_query,
+            self.find_replace.match_case,
+        )
+    }
+
     pub fn resolve_context_menu_target(
         tab: &IdeTab,
         click_pos: Point,
@@ -344,18 +434,41 @@ impl IdeApp {
         let text = tab.content.text();
         let lines: Vec<&str> = text.lines().collect();
         let line = lines.get(cursor.position.line).copied()?;
-        let col = cursor.position.column.min(line.len());
-        let prefix_slice = &line[..col];
+        let col = crate::ide::paren::floor_char_boundary(line, cursor.position.column);
+        let offset = crate::ide::paren::pos_to_offset(&text, cursor.position.line, col);
+        if crate::ide::paren::is_in_multiline_string_or_block_comment(&text[..offset]) {
+            return None;
+        }
 
-        // Do not autocomplete inside a comment
-        if let Some(comment_pos) = prefix_slice.find(';') {
-            let before_comment = &prefix_slice[..comment_pos];
-            if before_comment.chars().filter(|&c| c == '"').count() % 2 == 0 {
+        let prefix_slice = &line[..col];
+        let mut line_state = crate::ide::highlight::LispLineState::default();
+        if cursor.position.line > 0 {
+            let line_start_off = crate::ide::paren::pos_to_offset(&text, cursor.position.line, 0);
+            if crate::ide::paren::is_in_multiline_string_or_block_comment(&text[..line_start_off]) {
                 return None;
             }
         }
-        // Do not autocomplete inside a string literal
-        if prefix_slice.chars().filter(|&c| c == '"').count() % 2 != 0 {
+        let (_, end_state) = crate::ide::highlight::tokenize_lisp_line_stateful(
+            prefix_slice,
+            line_state,
+            &self.settings.custom_functions_set,
+            tab.is_lisp(),
+        );
+        line_state = end_state;
+        if line_state.in_string || line_state.block_comment_depth > 0 {
+            return None;
+        }
+        // Check if cursor is inside a `;` line comment on this line.
+        let (toks, _) = crate::ide::highlight::tokenize_lisp_line_stateful(
+            prefix_slice,
+            crate::ide::highlight::LispLineState::default(),
+            &self.settings.custom_functions_set,
+            tab.is_lisp(),
+        );
+        if toks
+            .last()
+            .is_some_and(|(r, t)| *t == crate::ide::highlight::LispTokenType::Comment && r.end == col)
+        {
             return None;
         }
 
@@ -366,27 +479,26 @@ impl IdeApp {
             }
         }
 
-        // Find the start of the identifier directly before cursor
-        let chars: Vec<char> = prefix_slice.chars().collect();
-        let mut start_idx = chars.len();
-        while start_idx > 0 && crate::ide::api_docs::is_lisp_ident_char(chars[start_idx - 1]) {
-            start_idx -= 1;
+        // Find the UTF-8 byte start of the identifier directly before cursor
+        let mut start_byte = col;
+        for (idx, ch) in prefix_slice.char_indices().rev() {
+            if crate::ide::api_docs::is_lisp_ident_char(ch) {
+                start_byte = idx;
+            } else {
+                break;
+            }
         }
-        if start_idx == chars.len() {
+        if start_byte == col {
             return None;
         }
 
         // REQUIREMENT: Only match a function if there is a left parenthesis '(' to the left of the function.
-        // Look backwards from start_idx, skipping horizontal whitespace.
-        let mut check_idx = start_idx;
-        while check_idx > 0 && chars[check_idx - 1].is_whitespace() {
-            check_idx -= 1;
-        }
-
-        let has_left_paren = if check_idx > 0 {
-            chars[check_idx - 1] == '('
+        // Look backwards from start_byte, skipping horizontal whitespace.
+        let before_ident = prefix_slice[..start_byte].trim_end_matches(|c: char| c.is_whitespace());
+        let has_left_paren = if !before_ident.is_empty() {
+            before_ident.ends_with('(')
         } else {
-            // Current line only contains whitespace before start_idx; check preceding lines for an unclosed '('
+            // Current line only contains whitespace before start_byte; check preceding lines for an unclosed '('
             let mut found = false;
             let mut line_idx = cursor.position.line;
             while line_idx > 0 {
@@ -412,8 +524,8 @@ impl IdeApp {
             return None;
         }
 
-        let typed_ident: String = chars[start_idx..].iter().collect();
-        if typed_ident.is_empty() || self.settings.is_valid_function(&typed_ident) {
+        let typed_ident = &prefix_slice[start_byte..col];
+        if typed_ident.is_empty() || self.settings.is_valid_function(typed_ident) {
             return None;
         }
         let prefix_lower = typed_ident.to_ascii_lowercase();
@@ -437,7 +549,7 @@ impl IdeApp {
         }
 
         matches.sort_by(|a, b| a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()));
-        Some((start_idx, chars.len(), matches))
+        Some((start_byte, col, matches))
     }
 
     pub fn refresh_autocomplete_matches(&mut self) {
@@ -729,9 +841,9 @@ impl IdeApp {
                         }
                     }
                     PluginToIde::HostClosing => {
-                        let dirty_files: Vec<(usize, String)> = self.tabs.iter().enumerate()
-                            .filter(|(_, t)| t.dirty)
-                            .map(|(i, t)| (i, t.title.clone()))
+                        let dirty_files: Vec<(u64, String)> = self.tabs.iter()
+                            .filter(|t| t.dirty)
+                            .map(|t| (t.id, t.title.clone()))
                             .collect();
                         if dirty_files.is_empty() {
                             return iced::exit();
@@ -749,9 +861,14 @@ impl IdeApp {
             IdeMessage::NewTab => {
                 let count = self.tabs.len() + 1;
                 let title = format!("untitled_{count}.lsp");
-                self.tabs.push(IdeTab::new_empty(title));
+                self.tabs.push(IdeTab::new_empty(title.clone()));
                 self.active_tab = self.tabs.len() - 1;
                 self.repl_mode = crate::ide::protocol::ReplMode::Lisp;
+                self.client.send(IdeToPlugin::SyncBreakpoints {
+                    file: title,
+                    breakpoints: Vec::new(),
+                });
+                self.refresh_find_matches();
                 Task::none()
             }
             IdeMessage::SelectTab(idx) => {
@@ -780,18 +897,12 @@ impl IdeApp {
                 if idx < self.tabs.len() {
                     if self.tabs[idx].dirty {
                         self.save_prompt = Some(crate::ide::SavePromptState {
-                            trigger: crate::ide::SavePromptTrigger::CloseTab(idx),
-                            dirty_files: vec![(idx, self.tabs[idx].title.clone())],
+                            trigger: crate::ide::SavePromptTrigger::CloseTab(self.tabs[idx].id),
+                            dirty_files: vec![(self.tabs[idx].id, self.tabs[idx].title.clone())],
                         });
                         return Task::none();
                     }
-                    self.tabs.remove(idx);
-                    if self.tabs.is_empty() {
-                        self.tabs.push(IdeTab::new_empty("untitled.lsp".to_string()));
-                    }
-                    if self.active_tab >= self.tabs.len() {
-                        self.active_tab = self.tabs.len() - 1;
-                    }
+                    self.close_tab_at(idx);
                 }
                 Task::none()
             }
@@ -835,6 +946,7 @@ impl IdeApp {
                     });
                     self.tabs.push(tab);
                     self.active_tab = self.tabs.len() - 1;
+                    self.refresh_find_matches();
                     let path_str = path.display().to_string();
                     let msg = crate::i18n::tr_args("console-ide-opened", &[("path", path_str.as_str().into())]);
                     self.append_to_console(&format!("{msg}\n"));
@@ -897,6 +1009,7 @@ impl IdeApp {
                             self.repl_mode = crate::ide::protocol::ReplMode::Lisp;
                             self.tabs.push(tab);
                             self.active_tab = self.tabs.len() - 1;
+                            self.refresh_find_matches();
                             self.append_to_console(&format!(
                                 "Translated DCL into new tab '{tab_title}'.\n"
                             ));
@@ -918,25 +1031,33 @@ impl IdeApp {
                     }
                 }
                 let mut saved_title = None;
+                let mut save_err = None;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if let Some(path) = &tab.path {
                         let path = path.clone();
                         let code = tab.content.text();
-                        if std::fs::write(&path, &code).is_ok() {
-                            tab.dirty = false;
-                            saved_title = Some(tab.title.clone());
+                        match std::fs::write(&path, &code) {
+                            Ok(()) => {
+                                tab.dirty = false;
+                                saved_title = Some(tab.title.clone());
+                            }
+                            Err(e) => {
+                                save_err = Some(format!("Failed to save '{}': {e}", path.display()));
+                            }
                         }
                     }
                 }
                 if let Some(title) = saved_title {
                     let msg = crate::i18n::tr_args("console-ide-saved", &[("file", title.as_str().into())]);
                     self.append_to_console(&format!("{msg}\n"));
+                } else if let Some(err) = save_err {
+                    self.append_to_console(&format!("{err}\n"));
                 }
                 Task::none()
             }
             IdeMessage::SaveTabAs => {
                 if let Some(tab) = self.tabs.get(self.active_tab) {
-                    let active_idx = self.active_tab;
+                    let tab_id = tab.id;
                     let (start_dir, file_name) = if let Some(p) = &tab.path {
                         let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| self.settings.resolved_scripts_dir());
                         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("routine.lsp").to_string();
@@ -962,7 +1083,7 @@ impl IdeApp {
                                 .add_filter(&filter_all, &["*"])
                                 .save_file()
                                 .await;
-                            file.map(|f| (active_idx, f.path().to_path_buf()))
+                            file.map(|f| (tab_id, f.path().to_path_buf()))
                         },
                         IdeMessage::FileSavedAs,
                     )
@@ -971,17 +1092,47 @@ impl IdeApp {
                 }
             }
             IdeMessage::FileSavedAs(opt) => {
-                if let Some((tab_idx, path)) = opt {
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                if let Some((tab_id, path)) = opt {
+                    let mut saved_fname = None;
+                    let mut old_title_to_clear = None;
+                    let mut new_bps = Vec::new();
+                    let mut save_err = None;
+                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                         let code = tab.content.text();
-                        if std::fs::write(&path, &code).is_ok() {
-                            let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or(&tab.title).to_string();
-                            tab.title = fname.clone();
-                            tab.path = Some(path);
-                            tab.dirty = false;
-                            let msg = crate::i18n::tr_args("console-ide-saved", &[("file", fname.as_str().into())]);
-                            self.append_to_console(&format!("{msg}\n"));
+                        match std::fs::write(&path, &code) {
+                            Ok(()) => {
+                                let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or(&tab.title).to_string();
+                                if fname != tab.title {
+                                    old_title_to_clear = Some(tab.title.clone());
+                                    new_bps = tab.breakpoints.iter().copied().collect();
+                                }
+                                tab.title = fname.clone();
+                                tab.path = Some(path);
+                                tab.dirty = false;
+                                saved_fname = Some(fname);
+                            }
+                            Err(e) => {
+                                save_err = Some(format!("Failed to save '{}': {e}", path.display()));
+                            }
                         }
+                    }
+                    if let Some(old_title) = old_title_to_clear {
+                        self.client.send(IdeToPlugin::SyncBreakpoints {
+                            file: old_title,
+                            breakpoints: Vec::new(),
+                        });
+                    }
+                    if let Some(fname) = saved_fname {
+                        if !new_bps.is_empty() {
+                            self.client.send(IdeToPlugin::SyncBreakpoints {
+                                file: fname.clone(),
+                                breakpoints: new_bps,
+                            });
+                        }
+                        let msg = crate::i18n::tr_args("console-ide-saved", &[("file", fname.as_str().into())]);
+                        self.append_to_console(&format!("{msg}\n"));
+                    } else if let Some(err) = save_err {
+                        self.append_to_console(&format!("{err}\n"));
                     }
                 }
                 Task::none()
@@ -1361,6 +1512,7 @@ impl IdeApp {
             }
             IdeMessage::SmartEnter => {
                 let visible_lines = self.visible_lines();
+                let format_opts = self.settings.format_options.clone();
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if tab.is_scrolling_away {
                         if let Some(saved) = tab.last_edit_cursor.take() {
@@ -1369,11 +1521,24 @@ impl IdeApp {
                         tab.is_scrolling_away = false;
                     }
                     tab.push_undo_snapshot();
+                    if !tab.is_lisp() {
+                        tab.content.perform(text_editor::Action::Edit(text_editor::Edit::Enter));
+                        tab.dirty = true;
+                        tab.last_edit_cursor = Some(tab.content.cursor());
+                        let cursor_line = tab.content.cursor().position.line;
+                        if cursor_line < tab.scroll_top_line {
+                            tab.scroll_top_line = cursor_line;
+                        } else if cursor_line >= tab.scroll_top_line + visible_lines {
+                            tab.scroll_top_line = cursor_line.saturating_sub(visible_lines.saturating_sub(1));
+                        }
+                        self.refresh_find_matches();
+                        return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
+                    }
                     if tab.content.selection().is_some() {
                         tab.content.perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
                     }
 
-                    // First normalize intra-line whitespace on the current line before the cursor
+                    // First normalize intra-line whitespace on the current line before the cursor (only outside strings/comments)
                     {
                         let cursor0 = tab.content.cursor();
                         let text0 = tab.content.text();
@@ -1384,14 +1549,18 @@ impl IdeApp {
                         let before_cursor_on_line = &text0[line_start..offset0];
                         let trimmed_before = before_cursor_on_line.trim_start_matches([' ', '\t']);
                         if !trimmed_before.is_empty()
-                            && !crate::ide::paren::is_in_multiline_string_or_block_comment(prefix_before_line)
+                            && !crate::ide::paren::is_in_multiline_string_or_block_comment(&text0[..offset0])
                         {
-                            let line_indent = crate::ide::paren::compute_lisp_line_indent(
+                            let line_indent = crate::ide::paren::compute_lisp_line_indent_with_options(
                                 prefix_before_line,
                                 trimmed_before,
+                                &format_opts,
                             )
                             .unwrap_or(before_cursor_on_line.len() - trimmed_before.len());
-                            let norm_before = crate::ide::paren::normalize_lisp_line_slice(trimmed_before);
+                            let norm_before = crate::ide::paren::normalize_lisp_line_slice_with_options(
+                                trimmed_before,
+                                &format_opts,
+                            );
                             let formatted_before = format!("{}{}", " ".repeat(line_indent), norm_before);
                             if formatted_before != before_cursor_on_line {
                                 tab.content.move_to(text_editor::Cursor {
@@ -1415,7 +1584,11 @@ impl IdeApp {
                         cursor.position.line,
                         cursor.position.column,
                     );
-                    let indent = crate::ide::paren::compute_lisp_indent_at_offset(&text, offset);
+                    let indent = crate::ide::paren::compute_lisp_indent_at_offset_with_options(
+                        &text,
+                        offset,
+                        &format_opts,
+                    );
 
                     let after = &text[offset.min(text.len())..];
                     let line_end = after.find(['\r', '\n']).unwrap_or(after.len());
@@ -1445,12 +1618,14 @@ impl IdeApp {
                     } else if cursor_line >= tab.scroll_top_line + visible_lines {
                         tab.scroll_top_line = cursor_line.saturating_sub(visible_lines.saturating_sub(1));
                     }
+                    self.refresh_find_matches();
                     return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
                 }
                 Task::none()
             }
             IdeMessage::SmartTab => {
                 let visible_lines = self.visible_lines();
+                let format_opts = self.settings.format_options.clone();
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if tab.is_scrolling_away {
                         if let Some(saved) = tab.last_edit_cursor.take() {
@@ -1459,6 +1634,16 @@ impl IdeApp {
                         tab.is_scrolling_away = false;
                     }
                     tab.push_undo_snapshot();
+                    if !tab.is_lisp() {
+                        let spaces = " ".repeat(format_opts.indent_size.max(1));
+                        tab.content.perform(text_editor::Action::Edit(text_editor::Edit::Paste(
+                            std::sync::Arc::new(spaces),
+                        )));
+                        tab.dirty = true;
+                        tab.last_edit_cursor = Some(tab.content.cursor());
+                        self.refresh_find_matches();
+                        return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
+                    }
                     let cursor = tab.content.cursor();
                     let text = tab.content.text();
                     let line_idx = cursor.position.line;
@@ -1472,15 +1657,21 @@ impl IdeApp {
                         .take_while(|&b| b == b' ' || b == b'\t')
                         .count();
                     let trimmed_rest = &raw_line[current_ws..];
-                    let target_indent = crate::ide::paren::compute_lisp_line_indent(prefix, trimmed_rest)
-                        .unwrap_or(current_ws);
+                    let target_indent = crate::ide::paren::compute_lisp_line_indent_with_options(
+                        prefix,
+                        trimmed_rest,
+                        &format_opts,
+                    )
+                    .unwrap_or(current_ws);
                     let norm_rest = if !crate::ide::paren::is_in_multiline_string_or_block_comment(prefix) {
-                        crate::ide::paren::normalize_lisp_line_slice(trimmed_rest)
+                        crate::ide::paren::normalize_lisp_line_slice_with_options(
+                            trimmed_rest,
+                            &format_opts,
+                        )
                     } else {
                         trimmed_rest.to_string()
                     };
                     let new_line_str = format!("{}{}", " ".repeat(target_indent), norm_rest);
-                    let new_line_len = new_line_str.len();
 
                     tab.content.move_to(text_editor::Cursor {
                         position: text_editor::Position {
@@ -1493,14 +1684,15 @@ impl IdeApp {
                         }),
                     });
                     tab.content.perform(text_editor::Action::Edit(text_editor::Edit::Paste(
-                        std::sync::Arc::new(new_line_str),
+                        std::sync::Arc::new(new_line_str.clone()),
                     )));
 
-                    let new_col = if cursor.position.column <= current_ws {
+                    let raw_col = if cursor.position.column <= current_ws {
                         target_indent
                     } else {
-                        (target_indent + (cursor.position.column - current_ws)).min(new_line_len)
+                        target_indent + (cursor.position.column - current_ws)
                     };
+                    let new_col = crate::ide::paren::floor_char_boundary(&new_line_str, raw_col);
                     tab.content.move_to(text_editor::Cursor {
                         position: text_editor::Position {
                             line: line_idx,
@@ -1515,6 +1707,7 @@ impl IdeApp {
                     } else if line_idx >= tab.scroll_top_line + visible_lines {
                         tab.scroll_top_line = line_idx.saturating_sub(visible_lines.saturating_sub(1));
                     }
+                    self.refresh_find_matches();
                     return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
                 }
                 Task::none()
@@ -1538,12 +1731,11 @@ impl IdeApp {
                         tab.content = text_editor::Content::with_text(&formatted);
                         let total = tab.content.line_count().max(1);
                         let target_line = cursor.position.line.min(total.saturating_sub(1));
-                        let line_len = tab
+                        let target_col = tab
                             .content
                             .line(target_line)
-                            .map(|l| l.text.len())
+                            .map(|l| crate::ide::paren::floor_char_boundary(&l.text, cursor.position.column))
                             .unwrap_or(0);
-                        let target_col = cursor.position.column.min(line_len);
                         let new_cursor = text_editor::Cursor {
                             position: text_editor::Position {
                                 line: target_line,
@@ -1563,6 +1755,7 @@ impl IdeApp {
                         tab.scroll_viewport_exact(target_scroll, new_cursor, visible_lines, true);
                         tab.is_scrolling_away = false;
                         tab.dirty = true;
+                        self.refresh_find_matches();
                     }
                     return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
                 }
@@ -1674,15 +1867,15 @@ impl IdeApp {
                             }
                         } else {
                             let target_line = cursor.position.line.min(total.saturating_sub(1));
-                            let line_len = tab
+                            let target_col = tab
                                 .content
                                 .line(target_line)
-                                .map(|l| l.text.len())
+                                .map(|l| crate::ide::paren::floor_char_boundary(&l.text, cursor.position.column))
                                 .unwrap_or(0);
                             text_editor::Cursor {
                                 position: text_editor::Position {
                                     line: target_line,
-                                    column: cursor.position.column.min(line_len),
+                                    column: target_col,
                                 },
                                 selection: None,
                             }
@@ -1701,16 +1894,20 @@ impl IdeApp {
                         tab.scroll_viewport_exact(target_scroll, new_cursor, visible_lines, true);
                         tab.is_scrolling_away = false;
                         tab.dirty = true;
+                        self.refresh_find_matches();
                     }
                     return iced::widget::operation::focus(crate::ide::view::EDITOR_ID);
                 }
                 Task::none()
             }
             IdeMessage::RunAll => {
+                let mut write_err = None;
                 let to_run = if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if let Some(path) = &tab.path {
-                        let _ = std::fs::write(path, tab.content.text());
-                        tab.dirty = false;
+                        match std::fs::write(path, tab.content.text()) {
+                            Ok(()) => tab.dirty = false,
+                            Err(e) => write_err = Some(format!("Failed to save '{}': {e}", path.display())),
+                        }
                     }
                     let code = tab.content.text();
                     let title = tab.title.clone();
@@ -1722,6 +1919,9 @@ impl IdeApp {
                     None
                 };
 
+                if let Some(err) = write_err {
+                    self.append_to_console(&format!("{err}\n"));
+                }
                 if let Some((code, title, bps, is_lisp)) = to_run {
                     if !title.starts_with("untitled") {
                         let msg = crate::i18n::tr_args("console-loading-script", &[("file", title.as_str().into())]);
@@ -1896,6 +2096,7 @@ impl IdeApp {
                         tab.push_undo_snapshot();
                         tab.content.perform(text_editor::Action::Edit(text_editor::Edit::Paste(std::sync::Arc::new(text))));
                         tab.dirty = true;
+                        self.refresh_find_matches();
                     }
                 }
                 Task::none()
@@ -1918,6 +2119,7 @@ impl IdeApp {
                     tab.push_undo_snapshot();
                     tab.content.perform(text_editor::Action::Edit(text_editor::Edit::Paste(std::sync::Arc::new(snippet))));
                     tab.dirty = true;
+                    self.refresh_find_matches();
                 }
                 Task::none()
             }
@@ -2525,6 +2727,7 @@ impl IdeApp {
                         )));
                         tab.dirty = true;
                         tab.last_edit_cursor = Some(tab.content.cursor());
+                        self.refresh_find_matches();
                     }
                 }
                 self.autocomplete_dismissed = true;
@@ -2662,10 +2865,13 @@ impl IdeApp {
                 Task::none()
             }
             IdeMessage::DebugRestart => {
+                let mut write_err = None;
                 let to_restart = if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if let Some(path) = &tab.path {
-                        let _ = std::fs::write(path, tab.content.text());
-                        tab.dirty = false;
+                        match std::fs::write(path, tab.content.text()) {
+                            Ok(()) => tab.dirty = false,
+                            Err(e) => write_err = Some(format!("Failed to save '{}': {e}", path.display())),
+                        }
                     }
                     tab.debug_paused_line = None;
                     tab.debug_paused_span = None;
@@ -2679,6 +2885,9 @@ impl IdeApp {
                     None
                 };
 
+                if let Some(err) = write_err {
+                    self.append_to_console(&format!("{err}\n"));
+                }
                 if let Some((code, title, bps)) = to_restart {
                     self.append_to_console(&format!("\n--- Restarting Script: {title} (Ctrl+Shift+F5) ---\n"));
 
@@ -2748,9 +2957,9 @@ impl IdeApp {
                 Task::none()
             }
             IdeMessage::WindowCloseRequested => {
-                let dirty_files: Vec<(usize, String)> = self.tabs.iter().enumerate()
-                    .filter(|(_, t)| t.dirty)
-                    .map(|(i, t)| (i, t.title.clone()))
+                let dirty_files: Vec<(u64, String)> = self.tabs.iter()
+                    .filter(|t| t.dirty)
+                    .map(|t| (t.id, t.title.clone()))
                     .collect();
                 if dirty_files.is_empty() {
                     iced::exit()
@@ -2763,14 +2972,20 @@ impl IdeApp {
                 }
             }
             IdeMessage::ConfirmSaveAndProceed => {
-                if let Some(state) = self.save_prompt.take() {
+                if let Some(mut state) = self.save_prompt.take() {
                     let mut cancel = false;
-                    for &(tab_idx, _) in &state.dirty_files {
-                        if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                    let mut errors = Vec::new();
+                    for &(tab_id, _) in &state.dirty_files {
+                        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                             if let Some(path) = &tab.path {
                                 let code = tab.content.text();
-                                if std::fs::write(path, &code).is_ok() {
-                                    tab.dirty = false;
+                                match std::fs::write(path, &code) {
+                                    Ok(()) => tab.dirty = false,
+                                    Err(e) => {
+                                        errors.push(format!("Failed to save '{}': {e}", path.display()));
+                                        cancel = true;
+                                        break;
+                                    }
                                 }
                             } else {
                                 let start_dir = self.settings.resolved_scripts_dir();
@@ -2787,11 +3002,18 @@ impl IdeApp {
                                     .save_file();
                                 if let Some(path) = picked {
                                     let code = tab.content.text();
-                                    if std::fs::write(&path, &code).is_ok() {
-                                        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or(&tab.title).to_string();
-                                        tab.title = fname;
-                                        tab.path = Some(path);
-                                        tab.dirty = false;
+                                    match std::fs::write(&path, &code) {
+                                        Ok(()) => {
+                                            let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or(&tab.title).to_string();
+                                            tab.title = fname;
+                                            tab.path = Some(path);
+                                            tab.dirty = false;
+                                        }
+                                        Err(e) => {
+                                            errors.push(format!("Failed to save '{}': {e}", path.display()));
+                                            cancel = true;
+                                            break;
+                                        }
                                     }
                                 } else {
                                     cancel = true;
@@ -2800,7 +3022,13 @@ impl IdeApp {
                             }
                         }
                     }
+                    for err in errors {
+                        self.append_to_console(&format!("{err}\n"));
+                    }
                     if cancel {
+                        state
+                            .dirty_files
+                            .retain(|(id, _)| self.tabs.iter().any(|t| t.id == *id && t.dirty));
                         self.save_prompt = Some(state);
                         return Task::none();
                     }
@@ -2808,15 +3036,9 @@ impl IdeApp {
                         crate::ide::SavePromptTrigger::CloseWindow | crate::ide::SavePromptTrigger::HostClosing => {
                             return iced::exit();
                         }
-                        crate::ide::SavePromptTrigger::CloseTab(idx) => {
-                            if idx < self.tabs.len() {
-                                self.tabs.remove(idx);
-                                if self.tabs.is_empty() {
-                                    self.tabs.push(IdeTab::new_empty("untitled.lsp".to_string()));
-                                }
-                                if self.active_tab >= self.tabs.len() {
-                                    self.active_tab = self.tabs.len() - 1;
-                                }
+                        crate::ide::SavePromptTrigger::CloseTab(tab_id) => {
+                            if let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) {
+                                self.close_tab_at(idx);
                             }
                         }
                     }
@@ -2829,15 +3051,9 @@ impl IdeApp {
                         crate::ide::SavePromptTrigger::CloseWindow | crate::ide::SavePromptTrigger::HostClosing => {
                             return iced::exit();
                         }
-                        crate::ide::SavePromptTrigger::CloseTab(idx) => {
-                            if idx < self.tabs.len() {
-                                self.tabs.remove(idx);
-                                if self.tabs.is_empty() {
-                                    self.tabs.push(IdeTab::new_empty("untitled.lsp".to_string()));
-                                }
-                                if self.active_tab >= self.tabs.len() {
-                                    self.active_tab = self.tabs.len() - 1;
-                                }
+                        crate::ide::SavePromptTrigger::CloseTab(tab_id) => {
+                            if let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) {
+                                self.close_tab_at(idx);
                             }
                         }
                     }
@@ -2846,6 +3062,7 @@ impl IdeApp {
             }
             IdeMessage::CancelSavePrompt => {
                 self.save_prompt = None;
+                self.client.resume_reconnect();
                 Task::none()
             }
             IdeMessage::OpenFind => {
@@ -2974,12 +3191,18 @@ impl IdeApp {
                 let mut next_target_pos = None;
                 if let Some(curr_idx) = self.find_replace.current_match_idx {
                     if let Some(m) = self.find_replace.matches.get(curr_idx).cloned() {
-                        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        let valid = self.tabs.get(self.active_tab).is_some_and(|tab| {
                             let text = tab.content.text();
-                            let mut lines: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
-                            if m.line < lines.len() {
-                                let line_str = &lines[m.line];
-                                if m.col + m.len <= line_str.len() {
+                            text.split('\n')
+                                .nth(m.line)
+                                .is_some_and(|line_str| self.find_match_still_valid(line_str, &m))
+                        });
+                        if valid {
+                            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                                let text = tab.content.text();
+                                let mut lines: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
+                                if m.line < lines.len() {
+                                    let line_str = &lines[m.line];
                                     tab.push_undo_snapshot();
                                     let mut new_line = String::new();
                                     new_line.push_str(&line_str[..m.col]);
@@ -3030,30 +3253,40 @@ impl IdeApp {
                 if !self.find_replace.matches.is_empty() {
                     let visible_lines = self.visible_lines();
                     let mut last_rep_pos = None;
+                    let valid_matches: Vec<_> = self.find_replace.matches.iter().rev().cloned().collect();
+                    let query = self.find_replace.find_query.clone();
+                    let match_case = self.find_replace.match_case;
+                    let replace_query = self.find_replace.replace_query.clone();
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                        tab.push_undo_snapshot();
                         let text = tab.content.text();
                         let mut lines: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
                         let saved_scroll = tab.scroll_top_line;
-                        for m in self.find_replace.matches.iter().rev() {
+                        let mut did_replace = false;
+                        for m in &valid_matches {
                             if m.line < lines.len() {
                                 let line_str = &lines[m.line];
-                                if m.col + m.len <= line_str.len() {
+                                if Self::line_matches_search(line_str, m, &query, match_case) {
+                                    if !did_replace {
+                                        tab.push_undo_snapshot();
+                                        did_replace = true;
+                                    }
                                     let mut new_line = String::new();
                                     new_line.push_str(&line_str[..m.col]);
-                                    new_line.push_str(&self.find_replace.replace_query);
+                                    new_line.push_str(&replace_query);
                                     new_line.push_str(&line_str[m.col + m.len..]);
                                     lines[m.line] = new_line;
-                                    last_rep_pos = Some((m.line, m.col + self.find_replace.replace_query.len()));
+                                    last_rep_pos = Some((m.line, m.col + replace_query.len()));
                                 }
                             }
                         }
-                        let new_text = lines.join("\n");
-                        tab.content = text_editor::Content::with_text(&new_text);
-                        tab.dirty = true;
-                        tab.scroll_top_line = saved_scroll;
-                        if let Some((line, col)) = last_rep_pos {
-                            tab.scroll_to_line_exact(saved_scroll, line, col, visible_lines);
+                        if did_replace {
+                            let new_text = lines.join("\n");
+                            tab.content = text_editor::Content::with_text(&new_text);
+                            tab.dirty = true;
+                            tab.scroll_top_line = saved_scroll;
+                            if let Some((line, col)) = last_rep_pos {
+                                tab.scroll_to_line_exact(saved_scroll, line, col, visible_lines);
+                            }
                         }
                     }
                     self.refresh_find_matches();
@@ -3123,7 +3356,9 @@ impl IdeApp {
                 iced::Event::Window(iced::window::Event::Resized(size)) => {
                     Some(IdeMessage::WindowResized(size))
                 }
-                iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, physical_key, .. }) => {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, physical_key, .. })
+                    if status == iced::event::Status::Ignored =>
+                {
                     let is_f = match key.as_ref() {
                         keyboard::Key::Character(c) => c.eq_ignore_ascii_case("f"),
                         _ => matches!(physical_key, keyboard::key::Physical::Code(keyboard::key::Code::KeyF)),
@@ -3192,32 +3427,27 @@ impl IdeApp {
                                 Some(IdeMessage::DebugStepInto)
                             }
                         }
-                        keyboard::Key::Character("n") if is_cmd => {
-                            Some(IdeMessage::NewTab)
-                        }
-                        keyboard::Key::Character("o") if is_cmd => {
-                            Some(IdeMessage::OpenFile)
-                        }
-                        keyboard::Key::Character("s") if is_cmd => {
-                            if modifiers.shift() {
-                                Some(IdeMessage::SaveTabAs)
-                            } else {
-                                Some(IdeMessage::SaveTab)
+                        keyboard::Key::Character(c) if is_cmd => match c.to_ascii_lowercase().as_str() {
+                            "n" => Some(IdeMessage::NewTab),
+                            "o" => Some(IdeMessage::OpenFile),
+                            "s" => {
+                                if modifiers.shift() {
+                                    Some(IdeMessage::SaveTabAs)
+                                } else {
+                                    Some(IdeMessage::SaveTab)
+                                }
                             }
-                        }
-                        keyboard::Key::Character("w") if is_cmd => {
-                            Some(IdeMessage::CloseActiveTab)
-                        }
-                        keyboard::Key::Character("z") if is_cmd => {
-                            if modifiers.shift() {
-                                Some(IdeMessage::Redo)
-                            } else {
-                                Some(IdeMessage::Undo)
+                            "w" => Some(IdeMessage::CloseActiveTab),
+                            "z" => {
+                                if modifiers.shift() {
+                                    Some(IdeMessage::Redo)
+                                } else {
+                                    Some(IdeMessage::Undo)
+                                }
                             }
-                        }
-                        keyboard::Key::Character("y") if is_cmd => {
-                            Some(IdeMessage::Redo)
-                        }
+                            "y" => Some(IdeMessage::Redo),
+                            _ => None,
+                        },
                         _ => None,
                     }
                 }

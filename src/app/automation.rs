@@ -355,6 +355,17 @@ fn err(msg: impl std::fmt::Display) -> Value {
     json!({ "ok": false, "error": msg.to_string() })
 }
 
+/// Request ids of the bridge's declared-command runs (API v47, S07):
+/// unique per host process, so a plugin can tell two runs apart.
+#[cfg(not(target_arch = "wasm32"))]
+static BRIDGE_COMMAND_REQUEST: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn next_bridge_command_request_id() -> u64 {
+    BRIDGE_COMMAND_REQUEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// One typed table cell, as the automation facade's `plugin_panels` read
 /// exposes it (api v29, S08): the scalar itself, typed by JSON kind.
 fn cell_value_json(value: &ocs_plugin_api::tables::CellValue) -> Value {
@@ -1161,6 +1172,8 @@ impl OpenCADStudio {
                 | "keytips"
                 | "plugins"
                 | "plugin_panels"
+                | "plugin_ops"
+                | "plugin_commands"
         );
         if !is_query && !self.control.enabled {
             return json!({
@@ -1622,10 +1635,207 @@ impl OpenCADStudio {
                 }
             }
             "plugin_panels" => self.plugin_panels_read(&req),
+            "plugin_ops" => self.plugin_ops_read(),
+            // The declared-command reads and run (S07) need the plugin
+            // process surface, which the web build has none of.
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_commands" => self.plugin_commands_read(),
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_command" => self.plugin_command_run(&req),
             "plugin_panel_action" => self.plugin_panel_action(&req),
             "" => err("missing \"op\""),
             other => err(format!("unknown op: {other}")),
         }
+    }
+
+    /// API v47: the host's operation registry, the same catalog a plugin
+    /// reads with the op `ops.catalog@1`, plus the kind-catalog fingerprint
+    /// (S03a) a plugin caches `entity.describe@1` answers against and the
+    /// host's read-grant maxima (S03d). A read; nothing is recorded.
+    pub(super) fn plugin_ops_read(&self) -> Value {
+        let ops = crate::plugin::ops::catalog_entries();
+        json!({
+            "ok": true,
+            "ops": ops,
+            "catalog_fingerprint": crate::plugin::ops::catalog_fingerprint(),
+            "read_grant": crate::plugin::ops::read_grant_maxima(),
+            "next": "A plugin runs an op with HostApi::op_invoke; this read lists the same \
+                     registry, with the fingerprint of the kind catalog a plugin caches against \
+                     and the read-grant maxima the object-data reads spend against.",
+        })
+    }
+
+    /// API v47 (S07): the declared commands of every loaded plugin — the
+    /// same list a plugin reads for itself with the op `ops.commands@1`,
+    /// each entry carrying the owning plugin id, the argument schema as
+    /// declared (JSON, `null` when the command takes none) and the undo
+    /// label, so a script can run the command with correct arguments.
+    /// A read; nothing is recorded.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn plugin_commands_read(&self) -> Value {
+        let plugins = crate::plugin::ops::declared_commands_all(
+            &|id: &str| self.plugin_ui.disabled_plugins.contains(id),
+        );
+        let commands: Vec<Value> = plugins
+            .iter()
+            .flat_map(|(plugin_id, commands)| {
+                commands.iter().map(move |command| {
+                    json!({
+                        "plugin": plugin_id,
+                        "id": command.id,
+                        "title": command.title,
+                        "kind": command.kind.as_str(),
+                        "op": command.op,
+                        "input_schema": command.input_schema,
+                        "undo_label": command.undo_label,
+                    })
+                })
+            })
+            .collect();
+        json!({
+            "ok": true,
+            "commands": commands,
+            "next": "Run a declared HostOp command with plugin_command (plugin_id, command, \
+                     args). A Command kind runs through the plugin dispatch (op run).",
+        })
+    }
+
+    /// API v47 (S07): runs one declared `HostOp` command of one plugin. The
+    /// arguments are validated against the command's schema with per-field
+    /// reasons, and the operation runs under the declaring plugin's
+    /// identity — so its write capabilities apply — with the command's undo
+    /// label. A plugin the user turned off and one whose process is gone
+    /// are refused first, the way the list read and `plugin_call` refuse
+    /// them. A `Command` kind is refused with the route that already
+    /// works: the plugin carries it out itself through the dispatch.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn plugin_command_run(&mut self, req: &Value) -> Value {
+        const OP: &str = "plugin_command";
+        let Some(plugin_id) = req["plugin_id"].as_str() else {
+            return err(format!("{OP}: missing \"plugin_id\""));
+        };
+        let Some(command_id) = req["command"].as_str() else {
+            return err(format!("{OP}: missing \"command\""));
+        };
+        // The list read hides a plugin the user turned off and one whose
+        // process is gone, and `plugin_call` refuses both; the run refuses
+        // them too, before it resolves the command.
+        if self.plugin_ui.disabled_plugins.contains(plugin_id) {
+            return err(format!(
+                "{OP}: plugin {plugin_id:?} is disabled; its commands are refused \
+                 until it is enabled"
+            ));
+        }
+        let running = crate::plugin::external::with_manager(|manager| {
+            manager
+                .process(plugin_id)
+                .is_some_and(|process| process.is_alive())
+        });
+        // A test's installed declarations stand in for a live process;
+        // production never reads the stand-ins.
+        #[cfg(test)]
+        let running = running || crate::plugin::writes::test_declarations(plugin_id).is_some();
+        if !running {
+            return err(format!(
+                "{OP}: plugin {plugin_id:?} is not running; plugin_commands lists the \
+                 commands of the plugins that are"
+            ));
+        }
+        let Some(command) = crate::plugin::ops::declared_command_of(plugin_id, command_id) else {
+            return err(format!(
+                "{OP}: plugin {plugin_id:?} declares no command {command_id:?}; \
+                 plugin_commands lists what is declared"
+            ));
+        };
+        let Some(op_id) = command.op.as_deref() else {
+            return err(format!(
+                "{OP}: command {command_id:?} is a Command kind the plugin carries out \
+                 itself; send it through the existing dispatch: \
+                 {{\"op\":\"run\",\"cmd\":\"{}\"}}",
+                command.id
+            ));
+        };
+        let args = match req.get("args") {
+            None | Some(Value::Null) => json!({}),
+            Some(args) if args.is_object() => args.clone(),
+            Some(_) => return err(format!("{OP}: \"args\" must be a JSON object")),
+        };
+        if let Some(schema) = &command.input_schema {
+            if let Err(reason) =
+                crate::plugin::ops::validate_command_arguments(&command.id, schema, &args)
+            {
+                return err(format!("{OP}: {reason}"));
+            }
+        }
+        let args_json = serde_json::to_string(&args).unwrap_or_else(|_| "{}".to_owned());
+        let mut request = ocs_plugin_api::ops::OpRequest::new(
+            next_bridge_command_request_id(),
+            op_id,
+            0,
+            args_json,
+        );
+        if ocs_plugin_api::ops::find_op(op_id).is_some_and(|op| op.effect.accepts_undo()) {
+            request.undo = Some(ocs_plugin_api::ops::OpUndo {
+                label: command.undo_label.clone(),
+                mode: ocs_plugin_api::ops::OpUndoMode::Auto,
+            });
+        }
+        let tab = self.active_tab;
+        let mut session = crate::app::plugin_host::HostSession::new(self, tab);
+        let mut context = crate::plugin::ops::OpContext {
+            plugin_id,
+            session: &mut session,
+        };
+        let response = match crate::plugin::ops::invoke(&mut context, &request) {
+            Ok(response) => response,
+            Err(message) => return err(format!("{OP}: {message}")),
+        };
+        // The session's drop releases its snapshot store and the tab borrow;
+        // nothing below touches `self`.
+        drop(session);
+        let mut results = Vec::with_capacity(response.results.len());
+        let mut refused = 0usize;
+        for result in &response.results {
+            match &result.outcome {
+                ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } => {
+                    results.push(json!({
+                        "item_id": result.item_id,
+                        "outcome": "applied",
+                        "summary": serde_json::from_str::<Value>(summary_json)
+                            .unwrap_or(Value::Null),
+                    }));
+                }
+                ocs_plugin_api::ops::OpItemOutcome::Rejected {
+                    code,
+                    message,
+                    field_errors,
+                } => {
+                    refused += 1;
+                    results.push(json!({
+                        "item_id": result.item_id,
+                        "outcome": "rejected",
+                        "code": code,
+                        "message": message,
+                        "field_errors": field_errors.iter().map(|error| json!({
+                            "path": error.path,
+                            "code": error.code,
+                            "message": error.message,
+                        })).collect::<Vec<Value>>(),
+                    }));
+                }
+            }
+        }
+        json!({
+            "ok": refused == 0 && !results.is_empty(),
+            "plugin": plugin_id,
+            "command": command.id,
+            "op": op_id,
+            "results": results,
+            "undo_step": response.undo_step.as_ref().map(|step| json!({
+                "step_id": step.step_id,
+                "label": step.label,
+            })),
+        })
     }
 
     /// Bounded reads of the plugin panel surfaces (api v29, S08): the
@@ -2909,6 +3119,81 @@ mod tests {
         );
         assert_eq!(result["sequence"], 2);
         assert_eq!(result["kind"], "node_activated");
+    }
+
+    /// API v47: the bridge lists the host's operation registry, the catalog a
+    /// plugin reads with the op `ops.catalog@1` through the same registry,
+    /// with the kind-catalog fingerprint (S03a).
+    #[test]
+    fn plugin_ops_lists_the_host_operation_catalog() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let listed = app.automation_op(r#"{"op":"plugin_ops"}"#);
+        assert_eq!(listed["ok"], true);
+        let ops = listed["ops"].as_array().expect("ops is a list");
+        let ids: Vec<&str> = ops.iter().filter_map(|op| op["op_id"].as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                ocs_plugin_api::OP_CATALOG,
+                ocs_plugin_api::ops::OP_DESCRIBE,
+                ocs_plugin_api::ops::OP_GET,
+                ocs_plugin_api::ops::OP_PAGE,
+                ocs_plugin_api::ops::OP_RESOLVE,
+                ocs_plugin_api::ops::OP_AGGREGATE,
+                ocs_plugin_api::ops::OP_DEPENDENTS,
+                // S03d: the kind listing joins the reads.
+                ocs_plugin_api::ops::OP_LIST,
+                // S05a: the create op joins the registry as its first
+                // mutating entry.
+                ocs_plugin_api::ops::OP_CREATE,
+                // S05b: the change and delete ops follow it.
+                ocs_plugin_api::ops::OP_UPDATE,
+                ocs_plugin_api::ops::OP_DELETE,
+                // S07: the plugin's own command read, then the S03d
+                // read-grant control, then the S09 provisional preview ops
+                // close the list.
+                ocs_plugin_api::ops::OP_COMMANDS,
+                ocs_plugin_api::ops::OP_READ_GRANT,
+                ocs_plugin_api::ops::OP_STAGE,
+                ocs_plugin_api::ops::OP_STAGE_DISCARD,
+            ]
+        );
+        assert_eq!(ops[0]["effect"], "Read");
+        let delete = &ops[ops.len() - 5];
+        assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
+        assert_eq!(delete["effect"], "Mutate");
+        let commands = &ops[ops.len() - 4];
+        assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
+        assert_eq!(commands["effect"], "Read");
+        let grant = &ops[ops.len() - 3];
+        assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
+        assert_eq!(grant["effect"], "Control");
+        assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
+        let stage = ops.last().expect("the stage_discard op is listed");
+        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
+        assert_eq!(stage["effect"], "Stage");
+        let stage = &ops[ops.len() - 2];
+        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
+        assert_eq!(stage["effect"], "Stage");
+        assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);
+        assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
+        assert!(listed["catalog_fingerprint"]
+            .as_str()
+            .is_some_and(|fingerprint| fingerprint.starts_with("fnv1a64-")));
+        // The read-grant maxima the catalog advertises.
+        assert_eq!(
+            listed["read_grant"]["max_rows"],
+            ocs_plugin_api::ops::READ_GRANT_MAX_ROWS
+        );
+        assert_eq!(
+            listed["read_grant"]["max_bytes"],
+            ocs_plugin_api::ops::READ_GRANT_MAX_BYTES
+        );
+        assert_eq!(
+            listed["read_grant"]["max_window_ms"],
+            ocs_plugin_api::ops::READ_GRANT_MAX_WINDOW_MS
+        );
     }
 
     #[test]

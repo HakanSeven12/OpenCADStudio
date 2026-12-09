@@ -220,14 +220,22 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_named_parameters(&mut self, msg: NamedParametersMsg) -> Task<Message> {
+        self.named_parameter_editor_error = None;
         match msg {
             NamedParametersMsg::Open => {
                 let i = self.active_tab;
+                let doc = &self.tabs[i].scene.session.document;
+                let mut readers = std::collections::HashMap::new();
+                for (_, link) in crate::entities::property_link::drawing_links(doc) {
+                    *readers.entry(link.name).or_insert(0) += 1;
+                }
                 self.named_parameter_editor_rows = self.tabs[i]
                     .scene
                     .named_parameters()
                     .iter()
                     .map(|p| crate::ui::window::named_parameters::ParamEditorRow {
+                        original_name: Some(p.name.clone()),
+                        property_readers: readers.get(p.name.as_str()).copied().unwrap_or(0),
                         name: p.name.clone(),
                         formula: p.source.clone(),
                     })

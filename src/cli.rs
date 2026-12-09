@@ -4,6 +4,7 @@
 //! of the parsed args:
 //!   - `--mcp`              local stdio MCP server for AI clients
 //!   - `--mcp --http ADDR`  the same MCP server over streamable HTTP
+//!   - `--mcp --headless`   the same MCP server on a session without a window
 //!   - `--serve`            headless JSON automation server (see `app::serve`)
 //!   - `--export IN OUT`    one-shot headless format conversion, then exit
 //!   - `--batch SCRIPT`     run a script headless, then exit
@@ -86,6 +87,15 @@ pub struct Cli {
     #[arg(long)]
     #[arg(help = crate::t!("Connect AI clients to the running editor over MCP stdio.").into_owned(), long_help = None)]
     pub mcp: bool,
+
+    /// With --mcp: when no editor runs, start a document session without a
+    /// window instead of the desktop editor (also OCS_MCP_HEADLESS=1).
+    #[arg(long, requires = "mcp")]
+    pub headless: bool,
+
+    /// The control bridge on a headless session; started by --mcp --headless.
+    #[arg(long, hide = true)]
+    pub headless_session: bool,
 
     /// Export and synchronize AI agent MCP tool schemas to ~/.gemini/antigravity/mcp/opencadstudio/ and exit.
     #[arg(long = "sync-mcp-schemas")]

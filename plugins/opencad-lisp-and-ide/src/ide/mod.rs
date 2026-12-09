@@ -625,6 +625,7 @@ pub struct UndoHistory {
 /// Represents one open file buffer in the IDE.
 #[derive(Debug, Clone)]
 pub struct IdeTab {
+    pub id: u64,
     pub path: Option<PathBuf>,
     pub title: String,
     pub dirty: bool,
@@ -639,11 +640,14 @@ pub struct IdeTab {
     pub undo_history: UndoHistory,
 }
 
+static NEXT_TAB_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 impl IdeTab {
     pub const MAX_UNDO_DEPTH: usize = 200;
 
     pub fn new_empty(title: String) -> Self {
         Self {
+            id: NEXT_TAB_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             path: None,
             title,
             dirty: false,
@@ -666,6 +670,7 @@ impl IdeTab {
             .unwrap_or("untitled.lsp")
             .to_string();
         Self {
+            id: NEXT_TAB_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             path: Some(path),
             title,
             dirty: false,
@@ -884,7 +889,7 @@ impl IdeTab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavePromptTrigger {
     CloseWindow,
-    CloseTab(usize),
+    CloseTab(u64),
     HostClosing,
 }
 
@@ -892,7 +897,7 @@ pub enum SavePromptTrigger {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavePromptState {
     pub trigger: SavePromptTrigger,
-    pub dirty_files: Vec<(usize, String)>,
+    pub dirty_files: Vec<(u64, String)>,
 }
 
 /// State of the active editor context menu overlay.
@@ -928,7 +933,7 @@ pub enum IdeMessage {
     DclTranslated(Option<Result<(String, String, Vec<String>), String>>),
     SaveTab,
     SaveTabAs,
-    FileSavedAs(Option<(usize, PathBuf)>),
+    FileSavedAs(Option<(u64, PathBuf)>),
     EditorAction(text_editor::Action),
     RestoreCursorAndAct(text_editor::Action),
     ScrollToLine(usize),

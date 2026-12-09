@@ -430,8 +430,10 @@ fn parse_viewport_scale(value: &str, sheet_unit: f64) -> Option<f64> {
             }
         }
     }
-    let factor = text.parse::<f64>().ok()?;
-    if factor.is_finite() && factor > 0.0 {
+    let factor =
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+            .ok()?;
+    if factor > 0.0 {
         Some(factor)
     } else {
         None
@@ -2863,6 +2865,11 @@ fn start_vports_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         match config {
             Some((config, n)) => {
                 app.tabs[i].scene.set_model_panes(config);
+                // The panes' sizes now, not at the next frame: a ZOOM run
+                // straight after (a script, CVPORT) fits the pane it is in,
+                // not the whole canvas.
+                let (vw, vh) = app.tabs[i].scene.selection.borrow().view.vp_size;
+                app.tabs[i].scene.sync_tiles_from_panes(vw, vh);
                 app.tabs[i].scene.epochs.camera_generation += 1;
                 app.command_line
                     .push_output(crate::tf!("VPORTS: {n} viewport(s).").as_ref());
@@ -4755,3 +4762,20 @@ inventory::submit!(crate::command::CommandStart {
     names: &["CUIIMPORT", "CUILOAD"],
     start: || Box::new(crate::command::FreeTextValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:")),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// A viewport scale typed as a plain factor takes arithmetic.
+    #[test]
+    fn a_viewport_scale_factor_takes_arithmetic() {
+        let scale = parse_viewport_scale("=1/50", 1.0).expect("a factor");
+        assert!((scale - 0.02).abs() < 1e-12);
+        assert_eq!(
+            parse_viewport_scale("2m", 1.0),
+            None,
+            "a length is no scale"
+        );
+    }
+}

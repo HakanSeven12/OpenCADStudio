@@ -738,6 +738,8 @@ mod parametric_constraint_undo_tests {
 
         app.named_parameter_editor_rows =
             vec![crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "target_len".to_string(),
                 formula: "8".to_string(),
             }];
@@ -994,6 +996,429 @@ mod parametric_constraint_undo_tests {
         assert_eq!(selected, std::collections::HashSet::from([a, b]));
     }
 
+    #[test]
+    fn property_links_follow_modal_rename_and_reject_invalid_sizes_atomically() {
+        use crate::entities::property_link::drawing_links;
+        use crate::ui::window::named_parameters::NamedParametersMsg;
+        use document::entities::{Dimension, DimensionLinear, MText};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let dim = DimensionLinear::horizontal(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
+        let dimension = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))));
+        let text = app.tabs[i]
+            .scene
+            .add_entity(EntityType::MText(Box::new(MText::with_value(
+                "Note",
+                Vector3::ZERO,
+            ))));
+        app.create_parameter(i, "base_size", "2");
+        app.create_parameter(i, "detail", "base_size * 2");
+
+        for (handle, field) in [
+            (dimension, "dim_arrow_size"),
+            (dimension, "dim_text_height"),
+            (text, "height"),
+        ] {
+            app.tabs[i].scene.session.deselect_all();
+            app.tabs[i].scene.select_entity(handle, true);
+            app.tabs[i].selected_handle = Some(handle);
+            app.refresh_properties();
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
+                field,
+                value: "detail".into(),
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
+            assert_eq!(
+                app.tabs[i]
+                    .properties
+                    .property_links
+                    .get(field)
+                    .and_then(Option::as_deref),
+                Some("detail")
+            );
+        }
+
+        let check = |app: &OpenCADStudio, name: &str, value: f64| {
+            let doc = &app.tabs[i].scene.session.document;
+            let links: Vec<_> = drawing_links(doc).collect();
+            assert_eq!(links.len(), 3);
+            assert!(links
+                .iter()
+                .all(|(_, link)| link.name == name && link.value == value));
+        };
+        check(&app, "detail", 4.0);
+        let _ = app.update(Message::NamedParameters(NamedParametersMsg::Open));
+        assert_eq!(app.named_parameter_editor_rows[1].property_readers, 3);
+        app.named_parameter_editor_rows[0].name = "base".into();
+        app.named_parameter_editor_rows[0].formula = "3".into();
+        app.named_parameter_editor_rows[1].name = "size".into();
+        app.apply_named_parameter_editor_rows();
+        check(&app, "size", 6.0);
+        assert_eq!(
+            app.tabs[i].properties.property_links.get("height").and_then(Option::as_deref),
+            Some("size")
+        );
+        app.undo_steps(1);
+        check(&app, "detail", 4.0);
+        app.redo_steps(1);
+        check(&app, "size", 6.0);
+
+        app.apply_parameter_input(i, "base", "0");
+        app.delete_parameter(i, "base");
+        check(&app, "size", 6.0);
+        assert_eq!(
+            app.tabs[i].scene.named_parameters().resolve("base"),
+            Ok(3.0)
+        );
+    }
+
+    #[test]
+    fn a_missing_link_source_blocks_nothing_and_a_typed_number_replaces_the_link() {
+        use crate::entities::{dim_override, property_link::drawing_links};
+        use document::entities::{Dimension, DimensionLinear};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let dim = DimensionLinear::horizontal(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
+        let dimension = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))));
+        app.create_parameter(i, "other", "1");
+        app.create_parameter(i, "detail", "2");
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entity(dimension, true);
+        app.tabs[i].selected_handle = Some(dimension);
+        app.refresh_properties();
+        let commit = |app: &mut OpenCADStudio, value: &str| {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
+                field: "dim_arrow_size",
+                value: value.into(),
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit("dim_arrow_size")));
+        };
+        let arrow = |app: &OpenCADStudio| {
+            let entity = app.tabs[i].scene.session.document.get_entity(dimension).unwrap();
+            dim_override::real(
+                &entity.common().extended_data,
+                dim_override::property_real_code("dim_arrow_size").unwrap(),
+            )
+        };
+        let links = |app: &OpenCADStudio| drawing_links(&app.tabs[i].scene.session.document).count();
+        let panel_source = |app: &OpenCADStudio| {
+            app.tabs[i]
+                .properties
+                .property_links
+                .get("dim_arrow_size")
+                .cloned()
+                .flatten()
+        };
+        commit(&mut app, "detail");
+        assert_eq!(arrow(&app), Some(2.0));
+        assert_eq!(panel_source(&app).as_deref(), Some("detail"));
+
+        // As if another editor deleted the parameter and kept the sizes.
+        app.tabs[i].scene.named_parameters_mut().remove("detail");
+        app.refresh_properties();
+        assert_eq!(panel_source(&app), None);
+        app.command_line.last_error = None;
+        app.apply_parameter_input(i, "other", "5");
+        assert_eq!(app.command_line.last_error, None);
+        assert_eq!(app.tabs[i].scene.named_parameters().resolve("other"), Ok(5.0));
+        assert_eq!(arrow(&app), Some(2.0));
+
+        app.create_parameter(i, "detail", "3");
+        assert_eq!(arrow(&app), Some(3.0));
+        app.delete_parameter(i, "detail");
+        assert!(app
+            .command_line
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("used by a linked property")));
+        assert!(app.tabs[i].scene.named_parameters().contains("detail"));
+
+        app.refresh_properties();
+        commit(&mut app, "7");
+        assert_eq!(links(&app), 0);
+        app.apply_parameter_input(i, "detail", "9");
+        assert_eq!(arrow(&app), Some(7.0));
+        app.command_line.last_error = None;
+        app.delete_parameter(i, "detail");
+        assert_eq!(app.command_line.last_error, None);
+        assert!(!app.tabs[i].scene.named_parameters().contains("detail"));
+    }
+
+    #[test]
+    fn a_multiple_selection_links_together_and_shows_only_a_shared_source() {
+        use crate::entities::{dim_override, property_link::drawing_links};
+        use document::entities::{Dimension, DimensionLinear};
+        use document::types::Vector3;
+        use document::{EntityType, Handle};
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let add_dimension = |app: &mut OpenCADStudio, y: f64| {
+            let dim =
+                DimensionLinear::horizontal(Vector3::new(0.0, y, 0.0), Vector3::new(20.0, y, 0.0));
+            app.tabs[i]
+                .scene
+                .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))))
+        };
+        let a = add_dimension(&mut app, 0.0);
+        let b = add_dimension(&mut app, 10.0);
+        app.create_parameter(i, "detail", "2");
+        app.create_parameter(i, "other", "5");
+        let select = |app: &mut OpenCADStudio, handles: &[Handle]| {
+            app.tabs[i].scene.session.deselect_all();
+            for &handle in handles {
+                app.tabs[i].scene.select_entity(handle, false);
+            }
+            app.tabs[i].selected_handle = handles.last().copied();
+            app.refresh_properties();
+        };
+        let commit = |app: &mut OpenCADStudio, value: &str| {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
+                field: "dim_arrow_size",
+                value: value.into(),
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit("dim_arrow_size")));
+        };
+        let arrow = |app: &OpenCADStudio, handle: Handle| {
+            let entity = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
+            dim_override::real(
+                &entity.common().extended_data,
+                dim_override::property_real_code("dim_arrow_size").unwrap(),
+            )
+        };
+        let panel_link = |app: &OpenCADStudio| {
+            app.tabs[i].properties.property_links.get("dim_arrow_size").cloned()
+        };
+
+        select(&mut app, &[a, b]);
+        assert_eq!(panel_link(&app), Some(None));
+        app.command_line.last_error = None;
+        commit(&mut app, "detail");
+        assert_eq!(app.command_line.last_error, None);
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(2.0), Some(2.0)));
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 2);
+        assert_eq!(panel_link(&app), Some(Some("detail".into())));
+        app.undo_steps(1);
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (None, None));
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 0);
+        app.redo_steps(1);
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 2);
+
+        app.apply_parameter_input(i, "detail", "3");
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(3.0), Some(3.0)));
+
+        select(&mut app, &[a]);
+        commit(&mut app, "other");
+        select(&mut app, &[a, b]);
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(5.0), Some(3.0)));
+        assert_eq!(panel_link(&app), Some(None));
+
+        commit(&mut app, "4");
+        assert_eq!((arrow(&app, a), arrow(&app, b)), (Some(4.0), Some(4.0)));
+        assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 0);
+    }
+
+    fn linked_dimensions(
+        values: &[(&str, &str)],
+    ) -> (OpenCADStudio, usize, document::Handle, document::Handle) {
+        use document::entities::{Dimension, DimensionLinear};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut add = |y: f64| {
+            let dim =
+                DimensionLinear::horizontal(Vector3::new(0.0, y, 0.0), Vector3::new(20.0, y, 0.0));
+            app.tabs[i]
+                .scene
+                .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))))
+        };
+        let (a, b) = (add(0.0), add(10.0));
+        for (name, expression) in values {
+            app.create_parameter(i, name, expression);
+        }
+        (app, i, a, b)
+    }
+
+    fn select_handles(app: &mut OpenCADStudio, i: usize, handles: &[document::Handle]) {
+        app.tabs[i].scene.session.deselect_all();
+        for &handle in handles {
+            app.tabs[i].scene.select_entity(handle, false);
+        }
+        app.tabs[i].selected_handle = handles.last().copied();
+        app.refresh_properties();
+    }
+
+    fn commit_property(app: &mut OpenCADStudio, field: &'static str, value: &str) {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
+            field,
+            value: value.into(),
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
+    }
+
+    fn arrow_size(app: &OpenCADStudio, i: usize, handle: document::Handle) -> Option<f64> {
+        use crate::entities::dim_override;
+        let entity = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
+        dim_override::real(
+            &entity.common().extended_data,
+            dim_override::property_real_code("dim_arrow_size").unwrap(),
+        )
+    }
+
+    fn panel_source(app: &OpenCADStudio, i: usize, field: &str) -> Option<Option<String>> {
+        app.tabs[i].properties.property_links.get(field).cloned()
+    }
+
+    #[test]
+    fn a_type_filtered_selection_shows_and_takes_a_link() {
+        let (mut app, i, a, b) = linked_dimensions(&[("detail", "2")]);
+        let line = app
+            .tabs[i]
+            .scene
+            .add_entity(document::EntityType::Line(document::entities::Line::new()));
+        select_handles(&mut app, i, &[line, a, b]);
+        let group = app.tabs[i]
+            .properties
+            .selection_groups
+            .iter()
+            .find(|group| group.handles.len() == 2 && group.handles.contains(&a))
+            .cloned()
+            .expect("a group of the two dimensions");
+        let _ = app.update(Message::Prop(PropMsg::SelectionGroupChanged(group)));
+        assert_eq!(panel_source(&app, i, "dim_arrow_size"), Some(None));
+        commit_property(&mut app, "dim_arrow_size", "detail");
+        assert_eq!((arrow_size(&app, i, a), arrow_size(&app, i, b)), (Some(2.0), Some(2.0)));
+        assert_eq!(panel_source(&app, i, "dim_arrow_size"), Some(Some("detail".into())));
+    }
+
+    #[test]
+    fn a_text_and_mtext_selection_rejects_a_link_in_either_order() {
+        use crate::entities::property_link::drawing_links;
+        use document::entities::{MText, Text};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let (mut app, i, _, _) = linked_dimensions(&[("detail", "3")]);
+        let text = app.tabs[i].scene.add_entity(EntityType::Text(Text::new()));
+        let mtext = app.tabs[i].scene.add_entity(EntityType::MText(Box::new(MText::with_value(
+            "Note",
+            Vector3::ZERO,
+        ))));
+        for order in [[text, mtext], [mtext, text]] {
+            select_handles(&mut app, i, &order);
+            app.command_line.last_error = None;
+            commit_property(&mut app, "height", "detail");
+            assert!(
+                app.command_line.last_error.as_deref().is_some_and(|e| e.contains("supported property")),
+                "{:?}",
+                app.command_line.last_error
+            );
+            assert_eq!(drawing_links(&app.tabs[i].scene.session.document).count(), 0);
+        }
+    }
+
+    #[test]
+    fn a_parameter_named_like_a_calculator_constant_links_by_name() {
+        let (mut app, i, a, _) = linked_dimensions(&[("pi", "4")]);
+        select_handles(&mut app, i, &[a]);
+        commit_property(&mut app, "dim_arrow_size", "pi");
+        assert_eq!(arrow_size(&app, i, a), Some(4.0));
+        assert_eq!(panel_source(&app, i, "dim_arrow_size"), Some(Some("pi".into())));
+    }
+
+    #[test]
+    fn command_line_parameter_edits_refresh_the_linked_row() {
+        let (mut app, i, a, _) = linked_dimensions(&[("detail", "2")]);
+        select_handles(&mut app, i, &[a]);
+        commit_property(&mut app, "dim_arrow_size", "detail");
+        let shown = |app: &OpenCADStudio| {
+            app.tabs[i]
+                .properties
+                .sections
+                .iter()
+                .flat_map(|section| &section.props)
+                .find(|row| row.field == "dim_arrow_size")
+                .map(|row| format!("{:?}", row.value))
+                .unwrap_or_default()
+        };
+        app.apply_parameter_input(i, "detail", "3");
+        assert!(shown(&app).contains('3'), "{}", shown(&app));
+        app.rename_parameter(i, "detail", "size").unwrap();
+        assert_eq!(panel_source(&app, i, "dim_arrow_size"), Some(Some("size".into())));
+    }
+
+    #[test]
+    fn dimupdate_drops_a_link_with_the_override_it_clears() {
+        use crate::entities::property_link::APP;
+        let (mut app, i, a, _) = linked_dimensions(&[("detail", "4")]);
+        select_handles(&mut app, i, &[a]);
+        commit_property(&mut app, "dim_arrow_size", "detail");
+        let record = |app: &OpenCADStudio| {
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .get_entity(a)
+                .unwrap()
+                .common()
+                .extended_data
+                .get_record(APP)
+                .is_some()
+        };
+        assert!(record(&app));
+        let _ = app.run_command_line("DIMUPDATE");
+        assert_eq!(arrow_size(&app, i, a), None);
+        assert!(!record(&app));
+    }
+
+    #[test]
+    fn a_rounded_link_and_a_failing_link_do_not_hold_up_unrelated_edits() {
+        use crate::entities::property_link::{set, Target};
+        let (mut app, i, a, _) = linked_dimensions(&[("p", "1 / 3"), ("other", "1")]);
+        select_handles(&mut app, i, &[a]);
+        commit_property(&mut app, "dim_arrow_size", "p");
+        // As a text DXF writer leaves it: both values rounded alike.
+        let rounded = 0.333_333_333_333_333;
+        let doc = &mut app.tabs[i].scene.session.document;
+        Target::ArrowSize.write(doc, a, rounded);
+        set(doc, a, Target::ArrowSize, Some(("p", rounded)));
+        app.apply_parameter_input(i, "other", "2");
+        assert_eq!(arrow_size(&app, i, a), Some(rounded));
+
+        app.tabs[i].scene.named_parameters_mut().set("p", "-1").unwrap();
+        app.command_line.last_error = None;
+        app.delete_parameter(i, "other");
+        let error = app.command_line.last_error.clone().unwrap_or_default();
+        assert!(error.contains("Parameter p sets a linked arrow size"), "{error}");
+    }
+
+    #[test]
+    fn a_rejected_modal_rename_renames_no_reader() {
+        use crate::ui::window::named_parameters::NamedParametersMsg;
+        let (mut app, i, _, _) = linked_dimensions(&[("a", "10"), ("b", "a * 2")]);
+        let _ = app.update(Message::NamedParameters(NamedParametersMsg::Open));
+        app.named_parameter_editor_rows[0].name = "bad name".into();
+        app.apply_named_parameter_editor_rows();
+        let source = app.tabs[i].scene.named_parameters().get("b").map(|p| p.source.clone());
+        assert_eq!(source.as_deref(), Some("a * 2"));
+    }
+
     /// A row that fails to validate (here, a formula that doesn't parse)
     /// must not silently vanish or corrupt the table: it's reported as an
     /// error and simply isn't added, while a valid row alongside it still
@@ -1006,10 +1431,14 @@ mod parametric_constraint_undo_tests {
 
         app.named_parameter_editor_rows = vec![
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "good".to_string(),
                 formula: "10".to_string(),
             },
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "bad".to_string(),
                 formula: "1 +".to_string(),
             },
@@ -1049,14 +1478,20 @@ mod parametric_constraint_undo_tests {
 
         app.named_parameter_editor_rows = vec![
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "x".to_string(),
                 formula: "1".to_string(),
             },
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "x".to_string(),
                 formula: "2".to_string(),
             },
             crate::ui::window::named_parameters::ParamEditorRow {
+                original_name: None,
+                property_readers: 0,
                 name: "y".to_string(),
                 formula: "3".to_string(),
             },

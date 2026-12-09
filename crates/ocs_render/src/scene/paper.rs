@@ -1021,6 +1021,25 @@ impl Scene {
             let half_h = saved_h * 0.5;
             let half_w = half_h * aspect_d;
             let (tx, ty) = (cam.target.x, cam.target.y);
+            // The frame's own model-space box: a twisted view turns it, so
+            // its plan extent along X/Y mixes width and height (a sheet
+            // viewport twisted 129.5° showed a 2:1 frame whose upright box
+            // missed the model it framed, and fell back to the auto-fit). A
+            // view that is not straight down reaches without bound along its
+            // own direction.
+            let (right, up, dir) = (
+                (cam.rotation * glam::Vec3::X).as_dvec3(),
+                (cam.rotation * glam::Vec3::Y).as_dvec3(),
+                (cam.rotation * glam::Vec3::Z).as_dvec3(),
+            );
+            let reach = |r: f64, u: f64, d: f64| {
+                if d.abs() > 1e-6 {
+                    f64::INFINITY
+                } else {
+                    r.abs() * half_w + u.abs() * half_h
+                }
+            };
+            let (half_w, half_h) = (reach(right.x, up.x, dir.x), reach(right.y, up.y, dir.y));
             // Prefer the true model bounds; fall back to the median cluster box.
             let (bx0, by0, bx1, by1) = full_bounds.unwrap_or((
                 cx - cluster_half,

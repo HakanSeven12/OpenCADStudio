@@ -263,12 +263,12 @@ impl CadCommand for MinsertCommand {
                 if !typed.is_empty() {
                     match idx {
                         ParamIdx::Rows => {
-                            if let Ok(v) = typed.parse::<u16>() {
+                            if let Some(v) = typed_count(typed) {
                                 self.rows = v.max(1);
                             }
                         }
                         ParamIdx::Columns => {
-                            if let Ok(v) = typed.parse::<u16>() {
+                            if let Some(v) = typed_count(typed) {
                                 self.columns = v.max(1);
                             }
                         }
@@ -316,3 +316,22 @@ impl crate::command::CommandLineAssist for MinsertCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["MINSERT"]
 });
+
+/// A typed number of rows or columns: a whole number, arithmetic allowed.
+fn typed_count(text: &str) -> Option<u16> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+        .ok()
+        .filter(|n| (0.0..=f64::from(u16::MAX)).contains(n))
+        .map(|n| n as u16)
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    /// MINSERT rows and columns are counts: arithmetic works, a fraction does not.
+    #[test]
+    fn minsert_rows_and_columns_are_counts() {
+        assert_eq!(super::typed_count("=2*3"), Some(6));
+        assert_eq!(super::typed_count("2.5"), None);
+        assert_eq!(super::typed_count("-1"), None);
+    }
+}

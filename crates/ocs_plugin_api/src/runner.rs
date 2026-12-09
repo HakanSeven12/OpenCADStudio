@@ -471,6 +471,17 @@ fn handle_host_request(
                     InteractiveEvent::ObjectPick { handle, pt } => {
                         cmd_ref.on_object_pick(handle, pt)
                     }
+                    // API v52: the host sends the reference answer only to
+                    // plugins whose manifest declares v52 or newer, so an
+                    // older cdylib's trait object is never touched past its
+                    // vtable.
+                    InteractiveEvent::ObjectPickRef(pick) => {
+                        if plugin.manifest().api_version.major >= 52 {
+                            cmd_ref.on_object_pick_ref(pick)
+                        } else {
+                            CommandStep::Cancel
+                        }
+                    }
                     InteractiveEvent::SelectionComplete(handles) => {
                         cmd_ref.on_selection_complete(handles)
                     }
@@ -616,6 +627,7 @@ fn handle_host_request(
         HostRequest::UndoStep { .. } => HostResponse::UndoStep(None),
         HostRequest::ListTools => HostResponse::Tools(Vec::new()),
         HostRequest::GetRibbonTabs => HostResponse::RibbonTabs(Vec::new()),
+        HostRequest::GetDeclarations => HostResponse::Declarations(None),
         HostRequest::GetRibbonTitle => HostResponse::Text(String::new()),
         HostRequest::CallTool { .. } => {
             HostResponse::Error("AI tools require the V4 protocol".to_string())
@@ -720,6 +732,16 @@ fn handle_host_request_v4(
                     InteractiveEvent::Enter => cmd_ref.on_enter(),
                     InteractiveEvent::ObjectPick { handle, pt } => {
                         cmd_ref.on_object_pick(handle, pt)
+                    }
+                    // API v52: the reference pick reaches only plugins whose
+                    // manifest declares v52 or newer; a lower declaration
+                    // keeps the legacy pick (the default declines).
+                    InteractiveEvent::ObjectPickRef(pick) => {
+                        if api_version >= 52 {
+                            cmd_ref.on_object_pick_ref(pick)
+                        } else {
+                            CommandStep::Cancel
+                        }
                     }
                     InteractiveEvent::SelectionComplete(handles) => {
                         cmd_ref.on_selection_complete(handles)
@@ -898,6 +920,22 @@ fn handle_host_request_v4(
                 })) {
                     Ok(tabs) => HostResponse::RibbonTabs(tabs.iter().map(Into::into).collect()),
                     Err(_) => HostResponse::Error("plugin ribbon_tabs() panicked".to_string()),
+                },
+            )
+        }
+        // API v47 gate: an older cdylib's vtable has no `declarations` slot.
+        HostRequest::GetDeclarations => {
+            if api_version < 47 {
+                return Some(HostResponse::Declarations(None));
+            }
+            Some(
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    plugin.declarations()
+                })) {
+                    Ok(text) => {
+                        HostResponse::Declarations(text.map(|text| text.to_owned()))
+                    }
+                    Err(_) => HostResponse::Error("plugin declarations() panicked".to_string()),
                 },
             )
         }

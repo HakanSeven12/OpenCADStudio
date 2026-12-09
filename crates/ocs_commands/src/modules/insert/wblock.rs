@@ -225,21 +225,33 @@ impl crate::command::CadCommand for WblockPickBasePointCommand {
 }
 
 /// Build a standalone `Document` from an explicit list of entity handles,
-/// applying `base_point` translation and `unit` insertion units.
+/// with `base_point` (WCS) as its insertion base and `unit` insertion units.
+/// The current `ucs` becomes the new drawing's WCS.
 pub fn extract_entities_to_doc_with_base(
     src: &Document,
     handles: &[document::Handle],
     base_point: glam::DVec3,
     unit: i16,
+    ucs: &crate::entities::ucs_xform::UcsXform,
 ) -> Result<Document, String> {
     let mut out = Document::new();
     out.header.insertion_units = unit;
     if handles.is_empty() {
         return Err(t!("No entities selected for WBLOCK.").into_owned());
     }
-    // The objects keep their coordinates; the base point becomes the new
-    // drawing's insertion base (INSBASE).
-    copy_with_dependencies(src, handles, &mut out, None);
+    // The objects keep their coordinates in the current UCS: its origin and
+    // axes become the new drawing's, and the base point becomes the new
+    // drawing's insertion base (INSBASE). (#4415)
+    let (origin, x, y, z) = ucs.axes();
+    let to_ucs = if ucs.is_identity() {
+        None
+    } else if (x, y, z) == (glam::DVec3::X, glam::DVec3::Y, glam::DVec3::Z) {
+        Some(crate::command::EntityTransform::Translate(-origin))
+    } else {
+        Some(crate::command::EntityTransform::Affine(ucs.to_ucs_transform()))
+    };
+    copy_with_dependencies(src, handles, &mut out, to_ucs.as_ref());
+    let base_point = ucs.to_ucs(base_point);
     out.header.model_space_insertion_base =
         document::types::Vector3::new(base_point.x, base_point.y, base_point.z);
     if out.entities().count() == 0 {
@@ -268,6 +280,7 @@ mod tests {
             &[h],
             glam::DVec3::new(10.0, 20.0, 0.0),
             4, // Millimeters
+            &crate::entities::ucs_xform::UcsXform::identity(),
         )
         .expect("extract should succeed");
 

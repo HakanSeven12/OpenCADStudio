@@ -167,8 +167,8 @@ impl CadCommand for OverkillCommand {
                 self.step = Step::Options;
             }
             Step::Tolerance => {
-                if let Ok(v) = k.parse::<f64>() {
-                    if v.is_finite() && v >= 0.0 {
+                if let Some(v) = crate::entities::common::parse_typed_length(&k) {
+                    if v >= 0.0 {
                         self.settings.tolerance = v;
                         self.step = Step::Options;
                     }
@@ -728,5 +728,22 @@ mod tests {
             unreachable!()
         };
         assert_eq!((merged.start.x, merged.end.x), (0.0, 15.0));
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// OVERKILL reads its tolerance as a length.
+    #[test]
+    fn overkill_reads_its_tolerance_with_units() {
+        in_units(4, || {
+            let mut command = OverkillCommand::new(vec![], false);
+            command.step = Step::Tolerance;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.settings.tolerance, 10.0);
+        });
     }
 }

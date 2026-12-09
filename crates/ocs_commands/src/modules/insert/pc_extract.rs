@@ -1090,9 +1090,9 @@ impl SectionCommand {
             },
             SectionStep::MinLength => SectionStep::Connect,
             SectionStep::Connect => SectionStep::Angle,
-            SectionStep::Angle if !text.is_empty() => match text.parse::<i64>() {
-                Ok(v) if (0..=10).contains(&v) => {
-                    s.angle = v as f64;
+            SectionStep::Angle if !text.is_empty() => match section_count(text) {
+                Ok(v) if (0.0..=10.0).contains(&v) => {
+                    s.angle = v;
                     SectionStep::MaxPoints
                 }
                 _ => {
@@ -1102,9 +1102,9 @@ impl SectionCommand {
                 }
             },
             SectionStep::Angle => SectionStep::MaxPoints,
-            SectionStep::MaxPoints if !text.is_empty() => match text.parse::<usize>() {
-                Ok(v) if v > 0 => {
-                    s.max_points = v;
+            SectionStep::MaxPoints if !text.is_empty() => match section_count(text) {
+                Ok(v) if v > 0.0 => {
+                    s.max_points = v as usize;
                     SectionStep::Output
                 }
                 _ => return CmdResult::ReportError("Requires a positive integer.".to_string()),
@@ -1366,6 +1366,11 @@ inventory::submit!(crate::command::CommandRegistration {
         "-PCEXTRACTSECTION"
     ]
 });
+
+/// A whole number typed for a section setting: arithmetic allowed.
+fn section_count(text: &str) -> Result<f64, crate::entities::entry::EntryError> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+}
 
 #[cfg(test)]
 mod tests {

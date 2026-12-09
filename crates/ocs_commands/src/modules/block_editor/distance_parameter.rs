@@ -257,12 +257,7 @@ impl DistanceParameterCommand {
         ) {
             let answer = text.unwrap_or("").trim();
             if asking == Asking::ValueSetList {
-                let values = answer
-                    .split(',')
-                    .map(|part| part.trim().parse::<f64>())
-                    .collect::<Result<Vec<_>, _>>()
-                    .ok()
-                    .filter(|values| !values.is_empty() && values.iter().all(|v| v.is_finite()));
+                let values = typed_lengths(answer);
                 let Some(values) = values else {
                     return CmdResult::ReportError(
                         crate::t!("Requires numeric value.").into_owned(),
@@ -272,7 +267,7 @@ impl DistanceParameterCommand {
                 self.asking = self.after_distance_set();
                 return CmdResult::NeedPoint;
             }
-            let number = answer.parse::<f64>().ok().filter(|v| v.is_finite());
+            let number = crate::entities::common::parse_typed_length(answer);
             let Some(number) = number else {
                 return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
             };
@@ -334,14 +329,8 @@ impl DistanceParameterCommand {
                 | Asking::AngleValueSetList
         ) {
             let answer = text.unwrap_or("").trim();
-            let radians = |value: f64| value.to_radians();
             if asking == Asking::AngleValueSetList {
-                let values = answer
-                    .split(',')
-                    .map(|part| part.trim().parse::<f64>().map(radians))
-                    .collect::<Result<Vec<_>, _>>()
-                    .ok()
-                    .filter(|values| !values.is_empty() && values.iter().all(|v| v.is_finite()));
+                let values = typed_angles(answer);
                 let Some(values) = values else {
                     return CmdResult::ReportError(
                         crate::t!("Requires numeric value.").into_owned(),
@@ -351,11 +340,7 @@ impl DistanceParameterCommand {
                 self.asking = None;
                 return CmdResult::NeedPoint;
             }
-            let number = answer
-                .parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite())
-                .map(radians);
+            let number = crate::entities::common::parse_typed_angle(answer);
             let Some(number) = number else {
                 return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
             };
@@ -418,12 +403,7 @@ impl DistanceParameterCommand {
         ) {
             let answer = text.unwrap_or("").trim();
             if asking == Asking::VerticalValueSetList {
-                let values = answer
-                    .split(',')
-                    .map(|part| part.trim().parse::<f64>())
-                    .collect::<Result<Vec<_>, _>>()
-                    .ok()
-                    .filter(|values| !values.is_empty() && values.iter().all(|v| v.is_finite()));
+                let values = typed_lengths(answer);
                 let Some(values) = values else {
                     return CmdResult::ReportError(
                         crate::t!("Requires numeric value.").into_owned(),
@@ -433,7 +413,7 @@ impl DistanceParameterCommand {
                 self.asking = None;
                 return CmdResult::NeedPoint;
             }
-            let number = answer.parse::<f64>().ok().filter(|v| v.is_finite());
+            let number = crate::entities::common::parse_typed_length(answer);
             let Some(number) = number else {
                 return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
             };
@@ -867,6 +847,22 @@ impl CadCommand for DistanceParameterCommand {
         }
         CmdResult::Cancel
     }
+}
+
+/// A typed list of lengths, `1m, 1.5m, 2m`: each part in drawing units.
+fn typed_lengths(list: &str) -> Option<Vec<f64>> {
+    list.split(',')
+        .map(crate::entities::common::parse_length)
+        .collect::<Option<Vec<_>>>()
+        .filter(|values| !values.is_empty())
+}
+
+/// A typed list of angles, `30, 45, 90d`: each part in radians.
+fn typed_angles(list: &str) -> Option<Vec<f64>> {
+    list.split(',')
+        .map(crate::entities::common::parse_angle)
+        .collect::<Option<Vec<_>>>()
+        .filter(|values| !values.is_empty())
 }
 
 #[cfg(test)]
@@ -1811,5 +1807,36 @@ mod tests {
                 "{count}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// A distance parameter's value set reads lengths, and its angle value
+    /// set angles, each part of a list on its own.
+    #[test]
+    fn value_sets_read_lengths_and_angles() {
+        in_units(4, || {
+            let mut command = DistanceParameterCommand::new(0, Handle::new(1), Kind::Linear);
+            command.asking = Some(Asking::ValueSetIncrement);
+            let _ = command.accept(Some("1cm"));
+            assert_eq!(command.increment, Some(10.0));
+            command.asking = Some(Asking::ValueSetList);
+            let _ = command.accept(Some("1cm, 2cm+5mm"));
+            assert_eq!(
+                command.options.value_set,
+                Some(ValueSet::List(vec![10.0, 25.0]))
+            );
+            command.asking = Some(Asking::AngleValueSetList);
+            let _ = command.accept(Some("30, 50g"));
+            let Some(ValueSet::List(angles)) = command.options.angle_value_set.clone() else {
+                panic!("expected an angle list");
+            };
+            assert!((angles[0] - 30f64.to_radians()).abs() < 1e-12);
+            assert!((angles[1] - 45f64.to_radians()).abs() < 1e-12);
+        });
     }
 }

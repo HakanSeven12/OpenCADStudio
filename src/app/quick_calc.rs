@@ -64,12 +64,15 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
         ("ctextstyle", SysVar::Text),
         ("celtype", SysVar::Text),
     ]);
+    map.insert("cvport", i(tab.scene.current_viewport_number()));
     let base = h.model_space_insertion_base;
     map.insert("insbase", SysVar::Point(DVec3::new(base.x, base.y, base.z)));
     let (lo, hi) = (h.model_space_limits_min, h.model_space_limits_max);
     map.insert("limmin", SysVar::Point(DVec3::new(lo.x, lo.y, 0.0)));
     map.insert("limmax", SysVar::Point(DVec3::new(hi.x, hi.y, 0.0)));
-    if let Some((min, max)) = tab.scene.model_space_extents() {
+    // A getvar is an explicit read: measure as of this edit, not the last frame
+    // (the windowless host draws none).
+    if let Some((min, max)) = tab.scene.model_space_extents_exact() {
         map.insert("extmin", SysVar::Point(min.as_dvec3()));
         map.insert("extmax", SysVar::Point(max.as_dvec3()));
     }
@@ -156,7 +159,9 @@ impl OpenCADStudio {
                 return format!("{n}");
             }
         }
-        crate::app::expr_eval::eval_to_string(raw)
+        // The same early step as the command line: unit text the row's
+        // reader reads itself passes through unchanged.
+        crate::entities::entry::early_evaluation(raw)
     }
 
     /// QUICKCALC / QC: show the pallet (docked on the right the first time)

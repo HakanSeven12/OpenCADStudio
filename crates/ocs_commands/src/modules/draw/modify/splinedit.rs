@@ -642,7 +642,7 @@ impl CadCommand for SplineditCommand {
                 _ => {}
             },
             Step::PolylinePrecision => {
-                let Ok(precision) = upper.parse::<u8>() else {
+                let Some(precision) = crate::entities::common::parse_typed_count(&upper) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("Requires an integer between 0 and 99.").into_owned(),
                     ));
@@ -652,7 +652,8 @@ impl CadCommand for SplineditCommand {
                         crate::t!("Requires an integer between 0 and 99.").into_owned(),
                     ));
                 }
-                return Some(self.convert_polyline(precision));
+                // At most 99, checked above.
+                return Some(self.convert_polyline(precision as u8));
             }
             Step::Refine => match upper.as_str() {
                 "A" | "ADD" => self.step = Step::Add,
@@ -670,9 +671,8 @@ impl CadCommand for SplineditCommand {
             },
             Step::Elevate => {
                 let current_order = self.spline.as_ref()?.degree.max(1) as usize + 1;
-                let Some(order) = upper
-                    .parse::<usize>()
-                    .ok()
+                let Some(order) = crate::entities::common::parse_typed_count(&upper)
+                    .map(|order| order as usize)
                     .filter(|order| *order >= current_order && *order <= 26)
                 else {
                     return Some(CmdResult::NeedPoint);
@@ -721,11 +721,12 @@ impl CadCommand for SplineditCommand {
                         _ => Step::Refine,
                     };
                 } else if matches!(self.step, Step::Weight { .. }) {
-                    if let Some(weight) = upper
-                        .replace(',', ".")
-                        .parse::<f64>()
-                        .ok()
-                        .filter(|weight| weight.is_finite() && *weight > 0.0)
+                    if let Some(weight) = crate::entities::entry::parse_entry(
+                        &upper,
+                        crate::entities::entry::EntryKind::Scalar,
+                    )
+                    .ok()
+                    .filter(|weight| *weight > 0.0)
                     {
                         let mut spline = self.spline.clone()?;
                         spline.weights.resize(count, 1.0);
@@ -1544,4 +1545,40 @@ fn spatial_spline(source: &document::entities::Spline) -> Option<ocs_geom::space
         )?
     };
     Some(curve.with_periodicity(source.flags.closed || source.flags.periodic))
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use document::entities::Spline;
+    use document::Handle;
+
+    /// SPLINEDIT reads its precision and its new order as whole numbers.
+    #[test]
+    fn splinedit_reads_whole_numbers() {
+        let mut spline = Spline::new();
+        spline.degree = 3;
+        spline.control_points = [[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]]
+            .iter()
+            .map(|p| Vector3::new(p[0], p[1], 0.0))
+            .collect();
+        spline.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
+        let mut command = SplineditCommand::new();
+        if let Some(pick) = command.pick_injection_mut() {
+            pick.inject_picked_entity(EntityType::Spline(spline));
+        }
+        command.on_entity_pick(Handle::new(7), DVec3::ZERO);
+
+        command.step = Step::PolylinePrecision;
+        assert!(matches!(
+            command.on_text_input("2m"),
+            Some(CmdResult::ReportError(_))
+        ));
+        command.step = Step::Elevate;
+        let result = command.on_text_input("=2*3");
+        assert!(
+            !matches!(result, Some(CmdResult::NeedPoint) | None),
+            "order 6 is read"
+        );
+    }
 }

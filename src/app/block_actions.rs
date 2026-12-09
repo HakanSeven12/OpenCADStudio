@@ -1068,12 +1068,29 @@ impl OpenCADStudio {
     }
     fn push_reference_action_grips(&mut self, handle: Handle, alignment: bool, wo: [f64; 3]) {
         let i = self.active_tab;
+        let mut grips = self.reference_action_grips(i, handle, wo);
+        if alignment {
+            grips.extend(self.alignment_grip_markers(handle, wo));
+        }
+        for grip in grips {
+            self.tabs[i].selected_grips.push(grip);
+            self.tabs[i].selected_grip_handles.push(handle);
+        }
+    }
+    /// The parameter grips a placed dynamic block reference shows: one per
+    /// grip of each parameter that drives an action.
+    pub(in crate::app) fn reference_action_grips(
+        &self,
+        i: usize,
+        handle: Handle,
+        wo: [f64; 3],
+    ) -> Vec<crate::scene::model::object::GripDef> {
         let tab = &self.tabs[i];
         let Some(def) = actions::instance::definition(&tab.scene.session.document, handle) else {
-            return;
+            return Vec::new();
         };
         let Some(EntityType::Insert(reference)) = tab.scene.session.document.get_entity(handle) else {
-            return;
+            return Vec::new();
         };
         let transform =
             crate::scene::render_graph::insert_transform(&tab.scene.session.document, reference);
@@ -1113,13 +1130,7 @@ impl OpenCADStudio {
                 });
             }
         }
-        if alignment {
-            grips.extend(self.alignment_grip_markers(handle, wo));
-        }
-        for grip in grips {
-            self.tabs[i].selected_grips.push(grip);
-            self.tabs[i].selected_grip_handles.push(handle);
-        }
+        grips
     }
     fn start_reference_action_grip(&mut self, handle: Handle, id: usize) -> bool {
         let i = self.active_tab;

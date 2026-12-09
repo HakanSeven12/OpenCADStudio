@@ -525,12 +525,12 @@ impl CadCommand for TextCommand {
                 return Some(CmdResult::ReportMeasurement(self.style_listing(pattern)));
             }
             Step::Height => {
-                let Ok(value) = token.replace(',', ".").parse::<f64>() else {
+                let Some(value) = crate::entities::common::parse_typed_length(token) else {
                     return Some(CmdResult::ReportError(
                         crate::t!("Requires numeric distance or second point.").into_owned(),
                     ));
                 };
-                if !value.is_finite() || value <= 1.0e-9 {
+                if value <= 1.0e-9 {
                     return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
                 }
                 self.height = value;
@@ -540,11 +540,9 @@ impl CadCommand for TextCommand {
                 self.step = Step::Rotation;
             }
             Step::Rotation => {
-                let value = token.replace(',', ".").parse::<f64>().ok()?;
-                if !value.is_finite() {
-                    return None;
-                }
-                self.rotation = value.to_radians();
+                // A direction: in the drawing's angle unit, from ANGBASE in the
+                // ANGDIR sense, as MTEXT's rotation reads.
+                self.rotation = crate::entities::common::parse_typed_direction(token)?;
                 session().rotation = self.rotation;
                 return Some(self.open_editor());
             }
@@ -771,5 +769,51 @@ mod tests {
             s.last_in(first).is_none(),
             "this drawing's new document drops the line it no longer owns"
         );
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// TEXT reads its height as a length and its rotation as a direction.
+    #[test]
+    fn text_reads_its_height_and_rotation_with_units() {
+        let saved_rotation = session().rotation;
+        in_units(6, || {
+            let defaults = TextCreationDefaults {
+                style_name: "Standard".into(),
+                height: 2.5,
+                width_factor: 1.0,
+                oblique_angle: 0.0,
+            };
+            let mut command = TextCommand::with_defaults(defaults, Vec::new(), 1.0, 0);
+            command.step = Step::Height;
+            let _ = command.on_text_input("5mm");
+            assert!((command.height - 0.005).abs() < 1e-12, "{}", command.height);
+            assert!(command.step == Step::Rotation);
+            let _ = command.on_text_input("100g");
+            assert!((command.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        });
+        // A direction counts from ANGBASE: 0 with ANGBASE at 90 degrees is
+        // straight up.
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let defaults = TextCreationDefaults {
+            style_name: "Standard".into(),
+            height: 2.5,
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+        };
+        let mut command = TextCommand::with_defaults(defaults, Vec::new(), 1.0, 0);
+        command.step = Step::Rotation;
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        assert!((command.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        session().rotation = saved_rotation;
     }
 }

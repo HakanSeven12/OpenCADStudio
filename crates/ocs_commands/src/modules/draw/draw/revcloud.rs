@@ -598,15 +598,15 @@ impl CadCommand for RevCloudCommand {
             // A typed point starts a length given as two points.
             Stage::ArcLength(None) if input.contains(',') => return None,
             Stage::ArcLength(None) => {
-                return Some(match input.parse::<f64>() {
-                    Ok(value) if value.is_finite() && value > 0.0 => {
+                return Some(match crate::entities::common::parse_typed_length(input) {
+                    Some(value) if value > 0.0 => {
                         self.arc_length = value;
                         self.arc_stored = true;
                         self.stage = Stage::Create;
                         CmdResult::NeedPoint
                     }
-                    Ok(_) => CmdResult::ReportError(crate::tr!("revcloud-cmd", "positive")),
-                    Err(_) => CmdResult::ReportError(crate::tr!("revcloud-cmd", "numeric")),
+                    Some(_) => CmdResult::ReportError(crate::tr!("revcloud-cmd", "positive")),
+                    None => CmdResult::ReportError(crate::tr!("revcloud-cmd", "numeric")),
                 });
             }
             Stage::Style => {
@@ -951,3 +951,20 @@ inventory::submit!(crate::command::CommandRegistration {
         "REVCLOUD_FREEHAND"
     ]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// REVCLOUD reads its arc length as a length.
+    #[test]
+    fn revcloud_reads_its_arc_length_with_units() {
+        in_units(4, || {
+            let mut command = RevCloudCommand::new(5.0, false);
+            command.stage = Stage::ArcLength(None);
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.arc_length, 10.0);
+        });
+    }
+}

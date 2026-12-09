@@ -3193,6 +3193,9 @@ pub struct RasterRefresh {
     /// at, and the contour step each was drawn with then.
     surface_view_scale: Option<u32>,
     surface_steps: HashMap<Handle, u64>,
+    /// Whether the drawing holds region-decoded images, for the
+    /// `geometry_epoch` it was found at (`has_region_images`).
+    region_images: std::cell::Cell<Option<(u64, bool)>>,
 }
 
 impl RasterRefresh {
@@ -3206,6 +3209,7 @@ impl RasterRefresh {
             ole_shares: std::cell::RefCell::new(HashMap::default()),
             surface_view_scale: None,
             surface_steps: HashMap::default(),
+            region_images: std::cell::Cell::new(None),
         }
     }
 }
@@ -3643,6 +3647,8 @@ pub struct DisplaySettings {
     pub selection_effect: bool,
     /// Extra screen pixels the selection highlight is drawn wider.
     pub selection_widen: f32,
+    /// Screen pixels the selection halo reaches beyond the object.
+    pub selection_halo: f32,
     /// VSEDGECOLOR: edge colour of the shaded-with-edges modes (`None`: black).
     pub edge_color: Option<[u8; 3]>,
     /// VSOCCLUDEDEDGES: HiddenLine draws the edges behind faces dashed.
@@ -3684,6 +3690,7 @@ impl DisplaySettings {
         Self {
             selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
             selection_widen: 0.0,
+            selection_halo: 8.0,
             edge_color: None,
             occluded_edges: false,
             selection_effect: true,
@@ -3994,6 +4001,11 @@ pub struct Previews {
     /// Earlier temporary graphics a tool left behind (not erased when it
     /// moved on); REGEN clears them.
     pub kept_temp_graphics: Vec<WireModel>,
+    /// A plugin's staged provisional overlays (API v52, stage S09): drawn
+    /// until the staging plugin discards them or the host tears them down,
+    /// never part of the drawing and never cleared by REGEN or by a tool's
+    /// own temporary graphics.
+    pub plugin_overlays: Vec<WireModel>,
 }
 
 impl Previews {
@@ -4010,6 +4022,7 @@ impl Previews {
             interim_wire: None,
             temp_graphics: vec![],
             kept_temp_graphics: vec![],
+            plugin_overlays: vec![],
         }
     }
 }
@@ -4610,7 +4623,8 @@ impl Scene {
         let generation = self.epochs.camera_generation;
         // The model view of a sheet takes the model's bounds: asked only
         // when some underlay will be drawn again for it.
-        if let Some((wpp, view)) = self.has_underlays().then(|| self.model_view_scale()).flatten() {
+        let model_rasters = self.has_underlays() || self.has_region_images();
+        if let Some((wpp, view)) = model_rasters.then(|| self.model_view_scale()).flatten() {
             let layout = self.session.current_layout.clone();
             if self
                 .raster_refresh.underlay_scale
@@ -4625,9 +4639,12 @@ impl Scene {
                         sheets = self.session.layout_block_handles();
                         sheets.remove(&self.model_space_block_handle());
                     }
+                    let model = self.model_space_block_handle();
                     self.queue_reseed(|e| {
                         matches!(e, EntityType::Underlay(u)
                             if !sheets.contains(&u.common.owner_handle))
+                            || matches!(e, EntityType::RasterImage(img)
+                                if img.common.owner_handle.is_null() || img.common.owner_handle == model)
                     });
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -4637,17 +4654,18 @@ impl Scene {
         if let Some(wpp) = self.layout_world_per_pixel() {
             let view = self.layout_plan_view_rect();
             let layout = self.session.current_layout.clone();
-            let sheet_underlays = self.sheet_may_hold_underlays();
+            let sheet_rasters = self.sheet_may_hold_rasters();
             if self.raster_refresh.ole_scale.settle(wpp, view, &layout, generation, now)
-                && (self.has_ole_frames() || sheet_underlays)
+                && (self.has_ole_frames() || sheet_rasters)
             {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let sheet = self.current_layout_block_handle();
                     self.queue_reseed(|e| match e {
                         EntityType::Ole2Frame(_) => true,
-                        EntityType::Underlay(u) => {
-                            sheet_underlays && u.common.owner_handle == sheet
+                        EntityType::Underlay(u) => sheet_rasters && u.common.owner_handle == sheet,
+                        EntityType::RasterImage(img) => {
+                            sheet_rasters && img.common.owner_handle == sheet
                         }
                         _ => false,
                     });
@@ -4657,7 +4675,7 @@ impl Scene {
                     if self.has_ole_frames() {
                         self.reseed_ole_frames();
                     }
-                    if sheet_underlays {
+                    if sheet_rasters {
                         self.reseed_underlays();
                     }
                 }
@@ -4669,12 +4687,12 @@ impl Scene {
     /// rasters were made for, or out of their sharp region (frames are
     /// requested until they are made again).
     pub fn underlay_resolution_stale(&self) -> bool {
-        let underlays = self.has_underlays()
+        let underlays = (self.has_underlays() || self.has_region_images())
             && self.model_view_scale().is_some_and(|(wpp, view)| {
                 self.raster_refresh.underlay_scale.stale(wpp, view, &self.session.current_layout)
             });
         underlays
-            || ((self.has_ole_frames() || self.sheet_may_hold_underlays())
+            || ((self.has_ole_frames() || self.sheet_may_hold_rasters())
                 && self.layout_world_per_pixel().is_some_and(|wpp| {
                     self.raster_refresh.ole_scale
                         .stale(wpp, self.layout_plan_view_rect(), &self.session.current_layout)
@@ -4720,10 +4738,9 @@ impl Scene {
         }
     }
 
-    /// A paper layout is in view and the drawing has underlays: some may lie
-    /// on its sheet, where they follow the sheet's view.
-    fn sheet_may_hold_underlays(&self) -> bool {
-        self.session.current_layout != "Model" && self.has_underlays()
+    /// Rasters on the active sheet follow the sheet's view.
+    fn sheet_may_hold_rasters(&self) -> bool {
+        self.session.current_layout != "Model" && (self.has_underlays() || self.has_region_images())
     }
 
     /// World units per physical pixel of the current layout's view: the model
@@ -5979,6 +5996,7 @@ impl Scene {
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.session.visibility.mtext_editor_hidden == Some(handle)
+            || self.session.visibility.refedit_hidden == Some(handle)
             || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
     }
 
@@ -6023,9 +6041,23 @@ impl Scene {
             return;
         }
         let old = std::mem::replace(&mut self.session.visibility.mtext_editor_hidden, handle);
+        self.refresh_single_hidden(old, handle);
+    }
+
+    /// Hide the reference REFEDIT checked out (`None` shows it again).
+    pub fn set_refedit_hidden(&mut self, handle: Option<Handle>) {
+        if self.session.visibility.refedit_hidden == handle {
+            return;
+        }
+        let old = std::mem::replace(&mut self.session.visibility.refedit_hidden, handle);
+        self.refresh_single_hidden(old, handle);
+    }
+
+    /// Redraw the entities a single-handle hide switched from `old` to `new`.
+    fn refresh_single_hidden(&mut self, old: Option<Handle>, new: Option<Handle>) {
         let changes: Vec<_> = old
             .into_iter()
-            .chain(handle)
+            .chain(new)
             .map(|h| (h, ChangeKind::Modified))
             .collect();
         if !changes.is_empty() {
@@ -6484,6 +6516,7 @@ impl Scene {
         self.previews.preview_hidden.clear();
         self.previews.command_preview_hidden.clear();
         self.session.visibility.mtext_editor_hidden = None;
+        self.session.visibility.refedit_hidden = None;
     }
 
     /// First content viewport handle in the current layout, used as fallback target
@@ -6974,8 +7007,21 @@ impl Scene {
     /// because a block set may name a drawing-level parameter. Names that only
     /// formulas read are not consulted, so the rule errs toward keeping.
     pub fn drop_unread_named_parameters(&mut self, names: Vec<String>) {
+        // Constraint cleanup must preserve a source read by a property,
+        // including a source used through a derived parameter.
+        if names.is_empty() {
+            return;
+        }
+        let readers: Vec<_> = crate::entities::property_link::drawing_links(&self.session.document)
+            .map(|(_, link)| link.name)
+            .collect();
         let unread: Vec<String> = names
             .into_iter()
+            .filter(|name| {
+                !readers
+                    .iter()
+                    .any(|source| self.named_parameters().depends_on(source, name))
+            })
             .filter(|name| {
                 !self
                     .session.parametric_constraints
@@ -8280,7 +8326,7 @@ impl Scene {
             all_visible,
             viewport,
             false,
-            |image, _| image,
+            |image, _, _| image,
         )
     }
 
@@ -8316,9 +8362,19 @@ impl Scene {
             all_visible,
             viewport,
             plotting,
-            |image, context| crate::scene::project::PlotImage {
+            |image, context, entity| crate::scene::project::PlotImage {
                 image,
                 clips: context.clips.clone(),
+                raster_fade: match entity {
+                    EntityType::RasterImage(raster) => raster.fade.min(100),
+                    _ => 0,
+                },
+                region_adjustments: match entity {
+                    EntityType::RasterImage(raster) if self.is_region_image(raster) => {
+                        Some([raster.brightness, raster.contrast])
+                    }
+                    _ => None,
+                },
             },
         )
     }
@@ -8337,7 +8393,7 @@ impl Scene {
         all_visible: bool,
         viewport: Option<Handle>,
         plotting: bool,
-        mut collect: impl FnMut(ImageModel, &render_graph::InstanceContext) -> T,
+        mut collect: impl FnMut(ImageModel, &render_graph::InstanceContext, &EntityType) -> T,
     ) -> Vec<T> {
         if self.models.images.is_empty() {
             return Vec::new();
@@ -8430,11 +8486,25 @@ impl Scene {
                     return;
                 }
                 // A plot draws a PDF underlay's page at print resolution, not
-                // at the resolution it is shown at (#2822).
+                // at the resolution it is shown at (#2822). An image with a
+                // region decoder plots from its whole picture (the screen's
+                // texture packs the part in view below it); the PDF export
+                // reads the part on the sheet again at the plot resolution.
+                let print_model = || match entity {
+                    EntityType::RasterImage(raster) if self.is_region_image(raster) => {
+                        ImageModel::from_raster_image(raster)
+                    }
+                    _ => self.print_underlay_image(entity),
+                };
                 let mut placed = plotting
-                    .then(|| self.print_underlay_image(entity))
+                    .then(print_model)
                     .flatten()
                     .unwrap_or_else(|| model.clone());
+                // On a sheet the picture is scaled by the paper view: sample
+                // it smoothly instead of as enlarged pixels.
+                if !plotting && self.session.current_layout != "Model" {
+                    placed.pixelated = false;
+                }
                 // Stamp the real handle: a seed can build the model before
                 // the entity's handle is assigned, so the builder cannot.
                 placed.entity = Some(handle);
@@ -8498,7 +8568,7 @@ impl Scene {
                     placed.opacity *= 0.3;
                 }
                 placed.draw_depth = context.draw_depth(handle, depth_map.as_ref());
-                models.push(collect(placed, context));
+                models.push(collect(placed, context, entity));
             },
         );
         models
@@ -13308,7 +13378,8 @@ impl Scene {
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty()
-            || self.session.visibility.mtext_editor_hidden.is_some();
+            || self.session.visibility.mtext_editor_hidden.is_some()
+            || self.session.visibility.refedit_hidden.is_some();
         let layer_walk = self.render_space_layer_walk(block_handle, style_viewport);
         let walk_hides = |layer: LayerRef<'doc>| {
             layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle)))

@@ -8,8 +8,8 @@ use ocs_geom::geom2d::{
 };
 
 use crate::entities::common::{
-    center_grip, circle_grip, edit_angle_prop as edit_angle, edit_prop as edit, parse_f64,
-    ro_prop as ro,
+    center_grip, circle_grip, edit_angle_prop as edit_angle, edit_prop as edit, parse_prop,
+    ro_prop as ro, PropKind,
 };
 use crate::entities::traits::{FallbackTess, Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -686,7 +686,15 @@ fn apply_geom_prop(h: &mut Hatch, field: &str, value: &str) {
         }
         _ => {}
     }
-    let Some(v) = parse_f64(value) else {
+    // The ISO pen width row shows a pen size such as `0.50 mm`, not a
+    // length in the drawing's unit.
+    let (value, kind) = match field {
+        "pattern_angle" => (value, PropKind::Angle),
+        "gradient_tint" | "pattern_scale" => (value, PropKind::Factor),
+        "iso_pen_width" => (value.trim().trim_end_matches("mm").trim(), PropKind::Factor),
+        _ => (value, PropKind::Length),
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     match field {
@@ -1130,7 +1138,7 @@ impl Grippable for Hatch {
     ) -> Option<&'static str> {
         use crate::entities::object::GripMenuAction as A;
         match action {
-            A::HatchAngle => Some("Angle (deg)"),
+            A::HatchAngle => Some("Angle"),
             A::HatchScale => Some("Scale"),
             _ => None,
         }

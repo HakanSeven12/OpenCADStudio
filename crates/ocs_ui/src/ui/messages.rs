@@ -240,6 +240,10 @@ pub enum ModalKind {
     CorridorSurfaces,
     /// Create Cropped Surface.
     CropSurface,
+    /// Create Parcels - From objects / - Layout.
+    ParcelCreate,
+    /// Create Right Of Way.
+    ParcelRow,
     PointBlocks,
     BlockDuplicate,
     DuplicatePoint,
@@ -1202,6 +1206,7 @@ pub enum SelectionMsg {
     OpacityChanged(u8),
     HighlightOpacityChanged(u8),
     HighlightWidenChanged(u8),
+    HaloWidthChanged(u8),
     /// Change Window selection color ACI index (0 = Theme Primary, 1..=255 = ACI).
     WindowColorChanged(u8),
     /// Change Crossing selection color ACI index (0 = Theme Success, 1..=255 = ACI).
@@ -2311,6 +2316,9 @@ pub enum FileImportMsg {
 /// The end of work done off the UI thread: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum BackgroundMsg {
+    /// A wake-up while background jobs run, so the status bar redraws and
+    /// shows (or updates) their pill with nothing else going on.
+    JobsPulse,
     /// The end of a read of a file that a node graph node reads.
     GraphFileRead(Box<FileRead>),
     /// The end of the automation `node_graph` `load` read: the drawing it

@@ -142,6 +142,7 @@ pub const GROUPS: &[Group] = &[
 /// The point tools under the groups.
 pub const TOOLS: &[Entry] = &[
     Entry { label: "Import Points", icon: include_bytes!("../../../../assets/icons/ui/import.svg"), command: "IMPORTPOINTS" },
+    Entry { label: "Process Linework", icon: include_bytes!("../../../../assets/icons/civil/featureline.svg"), command: "PROCESSLINEWORK" },
     Entry { label: "Create COGO Points from Corridor", icon: icon!("corr"), command: "CREATEPOINTSFROMCORRIDOR" },
     Entry { label: "Create Blocks from COGO Points", icon: icon!("blocks"), command: "CREATEBLOCKSFROMPOINTS" },
     Entry { label: "Convert CAD Points", icon: icon!("convert"), command: "CONVERTCADPOINTS" },

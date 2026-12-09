@@ -103,6 +103,7 @@ impl OpenCADStudio {
                 }
             }
         }
+        let ucs = self.tabs[i].ucs_xform();
         let display = match &source {
             crate::modules::insert::block_cmdline::WblockSource::Block(name) => name.clone(),
             _ => "*".to_string(),
@@ -113,7 +114,7 @@ impl OpenCADStudio {
                 WblockSource::Block(name) => wblock::extract_block_to_doc(&document, &name),
                 WblockSource::Drawing => Ok(document),
                 WblockSource::Objects { handles, base, .. } => {
-                    wblock::extract_entities_to_doc_with_base(&document, &handles, base, unit)
+                    wblock::extract_entities_to_doc_with_base(&document, &handles, base, unit, &ucs)
                 }
             }
             .map_err(|error| error.to_string())?;

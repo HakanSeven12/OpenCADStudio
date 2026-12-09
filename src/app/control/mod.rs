@@ -8,7 +8,7 @@ pub use crate::ui::messages::{Envelope, Reply};
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) use transport::subscribe;
+pub(super) use transport::{serve_headless, subscribe};
 
 pub(super) fn session_id() -> &'static str {
     static ID: OnceLock<String> = OnceLock::new();
@@ -796,6 +796,7 @@ impl OpenCADStudio {
                 | "design_center"
                 | "plugins"
                 | "plugin_panels"
+                | "plugin_ops"
         );
         #[cfg(target_arch = "wasm32")]
         let query_blocked = crate::io::host_bridge::is_embed_mode() && !self.control.enabled;
@@ -8155,6 +8156,42 @@ mod tests {
             .expect("explicit non-fit line");
         assert_ne!(explicit_line, fitted_line);
         let _ = std::fs::remove_file(&explicit);
+    }
+
+    /// The plot op enters each sheet as the plot dialog does, so a title
+    /// block's `%<\AcVar ctab>%` shows the sheet being plotted.
+    #[test]
+    fn a_ctab_field_plots_as_its_sheet_name_through_the_plot_op() {
+        let mut app = OpenCADStudio::new_for_test();
+        assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        document.add_layout("06").expect("layout 06");
+        let host = document
+            .add_entity_to_layout(
+                document::EntityType::MText(Box::new(document::entities::MText::new())),
+                "06",
+            )
+            .expect("title block text");
+        crate::entities::field::set_text_field(
+            document,
+            host,
+            Some((r"\AcVar ctab".into(), vec![])),
+            "Model",
+        );
+
+        let svg = std::env::temp_dir().join(format!("ocs-ctab-sheet-{}.svg", std::process::id()));
+        let response = request(
+            &mut app,
+            json!({"op":"plot","layout":"06","path":svg.to_string_lossy()}),
+        );
+        assert_eq!(response["status"], "completed", "{response}");
+        let shown = match app.tabs[i].scene.session.document.get_entity(host) {
+            Some(document::EntityType::MText(m)) => m.value.clone(),
+            other => panic!("expected the MText, got {other:?}"),
+        };
+        assert_eq!(shown, "06", "the sheet plotted is the CTAB the field reads");
+        let _ = std::fs::remove_file(&svg);
     }
 
     /// `area:"window"` on a named layout. The request's rect is explicit and

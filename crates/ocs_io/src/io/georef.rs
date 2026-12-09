@@ -1,5 +1,6 @@
-//! Georeference of a raster file, from GeoTIFF model tags or a world file
-//! beside it (`.tfw`, `.jgw`, `.pgw`, `.tifw`, `.wld` …). Both reduce to the
+//! Georeference of a raster file, from GeoTIFF model tags (in a TIFF, or in
+//! the GeoJP2 box of a JP2) or a world file beside it (`.tfw`, `.jgw`, `.j2w`,
+//! `.pgw`, `.tifw`, `.wld` …). All reduce to the
 //! world-file affine `X = a·col + b·row + c`, `Y = d·col + e·row + f`, where
 //! `(col, row)` is a pixel centre counted from the upper-left pixel.
 
@@ -23,18 +24,81 @@ impl Georef {
 
     fn valid(self) -> Option<Self> {
         let [a, d, b, e, ..] = self.0;
-        (self.0.iter().all(|v| v.is_finite()) && (a * e - b * d).abs() > 0.0).then_some(self)
+        // The determinant can overflow to infinity with finite terms.
+        let det = a * e - b * d;
+        (self.0.iter().all(|v| v.is_finite()) && det.is_finite() && det != 0.0).then_some(self)
     }
 }
 
 /// The georeference stored in the image itself, else in its world file.
 pub fn find(image: &str) -> Option<Georef> {
     let path = Path::new(image);
-    geotiff(path)
+    embedded(path)
         .ok()
         .flatten()
         .and_then(Georef::valid)
         .or_else(|| world_file(path))
+}
+
+/// Georeference carried inside the image file: a GeoTIFF, or a GeoJP2.
+fn embedded(path: &Path) -> std::io::Result<Option<Georef>> {
+    let mut r = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut head = [0u8; 12];
+    r.read_exact(&mut head)?;
+    r.seek(SeekFrom::Start(0))?;
+    if head == JP2_SIGNATURE {
+        geojp2(r)
+    } else {
+        geotiff(r)
+    }
+}
+
+/// The signature box that opens every JP2 file.
+const JP2_SIGNATURE: [u8; 12] = *b"\0\0\0\x0cjP  \r\n\x87\n";
+/// UUID of the top-level `uuid` box that holds a GeoJP2's GeoTIFF.
+const GEOJP2_UUID: [u8; 16] = [
+    0xb1, 0x4b, 0xf8, 0xbd, 0x08, 0x3d, 0x4b, 0x43, 0xa5, 0xae, 0x8c, 0xd7, 0xd5, 0xa6, 0xce, 0x03,
+];
+/// The embedded GeoTIFF is a 1×1 stub of a few hundred bytes.
+const MAX_GEOJP2_BYTES: u64 = 1024 * 1024;
+
+/// Walk the top-level JP2 boxes for the GeoJP2 one and read the GeoTIFF in
+/// it. Box payloads are seeked over, so the codestream is never read.
+fn geojp2<R: Read + Seek>(mut r: R) -> std::io::Result<Option<Georef>> {
+    let end = r.seek(SeekFrom::End(0))?;
+    let mut at = 0u64;
+    while end - at >= 8 {
+        r.seek(SeekFrom::Start(at))?;
+        let mut header = [0u8; 8];
+        r.read_exact(&mut header)?;
+        let [l0, l1, l2, l3, kind @ ..] = header;
+        let (len, header_len) = match u32::from_be_bytes([l0, l1, l2, l3]) {
+            // Runs to the end of the file.
+            0 => (end - at, 8),
+            // A 64-bit length follows the type.
+            1 => {
+                let mut long = [0u8; 8];
+                r.read_exact(&mut long)?;
+                (u64::from_be_bytes(long), 16)
+            }
+            short => (u64::from(short), 8),
+        };
+        if len < header_len || len > end - at {
+            break;
+        }
+        let payload = len - header_len;
+        if &kind == b"uuid" && (16..=MAX_GEOJP2_BYTES).contains(&payload) {
+            let mut uuid = [0u8; 16];
+            r.read_exact(&mut uuid)?;
+            if uuid == GEOJP2_UUID {
+                let mut tiff = vec![0u8; (payload - 16) as usize];
+                r.read_exact(&mut tiff)?;
+                return geotiff(std::io::Cursor::new(tiff));
+            }
+        }
+        at += len;
+    }
+    Ok(None)
 }
 
 fn world_file(image: &Path) -> Option<Georef> {
@@ -45,13 +109,18 @@ fn world_file(image: &Path) -> Option<Georef> {
             let Ok(text) = std::fs::read_to_string(image.with_extension(&name)) else {
                 continue;
             };
-            let terms: Vec<f64> = text
-                .split_whitespace()
-                .take(6)
-                .map(str::parse)
-                .collect::<Result<_, _>>()
-                .ok()?;
-            return Georef(terms.try_into().ok()?).valid();
+            // A world file that does not parse or is degenerate does not
+            // hide the next candidate (for example a stray `.jgw` beside a
+            // good `.wld`).
+            let terms: Result<Vec<f64>, _> =
+                text.split_whitespace().take(6).map(str::parse).collect();
+            if let Some(georef) = terms
+                .ok()
+                .and_then(|terms| <[f64; 6]>::try_from(terms).ok())
+                .and_then(|terms| Georef(terms).valid())
+            {
+                return Some(georef);
+            }
         }
     }
     None
@@ -60,7 +129,12 @@ fn world_file(image: &Path) -> Option<Georef> {
 const MODEL_PIXEL_SCALE: u16 = 33550;
 const MODEL_TIEPOINT: u16 = 33922;
 const MODEL_TRANSFORMATION: u16 = 34264;
+const GEO_KEY_DIRECTORY: u16 = 34735;
+const TYPE_SHORT: u16 = 3;
 const TYPE_DOUBLE: u16 = 12;
+/// GeoKey GTRasterType, and its value for "a raster point is a pixel centre".
+const RASTER_TYPE_KEY: u16 = 1025;
+const PIXEL_IS_POINT: u16 = 2;
 
 struct TiffReader<R> {
     r: R,
@@ -99,10 +173,9 @@ impl<R: Read + Seek> TiffReader<R> {
 /// GeoTIFF model tags of the first image directory: a ModelTransformation,
 /// or a ModelPixelScale with its first ModelTiepoint. `Ok(None)` for a file
 /// that is not a TIFF or carries neither.
-// ponytail: tiepoints are read as PixelIsArea; a PixelIsPoint raster
-// (GeoKey 1025 = 2) lands half a pixel off until the key directory is read.
-fn geotiff(path: &Path) -> std::io::Result<Option<Georef>> {
-    let mut r = std::io::BufReader::new(std::fs::File::open(path)?);
+/// Raster coordinates count pixel corners (PixelIsArea, the default) unless
+/// the GTRasterType key says PixelIsPoint.
+fn geotiff<R: Read + Seek>(mut r: R) -> std::io::Result<Option<Georef>> {
     let mut order = [0u8; 2];
     r.read_exact(&mut order)?;
     let little_endian = match &order {
@@ -133,6 +206,8 @@ fn geotiff(path: &Path) -> std::io::Result<Option<Georef>> {
     let inline = if t.big_tiff { 8 } else { 4 };
     // (tag, value count, position of the value field)
     let mut wanted = Vec::new();
+    // (SHORT count, position of the value field)
+    let mut geo_keys = None;
     for _ in 0..count.min(4096) {
         let tag = t.u16()?;
         let kind = t.u16()?;
@@ -146,7 +221,26 @@ fn geotiff(path: &Path) -> std::io::Result<Option<Georef>> {
         {
             wanted.push((tag, n, at));
         }
+        if kind == TYPE_SHORT && tag == GEO_KEY_DIRECTORY {
+            geo_keys = Some((n, at));
+        }
         t.r.seek(SeekFrom::Start(at + inline))?;
+    }
+    // From a raster coordinate to the first pixel's centre.
+    let mut to_centre = 0.5;
+    if let Some((n, at)) = geo_keys {
+        t.r.seek(SeekFrom::Start(at))?;
+        if n.saturating_mul(2) > inline {
+            let offset = t.word()?;
+            t.r.seek(SeekFrom::Start(offset))?;
+        }
+        // A four-SHORT header, then (key, location, count, value) entries.
+        for entry in 0..(n / 4).min(256) {
+            let key = [t.u16()?, t.u16()?, t.u16()?, t.u16()?];
+            if entry > 0 && key == [RASTER_TYPE_KEY, 0, 1, PIXEL_IS_POINT] {
+                to_centre = 0.0;
+            }
+        }
     }
     let mut values = |tag: u16| -> std::io::Result<Vec<f64>> {
         let Some(&(_, n, at)) = wanted.iter().find(|w| w.0 == tag) else {
@@ -163,9 +257,8 @@ fn geotiff(path: &Path) -> std::io::Result<Option<Georef>> {
     };
     let m = values(MODEL_TRANSFORMATION)?;
     if m.len() >= 8 {
-        // Raster space here is pixel corners; shift to the first pixel centre.
-        let c = m[3] + 0.5 * (m[0] + m[1]);
-        let f = m[7] + 0.5 * (m[4] + m[5]);
+        let c = m[3] + to_centre * (m[0] + m[1]);
+        let f = m[7] + to_centre * (m[4] + m[5]);
         return Ok(Some(Georef([m[0], m[4], m[1], m[5], c, f])));
     }
     let scale = values(MODEL_PIXEL_SCALE)?;
@@ -175,14 +268,35 @@ fn geotiff(path: &Path) -> std::io::Result<Option<Georef>> {
     }
     let (sx, sy) = (scale[0], scale[1]);
     let (i, j, x, y) = (tie[0], tie[1], tie[3], tie[4]);
-    let c = x + (0.5 - i) * sx;
-    let f = y - (0.5 - j) * sy;
+    let c = x + (to_centre - i) * sx;
+    let f = y - (to_centre - j) * sy;
     Ok(Some(Georef([sx, 0.0, 0.0, -sy, c, f])))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A broken or degenerate world file falls through to the next one, and
+    /// a determinant that overflows is rejected.
+    #[test]
+    fn broken_world_file_falls_through_to_wld() {
+        let dir = std::env::temp_dir().join(format!("ocs_georef_fall_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let jpg = dir.join("site.jpg");
+        let jpg = jpg.to_str().unwrap();
+        std::fs::write(dir.join("site.wld"), "2\n0\n0\n-2\n500001\n4000099\n").unwrap();
+
+        std::fs::write(dir.join("site.jgw"), "not a world file\n").unwrap();
+        let (corner, _, _) = find(jpg).expect("falls through to .wld").placement(50);
+        assert_eq!(corner, DVec3::new(500000.0, 4000000.0, 0.0));
+
+        // Finite terms whose determinant is infinite.
+        std::fs::write(dir.join("site.jgw"), "1e200\n0\n0\n-1e200\n0\n0\n").unwrap();
+        let (corner, _, _) = find(jpg).expect("falls through to .wld").placement(50);
+        assert_eq!(corner, DVec3::new(500000.0, 4000000.0, 0.0));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     /// A world file and the equivalent GeoTIFF tags place the image alike.
     #[test]
@@ -226,5 +340,84 @@ mod tests {
             (u, v),
             (DVec3::new(2.0, 0.0, 0.0), DVec3::new(0.0, 2.0, 0.0))
         );
+    }
+
+    /// Little-endian GeoTIFF stub: 2 m pixels, raster (0,0) at
+    /// (500000, 4000100), with the given GTRasterType.
+    fn geotiff_stub(raster_type: u16) -> Vec<u8> {
+        let mut tif: Vec<u8> = b"II\x2a\0\x08\0\0\0".to_vec();
+        tif.extend(3u16.to_le_bytes());
+        let scale_at = 8 + 2 + 3 * 12 + 4;
+        let tie_at = scale_at + 3 * 8;
+        let keys_at = tie_at + 6 * 8;
+        for (tag, kind, n, at) in [
+            (MODEL_PIXEL_SCALE, TYPE_DOUBLE, 3u32, scale_at),
+            (MODEL_TIEPOINT, TYPE_DOUBLE, 6, tie_at),
+            (GEO_KEY_DIRECTORY, TYPE_SHORT, 8, keys_at),
+        ] {
+            tif.extend(tag.to_le_bytes());
+            tif.extend(kind.to_le_bytes());
+            tif.extend(n.to_le_bytes());
+            tif.extend((at as u32).to_le_bytes());
+        }
+        tif.extend(0u32.to_le_bytes());
+        for v in [2.0f64, 2.0, 0.0, 0.0, 0.0, 0.0, 500000.0, 4000100.0, 0.0] {
+            tif.extend(v.to_le_bytes());
+        }
+        for v in [1u16, 1, 0, 1, RASTER_TYPE_KEY, 0, 1, raster_type] {
+            tif.extend(v.to_le_bytes());
+        }
+        tif
+    }
+
+    /// A JP2 reduced to the boxes the georeference reader walks.
+    fn jp2_stub(tiff: &[u8]) -> Vec<u8> {
+        let mut jp2 = JP2_SIGNATURE.to_vec();
+        jp2.extend((24 + tiff.len() as u32).to_be_bytes());
+        jp2.extend(b"uuid");
+        jp2.extend(GEOJP2_UUID);
+        jp2.extend(tiff);
+        // A last box of "runs to the end" length.
+        jp2.extend(b"\0\0\0\0jp2c");
+        jp2
+    }
+
+    #[test]
+    fn geojp2_is_read_and_beats_the_world_file() {
+        let dir = std::env::temp_dir().join(format!("ocs_geojp2_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let jp2 = dir.join("site.jp2");
+        let path = jp2.to_str().unwrap();
+        std::fs::write(dir.join("site.j2w"), "9\n0\n0\n-9\n1\n2\n").unwrap();
+
+        // PixelIsArea: the first pixel's centre is half a pixel in.
+        std::fs::write(&jp2, jp2_stub(&geotiff_stub(1))).unwrap();
+        let area = find(path);
+        // PixelIsPoint: the tiepoint is that centre.
+        std::fs::write(&jp2, jp2_stub(&geotiff_stub(PIXEL_IS_POINT))).unwrap();
+        let point = find(path);
+        // No GeoJP2 box, or a truncated one: the world file answers.
+        std::fs::write(&jp2, JP2_SIGNATURE).unwrap();
+        let plain = find(path);
+        std::fs::write(&jp2, &jp2_stub(&geotiff_stub(1))[..60]).unwrap();
+        let truncated = find(path);
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(area, Some(Georef([2.0, 0.0, 0.0, -2.0, 500001.0, 4000099.0])));
+        assert_eq!(point, Some(Georef([2.0, 0.0, 0.0, -2.0, 500000.0, 4000100.0])));
+        let world = Some(Georef([9.0, 0.0, 0.0, -9.0, 1.0, 2.0]));
+        assert_eq!((plain, truncated), (world, world));
+    }
+    /// A real LINZ GeoJP2 (NZTM, 0.3 m pixels, PixelIsArea): the corner
+    /// tiepoint 1686450.6 / 6101304.6 gives the first pixel's centre, which
+    /// is the `gml:origin` the same file carries.
+    #[test]
+    fn real_geojp2_is_placed_from_its_box() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/raster/");
+        let jp2 = find(&format!("{dir}northland-03m-aerial.jp2")).expect("GeoJP2");
+        let want = [0.3, 0.0, 0.0, -0.3, 1686450.75, 6101304.45];
+        for (got, want) in jp2.0.iter().zip(want) {
+            assert!((got - want).abs() < 1e-6, "{:?}", jp2.0);
+        }
     }
 }

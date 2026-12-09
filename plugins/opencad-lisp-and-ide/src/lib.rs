@@ -179,6 +179,7 @@ mod tests {
         pub registered_panels: Vec<ocs_plugin_api::dialog::PanelDef>,
         pub toggled_panels: Vec<(String, Option<bool>)>,
         pub batch_calls: Vec<String>,
+        pub registered_commands: Vec<String>,
     }
 
     impl MockHost {
@@ -206,6 +207,7 @@ mod tests {
                 registered_panels: Vec::new(),
                 toggled_panels: Vec::new(),
                 batch_calls: Vec::new(),
+                registered_commands: Vec::new(),
             }
         }
     }
@@ -291,6 +293,7 @@ mod tests {
         fn set_dirty(&mut self) { self.dirty = true; }
         fn push_info(&mut self, msg: &str) { self.infos.push(msg.to_string()); }
         fn push_output(&mut self, msg: &str) { self.outputs.push(msg.to_string()); }
+        fn register_command_name(&mut self, name: &str) { self.registered_commands.push(name.to_uppercase()); }
         fn push_error(&mut self, msg: &str) { self.errors.push(msg.to_string()); }
         fn start_interactive(&mut self, command: Box<dyn InteractiveCommand>) {
             self.interactive_cmd = Some(command);
@@ -572,6 +575,11 @@ mod tests {
         assert!(ok_def);
 
         assert!(crate::rust_lisp::has_lisp_command("LISP_BOX"), "c:lisp_box should register LISP_BOX");
+        assert!(
+            host.registered_commands.iter().any(|name| name == "LISP_BOX"),
+            "the host hears about c:lisp_box for autocomplete: {:?}",
+            host.registered_commands
+        );
 
         // 3. Execute the registered command directly by name
         let ok_run = plugin.dispatch(&mut host, "LISP_BOX");
@@ -887,6 +895,36 @@ mod tests {
                 "(\"Site\" \"<> m\" 4.572 0 4)",
             ),
             ("(cdr (assoc 78 (tblnext \"DIMSTYLE\" T)))", "8"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}");
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
+    #[test]
+    fn setvar_dimstyle_loads_the_styles_values_into_the_dim_variables() {
+        use ocs_plugin_api::host::codec::tables::DimStyle;
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let mut ds = DimStyle::new("Site");
+        ds.dimtxt = 4.572;
+        ds.dimasz = 3.0;
+        ds.dimzin = 8;
+        ds.dimtad = 1;
+        ds.dimdec = 4;
+        ds.dimtih = false;
+        ds.dimpost = "<> mm".into();
+        let _ = host.doc.dim_styles.add(ds);
+        assert!(plugin.dispatch(&mut host, "(getvar \"DIMTXT\")"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("0.18"));
+        let cases = [
+            ("(progn (setvar \"DIMSTYLE\" \"Site\") (getvar \"DIMSTYLE\"))", "\"Site\""),
+            ("(getvar \"DIMTXT\")", "4.572"),
+            ("(list (getvar \"DIMASZ\") (getvar \"DIMZIN\") (getvar \"DIMTAD\") (getvar \"DIMDEC\"))", "(3.0 8 1 4)"),
+            ("(getvar \"DIMTIH\")", "0"),
+            ("(getvar \"DIMPOST\")", "\"<> mm\""),
         ];
         for (expr, want) in cases {
             host.outputs.clear();
@@ -1439,6 +1477,8 @@ mod tests {
 
     #[test]
     fn test_vla_undo_mark_closes_on_error_and_exit() {
+        // It raises a LISP error on purpose: the message must not land in a test that reads errors.
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = MockHost::new();
 
         // 1. Runtime error inside an open undo mark must still close the host undo group
@@ -1859,6 +1899,168 @@ mod tests {
         );
         assert_eq!(host.doc.entities().count(), 1, "entity on locked layer must not be deleted");
         assert_eq!(host.outputs.last().unwrap().trim(), "(\"LOCKED_L\" nil)");
+    }
+
+    #[test]
+    fn test_command_calling_c_defun_and_reentrant_sexpr_do_not_deadlock() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn (defun c:g2sub () (setq g2_sub_ran T)) (defun c:g2main () (command \"G2SUB\")))"
+        ));
+        assert!(plugin.dispatch(&mut host, "G2MAIN"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ g2_sub_ran)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("T"));
+
+        // Simulating host execute_command re-entering dispatch_command during a HostCall
+        {
+            let _hc = context::HostCallGuard::enter();
+            assert!(plugin.dispatch(&mut host, "(+ 1 2)"));
+            assert!(plugin.dispatch(&mut host, "LSPRUN (+ 1 2)"));
+        }
+        assert!(host.errors.iter().any(|e| e.contains("Cannot re-entrantly invoke LISP command")));
+    }
+
+    #[test]
+    fn test_load_lisp_file_with_interactive_getpoint_finishes_cleanly() {
+        let tmp = std::env::temp_dir().join("ocs_g2_interactive_load.lsp");
+        std::fs::write(
+            &tmp,
+            "(setq g2_pt (getpoint \"\\nPick: \"))\n(entmake (list (cons 0 \"POINT\") (cons 10 g2_pt)))\n",
+        )
+        .unwrap();
+
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let path_str = tmp.to_string_lossy().into_owned();
+        assert!(plugin.dispatch(&mut host, &format!("LSP \"{path_str}\"")));
+        let mut cmd = host
+            .interactive_cmd
+            .take()
+            .expect("interactive LSP file load must yield interactive command");
+        let step = cmd.on_point([3.0, 4.0, 0.0]);
+        assert!(
+            matches!(step, CommandStep::CommitAndEnd(_) | CommandStep::Done),
+            "expected interactive load to end cleanly, got {step:?}"
+        );
+        drop(cmd);
+
+        // Wait briefly for worker teardown and confirm non-interactive writes still target host.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(plugin.dispatch(&mut host, "(entmake '((0 . \"POINT\") (10 1.0 2.0 0.0)))"));
+        assert_eq!(host.doc.entities().count(), 1);
+
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_xdata_1004_non_ascii_does_not_panic_worker() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn \
+               (regapp \"APP\") \
+               (setq _xde (entmakex '((0 . \"LINE\") (8 . \"0\") (10 0 0 0) (11 1 0 0)))) \
+               (entmod (append (entget _xde) '((-3 (\"APP\" (1004 . \"a€\")))))))"
+        ));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(+ 40 2)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("42"));
+    }
+
+    #[test]
+    fn test_get_point_and_get_dist_without_worker_tx_fail_cleanly() {
+        let mut br = rust_lisp::OpenCadRustBridge::new();
+        assert!(lisp_cad::CadBridge::get_point(&mut br, None, "P: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_dist(&mut br, None, "D: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_string(&mut br, false, "S: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_int(&mut br, "I: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_real(&mut br, "R: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::get_kword(&mut br, "K: ").is_err());
+        assert!(context::active_interactive().is_none());
+        assert!(lisp_cad::CadBridge::msg_box(&mut br, "Hi", None, 0).is_err());
+        assert!(context::active_interactive().is_none());
+    }
+
+    #[test]
+    fn test_command_recursive_c_defun_hits_depth_limit_and_dot_prefix_uses_native() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn (setq g2_dot_ran nil) (defun c:g2rec () (command \"G2REC\")) (defun c:g2dot () (setq g2_dot_ran T)))"
+        ));
+
+        // Recursive (command "G2REC") must hit StackOverflow instead of overflowing the OS stack.
+        assert!(plugin.dispatch(&mut host, "G2REC"));
+        assert!(
+            host.errors.iter().any(|e| !e.is_empty()),
+            "expected recursion limit error, got errors={:?}",
+            host.errors
+        );
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(+ 40 2)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("42"));
+
+        // Leading `.` (`_.` / `.`) must bypass LISP `c:` overrides and forward to host command.
+        assert!(plugin.dispatch(&mut host, "(command \"_.G2DOT\")"));
+        assert!(plugin.dispatch(&mut host, "(command \".G2DOT\")"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ g2_dot_ran)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("nil"));
+        assert!(
+            host.commands.iter().any(|c| c.contains("G2DOT")),
+            "expected native host command invocation, got {:?}",
+            host.commands
+        );
+    }
+
+    #[test]
+    fn test_setq_c_command_nil_restores_native_dispatch() {
+        let mut host = MockHost::new();
+        let tab_id = host.tab_id();
+        let plugin = OpenCadLispPlugin;
+
+        assert!(plugin.dispatch(
+            &mut host,
+            "(progn (setq c_line_ran nil) (defun c:line () (setq c_line_ran T)))"
+        ));
+        assert!(
+            crate::rust_lisp::has_lisp_command_for_tab(tab_id, "LINE"),
+            "LINE must be registered while c:line is a function"
+        );
+        assert!(plugin.dispatch(&mut host, "LINE"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, "(princ c_line_ran)"));
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("T"));
+
+        assert!(plugin.dispatch(&mut host, "(setq c:line nil)"));
+        assert!(
+            !crate::rust_lisp::has_lisp_command_for_tab(tab_id, "LINE"),
+            "LINE must be unregistered after (setq c:line nil)"
+        );
+        assert!(
+            !plugin.dispatch(&mut host, "LINE"),
+            "LINE command dispatch must fall back to native CAD after (setq c:line nil)"
+        );
+
+        host.commands.clear();
+        assert!(plugin.dispatch(&mut host, "(command \"LINE\")"));
+        assert!(
+            host.commands.iter().any(|c| c.contains("LINE")),
+            "expected (command \"LINE\") to invoke native host LINE, got {:?}",
+            host.commands
+        );
     }
 }
 

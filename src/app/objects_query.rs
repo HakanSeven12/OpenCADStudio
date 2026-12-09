@@ -151,6 +151,56 @@ fn optional_handle(handle: u64) -> Value {
     }
 }
 
+/// The point group kind's decoded `/civil` values for one record (stage
+/// S03b bounded read): the name, description, member point numbers and the
+/// style handles, in the forms the object reads above serve — the name
+/// derived the way `object_name` derives it, handles as hexadecimal text or
+/// `null`. `None` names a path the kind's catalog does not list or a record
+/// of another class. Gated out of the web build with the reads.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn point_group_civil_value(
+    object: &document::classes::arch::ArchObject,
+    path: &str,
+) -> Value {
+    if object.dxf_name != "AECC_POINT_PG" {
+        return Value::Null;
+    }
+    let decoded = object.decode();
+    let all = decoded.strings.iter().any(|s| s == "AeccImpAllPointsPG");
+    match path {
+        "/civil/name" => object_name(object).map(Value::String).unwrap_or(Value::Null),
+        // The automatic group carries no description (the point tools
+        // serve an empty one); a named group's is its second text.
+        "/civil/description" => {
+            if all {
+                Value::Null
+            } else {
+                decoded
+                    .strings
+                    .get(1)
+                    .cloned()
+                    .map(Value::String)
+                    .unwrap_or(Value::Null)
+            }
+        }
+        "/civil/point_numbers" => json!(object.point_group_numbers()),
+        // The record stores the label style, then the point style.
+        "/civil/point_style" => decoded
+            .handles
+            .get(1)
+            .copied()
+            .map(optional_handle)
+            .unwrap_or(Value::Null),
+        "/civil/label_style" => decoded
+            .handles
+            .first()
+            .copied()
+            .map(optional_handle)
+            .unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
+}
+
 /// `{"op":"list_objects","class":"…"}` — the handles and identity fields
 /// of one dictionary family. An unknown class lists empty (with the
 /// known classes named) rather than erroring; `offset`/`limit` page the
@@ -588,6 +638,27 @@ mod tests {
         // A handle that is not a hex handle at all: the same graceful miss.
         let out = get_object(&document, &json!({ "handle": "alignment" }));
         assert_eq!(out["ok"], false);
+    }
+
+    /// The point group kind's `/civil` values (S03b bounded read) answer
+    /// every listed path from a record without a stored body as `null` or
+    /// empty — never a guess — and an unlisted path names itself `null`.
+    #[test]
+    fn point_group_civil_values_answer_without_a_body() {
+        let group = point_group(0x50);
+        for (path, expect) in [
+            ("/civil/name", Value::Null),
+            ("/civil/description", Value::Null),
+            ("/civil/point_numbers", json!([])),
+            ("/civil/point_style", Value::Null),
+            ("/civil/label_style", Value::Null),
+            ("/civil/nope", Value::Null),
+        ] {
+            assert_eq!(point_group_civil_value(&group, path), expect, "{path}");
+        }
+        // A record of another class answers null on every path.
+        let other = ArchObject::new("AECC_POINT_STYLE", Handle::new(0x51), Handle::new(0));
+        assert_eq!(point_group_civil_value(&other, "/civil/name"), Value::Null);
     }
 
     #[test]

@@ -52,9 +52,39 @@ pub fn snap(v: f32, scale: f32) -> f32 {
     }
 }
 
+/// Place a stroke `width` logical pixels wide so it covers whole physical
+/// pixels at the current window and UI scale: a 1-pixel line on a pixel
+/// boundary is otherwise blended over two rows, twice as wide and fainter.
+pub fn crisp_px(v: f32, width: f32) -> f32 {
+    crisp(v, width, crate::ui::icons::pixel_scale())
+}
+
+/// [`crisp_px`] for both coordinates of a point.
+pub fn crisp_point(p: iced::Point, width: f32) -> iced::Point {
+    iced::Point::new(crisp_px(p.x, width), crisp_px(p.y, width))
+}
+
+/// Centre of a stroke `width` logical pixels wide at `scale`: on a pixel
+/// centre when the stroke covers an odd number of physical pixels, on a
+/// pixel boundary when it covers an even one.
+pub fn crisp(v: f32, width: f32, scale: f32) -> f32 {
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    let half = if ((width * scale).round() as i64) % 2 == 1 { 0.5 } else { 0.0 };
+    ((v * scale - half).round() + half) / scale
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_one_pixel_stroke_sits_on_a_pixel_centre() {
+        assert_eq!(crisp(10.0, 1.0, 1.0), 10.5);
+        assert_eq!(crisp(10.3, 1.0, 1.0), 10.5);
+        // Two physical pixels wide at 200 %: on the boundary between them.
+        assert_eq!(crisp(10.3, 1.0, 2.0), 10.5);
+        assert_eq!(crisp(10.1, 1.0, 2.0), 10.0);
+    }
 
     #[test]
     fn sizes_and_line_heights_are_whole_pixels() {

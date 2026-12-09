@@ -7,8 +7,8 @@ use ocs_geom::geom2d::NurbsCurve;
 use std::f64::consts::TAU;
 
 use crate::entities::common::{
-    edit_prop as edit, format_area, format_length, parse_f64, ro_prop as ro, square_grip,
-    stepper_prop as stepper, VARIES_LABEL,
+    edit_prop as edit, format_area, format_length, parse_prop, ro_prop as ro, square_grip,
+    stepper_prop as stepper, PropKind, VARIES_LABEL,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -971,12 +971,12 @@ impl PropertyEditable for Polyline2D {
                 }
             }
             "pl2_elevation" => {
-                if let Some(v) = parse_f64(value) {
+                if let Some(v) = parse_prop(value, PropKind::Length) {
                     self.elevation = v;
                 }
             }
             "pl2_start_w" => {
-                if let Some(v) = parse_f64(value) {
+                if let Some(v) = parse_prop(value, PropKind::Length) {
                     if v.is_finite() && v >= 0.0 {
                         self.start_width = v;
                         self.end_width = v;
@@ -988,7 +988,10 @@ impl PropertyEditable for Polyline2D {
                 }
             }
             "pl2_vertex_x" | "pl2_vertex_y" => {
-                if let (Some(v), Some(vert)) = (parse_f64(value), self.vertices.get_mut(vi)) {
+                if let (Some(v), Some(vert)) = (
+                    parse_prop(value, PropKind::Length),
+                    self.vertices.get_mut(vi),
+                ) {
                     if field == "pl2_vertex_x" {
                         vert.location.x = v;
                     } else {
@@ -998,7 +1001,7 @@ impl PropertyEditable for Polyline2D {
                 refit_spline_polyline2d(self);
             }
             "pl2_seg_start_w" => {
-                if let Some(v) = parse_f64(value) {
+                if let Some(v) = parse_prop(value, PropKind::Length) {
                     if v.is_finite() && v >= 0.0 {
                         if self.start_width > 1e-9 || self.end_width > 1e-9 {
                             let def_s = self.start_width;
@@ -1019,7 +1022,7 @@ impl PropertyEditable for Polyline2D {
                 }
             }
             "pl2_seg_end_w" => {
-                if let Some(v) = parse_f64(value) {
+                if let Some(v) = parse_prop(value, PropKind::Length) {
                     if v.is_finite() && v >= 0.0 {
                         if self.start_width > 1e-9 || self.end_width > 1e-9 {
                             let def_s = self.start_width;
@@ -1538,7 +1541,7 @@ impl PropertyEditable for Polyline3D {
                 let vi = crate::entities::dispatch::prop_current_vertex();
                 let raw_index = polyline3d_control_indices(self).get(vi).copied();
                 if let (Some(v), Some(vert)) = (
-                    parse_f64(value).filter(|value| value.is_finite()),
+                    parse_prop(value, PropKind::Length).filter(|value| value.is_finite()),
                     raw_index.and_then(|index| self.vertices.get_mut(index)),
                 ) {
                     vert.position.x = v;
@@ -1549,7 +1552,7 @@ impl PropertyEditable for Polyline3D {
                 let vi = crate::entities::dispatch::prop_current_vertex();
                 let raw_index = polyline3d_control_indices(self).get(vi).copied();
                 if let (Some(v), Some(vert)) = (
-                    parse_f64(value).filter(|value| value.is_finite()),
+                    parse_prop(value, PropKind::Length).filter(|value| value.is_finite()),
                     raw_index.and_then(|index| self.vertices.get_mut(index)),
                 ) {
                     vert.position.y = v;
@@ -1560,7 +1563,7 @@ impl PropertyEditable for Polyline3D {
                 let vi = crate::entities::dispatch::prop_current_vertex();
                 let raw_index = polyline3d_control_indices(self).get(vi).copied();
                 if let (Some(v), Some(vert)) = (
-                    parse_f64(value).filter(|value| value.is_finite()),
+                    parse_prop(value, PropKind::Length).filter(|value| value.is_finite()),
                     raw_index.and_then(|index| self.vertices.get_mut(index)),
                 ) {
                     vert.position.z = v;
@@ -1894,7 +1897,7 @@ mod tests {
             .find(|p| p.field == "pl2_start_w")
             .unwrap();
         match &gw.value {
-            PropValue::EditText(val) => assert_eq!(parse_f64(val), Some(4.0)),
+            PropValue::EditText(val) => assert_eq!(parse_prop(val, PropKind::Length), Some(4.0)),
             _ => panic!("expected EditText"),
         }
     }

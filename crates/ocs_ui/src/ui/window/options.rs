@@ -1,6 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
 pub mod spacemouse;
+use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
 use crate::ui::message::Message;
 use crate::ui::prefs::UiThemeConfig;
 use crate::ui::prefs::CursorType;
@@ -62,6 +63,16 @@ pub struct AppPrefs {
     pub backup_on_save: bool,
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
+    /// The application menu lists the recent drawings.
+    pub app_menu_recent: bool,
+    /// The Start page shows the Recent Documents panel.
+    pub start_recent: bool,
+    /// The Start page puts Recent Documents in the middle.
+    pub start_recent_centre: bool,
+    /// The Start page shows the Tutorials panel.
+    pub start_tutorials: bool,
+    /// The Start page shows the Discussions panel.
+    pub start_discussions: bool,
     /// ETRANSMIT/ARCHIVE: preserve, structured-by-type, or flat layout.
     pub transmittal_layout: crate::io::transmit::TransmittalLayout,
     /// TEXTFILL: fill TrueType glyphs rather than drawing them hollow.
@@ -99,6 +110,8 @@ pub struct AppPrefs {
     pub touchpad_pan: bool,
     /// The numeric keypad's decimal key always types a decimal point.
     pub keypad_decimal_point: bool,
+    /// How a typed length or angle is read (the "Typed numbers" section).
+    pub typed_numbers: crate::entities::entry::EntryConventions,
     /// Interface scale in percent.
     pub ui_scale_percent: u16,
     /// ZOOMFACTOR. The slider sets the range the system variable has; the
@@ -238,6 +251,17 @@ impl<T> fmt::Display for Labelled<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.label)
     }
+}
+
+/// The choices of a list, each with its translated label.
+fn labelled<T>(choices: Vec<(T, &str)>) -> Vec<Labelled<T>> {
+    choices
+        .into_iter()
+        .map(|(value, label)| Labelled {
+            value,
+            label: crate::t!(label).into_owned(),
+        })
+        .collect()
 }
 
 /// A colour swatch that opens the Select Color panel when clicked.
@@ -510,6 +534,33 @@ pub fn view_window<'a>(
                          enough to see that a constraint is present — without the driven value or named \
                          parameter text covering nearby geometry."
                     )),
+                    Setting::new(
+                        crate::tr!("options", "app-menu-recent"),
+                        switch(prefs.app_menu_recent)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::AppMenuRecentChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("options", "start-recent"),
+                        switch(prefs.start_recent)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::StartRecentChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("options", "start-recent-centre"),
+                        switch(prefs.start_recent_centre).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::StartRecentCentreChanged(v0))
+                        }),
+                    ),
+                    Setting::new(
+                        crate::tr!("options", "start-tutorials"),
+                        switch(prefs.start_tutorials)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::StartTutorialsChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("options", "start-discussions"),
+                        switch(prefs.start_discussions).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::StartDiscussionsChanged(v0))
+                        }),
+                    ),
                 ],
             ),
             Section::new(
@@ -1196,6 +1247,18 @@ pub fn view_window<'a>(
                             format!("{} px", model_space.selection_highlight_widen.min(6)),
                         ),
                     ),
+                    Setting::new(
+                        crate::t!("Selection halo width"),
+                        slider_value(
+                            slider(
+                                1..=14,
+                                model_space.selection_halo_width.clamp(1, 14),
+                                |v0| Message::Selection(SelectionMsg::HaloWidthChanged(v0)),
+                            ).style(crate::ui::style::panel_look::slider_style)
+                            .step(1),
+                            format!("{} px", model_space.selection_halo_width.clamp(1, 14)),
+                        ),
+                    ),
                 ],
             )
             .action(row_button(
@@ -1324,6 +1387,42 @@ pub fn view_window<'a>(
             crate::ui::prefs::QUAD_WIDTH_MAX,
         );
 
+        // Typed numbers: every control hands back the whole set of conventions
+        // with its own choice changed, so one message carries them all.
+        let typed = prefs.typed_numbers;
+        let unitless_options = labelled(vec![
+            (
+                UnitlessReading::FollowMeasurement,
+                "The measurement system (MEASUREMENT)",
+            ),
+            (UnitlessReading::Inches, "Inches"),
+            (UnitlessReading::Millimetres, "Millimetres"),
+            (UnitlessReading::Refuse, "Refuse unit names"),
+        ]);
+        let selected_unitless = unitless_options
+            .iter()
+            .find(|choice| choice.value == typed.unitless)
+            .cloned();
+        let inch_mark_options = labelled(vec![
+            (InchMarks::Convert, "Convert to the drawing's unit"),
+            (InchMarks::OneUnitIsOneInch, "One unit is one inch"),
+        ]);
+        let selected_inch_marks = inch_mark_options
+            .iter()
+            .find(|choice| choice.value == typed.inch_marks)
+            .cloned();
+        let trig_options = labelled(vec![
+            (TrigUnit::DrawingAngleUnit, "The drawing's angle unit"),
+            (TrigUnit::Radians, "Radians"),
+        ]);
+        let selected_trig = trig_options
+            .iter()
+            .find(|choice| choice.value == typed.trig_unit)
+            .cloned();
+        let typed_msg = |conventions: EntryConventions| {
+            Message::Options(OptionsMsg::TypedNumbersChanged(conventions))
+        };
+
         let mut sections = spacemouse;
         sections.extend([
             Section::new(
@@ -1392,6 +1491,68 @@ pub fn view_window<'a>(
                             crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
                             crate::ui::prefs::ZOOM_FACTOR_MAX
                         )
+                    )),
+                ],
+            ),
+            Section::new(
+                crate::t!("Typed numbers"),
+                vec![
+                    Setting::new(
+                        crate::t!("Drawings with no unit read unit names as"),
+                        crate::ui::dropdown_list::pick_list(selected_unitless, unitless_options, |choice| choice.label.clone()).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(move |choice| typed_msg(EntryConventions { unitless: choice.value, ..typed }))
+                            .width(CONTROL_WIDTH),
+                    )
+                    .desc(crate::t!(
+                        "In a drawing with no insertion unit (INSUNITS 0), how 55mm or 3in converts."
+                    )),
+                    Setting::new(
+                        crate::t!("Feet and inch marks"),
+                        crate::ui::dropdown_list::pick_list(selected_inch_marks, inch_mark_options, |choice| choice.label.clone()).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(move |choice| typed_msg(EntryConventions { inch_marks: choice.value, ..typed }))
+                            .width(CONTROL_WIDTH),
+                    )
+                    .desc(crate::t!(
+                        "Convert: 5' is 1524 in a drawing in millimetres. One unit is one inch: 5' is 60 in every drawing. Drawings that show feet and inches always read one unit as one inch."
+                    )),
+                    Setting::new(
+                        crate::t!("A dash joins a whole number and a fraction (9-1/2 is 9.5)"),
+                        switch(typed.dash_joins_fraction)
+                            .on_toggle(move |on| typed_msg(EntryConventions { dash_joins_fraction: on, ..typed })),
+                    )
+                    .desc(crate::t!(
+                        "Off: 9-1/2 is 8.5. Drawings in architectural or fractional units always join."
+                    )),
+                    Setting::new(
+                        crate::t!("A comma at a single-value prompt is a decimal point"),
+                        switch(typed.decimal_comma)
+                            .on_toggle(move |on| typed_msg(EntryConventions { decimal_comma: on, ..typed })),
+                    )
+                    .desc(crate::t!("Off: 2,5 at such a prompt is an error.")),
+                    Setting::new(
+                        crate::t!("Arithmetic needs a leading ="),
+                        switch(typed.arithmetic_needs_equals)
+                            .on_toggle(move |on| typed_msg(EntryConventions { arithmetic_needs_equals: on, ..typed })),
+                    )
+                    .desc(crate::t!(
+                        "On: type =2m+45cm. A fraction in front of a unit (1/2\") and a mixed number (9 1/2) stay numbers."
+                    )),
+                    Setting::new(
+                        crate::t!("Check units in arithmetic"),
+                        switch(typed.check_units)
+                            .on_toggle(move |on| typed_msg(EntryConventions { check_units: on, ..typed })),
+                    )
+                    .desc(crate::t!(
+                        "On: 2m * 3m is an area, so a length prompt refuses it. Off: it gives a number."
+                    )),
+                    Setting::new(
+                        crate::t!("Trigonometry reads plain angles in"),
+                        crate::ui::dropdown_list::pick_list(selected_trig, trig_options, |choice| choice.label.clone()).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+                            .on_select(move |choice| typed_msg(EntryConventions { trig_unit: choice.value, ..typed }))
+                            .width(CONTROL_WIDTH),
+                    )
+                    .desc(crate::t!(
+                        "The unit of a number with no angle unit in sin, cos and tan. An angle with a unit (30deg) is always correct."
                     )),
                 ],
             ),
@@ -2319,6 +2480,11 @@ pub enum OptionsMsg {
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),
+    AppMenuRecentChanged(bool),
+    StartRecentChanged(bool),
+    StartRecentCentreChanged(bool),
+    StartTutorialsChanged(bool),
+    StartDiscussionsChanged(bool),
     /// Options: open the Plot / Page Setup dialog for every new layout.
     PageSetupOnNewLayoutChanged(bool),
     /// Toggle filled TrueType glyphs (TEXTFILL).
@@ -2331,6 +2497,7 @@ pub enum OptionsMsg {
     TouchpadPanChanged(bool),
     /// Options: the keypad decimal key always types a point.
     KeypadDecimalPointChanged(bool),
+    TypedNumbersChanged(crate::entities::entry::EntryConventions),
     /// Options: show the pull-down menus (MENUBAR).
     MenuBarChanged(bool),
     /// Options: where the pull-down menus show.

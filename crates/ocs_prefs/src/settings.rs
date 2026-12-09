@@ -281,6 +281,11 @@ pub struct UserSettings {
     /// The numeric keypad's decimal key always types a decimal point; off,
     /// it types the layout's character (a comma then separates coordinates).
     pub keypad_decimal_point: bool,
+    /// Options > User Preferences > Typed numbers: how a typed length or
+    /// angle is read (unit names in a drawing with no unit, the feet and inch
+    /// marks, the dash, the decimal comma, a leading `=`, unit checks, the
+    /// angle unit of trigonometry).
+    pub typed_numbers: crate::entities::entry::EntryConventions,
     /// Interface scale in percent, on top of the display's own scale.
     pub ui_scale_percent: u16,
     pub zoom_factor: i32,
@@ -468,6 +473,12 @@ pub struct UserSettings {
     /// MOVEBAK: the folder `.bak` files are written to (`None`: beside the
     /// drawing).
     pub backup_folder: Option<String>,
+    /// PROCESSLINEWORK: the code table file last used (`None`: the example
+    /// table that ships with the application).
+    pub linework_table: Option<String>,
+    /// PROCESSLINEWORK: what the lines are written as, last chosen
+    /// (`POLYLINES`, `FIGURES` or `FEATURELINES`; `None`: 3D polylines).
+    pub linework_output: Option<String>,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -551,6 +562,22 @@ pub struct UserSettings {
     /// when a drawing opens (see `crate::io::font_repo`).
     #[serde(default = "default_check_missing_fonts")]
     pub check_missing_fonts: bool,
+    /// The application menu under the logo lists the recent drawings.
+    #[serde(default = "default_true")]
+    pub app_menu_recent: bool,
+    /// The Start page shows the Recent Documents panel.
+    #[serde(default = "default_true")]
+    pub start_recent: bool,
+    /// The Start page puts Recent Documents in the middle, as wide as the
+    /// page allows, with New/Open as a narrow column to its left.
+    #[serde(default)]
+    pub start_recent_centre: bool,
+    /// The Start page shows the Tutorials panel.
+    #[serde(default = "default_true")]
+    pub start_tutorials: bool,
+    /// The Start page shows the Discussions panel.
+    #[serde(default = "default_true")]
+    pub start_discussions: bool,
     /// Custom font source base URL (empty = the OpenCADStudio community
     /// repository). Each missing font is fetched as `{base}/{file_name}`,
     /// so an intranet folder or a private GitHub raw folder both work.
@@ -578,6 +605,10 @@ pub struct UserSettings {
     pub plugin_repos: Vec<String>,
     /// Height of the expanded command-history editor in logical pixels.
     pub command_history_height: f32,
+    /// Width of the command line in logical pixels.
+    pub command_line_width: f32,
+    /// Enter, node graph and MCP buttons folded away on the command line.
+    pub command_line_tools_hidden: bool,
     /// Running object-snap set + master toggle as an `$OSMODE`-style bitmask.
     /// App-level, not per-drawing: modern DWG (R2000+) has no file slot for
     /// OSMODE (it moved to the registry), so the set follows the user. A
@@ -948,6 +979,7 @@ impl Default for UserSettings {
             // A Mac's built-in trackpad is the common case there.
             touchpad_pan: cfg!(target_os = "macos"),
             keypad_decimal_point: true,
+            typed_numbers: crate::entities::entry::EntryConventions::DEFAULT,
             ui_scale_percent: 100,
             zoom_factor: 60,
             cursor_size: 5,
@@ -1036,6 +1068,8 @@ impl Default for UserSettings {
             plot_styles_folder: None,
             support_folder: None,
             backup_folder: None,
+            linework_table: None,
+            linework_output: None,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,
@@ -1057,6 +1091,11 @@ impl Default for UserSettings {
             otrack: false,
             default_assoc_prompted: false,
             check_missing_fonts: true,
+            app_menu_recent: true,
+            start_recent: true,
+            start_recent_centre: false,
+            start_tutorials: true,
+            start_discussions: true,
             font_source_url: String::new(),
             qnew_template: String::new(),
             transmittal_layout: crate::io::transmit::TransmittalLayout::Structured,
@@ -1065,6 +1104,8 @@ impl Default for UserSettings {
             disabled_plugins: Vec::new(),
             plugin_repos: Vec::new(),
             command_history_height: crate::ui::command_line::HISTORY_HEIGHT_DEFAULT,
+            command_line_width: crate::ui::command_line::WIDTH_DEFAULT,
+            command_line_tools_hidden: false,
             // Snapper::default(): END|MID|CEN|NODE|QUAD|INT (63), master on.
             // Object snap is a drafting aid users expect to be live from the
             // first click; the suppress bit (16384) is left for the user to
@@ -1262,6 +1303,45 @@ mod tests {
         );
         assert!(!cfg.settings.pick_add, "the rest of the file must survive");
         assert_eq!(cfg.settings.savetime_min, 42);
+    }
+
+    #[test]
+    fn typed_numbers_default_and_survive_a_round_trip() {
+        use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
+        let old: crate::config::AppConfig =
+            serde_json::from_str(r#"{"settings": {"pick_add": false}}"#).unwrap();
+        assert_eq!(
+            old.settings.typed_numbers,
+            EntryConventions::DEFAULT,
+            "a config from before the group reads with the defaults"
+        );
+        let one: crate::config::AppConfig = serde_json::from_str(
+            r#"{"settings": {"typed_numbers": {"inch_marks": "one_unit_is_one_inch"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            one.settings.typed_numbers,
+            EntryConventions {
+                inch_marks: InchMarks::OneUnitIsOneInch,
+                ..EntryConventions::DEFAULT
+            },
+            "a choice missing from the file takes its default"
+        );
+        let changed = EntryConventions {
+            unitless: UnitlessReading::Refuse,
+            inch_marks: InchMarks::OneUnitIsOneInch,
+            dash_joins_fraction: true,
+            decimal_comma: false,
+            arithmetic_needs_equals: true,
+            check_units: false,
+            trig_unit: TrigUnit::Radians,
+        };
+        let mut cfg = old;
+        cfg.settings.typed_numbers = changed;
+        let text = serde_json::to_string(&cfg).unwrap();
+        assert!(text.contains(r#""unitless":"refuse""#), "{text}");
+        let back: crate::config::AppConfig = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.settings.typed_numbers, changed);
     }
 
     #[test]
@@ -1469,6 +1549,11 @@ impl UserSettings {
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
+            M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
+            M::StartRecentChanged(on) => self.start_recent = on,
+            M::StartRecentCentreChanged(on) => self.start_recent_centre = on,
+            M::StartTutorialsChanged(on) => self.start_tutorials = on,
+            M::StartDiscussionsChanged(on) => self.start_discussions = on,
             M::ZoomWheelReversedChanged(reversed) => self.zoom_wheel_reversed = reversed,
             M::NavigationStyleChanged(style) => self.navigation_style = style,
             M::MenuBarChanged(shown) => self.show_menu_bar = shown,

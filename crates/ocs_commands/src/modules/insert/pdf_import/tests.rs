@@ -514,6 +514,60 @@ fn nearly_straight_runs_stay_polylines() {
     }
 }
 
+/// An open run that goes out along a line and comes back beside it, ending a
+/// hair from where it began, is not an arc. The circle through its first,
+/// middle and last vertices is thousands of times wider than the run, every
+/// vertex lies inside its 2% band, and the first-to-last angle about its
+/// centre is a hair backwards, which taken modulo a whole turn is nearly 360
+/// degrees. (A synthetic shape, not any file's.)
+#[test]
+fn an_out_and_back_run_is_not_an_arc() {
+    let mut run: Vec<[f64; 2]> = (0..=10)
+        .map(|i| [i as f64 * 300.0, (PI * i as f64 / 10.0).sin()])
+        .collect();
+    run.extend((0..10).rev().map(|i| {
+        [
+            1.2 + i as f64 * 300.0,
+            -0.2 - 2.7 * (PI * i as f64 / 10.0).sin(),
+        ]
+    }));
+    // The fit is a wide one.
+    let (_, r) = circle_through(run[0], run[run.len() / 2], run[run.len() - 1]).unwrap();
+    assert!(r > 5000.0, "{r}");
+    let bulges = vec![0.0; run.len()];
+    assert!(
+        curve_of(&run, &bulges, false, 0.0).is_none(),
+        "{:?}",
+        curve_of(&run, &bulges, false, 0.0)
+    );
+    let result = import(page(vec![stroked(lines(&run), false, [0, 0, 0], 1.0)]));
+    assert!(
+        result.entities.iter().all(|e| !matches!(
+            e,
+            EntityType::Ellipse(_) | EntityType::Circle(_) | EntityType::Arc(_)
+        )),
+        "{:?}",
+        result.entities
+    );
+}
+
+/// A genuine arc is kept whichever way its vertices run.
+#[test]
+fn arcs_turning_either_way_are_kept() {
+    // A genuine arc: radius 3 over a quarter turn is kept.
+    let arc = on_ellipse(3.0, 3.0, 13, 0.0, FRAC_PI_2);
+    assert!(matches!(
+        curve_of(&arc, &vec![0.0; 13], false, 0.0),
+        Some(EntityType::Arc(_))
+    ));
+    // The same arc traced backwards is the same arc, the other way round.
+    let back: Vec<[f64; 2]> = arc.iter().rev().copied().collect();
+    assert!(matches!(
+        curve_of(&back, &vec![0.0; 13], false, 0.0),
+        Some(EntityType::Arc(_))
+    ));
+}
+
 fn corners(s: &Solid) -> [[f64; 2]; 4] {
     [
         s.first_corner,

@@ -861,6 +861,9 @@ impl Scene {
             targets
                 .render_handles
                 .extend(tables_of.get(record_handle).into_iter().flatten().copied());
+            // The references draw from the cached definition: name the host
+            // as a source so its definition (and those nesting it) rebuild.
+            targets.source_handles.insert(handle);
             targets.touches_block_definition = true;
         }
         self.invalidate_dependency_targets(targets);
@@ -1193,6 +1196,18 @@ impl Scene {
         // A cell rewritten over a field (typed text, a copied cell, a removed
         // row or column) no longer shows it; the field objects go with it.
         self.prune_table_fields(changes);
+        if self
+            .session
+            .document
+            .app_ids
+            .contains(crate::entities::property_link::APP)
+        {
+            for &(handle, kind) in changes {
+                if !matches!(kind, ChangeKind::Removed) {
+                    crate::entities::property_link::prune(&mut self.session.document, handle);
+                }
+            }
+        }
         for (handle, kind) in changes {
             if !matches!(kind, ChangeKind::Removed)
                 && matches!(

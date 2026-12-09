@@ -18,6 +18,12 @@ pub(crate) mod center_vars;
 pub(crate) mod purge;
 #[cfg(test)]
 mod linetype_cmd_tests;
+#[cfg(test)]
+mod typed_args_tests;
+#[cfg(test)]
+mod typed_prompt_args_tests;
+#[cfg(test)]
+mod typed_setvar_tests;
 
 /// The library folder and the catalog are one per process.
 #[cfg(test)]
@@ -84,8 +90,10 @@ pub(crate) use log_file::{
 mod anno_scale_prompt;
 mod surface_list;
 mod import_points;
+mod process_linework;
 pub(super) mod point_tools;
-pub(super) mod surfaces;
+pub(crate) mod surfaces;
+pub(crate) mod parcels;
 mod dem_files;
 mod hyperlink;
 mod inquiry;
@@ -1403,6 +1411,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "BACKGROUNDPLOT",
         "CTAB",
         "TILEMODE",
+        "CVPORT",
         "PSETUPIN",
         "-PSETUPIN",
         "DISPSILH",

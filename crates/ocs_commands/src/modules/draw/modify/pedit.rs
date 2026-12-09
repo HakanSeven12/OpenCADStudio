@@ -568,8 +568,8 @@ impl CadCommand for PeditCommand {
                     self.mode = Mode::JoinType;
                     return Some(CmdResult::NeedPoint);
                 }
-                let fuzz = text.trim().parse::<f64>().ok()?;
-                if !fuzz.is_finite() || fuzz < 0.0 {
+                let fuzz = crate::entities::common::parse_typed_length(text)?;
+                if fuzz < 0.0 {
                     return Some(CmdResult::ReportError(
                         "PEDIT: fuzz distance must be nonnegative and finite.".to_string(),
                     ));
@@ -624,11 +624,7 @@ impl CadCommand for PeditCommand {
             }
             Mode::AwaitWidth => {
                 let handle = self.target?;
-                let w: f64 = up
-                    .replace(',', ".")
-                    .parse()
-                    .ok()
-                    .filter(|&v: &f64| v.is_finite() && v >= 0.0)?;
+                let w = crate::entities::common::parse_typed_length(&up).filter(|v| *v >= 0.0)?;
                 self.mode = Mode::Options;
                 Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle,
@@ -648,16 +644,16 @@ impl CadCommand for PeditCommand {
                 }))
             }
             Mode::PolyWidthStart(index, _) => {
-                let width = text.trim().parse::<f64>().ok()?;
-                if !width.is_finite() || width < 0.0 {
+                let width = crate::entities::common::parse_typed_length(text)?;
+                if width < 0.0 {
                     return Some(CmdResult::NeedPoint);
                 }
                 self.mode = Mode::PolyWidthEnd(*index, width);
                 Some(CmdResult::NeedPoint)
             }
             Mode::PolyWidthEnd(index, start) => {
-                let end = text.trim().parse::<f64>().ok()?;
-                if !end.is_finite() || end < 0.0 {
+                let end = crate::entities::common::parse_typed_length(text)?;
+                if end < 0.0 {
                     return Some(CmdResult::NeedPoint);
                 }
                 let (index, start) = (*index, *start);
@@ -670,12 +666,11 @@ impl CadCommand for PeditCommand {
             Mode::JoinGather(_) => None,
             Mode::PolyMove(_) | Mode::PolyInsert(_) => None,
             Mode::PolyTangent(index) => {
-                let angle = text.trim().parse::<f64>().ok()?;
-                if !angle.is_finite() {
-                    return Some(CmdResult::NeedPoint);
-                }
-                self.vertex_tangents
-                    .insert(*index, angle.to_radians().rem_euclid(TAU));
+                // A tangent direction: from ANGBASE in the ANGDIR sense, as
+                // every typed direction reads. No decimal comma: `5,5` is a
+                // point, which `on_point` turns into the tangent's direction.
+                let angle = crate::entities::common::parse_direction(text)?;
+                self.vertex_tangents.insert(*index, angle.rem_euclid(TAU));
                 self.mode = Mode::PolyVertex(*index);
                 Some(CmdResult::NeedPoint)
             }
@@ -908,8 +903,8 @@ impl CadCommand for PeditCommand {
                     _ => {
                         // Inline shorthand `W <value>`.
                         if let Some(rest) = up.strip_prefix("W ") {
-                            let w: f64 = rest.trim().replace(',', ".").parse().ok()?;
-                            if w.is_finite() && w >= 0.0 {
+                            let w = crate::entities::common::parse_typed_length(rest)?;
+                            if w >= 0.0 {
                                 return self.multiple_result(Some(CmdResult::Edit(DocumentEdit::PeditOp {
                                     handle,
                                     op: PeditOp::SetWidth(w),
@@ -2208,4 +2203,61 @@ pub fn selection_connector_distance(entities: &[(Handle, EntityType)], fuzz: f64
         .map(|point| shared.project(point))
         .collect::<Option<Vec<_>>>()?;
     ocs_geom::space::endpoint_join::planar_connector_distance(&points, fuzz)
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    fn pedit() -> PeditCommand {
+        PeditCommand::new(HashMap::default(), 0, 6, 6)
+    }
+
+    /// PEDIT reads its widths and fuzz distance as lengths and a vertex tangent
+    /// as a direction.
+    #[test]
+    fn pedit_reads_widths_fuzz_and_tangent() {
+        in_units(4, || {
+            let mut command = pedit();
+            command.target = Some(Handle::new(7));
+            command.mode = Mode::AwaitWidth;
+            match command.on_text_input("1cm") {
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    op: PeditOp::SetWidth(w),
+                    ..
+                })) => assert_eq!(w, 10.0),
+                _ => panic!("expected a width"),
+            }
+
+            let mut command = pedit();
+            command.mode = Mode::PolyWidthStart(0, 0.0);
+            let _ = command.on_text_input("1cm");
+            assert!(matches!(command.mode, Mode::PolyWidthEnd(0, w) if w == 10.0));
+
+            let mut command = pedit();
+            command.mode = Mode::MultipleJoin;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.join_fuzz, 10.0);
+        });
+        // A tangent counts from ANGBASE: 0 with ANGBASE at 90 degrees is up.
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = pedit();
+        command.mode = Mode::PolyTangent(0);
+        assert!(
+            command.on_text_input("5,5").is_none(),
+            "a typed point is left to on_point"
+        );
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        let tangent = command.vertex_tangents.get(&0).copied().unwrap_or(f64::NAN);
+        assert!(
+            (tangent - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
+            "{tangent}"
+        );
+    }
 }

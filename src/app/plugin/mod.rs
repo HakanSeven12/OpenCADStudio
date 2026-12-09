@@ -13,16 +13,96 @@
 /// (`app::plugin_host`) builds commands with it.
 pub(crate) const QUAD_PLUGIN_PREFIX: &str = "quadplugin:";
 
+/// The dependents lookup (S03c): the objects that depend on one civil
+/// object, found by one scan over the document's entities. The bounded
+/// read `entity.dependents@1` ([`crate::plugin::reads`]) answers it; the
+/// delete stage (S05) reuses the same lookup for its dependency closure.
+/// Host data over the document, so the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dependents;
+/// The codec of the opaque read texts (S03d): page cursors and dependents
+/// tokens share one shape — JSON fields, hexadecimal, checksum prefix —
+/// with one prefix per kind. Shared by [`crate::plugin::reads`], which
+/// serves both.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cursors;
 pub mod entity_labels;
 pub mod external;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod grip_points;
 pub mod host;
+/// The host's kind registry and the field catalog of a kind (S03a). Host
+/// data over the application's record schema, so the web build — which has
+/// no plugin operation registry — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod kinds;
+/// The bounded reads of entity values (S03b): `entity.get@1`, `entity.page@1`
+/// and `entity.resolve@1`, answered from the active document under each
+/// op's caps. Host data over the document, so the web build has no use for
+/// it either.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod reads;
+/// The read grants (S03d): `entity.read_grant@1` and the per-plugin,
+/// per-document budget the object-data reads spend against. Host state
+/// over the tab, so the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod grants;
+/// The change and delete ops (S05b): `entity.update@1` and `entity.delete@1`,
+/// served from the kind registry through the host's own change and removal
+/// functions, behind the same write capability as the create op. Mutates
+/// the document and opens undo steps, so the web build — which has no
+/// plugin operation registry — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod updates;
+/// Object picks answered as references (API v52, stage S09 part 1): a pick
+/// made for a plugin resolves through the kind registry into the picked
+/// object's kind and, where the kind's record carries an element collection,
+/// the slot of the element under the pick point. Reads the document only,
+/// so the web build — which has no plugin pick path — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod picks;
+/// The provisional preview overlays (API v52, stage S09 part 3):
+/// `entity.stage@1` and `entity.stage_discard@1` and the per-tab overlay
+/// store they serve — display-session state, never persisted, never in
+/// undo, so the web build has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod staging;
 pub mod marketplace;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ops;
+/// The create op (S05a): `entity.create@1`, served from the kind registry
+/// through the host's own creation functions, behind the calling plugin's
+/// write capability. Mutates the document and opens undo steps, so the web
+/// build — which has no plugin operation registry — has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod writes;
+#[cfg(target_arch = "wasm32")]
+pub mod ops {
+    //! The web build has no plugin surface and builds the contract crate
+    //! without its `host` feature, so it has no operation registry. The
+    //! bridge read answers an empty catalog; its fingerprint is the hash of
+    //! that empty catalog, so a cache keyed on it never matches a real one.
+    pub fn catalog_entries() -> Vec<serde_json::Value> {
+        Vec::new()
+    }
+
+    pub fn catalog_fingerprint() -> String {
+        // FNV-1a of no text: the offset basis.
+        "fnv1a64-cbf29ce484222325".to_owned()
+    }
+
+    /// The web build serves no read grants; the bridge read advertises no
+    /// maxima.
+    pub fn read_grant_maxima() -> serde_json::Value {
+        serde_json::Value::Null
+    }
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_classes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quad;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod record_schemas;
 pub mod registry;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod v4_support;

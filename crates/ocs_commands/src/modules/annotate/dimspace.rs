@@ -141,7 +141,7 @@ impl CadCommand for DimSpaceCommand {
             let spacing = if matches!(token.to_ascii_uppercase().as_str(), "A" | "AUTO") {
                 None
             } else {
-                let Ok(value) = token.parse::<f64>() else {
+                let Some(value) = crate::entities::common::parse_typed_length(token) else {
                     return Some(CmdResult::ReportError(
                         t!("DIMSPACE: enter a non-negative spacing value or Auto.").into_owned(),
                     ));
@@ -320,3 +320,28 @@ inventory::submit!(crate::command::CommandStart {
     names: &["DIMSPACE", "DSPACE"],
     start: || Box::new(DimSpaceCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// DIMSPACE reads its spacing as a length.
+    #[test]
+    fn dimspace_reads_its_spacing_with_units() {
+        in_units(4, || {
+            let mut command = DimSpaceCommand::new();
+            command.step = Step::EnterSpacing {
+                base: Handle::new(1),
+                others: vec![Handle::new(2)],
+            };
+            assert!(matches!(
+                command.on_text_input("1cm"),
+                Some(CmdResult::Edit(DocumentEdit::SpaceDimensions {
+                    spacing: Some(s),
+                    ..
+                })) if s == 10.0
+            ));
+        });
+    }
+}

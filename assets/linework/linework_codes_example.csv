@@ -1,0 +1,42 @@
+# Example code table for PROCESSLINEWORK. Copy it, then edit it to match your own field codes.
+# type: point (never joins), line (joins shots of the same code and string number),
+#       control (a control word written after the code; its action in the rule column),
+#       unknown (the layer for codes not in this table).
+# rule of a line: open, closed (always closed), two-point (warns when a line has more than 2 shots).
+# Control actions: start, end, close, arc-start, arc-end, tangent-arc-start, tangent-arc-end,
+#       circle-edge (this shot and the next two), circle-centre (then a radius, or an edge shot),
+#       rectangle (two shots, then a width: + right, - left; or a third shot).
+code,type,layer,rule,description
+EP,line,ROAD-EDGE,open,Edge of pavement
+CL,line,ROAD-CENTRE,open,Road centreline
+TK,line,KERB,open,Top of kerb
+BK,line,KERB,open,Bottom of kerb
+FP,line,FOOTPATH,open,Footpath edge
+FL,line,FENCE,open,Fence
+WL,line,WALL,open,Wall
+BLD,line,BUILDING,closed,Building outline
+PIT,line,PIT,closed,Pit outline
+SLAB,line,CONCRETE,closed,Concrete slab
+GATE,line,FENCE,two-point,Gate opening
+TOB,line,EMBANKMENT,open,Top of bank
+BOB,line,EMBANKMENT,open,Bottom of bank
+DR,line,DRAIN,open,Drain invert
+SW,line,STORMWATER,open,Stormwater pipe
+WM,line,WATER,open,Water main
+SPOT,point,SPOT-HEIGHTS,,Spot height
+TREE,point,VEGETATION,,Tree
+POLE,point,POWER,,Power pole
+SIGN,point,SIGNS,,Sign
+VALVE,point,WATER,,Valve
+CP,point,CONTROL,,Control point
+B,control,,start,Begin a new line
+E,control,,end,End the line
+CLO,control,,close,Close the line
+BC,control,,arc-start,Begin a 3-point arc
+EC,control,,arc-end,End a 3-point arc
+BT,control,,tangent-arc-start,Begin a tangent arc
+ET,control,,tangent-arc-end,End a tangent arc
+CIR3,control,,circle-edge,Circle through 3 edge shots
+CIRC,control,,circle-centre,Circle centre (radius after it or an edge shot next)
+RECT,control,,rectangle,Rectangle (width after it or a third shot)
+,unknown,UNKNOWN-FEATURES,,Layer for codes not in this table

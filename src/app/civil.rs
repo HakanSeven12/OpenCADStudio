@@ -27,7 +27,7 @@ pub(crate) enum PointName {
 }
 
 /// "`base` n" with n one more than the drawing's objects of class `dxf`.
-fn next_name(document: &document::Document, dxf: &str, base: &str) -> String {
+pub(in crate::app) fn next_name(document: &document::Document, dxf: &str, base: &str) -> String {
     let n = document.entities().filter(|e| civil_class(e) == Some(dxf)).count()
         + document
             .objects
@@ -62,8 +62,202 @@ fn newest_profile(document: &document::Document, alignment: Handle) -> Option<Ha
         .find(|h| arch(document, *h).is_some_and(|a| a.dxf_name == "AECC_PROFILE"))
 }
 
+/// The bounded reads' decoded values (stage S03b, `entity.get@1` and
+/// `entity.page@1`). Host-side read helpers over the resident document, so
+/// they are gated out of the web build with the reads that call them.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod civil_reads {
+    use document::Handle;
+    use serde_json::{json, Value};
+
+    use super::{arch, c3d, newest_profile};
+
+    /// A surface's name: the reader's, else the first text after the two
+    /// leading empty ones (the shell of a surface keeps no definitions) —
+    /// the same decode the surface list (`app::commands::surfaces`) serves
+    /// its list from.
+    fn surface_name(data: &document::classes::arch::ArchEntityData) -> String {
+        data.surface_name()
+            .or_else(|| data.decode().strings.get(2).filter(|s| !s.is_empty()).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The handle of a civil object as the reads serve it: hexadecimal text
+    /// without a prefix, `null` when there is none (the form
+    /// `optional_handle` in `objects_query` serves the dictionary objects).
+    fn handle_value(handle: Option<u64>) -> Value {
+        handle
+            .map(|h| json!(format!("{h:X}")))
+            .unwrap_or(Value::Null)
+    }
+
+    /// The decoded `/civil` values one bounded-read item asks for: one JSON
+    /// value per requested path, in the order asked, `null` where the
+    /// record carries none. The paths are the `/civil` entries of the
+    /// kind's catalog (`plugin::kinds`); the values are plain numbers,
+    /// texts, booleans and small arrays and objects of those — no entity,
+    /// no mesh. The decodes a kind shares across its paths (the point
+    /// database, the surface triangulation) run once per item. Pure read.
+    pub(crate) fn civil_values(
+        document: &document::Document,
+        handle: Handle,
+        kind_id: &str,
+        paths: &[String],
+    ) -> Vec<Value> {
+        match kind_id {
+            // The surface kind decodes its triangulation once for the item.
+            "tin_surface" => {
+                let data = arch(document, handle);
+                let stats = data
+                    .and_then(|data| data.tin_surface().or_else(|| data.tin_snapshot()))
+                    .and_then(|surface| crate::app::civil_query::surface_stats(&surface));
+                // The surface's name (S05a): a field the catalog lists and
+                // `entity.create@1` writes, decoded from the record the way
+                // the surface list (`app::commands::surfaces`) reads it. A
+                // surface without a readable name answers `null`.
+                let name = data.map(surface_name);
+                paths
+                    .iter()
+                    .map(|path| match (path.as_str(), &name) {
+                        ("/civil/name", Some(text)) if !text.is_empty() => json!(text),
+                        _ => surface_civil_value(&stats, path),
+                    })
+                    .collect()
+            }
+            // The COGO point kind decodes the point database once for the item.
+            "cogo_point" => {
+                let number = arch(document, handle).and_then(|data| data.cogo_point_number());
+                let point = number.and_then(|number| {
+                    c3d::cogo_points(document)
+                        .into_iter()
+                        .find(|point| point.number == number)
+                });
+                paths
+                    .iter()
+                    .map(|path| cogo_civil_value(number, point.as_ref(), path))
+                    .collect()
+            }
+            _ => paths
+                .iter()
+                .map(|path| civil_value(document, handle, kind_id, path))
+                .collect(),
+        }
+    }
+
+    /// The decoded value of one `/civil` path of the alignment and point
+    /// group kinds. A kind this helper does not know answers `null` (the
+    /// caller has already checked the kind against the registry).
+    fn civil_value(
+        document: &document::Document,
+        handle: Handle,
+        kind_id: &str,
+        path: &str,
+    ) -> Value {
+        match kind_id {
+            "alignment" => alignment_civil_value(document, handle, path),
+            "point_group" => {
+                document
+                    .objects
+                    .get(&handle)
+                    .map_or(Value::Null, |object| match object {
+                        document::objects::ObjectType::Arch(record) => {
+                            crate::app::objects_query::point_group_civil_value(record, path)
+                        }
+                        _ => Value::Null,
+                    })
+            }
+            _ => Value::Null,
+        }
+    }
+
+    /// The alignment kind's decoded values: the parameters the catalog
+    /// lists under `/civil`, in their decoded forms (design speeds stay out
+    /// of the first version).
+    fn alignment_civil_value(document: &document::Document, handle: Handle, path: &str) -> Value {
+        let Some(data) = arch(document, handle) else {
+            return Value::Null;
+        };
+        match path {
+            "/civil/start_station" => data
+                .alignment_start_station()
+                .map(|station| json!(station))
+                .unwrap_or(Value::Null),
+            "/civil/station_equations" => {
+                serde_json::to_value(data.alignment_station_equations()).unwrap_or(Value::Null)
+            }
+            "/civil/elements" => data
+                .alignment_elements()
+                .map(|elements| serde_json::to_value(elements).unwrap_or(Value::Null))
+                .unwrap_or(Value::Null),
+            "/civil/pieces" => json!(data
+                .alignment_pieces()
+                .into_iter()
+                .map(|(piece, points)| json!({ "piece": piece, "points": points }))
+                .collect::<Vec<_>>()),
+            "/civil/pieces_with_curvature" => json!(data
+                .alignment_pieces_with_curvature()
+                .into_iter()
+                .map(|(piece, curvature, points)| json!({
+                    "piece": piece, "curvature": curvature, "points": points,
+                }))
+                .collect::<Vec<_>>()),
+            "/civil/geometry_points" => {
+                serde_json::to_value(data.alignment_geometry_points()).unwrap_or(Value::Null)
+            }
+            "/civil/newest_profile" => {
+                handle_value(newest_profile(document, handle).map(|h| h.value()))
+            }
+            "/civil/offset_parent" => handle_value(data.alignment_offset_parent()),
+            _ => Value::Null,
+        }
+    }
+
+    /// The surface kind's decoded values: the elevation bounds and counts
+    /// of the drawn triangulation, the way `civil_surface_stats` serves
+    /// them. A surface that keeps no readable triangulation answers `null`
+    /// on all five.
+    fn surface_civil_value(stats: &Option<(f64, f64, usize, usize, usize)>, path: &str) -> Value {
+        match (path, stats) {
+            ("/civil/elevation_min", Some((min, _, _, _, _))) => json!(min),
+            ("/civil/elevation_max", Some((_, max, _, _, _))) => json!(max),
+            ("/civil/vertices", Some((_, _, vertices, _, _))) => json!(vertices),
+            ("/civil/triangles", Some((_, _, _, triangles, _))) => json!(triangles),
+            ("/civil/visible_triangles", Some((_, _, _, _, visible))) => json!(visible),
+            _ => Value::Null,
+        }
+    }
+
+    /// The COGO point kind's decoded values: the point's number from its
+    /// arch record, name, description and position from the drawing's point
+    /// database — the same source `automation`'s entity class map serves. A
+    /// point without a database entry (or elevation) answers `null` there.
+    fn cogo_civil_value(number: Option<u32>, point: Option<&c3d::CogoPoint>, path: &str) -> Value {
+        let Some(number) = number else {
+            return Value::Null;
+        };
+        match (path, point) {
+            ("/civil/number", _) => json!(number),
+            ("/civil/name", Some(point)) => {
+                point.name.clone().map(Value::String).unwrap_or(Value::Null)
+            }
+            ("/civil/description", Some(point)) => point
+                .description
+                .clone()
+                .map(Value::String)
+                .unwrap_or(Value::Null),
+            // Easting, northing, elevation; a point without an elevation
+            // reports none (the `NO_ELEVATION` sentinel the database stores).
+            ("/civil/position", Some(point)) => {
+                let z = (point.position.z > c3d::NO_ELEVATION * 0.5).then_some(point.position.z);
+                json!([point.position.x, point.position.y, z])
+            }
+            _ => Value::Null,
+        }
+    }
+}
+
 /// The drawing's last site.
-fn last_site(document: &document::Document) -> Option<Handle> {
+pub(in crate::app) fn last_site(document: &document::Document) -> Option<Handle> {
     document
         .entities()
         .filter_map(|e| match e {
@@ -82,7 +276,7 @@ fn last_site(document: &document::Document) -> Option<Handle> {
 
 /// `add` on `site`; on a new site named `site_name` when there is none or when the member
 /// cannot join it (a site the codec does not write, or a member that would cross another).
-fn add_on_site(
+pub(in crate::app) fn add_on_site(
     doc: &mut document::Document,
     site: &mut Option<Handle>,
     site_name: &str,
@@ -100,9 +294,20 @@ fn add_on_site(
 
 /// The vertices (x, y, elevation) of a line or polyline with the bulge of the segment that
 /// starts at each, the first again at the end of a closed one.
-fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)>, String> {
+pub(in crate::app) fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)>, String> {
     let (mut points, closed): (Vec<(Vector3, f64)>, bool) = match entity {
         EntityType::Line(l) => (vec![(l.start, 0.0), (l.end, 0.0)], false),
+        EntityType::Arc(a) => {
+            // Counterclockwise from the start angle to the end angle.
+            let mut sweep = a.end_angle - a.start_angle;
+            while sweep <= 0.0 {
+                sweep += std::f64::consts::TAU;
+            }
+            let at = |t: f64| Vector3::new(a.center.x + a.radius * t.cos(), a.center.y + a.radius * t.sin(), a.center.z);
+            let bulge = if a.normal.z < 0.0 { -(sweep / 4.0).tan() } else { (sweep / 4.0).tan() };
+            let (s, e) = if a.normal.z < 0.0 { (Vector3::new(-at(a.start_angle).x, at(a.start_angle).y, 0.0), Vector3::new(-at(a.end_angle).x, at(a.end_angle).y, 0.0)) } else { (at(a.start_angle), at(a.end_angle)) };
+            (vec![(s, bulge), (e, 0.0)], false)
+        }
         EntityType::LwPolyline(p) => {
             if p.normal.z < 0.0 {
                 return Err(crate::t!("The polyline is not in the XY plane.").into_owned());
@@ -251,6 +456,35 @@ fn survey_figure_context(document: &document::Document, donor: Handle) -> Option
         }
     }
     Some((display?, style?, face?))
+}
+
+/// What a new survey figure takes from the drawing's survey database: the display style,
+/// figure style and site face of the drawing's survey figure, and its survey site.
+pub(in crate::app) struct SurveyDatabase {
+    pub display: Handle,
+    pub style: Handle,
+    pub face: Handle,
+    pub site: String,
+}
+
+/// The drawing's survey database, as a new survey figure joins it: its record carries the
+/// context of the drawing's straight-2D survey figure, styles and site face included (the
+/// writer refuses a drawing that has none, and none is invented).
+pub(in crate::app) fn survey_database(doc: &document::Document) -> Result<SurveyDatabase, String> {
+    let donor = doc
+        .entities()
+        .find_map(|e| match e {
+            EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
+            _ => None,
+        })
+        .ok_or_else(|| crate::t!("The drawing has no survey figure to carry its survey database; open or import a drawing with one first.").into_owned())?;
+    let (display, style, face) = survey_figure_context(doc, donor)
+        .ok_or_else(|| crate::t!("The drawing's survey figure does not name its display style, figure style and site face.").into_owned())?;
+    let site = arch(doc, donor)
+        .and_then(|a| a.decode().strings.get(4).cloned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Site 1".to_owned());
+    Ok(SurveyDatabase { display, style, face, site })
 }
 
 /// A label collector style of the drawing, the first two; written like the application's
@@ -805,6 +1039,14 @@ impl OpenCADStudio {
                 // The site's container is written again: redraw everything.
                 crate::t!("Feature line edited.").into_owned()
             }
+            "CREATEPARCELFROMOBJECTS" => {
+                self.start_parcel_from_objects(&req.objects[0], &req.picks[0])?;
+                return Ok(String::new());
+            }
+            "CREATEPARCELROW" => {
+                self.start_parcel_row(&req.objects[0]);
+                return Ok(String::new());
+            }
             "CREATEPARCEL" => {
                 let doc = &self.tabs[i].scene.session.document;
                 // Each line or polyline: its vertices with their bulges, and whether it closes.
@@ -1198,22 +1440,7 @@ impl OpenCADStudio {
                         Ok(points.into_iter().map(|p| (p.0.x, p.0.y)).collect::<Vec<_>>())
                     })
                     .collect::<Result<Vec<_>, String>>()?;
-                // A figure joins the drawing's own survey database: its record carries the
-                // context of the drawing's straight-2D survey figure, styles and site face
-                // included (the writer refuses a drawing that has none).
-                let donor = doc
-                    .entities()
-                    .find_map(|e| match e {
-                        EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
-                        _ => None,
-                    })
-                    .ok_or_else(|| crate::t!("The drawing has no survey figure to carry its survey database; open or import a drawing with one first.").into_owned())?;
-                let (display, style, face) = survey_figure_context(doc, donor)
-                    .ok_or_else(|| crate::t!("The drawing's survey figure does not name its display style, figure style and site face.").into_owned())?;
-                let site = arch(doc, donor)
-                    .and_then(|a| a.decode().strings.get(4).cloned())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Site 1".to_owned());
+                let SurveyDatabase { display, style, face, site } = survey_database(doc)?;
                 let first = next_name(doc, "AECC_SVFIGURE", "Figure");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;

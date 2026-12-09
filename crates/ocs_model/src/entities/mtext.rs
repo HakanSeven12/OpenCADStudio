@@ -696,7 +696,12 @@ fn apply_geom_prop(t: &mut MText, field: &str, value: &str) {
         }
         _ => {}
     }
-    let Some(v) = crate::entities::common::parse_f64(value) else {
+    let kind = if field == "rotation" {
+        crate::entities::common::PropKind::Angle
+    } else {
+        crate::entities::common::PropKind::Length
+    };
+    let Some(v) = crate::entities::common::parse_prop(value, kind) else {
         return;
     };
     match field {
@@ -865,7 +870,7 @@ impl Grippable for MText {
     ) -> Option<&'static str> {
         use crate::entities::object::GripMenuAction as A;
         match action {
-            A::RotateText => Some("Rotation (deg)"),
+            A::RotateText => Some("Rotation"),
             _ => None,
         }
     }

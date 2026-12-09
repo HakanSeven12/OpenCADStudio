@@ -1715,7 +1715,7 @@ impl CadCommand for TCountCommand {
 
         match self.step {
             TCountStep::Start => {
-                if let Ok(value) = t.parse::<i64>() {
+                if let Some(value) = tcount_number(t) {
                     self.start = value;
                     self.step = TCountStep::Increment;
                 }
@@ -1723,7 +1723,7 @@ impl CadCommand for TCountCommand {
             }
 
             TCountStep::Increment => {
-                if let Ok(value) = t.parse::<i64>() {
+                if let Some(value) = tcount_number(t) {
                     self.increment = value;
                     self.step = TCountStep::Placement;
                 }
@@ -3291,6 +3291,14 @@ pub trait CommitPreferences {
     fn preserve_commit_layer(&self) -> bool {
         false
     }
+    /// Keep the colour, linetype, lineweight, linetype scale and creation
+    /// styles carried by committed entities (copies of existing objects such
+    /// as OFFSET results) instead of stamping the current ones. Unlike
+    /// [`Self::preserve_commit_style`] it leaves the layer to
+    /// [`Self::preserve_commit_layer`].
+    fn preserve_commit_appearance(&self) -> bool {
+        false
+    }
 }
 
 /// A command that runs a dialog: the dialog it asks for and the answers and actions it gets back.
@@ -4104,6 +4112,14 @@ pub fn all_registered_command_names() -> Vec<&'static str> {
         .collect()
 }
 
+/// A TCOUNT start or increment: a whole number, negative allowed, arithmetic
+/// allowed (`=10*5`).
+fn tcount_number(text: &str) -> Option<i64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+        .ok()
+        .map(|n| n as i64)
+}
+
 #[cfg(test)]
 mod constraint_registry_tests {
     use super::*;
@@ -4257,5 +4273,16 @@ mod tests {
         let names = all_registered_command_names();
         assert!(names.contains(&"MTP"));
         assert!(names.contains(&"M2P"));
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    /// A TCOUNT start or increment is a whole number, negative allowed.
+    #[test]
+    fn a_tcount_number_is_whole() {
+        assert_eq!(super::tcount_number("=10*5"), Some(50));
+        assert_eq!(super::tcount_number("-2"), Some(-2));
+        assert_eq!(super::tcount_number("2.5"), None);
     }
 }

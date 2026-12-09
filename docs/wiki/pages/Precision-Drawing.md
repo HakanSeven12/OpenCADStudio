@@ -16,13 +16,59 @@ Whenever a command asks for a point, you can type it instead of clicking.
 | Spherical | `@50<30<45` | 50 units at 30° in the plane and 45° up. |
 | Forced absolute | `#100,50` | Absolute even while dynamic input expects relative values. |
 
-Lengths and angles can be typed the way the drawing shows them, for example `5'-6 1/2"` in architectural units or a surveyor's bearing such as `N45d20'6"E`.
+Lengths and angles can be typed the way the drawing shows them, for example `5'-6 1/2"` in architectural units or a surveyor's bearing such as `N45d20'6"E`. They can also carry unit names and arithmetic: see [Typing numbers](#typing-numbers).
 
 **Direct distance entry.** After the first point, point the cursor in a direction and type only a distance: `LINE`, click a point, move the cursor to the right, type `40` Enter, and you get a 40-unit line to the right. This works well together with Ortho or polar tracking.
 
+## Typing numbers
+
+At a command prompt, in a typed coordinate, in the dynamic input fields and at a grip's value prompt, a length or an angle can carry a unit name, mix units, and use arithmetic. The result is in the drawing's units.
+
+| You type | In a drawing in metres | Why |
+|---|---|---|
+| `55` | 55 | A number with no unit is in the drawing's unit. |
+| `55mm` | 0.055 | The unit name converts the number. |
+| `2m + 45cm` | 2.45 | Units can be mixed. |
+| `(3.60 - 0.15)/3` | 1.15 | Arithmetic follows the usual order: brackets, powers (`^`), `*` and `/`, then `+` and `-`. |
+| `@2m,30cm` | 2, 0.3 | Each part of a coordinate takes units. |
+
+**Length units:** `mm`, `cm`, `dm`, `m`, `km`, `in`, `ft`, `yd`, `mi`, and the marks `'` (feet) and `"` (inches). Case does not matter, and a space before the unit is allowed (`2 m`).
+
+**Angle units:** `deg` or `d` or `°`, `rad` or `r`, `grad` or `g`, and degrees, minutes and seconds (`45d30'15"`). A surveyor's bearing (`N45d30'E`) must be the whole entry. In an angle, `'` and `"` are minutes and seconds; in a length, they are feet and inches.
+
+**Counts and factors** (the sides of a polygon, the degree of a spline, the scale of a multiline or a hatch) take arithmetic (`=2*4`) but no unit names, and a count must be a whole number. **A rotation** typed for text, an attribute definition or dimension text (`DIMTEDIT`, `DIMEDIT`), or at a text grip's Rotation prompt, is a direction: it is in the drawing's angle unit and counts from the base angle (`ANGBASE`) in the direction `ANGDIR` sets, as `MTEXT` and a typed coordinate do.
+
+**Feet and inches** are typed as the drawing shows them: `5'-9 1/2"`, `5'9`, `9 1/2"`, `1/2"`. A fraction in front of a unit is one number, so `1/2"` is half an inch. A dash right after the feet mark joins feet and inches (`5'-9"`). In a drawing that shows architectural or fractional units, a dash between a whole number and a fraction also joins, so `9-1/2` is 9.5. In other drawings that dash subtracts, so `9-1/2` is 8.5.
+
+Feet and inch marks convert to the drawing's unit: `5'` is 1524 in a drawing in millimetres. A drawing that shows lengths in feet and inches (architectural or engineering format) reads the marks as one unit to the inch, so what it shows can be typed back. A drawing with no unit reads unit names by its measurement system (imperial: one unit is one inch; metric: one unit is one millimetre).
+
+A value whose units do not fit is refused with a message: `2m * 3m` is an area, not a length, and `2m + 30deg` mixes a length and an angle. When a point prompt refuses an entry that tried to be a number, the reason follows the message, for example `Invalid point. (unknown unit 'Q')`.
+
+At the command line and in the dynamic input fields a space ends the entry, so type sums there without spaces (`2m+45cm`).
+
+**The COGO point commands** (`CREATEPOINTMANUAL`, the slope, surface, interpolation, intersection, object and alignment point commands, `CREATEPTGEODETICDIR`) read elevations, distances, offsets, stations and spacings as lengths, and grades and slopes as factors. Their angles, azimuths and bearings are in degrees, as their unit line says: a plain number is degrees whatever the drawing's angle unit, and an angle unit name converts (`100g` is 90). A bearing or azimuth typed as spaced degrees, minutes and seconds (`45 30 15.5`) takes no arithmetic. The traverse adjustment's typed direction and the parcel layout's arc degree are degrees in the same way, the parcel layout's radius and a corridor station are lengths, and a typed point at their pick prompts takes units (`2m,30cm`).
+
+Values typed on one line after a command name read the same way: `TEXTMASK OFFSET 1cm`, `ZOOM SCALE =1/50X`, `TEXTFIT 2m`.
+
+The number boxes of dialogs take unit names in later releases.
+
+### Typed number preferences
+
+Users do not agree on some of these rules. Set them in **Options › User Preferences › Typed numbers**. They apply to you in every drawing.
+
+| Preference | Default | The other choices |
+|---|---|---|
+| Drawings with no unit read unit names as | The measurement system (`MEASUREMENT`) | Inches; Millimetres; Refuse unit names |
+| Feet and inch marks | Convert to the drawing's unit | One unit is one inch (`5'` is 60 in every drawing) |
+| A dash joins a whole number and a fraction | Off (`9-1/2` is 8.5) | On (`9-1/2` is 9.5). Architectural and fractional drawings always join. |
+| A comma at a single-value prompt is a decimal point | On (`2,5` is 2.5) | Off: the comma is an error |
+| Arithmetic needs a leading `=` | Off | On: type `=2m+45cm`. `1/2"` and `9 1/2` stay numbers. |
+| Check units in arithmetic | On (`2m * 3m` is refused as a length) | Off: it gives a number |
+| Trigonometry reads plain angles in | The drawing's angle unit | Radians. An angle with a unit (`sin(30deg)`) is always correct. |
+
 ## Dynamic input
 
-<img src="images/icons/status/dyn.svg" width="20" alt=""> With **Dynamic Input** on (**F12**), the prompt and input fields appear next to the cursor. Type a value and press **Tab** to move to the next field (length, then angle); a typed value locks that field while you move the cursor for the rest.
+<img src="images/icons/status/dyn.svg" width="20" alt=""> With **Dynamic Input** on (**F12**), the prompt and input fields appear next to the cursor. Type a value and press **Tab** to move to the next field (length, then angle); a typed value locks that field while you move the cursor for the rest. A field takes a unit name after the number (`2m`, `5'6"`, `50g`, `45d30'`); see [Typing numbers](#typing-numbers). A letter that starts no unit name, or that starts one of the prompt's options (`2P`), sends the text to the command line as an option.
 
 ## Object snaps
 

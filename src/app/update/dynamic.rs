@@ -18,9 +18,16 @@ use iced::time::Instant;
 use iced::{mouse, Point, Task};
 use crate::ui::command_line::CommandLineMsg;
 
+/// The dynamic input angle box: an angular size in radians, in the drawing's
+/// angle unit unless the text names one (`45d30'`, `50g`, `0.5rad`).
 fn eval_dynamic_angle(text: &str) -> Option<f64> {
-    let value = crate::app::expr_eval::eval_number(&text.trim().replace(',', "."))?;
-    crate::entities::common::parse_angle(&value.to_string())
+    crate::entities::common::parse_typed_angle(text)
+}
+
+/// A dynamic input length box (distance, X, Y, Z, width, height): a length
+/// in drawing units, unit names and arithmetic included (`2m`, `6'`).
+fn eval_dynamic_length(text: &str) -> Option<f64> {
+    crate::entities::common::parse_typed_length(text)
 }
 
 impl OpenCADStudio {
@@ -404,9 +411,8 @@ impl OpenCADStudio {
         let val = |idx: usize, live: f64| -> f64 {
             match fields[idx]
                 .buffer
-                .as_ref()
-                .map(|s| s.trim().replace(',', "."))
-                .and_then(|s| crate::app::expr_eval::eval_number(&s))
+                .as_deref()
+                .and_then(eval_dynamic_length)
                 .map(|v| v / fields[idx].role.value_scale() as f64)
             {
                 Some(v) => {
@@ -443,14 +449,9 @@ impl OpenCADStudio {
                                    // −30° (= 330°) regardless of where the cursor sits (#417).
                                    // Untyped → live.
         let angle_rad = |idx: usize| -> f64 {
-            let raw = fields[idx]
-                .buffer
-                .as_ref()
-                .map(|s| s.trim().replace(',', "."));
-            let explicit_sign = raw
-                .as_deref()
-                .is_some_and(|s| s.starts_with('-') || s.starts_with('+'));
-            match raw.as_deref().and_then(eval_dynamic_angle) {
+            let raw = fields[idx].buffer.as_deref().map(str::trim);
+            let explicit_sign = raw.is_some_and(|s| s.starts_with('-') || s.starts_with('+'));
+            match raw.and_then(eval_dynamic_angle) {
                 Some(v) if explicit_sign => v,
                 Some(mag) => mag.abs().copysign(dy),
                 None => live_a,
@@ -478,11 +479,7 @@ impl OpenCADStudio {
             let axis = (ref_pt - base).normalize_or_zero();
             let perp = glam::DVec3::new(-axis.y, axis.x, 0.0);
             let signed = (w - base).dot(perp);
-            let typed = fields[0]
-                .buffer
-                .as_ref()
-                .map(|s| s.trim().replace(',', "."))
-                .and_then(|s| crate::app::expr_eval::eval_number(&s));
+            let typed = fields[0].buffer.as_deref().and_then(eval_dynamic_length);
             let h = match typed {
                 Some(v) => v.abs().copysign(signed),
                 None => signed,
@@ -696,7 +693,13 @@ impl OpenCADStudio {
         if !has_angle || t.is_empty() || t.starts_with('-') || t.starts_with('+') {
             return text;
         }
-        if t.parse::<f32>().is_err() {
+        // Any angle the box reads, unit text too (`45d30'` reaches here as
+        // typed, since the early step leaves unit text to the reader).
+        // A bearing (`N45dE`) or a function (`sin(30)`) carries its own
+        // direction and takes no sign in front.
+        if t.starts_with(|c: char| c.is_ascii_alphabetic())
+            || crate::entities::common::parse_angle(t).is_none()
+        {
             return text;
         }
         let anchor = self.tabs[i]
@@ -717,7 +720,13 @@ impl OpenCADStudio {
             d += std::f64::consts::TAU;
         }
         if d < 0.0 {
-            format!("-{t}")
+            // A sum (`30d+15d`) is signed as a whole; a single value stays
+            // bare for the steps that read it with `parse::<f64>`.
+            if t.contains(['+', '-', '*', '/', '^']) {
+                format!("-({t})")
+            } else {
+                format!("-{t}")
+            }
         } else {
             text
         }
@@ -746,7 +755,7 @@ impl OpenCADStudio {
                     .iter()
                     .find_map(|f| f.buffer.clone())
                 {
-                    if let Some(dist) = crate::app::expr_eval::eval_number(text.trim()) {
+                    if let Some(dist) = eval_dynamic_length(&text) {
                         let pt = base + dir * dist;
                         if !self.command_point_allowed(i, pt) {
                             return Some(Task::none());
@@ -793,7 +802,8 @@ impl OpenCADStudio {
                 .iter()
                 .find_map(|f| f.buffer.clone())
                 .unwrap_or_default();
-            let text = crate::app::expr_eval::eval_to_string(text.trim());
+            // As at the command line, the step's reader evaluates the text.
+            let text = text.trim().to_string();
             // Shared rule: a bare angle typed into a commit-as-text step takes
             // the sign of the cursor's side relative to the reference, so the
             // committed direction matches the drag (the box shows magnitude

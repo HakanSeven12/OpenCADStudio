@@ -2,7 +2,9 @@
 //! the drawing holds several, and the window of Create Blocks from COGO
 //! Points' "Define window".
 
+use super::typed::length;
 use crate::command::{CadCommand, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -180,13 +182,13 @@ impl CadCommand for CorridorRangePickCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
         // A typed coordinate is a pick, handled as a point.
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(typed);
         if typed.is_empty() || coordinate {
             return None;
         }
         Some(match self.station {
             None => CmdResult::ReportError(format!("{}\n{}", crate::t!("*Invalid selection*"), crate::t!("Expects a point or Last"))),
-            Some(end) => match typed.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            Some(end) => match length(typed) {
                 Some(s) => self.station_given(end, s),
                 None => CmdResult::ReportError(crate::t!("Invalid input").into_owned()),
             },
@@ -235,5 +237,22 @@ impl crate::command::PickInjection for CorridorRangePickCommand {
     }
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT")));
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    #[test]
+    fn a_typed_station_reads_units() {
+        let mut c = CorridorRangePickCommand::new(Some(true), None, (0.0, 5000.0));
+        match in_units(4, || c.on_text_input("1m")) {
+            Some(CmdResult::Dispatch(s)) => {
+                assert_eq!(s, format!("{CORRIDOR_RANGE_PICKED} end 1000"))
+            }
+            _ => panic!("no station handed back"),
+        }
     }
 }

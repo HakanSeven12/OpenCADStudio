@@ -74,6 +74,24 @@ fn update(e: &mut Ellipse, elist: &[(i16, DxfValue)]) -> Result<(), String> {
     if let Some(t) = real(elist, 42) {
         e.end_parameter = t;
     }
+    for v in [
+        e.center.x,
+        e.center.y,
+        e.center.z,
+        e.major_axis.x,
+        e.major_axis.y,
+        e.major_axis.z,
+        e.normal.x,
+        e.normal.y,
+        e.normal.z,
+        e.minor_axis_ratio,
+        e.start_parameter,
+        e.end_parameter,
+    ] {
+        if !v.is_finite() {
+            return Err("ELLIPSE contains non-finite geometry or parameters".into());
+        }
+    }
     if !(e.minor_axis_ratio > 0.0 && e.minor_axis_ratio <= 1.0 + 1e-12) {
         return Err(format!("ELLIPSE ratio {} is not in (0, 1]", e.minor_axis_ratio));
     }
@@ -91,11 +109,15 @@ fn update(e: &mut Ellipse, elist: &[(i16, DxfValue)]) -> Result<(), String> {
     if (end - start).abs() < 1e-12 {
         return Err("ELLIPSE start and end parameters are equal".into());
     }
-    while end < start {
-        end += TAU;
+    if end < start {
+        let rem = (end - start).rem_euclid(TAU);
+        end = if rem < 1e-12 { start + TAU } else { start + rem };
     }
     if end - start > TAU {
         end = start + TAU;
+    }
+    if (end - start).abs() < 1e-12 {
+        return Err("ELLIPSE start and end parameters are equal".into());
     }
     e.end_parameter = end;
     Ok(())
@@ -207,5 +229,42 @@ mod tests {
                 "TYPE=3",
             ],
         );
+    }
+
+    #[test]
+    fn extreme_wrap_and_nan_parameters_do_not_hang() {
+        use super::{DxfValue, Ellipse};
+        let out = run(r#"
+          (show "WRAP_HUGE" (make '((10 0.0 0.0 0.0) (11 10.0 0.0 0.0) (40 . 0.5) (41 . 1e18) (42 . 0.0))))
+        "#);
+        check(&out, &["WRAP_HUGE=\"refused\""]);
+
+        let mut e = Ellipse::new();
+        let base = [
+            (10, DxfValue::Point([0.0, 0.0, 0.0])),
+            (11, DxfValue::Point([10.0, 0.0, 0.0])),
+            (210, DxfValue::Point([0.0, 0.0, 1.0])),
+            (40, DxfValue::Real(0.5)),
+            (41, DxfValue::Real(0.0)),
+            (42, DxfValue::Real(1.0)),
+        ];
+        assert!(super::update(&mut e, &base).is_ok());
+
+        for bad in [
+            (41, DxfValue::Real(f64::NAN)),
+            (42, DxfValue::Real(f64::INFINITY)),
+            (40, DxfValue::Real(f64::NAN)),
+            (10, DxfValue::Point([f64::NAN, 0.0, 0.0])),
+            (11, DxfValue::Point([10.0, f64::INFINITY, 0.0])),
+        ] {
+            let mut copy = Ellipse::new();
+            let mut list = base.to_vec();
+            for pair in &mut list {
+                if pair.0 == bad.0 {
+                    *pair = bad.clone();
+                }
+            }
+            assert!(super::update(&mut copy, &list).is_err(), "expected err for {bad:?}");
+        }
     }
 }

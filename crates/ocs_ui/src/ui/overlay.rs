@@ -15,7 +15,7 @@ use crate::ui::prefs::IsoPlane;
 use crate::ui::message::Message;
 use crate::scene::model::object::GripShape;
 use crate::scene::SelectionState;
-use crate::ui::style::text::snap_point;
+use crate::ui::style::text::{crisp_point, crisp_px, snap_point};
 
 use crate::snap::SnapType;
 use std::sync::Arc;
@@ -2572,10 +2572,12 @@ impl canvas::Program<Message> for SelectionCanvas {
                 let base = resolve_selection_base_color(crossing, theme, visual, canvas_bg);
                 let canvas_light = crate::ui::style::common::canvas_is_light(canvas_bg);
                 // Desk-spanning marquee edge case: deliberate limitation to avoid mid-drag rectangle color splits when dragged past sheet onto desk.
-                let x0 = a.x.min(b.x);
-                let y0 = a.y.min(b.y);
-                let w = (a.x - b.x).abs();
-                let h = (a.y - b.y).abs();
+                // Edges on whole pixels, so the 1-pixel outline stays one
+                // pixel wide and in its own colour.
+                let x0 = crisp_px(a.x.min(b.x), 1.0);
+                let y0 = crisp_px(a.y.min(b.y), 1.0);
+                let w = crisp_px(a.x.max(b.x), 1.0) - x0;
+                let h = crisp_px(a.y.max(b.y), 1.0) - y0;
                 let rect = canvas::Path::rectangle(Point::new(x0, y0), Size::new(w, h));
                 if visual.area && visual.opacity > 0 {
                     let alpha = selection_fill_alpha(visual.opacity as f32, canvas_light);
@@ -3410,12 +3412,15 @@ impl canvas::Program<Message> for SelectionCanvas {
                         pick_pending,
                         self.crosshair.hide_arms,
                     );
+                    // On whole pixels: a 1-pixel arm or box edge between two
+                    // pixel rows is drawn two pixels wide and fainter.
+                    let crisp = |p: Point| crisp_point(p, stroke.width);
                     for [outward, inward] in &marks.arms {
                         let arms = canvas::Path::new(|path| {
-                            path.move_to(outward.0);
-                            path.line_to(outward.1);
-                            path.move_to(inward.0);
-                            path.line_to(inward.1);
+                            path.move_to(crisp(outward.0));
+                            path.line_to(crisp(outward.1));
+                            path.move_to(crisp(inward.0));
+                            path.line_to(crisp(inward.1));
                         });
                         frame.stroke(&arms, stroke);
                     }
@@ -3423,9 +3428,14 @@ impl canvas::Program<Message> for SelectionCanvas {
                         frame.fill(&canvas::Path::circle(dot, 1.75), color);
                     }
                     if let Some(box_rect) = marks.pickbox {
+                        let near = crisp(Point::new(box_rect.x, box_rect.y));
+                        let far = crisp(Point::new(
+                            box_rect.x + box_rect.width,
+                            box_rect.y + box_rect.height,
+                        ));
                         let square = canvas::Path::rectangle(
-                            Point::new(box_rect.x, box_rect.y),
-                            Size::new(box_rect.width, box_rect.height),
+                            near,
+                            Size::new(far.x - near.x, far.y - near.y),
                         );
                         frame.stroke(&square, stroke);
                     }

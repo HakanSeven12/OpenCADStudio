@@ -547,6 +547,14 @@ impl OpenCADStudio {
             Some(GradingGroupSelect) => self.dialogs.surface_dialogs.grading = None,
             Some(CorridorSurfaces) => self.dialogs.surface_dialogs.corridor = None,
             Some(CropSurface) => self.dialogs.surface_dialogs.crop = None,
+            Some(ParcelCreate) => {
+                self.dialogs.parcel_dialogs.create = None;
+                // Cancel from the layout tools' form: back to the tools' prompt.
+                if self.palettes.parcel_layout.open {
+                    let _ = self.parcel_layout_tool("IDLE");
+                }
+            }
+            Some(ParcelRow) => self.dialogs.parcel_dialogs.row = None,
             Some(PointBlocks) => self.point_ui.point_tools.blocks = None,
             // Cancel stops the conversion; the blocks made stay.
             Some(BlockDuplicate) => self.finish_block_job(),
@@ -1990,3 +1998,6 @@ mod doc_tab_layouts_tests;
 
 #[cfg(test)]
 mod shortcut_suggestion_tests;
+
+#[cfg(test)]
+mod typed_numbers_tests;

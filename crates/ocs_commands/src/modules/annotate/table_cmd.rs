@@ -513,8 +513,9 @@ enum Count {
 }
 
 fn parse_count(input: &str) -> Count {
-    match input.parse::<i64>() {
-        Ok(value) if value > 0 => Count::Value(value as usize),
+    use crate::entities::entry::{parse_entry, EntryKind};
+    match parse_entry(input, EntryKind::Count) {
+        Ok(value) if value > 0.0 => Count::Value(value as usize),
         Ok(_) => Count::NotPositive,
         Err(_) => Count::Invalid,
     }
@@ -1126,10 +1127,10 @@ impl CadCommand for TableCommand {
             }
             Step::Width { window } => {
                 if !input.is_empty() {
-                    match input.parse::<f64>() {
-                        Ok(value) if value > 0.0 && value.is_finite() => self.cell_width = value,
-                        Ok(_) => return error("Value must be positive and nonzero."),
-                        Err(_) => return error("Requires numeric distance or two points."),
+                    match crate::entities::common::parse_typed_length(input) {
+                        Some(value) if value > 0.0 => self.cell_width = value,
+                        Some(_) => return error("Value must be positive and nonzero."),
+                        None => return error("Requires numeric distance or two points."),
                     }
                 }
                 self.step = Self::back(window);
@@ -1947,5 +1948,19 @@ impl CadCommand for CellPointsCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// TABLE reads its columns and rows as counts.
+    #[test]
+    fn table_reads_its_counts() {
+        assert!(matches!(parse_count("=2*3"), Count::Value(6)));
+        assert!(matches!(parse_count("0"), Count::NotPositive));
+        assert!(matches!(parse_count("-2"), Count::NotPositive));
+        assert!(matches!(parse_count("2.5"), Count::Invalid));
     }
 }

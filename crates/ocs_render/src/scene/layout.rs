@@ -497,6 +497,23 @@ impl Scene {
         self.view_state.active_model_tile.set(new_active);
     }
 
+    /// CVPORT: the number of the current viewport. In Model the tiled
+    /// viewports count from 2 in pane order; on a layout's sheet it is 1, in
+    /// a layout viewport that viewport's id.
+    pub fn current_viewport_number(&self) -> i16 {
+        if self.session.current_layout == "Model" {
+            let last = self.view_state.model_tiles.borrow().len().saturating_sub(1);
+            return 2 + self.view_state.active_model_tile.get().min(last) as i16;
+        }
+        self.session
+            .active_viewport
+            .and_then(|h| match self.session.document.get_entity(h) {
+                Some(document::EntityType::Viewport(vp)) => Some(vp.id),
+                _ => None,
+            })
+            .unwrap_or(1)
+    }
+
     /// Make Model tile `idx` active, stashing the live camera into the outgoing
     /// tile and loading the incoming one. Returns `true` if the active tile
     /// changed. The caller bumps `camera_generation` and syncs the display.

@@ -16,9 +16,17 @@ pub(crate) mod alias;
 pub(crate) mod alt_code;
 mod automation;
 pub(crate) mod control;
+pub mod plugin;
 pub(crate) use ocs_prefs::config;
 #[cfg(not(target_arch = "wasm32"))]
 pub use automation::{export_headless, run_batch, serve};
+
+/// `--headless-session`: the editor's control bridge on a session without a
+/// window, for `--mcp --headless`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn serve_headless_session(read_only: bool) {
+    control::serve_headless(read_only)
+}
 mod annotation_data;
 mod array_grips;
 mod block_action_bars;
@@ -89,6 +97,8 @@ mod drawing_properties;
 pub(crate) mod filter_dialog;
 mod find_replace;
 pub(crate) use crate::text_match;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) mod background_jobs;
 mod geographic_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
@@ -161,7 +171,14 @@ mod purge_dialog;
 mod qselect_tests;
 mod quick_calc;
 mod recent;
-mod record_api;
+/// `pub(crate)` so the host's kind registry (`plugin::kinds`, stage S03a)
+/// can build a kind's generic record catalog from this module's field walk.
+pub(crate) mod record_api;
+/// `pub(crate)` so the host's bounded reads (`plugin::reads`, stage S03b)
+/// can serve a kind's decoded `/civil` values. The reads have no web build,
+/// so the re-export is gated out there with them.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use civil::civil_reads::civil_values;
 mod rename_dialog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rest_host;
@@ -742,6 +759,14 @@ pub(super) struct OpenCADStudio {
     /// Persistent dockable side panels registered by plugins.
     pub(crate) plugin_panels:
         std::collections::BTreeMap<String, crate::ui::window::plugin_panel::PluginPanelState>,
+    /// Host-paged tables (api v51, S08): the host-side state of every
+    /// host-paged table a registered panel carries, keyed by panel id and
+    /// control id. The host serves the pages into it and commits direct
+    /// cell edits from it; the panel state carries only the display
+    /// projection.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) plugin_host_tables:
+        std::collections::HashMap<(String, String), crate::app::plugin_host::host_tables::HostTableState>,
     /// Declarative scene surfaces published by plugins (api v29), keyed by
     /// panel id and owned by the authenticated plugin; a pure store — the
     /// UI projects from it, nothing here draws.
@@ -772,6 +797,7 @@ pub(super) struct OpenCADStudio {
     /// it on Apply (`apply_named_parameter_editor_rows`,
     /// `src/app/named_parameters.rs`).
     named_parameter_editor_rows: Vec<crate::ui::window::named_parameters::ParamEditorRow>,
+    named_parameter_editor_error: Option<String>,
 
 
     /// SDI 1: opening a drawing closes the current one first.
@@ -925,6 +951,8 @@ pub(crate) struct Palettes {
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
     /// The civil Traverse Editor pallet.
     pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
+    /// The Parcel Layout Tools pallet.
+    pub(crate) parcel_layout: crate::ui::window::parcel_dialogs::ParcelLayoutTools,
     /// The other drawings' editors, by tab id, and the drawing `traverse`
     /// belongs to (measured: each drawing has its own editor).
     pub(crate) traverse_docs: std::collections::HashMap<u64, crate::ui::traverse_editor::TraverseEditor>,
@@ -1094,6 +1122,7 @@ pub(crate) struct DialogStates {
     /// The Inspection Dimension window.
     dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
     surface_dialogs: commands::surfaces::SurfaceDialogs,
+    pub(crate) parcel_dialogs: commands::parcels::ParcelDialogs,
     underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
     /// IMPORT and DGNIMPORT windows.
     import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
@@ -1632,6 +1661,7 @@ pub(crate) struct CommandLineUi {
     command_history_resizing: bool,
     command_history_drag_last: Option<Point>,
     command_line_moving: bool,
+    command_line_width_resizing: bool,
     /// Editable Options buffer for the command-line text colour.
     command_text_color_input: String,
     /// Return rich text to a suspended drawing command.
@@ -2799,6 +2829,7 @@ impl OpenCADStudio {
             palettes: Box::new(Palettes {
                 points_menu: Default::default(),
                 traverse: Default::default(),
+                parcel_layout: Default::default(),
                 traverse_docs: Default::default(),
                 traverse_owner: None,
                 traverse_settings: None,
@@ -2872,6 +2903,7 @@ impl OpenCADStudio {
                 refedit_dialog: None,
                 dim_inspect_dialog: None,
                 surface_dialogs: Default::default(),
+                parcel_dialogs: Default::default(),
                 underlay_layers: None,
                 import_dialogs: Default::default(),
                 wblock: None,
@@ -3102,6 +3134,7 @@ impl OpenCADStudio {
                 command_history_resizing: false,
                 command_history_drag_last: None,
                 command_line_moving: false,
+                command_line_width_resizing: false,
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
                 history_content: iced::widget::text_editor::Content::new(),
@@ -3583,6 +3616,8 @@ impl OpenCADStudio {
             thumbnail_capture_clean: false,
             active_modal: None,
             plugin_panels: std::collections::BTreeMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            plugin_host_tables: std::collections::HashMap::new(),
             panel_surfaces:
                 crate::app::panel_surfaces::PanelSurfaceStore::default(),
             panel_event_router:
@@ -3594,6 +3629,7 @@ impl OpenCADStudio {
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
             named_parameter_editor_rows: Vec::new(),
+            named_parameter_editor_error: None,
             viewport_switch_keeps_command: false,
         };
         crate::sys::startup_times::mark("App::new: struct built");
@@ -3666,6 +3702,10 @@ impl OpenCADStudio {
         // where it expected the default, and the number of persisted settings
         // only grows.
         app.apply_config(crate::app::config::AppConfig::default());
+        // MText tests exercise editing behavior, not the platform spell-check
+        // COM server. Keep its thread-local interface out of short-lived test
+        // worker threads, whose teardown order differs from the app UI thread.
+        crate::app::mtext_editor::prefs::update_prefs(|prefs| prefs.spell_check = false);
         app.lifecycle.last_saved_config = Some(app.current_config());
         app
     }
@@ -3695,6 +3735,31 @@ impl OpenCADStudio {
         def: ocs_plugin_api::dialog::DialogDef,
         explicit_plugin_id: Option<String>,
     ) {
+        // A host-paged table is a dock-panel binding: a modal dialog that
+        // carries one opens with a note in place of the control, and no
+        // page is ever served for it.
+        for control in &def.rows {
+            for control in &control.controls {
+                let mut stack = vec![control];
+                while let Some(control) = stack.pop() {
+                    match control {
+                        ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                            eprintln!(
+                                "[plugin] dialog {:?}: the host-paged table {id:?} opens in \
+                                 a dock panel, not in a dialog",
+                                def.title
+                            );
+                        }
+                        ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. } => {
+                            stack.extend(controls.iter());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         let (tab_id, plugin_id, command_id) = if let Some(t) = self.tabs.get(tab) {
             let pid = explicit_plugin_id.or_else(|| {
                 t.active_cmd

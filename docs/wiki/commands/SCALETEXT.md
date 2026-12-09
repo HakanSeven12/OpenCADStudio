@@ -21,3 +21,4 @@ ribbon: Annotate tab › Text panel (expanded)
 ## Notes
 - The command line reports how many objects changed.
 - The base point option and the heights you use are offered as defaults the next time. The first height offered comes from the current text size.
+- A typed height takes unit names and arithmetic (`5mm`, `1/8"`), and a scale factor takes arithmetic (`=3/2`); see [Typing numbers](Precision-Drawing#typing-numbers).

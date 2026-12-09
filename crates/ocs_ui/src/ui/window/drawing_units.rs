@@ -318,6 +318,8 @@ fn with_context(state: &State, body: impl FnOnce() -> String) -> String {
             .to_radians(),
         angdir_cw: state.clockwise,
         dimzin: 0,
+        insunits: previous.insunits,
+        measurement: previous.measurement,
     });
     let out = body();
     set_unit_context(previous);

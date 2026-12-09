@@ -371,9 +371,9 @@ pub fn cell_text_style(
     content: Option<&document::entities::table::CellContent>,
 ) -> Option<document::Handle> {
     use document::entities::table::CellStylePropertyFlags as P;
-    content.and_then(|c| c.text_style_handle).or_else(|| {
+    known_text_style(document, content.and_then(|c| c.text_style_handle)).or_else(|| {
         let style = style_for_property(table, row, column, cell, P::TEXT_STYLE)?;
-        style.text_style_handle.or_else(|| {
+        known_text_style(document, style.text_style_handle).or_else(|| {
             let name = style.text_style_name.trim();
             document
                 .text_styles
@@ -391,7 +391,7 @@ pub fn row_style_text_style(
     style: Option<&document::objects::RowCellStyle>,
 ) -> Option<document::Handle> {
     let style = style?;
-    style.text_style_handle.or_else(|| {
+    known_text_style(document, style.text_style_handle).or_else(|| {
         let name = style.text_style_name.trim();
         document
             .text_styles
@@ -399,6 +399,52 @@ pub fn row_style_text_style(
             .find(|s| !name.is_empty() && s.name.eq_ignore_ascii_case(name))
             .map(|s| s.handle)
     })
+}
+
+/// The handle when it names a text style of the document. An imported table
+/// can reference a handle that is not there; such a handle must not win over
+/// the next stage of the chain.
+fn known_text_style(
+    document: &document::Document,
+    handle: Option<document::Handle>,
+) -> Option<document::Handle> {
+    handle.filter(|h| document.text_styles.iter().any(|s| s.handle == *h))
+}
+
+/// The text style a table cell's text draws with: the content's own, else the
+/// cell, row, column or table style that sets it, else the row style of the
+/// table style, else the Standard style. Every stage counts only when its
+/// handle (or name) resolves to a text style of the document, so a dangling
+/// handle falls through to the next stage instead of the stroke font "txt".
+/// `cell_override` also tries the handle on the cell's own style record,
+/// between the style lookup and the row style.
+pub fn cell_text_style_or_standard(
+    document: &document::Document,
+    table: &Table,
+    row: &document::entities::table::TableRow,
+    column: usize,
+    cell: &document::entities::table::TableCell,
+    content: Option<&document::entities::table::CellContent>,
+    row_style: Option<&document::objects::RowCellStyle>,
+    cell_override: bool,
+) -> Option<document::Handle> {
+    cell_text_style(document, table, row, column, cell, content)
+        .or_else(|| {
+            known_text_style(
+                document,
+                cell_override
+                    .then(|| cell.style.as_ref().and_then(|s| s.text_style_handle))
+                    .flatten(),
+            )
+        })
+        .or_else(|| row_style_text_style(document, row_style))
+        .or_else(|| {
+            document
+                .text_styles
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case("Standard"))
+                .map(|s| s.handle)
+        })
 }
 
 /// The face each text style draws with, resolved the way text of that style
@@ -2239,9 +2285,9 @@ impl RenderConvertible for Table {
                 let margin = cell_h * 0.5_f32;
 
                 // Resolve text-style handle: content → cell-style → row-style.
-                let style_handle = cell_text_style(document, self, row, ci, cell, content)
-                    .or_else(|| cell.style.as_ref().and_then(|s| s.text_style_handle))
-                    .or_else(|| row_style_text_style(document, row_style));
+                let style_handle = cell_text_style_or_standard(
+                    document, self, row, ci, cell, content, row_style, true,
+                );
                 let font_owned = font_for_handle(style_handle).unwrap_or_else(|| "txt".to_string());
                 let resolved = resolved_style_for_handle(style_handle, font_owned);
 
@@ -2938,8 +2984,16 @@ pub fn tessellate_table(
                     .map(|style| style.margin_bottom as f32 * anno_scale)
                     .filter(|margin| *margin > 1e-6)
                     .unwrap_or_else(|| side_margin(v_margin, cell_h));
-                    let style_handle = cell_text_style(document, tab, row, ci, cell, Some(content))
-                        .or_else(|| row_style_text_style(document, row_style));
+                    let style_handle = cell_text_style_or_standard(
+                        document,
+                        tab,
+                        row,
+                        ci,
+                        cell,
+                        Some(content),
+                        row_style,
+                        false,
+                    );
                     let font_owned =
                         font_for_handle(style_handle).unwrap_or_else(|| "txt".to_string());
                     let resolved = resolved_style_for_handle(style_handle, font_owned);
@@ -4411,7 +4465,7 @@ impl PropertyEditable for Table {
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        use crate::entities::common::parse_f64;
+        use crate::entities::common::{parse_prop, PropKind};
         use document::entities::table::{
             BreakOptionFlags, CellStateFlags, CellStyle, CellStylePropertyFlags,
         };
@@ -4421,9 +4475,10 @@ impl PropertyEditable for Table {
             && !self.rows.is_empty()
             && !self.columns.is_empty()
         {
-            if let (Some(range), Some(number)) =
-                (prop_cell_range(), parse_f64(value).filter(|n| *n > 0.0))
-            {
+            if let (Some(range), Some(number)) = (
+                prop_cell_range(),
+                parse_prop(value, PropKind::Length).filter(|n| *n > 0.0),
+            ) {
                 let (r0, c0, r1, c1) = widen_to_merged(self, range);
                 let several = range_owner_cells(self, range).len() >= 2;
                 let sizes: Vec<&mut f64> = if field == "tbl_cell_width" {
@@ -4625,7 +4680,7 @@ impl PropertyEditable for Table {
                     if !format_editable {
                         return;
                     }
-                    if let Some(rotation) = parse_f64(value) {
+                    if let Some(rotation) = parse_prop(value, PropKind::Angle) {
                         if let Some(cell) = self.cell_mut(row, column) {
                             let style = cell.style.get_or_insert_with(CellStyle::new);
                             style.rotation = rotation.to_radians();
@@ -4846,7 +4901,12 @@ impl PropertyEditable for Table {
                 _ => {}
             }
         }
-        let Some(number) = parse_f64(value) else {
+        let kind = match field {
+            "tbl_direction" => PropKind::Angle,
+            "tbl_rows" | "tbl_cols" => PropKind::Factor,
+            _ => PropKind::Length,
+        };
+        let Some(number) = parse_prop(value, kind) else {
             if field == "tbl_break_direction" {
                 if !self.break_options.contains(BreakOptionFlags::ENABLE_BREAKS)
                     || self
@@ -8306,8 +8366,16 @@ fn cell_text_extents(
             let height =
                 cell_text_height(table, row, ci, cell, content, role.map(|s| s.text_height))
                     .unwrap_or(0.18);
-            let style_handle = cell_text_style(document, table, row, ci, cell, Some(content))
-                .or_else(|| row_style_text_style(document, role));
+            let style_handle = cell_text_style_or_standard(
+                document,
+                table,
+                row,
+                ci,
+                cell,
+                Some(content),
+                role,
+                false,
+            );
             let font = style_handle
                 .and_then(|handle| fonts.get(&handle).cloned())
                 .unwrap_or_else(|| "txt".to_string());

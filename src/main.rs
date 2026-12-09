@@ -19,6 +19,8 @@ use OpenCADStudio::{cli, io, mcp, mcp_http};
 fn main() -> iced::Result {
     #[cfg(not(target_arch = "wasm32"))]
     OpenCADStudio::sys::startup_times::mark("main entry");
+    // Before any picker, drop or drawing load asks `image` about a .jp2.
+    OpenCADStudio::media::image_source::register_jpeg2000();
     // Web (wasm) uses the single-window entry; native uses the multi-window
     // daemon. Trunk calls `main` from its generated JS bootstrap. The web build
     // takes no CLI args, so it skips parsing entirely.
@@ -108,6 +110,12 @@ fn main() -> iced::Result {
         // stdout and the authenticated GUI bridge, so it must run before any
         // logging or graphics setup can write to the protocol stream.
         if args.mcp {
+            if args.headless {
+                mcp::set_headless();
+            }
+            if args.read_only {
+                mcp::set_headless_read_only();
+            }
             match &args.http {
                 Some(addr) => std::process::exit(mcp_http::run(addr.host.as_deref(), addr.port)),
                 None => mcp::run(),
@@ -129,6 +137,12 @@ fn main() -> iced::Result {
         }
         if std::env::var_os("RUST_LOG").is_some() {
             let _ = env_logger::try_init();
+        }
+
+        // A headless control bridge for `--mcp --headless`: no window, no GPU.
+        if args.headless_session {
+            app::serve_headless_session(args.read_only);
+            return Ok(());
         }
 
         // Unattended script runs need no window, so no GPU either.

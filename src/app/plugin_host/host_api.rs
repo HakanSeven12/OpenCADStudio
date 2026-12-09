@@ -67,7 +67,18 @@ impl HostApi for HostSession<'_> {
         self.begin_undo_group(label)
     }
     fn end_undo_group(&mut self) {
-        self.end_undo_group()
+        self.end_undo_group();
+        // The group closed (a step landed or the closing dropped an empty
+        // one): its registry entry goes with it, so a new group on this tab
+        // never inherits an old binding or identifier.
+        crate::plugin::writes::op_group_closed(self);
+    }
+    fn begin_undo_group_for_plugin(&mut self, plugin_id: &str, label: &str) {
+        self.begin_undo_group(label);
+        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+    }
+    fn close_plugin_undo_groups(&mut self, plugin_id: &str) {
+        self.op_close_owned_group(plugin_id)
     }
     fn query_entities(&mut self, query: &str) -> Result<ocs_plugin_api::host::EntityPage, String> {
         self.query_entities(query)
@@ -213,6 +224,25 @@ impl HostApi for HostSession<'_> {
     fn xrefs(&mut self) -> Result<Vec<ocs_plugin_api::host::XrefInfo>, String> {
         Ok(self.xrefs())
     }
+    /// The op requests ride the authenticated twin of `op_invoke`: the
+    /// registry dispatch gets the calling plugin's id (the transport's,
+    /// never wire-carried) together with the tab session, so the write op
+    /// can check the caller's capabilities and open the request's undo
+    /// step. The unauthenticated `op_invoke` keeps the trait's stateless
+    /// default.
+    fn op_invoke_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        request: &ocs_plugin_api::ops::OpRequest,
+    ) -> Result<ocs_plugin_api::ops::OpResponse, String> {
+        crate::plugin::ops::invoke(
+            &mut crate::plugin::ops::OpContext {
+                plugin_id,
+                session: self,
+            },
+            request,
+        )
+    }
     fn set_ribbon_enabled(&mut self, tool_id: &str, enabled: bool) -> bool {
         if !self.app.ribbon.has_tool(tool_id) {
             return false;
@@ -243,6 +273,13 @@ impl HostApi for HostSession<'_> {
         grips: Vec<ocs_plugin_api::host::PluginGrip>,
     ) -> Result<(), String> {
         self.set_plugin_grips(plugin_id, grips)
+    }
+    fn set_plugin_grips_ref(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripDecl>,
+    ) -> Result<(), String> {
+        self.set_plugin_grips_ref(plugin_id, grips)
     }
     fn entities_batch(
         &self,
@@ -356,9 +393,34 @@ impl HostApi for HostSession<'_> {
         // A panel registered again (new labels, a plugin started again in
         // another language) stays open if it was.
         let visible = self.app.plugin_panels.get(&id).is_some_and(|p| p.visible);
+        // Every host-paged table binding of the panel is checked before the
+        // panel is registered; a binding the host cannot serve refuses the
+        // registration with its reason.
+        if let Err(reason) =
+            crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
+        {
+            eprintln!("[plugin] {id}: {reason}");
+            return false;
+        }
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
         state.visible = visible;
         self.app.plugin_panels.insert(id.clone(), state);
+        // Each binding gets its empty host-side state, so the first page
+        // fetch answers from the op and not from a missing entry.
+        let table_ids: Vec<String> = self.app.plugin_panels[&id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for control_id in table_ids {
+            self.app.host_table_state_entry(&id, &control_id);
+        }
         self.app.panel_surfaces.remove(&id);
         // The retained projection must forget the dead scene too: a
         // re-registered panel can restart its revisions, and a stale cache
@@ -389,6 +451,19 @@ impl HostApi for HostSession<'_> {
 
         true
     }
+
+    fn register_command_name(&mut self, name: &str) {
+        let name = name.to_uppercase();
+        if !self.app.command_line.dynamic_commands.contains(&name) {
+            self.app.command_line.dynamic_commands.push(name);
+        }
+    }
+
+    fn unregister_command_name(&mut self, name: &str) {
+        let name = name.to_uppercase();
+        self.app.command_line.dynamic_commands.retain(|cmd| *cmd != name);
+    }
+
     fn update_panel(
         &mut self,
         panel_id: &str,
@@ -479,15 +554,48 @@ impl HostApi for HostSession<'_> {
                 return true;
             }
         }
+        // Every host-paged table binding names the owner's read grant:
+        // the page, child-row and cell reads the host serves for the
+        // table spend that grant's budget like the owner's own reads. A
+        // binding that names no grant, or one the host does not hold for
+        // this owner on this drawing, refuses the registration with its
+        // reason per table.
+        if let Err(reason) =
+            crate::app::plugin_host::host_tables::table_bindings_name_the_owners_grant(
+                self,
+                plugin_id,
+                &panel.controls,
+            )
+        {
+            eprintln!("[plugin] {panel_id}: {reason}");
+            return false;
+        }
         if !self.register_panel(panel) {
             return false;
         }
         if let Some(state) = self.app.plugin_panels.get_mut(&panel_id) {
             state.owner_plugin_id = Some(plugin_id.to_owned());
-            true
         } else {
-            false
+            return false;
         }
+        // The first page of every host-paged table is fetched at
+        // registration, under the owner's identity: the plugin declares
+        // the binding and the host fills it.
+        let table_ids: Vec<String> = self.app.plugin_panels[&panel_id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for control_id in table_ids {
+            self.host_table_fetch_first(plugin_id, &panel_id, &control_id);
+        }
+        true
     }
 
     /// V29: publish the panel's scene for the authenticated owner. Attachment
@@ -648,6 +756,48 @@ impl HostApi for HostSession<'_> {
         false
     }
 
+    /// API v51: the new `UpdatePanelValues` call carries the two direct-edit
+    /// fields beside the values. An over-cap payload is refused; a dock
+    /// panel the caller owns applies the values through the v7 path and
+    /// stores the fields the view shows; a modal dialog the plugin opened
+    /// applies the values (it has no host-paged table to show the fields
+    /// with).
+    fn update_panel_values_extended_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        panel_id: &str,
+        values: ocs_plugin_api::dialog::UpdatePanelValues,
+    ) -> bool {
+        if let Err(reason) = values.check() {
+            eprintln!("[plugin] {plugin_id}: update_panel refused: {reason}");
+            return false;
+        }
+        let (values_only, cell_errors, kpis) = (
+            values.values,
+            values.cell_errors,
+            values.kpis,
+        );
+        if let Some(resolved) = self.owned_panel_id(plugin_id, panel_id) {
+            let applied = self.update_panel(&resolved, values_only);
+            if applied {
+                if let Some(panel) = self.app.plugin_panels.get_mut(&resolved) {
+                    panel.cell_errors = cell_errors;
+                    panel.kpis = kpis;
+                }
+            }
+            return applied;
+        }
+        if let Some(state) = &mut self.app.plugins.plugin_dialog_state {
+            if state.plugin_id.as_deref() == Some(plugin_id)
+                && (panel_id.is_empty() || state.def.title.eq_ignore_ascii_case(panel_id))
+            {
+                state.update_values(values_only);
+                return true;
+            }
+        }
+        false
+    }
+
     fn toggle_panel_for_plugin(
         &mut self,
         plugin_id: &str,
@@ -727,5 +877,199 @@ impl HostApi for HostSession<'_> {
     }
     fn remove_entities(&mut self, handles: Vec<Handle>) -> Vec<bool> {
         self.remove_entities(handles)
+    }
+    fn check_plugin_record_write(
+        &mut self,
+        caller_plugin_id: &str,
+        app_name: &str,
+        record_json: &serde_json::Value,
+    ) -> Result<(), String> {
+        crate::plugin::record_schemas::check_plugin_record_write(self.app, caller_plugin_id, app_name, record_json)
+    }
+}
+
+/// The session surface the op registry uses: the reads read the document
+/// and revision through the trait; the write op (`plugin::writes`) runs on
+/// these inherent methods.
+impl<'a> HostSession<'a> {
+    /// The drawing's revision — the per-tab counter every op answer reports
+    /// and every create summary names.
+    pub fn revision(&self) -> u64 {
+        self.app.tabs[self.tab].edit_revision
+    }
+
+    /// The tab's staged overlay store and its scene, in one split borrow —
+    /// the surface the stage ops serve on (S09 part 3): the store is the
+    /// truth, the scene's `plugin_overlays` wires are its projection.
+    pub(crate) fn staging_parts(
+        &mut self,
+    ) -> (
+        &mut crate::plugin::staging::PluginOverlayStore,
+        &mut crate::scene::Scene,
+    ) {
+        let tab = &mut self.app.tabs[self.tab];
+        (&mut tab.plugin_overlays, &mut tab.scene)
+    }
+
+    /// The read surfaces the object-data reads serve on, in one split
+    /// borrow: the document, the drawing revision, the tab's read-grant
+    /// ledger (mutated as the request's items spend their budget) and the
+    /// tab's document generation (a replaced document invalidates the
+    /// grants held for the old one).
+    pub(crate) fn read_parts(
+        &mut self,
+    ) -> (
+        &Document,
+        u64,
+        &mut crate::plugin::grants::ReadGrants,
+        u64,
+    ) {
+        let tab = &mut self.app.tabs[self.tab];
+        (
+            &tab.scene.session.document,
+            tab.edit_revision,
+            &mut tab.read_grants,
+            tab.document_generation,
+        )
+    }
+
+    /// The read-grant op's surfaces: the tab's grant ledger and the tab's
+    /// document generation.
+    pub(crate) fn read_grant_ledger(
+        &mut self,
+    ) -> (&mut crate::plugin::grants::ReadGrants, u64) {
+        let tab = &mut self.app.tabs[self.tab];
+        (&mut tab.read_grants, tab.document_generation)
+    }
+
+    /// Whether an undo scope is open on the tab — a plugin group or a
+    /// command's pending step. The write ops refuse while a scope that is
+    /// not the calling plugin's undo group is open: joining it here would
+    /// change what that scope's gesture undoes.
+    pub(crate) fn op_undo_scope_open(&self) -> bool {
+        self.app.tabs[self.tab].history.pending.is_some()
+    }
+
+    /// The identity of the tab's open plugin undo group, when one is open:
+    /// the tab's id and the address of the pending undo record's change
+    /// recorder — a fresh recorder is made when a scope opens, so the pair
+    /// names one open group for as long as it stays open (the undo stack
+    /// cannot move while a plugin group is held: every step that would land
+    /// closes the group first). `None` when no scope is open, or when the
+    /// open scope is not a plugin's held group — a command's pending step
+    /// is nobody's group to join.
+    pub(crate) fn op_open_group_identity(&self) -> Option<(u64, usize)> {
+        let pending = self.app.tabs[self.tab].history.pending.as_ref()?;
+        if !(pending.plugin_owned && pending.held) {
+            return None;
+        }
+        Some((self.app.tabs[self.tab].id, std::sync::Arc::as_ptr(&pending.recorder) as usize))
+    }
+
+    /// The label of the tab's open plugin undo group — the label the group's
+    /// single step carries when it lands. `None` when no plugin group is
+    /// open.
+    pub(crate) fn op_open_group_label(&self) -> Option<String> {
+        let pending = self.app.tabs[self.tab].history.pending.as_ref()?;
+        (pending.plugin_owned && pending.held)
+            .then(|| pending.label.display().to_string())
+    }
+
+    /// The entity images a joined request's probe names, taken before the
+    /// request's writes run: the `Arc` of each handle's entity, `None` for a
+    /// handle that names no entity (an object, or nothing).
+    pub(crate) fn op_entity_probe(
+        &self,
+        handles: &[Handle],
+    ) -> Vec<(Handle, Option<std::sync::Arc<EntityType>>)> {
+        handles
+            .iter()
+            .map(|handle| (*handle, self.document().get_entity_arc(*handle)))
+            .collect()
+    }
+
+    /// Whether an entity a probe names carries a different image now — the
+    /// history's own entity criterion (a replaced image counts, equal
+    /// value or not), narrowed to the handles the request touched. The
+    /// structure comparison the op runs beside it covers the objects.
+    pub(crate) fn op_entity_probe_changed(
+        &self,
+        probe: &[(Handle, Option<std::sync::Arc<EntityType>>)],
+    ) -> bool {
+        probe.iter().any(|(handle, before)| {
+            let after = self.document().get_entity_arc(*handle);
+            match (before, after) {
+                (Some(before), Some(after)) => !std::sync::Arc::ptr_eq(before, &after),
+                (None, None) => false,
+                _ => true,
+            }
+        })
+    }
+
+    /// Closes the open group of this tab (teardown): the group lands as one
+    /// step when something changed in it and is discarded when nothing did
+    /// — exactly what `end_undo_group` does — and the group's registry
+    /// entry goes with it.
+    pub(crate) fn op_close_tab_group(&mut self) {
+        // Only a plugin's held group: the attribute editor holds its own
+        // pending step while its window is open, and a command ending
+        // beside it must not land that step.
+        if self.op_open_group_identity().is_some() {
+            self.end_undo_group();
+        }
+        crate::plugin::writes::op_group_closed(self);
+    }
+
+    /// Closes the open group of this tab when `plugin_id` owns it
+    /// (teardown for one plugin's command end, cancel or dead process).
+    pub(crate) fn op_close_owned_group(&mut self, plugin_id: &str) {
+        if crate::plugin::writes::op_group_owned_by(plugin_id, self) {
+            self.op_close_tab_group();
+        }
+    }
+
+    /// Whether the session's tab is the app's active tab. The create op is
+    /// served on the drawing in front: its undo step and its rollback ride
+    /// the app's undo machinery, which undoes the active tab.
+    pub(crate) fn op_tab_is_active(&self) -> bool {
+        self.tab == self.app.active_tab
+    }
+
+    /// The failed op write's rollback: the group the request opened is
+    /// closed as a step and immediately undone through the host's own undo,
+    /// and the redo entries the undo made are dropped, so a request that
+    /// failed while applying leaves no document change, no undo entry and no
+    /// redo entry — the shape `update_entities_transaction`'s rollback gives
+    /// its writes. The caller has checked that the tab is the active tab
+    /// ([`Self::op_tab_is_active`]); the undo machinery undoes the active
+    /// tab, whose newest step is the request's own. When the group closes
+    /// empty — an apply that failed before the first creation, which the
+    /// history drops as an unchanged pending — no step was created and the
+    /// helper returns, so it never undoes a step the plugin did not open.
+    pub(crate) fn op_write_rollback(&mut self) {
+        let steps_before = self.app.tabs[self.tab].history.undo_stack.len();
+        self.end_undo_group();
+        if self.app.tabs[self.tab].history.undo_stack.len() == steps_before {
+            return;
+        }
+        self.app.undo_steps_reported(1, false);
+        let discarded = self.app.tabs[self.tab].history.take_redo();
+        drop(discarded);
+    }
+
+    /// The write op's completion on its tab — the civil commands' refresh
+    /// after a direct document write: the dirty flag, the entity bump for
+    /// the created entities, the registered-layer sync and the view
+    /// publish. Called once per request that created something.
+    pub(crate) fn op_write_refresh(&mut self, changes: &[(Handle, crate::scene::ChangeKind)]) {
+        if changes.is_empty() {
+            return;
+        }
+        let tab = &mut self.app.tabs[self.tab];
+        tab.dirty = true;
+        tab.scene.bump_entities(changes);
+        self.app.sync_registered_layers(self.tab);
+        self.publish_document_view();
+        self.refresh_grips_of_active_tab();
     }
 }

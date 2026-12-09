@@ -355,6 +355,24 @@ impl OpenCADStudio {
         self.finish_pending_history_inner(i);
     }
 
+    /// Whether the open pending history on tab `i` holds changes against
+    /// the snapshot it took when it opened — the structure half of the
+    /// step-landing comparison, readable without consuming the scope's
+    /// entity before-images. A write request that joined the open group
+    /// asks this beside its entity probe: its answer names the group's step
+    /// when the group will land one.
+    pub(super) fn pending_holds_changes(&mut self, i: usize) -> bool {
+        let expected = {
+            let pending = self.tabs[i].history.pending.as_ref();
+            let Some(pending) = pending else {
+                return false;
+            };
+            pending.structure_before.clone()
+        };
+        let now = self.tabs[i].scene.session.document.snapshot_structure();
+        expected != now
+    }
+
     fn finish_pending_history_inner(&mut self, i: usize) {
         let Some(mut pending) = self.tabs[i].history.pending.take() else {
             return;

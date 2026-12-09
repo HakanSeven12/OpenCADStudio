@@ -150,7 +150,12 @@ pub fn plot_quality_labels() -> [String; 3] {
 pub fn validate_property(field: &str, value: &str) -> Result<(), &'static str> {
     match field {
         "ole_width" | "ole_height" | "ole_scale_width" | "ole_scale_height" => {
-            match crate::entities::common::parse_f64(value) {
+            let kind = if field.starts_with("ole_scale") {
+                crate::entities::common::PropKind::Factor
+            } else {
+                crate::entities::common::PropKind::Length
+            };
+            match crate::entities::common::parse_prop(value, kind) {
                 Some(v) if v > 0.0 => Ok(()),
                 _ => Err("Invalid input"),
             }
@@ -235,7 +240,9 @@ fn apply_geom_prop(ole: &mut Ole2Frame, field: &str, value: &str) {
         }
         return;
     }
-    let Some(v) = crate::entities::common::parse_f64(value) else {
+    let Some(v) =
+        crate::entities::common::parse_prop(value, crate::entities::common::PropKind::Length)
+    else {
         return;
     };
     let (corner, width, height) = frame_box(ole);

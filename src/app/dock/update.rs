@@ -227,6 +227,7 @@ impl OpenCADStudio {
                 }
             }
             DockMsg::Close(crate::ui::dock::PanelId::TraverseEditor) => return self.close_traverse_editor(),
+            DockMsg::Close(crate::ui::dock::PanelId::ParcelLayoutTools) => return self.close_parcel_layout(),
             DockMsg::Close(id) => return self.dock_set_open(id, false),
             DockMsg::Hover(_)
             | DockMsg::HoverEnd(_)
@@ -765,6 +766,8 @@ impl OpenCADStudio {
                     PanelId::Assistant => self.palettes.assistant.opened(),
                     PanelId::CreatePoints => self.palettes.points_menu.open = true,
                     PanelId::TraverseEditor => self.palettes.traverse.open = true,
+                    PanelId::ParcelLayoutTools => self.palettes.parcel_layout.open = true,
+                    PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = true,
                     PanelId::CommandHistory => {
                         self.panels_shown.show_command_history = true;
                         self.sync_command_history_panel();
@@ -880,6 +883,8 @@ impl OpenCADStudio {
             PanelId::Assistant => self.palettes.assistant.show = false,
             PanelId::CreatePoints => self.palettes.points_menu.open = false,
             PanelId::TraverseEditor => self.palettes.traverse.open = false,
+            PanelId::ParcelLayoutTools => self.palettes.parcel_layout.open = false,
+            PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = false,
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;
                 self.save_config();
@@ -1024,6 +1029,8 @@ impl OpenCADStudio {
             PanelId::Assistant => self.palettes.assistant.show,
             PanelId::CreatePoints => self.palettes.points_menu.open,
             PanelId::TraverseEditor => self.palettes.traverse.open,
+            PanelId::ParcelLayoutTools => self.palettes.parcel_layout.open,
+            PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open,
             PanelId::CommandHistory => self.panels_shown.show_command_history,
             PanelId::GraphicAttributes => self.panels_shown.show_graphic_attributes,
             PanelId::Plugin(num) => {

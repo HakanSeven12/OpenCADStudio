@@ -3719,6 +3719,39 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             } else {
                 &property_handles
             };
+            if !self.tabs[i].scene.named_parameters().is_empty() {
+                let doc = &self.tabs[i].scene.session.document;
+                let entities: Vec<_> = property_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
+                if let Some((first, rest)) = entities.split_first() {
+                    use crate::entities::property_link::{links, Target};
+                    let parameters = self.tabs[i].scene.named_parameters();
+                    for row in panel.sections.iter().flat_map(|section| &section.props) {
+                        let Some(target) = Target::for_field(first, row.field) else {
+                            continue;
+                        };
+                        let linkable = entities.iter().all(|entity| {
+                            Target::for_field(entity, row.field) == Some(target)
+                                && (target != Target::MTextHeight
+                                    || !crate::entities::annotative::is_annotative(doc, entity))
+                        });
+                        if matches!(row.value, PropValue::EditText(_)) && linkable {
+                            panel.property_links.insert(row.field, None);
+                        }
+                    }
+                    // A multiple selection shows a source only when every object shares it.
+                    for link in links(doc, first).filter(|link| parameters.contains(link.name)) {
+                        let shared = rest.iter().all(|entity| {
+                            links(doc, entity)
+                                .any(|other| other.target == link.target && other.name == link.name)
+                        });
+                        if shared {
+                            panel
+                                .property_links
+                                .insert(link.target.field(), Some(link.name.to_owned()));
+                        }
+                    }
+                }
+            }
             let locked_only = !property_handles.is_empty()
                 && property_handles
                     .iter()
@@ -4655,6 +4688,23 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         self.commit_entity_handle_with_policies(entity, false, true, false, true)
     }
 
+    /// Keeps the entity's own appearance (colour, linetype, lineweight,
+    /// linetype scale, creation styles); the layer is kept only when
+    /// `preserve_layer`, otherwise the current one is applied.
+    pub(super) fn commit_entity_handle_keep_appearance(
+        &mut self,
+        mut entity: document::EntityType,
+        preserve_layer: bool,
+    ) -> Option<Handle> {
+        // The general rule keeps an entity's own layer when the current layer
+        // is "0"; a copy asked onto the current layer must land there anyway.
+        if !preserve_layer {
+            let layer = self.tabs[self.active_tab].active_layer.clone();
+            entity.as_entity_mut().set_layer(layer);
+        }
+        self.commit_entity_handle_with_policies(entity, false, true, true, true)
+    }
+
     pub(super) fn commit_entity_handle_preserve_style(
         &mut self,
         entity: document::EntityType,
@@ -4874,6 +4924,19 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         {
             dimension.base_mut().common.layer = layer;
             dimension.base_mut().style_name = style_name;
+        }
+
+        // The xdata the new object carries (a plugin made it with some) must name
+        // applications the drawing lists, or a saved file loses the xdata.
+        let xdata_apps: Vec<String> = entity
+            .common()
+            .extended_data
+            .records()
+            .iter()
+            .map(|record| record.application_name.clone())
+            .collect();
+        for app in &xdata_apps {
+            self.tabs[i].scene.session.ensure_app_id(app);
         }
 
         // Smart centre objects carry their own drawing-level creation style.

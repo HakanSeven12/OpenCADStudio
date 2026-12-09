@@ -986,6 +986,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            SelectionMsg::HaloWidthChanged(width) => {
+                self.theme.model_space.selection_halo_width = width.clamp(1, 14);
+                self.sync_model_space_theme(false);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             SelectionMsg::EffectToggled(enabled) => {
                 self.theme.model_space.selection_effect = enabled;
                 self.sync_model_space_theme(false);

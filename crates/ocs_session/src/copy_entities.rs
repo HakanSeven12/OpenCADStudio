@@ -336,6 +336,7 @@ pub fn remap_copied_xdict_cross_refs(
         return;
     }
     let rewrite = |h: Handle| handle_map.get(&h).copied().unwrap_or(h);
+    let mut fields = Vec::new();
     for &oh in created {
         let Some(obj) = document.objects.get_mut(&oh) else {
             continue;
@@ -372,8 +373,15 @@ pub fn remap_copied_xdict_cross_refs(
                 for r in &mut f.referenced_objects {
                     *r = rewrite(*r);
                 }
+                fields.push((oh, f.referenced_objects.clone()));
             }
             _ => {}
+        }
+    }
+    // The field index is what evaluation reads, so it follows too (#3435).
+    for (field, objects) in fields {
+        if let Some(def) = document.fields.get_mut(&field) {
+            def.objects = objects;
         }
     }
 }

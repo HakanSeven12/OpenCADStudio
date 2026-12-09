@@ -765,12 +765,64 @@ pub fn stamp_plot_fields(document: &mut Document) -> Vec<Handle> {
         return Vec::new();
     }
     let snapshot = document.clone();
-    let context = PlotContext(OcsFieldContext(Some(&snapshot)));
+    let context = PlotContext(OcsFieldContext(Some(&snapshot)), None);
     document.stamp_plot_fields(&context)
 }
 
-/// The app context while a plot is produced.
-struct PlotContext<'a>(OcsFieldContext<'a>);
+/// Update the plot-time fields of one sheet as the sheet is plotted, as the
+/// commercial application does: while a layout plots it is the current
+/// layout, so a field reading `CTAB` (`%<\AcVar ctab>%`, a title block's
+/// sheet number) shows that layout's name and not the tab that was open when
+/// the plot started.
+/// `block` is the layout's block record. Returns the hosts whose text changed.
+pub fn stamp_layout_plot_fields(
+    document: &mut Document,
+    layout: &str,
+    block: Handle,
+) -> Vec<Handle> {
+    // Only a field that reads CTAB depends on which sheet is plotting; skip
+    // the snapshot below for every other drawing.
+    let reads_ctab = document
+        .fields
+        .values()
+        .any(|field| field.code.to_ascii_lowercase().contains("ctab"));
+    if !reads_ctab || fieldeval(document) & 4 == 0 {
+        return Vec::new();
+    }
+    // The sheet's own entities, the attributes of its inserts and, as the
+    // commercial application evaluates them, the entities of every block
+    // those inserts reach (a title block keeps its sheet number as text in
+    // its definition).
+    let mut hosts = Vec::new();
+    let mut owners = vec![block];
+    let mut seen = std::collections::HashSet::from([block]);
+    while let Some(owner) = owners.pop() {
+        for entity in document.entities() {
+            if entity.common().owner_handle != owner {
+                continue;
+            }
+            hosts.push(entity.common().handle);
+            if let document::EntityType::Insert(insert) = entity {
+                hosts.extend(insert.attributes.iter().map(|a| a.common.handle));
+                if let Some(record) = document.block_records.get(&insert.block_name) {
+                    if seen.insert(record.handle) {
+                        owners.push(record.handle);
+                    }
+                }
+            }
+        }
+    }
+    if hosts.is_empty() {
+        return Vec::new();
+    }
+    let snapshot = document.clone();
+    let context = PlotContext(OcsFieldContext(Some(&snapshot)), Some(layout));
+    document.update_fields(&context, 4, Some(&hosts)).0
+}
+
+/// The app context while a plot is produced; the layout, when given, is the
+/// sheet being plotted and answers `CTAB`.
+struct PlotContext<'a>(OcsFieldContext<'a>, Option<&'a str>);
 
 impl FieldContext for PlotContext<'_> {
     fn now_julian(&self) -> f64 {
@@ -786,7 +838,10 @@ impl FieldContext for PlotContext<'_> {
         self.0.login()
     }
     fn getvar(&self, name: &str) -> Option<String> {
-        self.0.getvar(name)
+        match self.1 {
+            Some(layout) if name.trim().eq_ignore_ascii_case("ctab") => Some(layout.to_string()),
+            _ => self.0.getvar(name),
+        }
     }
     fn file_size(&self) -> Option<u64> {
         self.0.file_size()
@@ -873,6 +928,94 @@ mod tests {
         );
         update_fields(&mut document, 32, None);
         assert_eq!(missing, shown(&document, host));
+    }
+
+    fn layout_block(document: &Document, layout: Handle) -> Handle {
+        match document.objects.get(&layout) {
+            Some(document::objects::ObjectType::Layout(l)) => l.block_record,
+            other => panic!("expected a layout, got {other:?}"),
+        }
+    }
+
+    /// A title block's `%<\AcVar ctab>%` shows the sheet being plotted (as
+    /// the commercial application plots it), not the tab that was open when the plot began; the
+    /// fields of the other sheets are left alone.
+    #[test]
+    fn a_ctab_field_plots_as_the_name_of_its_sheet() {
+        let mut document = Document::new();
+        let sheet_06 = document.add_layout("06").unwrap();
+        document.add_layout("07").unwrap();
+        let block_06 = layout_block(&document, sheet_06);
+        let mut hosts = Vec::new();
+        for layout in ["06", "07"] {
+            let host = document
+                .add_entity_to_layout(EntityType::MText(Box::new(MText::new())), layout)
+                .unwrap();
+            set_text_field(
+                &mut document,
+                host,
+                Some((r"\AcVar ctab".into(), vec![])),
+                "Model",
+            );
+            hosts.push(host);
+        }
+        let changed = stamp_layout_plot_fields(&mut document, "06", block_06);
+        assert_eq!(changed, vec![hosts[0]]);
+        assert_eq!(shown(&document, hosts[0]), "06");
+        assert_eq!(shown(&document, hosts[1]), "Model");
+    }
+
+    /// A title block that keeps the sheet number as text in its definition
+    /// (not as an attribute) shows the plotting sheet too: the field is
+    /// reached through the sheet's insert, and through a nested one.
+    #[test]
+    fn a_ctab_field_in_a_title_block_definition_plots_as_its_sheet() {
+        use document::entities::{Insert, Text};
+        use document::types::Vector3;
+        let mut document = Document::new();
+        let sheet_06 = document.add_layout("06").unwrap();
+        let block_06 = layout_block(&document, sheet_06);
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "STAMP",
+            Vector3::new(0.0, 0.0, 0.0),
+            &[EntityType::Text(Text::new())],
+        );
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "FRAME",
+            Vector3::new(0.0, 0.0, 0.0),
+            &[EntityType::Insert(Insert::new(
+                "STAMP",
+                Vector3::new(0.0, 0.0, 0.0),
+            ))],
+        );
+        let text = document
+            .entities_in_block("STAMP")
+            .find_map(|entity| match entity {
+                EntityType::Text(t) => Some(t.common.handle),
+                _ => None,
+            })
+            .expect("title block text");
+        set_text_field(
+            &mut document,
+            text,
+            Some((r"\AcVar ctab".into(), vec![])),
+            "Model",
+        );
+        document
+            .add_entity_to_layout(
+                EntityType::Insert(Insert::new("FRAME", Vector3::new(0.0, 0.0, 0.0))),
+                "06",
+            )
+            .unwrap();
+
+        let changed = stamp_layout_plot_fields(&mut document, "06", block_06);
+        assert_eq!(changed, vec![text]);
+        match document.get_entity(text) {
+            Some(EntityType::Text(t)) => assert_eq!(t.value, "06"),
+            other => panic!("expected the Text, got {other:?}"),
+        }
     }
 
     /// Existing behavior: `\AcVar <Name>` keeps resolving summary fields.

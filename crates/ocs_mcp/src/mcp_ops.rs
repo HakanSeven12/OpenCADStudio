@@ -562,6 +562,28 @@ pub static PLUGIN_PANEL_ACTION: OpDef = OpDef {
     example: r#"{"op":"plugin_panel_action","panel_id":"acme:tree","element":7,"kind":"node_activated"}"#,
 };
 
+pub static PLUGIN_COMMAND: OpDef = OpDef {
+    name: "plugin_command",
+    doc: "Run one declared HostOp command of a loaded plugin (api v47): the arguments are validated against the command's schema, the operation runs under the declaring plugin's identity (its write capabilities apply) inside the command's undo step. A Command kind is refused - the plugin carries it out itself through the dispatch (op run). List what is declared with plugin_commands.",
+    batchable: false,
+    params: &[
+        req("plugin_id", Ty::Str, "Id of the plugin that declares the command."),
+        req(
+            "command",
+            Ty::Str,
+            "The command's declared id, as plugin_commands lists it.",
+        ),
+        opt(
+            "args",
+            Ty::Raw(r#"{"type":"object","additionalProperties":true}"#),
+            "Arguments checked against the command's declared input schema; {} when the schema needs none.",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"plugin_command","plugin_id":"test.civil.plugin","command":"test.make_point","args":{"kind":"cogo_point"}}"#,
+};
+
 pub static PANEL_INPUT: OpDef = OpDef {
     name: "panel_input",
     doc: "Edit one native dock-panel field. Changes only the UI draft; records and geometry are not written.",
@@ -2074,6 +2096,7 @@ pub static OPS: &[&OpDef] = &[
     &PANEL_BUTTON,
     &PANEL_ACTION,
     &PLUGIN_PANEL_ACTION,
+    &PLUGIN_COMMAND,
     &ACTION,
     &EMBED_IMAGE,
     &DGN_IMPORT,
@@ -2781,4 +2804,32 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
         return Ok(ValidationResult { warnings });
     }
     validate_request(request, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hand-kept indexes must name ops the catalog knows. Read ops live
+    /// in `mcp::READ_OPS` (served by the read tool) even when they have no
+    /// `OpDef` in OPS, which holds the execute-side catalog.
+    #[test]
+    fn the_op_catalog_and_its_indexes_agree() {
+        let names: std::collections::HashSet<&str> = OPS.iter().map(|op| op.name).collect();
+        assert_eq!(names.len(), OPS.len(), "an op is listed twice in OPS");
+        let known = |name: &str| names.contains(name) || crate::mcp::READ_OPS.contains(&name);
+        for op in BATCHABLE_READ_OPS {
+            assert!(known(op), "BATCHABLE_READ_OPS names unknown op '{op}'");
+        }
+        for descriptor in crate::mcp_intent::DESCRIPTORS {
+            if let Some(op) = descriptor.op {
+                assert!(
+                    known(op.name),
+                    "intent '{}' names unknown op '{}'",
+                    descriptor.name,
+                    op.name
+                );
+            }
+        }
+    }
 }

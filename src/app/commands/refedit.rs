@@ -318,6 +318,7 @@ impl OpenCADStudio {
             handle_watermark: document.next_handle().max(document.header.handle_seed),
             xref_path,
             lock,
+            hidden_insert: (chain.len() == 1).then(|| chain[0].insert),
             names: RefEditNames::default(),
         };
         let copies: Vec<EntityType> = extracted
@@ -343,6 +344,7 @@ impl OpenCADStudio {
             temp_handles.push(self.tabs[i].scene.add_entity(entity));
         }
         session.temp_handles = temp_handles.clone();
+        self.tabs[i].scene.set_refedit_hidden(session.hidden_insert);
         self.tabs[i].refedit_session = Some(Box::new(session));
         self.tabs[i].refedit_closed.clear();
         // Fade everything outside the working set by XFADECTL. (#136)
@@ -579,6 +581,7 @@ impl OpenCADStudio {
         self.tabs[i].refedit_closed.push(session);
         self.tabs[i].scene.session.visibility.refedit_lock = false;
         self.tabs[i].scene.set_refedit_keep(None);
+        self.tabs[i].scene.set_refedit_hidden(None);
         self.tabs[i].scene.session.deselect_all();
         self.tabs[i].dirty = true;
     }
@@ -711,6 +714,7 @@ impl OpenCADStudio {
                         .filter(|h| session.in_working_set(*h))
                         .collect();
                     self.tabs[i].scene.session.visibility.refedit_lock = session.lock;
+                    self.tabs[i].scene.set_refedit_hidden(session.hidden_insert);
                     self.tabs[i].refedit_session = Some(Box::new(session));
                     self.tabs[i].scene.set_refedit_keep(Some(keep));
                 }
@@ -724,6 +728,7 @@ impl OpenCADStudio {
                     }
                     self.tabs[i].scene.session.visibility.refedit_lock = false;
                     self.tabs[i].scene.set_refedit_keep(None);
+                    self.tabs[i].scene.set_refedit_hidden(None);
                 }
             }
             _ => {}

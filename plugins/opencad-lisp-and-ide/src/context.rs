@@ -12,7 +12,9 @@ pub enum WorkerMsg {
 }
 
 thread_local! {
-    static ACTIVE_HOST: RefCell<Option<*mut (dyn HostApi + 'static)>> = const { RefCell::new(None) };
+    static ACTIVE_HOST: std::cell::Cell<Option<*mut (dyn HostApi + 'static)>> = const { std::cell::Cell::new(None) };
+    static IN_DIRECT_WITH_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static IN_HOST_CALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ACTIVE_INTERACTIVE: RefCell<Option<Arc<LispInteractiveBridge>>> = const { RefCell::new(None) };
     static WORKER_TX: RefCell<Option<std::sync::mpsc::Sender<WorkerMsg>>> = const { RefCell::new(None) };
     static SENDER: RefCell<Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>> = const { RefCell::new(None) };
@@ -24,6 +26,53 @@ static GLOBAL_SENDER: std::sync::Mutex<Option<Arc<dyn ocs_plugin_api::host::Plug
     std::sync::Mutex::new(None);
 
 static ACTIVE_TAB_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// RAII guard marking that the current thread is executing a synchronous host callback
+/// forwarded from the LISP worker (`WorkerMsg::HostCall`).
+pub struct HostCallGuard(bool);
+
+impl HostCallGuard {
+    pub fn enter() -> Self {
+        let prev = IN_HOST_CALL.with(|c| c.replace(true));
+        HostCallGuard(prev)
+    }
+}
+
+impl Drop for HostCallGuard {
+    fn drop(&mut self) {
+        IN_HOST_CALL.with(|c| c.set(self.0));
+    }
+}
+
+pub fn is_in_host_call() -> bool {
+    IN_HOST_CALL.with(|c| c.get())
+}
+
+type AsyncOutputItem = (
+    Arc<dyn ocs_plugin_api::host::PluginRequestSender>,
+    ocs_plugin_api::ipc::protocol::PluginRequest,
+);
+
+pub(crate) fn send_debug_host_async(
+    sender: Arc<dyn ocs_plugin_api::host::PluginRequestSender>,
+    req: ocs_plugin_api::ipc::protocol::PluginRequest,
+) {
+    static OUTPUT_TX: std::sync::OnceLock<std::sync::mpsc::Sender<AsyncOutputItem>> =
+        std::sync::OnceLock::new();
+    let tx = OUTPUT_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<AsyncOutputItem>();
+        std::thread::Builder::new()
+            .name("opencad-lisp-output".to_string())
+            .spawn(move || {
+                while let Ok((s, r)) = rx.recv() {
+                    let _ = s.post(r);
+                }
+            })
+            .expect("spawn opencad-lisp-output thread");
+        tx
+    });
+    let _ = tx.send((sender, req));
+}
 
 pub fn set_thread_tab_id(tab_id: Option<u64>) {
     THREAD_TAB_ID.with(|cell| cell.set(tab_id));
@@ -42,11 +91,11 @@ pub fn get_active_tab_id() -> u64 {
 }
 
 pub fn set_global_sender(sender: Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>) {
-    *GLOBAL_SENDER.lock().unwrap() = sender;
+    *GLOBAL_SENDER.lock().unwrap_or_else(|e| e.into_inner()) = sender;
 }
 
 pub fn get_global_sender() -> Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>> {
-    GLOBAL_SENDER.lock().unwrap().clone()
+    GLOBAL_SENDER.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn set_worker_tx(tx: Option<std::sync::mpsc::Sender<WorkerMsg>>) {
@@ -83,36 +132,41 @@ pub fn set_active_interactive(bridge: Option<Arc<LispInteractiveBridge>>) {
     });
 }
 
-/// RAII guard that sets the active `HostApi` for the duration of a command dispatch.
-pub struct HostGuard;
+/// RAII guard that sets the active `HostApi` for the duration of a command dispatch
+/// and restores any outer guard's host pointer and tab ID on drop.
+pub struct HostGuard {
+    prev_host: Option<*mut (dyn HostApi + 'static)>,
+    prev_tab_id: Option<u64>,
+}
 
 impl HostGuard {
     pub fn new(host: &mut dyn HostApi) -> Self {
         let tid = host.tab_id();
-        set_thread_tab_id(Some(tid));
+        let prev_tab_id = THREAD_TAB_ID.with(|cell| cell.replace(Some(tid)));
         if tid != 0 {
             ACTIVE_TAB_ID.store(tid, std::sync::atomic::Ordering::SeqCst);
         }
-        ACTIVE_HOST.with(|cell| {
-            // SAFETY: `HostGuard` clears `ACTIVE_HOST` on `Drop`, so the erased pointer
-            // never outlives the caller's `&mut dyn HostApi` borrow.
-            let erased: *mut (dyn HostApi + 'static) =
-                unsafe { std::mem::transmute(host as *mut dyn HostApi) };
-            *cell.borrow_mut() = Some(erased);
-        });
-        HostGuard
+        // SAFETY: `HostGuard` restores `prev_host` on `Drop`, so the erased pointer
+        // never outlives the caller's `&mut dyn HostApi` borrow.
+        let erased: *mut (dyn HostApi + 'static) =
+            unsafe { std::mem::transmute(host as *mut dyn HostApi) };
+        let prev_host = ACTIVE_HOST.with(|cell| cell.replace(Some(erased)));
+        HostGuard {
+            prev_host,
+            prev_tab_id,
+        }
     }
 }
 
 impl Drop for HostGuard {
     fn drop(&mut self) {
-        set_thread_tab_id(None);
-        ACTIVE_HOST.with(|cell| {
-            *cell.borrow_mut() = None;
-        });
-        ACTIVE_INTERACTIVE.with(|cell| {
-            *cell.borrow_mut() = None;
-        });
+        set_thread_tab_id(self.prev_tab_id);
+        ACTIVE_HOST.with(|cell| cell.set(self.prev_host));
+        if self.prev_host.is_none() {
+            ACTIVE_INTERACTIVE.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+        }
     }
 }
 
@@ -206,16 +260,14 @@ impl HostApi for DebugHost {
     fn add_entity(&mut self, entity: ocs_plugin_api::host::EntityType) -> ocs_plugin_api::host::Handle {
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
-            match s.request(PluginRequest::AddEntity(entity.clone())) {
-                Ok(PluginResponse::Handle(h)) => {
-                    let _ = s.request(PluginRequest::SetDirty);
-                    let _ = s.request(PluginRequest::BumpGeometry);
-                    // SAFETY: `&mut self` guarantees exclusive access to invalidate the cached doc.
-                    unsafe { *self.doc.get() = None; }
-                    return h;
-                }
-                _ => {}
+            if let Ok(PluginResponse::Handle(h)) = s.request(PluginRequest::AddEntity(entity.clone())) {
+                let _ = s.request(PluginRequest::SetDirty);
+                let _ = s.request(PluginRequest::BumpGeometry);
+                // SAFETY: `&mut self` guarantees exclusive access to invalidate the cached doc.
+                unsafe { *self.doc.get() = None; }
+                return h;
             }
+            return ocs_plugin_api::host::Handle::NULL;
         }
         let doc = self.ensure_doc();
         doc.add_entity(entity).unwrap_or_default()
@@ -226,15 +278,14 @@ impl HostApi for DebugHost {
         }
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
-            match s.request(PluginRequest::AddEntities(entities.clone())) {
-                Ok(PluginResponse::Handles(hs)) => {
-                    let _ = s.request(PluginRequest::SetDirty);
-                    let _ = s.request(PluginRequest::BumpGeometry);
-                    unsafe { *self.doc.get() = None; }
-                    return hs;
-                }
-                _ => {}
+            let len = entities.len();
+            if let Ok(PluginResponse::Handles(hs)) = s.request(PluginRequest::AddEntities(entities)) {
+                let _ = s.request(PluginRequest::SetDirty);
+                let _ = s.request(PluginRequest::BumpGeometry);
+                unsafe { *self.doc.get() = None; }
+                return hs;
             }
+            return vec![ocs_plugin_api::host::Handle::NULL; len];
         }
         let doc = self.ensure_doc();
         entities.into_iter().map(|e| doc.add_entity(e).unwrap_or_default()).collect()
@@ -242,15 +293,13 @@ impl HostApi for DebugHost {
     fn update_entity(&mut self, entity: ocs_plugin_api::host::EntityType) -> bool {
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
-            match s.request(PluginRequest::UpdateEntity(entity.clone())) {
-                Ok(PluginResponse::Bool(b)) => {
-                    let _ = s.request(PluginRequest::SetDirty);
-                    let _ = s.request(PluginRequest::BumpGeometry);
-                    unsafe { *self.doc.get() = None; }
-                    return b;
-                }
-                _ => {}
+            if let Ok(PluginResponse::Bool(b)) = s.request(PluginRequest::UpdateEntity(entity)) {
+                let _ = s.request(PluginRequest::SetDirty);
+                let _ = s.request(PluginRequest::BumpGeometry);
+                unsafe { *self.doc.get() = None; }
+                return b;
             }
+            return false;
         }
         // No host connection (standalone / offline): replace in the local document.
         let handle = entity.common().handle;
@@ -336,7 +385,12 @@ impl HostApi for DebugHost {
             let _ = s.request(PluginRequest::BumpGeometry);
         }
     }
-    fn read_record(&self, _handle: ocs_plugin_api::host::Handle, _app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> { None }
+    fn read_record(&self, handle: ocs_plugin_api::host::Handle, app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> {
+        if self.sender.is_some() {
+            return None;
+        }
+        self.document().get_entity(handle)?.common().extended_data.get_record(app_name)
+    }
     fn write_record(&mut self, handle: ocs_plugin_api::host::Handle, record: ocs_plugin_api::host::codec::xdata::ExtendedDataRecord) -> bool {
         use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
         match &self.sender {
@@ -344,7 +398,23 @@ impl HostApi for DebugHost {
                 s.request(PluginRequest::WriteRecord { handle, record }),
                 Ok(PluginResponse::Bool(true))
             ),
-            None => true,
+            // No host: keep the record in the local drawing, and the application name
+            // in its table, as the host does.
+            None => {
+                let doc = self.ensure_doc();
+                if !doc.app_ids.contains(&record.application_name) {
+                    let mut app = ocs_plugin_api::host::codec::tables::AppId::new(&record.application_name);
+                    app.handle = doc.allocate_handle();
+                    let _ = doc.app_ids.add(app);
+                }
+                match doc.get_entity_mut(handle) {
+                    Some(entity) => {
+                        entity.common_mut().extended_data.upsert_record(record);
+                        true
+                    }
+                    None => false,
+                }
+            }
         }
     }
     fn remove_record(&mut self, handle: ocs_plugin_api::host::Handle, app_name: &str) -> bool {
@@ -387,37 +457,28 @@ impl HostApi for DebugHost {
     }
     fn push_info(&mut self, msg: &str) {
         if let Some(s) = &self.sender {
-            let msg = msg.to_string();
-            let s = s.clone();
-            std::thread::spawn(move || {
-                use ocs_plugin_api::ipc::protocol::PluginRequest;
-                let _ = s.request(PluginRequest::PushInfo(msg));
-            });
+            use ocs_plugin_api::ipc::protocol::PluginRequest;
+            send_debug_host_async(s.clone(), PluginRequest::PushInfo(msg.to_string()));
         } else {
             println!("[INFO] {}", msg);
         }
     }
     fn push_output(&mut self, msg: &str) {
-        self.captured_output.lock().unwrap().push(msg.to_string());
+        self.captured_output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(msg.to_string());
         if let Some(s) = &self.sender {
-            let msg = msg.to_string();
-            let s = s.clone();
-            std::thread::spawn(move || {
-                use ocs_plugin_api::ipc::protocol::PluginRequest;
-                let _ = s.request(PluginRequest::PushOutput(msg));
-            });
+            use ocs_plugin_api::ipc::protocol::PluginRequest;
+            send_debug_host_async(s.clone(), PluginRequest::PushOutput(msg.to_string()));
         } else {
             println!("[OUTPUT] {}", msg);
         }
     }
     fn push_error(&mut self, msg: &str) {
         if let Some(s) = &self.sender {
-            let msg = msg.to_string();
-            let s = s.clone();
-            std::thread::spawn(move || {
-                use ocs_plugin_api::ipc::protocol::PluginRequest;
-                let _ = s.request(PluginRequest::PushError(msg));
-            });
+            use ocs_plugin_api::ipc::protocol::PluginRequest;
+            send_debug_host_async(s.clone(), PluginRequest::PushError(msg.to_string()));
         } else {
             println!("[ERROR] {}", msg);
         }
@@ -704,18 +765,31 @@ pub fn with_host<F, R: Send>(f: F) -> Result<R, &'static str>
 where
     F: FnOnce(&mut dyn HostApi) -> R + Send,
 {
-    // 1. Direct host access (if running directly on main thread)
-    let has_direct = ACTIVE_HOST.with(|cell| cell.borrow().is_some());
-    if has_direct {
-        return ACTIVE_HOST.with(|cell| {
-            if let Some(ptr) = *cell.borrow() {
-                // SAFETY: `ptr` is valid for the lifetime of the enclosing `HostGuard` on this thread.
-                let host = unsafe { &mut *ptr };
-                Ok(f(host))
-            } else {
-                Err("No active OpenCAD Studio host session")
+    // 1. Direct host access (if running directly on main thread): take/restore the
+    // pointer so re-entrant `with_host` calls cannot alias `&mut dyn HostApi`.
+    if let Some(ptr) = ACTIVE_HOST.with(|cell| cell.take()) {
+        struct RestoreHost {
+            ptr: *mut (dyn HostApi + 'static),
+            prev_in_direct: bool,
+        }
+        impl Drop for RestoreHost {
+            fn drop(&mut self) {
+                IN_DIRECT_WITH_HOST.with(|c| c.set(self.prev_in_direct));
+                ACTIVE_HOST.with(|cell| cell.set(Some(self.ptr)));
             }
-        });
+        }
+        let prev_in_direct = IN_DIRECT_WITH_HOST.with(|c| c.replace(true));
+        let _restore = RestoreHost {
+            ptr,
+            prev_in_direct,
+        };
+        // SAFETY: `ptr` is valid for the lifetime of the enclosing `HostGuard` on this thread,
+        // and taking it from `ACTIVE_HOST` guarantees exclusive mutable access during `f`.
+        let host = unsafe { &mut *ptr };
+        return Ok(f(host));
+    }
+    if IN_DIRECT_WITH_HOST.with(|c| c.get()) {
+        return Err("Re-entrant with_host call while direct HostApi is already borrowed");
     }
 
     // 2. Debug worker thread fallback (using sender or standalone host)
@@ -740,19 +814,28 @@ where
     // 4. Worker thread forwarding to main thread
     let tx_opt = WORKER_TX.with(|cell| cell.borrow().clone());
     if let Some(tx) = tx_opt {
+        struct TaskBox<F, R> {
+            // `f` MUST be declared before `resp_tx` so on drop `f` drops before `resp_tx`.
+            f: Arc<std::sync::Mutex<Option<F>>>,
+            resp_tx: std::sync::mpsc::Sender<R>,
+        }
         let (resp_tx, resp_rx) = std::sync::mpsc::channel();
-        let f_cell = std::sync::Arc::new(std::sync::Mutex::new(Some(f)));
-        let f_clone = std::sync::Arc::clone(&f_cell);
+        let f_cell = Arc::new(std::sync::Mutex::new(Some(f)));
+        let task_box = TaskBox {
+            f: Arc::clone(&f_cell),
+            resp_tx,
+        };
         let task: Box<dyn FnMut(&mut dyn HostApi) + Send> = Box::new(move |host: &mut dyn HostApi| {
-            if let Some(func) = f_clone.lock().unwrap().take() {
+            let maybe_func = task_box.f.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(func) = maybe_func {
                 let res = func(host);
-                let _ = resp_tx.send(res);
+                let _ = task_box.resp_tx.send(res);
             }
         });
 
         // Erase lifetime for channel transport.
         // SAFETY: We synchronously block on resp_rx.recv() below, ensuring task has finished
-        // before with_host returns and before any captured references expire.
+        // and any captured references have been dropped before with_host returns.
         let erased_task: HostTask = unsafe { std::mem::transmute(task) };
 
         if tx.send(WorkerMsg::HostCall(erased_task)).is_ok() {
@@ -763,7 +846,7 @@ where
         // Channel closed (e.g. main thread finished dispatch loop after start_interactive).
         // Clear WORKER_TX so subsequent calls fall through to step 4.
         WORKER_TX.with(|cell| *cell.borrow_mut() = None);
-        if let Some(func) = f_cell.lock().unwrap().take() {
+        if let Some(func) = f_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
             if let Some(sender) = get_global_sender() {
                 let mut host = DebugHost::new(Some(sender));
                 return Ok(func(&mut host));
@@ -797,6 +880,12 @@ fn start_interactive_bridge(
         return Ok(bridge);
     }
 
+    let tx_opt = WORKER_TX.with(|cell| cell.borrow().clone());
+    let has_direct_host = ACTIVE_HOST.with(|cell| cell.get().is_some());
+    if tx_opt.is_none() && !has_direct_host {
+        return Err("Interactive input is unavailable in headless/background context".to_string());
+    }
+
     let (base_handle, doc_snapshot) = with_host(|h| {
         let next = h.document().next_handle();
         let snapshot = h.document().clone();
@@ -809,11 +898,6 @@ fn start_interactive_bridge(
     };
     let bridge_clone = Arc::clone(&bridge);
 
-    ACTIVE_INTERACTIVE.with(|cell| {
-        *cell.borrow_mut() = Some(bridge_clone);
-    });
-
-    let tx_opt = WORKER_TX.with(|cell| cell.borrow().clone());
     if let Some(tx) = tx_opt {
         tx.send(WorkerMsg::InteractiveStarted(cmd))
             .map_err(|e| e.to_string())?;
@@ -822,6 +906,10 @@ fn start_interactive_bridge(
             h.start_interactive(cmd);
         }).map_err(|e| e.to_string())?;
     }
+
+    ACTIVE_INTERACTIVE.with(|cell| {
+        *cell.borrow_mut() = Some(bridge_clone);
+    });
 
     Ok(bridge)
 }
@@ -847,4 +935,80 @@ pub fn ensure_interactive(initial_prompt: &str, is_entity_pick: bool) -> Result<
 /// Ensure an interactive bridge with an initial modal dialog is active.
 pub fn ensure_interactive_dialog(initial_prompt: &str, dialog: ocs_plugin_api::dialog::DialogDef) -> Result<Arc<LispInteractiveBridge>, String> {
     start_interactive_bridge(initial_prompt, crate::interactive::InteractionMode::Point, Some(dialog))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reentrant_with_host_does_not_alias_and_nested_guard_restores_outer() {
+        let mut outer = DebugHost::new(None);
+        let mut inner = DebugHost::new(None);
+
+        {
+            let _outer_guard = HostGuard::new(&mut outer);
+            with_host(|h| {
+                h.push_output("step1-outer");
+                // While `with_host` holds the outer pointer, re-entrant `with_host` must not alias it.
+                assert!(with_host(|_| ()).is_err());
+
+                let _inner_guard = HostGuard::new(&mut inner);
+                with_host(|ih| ih.push_output("step2-inner")).unwrap();
+            })
+            .unwrap();
+
+            // Nested HostGuard without an active `with_host` borrow must also restore `outer`.
+            {
+                let _inner_guard = HostGuard::new(&mut inner);
+                with_host(|ih| ih.push_output("step3-inner")).unwrap();
+            }
+            with_host(|h| h.push_output("step4-outer")).unwrap();
+        }
+
+        assert_eq!(
+            outer.captured_output.lock().unwrap().as_slice(),
+            &["step1-outer", "step4-outer"]
+        );
+        assert_eq!(
+            inner.captured_output.lock().unwrap().as_slice(),
+            &["step2-inner", "step3-inner"]
+        );
+    }
+
+    #[test]
+    fn debug_host_output_preserves_fifo_order_without_spawning_threads_per_call() {
+        use ocs_plugin_api::host::{PluginRequestError, PluginRequestSender};
+        use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+        use std::sync::Mutex;
+
+        struct OrderSender {
+            seen: Arc<Mutex<Vec<String>>>,
+        }
+        impl PluginRequestSender for OrderSender {
+            fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError> {
+                if let PluginRequest::PushOutput(s) = req {
+                    self.seen.lock().unwrap().push(s);
+                }
+                Ok(PluginResponse::Ok)
+            }
+        }
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sender: Arc<dyn PluginRequestSender> = Arc::new(OrderSender {
+            seen: Arc::clone(&seen),
+        });
+        let mut host = DebugHost::new(Some(sender));
+        for i in 0..100 {
+            host.push_output(&format!("line-{i}"));
+        }
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while seen.lock().unwrap().len() < 100 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let got = seen.lock().unwrap().clone();
+        let expected: Vec<String> = (0..100).map(|i| format!("line-{i}")).collect();
+        assert_eq!(got, expected);
+    }
 }

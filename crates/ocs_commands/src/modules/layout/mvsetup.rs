@@ -291,9 +291,12 @@ impl CadCommand for MvsetupCommand {
                 let count = if text.is_empty() {
                     2
                 } else {
-                    text.parse::<u32>()
-                        .ok()
-                        .filter(|count| (1..=100).contains(count))?
+                    crate::entities::entry::parse_entry(
+                        text,
+                        crate::entities::entry::EntryKind::Count,
+                    )
+                    .ok()
+                    .filter(|count| (1.0..=100.0).contains(count))? as u32
                 };
                 if self.step == Step::Columns {
                     self.columns = count;
@@ -390,3 +393,19 @@ impl crate::command::EntityPickOptions for MvsetupCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["MVSETUP"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// MVSETUP reads its columns and rows as counts.
+    #[test]
+    fn mvsetup_reads_counts() {
+        let mut command = MvsetupCommand::new(None, ((0.0, 0.0), (100.0, 100.0)));
+        command.step = Step::Columns;
+        let _ = command.on_text_input("=2*3");
+        assert_eq!(command.columns, 6);
+        command.step = Step::Rows;
+        assert!(command.on_text_input("2.5").is_none(), "not a whole number");
+    }
+}

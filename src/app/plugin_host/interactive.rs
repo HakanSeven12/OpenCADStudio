@@ -12,7 +12,25 @@ fn plugin_input_kind_to_host(
             crate::command::InputKind::SingleToken
         }
         ocs_plugin_api::host::InteractiveInputKind::FreeText => crate::command::InputKind::FreeText,
+        ocs_plugin_api::host::InteractiveInputKind::Number(_) => {
+            crate::command::InputKind::SingleToken
+        }
     }
+}
+
+/// The text a plugin's step receives: at a number step, the typed text read
+/// with the entry reader for its kind, as the plain number. Text that does
+/// not read as one (a keyword the plugin offers) is handed on as typed, so
+/// the plugin's own check answers it.
+fn plugin_step_text(kind: ocs_plugin_api::host::InteractiveInputKind, text: &str) -> String {
+    use crate::entities::entry::{parse_entry, EntryKind};
+    use ocs_plugin_api::host::{InteractiveInputKind, NumberKind};
+    let entry_kind = match kind {
+        InteractiveInputKind::Number(NumberKind::Real) => EntryKind::Scalar,
+        InteractiveInputKind::Number(NumberKind::Integer) => EntryKind::Count,
+        _ => return text.to_string(),
+    };
+    parse_entry(text, entry_kind).map_or_else(|_| text.to_string(), |n| n.to_string())
 }
 
 /// Bridges a plugin's [`InteractiveCommand`](ocs_plugin_api::host::InteractiveCommand)
@@ -84,9 +102,13 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         if !self.input_kind().wants_text() {
             return None;
         }
+        let kind =
+            crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
+                .unwrap_or_default();
+        let text = plugin_step_text(kind, text);
         Some(
             crate::plugin::guard("InteractiveCommand::on_text_input", || {
-                self.inner.on_text_input(text)
+                self.inner.on_text_input(&text)
             })
             .map(plugin_step_to_result)
             .unwrap_or(crate::command::CmdResult::Cancel),
@@ -420,7 +442,7 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             return None;
         }
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let ev = InteractiveEvent::TextInput(text.to_string());
+        let ev = InteractiveEvent::TextInput(plugin_step_text(self.input_kind, text));
         Some(self.defer(ev))
     }
 
@@ -556,6 +578,15 @@ impl crate::command::PluginCommand for PluginProcessInteractiveAdapter {
         let Some(event) = self.pending.take() else {
             return crate::command::CmdResult::NeedPoint;
         };
+        // API v52 (stage S09): a pick on an object of a registered kind is
+        // answered as a reference, with the picked element's slot where the
+        // host can name one; every other pick keeps the legacy event. The
+        // upgrade reads the drawing behind the step only.
+        let event = crate::plugin::picks::upgrade_pick_event(
+            host.document(),
+            self.process.manifest().api_version,
+            event,
+        );
         let result = self
             .process
             .interactive_event_hosted(host, self.command_id, event)
@@ -727,5 +758,66 @@ impl crate::command::PluginCommand for PluginStepStandIn {
     }
     fn plugin_command_id(&self) -> Option<u64> {
         self.command_id
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::command::CadCommand;
+    use ocs_plugin_api::host::{CommandStep, InteractiveCommand, InteractiveInputKind, NumberKind};
+    use std::sync::{Arc, Mutex};
+
+    /// A plugin step of `kind` that keeps the text it is handed.
+    struct Step {
+        kind: InteractiveInputKind,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl InteractiveCommand for Step {
+        fn prompt(&self) -> String {
+            "Enter number:".into()
+        }
+        fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+            CommandStep::NeedPoint
+        }
+        fn input_kind(&self) -> InteractiveInputKind {
+            self.kind
+        }
+        fn on_text_input(&mut self, text: &str) -> CommandStep {
+            self.seen.lock().unwrap().push(text.to_string());
+            CommandStep::NeedPoint
+        }
+        fn on_enter(&mut self) -> CommandStep {
+            CommandStep::Done
+        }
+    }
+
+    fn handed_on(kind: InteractiveInputKind, typed: &str) -> String {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut adapter = PluginInteractiveAdapter {
+            inner: Box::new(Step {
+                kind,
+                seen: Arc::clone(&seen),
+            }),
+        };
+        let _ = adapter.on_text_input(typed);
+        let text = seen.lock().unwrap().pop();
+        text.expect("the plugin is handed the text")
+    }
+
+    #[test]
+    fn a_number_step_hands_the_plugin_the_number_it_reads() {
+        let real = InteractiveInputKind::Number(NumberKind::Real);
+        let integer = InteractiveInputKind::Number(NumberKind::Integer);
+        assert_eq!(handed_on(real, "=3/2"), "1.5");
+        assert_eq!(handed_on(integer, "=2*3"), "6");
+        // A fraction or a keyword reaches the plugin as typed, for its own
+        // check.
+        assert_eq!(handed_on(integer, "2.5"), "2.5");
+        assert_eq!(handed_on(integer, "=5/2"), "=5/2");
+        assert_eq!(handed_on(real, "Exit"), "Exit");
+        // Other text steps are handed the text unchanged.
+        assert_eq!(handed_on(InteractiveInputKind::SingleToken, "=2*3"), "=2*3");
     }
 }

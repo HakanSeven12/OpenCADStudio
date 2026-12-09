@@ -861,12 +861,7 @@ impl OpenCADStudio {
             let mut pages = Vec::with_capacity(targets.len());
             for name in &targets {
                 let is_model = name.eq_ignore_ascii_case("Model");
-                {
-                    let scene = &mut app.tabs[i].scene;
-                    scene.session.current_layout = name.clone();
-                    scene.session.active_viewport = None;
-                    scene.load_current_layout_state();
-                }
+                app.enter_plot_layout(i, name);
                 let mut page_dialog = request.clone();
                 page_dialog.paper_space = !is_model;
                 if is_model {
@@ -1304,6 +1299,20 @@ impl OpenCADStudio {
                     ("unknown_grip", "Read grips for the entity's grip ids")
                 }
             })?;
+        // A dynamic block parameter grip starts the parameter's point
+        // command, as a press on it in the viewport does; the target point
+        // answers it.
+        if i == self.active_tab
+            && crate::app::block_actions::is_test_grip(grip_id)
+            && self.start_test_action_grip(target, grip_id)
+        {
+            let task = self.feed_command(crate::command::StepInput::Point(glam::DVec3::from_array(to)));
+            if self.tabs[i].active_cmd.is_some() {
+                let _ = self.apply_cmd_result(crate::command::CmdResult::Cancel);
+                return Err(("invalid_point", "The parameter grip refused the point"));
+            }
+            return Ok(task);
+        }
         let edit = self.grip_edit_for_hit(i, target, grip_id, moves_entity, world);
         self.tabs[i].active_grip = Some(edit);
 
@@ -3997,6 +4006,93 @@ impl OpenCADStudio {
                         (K::CropSurface, "layer_list_ok") => D::LayerListOk,
                         (K::CropSurface, "layer_list_cancel") => D::LayerListCancel,
                         (K::CropSurface, "ok") => D::CropOk,
+                        _ => return Err(bad()),
+                    })
+                }
+            }
+            // The Parcel menu: Create Parcels ("site=", "new_site",
+            // "style=", "parcel_layer=", "segment_layer=", "area_label=",
+            // "line_label=", "curve_label=", "auto_labels=on|off",
+            // "erase=on|off", "ok"), Create Right Of Way ("offset=",
+            // "boundary_radius=", "boundary_method=", "alignment_radius=",
+            // "alignment_method=", "ok") and the Parcel Layout Tools
+            // ("tool=<FIXEDLINE|CURVE3|...>", "menu=<curve|slide|pi|union>",
+            // "pick=<menu>:<k>", "expand", "param=<k>:<value>", "undo",
+            // "redo", "pick_site", "pick_style", Site Properties: "site_tab=<k>",
+            // "site_name=", "site_description=", "site_flatten=on|off",
+            // "site_elevation=", "site_tessellation=", "site_line_layer=",
+            // "site_arc_layer=", "site_spiral_layer=", "site_next_auto=",
+            // "site_next_manual=", "site_ok", "site_cancel"). "cancel" closes the window.
+            "parcel_dialog" => {
+                use crate::ui::window::parcel_dialogs::{LayoutMenu, ParcelDialogMsg as D};
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                let menu = |m: &str| match m {
+                    "curve" => Some(LayoutMenu::Curve),
+                    "slide" => Some(LayoutMenu::Slide),
+                    "pi" => Some(LayoutMenu::Pi),
+                    "union" => Some(LayoutMenu::Union),
+                    _ => None,
+                };
+                let palette = matches!(key, "tool" | "menu" | "pick" | "expand" | "param" | "undo" | "redo");
+                let row = !palette && !self.focus_dialog(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelRow);
+                if !palette && !row && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
+                    return Err(failure("no_dialog", "No Parcel menu window is open"));
+                }
+                if key == "cancel" {
+                    Message::CloseModal
+                } else {
+                    let on = value != "off";
+                    Message::ParcelDialog(match key {
+                        "site" => D::Site(value.into()),
+                        "new_site" => D::NewSite,
+                        "pick_site" => D::PickSite,
+                        "pick_style" => D::PickStyle,
+                        "site_tab" => D::SiteTab(value.parse().map_err(|_| bad())?),
+                        "site_name" => D::SiteName(value.into()),
+                        "site_description" => D::SiteDescription(value.into()),
+                        "site_flatten" => D::SiteDisplay(if on { crate::t!("Flatten to elevation") } else { crate::t!("Use elevation") }.into_owned()),
+                        "site_elevation" => D::SiteElevation(value.into()),
+                        "site_tessellation" => D::SiteTessellation(value.into()),
+                        "site_line_layer" => D::SiteLineLayer(value.into()),
+                        "site_arc_layer" => D::SiteArcLayer(value.into()),
+                        "site_spiral_layer" => D::SiteSpiralLayer(value.into()),
+                        "site_next_auto" => D::SiteNextAuto(value.into()),
+                        "site_next_manual" => D::SiteNextManual(value.into()),
+                        "site_ok" => D::SiteOk,
+                        "site_cancel" => D::SiteCancel,
+                        "style" => D::Style(value.into()),
+                        "parcel_layer" => D::ParcelLayer(value.into()),
+                        "segment_layer" => D::SegmentLayer(value.into()),
+                        "area_label" => D::AreaLabel(value.into()),
+                        "line_label" => D::LineLabel(value.into()),
+                        "curve_label" => D::CurveLabel(value.into()),
+                        "auto_labels" => D::AutoLabels(on),
+                        "erase" => D::Erase(on),
+                        "ok" if row => D::RowOk,
+                        "ok" => D::Ok,
+                        "offset" => D::RowOffset(value.into()),
+                        "boundary_radius" => D::RowBoundaryRadius(value.into()),
+                        "boundary_method" => D::RowBoundaryMethod(value.into()),
+                        "alignment_radius" => D::RowAlignmentRadius(value.into()),
+                        "alignment_method" => D::RowAlignmentMethod(value.into()),
+                        "tool" => {
+                            let known = ["CREATE", "FIXEDLINE", "CURVE3", "CURVE2R", "TANGENTS", "SLIDECREATE", "SLIDEEDIT", "SWINGCREATE", "SWINGEDIT", "FREEFORM", "INSERTPI", "DELETEPI", "BREAKPI", "DELETESUB", "UNION", "DISSOLVE", "PICKSUB", "SUBEDITOR"];
+                            D::Tool(known.into_iter().find(|k| k.eq_ignore_ascii_case(value)).ok_or_else(bad)?)
+                        }
+                        "menu" => D::Menu(menu(value).ok_or_else(bad)?),
+                        "pick" => {
+                            let (m, k) = value.split_once(':').ok_or_else(bad)?;
+                            D::MenuPick(menu(m).ok_or_else(bad)?, k.parse().map_err(|_| bad())?)
+                        }
+                        "expand" => D::Expand,
+                        "param" => {
+                            let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                            D::Parameter(k.parse().map_err(|_| bad())?, v.into())
+                        }
+                        "undo" => D::Undo,
+                        "redo" => D::Redo,
                         _ => return Err(bad()),
                     })
                 }

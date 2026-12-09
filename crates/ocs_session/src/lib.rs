@@ -352,6 +352,10 @@ pub struct Visibility {
     pub refedit_keep: Option<HashSet<Handle>>,
     /// REFEDIT locks the objects outside the working set (`refedit_keep`).
     pub refedit_lock: bool,
+    /// The reference REFEDIT checked out: its working copies stand in for
+    /// it, so it is not drawn (an erased copy would leave its original
+    /// behind as a ghost).
+    pub refedit_hidden: Option<Handle>,
 }
 
 impl Visibility {
@@ -365,6 +369,7 @@ impl Visibility {
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,
+            refedit_hidden: None,
             block_visibility_reveal: false,
             block_construction_hidden: Default::default(),
         }

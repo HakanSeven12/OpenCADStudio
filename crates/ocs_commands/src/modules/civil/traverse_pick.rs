@@ -2,7 +2,9 @@
 //! point (a COGO point gives its number, anywhere else its location) and
 //! the polyline "Load from entity" reads.
 
+use super::typed::{degrees, whole};
 use crate::command::{CadCommand, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -117,7 +119,7 @@ impl CadCommand for PolylinePick {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(typed);
         if typed.is_empty() || coordinate {
             return None;
         }
@@ -183,9 +185,14 @@ impl CadCommand for RenumberPrompt {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        match text.trim().parse::<u32>() {
-            Ok(n) if n > 0 => Some(CmdResult::Dispatch(format!("{RENUMBER_PICKED} {} {n}", self.row))),
-            _ => Some(CmdResult::ReportError(crate::t!("Requires a positive integer.").into_owned())),
+        match whole(text).and_then(|n| u32::try_from(n).ok()) {
+            Some(n) if n > 0 => Some(CmdResult::Dispatch(format!(
+                "{RENUMBER_PICKED} {} {n}",
+                self.row
+            ))),
+            _ => Some(CmdResult::ReportError(
+                crate::t!("Requires a positive integer.").into_owned(),
+            )),
         }
     }
 
@@ -244,12 +251,14 @@ impl CadCommand for DirectionPick {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
-        if self.first.is_none() {
-            if let Ok(d) = typed.parse::<f64>() {
+        // A typed point first: with a decimal comma `10,20` also reads as
+        // one number, and at a pick it is the point.
+        let coordinate = is_typed_point(typed);
+        if self.first.is_none() && !coordinate {
+            if let Some(d) = degrees(typed) {
                 return Some(self.back(Some(d)));
             }
         }
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
         if typed.is_empty() || coordinate {
             return None;
         }
@@ -272,5 +281,40 @@ impl CadCommand for DirectionPick {
 
     fn on_escape(&mut self) -> CmdResult {
         self.back(None)
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    fn dispatched(r: Option<CmdResult>) -> String {
+        match r {
+            Some(CmdResult::Dispatch(s)) => s,
+            _ => panic!("nothing handed back"),
+        }
+    }
+
+    #[test]
+    fn a_renumber_takes_arithmetic_and_refuses_a_fraction() {
+        let mut c = RenumberPrompt { row: 3, default: 1 };
+        assert_eq!(
+            dispatched(c.on_text_input("=2*3")),
+            format!("{RENUMBER_PICKED} 3 6")
+        );
+        assert!(matches!(
+            c.on_text_input("2.5"),
+            Some(CmdResult::ReportError(_))
+        ));
+    }
+
+    #[test]
+    fn a_typed_direction_is_in_degrees_unless_it_names_a_unit() {
+        let read = |text: &str| -> f64 {
+            let s = dispatched(DirectionPick::new("obs").on_text_input(text));
+            s.rsplit(' ').next().unwrap().parse().unwrap()
+        };
+        assert_eq!(read("=90/2"), 45.0);
+        assert!((read("100g") - 90.0).abs() < 1e-9);
     }
 }

@@ -7,7 +7,7 @@ use document::types::{Handle, Transform, Vector3};
 use document::xdata::{ExtendedDataRecord, XDataValue};
 
 use crate::entities::common::{
-    center_grip, edit_angle_prop, edit_prop, parse_f64, ro_prop, square_grip,
+    center_grip, edit_angle_prop, edit_prop, parse_prop, ro_prop, square_grip, PropKind,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -1516,7 +1516,7 @@ fn point_cloud_ex_properties(data: &PointCloudExData) -> Vec<PropSection> {
                 plain_row(t!("Insertion point X").as_ref(), "ext_pcx_ix", origin.x),
                 plain_row(t!("Insertion point Y").as_ref(), "ext_pcx_iy", origin.y),
                 plain_row(t!("Insertion point Z").as_ref(), "ext_pcx_iz", origin.z),
-                plain_row(
+                edit_angle_prop(
                     t!("Rotation").as_ref(),
                     "ext_pcx_rotation",
                     rotation.to_degrees(),
@@ -1559,7 +1559,12 @@ fn point_cloud_ex_properties(data: &PointCloudExData) -> Vec<PropSection> {
 /// Writes a point cloud row, after `validate_point_cloud_property` passed
 /// it; a locked cloud takes only its Locked row (the caller sees to that).
 fn apply_point_cloud_ex_prop(data: &mut PointCloudExData, field: &str, value: &str) {
-    let number = parse_f64(value);
+    let kind = match field {
+        "ext_pcx_rotation" => PropKind::Angle,
+        "ext_pcx_scale" => PropKind::Factor,
+        _ => PropKind::Length,
+    };
+    let number = parse_prop(value, kind);
     match field {
         "ext_pcx_name" => data.name = value.to_string(),
         "ext_pcx_locked" => data.locked = is_yes(value),
@@ -1631,7 +1636,9 @@ pub fn set_point_cloud_stylization(data: &mut PointCloudExData, stylization: i16
 
 /// Rejects what the reference rejects before a point cloud row is written.
 pub fn validate_point_cloud_property(field: &str, value: &str) -> Result<(), &'static str> {
-    if field == "ext_pcx_scale" && !parse_f64(value).is_some_and(|scale| scale > 0.0) {
+    if field == "ext_pcx_scale"
+        && !parse_prop(value, PropKind::Factor).is_some_and(|scale| scale > 0.0)
+    {
         return Err("Value must be positive");
     }
     Ok(())
@@ -1731,7 +1738,7 @@ fn civil_properties(data: &document::classes::arch::ArchEntityData, kind: docume
         // template) and is read in `crate::entities::civil::properties`.
         CivilKind::Parcel => {
             let mut props = Vec::new();
-            if let Some((number, _)) = data.parcel_face() {
+            if let Some(number) = data.parcel_entries().map(|e| e.0).or_else(|| data.parcel_face().map(|f| f.0)) {
                 props.push(ro_prop(t!("Number").as_ref(), "ext_civil_number", number.to_string()));
             }
             if let Some(at) = data.parcel_label() {
@@ -2008,8 +2015,17 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
     }
 }
 
-fn set_f64(value: &str, target: &mut f64) {
-    if let Some(value) = parse_f64(value) {
+/// Store a length or offset typed in a row (unit names work, in the
+/// drawing's unit).
+fn set_length(value: &str, target: &mut f64) {
+    if let Some(value) = parse_prop(value, PropKind::Length) {
+        *target = value;
+    }
+}
+
+/// Store a number with no unit typed in a row (arithmetic only).
+fn set_factor(value: &str, target: &mut f64) {
+    if let Some(value) = parse_prop(value, PropKind::Factor) {
         *target = value;
     }
 }
@@ -2057,17 +2073,21 @@ fn apply_section_prop(entity: &mut ExtendedEntity, field: &str, value: &str) {
             }
         }
         "ext_section_elevation" | "ext_section_offset" => {
-            if let Some(offset) = parse_f64(value) {
+            if let Some(offset) = parse_prop(value, PropKind::Length) {
                 move_section_to_offset(data, offset);
             }
         }
         "ext_section_top" => {
-            if let Some(height) = parse_f64(value).filter(|height| *height >= 0.0) {
+            if let Some(height) =
+                parse_prop(value, PropKind::Length).filter(|height| *height >= 0.0)
+            {
                 data.top_height = height;
             }
         }
         "ext_section_bottom" => {
-            if let Some(height) = parse_f64(value).filter(|height| *height >= 0.0) {
+            if let Some(height) =
+                parse_prop(value, PropKind::Length).filter(|height| *height >= 0.0)
+            {
                 data.bottom_height = height;
             }
         }
@@ -2081,7 +2101,7 @@ fn apply_section_prop(entity: &mut ExtendedEntity, field: &str, value: &str) {
             }
         }
         "ext_section_depth" => {
-            if let Some(depth) = parse_f64(value) {
+            if let Some(depth) = parse_prop(value, PropKind::Length) {
                 if was_slice {
                     slice_update = Some((true, depth));
                 } else {
@@ -2110,20 +2130,20 @@ fn apply_geom_prop(entity: &mut ExtendedEntity, field: &str, value: &str) {
             "ext_arc_font" => data.font_name = value.to_string(),
             "ext_arc_big_font" => data.big_font_name = value.to_string(),
             "ext_arc_style" => data.style_name = value.to_string(),
-            "ext_arc_radius" => set_f64(value, &mut data.radius),
-            "ext_arc_xscale" => set_f64(value, &mut data.x_scale),
-            "ext_arc_size" => set_f64(value, &mut data.text_size),
-            "ext_arc_spacing" => set_f64(value, &mut data.character_spacing),
-            "ext_arc_offset" => set_f64(value, &mut data.offset_from_arc),
-            "ext_arc_right" => set_f64(value, &mut data.right_offset),
-            "ext_arc_left" => set_f64(value, &mut data.left_offset),
+            "ext_arc_radius" => set_length(value, &mut data.radius),
+            "ext_arc_xscale" => set_factor(value, &mut data.x_scale),
+            "ext_arc_size" => set_length(value, &mut data.text_size),
+            "ext_arc_spacing" => set_length(value, &mut data.character_spacing),
+            "ext_arc_offset" => set_length(value, &mut data.offset_from_arc),
+            "ext_arc_right" => set_length(value, &mut data.right_offset),
+            "ext_arc_left" => set_length(value, &mut data.left_offset),
             "ext_arc_start" => {
-                if let Some(value) = parse_f64(value) {
+                if let Some(value) = parse_prop(value, PropKind::Angle) {
                     data.start_angle = value.to_radians();
                 }
             }
             "ext_arc_end" => {
-                if let Some(value) = parse_f64(value) {
+                if let Some(value) = parse_prop(value, PropKind::Angle) {
                     data.end_angle = value.to_radians();
                 }
             }
@@ -2153,25 +2173,25 @@ fn apply_geom_prop(entity: &mut ExtendedEntity, field: &str, value: &str) {
         ExtendedEntityData::RemoteText(data) => match field {
             "ext_rtext_text" => data.text = value.to_string(),
             "ext_rtext_style" => data.style_name = value.to_string(),
-            "ext_rtext_height" => set_f64(value, &mut data.height),
+            "ext_rtext_height" => set_length(value, &mut data.height),
             "ext_rtext_rotation" => {
-                if let Some(value) = parse_f64(value) {
+                if let Some(value) = parse_prop(value, PropKind::Angle) {
                     data.rotation = value.to_radians();
                 }
             }
             _ => {}
         },
         ExtendedEntityData::GeoPositionMarker(data) => match field {
-            "ext_geo_radius" => set_f64(value, &mut data.radius),
+            "ext_geo_radius" => set_length(value, &mut data.radius),
             "ext_geo_notes" => data.notes = value.to_string(),
-            "ext_geo_gap" => set_f64(value, &mut data.landing_gap),
+            "ext_geo_gap" => set_length(value, &mut data.landing_gap),
             "ext_geo_visible" => data.mtext_visible = !data.mtext_visible,
             "ext_geo_frame" => data.enable_frame_text = !data.enable_frame_text,
             _ => {}
         },
         ExtendedEntityData::CoordinationModel(data) => {
             if field == "ext_coord_unit" {
-                set_f64(value, &mut data.unit_factor);
+                set_factor(value, &mut data.unit_factor);
             }
         }
         ExtendedEntityData::PointCloud(data) => match field {
@@ -2179,10 +2199,10 @@ fn apply_geom_prop(entity: &mut ExtendedEntity, field: &str, value: &str) {
             "ext_pc_ucs" => data.ucs_name = value.to_string(),
             "ext_pc_show_intensity" => data.show_intensity = !data.show_intensity,
             "ext_pc_show_clipping" => data.show_clipping = !data.show_clipping,
-            "ext_pc_intensity_min" => set_f64(value, &mut data.minimum_intensity),
-            "ext_pc_intensity_max" => set_f64(value, &mut data.maximum_intensity),
-            "ext_pc_low_threshold" => set_f64(value, &mut data.low_intensity_threshold),
-            "ext_pc_high_threshold" => set_f64(value, &mut data.high_intensity_threshold),
+            "ext_pc_intensity_min" => set_factor(value, &mut data.minimum_intensity),
+            "ext_pc_intensity_max" => set_factor(value, &mut data.maximum_intensity),
+            "ext_pc_low_threshold" => set_factor(value, &mut data.low_intensity_threshold),
+            "ext_pc_high_threshold" => set_factor(value, &mut data.high_intensity_threshold),
             _ => {}
         },
         ExtendedEntityData::PointCloudEx(data) => apply_point_cloud_ex_prop(data, field, value),

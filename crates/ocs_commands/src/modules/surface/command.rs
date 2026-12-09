@@ -49,6 +49,10 @@ pub enum Filter {
     ParcelSegments,
     /// Lines, 2D and 3D polylines.
     Paths,
+    /// Lines, arcs, 2D and 3D polylines (what becomes a lot line).
+    LotLineSources,
+    /// Parcel records (sites share their class).
+    Parcels,
     /// Lines, 2D and 3D polylines; a step of them may be passed with none selected.
     OptionalPaths,
     /// Subdivision meshes.
@@ -95,6 +99,10 @@ impl Filter {
             Filter::SectionViews => |e| civil_class(e) == Some("AECC_GRAPH_SECTION_VIEW"),
             Filter::Gradings => |e| civil_class(e) == Some("AECC_GRADING"),
             Filter::ParcelSegments => |e| civil_class(e) == Some("AECC_PARCEL_SEGMENT"),
+            Filter::Parcels => |e| civil_class(e) == Some("AECC_PARCEL"),
+            Filter::LotLineSources => |e| {
+                matches!(e, EntityType::Line(_) | EntityType::Arc(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
+            },
             Filter::Meshes => |e| matches!(e, EntityType::Mesh(_)),
             Filter::AnyMeshes => |e| matches!(e, EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_)),
             Filter::MeshSources => crate::modules::mesh::mesh_source,
@@ -133,6 +141,9 @@ pub enum OptKind {
     /// One of a list (typed in part; `?` lists it), kept in `texts`.
     Choice(fn() -> Vec<&'static str>),
 }
+
+/// Create Parcel from Objects' prompt for objects inside references.
+pub const XREF_PROMPT: &str = "Select from XREF:";
 
 /// One step of a surface command.
 #[derive(Clone, Copy, Debug)]
@@ -439,6 +450,13 @@ impl CadCommand for SurfaceCommand {
                     None => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
                 }
             }
+            // Create Parcel from Objects' Xref: the objects come from
+            // inside attached references, picked one by one.
+            Step::Objects { slot: 0, .. } if self.request.command == "CREATEPARCELFROMOBJECTS" && matches!(text.to_ascii_uppercase().as_str(), "X" | "XREF") => {
+                self.steps.insert(self.at + 1, Step::Picks { prompt: XREF_PROMPT, slot: 0, once: false });
+                self.at += 1;
+                Some(CmdResult::NeedPoint)
+            }
             _ => None,
         }
     }
@@ -503,10 +521,16 @@ impl CadCommand for SurfaceCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if let Some(Step::Picks { slot, once, .. }) = self.step() {
+        if let Some(Step::Picks { slot, once, prompt }) = self.step() {
             self.request.picks[slot].push((handle, point));
             if once {
                 return self.advance();
+            }
+            // Measured: "1 found", then "1 found, 2 total".
+            if prompt == XREF_PROMPT {
+                let total = self.request.picks[slot].len();
+                let line = if total == 1 { crate::tf!("{} found", 1).into_owned() } else { crate::tf!("{} found, {} total", 1, total).into_owned() };
+                return CmdResult::ReportMessage(line);
             }
         }
         CmdResult::NeedPoint

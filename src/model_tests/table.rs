@@ -81,3 +81,67 @@ fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
         "picture text {picture:?}, drawn from the cells {cells:?}"
     );
 }
+
+/// An imported table can name a text-style handle the drawing does not hold.
+/// That handle used to win over the rest of the chain and, finding no font,
+/// drew the cell with the "txt" stroke font. It now falls through to the
+/// Standard style's font.
+#[test]
+fn a_table_cell_naming_a_missing_text_style_draws_in_the_standard_font() {
+    use document::types::Vector3;
+    use document::EntityType;
+    let mut scene = crate::scene::Scene::new();
+    {
+        let standard = scene
+            .session
+            .document
+            .text_styles
+            .iter_mut()
+            .find(|style| style.name.eq_ignore_ascii_case("Standard"))
+            .expect("a new drawing has the Standard style");
+        standard.true_type_font = "Sample Face".to_string();
+        standard.font_file = "sampleface.ttf".to_string();
+    }
+    let standard_font =
+        crate::entities::text_support::resolve_text_style("Standard", &scene.session.document)
+            .font_name;
+    assert_ne!(standard_font, "txt");
+
+    let mut table = Table::new(Vector3::ZERO, 1, 1);
+    table.set_cell_text(0, 0, "Mark");
+    let dangling = document::Handle::new(0x7FFF_FF00);
+    assert!(scene
+        .session
+        .document
+        .text_styles
+        .iter()
+        .all(|style| style.handle != dangling));
+    table.rows[0].cells[0].contents[0].text_style_handle = Some(dangling);
+    table.block_record_handle = None;
+    let entity = EntityType::Table(Box::new(table));
+    let wires = crate::scene::tessellate_entity(
+        &scene.session.document,
+        &Default::default(),
+        None,
+        [0.0, 0.0, 0.0, 1.0],
+        1.0,
+        None,
+        &entity,
+        None,
+        None,
+        None,
+        None,
+        &Default::default(),
+    );
+    let fonts: Vec<&str> = wires
+        .iter()
+        .flat_map(|wire| wire.searchable_text.iter())
+        .filter(|run| run.text == "Mark")
+        .map(|run| run.font.as_str())
+        .collect();
+    assert!(!fonts.is_empty(), "the cell text is drawn");
+    assert!(
+        fonts.iter().all(|font| *font == standard_font),
+        "cell text drawn in {fonts:?}, expected {standard_font:?}"
+    );
+}

@@ -303,14 +303,14 @@ impl CadCommand for CircleCommand {
             }
         }
         if let StepCR::Radius(c) = &self.step {
-            let r: f64 = text.trim().replace(',', ".").parse().ok()?;
+            let r = crate::entities::common::parse_typed_length(text)?;
             if r > 0.0 {
                 defaults::set_circle_radius(r);
                 return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, r, self.plane))));
             }
         }
         if let StepCR::Diameter(c) = &self.step {
-            let diameter: f64 = text.trim().replace(',', ".").parse().ok()?;
+            let diameter = crate::entities::common::parse_typed_length(text)?;
             if diameter > 0.0 {
                 defaults::set_circle_diam(diameter);
                 return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
@@ -452,7 +452,7 @@ impl CadCommand for CircleCDCommand {
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if let StepCR::Diameter(c) = &self.step {
-            let d: f64 = text.trim().replace(',', ".").parse().ok()?;
+            let d = crate::entities::common::parse_typed_length(text)?;
             if d > 0.0 {
                 defaults::set_circle_diam(d);
                 return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
@@ -1691,7 +1691,7 @@ impl CadCommand for CircleTTRCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let r: f64 = text.trim().replace(',', ".").parse().ok()?;
+        let r = crate::entities::common::parse_typed_length(text)?;
         if r <= 0.0 {
             return Some(CmdResult::NeedPoint);
         }

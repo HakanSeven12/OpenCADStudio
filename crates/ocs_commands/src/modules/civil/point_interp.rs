@@ -2,6 +2,7 @@
 //! (or two COGO points), by count, distance, elevation, perpendicular foot,
 //! increments and the crossing of a second line.
 
+use super::typed::{factor, length, whole};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3};
@@ -58,10 +59,6 @@ thread_local! {
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 fn slope_text(grade: f64) -> String {
@@ -554,7 +551,11 @@ impl CadCommand for InterpolatePointCommand {
                 CmdResult::ReportError(format!("{}\n{}", t("*Invalid selection*"), t("Expects a point or [Points]:")))
             }
             Step::FirstElevation => {
-                let z = if typed.is_empty() { Some(self.a.z) } else { number(typed) };
+                let z = if typed.is_empty() {
+                    Some(self.a.z)
+                } else {
+                    length(typed)
+                };
                 match z {
                     Some(z) => {
                         self.a.z = z;
@@ -576,7 +577,11 @@ impl CadCommand for InterpolatePointCommand {
                     CmdResult::NeedPoint
                 }
                 _ => {
-                    let z = if typed.is_empty() { Some(self.b.z) } else { number(typed) };
+                    let z = if typed.is_empty() {
+                        Some(self.b.z)
+                    } else {
+                        length(typed)
+                    };
                     match z {
                         Some(z) => {
                             self.b.z = z;
@@ -588,7 +593,11 @@ impl CadCommand for InterpolatePointCommand {
                 }
             },
             Step::Difference => {
-                let d = if typed.is_empty() || typed == "." { Some(0.0) } else { number(typed) };
+                let d = if typed.is_empty() || typed == "." {
+                    Some(0.0)
+                } else {
+                    length(typed)
+                };
                 match d {
                     Some(d) => {
                         self.b.z = self.a.z + d;
@@ -603,7 +612,11 @@ impl CadCommand for InterpolatePointCommand {
                     self.as_grade = word.starts_with('G');
                     return Some(CmdResult::NeedPoint);
                 }
-                let v = if typed.is_empty() { Some(0.0) } else { number(typed) };
+                let v = if typed.is_empty() {
+                    Some(0.0)
+                } else {
+                    factor(typed)
+                };
                 let Some(v) = v else {
                     let first = if self.as_grade { crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned() } else { t("Invalid input") };
                     return Some(CmdResult::ReportError(format!("{first}\n{retry}")));
@@ -630,17 +643,25 @@ impl CadCommand for InterpolatePointCommand {
                     return Some(CmdResult::ReportError(t("Point or option keyword required.")));
                 }
                 match value {
-                    Value::Count => match typed.parse::<i64>() {
-                        Ok(n) if n > 0 => {
+                    Value::Count => match whole(typed) {
+                        Some(n) if n > 0 => {
                             self.count = n as u32;
                             self.step = Step::Offset;
                             CmdResult::NeedPoint
                         }
-                        _ if typed.is_empty() || typed.parse::<i64>().is_ok() => CmdResult::ReportError(t("A positive value is required")),
-                        _ => CmdResult::ReportError(t("'Generic Integer' validation error.  Please enter an integer.")),
+                        _ if typed.is_empty() || whole(typed).is_some() => {
+                            CmdResult::ReportError(t("A positive value is required"))
+                        }
+                        _ => CmdResult::ReportError(t(
+                            "'Generic Integer' validation error.  Please enter an integer.",
+                        )),
                     },
                     Value::Distance => {
-                        let d = if typed.is_empty() && !self.by_grade { Some(0.0) } else { number(typed) };
+                        let d = if typed.is_empty() && !self.by_grade {
+                            Some(0.0)
+                        } else {
+                            length(typed)
+                        };
                         match d {
                             Some(d) if d < 0.0 => CmdResult::ReportError(t("'Distance' validation error.  Please enter a positive value.")),
                             Some(d) => {
@@ -653,7 +674,11 @@ impl CadCommand for InterpolatePointCommand {
                         }
                     }
                     Value::Elevation => {
-                        let z = if typed.is_empty() { Some(0.0) } else { number(typed) };
+                        let z = if typed.is_empty() {
+                            Some(0.0)
+                        } else {
+                            length(typed)
+                        };
                         match z {
                             Some(z) => {
                                 self.value = z;
@@ -664,7 +689,11 @@ impl CadCommand for InterpolatePointCommand {
                         }
                     }
                     Value::Spacing => {
-                        let d = if typed.is_empty() { Some(self.spacing) } else { number(typed) };
+                        let d = if typed.is_empty() {
+                            Some(self.spacing)
+                        } else {
+                            length(typed)
+                        };
                         match d {
                             Some(d) => {
                                 self.spacing = d;
@@ -675,7 +704,11 @@ impl CadCommand for InterpolatePointCommand {
                         }
                     }
                     Value::Step => {
-                        let d = if typed.is_empty() { Some(self.rise_step) } else { number(typed) };
+                        let d = if typed.is_empty() {
+                            Some(self.rise_step)
+                        } else {
+                            length(typed)
+                        };
                         match d {
                             Some(d) => {
                                 self.rise_step = d;
@@ -689,8 +722,14 @@ impl CadCommand for InterpolatePointCommand {
                 }
             }
             Step::Offset | Step::CrossOffset => {
-                let o = if typed.is_empty() { Some(self.offset) } else { number(typed) };
-                let Some(o) = o else { return Some(invalid_chars()) };
+                let o = if typed.is_empty() {
+                    Some(self.offset)
+                } else {
+                    length(typed)
+                };
+                let Some(o) = o else {
+                    return Some(invalid_chars());
+                };
                 if self.step == Step::CrossOffset {
                     // Measured: parallel lines end the command silently.
                     let Some(at) = self.crossing(o) else {

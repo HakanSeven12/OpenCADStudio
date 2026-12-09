@@ -115,12 +115,7 @@ impl CadCommand for DonutCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let val: f64 = text
-            .trim()
-            .replace(',', ".")
-            .parse()
-            .ok()
-            .filter(|v: &f64| v.is_finite())?;
+        let val = crate::entities::common::parse_typed_length(text)?;
         match self.state {
             DonutState::AskInner => {
                 if val < 0.0 {

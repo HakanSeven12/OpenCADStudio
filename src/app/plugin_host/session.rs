@@ -69,6 +69,24 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    /// The tab's undo stack depth. The write ops read it around a request's
+    /// group: the history drops a group that closed without a change, so a
+    /// request whose items all applied but changed nothing answers
+    /// `undo_step: None` instead of naming a step that does not exist.
+    pub(crate) fn undo_stack_len(&self) -> usize {
+        self.app.tabs[self.tab].history.undo_stack.len()
+    }
+
+    /// Whether the open pending history on this tab holds changes against
+    /// the snapshot it took when it opened — the structure half of the
+    /// step-landing comparison, readable without consuming the scope's
+    /// entity before-images. A write request that joined the open group
+    /// asks this beside its entity probe: its answer names the group's step
+    /// when the group will land one.
+    pub(crate) fn op_pending_holds_changes(&mut self) -> bool {
+        self.app.pending_holds_changes(self.tab)
+    }
+
     pub fn set_dirty(&mut self) {
         self.app.tabs[self.tab].dirty = true;
     }
@@ -98,22 +116,11 @@ impl<'a> HostSession<'a> {
                 self.app.tabs[self.tab].scene.session.current_layout == "Model",
             )))),
             // 1 is the paper of a layout; a viewport answers with its own
-            // number (the VIEWPORT's id), the Model tab with its tiled one.
-            "CVPORT" => {
-                let scene = &self.app.tabs[self.tab].scene;
-                let id = if scene.session.current_layout == "Model" {
-                    2
-                } else {
-                    scene
-                        .session.active_viewport
-                        .and_then(|handle| match self.document().get_entity(handle) {
-                            Some(document::EntityType::Viewport(viewport)) => Some(viewport.id),
-                            _ => None,
-                        })
-                        .unwrap_or(1)
-                };
-                Some(HostSettingValue::Number(f64::from(id)))
-            }
+            // number (the VIEWPORT's id), the Model tab with the tiled one
+            // that is current (2, 3, … in pane order) – as the CVPORT command.
+            "CVPORT" => Some(HostSettingValue::Number(f64::from(
+                self.app.tabs[self.tab].scene.current_viewport_number(),
+            ))),
             // The current view: its height in drawing units, its centre, and
             // the size of the drawing area in pixels (once it has been drawn).
             "VIEWSIZE" => {

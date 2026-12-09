@@ -3430,7 +3430,9 @@ fn a_pallet_window_lands_where_it_is_dropped() {
         ),
         (
             Before::Nothing,
-            iced::Point::new(200.0, 300.0),
+            // Past the main window's right edge on either screen layout: in
+            // points (macOS) the pallet window starts at 2000 / 1.5 = 1333.
+            iced::Point::new(400.0, 300.0),
             Lands::Window,
         ),
         (

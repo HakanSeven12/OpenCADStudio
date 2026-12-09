@@ -135,7 +135,7 @@ impl OpenCADStudio {
             style_faces,
             style_annotative,
             style: ed.style.clone(),
-            height: ed.span_field("height", &ed.height).to_string(),
+            height: ed.span_field("height", &ed.height_field()).to_string(),
             font,
             color: ed.whole_text_color(),
             color_open: ed.color_picker_open,

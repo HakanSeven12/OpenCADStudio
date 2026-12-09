@@ -446,7 +446,14 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let id = target.key;
         if target.kind == RefKind::Image {
-            return Err(kind_unsupported("xref_reload", &target));
+            // A raster image reloads as the manager's Reload does: its
+            // decoded pixels are forgotten and read again from the path.
+            if target.found_at.is_none() {
+                return Err(source_missing(target.saved_path, Vec::new()));
+            }
+            self.reload_image_refs(i, &[id]);
+            self.set_control_result(json!({"source_status":"loaded","kind":"image"}));
+            return Ok(Task::none());
         }
         let selected_bytes = self.tabs[i]
             .ifccad_session
@@ -986,13 +993,76 @@ mod tests {
         };
         let id = format!("{image:X}");
         assert_eq!(list(&mut app)[0]["kind"], "image");
-        for op in ["xref_reload", "xref_bind", "xref_set_type"] {
+        // An image reloads, but not from a file that is not there.
+        assert_quiet_rejection(
+            &mut app,
+            json!({"op":"xref_reload", "id":id.clone()}),
+            "xref_source_missing",
+        );
+        for op in ["xref_bind", "xref_set_type"] {
             let mut request = json!({"op":op, "id":id.clone()});
             if op == "xref_set_type" {
                 request["reference_type"] = json!("overlay");
             }
             assert_quiet_rejection(&mut app, request, "xref_kind_unsupported");
         }
+    }
+
+    /// A raster image given a relative path after the drawing opened is
+    /// drawn once reloaded: the reload resolves the path against the host
+    /// drawing's folder, as opening the drawing does.
+    #[test]
+    fn an_image_reloads_from_a_relative_path_set_after_opening() {
+        let dir = scratch("image_relative_reload");
+        std::fs::create_dir_all(dir.0.join("photos")).expect("create image folder");
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([9, 9, 9, 255]))
+            .save(dir.0.join("photos").join("ortho.png"))
+            .expect("write image");
+        let mut app = app_in(&dir.0);
+        let i = app.active_tab;
+        let entity = {
+            let document = &mut app.tabs[i].scene.session.document;
+            let definition_handle = document.allocate_handle();
+            let mut definition =
+                document::objects::ImageDefinition::with_dimensions("missing.png", 8, 8);
+            definition.handle = definition_handle;
+            document.objects.insert(
+                definition_handle,
+                document::objects::ObjectType::ImageDefinition(definition),
+            );
+            let mut image = document::entities::RasterImage::new(
+                "missing.png",
+                document::types::Vector3::ZERO,
+                8.0,
+                8.0,
+            );
+            image.definition_handle = Some(definition_handle);
+            let entity = document
+                .add_entity(document::EntityType::RasterImage(image))
+                .expect("add image");
+            (definition_handle.value(), entity)
+        };
+        let (definition, entity) = entity;
+        let id = format!("{definition:X}");
+        let relative = format!("photos{}ortho.png", std::path::MAIN_SEPARATOR);
+        let set = call(&mut app, json!({"op":"xref_set_path", "id":id.clone(), "path":relative}));
+        assert_eq!(set["ok"], true, "{set}");
+        let reloaded = call(&mut app, json!({"op":"xref_reload", "id":id}));
+        assert_eq!(reloaded["ok"], true, "{reloaded}");
+        let Some(document::EntityType::RasterImage(image)) =
+            app.tabs[i].scene.session.document.get_entity(entity)
+        else {
+            panic!("the image entity");
+        };
+        assert!(
+            Path::new(&image.file_path).is_file(),
+            "the path is resolved to the file: {}",
+            image.file_path
+        );
+        assert!(
+            app.tabs[i].scene.models.images.contains_key(&entity),
+            "the image is drawn"
+        );
     }
 
     #[test]

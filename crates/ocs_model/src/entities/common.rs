@@ -9,7 +9,7 @@ pub const VARIES_LABEL: &str = "*VARIES*";
 /// Linear / angular unit format pulled from the document header so the
 /// per-thread properties pipeline can format values consistently without
 /// passing the document through every callsite.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct UnitContext {
     /// LUNITS — 1=Sci, 2=Decimal, 3=Engineering, 4=Architectural, 5=Fractional
     pub lunits: i16,
@@ -31,6 +31,11 @@ pub struct UnitContext {
     /// DIMZIN — zero suppression; its 8 bit drops the trailing zeros of a
     /// decimal length or angle (`3.5000` → `3.5`, `1.0000` → `1`).
     pub dimzin: i16,
+    /// INSUNITS — the unit a drawing unit stands for (0 = unitless).
+    pub insunits: i16,
+    /// MEASUREMENT — 0 imperial, 1 metric. Tells a unitless drawing which
+    /// system a bare number belongs to.
+    pub measurement: i16,
 }
 
 impl UnitContext {
@@ -46,12 +51,16 @@ impl UnitContext {
             angbase: header.angle_base,
             angdir_cw: header.angle_direction != 0,
             dimzin: header.dim_zero_suppression,
+            insunits: header.insertion_units,
+            measurement: header.measurement,
         }
     }
 }
 
-thread_local! {
-    static UNIT_CTX: Cell<UnitContext> = const { Cell::new(UnitContext {
+impl UnitContext {
+    /// What a thread reads before any drawing seeds it, and what `default()`
+    /// gives: one value, so the two cannot disagree (MEASUREMENT 1, metric).
+    const DEFAULT: Self = Self {
         lunits: 2,
         luprec: 4,
         aunits: 0,
@@ -59,7 +68,19 @@ thread_local! {
         angbase: 0.0,
         angdir_cw: false,
         dimzin: 0,
-    }) };
+        insunits: 0,
+        measurement: 1,
+    };
+}
+
+impl Default for UnitContext {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+thread_local! {
+    static UNIT_CTX: Cell<UnitContext> = const { Cell::new(UnitContext::DEFAULT) };
 }
 
 thread_local! {
@@ -370,20 +391,21 @@ fn surveyor(value_rad: f64, prec: usize) -> String {
 //
 // The inverses of the formatters above, kept beside them so the pair cannot
 // drift: whatever the drawing writes, it can be handed back. Reading is the
-// looser of the two — it takes the shorthands people type as well as the full
-// forms — but it never accepts a form the drawing could not have produced.
+// looser of the two: `entry::parse_entry` reads each value, so it also takes
+// the shorthands people type, unit names and arithmetic.
 
-/// Read a length. Accepts plain decimals, feet-and-inches, and fractions.
+/// Read a length in drawing units: plain decimals, feet-and-inches,
+/// fractions, unit names (`2m`, `30cm`) and arithmetic, as
+/// [`parse_entry`](super::entry::parse_entry) reads them. In a feet-inch
+/// display (LUNITS 3 or 4) the marks `'` and `"` count one unit as one inch;
+/// in other displays they convert to the drawing's unit.
 ///
-/// Feet and inches separate with a dash, a space, or nothing, and the closing
-/// `"` is optional: `5'-9 1/2"`, `5' 9-1/2`, `5'9`, `9 1/2`, `1/2`, `60"` and
-/// `5'` all read. As with the architectural and engineering formats, the
-/// notation itself means one unit is one inch.
-///
-/// A leading `-` is a sign, but the `-` inside `5'-9"` is a separator — after
-/// feet there is nothing left to subtract from.
+/// A top-level comma is refused: some callers hand this text that may be a
+/// coordinate (`300,50`), where the comma separates the parts.
+/// [`parse_typed_length`] takes a decimal comma. On `None`,
+/// [`last_entry_error`](super::entry::last_entry_error) says why.
 pub fn parse_length(text: &str) -> Option<f64> {
-    parse_length_unbounded(text).filter(|value| typed_value_in_range(*value))
+    super::entry::parse_entry_without_comma(text, super::entry::LENGTH).ok()
 }
 
 /// Largest magnitude a typed length or angle may have. Rust's float parser
@@ -396,97 +418,17 @@ pub fn typed_value_in_range(value: f64) -> bool {
     value.is_finite() && value.abs() <= MAX_TYPED_MAGNITUDE
 }
 
-fn parse_length_unbounded(text: &str) -> Option<f64> {
-    let text = text.trim();
-    let (sign, rest) = match text.strip_prefix('-') {
-        Some(rest) => (-1.0, rest.trim_start()),
-        None => (1.0, text.strip_prefix('+').unwrap_or(text).trim_start()),
-    };
-    if rest.is_empty() {
-        return None;
-    }
-    let magnitude = match rest.split_once('\'') {
-        Some((feet, inches)) => {
-            let feet: f64 = feet.trim().parse().ok()?;
-            let inches = inches.trim().trim_end_matches('"').trim();
-            feet * 12.0 + parse_inches(inches.trim_start_matches('-').trim())?
-        }
-        None => parse_inches(rest.trim_end_matches('"').trim())?,
-    };
-    Some(sign * magnitude)
-}
-
-/// A count of inches: `9`, `9.5`, `1/2`, `9 1/2`, `9-1/2`, or nothing at all.
-fn parse_inches(text: &str) -> Option<f64> {
-    if text.is_empty() {
-        return Some(0.0);
-    }
-    let Some(slash) = text.find('/') else {
-        // No fraction, so any `-` left in here belongs to an exponent
-        // (`3.35E-01`) rather than to a separator.
-        return text.parse().ok();
-    };
-    let denominator: f64 = text[slash + 1..].trim().parse().ok()?;
-    if denominator == 0.0 {
-        return None;
-    }
-    // The numerator is the number nearest the slash; anything before the
-    // separator in front of it is a whole count of inches.
-    let head = text[..slash].trim();
-    let (whole, numerator) = match head.rfind([' ', '-']) {
-        Some(cut) => (head[..cut].trim(), head[cut + 1..].trim()),
-        None => ("", head),
-    };
-    let numerator: f64 = numerator.parse().ok()?;
-    let whole: f64 = if whole.is_empty() {
-        0.0
-    } else {
-        whole.parse().ok()?
-    };
-    Some(whole + numerator / denominator)
-}
-
-/// Read an angle, in radians.
+/// Read an angular size, in radians, as
+/// [`parse_entry`](super::entry::parse_entry) reads it.
 ///
 /// A mark decides the convention — `g` grads, `r` radians, `d`/`'`/`"`
-/// degrees-minutes-seconds, compass letters a surveyor's bearing. A bare
-/// number is read in whatever convention the drawing is set to, so what the
-/// readout shows can be typed straight back.
+/// degrees-minutes-seconds, compass letters a surveyor's bearing; unit names
+/// (`deg`, `rad`, `grad`) and arithmetic also read. A bare number is read in
+/// whatever convention the drawing is set to, so what the readout shows can
+/// be typed straight back. A top-level comma is refused, as in
+/// [`parse_length`].
 pub fn parse_angle(text: &str) -> Option<f64> {
-    parse_angle_unbounded(text).filter(|value| typed_value_in_range(*value))
-}
-
-fn parse_angle_unbounded(text: &str) -> Option<f64> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let upper = text.to_ascii_uppercase();
-    if upper.starts_with('N') || upper.starts_with('S') {
-        return parse_surveyor(&upper);
-    }
-    if let Some(body) = upper.strip_suffix('G') {
-        return Some((body.trim().parse::<f64>().ok()? * 0.9).to_radians());
-    }
-    if let Some(body) = upper.strip_suffix('R') {
-        return body.trim().parse().ok();
-    }
-    // Bare east/west read as the directions they name.
-    if upper == "E" {
-        return Some(0.0);
-    }
-    if upper == "W" {
-        return Some(std::f64::consts::PI);
-    }
-    if upper.contains('D') || upper.contains('°') || upper.contains('\'') {
-        return Some(parse_dms(&upper)?.to_radians());
-    }
-    let value: f64 = upper.parse().ok()?;
-    Some(match unit_context().aunits {
-        2 => (value * 0.9).to_radians(),
-        3 => value,
-        _ => value.to_radians(),
-    })
+    super::entry::parse_entry_without_comma(text, super::entry::EntryKind::Angle).ok()
 }
 
 /// Degrees, minutes and seconds, each part optional after the first:
@@ -515,6 +457,19 @@ fn parse_dms(upper: &str) -> Option<f64> {
         seconds => seconds.parse::<f64>().ok()?,
     };
     Some(sign * (degrees + minutes / 60.0 + seconds / 3600.0))
+}
+
+/// A bearing in radians: a surveyor's bearing (see [`parse_surveyor`]) or a
+/// lone `E` or `W`. `None` when `text` is not one. The typed-entry reader
+/// tries this before arithmetic, since a bearing takes none.
+pub(super) fn parse_bearing(text: &str) -> Option<f64> {
+    let upper = text.trim().to_ascii_uppercase();
+    match upper.as_str() {
+        "E" => Some(0.0),
+        "W" => Some(std::f64::consts::PI),
+        _ if upper.starts_with(['N', 'S']) => parse_surveyor(&upper),
+        _ => None,
+    }
 }
 
 /// A surveyor's bearing — `N45D20'6"E`, or a lone `N` / `S` for due north and
@@ -546,17 +501,18 @@ fn parse_surveyor(upper: &str) -> Option<f64> {
 /// Read a length typed at a command prompt.
 ///
 /// Same forms as [`parse_length`], plus the comma some keyboards put where a
-/// decimal point belongs. A prompt asking for one value has no other use for a
-/// comma, so taking it here is safe in a way it would not be inside a
-/// coordinate, where the comma separates the axes.
+/// decimal point belongs. A prompt asking for one value has no other
+/// use for a top-level comma, so taking it here is safe in a way it would not
+/// be inside a coordinate, where the comma separates the axes. A comma inside
+/// parentheses separates function arguments.
 pub fn parse_typed_length(text: &str) -> Option<f64> {
-    parse_length(&text.replace(',', "."))
+    super::entry::parse_entry(text, super::entry::LENGTH).ok()
 }
 
 /// Read an angle typed at a command prompt, in radians. Same forms as
 /// [`parse_angle`], with the same tolerance for a decimal comma.
 pub fn parse_typed_angle(text: &str) -> Option<f64> {
-    parse_angle(&text.replace(',', "."))
+    super::entry::parse_entry(text, super::entry::EntryKind::Angle).ok()
 }
 
 // ── Directions ─────────────────────────────────────────────────────────────
@@ -575,17 +531,31 @@ pub fn format_direction(world_rad: f64) -> String {
 }
 
 /// Read a direction written the way this drawing counts them, as a world
-/// angle.
+/// angle. A top-level comma is refused, as in [`parse_length`].
 pub fn parse_direction(text: &str) -> Option<f64> {
+    super::entry::parse_entry_without_comma(text, super::entry::EntryKind::Direction).ok()
+}
+
+/// A typed direction angle, in radians, as a world angle: ANGDIR decides the
+/// sense, ANGBASE the zero.
+pub(super) fn direction_from_typed(typed: f64) -> f64 {
     let ctx = unit_context();
-    let typed = parse_angle(text)?;
     let relative = if ctx.angdir_cw { -typed } else { typed };
-    Some(relative + ctx.angbase)
+    relative + ctx.angbase
 }
 
 /// Read a direction typed at a command prompt, accepting a decimal comma.
 pub fn parse_typed_direction(text: &str) -> Option<f64> {
-    parse_direction(&text.replace(',', "."))
+    super::entry::parse_entry(text, super::entry::EntryKind::Direction).ok()
+}
+
+/// Read a count typed at a command prompt: a whole number, not negative.
+/// Arithmetic works (`2*4`); a unit name or a fraction does not.
+pub fn parse_typed_count(text: &str) -> Option<u64> {
+    super::entry::parse_entry(text, super::entry::EntryKind::Count)
+        .ok()
+        .filter(|n| *n >= 0.0)
+        .map(|n| n as u64)
 }
 
 /// Two interior triangles covering a quad (flat list, 6 vertices) — the
@@ -818,6 +788,27 @@ pub fn stepper_prop(label: &str, field: &'static str, display: impl Into<String>
             field,
             display: display.into(),
         },
+    }
+}
+
+/// What a value typed in a Properties row is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropKind {
+    /// A length or coordinate: unit names work, in the drawing's unit.
+    Length,
+    /// An angle: in the drawing's angle unit unless the text names one.
+    Angle,
+    /// A number with no unit (a scale, a ratio, an area): arithmetic only.
+    Factor,
+}
+
+/// A value typed in a Properties row, read with the row's kind. An angle
+/// comes back in degrees, as the rows hold it.
+pub fn parse_prop(value: &str, kind: PropKind) -> Option<f64> {
+    match kind {
+        PropKind::Length => parse_typed_length(value),
+        PropKind::Angle => parse_typed_angle(value).map(f64::to_degrees),
+        PropKind::Factor => super::entry::parse_entry(value, super::entry::EntryKind::Scalar).ok(),
     }
 }
 
@@ -1459,7 +1450,9 @@ mod typed_range_tests {
         }
         assert_eq!(parse_length("1e16"), None);
         assert_eq!(parse_length("1e15"), Some(1e15));
-        assert_eq!(parse_length("-5'-6\""), Some(-66.0));
+        // Feet and inch marks convert to the drawing's unit: the default
+        // drawing (unitless, metric, decimal display) reads millimetres.
+        assert_eq!(parse_length("-5'-6\""), Some(-66.0 * 25.4));
     }
 }
 

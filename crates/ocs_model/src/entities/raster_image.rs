@@ -2,8 +2,8 @@ use crate::t;
 use document::entities::{RasterImage, Wipeout};
 
 use crate::entities::common::{
-    center_grip, edit_angle_prop as edit_angle, edit_prop as edit, parse_angle_deg, parse_f64,
-    ro_prop as ro, square_grip,
+    center_grip, edit_angle_prop as edit_angle, edit_prop as edit, parse_angle_deg, parse_prop,
+    ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -274,7 +274,11 @@ impl PropertyEditable for RasterImage {
             }
             _ => {}
         }
-        let Ok(v) = value.trim().parse::<f64>() else {
+        let kind = match field {
+            "ri_bright" | "ri_contrast" | "ri_fade" => crate::entities::common::PropKind::Factor,
+            _ => crate::entities::common::PropKind::Length,
+        };
+        let Some(v) = crate::entities::common::parse_prop(value, kind) else {
             return;
         };
         match field {
@@ -654,8 +658,8 @@ impl PropertyEditable for Wipeout {
         }
         if field == "wo_scale" {
             // Scale about the insertion point; the row reads 1 again after.
-            if let Some(factor) =
-                parse_f64(value).filter(|factor| factor.is_finite() && *factor > 0.0)
+            if let Some(factor) = parse_prop(value, PropKind::Factor)
+                .filter(|factor| factor.is_finite() && *factor > 0.0)
             {
                 for vector in [&mut self.u_vector, &mut self.v_vector] {
                     vector.x *= factor;
@@ -696,7 +700,7 @@ impl PropertyEditable for Wipeout {
             return;
         }
 
-        let Some(v) = parse_f64(value).filter(|value| value.is_finite()) else {
+        let Some(v) = parse_prop(value, PropKind::Length).filter(|value| value.is_finite()) else {
             return;
         };
         match field {

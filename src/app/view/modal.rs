@@ -98,6 +98,9 @@ impl OpenCADStudio {
             Some(K::GradingGroupSelect) => crate::t!("Select Grading Group").into_owned(),
             Some(K::CorridorSurfaces) => crate::t!("Create Corridor Surfaces").into_owned(),
             Some(K::CropSurface) => crate::t!("Create Cropped Surface").into_owned(),
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.form == crate::ui::window::parcel_dialogs::ParcelForm::Layout) => crate::t!("Create Parcels - Layout").into_owned(),
+            Some(K::ParcelCreate) => crate::t!("Create Parcels - From objects").into_owned(),
+            Some(K::ParcelRow) => crate::t!("Create Right Of Way").into_owned(),
             Some(K::PointBlocks) => crate::t!("Create Blocks from COGO Points").into_owned(),
             Some(K::BlockDuplicate) => crate::t!("Point Blocks with Duplicate Point Numbers Found").into_owned(),
             Some(K::DuplicatePoint) => crate::t!("Duplicate Point Number").into_owned(),
@@ -294,6 +297,7 @@ impl OpenCADStudio {
                 sized_flow(ex, 820, 520, |flow| {
                     crate::ui::window::named_parameters::view_window(
                         &self.named_parameter_editor_rows,
+                        self.named_parameter_editor_error.as_deref(),
                         scene,
                         flow,
                     )
@@ -347,6 +351,11 @@ impl OpenCADStudio {
                             savetime_min: self.prefs.savetime_min,
                             backup_on_save: self.prefs.backup_on_save,
                             check_missing_fonts: self.prefs.check_missing_fonts,
+                            app_menu_recent: self.prefs.app_menu_recent,
+                            start_recent: self.prefs.start_recent,
+                            start_recent_centre: self.prefs.start_recent_centre,
+                            start_tutorials: self.prefs.start_tutorials,
+                            start_discussions: self.prefs.start_discussions,
                             transmittal_layout: self.prefs.transmittal_layout,
                             page_setup_on_new_layout: self.plot_ui.plot_dialog.page_setup_on_new_layout,
                             textfill: self.prefs.textfill,
@@ -367,6 +376,7 @@ impl OpenCADStudio {
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
                             keypad_decimal_point: self.prefs.keypad_decimal_point,
+                            typed_numbers: self.prefs.typed_numbers,
                             ui_scale_percent: self.prefs.ui_scale_percent,
                             zoom_factor: self.prefs.zoom_factor,
                             texteditmode: self.prefs.texteditmode,
@@ -812,6 +822,14 @@ impl OpenCADStudio {
             super::super::ModalKind::CorridorSurfaces => {
                 let state = self.dialogs.surface_dialogs.corridor.as_ref()?;
                 sized_flow(ex, 520, 380, |flow| crate::ui::window::surface_dialogs::view_corridor(state, flow))
+            }
+            super::super::ModalKind::ParcelCreate => {
+                let state = self.dialogs.parcel_dialogs.create.as_ref()?;
+                sized_flow(ex, 460, 560, |flow| crate::ui::window::parcel_dialogs::view_create(state, flow))
+            }
+            super::super::ModalKind::ParcelRow => {
+                let state = self.dialogs.parcel_dialogs.row.as_ref()?;
+                sized_flow(ex, 480, 400, |flow| crate::ui::window::parcel_dialogs::view_row(state, flow))
             }
             super::super::ModalKind::CropSurface => {
                 let state = self.dialogs.surface_dialogs.crop.as_ref()?;

@@ -26,6 +26,9 @@ pub enum InteractionMode {
     EntityPick,
     Selection,
     Text { free_text: bool },
+    /// A number step: the host reads the typed text as a number of this
+    /// kind (`getreal`, `getint`) and hands it on as plain text.
+    Number(ocs_plugin_api::host::NumberKind),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -394,13 +397,42 @@ impl InteractiveCoordinator {
         self.modal_dialog.lock().ok().is_some_and(|d| d.is_some())
     }
 
+    fn send_response(&self, resp: InteractiveResponse) -> bool {
+        self.tx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(resp)
+            .is_ok()
+    }
+
+    fn drain_stale_status(&self) -> Option<CommandStep> {
+        let finished = {
+            let rx = self.status_rx.lock().unwrap_or_else(|e| e.into_inner());
+            let mut saw_finished = false;
+            while let Ok(state) = rx.try_recv() {
+                if matches!(state, WorkerInteractiveState::Finished) {
+                    if let Ok(tx) = self.ack_tx.lock() {
+                        let _ = tx.send(());
+                    }
+                    saw_finished = true;
+                    break;
+                }
+            }
+            saw_finished
+        };
+        if finished {
+            Some(self.finished_step())
+        } else {
+            None
+        }
+    }
+
     pub fn handle_dialog_action(&self, event: ocs_plugin_api::dialog::DialogEvent) -> ocs_plugin_api::dialog::DialogActionResponse {
         if self.is_done() || self.get_error().is_some() {
             return ocs_plugin_api::dialog::DialogActionResponse::None;
         }
         let (resp_tx, resp_rx) = channel();
-        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-        if tx.send(InteractiveResponse::DialogAction { event, resp_tx }).is_err() {
+        if !self.send_response(InteractiveResponse::DialogAction { event, resp_tx }) {
             return ocs_plugin_api::dialog::DialogActionResponse::None;
         }
         resp_rx.recv().unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
@@ -413,8 +445,10 @@ impl InteractiveCoordinator {
         if let Ok(mut d) = self.modal_dialog.lock() {
             *d = None;
         }
-        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = tx.send(InteractiveResponse::Dialog(response));
+        if let Some(step) = self.drain_stale_status() {
+            return step;
+        }
+        let _ = self.send_response(InteractiveResponse::Dialog(response));
         self.wait_for_step()
     }
 
@@ -733,10 +767,11 @@ impl InteractiveCoordinator {
         self.notify_finished();
         // Push error directly to CAD command line asynchronously
         if let Some(s) = crate::context::get_global_sender() {
-            std::thread::spawn(move || {
-                use ocs_plugin_api::ipc::protocol::PluginRequest;
-                let _ = s.request(PluginRequest::PushError(format!("\n[Error] {}\n", err_msg)));
-            });
+            use ocs_plugin_api::ipc::protocol::PluginRequest;
+            crate::context::send_debug_host_async(
+                s,
+                PluginRequest::PushError(format!("\n[Error] {}\n", err_msg)),
+            );
         }
     }
 
@@ -800,8 +835,10 @@ impl InteractiveCoordinator {
         };
         dbg_trace(&format!("wait_for_step: recv loop returned {:?}", res));
         self.waiting_in_step.store(false, Ordering::SeqCst);
-        if let Ok(tx) = self.ack_tx.lock() {
-            let _ = tx.send(());
+        if matches!(res, Ok(WorkerInteractiveState::Finished)) {
+            if let Ok(tx) = self.ack_tx.lock() {
+                let _ = tx.send(());
+            }
         }
 
         if self.get_error().is_some() {
@@ -913,8 +950,10 @@ impl InteractiveCoordinator {
         };
 
         if matches!(mode, InteractionMode::Point | InteractionMode::GrRead) {
-            let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = tx.send(InteractiveResponse::Point(pt));
+            if let Some(step) = self.drain_stale_status() {
+                return step;
+            }
+            let _ = self.send_response(InteractiveResponse::Point(pt));
             dbg_trace("handle_point: sent InteractiveResponse::Point to worker");
             return self.wait_for_step();
         } else if mode == InteractionMode::EntityPick {
@@ -939,8 +978,10 @@ impl InteractiveCoordinator {
             }
 
             if let Some((handle, _)) = closest {
-                let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = tx.send(InteractiveResponse::EntityPick { handle, pt });
+                if let Some(step) = self.drain_stale_status() {
+                    return step;
+                }
+                let _ = self.send_response(InteractiveResponse::EntityPick { handle, pt });
                 return self.wait_for_step();
             }
         } else if mode == InteractionMode::Selection {
@@ -975,13 +1016,15 @@ impl InteractiveCoordinator {
                     }
                 }
                 if should_finish {
-                    let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(step) = self.drain_stale_status() {
+                        return step;
+                    }
                     let list = if let Ok(mut sel) = self.selection_buffer.lock() {
                         std::mem::take(&mut *sel)
                     } else {
                         Vec::new()
                     };
-                    let _ = tx.send(InteractiveResponse::Selection(list));
+                    let _ = self.send_response(InteractiveResponse::Selection(list));
                     return self.wait_for_step();
                 }
             }
@@ -1011,8 +1054,10 @@ impl InteractiveCoordinator {
 
         match mode {
             InteractionMode::EntityPick => {
-                let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = tx.send(InteractiveResponse::EntityPick {
+                if let Some(step) = self.drain_stale_status() {
+                    return step;
+                }
+                let _ = self.send_response(InteractiveResponse::EntityPick {
                     handle: handle.value(),
                     pt,
                 });
@@ -1030,23 +1075,27 @@ impl InteractiveCoordinator {
                     }
                 }
                 if should_finish {
-                    let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(step) = self.drain_stale_status() {
+                        return step;
+                    }
                     let list = if let Ok(mut sel) = self.selection_buffer.lock() {
                         std::mem::take(&mut *sel)
                     } else {
                         Vec::new()
                     };
-                    let _ = tx.send(InteractiveResponse::Selection(list));
+                    let _ = self.send_response(InteractiveResponse::Selection(list));
                     return self.wait_for_step();
                 }
                 CommandStep::NeedPoint
             }
             InteractionMode::Point | InteractionMode::GrRead => {
-                let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = tx.send(InteractiveResponse::Point(pt));
+                if let Some(step) = self.drain_stale_status() {
+                    return step;
+                }
+                let _ = self.send_response(InteractiveResponse::Point(pt));
                 self.wait_for_step()
             }
-            InteractionMode::Text { .. } => CommandStep::NeedPoint,
+            InteractionMode::Text { .. } | InteractionMode::Number(_) => CommandStep::NeedPoint,
         }
     }
 
@@ -1073,13 +1122,15 @@ impl InteractiveCoordinator {
 
         if should_finish {
             dbg_trace("handle_selection_complete: single selection finished, sending to worker");
-            let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(step) = self.drain_stale_status() {
+                return step;
+            }
             let list = if let Ok(mut sel) = self.selection_buffer.lock() {
                 std::mem::take(&mut *sel)
             } else {
                 Vec::new()
             };
-            let _ = tx.send(InteractiveResponse::Selection(list));
+            let _ = self.send_response(InteractiveResponse::Selection(list));
             return self.wait_for_step();
         }
 
@@ -1106,7 +1157,9 @@ impl InteractiveCoordinator {
         };
         dbg_trace(&format!("handle_enter: mode={:?}", mode));
 
-        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(step) = self.drain_stale_status() {
+            return step;
+        }
         match mode {
             InteractionMode::Selection => {
                 let list = if let Ok(mut sel) = self.selection_buffer.lock() {
@@ -1115,15 +1168,15 @@ impl InteractiveCoordinator {
                     Vec::new()
                 };
                 dbg_trace(&format!("handle_enter: sending Selection with {} items to worker", list.len()));
-                let _ = tx.send(InteractiveResponse::Selection(list));
+                let _ = self.send_response(InteractiveResponse::Selection(list));
             }
-            InteractionMode::Text { .. } | InteractionMode::GrRead => {
+            InteractionMode::Text { .. } | InteractionMode::Number(_) | InteractionMode::GrRead => {
                 dbg_trace("handle_enter: sending Enter to worker");
-                let _ = tx.send(InteractiveResponse::Enter);
+                let _ = self.send_response(InteractiveResponse::Enter);
             }
             _ => {
                 dbg_trace("handle_enter: sending Cancelled to worker");
-                let _ = tx.send(InteractiveResponse::Cancelled);
+                let _ = self.send_response(InteractiveResponse::Cancelled);
             }
         }
         self.wait_for_step()
@@ -1136,6 +1189,9 @@ impl InteractiveCoordinator {
             }
             Some(InteractionMode::Text { free_text: false }) => {
                 ocs_plugin_api::host::InteractiveInputKind::SingleToken
+            }
+            Some(InteractionMode::Number(kind)) => {
+                ocs_plugin_api::host::InteractiveInputKind::Number(kind)
             }
             _ => ocs_plugin_api::host::InteractiveInputKind::Point,
         }
@@ -1152,13 +1208,15 @@ impl InteractiveCoordinator {
         }
         let is_text = matches!(
             self.mode.lock().ok().map(|m| *m),
-            Some(InteractionMode::Text { .. })
+            Some(InteractionMode::Text { .. } | InteractionMode::Number(_))
         );
         if !is_text {
             return CommandStep::NeedPoint;
         }
-        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = tx.send(InteractiveResponse::Text(text.to_string()));
+        if let Some(step) = self.drain_stale_status() {
+            return step;
+        }
+        let _ = self.send_response(InteractiveResponse::Text(text.to_string()));
         self.wait_for_step()
     }
 
@@ -1234,8 +1292,7 @@ impl Drop for CoordinatorProxy {
     fn drop(&mut self) {
         if !self.0.is_done() {
             self.0.cancelled.store(true, Ordering::SeqCst);
-            let tx = self.0.tx.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = tx.send(InteractiveResponse::Cancelled);
+            let _ = self.0.send_response(InteractiveResponse::Cancelled);
             self.0.notify_finished();
         }
     }
@@ -1634,13 +1691,21 @@ impl LispInteractiveBridge {
     }
 
     pub fn get_text(&self, prompt: &str, free_text: bool) -> Option<String> {
+        self.get_text_in(prompt, InteractionMode::Text { free_text })
+    }
+
+    /// As [`Self::get_text`], at a step of `mode` (text or a number).
+    pub fn get_text_in(&self, prompt: &str, mode: InteractionMode) -> Option<String> {
         if !prompt.is_empty() {
             self.coordinator.set_prompt(prompt.to_string());
         }
-        self.coordinator.set_mode(InteractionMode::Text { free_text });
+        self.coordinator.set_mode(mode);
         self.check_advance_step();
 
-        dbg_trace(&format!("get_text: prompt={:?}, free_text={}, waiting on rx.recv()...", prompt, free_text));
+        dbg_trace(&format!(
+            "get_text: prompt={:?}, mode={:?}, waiting on rx.recv()...",
+            prompt, mode
+        ));
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let res = match self.receive(&rx) {
@@ -2085,5 +2150,39 @@ mod tests {
         let plain = crate::rust_lisp::gr_vector_rgba_for_test(3, 0);
         assert_ne!(hi, plain);
         assert!(hi[2] > hi[0] && hi[2] > 0.9, "highlight should be blue-ish: {hi:?}");
+    }
+
+    #[test]
+    fn test_timeout_stale_waiting_for_input_does_not_desync_next_step() {
+        let (bridge, _cmd) = LispInteractiveBridge::new(
+            "Step 1: ".to_string(),
+            InteractionMode::Point,
+            100,
+            None,
+        );
+        bridge.coordinator.set_step_timeout(Duration::from_millis(50));
+        let worker = Arc::clone(&bridge);
+        let handle = std::thread::spawn(move || {
+            let p1 = worker.get_point(Some("Step 1: "));
+            // Exceed timeout before reaching Step 2 prompt
+            std::thread::sleep(Duration::from_millis(120));
+            let p2 = worker.get_point(Some("Step 2: "));
+            worker.finish();
+            (p1, p2)
+        });
+
+        assert!(matches!(bridge.coordinator.wait_for_step(), CommandStep::NeedPoint));
+        // Triggers timeout while worker sleeps 120ms -> keeps session open with NeedPoint
+        let timed_out = bridge.coordinator.handle_point([1.0, 0.0, 0.0]);
+        assert!(matches!(timed_out, CommandStep::NeedPoint));
+
+        // Let worker reach Step 2 and queue its late WaitingForInput before next user click
+        std::thread::sleep(Duration::from_millis(160));
+        let final_step = bridge.coordinator.handle_point([2.0, 0.0, 0.0]);
+        assert!(matches!(final_step, CommandStep::Done), "expected Done, got {final_step:?}");
+
+        let (p1, p2) = handle.join().unwrap();
+        assert_eq!(p1, Some([1.0, 0.0, 0.0]));
+        assert_eq!(p2, Some([2.0, 0.0, 0.0]));
     }
 }

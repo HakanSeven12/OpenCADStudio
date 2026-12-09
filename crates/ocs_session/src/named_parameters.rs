@@ -296,6 +296,10 @@ impl ParameterTable {
         Ok(())
     }
 
+    pub fn depends_on(&self, source: &str, name: &str) -> bool {
+        self.find_path(source, name, &mut Vec::new()).is_some()
+    }
+
     /// Depth-first search from `current` to `target`, following each
     /// visited parameter's existing formula's references. Returns the path
     /// (starting with `current`) if `target` is reachable.
@@ -676,35 +680,41 @@ mod tests {
 /// Rewrite only reference tokens, retaining whitespace, numeric spelling and
 /// function calls. Uses the same lexer/parser as evaluation.
 pub fn rename_reference(source: &str, old: &str, new: &str) -> Result<String, ParamError> {
+    rename_references(source, &[(old, new)])
+}
+
+/// Apply a batch rename simultaneously (including exchanging two names).
+pub fn rename_references(source: &str, names: &[(&str, &str)]) -> Result<String, ParamError> {
     parse(source)?;
     let tokens =
         tokenize(source, LexOptions::PARAMETERS).map_err(|e| ParamError::Parse(e.to_string()))?;
-    let quoted = format!("`{}`", new.replace('`', "``"));
     let mut result = String::new();
     let mut cursor = 0;
     for (index, token) in tokens.iter().enumerate() {
-        let replacement = match &token.kind {
-            TokKind::QuotedIdent(name) if name == old => Some(quoted.as_str()),
+        let (name, quoted) = match &token.kind {
+            TokKind::QuotedIdent(name) => (name, true),
             TokKind::Ident(name)
-                if name == old
-                    && !matches!(
-                        tokens.get(index + 1).map(|t| &t.kind),
-                        Some(TokKind::LParen)
-                    ) =>
+                if !matches!(
+                    tokens.get(index + 1).map(|t| &t.kind),
+                    Some(TokKind::LParen)
+                ) =>
             {
-                Some(if is_valid_name(new) && !is_reserved_name(new) {
-                    new
-                } else {
-                    &quoted
-                })
+                (name, false)
             }
-            _ => None,
+            _ => continue,
         };
-        if let Some(replacement) = replacement {
-            result.push_str(&source[cursor..token.span.start]);
-            result.push_str(replacement);
-            cursor = token.span.end;
+        let Some(&(_, new)) = names.iter().find(|(old, _)| name.as_str() == *old) else {
+            continue;
+        };
+        result.push_str(&source[cursor..token.span.start]);
+        if quoted || !is_valid_name(new) || is_reserved_name(new) {
+            result.push('`');
+            result.push_str(&new.replace('`', "``"));
+            result.push('`');
+        } else {
+            result.push_str(new);
         }
+        cursor = token.span.end;
     }
     result.push_str(&source[cursor..]);
     parse(&result)?;
@@ -732,5 +742,13 @@ mod quoted_reference_tests {
         for bad in ["`", "``", "`a`b", "`a\n`"] {
             assert!(parse(bad).is_err());
         }
+    }
+
+    #[test]
+    fn batch_rename_exchanges_names_in_one_pass() {
+        assert_eq!(
+            rename_references("a + 2 * `b`", &[("a", "b"), ("b", "a")]).unwrap(),
+            "b + 2 * `a`"
+        );
     }
 }

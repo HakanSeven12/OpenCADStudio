@@ -24,6 +24,9 @@ pub mod dispatch;
 pub mod drawing_vars;
 pub mod doc_edit;
 pub mod ellipse;
+pub mod entry;
+#[cfg(test)]
+mod entry_tests;
 pub mod expr_eval;
 pub mod extended;
 pub mod filer_fields;
@@ -53,7 +56,10 @@ pub mod point;
 pub mod point_cloud;
 pub mod polyline;
 pub mod profile;
+#[cfg(test)]
+mod prop_kind_tests;
 pub mod properties;
+pub mod property_link;
 pub mod prompt_values;
 pub mod proxy_graphics;
 pub mod raster_image;

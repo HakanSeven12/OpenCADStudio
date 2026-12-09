@@ -141,7 +141,9 @@ pub struct XAttachCommand {
 const NONZERO: &str = "Value must be nonzero.";
 
 /// Raster image files ATTACH places as images.
-pub const IMAGE_EXTENSIONS: &[&str] = &["bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp"];
+pub const IMAGE_EXTENSIONS: &[&str] = &[
+    "bmp", "gif", "jpg", "jpeg", "png", "tif", "tiff", "webp", "jp2",
+];
 
 impl XAttachCommand {
     pub fn new(request: XrefAttachRequest, placement: XrefPlacement, label: &'static str) -> Self {
@@ -293,12 +295,9 @@ impl XAttachCommand {
     }
 }
 
+/// A typed scale: a factor (`=1/50`), no unit names.
 fn parse_number(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar).ok()
 }
 
 impl CadCommand for XAttachCommand {
@@ -929,5 +928,15 @@ mod tests {
         assert!(cmd.prompt().contains("Specify rotation angle <0>"));
         let ins = committed(Some(cmd.on_enter()));
         assert!((ins.z_scale() - 2.0).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    /// A typed reference scale is a factor: arithmetic works, a length does not.
+    #[test]
+    fn an_xref_scale_is_a_factor() {
+        assert_eq!(super::parse_number("=1/50"), Some(0.02));
+        assert_eq!(super::parse_number("2m"), None);
     }
 }

@@ -188,6 +188,8 @@ mod tests {
             angbase: 0.0,
             angdir_cw: false,
             dimzin: 0,
+            insunits: 0,
+            measurement: 1,
         });
 
         assert!(matches!(
@@ -233,6 +235,8 @@ mod tests {
             angbase: 0.0,
             angdir_cw: false,
             dimzin: 0,
+            insunits: 0,
+            measurement: 1,
         });
 
         assert!(matches!(
@@ -274,6 +278,8 @@ mod tests {
             angbase: 0.0,
             angdir_cw: false,
             dimzin: 0,
+            insunits: 0,
+            measurement: 1,
         });
 
         assert!(matches!(

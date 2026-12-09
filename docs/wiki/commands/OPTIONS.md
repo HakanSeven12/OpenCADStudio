@@ -13,5 +13,6 @@ The tabs are **General**, **Files**, **Open and Save**, **Display**, **Drafting*
 
 ## Notes
 - The graphics backend is chosen on the Graphics tab.
+- The User Preferences tab sets how typed numbers with unit names and arithmetic are read; see [Typed number preferences](Precision-Drawing#typed-number-preferences).
 - The default template used by [`QNEW`](QNEW-Command) is set on the Files tab.
 - The Open and Save tab selects Preserve, Structured-by-type, or Flat packages for [`ETRANSMIT`](ETRANSMIT-Command) and [`ARCHIVE`](ARCHIVE-Command).

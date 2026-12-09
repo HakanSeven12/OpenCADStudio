@@ -14,7 +14,12 @@ impl<'a> HostSession<'a> {
         &self,
         handle: Handle,
     ) -> Result<Vec<ocs_plugin_api::host::GripInfo>, String> {
-        let grips = self.app.entity_grips_for(self.tab, handle)?;
+        let mut grips = self.app.entity_grips_for(self.tab, handle)?;
+        // A dynamic block reference's parameter grips, as the viewport adds
+        // them to the selection (none on a locked or reference-only one).
+        if !grips.is_empty() && self.app.tabs[self.tab].active_block_edit_session().is_none() {
+            grips.extend(self.app.reference_action_grips(self.tab, handle, [0.0; 3]));
+        }
         Ok(grips
             .into_iter()
             .map(|grip| ocs_plugin_api::host::GripInfo {
@@ -251,6 +256,35 @@ impl<'a> HostSession<'a> {
         let tab = self.tab;
         self.app.tabs[tab].plugin_grips.declare(plugin_id, grips)?;
         Ok(())
+    }
+
+    /// Declare the calling plugin's custom grip points with the API v52
+    /// reference anchors (stage S09 part 2): each declaration is today's
+    /// grip beside an optional [`ocs_plugin_api::host::PluginGripRef`]. A
+    /// reference anchor makes the host compute the grip's point from the
+    /// object's record at declaration time — the same decode the bounded
+    /// reads serve — and the computed point replaces the declaration's
+    /// carried point; the existing axis and XY-plane constraints and every
+    /// drag rule apply to the computed point exactly as to an absolute one.
+    /// A reference that reads nothing point-shaped refuses the declaration
+    /// with a reason naming it. The whole batch then follows the v11 law
+    /// through [`Self::set_plugin_grips`]: whole-batch replace, ownership
+    /// and anchor checks, the per-plugin and per-tab caps.
+    pub fn set_plugin_grips_ref(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripDecl>,
+    ) -> Result<(), String> {
+        let mut declared = Vec::with_capacity(grips.len());
+        for decl in grips {
+            let ocs_plugin_api::host::PluginGripDecl { mut grip, reference } = decl;
+            if let Some(reference) = &reference {
+                grip.point = crate::plugin::picks::resolve_grip_reference(self.document(), reference)
+                    .map_err(|reason| format!("grip {}: {reason}", grip.grip_id))?;
+            }
+            declared.push(grip);
+        }
+        self.set_plugin_grips(plugin_id, declared)
     }
 
     // ── API v15: quad cursor menu panels (additive) ──────────────────────────

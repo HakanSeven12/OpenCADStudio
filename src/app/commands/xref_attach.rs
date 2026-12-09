@@ -157,13 +157,10 @@ impl OpenCADStudio {
             }
             // XREF opens the External References palette; -XREF asks on the
             // command line. Both keep their argument forms for scripts.
-            ("XREF", true) | ("XREFSHOW", true) => {
-                if !self.panels_shown.show_external_references {
-                    return self.dispatch_blocks("EXTERNALREFERENCES", i);
-                }
-                self.refresh_xref_manager();
-                Some(self.finish_dispatch(cmd))
-            }
+            // EXTERNALREFERENCES is a start registration, not part of the
+            // blocks family, so it is called directly: routing it through
+            // dispatch_blocks fell through to the legacy XREF list.
+            ("XREF", true) | ("XREFSHOW", true) => super::blocks::start_externalreferences(self, cmd, i),
             ("-XREF", true) => {
                 let command =
                     crate::modules::insert::xref_cmd::XrefCommand::new(self.saved_xref_paths(i));

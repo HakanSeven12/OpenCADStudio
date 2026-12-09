@@ -66,11 +66,14 @@ fn clip_triangles_px(img: &document::entities::RasterImage) -> Vec<[f64; 2]> {
     let Some(poly) = crate::entities::raster_image::image_clip_polygon(img) else {
         return quad();
     };
-    // Inside mode shows the image with the boundary cut out.
+    // Inside mode shows the image with the boundary cut out. Even-odd rings
+    // fill a boundary that crosses itself (a traced clip doubling back on a
+    // spike) the way the commercial application does; the simple-polygon
+    // triangulation gives up on it, and the whole picture showed instead.
     let (points, triangles) = if img.clip_boundary.clip_mode == ClipMode::Inside {
-        ocs_geom::geom2d::triangulate(&[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], &[poly])
+        ocs_geom::geom2d::triangulate_rings(&[vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], poly])
     } else {
-        ocs_geom::geom2d::triangulate(&poly, &[])
+        ocs_geom::geom2d::triangulate_rings(&[poly])
     };
     let tris: Vec<[f64; 2]> = triangles
         .into_iter()
@@ -211,30 +214,18 @@ impl ImageModel {
         // Corners come from a large insertion point plus small u/v spans.
         // Split each into double-single (high, low) f32 so the GPU keeps
         // sub-unit precision at UTM scale and after a cross-drawing paste.
-        let oxv = img.insertion_point.x;
-        let oyv = img.insertion_point.y;
-        let ozv = img.insertion_point.z;
-        let ux = (img.u_vector.x * w) as f32;
-        let uy = (img.u_vector.y * w) as f32;
-        let uz = (img.u_vector.z * w) as f32;
-        let vx = (img.v_vector.x * h) as f32;
-        let vy = (img.v_vector.y * h) as f32;
-        let vz = (img.v_vector.z * h) as f32;
-        // High/low split of the anchor; the u/v spans are small and added to
-        // the high half (their own residual is below f32 noise at this scale).
-        let ox = oxv as f32;
-        let oy = oyv as f32;
-        let oz = ozv as f32;
-        let oxl = (oxv - ox as f64) as f32;
-        let oyl = (oyv - oy as f64) as f32;
-        let ozl = (ozv - oz as f64) as f32;
-        let corners = [
-            [ox, oy, oz],
-            [ox + ux, oy + uy, oz + uz],
-            [ox + ux + vx, oy + uy + vy, oz + uz + vz],
-            [ox + vx, oy + vy, oz + vz],
-        ];
-        let corners_low = [[oxl, oyl, ozl]; 4];
+        let point = |px: f64, py: f64| {
+            let o = &img.insertion_point;
+            let (u, v) = (&img.u_vector, &img.v_vector);
+            super::super::split_f64([
+                o.x + u.x * px + v.x * py,
+                o.y + u.y * px + v.y * py,
+                o.z + u.z * px + v.z * py,
+            ])
+        };
+        let points = [point(0.0, 0.0), point(w, 0.0), point(w, h), point(0.0, h)];
+        let corners = points.map(|(high, _)| high);
+        let corners_low = points.map(|(_, low)| low);
         let opacity = 1.0 - img.fade as f32 / 100.0;
 
         // Visible region as textured triangles. When the entity carries a clip
@@ -244,16 +235,11 @@ impl ImageModel {
         let verts: Vec<ImageQuadVertex> = clip_triangles_px(img)
             .iter()
             .map(|&[px, py]| {
-                let fu = (px / w) as f32;
-                let fv = (py / h) as f32;
+                let (pos, pos_low) = point(px, py);
                 ImageQuadVertex {
-                    pos: [
-                        ox + ux * fu + vx * fv,
-                        oy + uy * fu + vy * fv,
-                        oz + uz * fu + vz * fv,
-                    ],
-                    uv: [fu, 1.0 - fv],
-                    pos_low: [oxl, oyl, ozl],
+                    pos,
+                    uv: [(px / w) as f32, (1.0 - py / h) as f32],
+                    pos_low,
                 }
             })
             .collect();
@@ -280,6 +266,230 @@ impl ImageModel {
             use_alpha: img
                 .flags
                 .contains(document::entities::ImageDisplayFlags::TRANSPARENCY_ON),
+        })
+    }
+}
+
+/// Most pixels of the sharp region of a zoomed-in raster image (the view
+/// with its margin, `RasterScale`); past it the region takes a coarser level.
+const IMAGE_REGION_PIXELS: u64 = 4096 * 4096;
+/// Longest side of the whole picture kept under a sharp region: it shows
+/// while a pan reaches past the region, until the next one is drawn.
+const IMAGE_BACKDROP_SIDE: usize = 2048;
+
+/// A part of an image read again for a view: the source pixels
+/// (`[x, y, w, h]`), the output size, and the part as picture UV.
+type ViewRegion = ([u32; 4], (u32, u32), [f64; 4]);
+
+/// The part of a region-decoded image to draw sharp for a view: the source pixels
+/// (top-left origin, `[x, y, w, h]`), the output size, and the same part as
+/// picture UV (min u, min v, max u, max v, y up). `None` when the reference
+/// has no region decoder, the view does not reach the visible part of the image, or
+/// `shown` (the pixels the image is drawn from now) is already as fine as
+/// the view needs.
+fn image_view_region(
+    img: &document::entities::RasterImage,
+    shown: (u32, u32),
+    world_per_pixel: f64,
+    view: [f64; 4],
+) -> Option<ViewRegion> {
+    let (ew, eh) = crate::media::region_decoder::region_decoder(&img.file_path)
+        .map(|(_, info)| (info.width, info.height))?;
+    let (w, h) = (img.size.x, img.size.y);
+    let (ux, uy, vx, vy) = (
+        img.u_vector.x,
+        img.u_vector.y,
+        img.v_vector.x,
+        img.v_vector.y,
+    );
+    let det = ux * vy - uy * vx;
+    if !(world_per_pixel > 0.0 && det.abs() > 0.0 && det.is_finite()) {
+        return None;
+    }
+    // The view's corners in image pixels (y up), boxed.
+    let o = &img.insertion_point;
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for (x, y) in [
+        (view[0], view[1]),
+        (view[2], view[1]),
+        (view[2], view[3]),
+        (view[0], view[3]),
+    ] {
+        let (dx, dy) = (x - o.x, y - o.y);
+        let p = [(dx * vy - dy * vx) / det, (ux * dy - uy * dx) / det];
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    // Only what is drawn: the image, inside its clip.
+    let (mut clip_lo, mut clip_hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in clip_triangles_px(img) {
+        clip_lo = [clip_lo[0].min(p[0]), clip_lo[1].min(p[1])];
+        clip_hi = [clip_hi[0].max(p[0]), clip_hi[1].max(p[1])];
+    }
+    let uv = [
+        lo[0].max(clip_lo[0]).max(0.0) / w,
+        lo[1].max(clip_lo[1]).max(0.0) / h,
+        hi[0].min(clip_hi[0]).min(w) / w,
+        hi[1].min(clip_hi[1]).min(h) / h,
+    ];
+    if !(uv.iter().all(|v| v.is_finite()) && uv[2] > uv[0] && uv[3] > uv[1]) {
+        return None;
+    }
+    // In the file's pixels, top-left origin, whole pixels.
+    let (ewf, ehf) = (f64::from(ew), f64::from(eh));
+    let x0 = (uv[0] * ewf).floor().clamp(0.0, ewf) as u32;
+    let x1 = (uv[2] * ewf).ceil().clamp(0.0, ewf) as u32;
+    let top = ((1.0 - uv[3]) * ehf).floor().clamp(0.0, ehf) as u32;
+    let bottom = ((1.0 - uv[1]) * ehf).ceil().clamp(0.0, ehf) as u32;
+    let (rw, rh) = (x1.checked_sub(x0)?, bottom.checked_sub(top)?);
+    if rw == 0 || rh == 0 {
+        return None;
+    }
+    // File pixels per screen pixel; the region takes the finest power-of-two
+    // reduction still at least as fine as the screen, within the cap.
+    let file_pixel = (ux.hypot(uy) * w / ewf).max(vx.hypot(vy) * h / ehf);
+    let ratio = world_per_pixel / file_pixel;
+    let mut level = if ratio > 1.0 {
+        ratio.log2().floor() as u32
+    } else {
+        0
+    }
+    .min(31);
+    let out = |level: u32| {
+        (
+            rw.div_ceil(1 << level).max(1),
+            rh.div_ceil(1 << level).max(1),
+        )
+    };
+    while level < 31 && {
+        let (ow, oh) = out(level);
+        u64::from(ow) * u64::from(oh) > IMAGE_REGION_PIXELS
+    } {
+        level += 1;
+    }
+    // Already drawn at least this fine: nothing to gain.
+    let target_scale = 0.99 / f64::from(1u32 << level);
+    if f64::from(shown.0) / ewf >= target_scale && f64::from(shown.1) / ehf >= target_scale {
+        return None;
+    }
+    let r = [
+        f64::from(x0) / ewf,
+        1.0 - f64::from(bottom) / ehf,
+        f64::from(x1) / ewf,
+        1.0 - f64::from(top) / ehf,
+    ];
+    Some(([x0, top, rw, rh], out(level), r))
+}
+
+/// `pixels` (`width × height` RGBA) reduced by a whole step so its longer
+/// side is at most `side`, nearest pixel.
+fn reduced_pixels(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    side: usize,
+) -> (Vec<u8>, usize, usize) {
+    let step = width.max(height).div_ceil(side.max(1)).max(1);
+    let (rw, rh) = (width.div_ceil(step), height.div_ceil(step));
+    let mut out = Vec::with_capacity(rw * rh * 4);
+    for y in 0..rh {
+        let row = &pixels[(y * step).min(height - 1) * width * 4..];
+        for x in 0..rw {
+            let i = (x * step).min(width - 1) * 4;
+            out.extend_from_slice(&row[i..i + 4]);
+        }
+    }
+    (out, rw, rh)
+}
+
+impl ImageModel {
+    /// [`Self::from_raster_image`] for a view: an image with a region decoder that the view shows
+    /// finer than the pixels it is drawn from (an orthophoto decoded whole
+    /// at a reduced level) also draws the part in view, read from the file
+    /// at the resolution the view needs, up to the file's own pixels. The
+    /// texture then holds the whole picture reduced and that part sharp
+    /// below it, as for an underlay. The flag tells whether it drew such a
+    /// region. Other images, or no view, give the image as it is.
+    pub fn from_raster_image_in_view(
+        img: &document::entities::RasterImage,
+        world_per_pixel: Option<f64>,
+        view: Option<[f64; 4]>,
+    ) -> Option<(Self, bool)> {
+        let base = Self::from_raster_image(img)?;
+        let region = match (world_per_pixel, view) {
+            (Some(wpp), Some(view)) => image_view_region(img, (base.width, base.height), wpp, view),
+            _ => None,
+        };
+        match region {
+            Some(region) => match Self::sharpened(&base, img, region) {
+                Some(model) => Some((model, true)),
+                None => Some((base, false)),
+            },
+            None => Some((base, false)),
+        }
+    }
+
+    /// `base` (the image as `from_raster_image` draws it) with the part
+    /// `region` (from `image_view_region`) read again from the file: one
+    /// texture with the whole picture reduced on top and the part below it,
+    /// and the visible triangles cut so the two never overlap.
+    fn sharpened(
+        base: &Self,
+        img: &document::entities::RasterImage,
+        (rect, out, r): ([u32; 4], (u32, u32), [f64; 4]),
+    ) -> Option<Self> {
+        let sharp = crate::media::region_decoder::decode_region(&img.file_path, rect, out)?;
+        let mut sharp_pixels =
+            Arc::try_unwrap(sharp.pixels).unwrap_or_else(|shared| (*shared).clone());
+        if img.brightness != 50 || img.contrast != 50 {
+            let lut =
+                crate::media::image_source::brightness_contrast_lut(img.brightness, img.contrast);
+            for px in sharp_pixels.chunks_exact_mut(4) {
+                for c in &mut px[..3] {
+                    *c = lut[*c as usize];
+                }
+            }
+        }
+        let (backdrop, bw, bh) = reduced_pixels(
+            &base.pixels,
+            base.width as usize,
+            base.height as usize,
+            IMAGE_BACKDROP_SIDE,
+        );
+        let (w, h) = (img.size.x, img.size.y);
+        let tris_uv: Vec<[f64; 2]> = clip_triangles_px(img)
+            .into_iter()
+            .map(|[px, py]| [px / w, py / h])
+            .collect();
+        // Placed as `from_raster_image` places its triangles.
+        let [o, c1, _, c3] =
+            std::array::from_fn(|i| super::super::split_sum(base.corners[i], base.corners_low[i]));
+        let (u, v) = (
+            [0, 1, 2].map(|i| c1[i] - o[i]),
+            [0, 1, 2].map(|i| c3[i] - o[i]),
+        );
+        let vertex = |[fu, fv]: [f64; 2], tex: [f32; 2]| {
+            let (pos, pos_low) =
+                super::super::split_f64([0, 1, 2].map(|i| o[i] + u[i] * fu + v[i] * fv));
+            ImageQuadVertex {
+                pos,
+                uv: tex,
+                pos_low,
+            }
+        };
+        let (pixels, width, height, verts) = atlas_with_region(
+            (&backdrop, bw, bh),
+            (&sharp_pixels, sharp.width as usize, sharp.height as usize),
+            r,
+            &tris_uv,
+            &vertex,
+        );
+        Some(Self {
+            pixels,
+            width,
+            height,
+            verts,
+            ..base.clone()
         })
     }
 }
@@ -713,7 +923,7 @@ fn underlay_view_uv(
 }
 
 /// One texture for a picture drawn whole and, sharper, in part: the whole
-/// raster on top, a transparent gap row pair, the region's raster below it.
+/// raster on top, two padded edge rows, and the region's raster below them.
 /// `r` is the region in picture UV (min u, min v, max u, max v, y up) and
 /// `tris_uv` the picture's visible triangles in the same UV; the region is
 /// cut out of the whole picture's triangles so the two never draw over each
@@ -729,12 +939,20 @@ fn atlas_with_region(
     let (sharp_pixels, rw, rh) = region_raster;
     let (w, h) = (fw.max(rw), fh + 2 + rh);
     let mut atlas = vec![0u8; w * h * 4];
-    for y in 0..fh {
-        atlas[y * w * 4..][..fw * 4].copy_from_slice(&pixels[y * fw * 4..][..fw * 4]);
+    let mut write_row = |row: usize, data: &[u8]| {
+        let padded = &mut atlas[row * w * 4..][..w * 4];
+        padded[..data.len()].copy_from_slice(data);
+        if data.len() < padded.len() {
+            padded[data.len()..][..4].copy_from_slice(&data[data.len() - 4..]);
+        }
+    };
+    for y in 0..=fh {
+        let src = y.min(fh - 1) * fw * 4;
+        write_row(y, &pixels[src..][..fw * 4]);
     }
-    for y in 0..rh {
-        atlas[(fh + 2 + y) * w * 4..][..rw * 4]
-            .copy_from_slice(&sharp_pixels[y * rw * 4..][..rw * 4]);
+    for y in 0..=rh {
+        let src = y.saturating_sub(1) * rw * 4;
+        write_row(fh + 1 + y, &sharp_pixels[src..][..rw * 4]);
     }
     let (wf, hf) = (w as f64, h as f64);
     let whole = |p: [f64; 2]| {
@@ -802,10 +1020,12 @@ fn underlay_visible_uv(u: &document::entities::Underlay, rect: [f64; 4]) -> Vec<
         .iter()
         .map(|p| [(p[0] - rect[0]) / page_w, (p[1] - rect[1]) / page_h])
         .collect();
+    // Even-odd rings, as for an image clip: a self-crossing boundary still
+    // clips.
     let (points, triangles) = if u.clip_inverted {
-        ocs_geom::geom2d::triangulate(&page, &[ring])
+        ocs_geom::geom2d::triangulate_rings(&[page, ring])
     } else {
-        ocs_geom::geom2d::triangulate(&ring, &[])
+        ocs_geom::geom2d::triangulate_rings(&[ring])
     };
     triangles
         .into_iter()
@@ -988,6 +1208,163 @@ pub use crate::media::image_source::*;
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    /// A polygonal clip whose outline crosses itself in a small loop (as
+    /// clips traced along a corridor of orthophotos come out) still clips to
+    /// the polygon, as the commercial application draws it. Falling back to
+    /// the whole picture showed the image's no-data margin over its
+    /// neighbours.
+    #[test]
+    fn a_self_crossing_clip_polygon_still_clips_the_image() {
+        use document::entities::{ClipType, ImageDisplayFlags, RasterImage};
+        use document::types::Vector2;
+
+        let mut img = RasterImage::default();
+        img.size = Vector2::new(100.0, 100.0);
+        img.clipping_enabled = true;
+        img.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+        img.clip_boundary.clip_type = ClipType::Polygonal;
+        // A 60 x 60 square whose bottom edge runs out to a spike and comes
+        // back across itself, with a repeated vertex, the way such clips are
+        // traced.
+        img.clip_boundary.vertices = [
+            (20.0, 20.0),
+            (60.0, 25.0),
+            (60.0, 25.0),
+            (65.0, 5.0),
+            (55.0, 30.0),
+            (80.0, 40.0),
+            (80.0, 80.0),
+            (20.0, 80.0),
+        ]
+        .into_iter()
+        .map(|(x, y)| Vector2::new(x, y))
+        .collect();
+
+        let tris = clip_triangles_px(&img);
+        let area: f64 = tris
+            .chunks(3)
+            .map(|t| {
+                ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1])
+                    - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1]))
+                    .abs()
+                    / 2.0
+            })
+            .sum();
+        assert!(
+            (3100.0..3250.0).contains(&area),
+            "the clip covers {area:.0} px², the polygon about 3184 (the whole picture is 10000)"
+        );
+    }
+
+    /// A region-decoded image (`PatternDecoder`) one drawing unit per file
+    /// pixel, at the origin.
+    fn region_image(name: &str) -> (document::entities::RasterImage, u32, u32) {
+        crate::media::region_decoder::PatternDecoder::install();
+        let (w, h) = (300, 200);
+        let img = document::entities::RasterImage::new(
+            name,
+            document::types::Vector3::ZERO,
+            f64::from(w),
+            f64::from(h),
+        );
+        (img, w, h)
+    }
+
+    /// Zoomed in on an image drawn from fewer pixels than the file has,
+    /// the part in view is read again at the resolution the view needs, up
+    /// to the file's own pixels; zoomed out, or out of view, it is not.
+    #[test]
+    fn zoomed_in_a_region_image_reads_the_view_again_at_its_resolution() {
+        let (img, w, h) = region_image("zoomed-in-300x200.pattern");
+        let shown = (w / 4, h / 4);
+        let view = [0.0, 0.0, f64::from(w) / 2.0, f64::from(h) / 2.0];
+        let (rect, out, r) = image_view_region(&img, shown, 1.0, view).expect("a region");
+        let top = (f64::from(h) / 2.0).floor() as u32;
+        assert_eq!(
+            rect,
+            [0, top, w.div_ceil(2), h - top],
+            "the lower-left quarter"
+        );
+        assert_eq!(
+            out,
+            (rect[2], rect[3]),
+            "one screen pixel per file pixel: native"
+        );
+        assert_eq!(r[0], 0.0);
+        assert_eq!(r[1], 0.0);
+        // Finer than the file: still its own pixels.
+        assert_eq!(
+            image_view_region(&img, shown, 0.25, view)
+                .expect("a region")
+                .1,
+            out
+        );
+        // Two file pixels per screen pixel: half.
+        let half = image_view_region(&img, shown, 2.0, view)
+            .expect("a region")
+            .1;
+        assert_eq!(half, (rect[2].div_ceil(2), rect[3].div_ceil(2)));
+        // Four: what it is drawn from is enough.
+        assert!(image_view_region(&img, shown, 4.0, view).is_none());
+        // Out of view.
+        assert!(image_view_region(&img, shown, 1.0, [-90.0, -90.0, -50.0, -50.0]).is_none());
+        // Drawn from all of its pixels already: nothing to read again.
+        let (model, sharp) =
+            ImageModel::from_raster_image_in_view(&img, Some(1.0), Some(view)).expect("decoded");
+        assert!(!sharp);
+        assert_eq!((model.width, model.height), (w, h));
+    }
+
+    /// The sharpened image is one texture: the whole picture reduced, then
+    /// the part in view. Its triangles cover the image once, those in the
+    /// part sample the part's pixels (the same as the file's), the others
+    /// the reduced picture.
+    #[test]
+    fn a_sharpened_image_covers_the_image_once_with_the_part_from_the_file() {
+        let (img, w, h) = region_image("sharpened-300x200.pattern");
+        let mut base = ImageModel::from_raster_image(&img).expect("decoded");
+        let full = Arc::clone(&base.pixels);
+        let (pixels, bw, bh) = reduced_pixels(&full, w as usize, h as usize, (w / 4) as usize);
+        (base.pixels, base.width, base.height) = (Arc::new(pixels), bw as u32, bh as u32);
+        let view = [0.0, 0.0, f64::from(w) / 2.0, f64::from(h) / 2.0];
+        let region =
+            image_view_region(&img, (base.width, base.height), 1.0, view).expect("a region");
+        let model = ImageModel::sharpened(&base, &img, region).expect("sharpened");
+        let (rw, rh) = (region.0[2] as usize, region.0[3] as usize);
+        assert_eq!(model.width as usize, bw.max(rw));
+        assert_eq!(model.height as usize, bh + 2 + rh);
+        let area: f64 = model
+            .verts
+            .chunks_exact(3)
+            .map(|t| {
+                let (a, b, c) = (t[0].pos, t[1].pos, t[2].pos);
+                f64::from((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0
+            })
+            .sum();
+        let whole = f64::from(w) * f64::from(h);
+        assert!((area - whole).abs() < whole * 1e-4, "{area} vs {whole}");
+        // A point in the part samples the file's pixel there.
+        let (tw, th) = (model.width as f32, model.height as f32);
+        let part = model
+            .verts
+            .chunks_exact(3)
+            .find(|t| t.iter().all(|v| v.uv[1] * th >= (bh + 2) as f32))
+            .expect("a triangle in the part");
+        let mid = |f: &dyn Fn(&ImageQuadVertex) -> f32| part.iter().map(f).sum::<f32>() / 3.0;
+        let (tx, ty) = (
+            (mid(&|v| v.uv[0]) * tw) as usize,
+            (mid(&|v| v.uv[1]) * th) as usize,
+        );
+        let (fx, fy) = (
+            mid(&|v| v.pos[0]) as usize,
+            h as usize - 1 - mid(&|v| v.pos[1]) as usize,
+        );
+        let texel = &model.pixels[(ty * model.width as usize + tx) * 4..][..4];
+        let file = &full[(fy * w as usize + fx) * 4..][..4];
+        let near = texel.iter().zip(file).all(|(a, b)| a.abs_diff(*b) <= 40);
+        assert!(near, "texel {texel:?} vs file {file:?}");
+    }
 
     /// The decode peak per layout: into_rgba8 is a MOVE for Rgba8 only —
     /// every other layout pays native + RGBA coexisting. GIF additionally
@@ -1380,6 +1757,87 @@ mod tests {
         assert!(w < 100_000_000);
         // Extreme reduction bottoms out at 1×1, never 0.
         assert_eq!(downsample_to_cap(50_000, 50_000, 1), (1, 1));
+    }
+
+    /// JPEG 2000 resolves through the `image` hook, from memory and by path,
+    /// and is billed at its decoder's real peak.
+    #[test]
+    fn jpeg2000_decodes_and_is_budgeted() {
+        // 8x6 lossless RGB JP2, every pixel (200, 40, 10).
+        #[rustfmt::skip]
+        const JP2: &[u8] = &[
+            0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a,
+            0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70, 0x6a, 0x70, 0x32, 0x20,
+            0x00, 0x00, 0x00, 0x00, 0x6a, 0x70, 0x32, 0x20, 0x00, 0x00, 0x00, 0x2d,
+            0x6a, 0x70, 0x32, 0x68, 0x00, 0x00, 0x00, 0x16, 0x69, 0x68, 0x64, 0x72,
+            0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x07, 0x07,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x63, 0x6f, 0x6c, 0x72, 0x01, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xc2, 0x6a, 0x70, 0x32,
+            0x63, 0xff, 0x4f, 0xff, 0x51, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x08, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x07, 0x01, 0x01, 0x07, 0x01,
+            0x01, 0x07, 0x01, 0x01, 0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x04, 0x04, 0x00, 0x01, 0xff, 0x5c, 0x00, 0x04, 0x40, 0x40,
+            0xff, 0x64, 0x00, 0x25, 0x00, 0x01, 0x43, 0x72, 0x65, 0x61, 0x74, 0x65,
+            0x64, 0x20, 0x62, 0x79, 0x20, 0x4f, 0x70, 0x65, 0x6e, 0x4a, 0x50, 0x45,
+            0x47, 0x20, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x20, 0x32, 0x2e,
+            0x35, 0x2e, 0x34, 0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x4a, 0x00, 0x01, 0xff, 0x93, 0xcf, 0xb4, 0x44, 0x14, 0x00, 0x5c, 0x88,
+            0x86, 0xab, 0x00, 0x00, 0x06, 0x12, 0x0c, 0x09, 0xce, 0x12, 0x12, 0xff,
+            0x7f, 0xcf, 0xb4, 0x34, 0x11, 0x50, 0x54, 0x87, 0x3b, 0xb1, 0x20, 0x00,
+            0x06, 0x12, 0x12, 0xff, 0x7f, 0xcf, 0xb4, 0x54, 0x11, 0x50, 0x54, 0xad,
+            0x8e, 0x33, 0x20, 0x00, 0x06, 0x12, 0x0c, 0x09, 0xce, 0x12, 0x12, 0xd6,
+            0x7d, 0x80, 0x06, 0x12, 0x0f, 0xff, 0xd9,
+        ];
+        let open = || Ok(image::ImageReader::new(std::io::Cursor::new(JP2)));
+        match decode_with_budgets(open, 1_000_000, 1_000_000) {
+            DecodeAttempt::Decoded(image) => {
+                assert_eq!((image.source_width, image.source_height), (8, 6));
+                assert_eq!(&image.pixels[..4], &[200, 40, 10, 255]);
+            }
+            _ => panic!("a small jp2 must decode"),
+        }
+        // 48 px x 28 B/px is over a 1000-byte budget.
+        assert!(matches!(
+            decode_with_budgets(open, 1_000, 1_000_000),
+            DecodeAttempt::Refused { width: 8, height: 6, .. }
+        ));
+        let path = std::env::temp_dir().join(format!("ocs-{}.jp2", std::process::id()));
+        std::fs::write(&path, JP2).unwrap();
+        assert_eq!(image::image_dimensions(&path).unwrap(), (8, 6));
+        assert!(resolve_image(&path.to_string_lossy()).is_some());
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// The decoder is chosen by the file signature, not the name: the real
+    /// LINZ sample decodes the same whatever it is called, from a path or
+    /// from bytes.
+    #[test]
+    fn jpeg2000_is_detected_by_signature() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/raster/");
+        let bytes = std::fs::read(format!("{dir}northland-03m-aerial.jp2")).unwrap();
+        let tmp = std::env::temp_dir();
+        let at = |image: &DecodedImage, x: usize, y: usize| {
+            let i = (y * 8 + x) * 4;
+            image.pixels[i..i + 4].to_vec()
+        };
+        for name in ["sig.jp2", "sig.dat", "sig.png", "sig"] {
+            let path = tmp.join(format!("ocs-{}-{name}", std::process::id()));
+            std::fs::write(&path, &bytes).unwrap();
+            let attempt = decode_from_file(&path.to_string_lossy());
+            let _ = std::fs::remove_file(&path);
+            match attempt {
+                DecodeAttempt::Decoded(image) => {
+                    assert_eq!((image.source_width, image.source_height), (8, 8), "{name}");
+                    assert_eq!(at(&image, 0, 0), [226, 237, 224, 255], "{name}");
+                    assert_eq!(at(&image, 4, 4), [165, 183, 188, 255], "{name}");
+                    assert_eq!(at(&image, 7, 7), [249, 249, 247, 255], "{name}");
+                }
+                _ => panic!("{name} must decode by signature"),
+            }
+        }
+        assert!(matches!(decode_from_memory(&bytes), DecodeAttempt::Decoded(_)));
     }
 
     /// A real decode keeps the metadata-vs-buffer split: the stored buffer

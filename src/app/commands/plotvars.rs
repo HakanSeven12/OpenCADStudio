@@ -2,9 +2,9 @@
 //! `PAPERUPDATE`, `PLOTROTMODE`, `PLOTTRANSPARENCYOVERRIDE` and
 //! `BACKGROUNDPLOT` are plot preferences of the application, kept with the
 //! Plot dialog's persisted settings; `CTAB` and `TILEMODE` say which layout
-//! of the drawing is current. Each is typeable on its own (`PLOTOFFSET 1`,
-//! `CTAB Layout1`) and through `SETVAR`, and a bare name prompts for the
-//! value like the other variables. `PSETUPIN` brings named page setups in
+//! of the drawing is current, `CVPORT` which viewport. Each is typeable on
+//! its own (`PLOTOFFSET 1`, `CTAB Layout1`) and through `SETVAR`, and a bare
+//! name prompts for the value like the other variables. `PSETUPIN` brings named page setups in
 //! from another drawing (see `app::update::page_setup_import`).
 
 use crate::app::{Message, OpenCADStudio};
@@ -20,6 +20,7 @@ pub(crate) const PLOT_SYSVARS: &[&str] = &[
     "BACKGROUNDPLOT",
     "CTAB",
     "TILEMODE",
+    "CVPORT",
 ];
 
 /// What setting a variable did.
@@ -177,6 +178,59 @@ impl OpenCADStudio {
                 let task = self.on_layout_switch(target);
                 Ok(Outcome::Drawing((model as u8).to_string(), task))
             }
+            // The current viewport. Model: the tiled viewports count from 2
+            // in pane order, setting one makes it current (as the pointer
+            // entering it does). A layout: 1 is the sheet, a viewport's id
+            // enters that viewport.
+            "CVPORT" => {
+                let scene = &self.tabs[i].scene;
+                let current = scene.current_viewport_number();
+                let Some(v) = value else {
+                    return Ok(Outcome::Current(current.to_string()));
+                };
+                let n: i16 = v
+                    .parse()
+                    .map_err(|_| "CVPORT: an integer is required.".to_string())?;
+                if n == current {
+                    return Ok(Outcome::Drawing(n.to_string(), Task::none()));
+                }
+                if scene.session.current_layout == "Model" {
+                    let count = scene.view_state.model_tiles.borrow().len() as i16;
+                    if !(2..2 + count).contains(&n) {
+                        return Err(if count == 1 {
+                            "CVPORT: the Model tab has one viewport, 2.".to_string()
+                        } else {
+                            format!("CVPORT: the Model tab has viewports 2 to {}.", 1 + count)
+                        });
+                    }
+                    self.focus_model_pane((n - 2) as usize);
+                    return Ok(Outcome::Drawing(n.to_string(), Task::none()));
+                }
+                if n == 1 {
+                    return Ok(Outcome::Drawing(
+                        n.to_string(),
+                        Task::done(Message::Space(crate::ui::messages::SpaceMsg::ExitViewport)),
+                    ));
+                }
+                let layout_block = scene.current_layout_block_handle_pub();
+                let target = scene.session.document.entities().find_map(|e| match e {
+                    document::EntityType::Viewport(vp)
+                        if vp.id == n && vp.common.owner_handle == layout_block =>
+                    {
+                        Some(vp.common.handle)
+                    }
+                    _ => None,
+                });
+                match target {
+                    Some(handle) => Ok(Outcome::Drawing(
+                        n.to_string(),
+                        Task::done(Message::Space(
+                            crate::ui::messages::SpaceMsg::EnterViewport(handle),
+                        )),
+                    )),
+                    None => Err(format!("CVPORT: this layout has no viewport {n}.")),
+                }
+            }
             _ => Err(format!("SETVAR: unknown variable \"{name}\".")),
         }
     }
@@ -258,5 +312,72 @@ mod tests {
         let _ = app.run_command_line("CTAB");
         assert!(last_line(&app).contains("<Layout1>"));
         assert_eq!(app.pending.pending_setvar.as_deref(), Some("CTAB"));
+    }
+
+    #[test]
+    fn cvport_makes_a_model_viewport_current() {
+        let mut app = app();
+        let i = app.active_tab;
+        // One viewport: it is 2, and there is no other.
+        let _ = app.run_command_line("CVPORT");
+        assert!(last_line(&app).contains("<2>"));
+        let _ = app.run_command_line("CVPORT 3");
+        assert!(last_line(&app).contains("one viewport"));
+        let _ = app.run_command_line("-VPORTS 3L");
+        assert_eq!(app.tabs[i].scene.view_state.model_tiles.borrow().len(), 3);
+        assert_eq!(app.tabs[i].scene.view_state.active_model_tile.get(), 0);
+        let _ = app.run_command_line("CVPORT 4");
+        assert_eq!(app.tabs[i].scene.view_state.active_model_tile.get(), 2);
+        assert_eq!(last_line(&app), "CVPORT = 4");
+        let _ = app.run_command_line("SETVAR CVPORT 3");
+        assert_eq!(app.tabs[i].scene.view_state.active_model_tile.get(), 1);
+        assert_eq!(app.tabs[i].scene.current_viewport_number(), 3);
+        // Out of range and not a number: refused, nothing changes.
+        let _ = app.run_command_line("CVPORT 5");
+        assert!(last_line(&app).contains("2 to 4"));
+        let _ = app.run_command_line("CVPORT x");
+        assert!(last_line(&app).contains("integer"));
+        assert_eq!(app.tabs[i].scene.view_state.active_model_tile.get(), 1);
+    }
+
+    #[test]
+    fn cvport_gives_each_model_viewport_its_own_view() {
+        let mut app = app();
+        let i = app.active_tab;
+        let _ = app.run_command_line("-VPORTS 2V");
+        let _ = app.run_command_line("CVPORT 3");
+        let _ = app.run_command_line("-VIEW SEISO");
+        let iso = app.tabs[i].scene.view_state.camera.borrow().pitch;
+        let _ = app.run_command_line("CVPORT 2");
+        let top = app.tabs[i].scene.view_state.camera.borrow().pitch;
+        assert!(
+            (iso - top).abs() > 1e-3,
+            "the second viewport turned, the first did not"
+        );
+        let _ = app.run_command_line("CVPORT 3");
+        assert!((app.tabs[i].scene.view_state.camera.borrow().pitch - iso).abs() < 1e-6);
+    }
+
+    #[test]
+    fn vports_gives_the_panes_their_size_at_once() {
+        let mut app = app();
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        let _ = app.run_command_line("-VPORTS 2V");
+        // Without a frame in between: a ZOOM in the right-hand pane fits a
+        // pane half as wide as the canvas.
+        let tiles = app.tabs[i].scene.view_state.model_tiles.borrow();
+        assert_eq!(tiles.len(), 2);
+        assert!(tiles[1].rect.x > 0.4 && tiles[1].rect.width < 0.6);
+    }
+
+    #[test]
+    fn cvport_on_a_layout_is_the_sheet_or_a_viewport() {
+        let mut app = app();
+        let _ = app.run_command_line("CTAB Layout1");
+        let _ = app.run_command_line("CVPORT");
+        assert!(last_line(&app).contains("<1>"));
+        let _ = app.run_command_line("CVPORT 9");
+        assert!(last_line(&app).contains("no viewport 9"));
     }
 }

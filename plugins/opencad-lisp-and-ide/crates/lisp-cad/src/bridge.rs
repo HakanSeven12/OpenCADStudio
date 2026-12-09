@@ -138,6 +138,9 @@ pub trait CadBridge: Send + Sync {
         self.execute_command(&args.join(" "))
     }
     fn register_command(&mut self, name: &str, description: &str) -> Result<(), String>;
+    fn unregister_command(&mut self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn reg_app(&mut self, _name: &str) -> Result<bool, String> {
         Ok(true)
     }
@@ -614,7 +617,7 @@ pub trait CadBridge: Send + Sync {
     }
 
     fn named_obj_dict(&self) -> u64 {
-        0xFD00_0000_0000_0001
+        crate::activex::DICT_ROOT_HANDLE
     }
 
     fn dict_search(

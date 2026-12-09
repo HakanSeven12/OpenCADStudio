@@ -403,11 +403,7 @@ impl CadCommand for XLineCommand {
                     }
                     None
                 } else {
-                    Some(
-                        key.parse::<f64>()
-                            .ok()
-                            .filter(|v| v.is_finite() && *v > 0.0)?,
-                    )
+                    Some(crate::entities::common::parse_typed_length(&key).filter(|v| *v > 0.0)?)
                 };
                 self.mode = XLineMode::OffsetPick;
             }

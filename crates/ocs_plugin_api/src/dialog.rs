@@ -430,6 +430,202 @@ pub enum DialogControl {
         #[serde(default)]
         action: Option<String>,
     },
+    /// A host-paged table (API v51, stage S08): the plugin declares the
+    /// binding once and the HOST serves the rows in bounded pages — no row
+    /// of the bound data ever crosses IPC to the plugin. Appended at the
+    /// wire tail (tag 23); a v49 host cannot decode it, so a plugin that
+    /// sends it declares v51.
+    ///
+    /// The binding names a read op of the host's operation registry
+    /// (`entity.list@1` or `entity.page@1` in this version) and the item
+    /// arguments each page fetch carries, as JSON text. Columns name the
+    /// fields the cells show and how the host formats them. `key_column`
+    /// names the column whose value is the row's stable key — a
+    /// provider-stable row identity (an object's handle text for
+    /// `entity.list@1`), never a visible row number. With `tree`, a row can
+    /// expand to child rows the host serves the same way. A column with a
+    /// direct cell binding ([`HostTableColumn::write`]) is written by the
+    /// host itself: the commit becomes an `entity.update@1` write under the
+    /// panel owner's rights, with one undo step per commit, and no round
+    /// trip to the plugin.
+    ///
+    /// The reads the host serves for the table are the plugin's own
+    /// budget reads: the binding names the read grant the plugin
+    /// acquired with `entity.read_grant@1`, and every page, child-row
+    /// and cell read spends that grant's rows and answer bytes exactly
+    /// like a read the plugin ran itself.
+    HostPagedTable {
+        id: String,
+        label: Option<String>,
+        /// The read op that serves pages, of the form `family.name@major`.
+        op: String,
+        /// The item arguments each page fetch carries, as a JSON object in
+        /// text form, at most [`MAX_OP_JSON_BYTES`] bytes.
+        args_json: String,
+        #[serde(deserialize_with = "budgeted_host_table_columns")]
+        columns: Vec<HostTableColumn>,
+        /// The id of the column whose value is the row's stable key.
+        key_column: String,
+        /// Whether rows can expand to child rows the host serves.
+        tree: bool,
+        /// The id of the read grant the panel owner acquired with
+        /// `entity.read_grant@1`: the page, child-row and cell reads the
+        /// host serves for this table carry it and spend the owner's
+        /// budget. A binding that names no grant, or one the host does
+        /// not hold for the owner on this drawing, refuses the
+        /// registration.
+        #[serde(default)]
+        grant_id: Option<String>,
+        /// The page source of a row's child rows (tree rows). Its argument
+        /// template may name the text `"$row_key"` as its `handle`, which
+        /// the host replaces with the expanded row's key when that key is
+        /// a handle. Absent when the rows carry no children.
+        #[serde(default)]
+        child: Option<HostTableChild>,
+    },
+}
+
+/// The page source of a [`DialogControl::HostPagedTable`]'s child rows
+/// (API v51, stage S08, tree rows): the same read-op rules as the table's
+/// own binding, served one page per expanded row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostTableChild {
+    /// The read op that serves the child page.
+    pub op: String,
+    /// The item arguments the child page fetch carries, as JSON text.
+    pub args_json: String,
+}
+
+/// Most columns one [`DialogControl::HostPagedTable`] may declare. A wider
+/// binding is refused at registration, not truncated.
+pub const MAX_HOST_TABLE_COLUMNS: usize = 64;
+
+/// One column of a [`DialogControl::HostPagedTable`] (API v51, stage S08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostTableColumn {
+    /// Stable column id the panel actions carry back.
+    pub id: String,
+    /// Header label.
+    pub label: String,
+    /// The field the cell shows: `ref` or `kind` (the row identity every
+    /// `entity.list@1` page carries), the empty path (the row's own value,
+    /// for a collection of plain numbers or text), or a `/`-path into the
+    /// row's value.
+    pub path: String,
+    /// How the host formats the cell: `text` (the default), `number`,
+    /// `station` or `unit`. The host formats; no formatted value crosses
+    /// IPC from the plugin.
+    pub format: String,
+    /// A direct cell binding: when present, a committed edit is a host
+    /// write-through to this field path — the path of a `/civil` field of
+    /// the row's kind that the kind's catalog marks writable (an
+    /// `entity.update@1` write the host serves). A column without one
+    /// delivers its committed edit to the panel's owning plugin as a
+    /// `table_edit` panel action instead.
+    #[serde(default)]
+    pub write: Option<String>,
+}
+
+/// Bounded deserialize helper for a [`DialogControl::HostPagedTable`]'s
+/// column list: a payload past [`MAX_HOST_TABLE_COLUMNS`] refuses at the
+/// decoder instead of allocating past the cap. The wire layout is unchanged.
+fn budgeted_host_table_columns<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<HostTableColumn>, D::Error> {
+    let columns = Vec::<HostTableColumn>::deserialize(deserializer)?;
+    if columns.len() > MAX_HOST_TABLE_COLUMNS {
+        return Err(serde::de::Error::custom(format!(
+            "a host-paged table declares at most {MAX_HOST_TABLE_COLUMNS} columns"
+        )));
+    }
+    Ok(columns)
+}
+
+/// Most characters of one text field of a host-paged table binding (ids,
+/// labels, the op id, paths, formats): the same plugin-supplied text cap
+/// the op frames use, restated here because the op frames are host-side
+/// and this module also compiles for the web.
+pub const MAX_HOST_TABLE_TEXT_LEN: usize = 200;
+
+/// Most bytes of the JSON argument template of a host-paged table binding:
+/// the same cap one op item's arguments carry.
+pub const MAX_HOST_TABLE_ARGS_BYTES: usize = 64 * 1024;
+
+impl HostTableColumn {
+    /// Whether the column's texts fit their caps; the reason names the
+    /// field when one does not.
+    fn check(&self) -> Result<(), String> {
+        for (name, text) in [
+            ("a column id", self.id.as_str()),
+            ("a column label", self.label.as_str()),
+            ("a column path", self.path.as_str()),
+            ("a column format", self.format.as_str()),
+        ] {
+            if text.chars().count() > MAX_HOST_TABLE_TEXT_LEN {
+                return Err(format!(
+                    "{name} is longer than {MAX_HOST_TABLE_TEXT_LEN} characters"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Checks one [`DialogControl::HostPagedTable`] binding against the caps
+/// that need no host state: field lengths, the column count, unique column
+/// ids, the JSON size of the argument template and that `key_column` names
+/// a column. The host runs this at registration and refuses the panel with
+/// a reason when it fails.
+pub fn check_host_paged_table(
+    id: &str,
+    label: Option<&String>,
+    op: &str,
+    args_json: &str,
+    columns: &[HostTableColumn],
+    key_column: &str,
+    grant_id: Option<&String>,
+) -> Result<(), String> {
+    let over = |name: &str, text: &str| {
+        (text.chars().count() > MAX_HOST_TABLE_TEXT_LEN)
+            .then(|| format!("{name} is longer than {MAX_HOST_TABLE_TEXT_LEN} characters"))
+    };
+    if id.is_empty() {
+        return Err("the table carries no id".to_owned());
+    }
+    for (name, text) in [
+        ("the table id", id),
+        ("the table label", label.map(String::as_str).unwrap_or("")),
+        ("the op id", op),
+        ("the key column id", key_column),
+        ("the grant id", grant_id.map(String::as_str).unwrap_or("")),
+    ] {
+        if let Some(message) = over(name, text) {
+            return Err(message);
+        }
+    }
+    if args_json.len() > MAX_HOST_TABLE_ARGS_BYTES {
+        return Err(format!(
+            "the argument template is {} bytes, more than {}",
+            args_json.len(),
+            MAX_HOST_TABLE_ARGS_BYTES
+        ));
+    }
+    if columns.is_empty() {
+        return Err("the table declares no column".to_owned());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for column in columns {
+        column.check()?;
+        if !seen.insert(column.id.as_str()) {
+            return Err(format!("the column id {:?} appears twice", column.id));
+        }
+    }
+    if !columns.iter().any(|column| column.id == key_column) {
+        return Err(format!(
+            "the key column {key_column:?} is not one of the table's columns"
+        ));
+    }
+    Ok(())
 }
 
 fn default_true() -> bool {
@@ -467,6 +663,7 @@ impl DialogControl {
             | Self::ListBox { id, .. }
             | Self::Password { id, .. }
             | Self::ImageButton { id, .. }
+            | Self::HostPagedTable { id, .. }
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
             | Self::Button { id, .. }
@@ -790,6 +987,138 @@ pub enum DialogValue {
         indices: Vec<usize>,
         texts: Vec<String>,
     },
+}
+
+// ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
+
+/// Most entries one of the two direct-edit lists of an
+/// [`UpdatePanelValues`] may carry: the same summary-list cap the op
+/// frames use, restated here because the op frames are host-side. A
+/// longer list is refused, not truncated.
+pub const MAX_PANEL_VALUE_ENTRIES: usize = 64;
+
+/// One failed direct cell commit, as the host or the plugin surfaces it in
+/// a panel (API v51, stage S08): the field path the commit targeted, the
+/// machine-readable reason and its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelCellError {
+    pub path: String,
+    pub code: String,
+    pub message: String,
+}
+
+/// One key figure of an applied commit's summary, shown with the table it
+/// belongs to (API v51, stage S08): a label and the figure in display form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelKpi {
+    pub label: String,
+    pub value: String,
+}
+
+/// The payload of the new `UpdatePanelValues` request (API v51): the control
+/// values the v7 request carries, plus the two optional direct-edit fields
+/// `cell_errors` and `kpis`. The v7 `UpdatePanel` request keeps its bare
+/// value map — its bytes never changed — and the new request is appended at
+/// the enum's tail, so an older plugin's payloads decode unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdatePanelValues {
+    pub values: HashMap<String, DialogValue>,
+    /// Field-level reasons of the op a cell commit ran; shown with the
+    /// table the commit belongs to. Empty when there is nothing to show.
+    #[serde(default, deserialize_with = "budgeted_panel_value_entries")]
+    pub cell_errors: Vec<PanelCellError>,
+    /// Key figures of an applied op summary; shown with the table. Empty
+    /// when there is nothing to show.
+    #[serde(default, deserialize_with = "budgeted_panel_value_entries")]
+    pub kpis: Vec<PanelKpi>,
+}
+
+/// Bounded deserialize helper for the two direct-edit lists: a payload past
+/// [`MAX_PANEL_VALUE_ENTRIES`] refuses at the decoder instead of
+/// allocating past the cap. The wire layout is unchanged.
+fn budgeted_panel_value_entries<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    // bincode 1 reports UnexpectedEof when decoding an older payload that
+    // ends immediately before a newly appended trailing list field.
+    let entries = Vec::<T>::deserialize(deserializer).or(Ok(Vec::new()))?;
+    if entries.len() > MAX_PANEL_VALUE_ENTRIES {
+        return Err(serde::de::Error::custom(format!(
+            "the list carries more than {MAX_PANEL_VALUE_ENTRIES} entries"
+        )));
+    }
+    Ok(entries)
+}
+
+impl Default for UpdatePanelValues {
+    fn default() -> Self {
+        Self {
+            values: HashMap::new(),
+            cell_errors: Vec::new(),
+            kpis: Vec::new(),
+        }
+    }
+}
+
+impl UpdatePanelValues {
+    /// Builds the payload from the v7 value map alone, with both
+    /// direct-edit fields empty.
+    pub fn from_values(
+        values: HashMap<String, DialogValue>,
+    ) -> Self {
+        Self {
+            values,
+            cell_errors: Vec::new(),
+            kpis: Vec::new(),
+        }
+    }
+
+    /// Checks the payload against its caps: text lengths and the entry
+    /// counts of both direct-edit lists. The host refuses an over-cap
+    /// payload with a reason instead of clipping it.
+    pub fn check(&self) -> Result<(), String> {
+        let cap = MAX_HOST_TABLE_TEXT_LEN;
+        let over = |name: &str, text: &str| {
+            (text.chars().count() > cap)
+                .then(|| format!("{name} is longer than {cap} characters"))
+        };
+        if self.cell_errors.len() > MAX_PANEL_VALUE_ENTRIES {
+            return Err(format!(
+                "cell_errors carries {} entries, more than {MAX_PANEL_VALUE_ENTRIES}",
+                self.cell_errors.len()
+            ));
+        }
+        if self.kpis.len() > MAX_PANEL_VALUE_ENTRIES {
+            return Err(format!(
+                "kpis carries {} entries, more than {MAX_PANEL_VALUE_ENTRIES}",
+                self.kpis.len()
+            ));
+        }
+        for error in &self.cell_errors {
+            for (name, text) in [
+                ("a cell error path", error.path.as_str()),
+                ("a cell error code", error.code.as_str()),
+                ("a cell error message", error.message.as_str()),
+            ] {
+                if let Some(message) = over(name, text) {
+                    return Err(message);
+                }
+            }
+        }
+        for kpi in &self.kpis {
+            for (name, text) in [
+                ("a kpi label", kpi.label.as_str()),
+                ("a kpi value", kpi.value.as_str()),
+            ] {
+                if let Some(message) = over(name, text) {
+                    return Err(message);
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// An interaction event emitted by a control inside an open dialog.
@@ -1344,6 +1673,258 @@ mod tests {
         let bytes = bincode::serialize(&control).expect("serialize dialog control");
         let restored: DialogControl = bincode::deserialize(&bytes).expect("decode dialog control");
         assert_eq!(restored, control);
+    }
+
+    /// API v51 (stage S08): the host-paged table binding appends at the
+    /// wire tail (tag 23) without shifting any earlier variant, round-trips
+    /// over bincode, and carries a bound child source. A column list past
+    /// the cap is refused by the decoder.
+    #[test]
+    fn host_paged_table_v50_wire_tail_is_pinned() {
+        let tag = |control: &DialogControl| -> u32 {
+            let bytes = bincode::serialize(control).expect("serialize control");
+            u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"))
+        };
+        let table = DialogControl::HostPagedTable {
+            id: "segments".to_owned(),
+            label: Some("Segments".to_owned()),
+            op: "entity.list@1".to_owned(),
+            args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+            columns: vec![
+                crate::dialog::HostTableColumn {
+                    id: "ref".to_owned(),
+                    label: "Handle".to_owned(),
+                    path: "ref".to_owned(),
+                    format: "text".to_owned(),
+                    write: None,
+                },
+                crate::dialog::HostTableColumn {
+                    id: "description".to_owned(),
+                    label: "Description".to_owned(),
+                    path: "kind".to_owned(),
+                    format: "text".to_owned(),
+                    write: Some("/civil/description".to_owned()),
+                },
+            ],
+            key_column: "ref".to_owned(),
+            tree: true,
+            grant_id: Some("抽奖-OCSGR1-1".to_owned()),
+            child: Some(crate::dialog::HostTableChild {
+                op: "entity.page@1".to_owned(),
+                args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#
+                    .to_owned(),
+            }),
+        };
+        assert_eq!(tag(&table), 23);
+        let bytes = bincode::serialize(&table).expect("serialize");
+        let restored: DialogControl = bincode::deserialize(&bytes).expect("decode");
+        assert_eq!(restored, table);
+        assert!(
+            crate::dialog::check_host_paged_table(
+                "segments",
+                Some(&"Segments".to_owned()),
+                "entity.list@1",
+                r#"{"kind":"cogo_point"}"#,
+                &[
+                    crate::dialog::HostTableColumn {
+                        id: "ref".to_owned(),
+                        label: "Handle".to_owned(),
+                        path: "ref".to_owned(),
+                        format: "text".to_owned(),
+                        write: None,
+                    },
+                    crate::dialog::HostTableColumn {
+                        id: "description".to_owned(),
+                        label: "Description".to_owned(),
+                        path: "kind".to_owned(),
+                        format: "text".to_owned(),
+                        write: Some("/civil/description".to_owned()),
+                    },
+                ],
+                "ref",
+                Some(&"抽奖-OCSGR1-1".to_owned()),
+            )
+            .is_ok(),
+            "the pinned binding passes its checks"
+        );
+        // The earlier v37 tail keeps its tags.
+        assert_eq!(
+            tag(&DialogControl::Password {
+                id: "pw".to_owned(),
+                label: String::new(),
+                default: String::new(),
+            }),
+            21
+        );
+        assert_eq!(
+            tag(&DialogControl::ImageButton {
+                id: "ib".to_owned(),
+                label: None,
+                svg: String::new(),
+                height: None,
+                action: None,
+            }),
+            22
+        );
+        assert_eq!(
+            tag(&DialogControl::ImageButton {
+                id: "ib".to_owned(),
+                label: None,
+                svg: String::new(),
+                height: None,
+                action: None,
+            }),
+            22
+        );
+        // A column list past the cap refuses at the decoder.
+        let wide = DialogControl::HostPagedTable {
+            id: "wide".to_owned(),
+            label: None,
+            op: "entity.list@1".to_owned(),
+            args_json: "{}".to_owned(),
+            columns: (0..=MAX_HOST_TABLE_COLUMNS)
+                .map(|index| crate::dialog::HostTableColumn {
+                    id: format!("c{index}"),
+                    label: String::new(),
+                    path: String::new(),
+                    format: "text".to_owned(),
+                    write: None,
+                })
+                .collect(),
+            key_column: "c0".to_owned(),
+            tree: false,
+            grant_id: None,
+            child: None,
+        };
+        let bytes = bincode::serialize(&wide).expect("serialize");
+        assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
+    }
+
+    /// API v51 (stage S08): the v7 `UpdatePanel` request keeps its value-map
+    /// payload and its discriminant byte-for-byte, and the two optional
+    /// direct-edit fields (`cell_errors`, `kpis`) ride the new
+    /// `UpdatePanelValues` request appended at the enum's tail. A payload
+    /// that carries them decodes with them; a v51-shaped payload without
+    /// them decodes with both empty; and [`UpdatePanelValues::check`]
+    /// refuses an over-cap payload.
+    #[test]
+    fn update_panel_values_decode_legacy_payloads_and_carry_the_fields() {
+        use crate::ipc::protocol::{PluginRequest, PluginResponse};
+        let tag = |request: &PluginRequest| -> u32 {
+            let bytes = bincode::serialize(request).expect("serialize request");
+            u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"))
+        };
+        let mut values = std::collections::HashMap::new();
+        values.insert("length".to_owned(), DialogValue::Text("2.5".to_owned()));
+        // The v7 request keeps its discriminant and its map payload.
+        let plain: PluginRequest = PluginRequest::UpdatePanel {
+            panel_id: "panel".to_owned(),
+            values: values.clone(),
+        };
+        assert_eq!(tag(&plain), 52, "the request keeps its v7 discriminant");
+        let restored: PluginRequest =
+            bincode::deserialize(&bincode::serialize(&plain).unwrap()).expect("decode");
+        match restored {
+            PluginRequest::UpdatePanel { panel_id, values } => {
+                assert_eq!(panel_id, "panel");
+                assert_eq!(values.get("length"), Some(&DialogValue::Text("2.5".to_owned())));
+            }
+            other => panic!("the v7 request decodes as itself, got {other:?}"),
+        }
+        // A v7-shaped byte stream — the map alone, as every plugin since v7
+        // encodes it — decodes exactly as the plugin sent it.
+        let legacy_bytes = {
+            let mut bytes = 52u32.to_le_bytes().to_vec();
+            bytes.extend_from_slice(&bincode::serialize(&"panel".to_string()).unwrap());
+            bytes.extend_from_slice(&bincode::serialize(&values).unwrap());
+            bytes
+        };
+        match bincode::deserialize::<PluginRequest>(&legacy_bytes) {
+            Ok(PluginRequest::UpdatePanel { values: decoded, .. }) => {
+                assert_eq!(decoded, values);
+            }
+            other => panic!("a v7 payload decodes, got {other:?}"),
+        }
+        // The v51 request with the fields decodes with them.
+        let with_fields = PluginRequest::UpdatePanelValues {
+            panel_id: "panel".to_owned(),
+            values: crate::dialog::UpdatePanelValues {
+                values: values.clone(),
+                cell_errors: vec![crate::dialog::PanelCellError {
+                    path: "/civil/description".to_owned(),
+                    code: "Conflict".to_owned(),
+                    message: "stale revision".to_owned(),
+                }],
+                kpis: vec![crate::dialog::PanelKpi {
+                    label: "rev".to_owned(),
+                    value: "41".to_owned(),
+                }],
+            },
+        };
+        let bytes = bincode::serialize(&with_fields).expect("serialize");
+        match bincode::deserialize::<PluginRequest>(&bytes) {
+            Ok(PluginRequest::UpdatePanelValues { values: payload, .. }) => {
+                assert_eq!(payload.values, values);
+                assert_eq!(payload.cell_errors.len(), 1);
+                assert_eq!(payload.kpis.len(), 1);
+            }
+            other => panic!("the v51 request decodes as itself, got {other:?}"),
+        }
+        // A v51 payload without the fields decodes with both empty: the
+        // sender may omit them.
+        let without_fields = PluginRequest::UpdatePanelValues {
+            panel_id: "panel".to_owned(),
+            values: crate::dialog::UpdatePanelValues::from_values(values.clone()),
+        };
+        let bytes = bincode::serialize(&without_fields).expect("serialize");
+        match bincode::deserialize::<PluginRequest>(&bytes) {
+            Ok(PluginRequest::UpdatePanelValues { values: payload, .. }) => {
+                assert!(payload.cell_errors.is_empty() && payload.kpis.is_empty());
+                assert_eq!(payload.check(), Ok(()));
+            }
+            other => panic!("the v51 request decodes as itself, got {other:?}"),
+        }
+        // The old method's payload is byte-identical to before the request.
+        assert_eq!(
+            bincode::serialize(&plain).unwrap(),
+            legacy_bytes,
+            "the v7 request encodes byte-for-byte as it always has"
+        );
+        // The caps: a payload past the entry cap is refused by the decoder
+        // itself, and an over-long text by `check` with a reason.
+        let over_cap = crate::dialog::UpdatePanelValues {
+            values: values.clone(),
+            cell_errors: (0..=crate::dialog::MAX_PANEL_VALUE_ENTRIES)
+                .map(|index| crate::dialog::PanelCellError {
+                    path: format!("p{index}"),
+                    code: "Code".to_owned(),
+                    message: String::new(),
+                })
+                .collect(),
+            kpis: Vec::new(),
+        };
+        let bytes = bincode::serialize(&PluginRequest::UpdatePanelValues {
+            panel_id: "panel".to_owned(),
+            values: over_cap,
+        })
+        .expect("the frame carries the payload");
+        assert!(
+            bincode::deserialize::<PluginRequest>(&bytes).is_err(),
+            "a payload past the entry cap is refused before it allocates"
+        );
+        let long = "x".repeat(MAX_HOST_TABLE_TEXT_LEN + 1);
+        assert!(crate::dialog::UpdatePanelValues {
+            values: std::collections::HashMap::new(),
+            cell_errors: vec![crate::dialog::PanelCellError {
+                path: long,
+                code: "Code".to_owned(),
+                message: String::new(),
+            }],
+            kpis: Vec::new(),
+        }
+        .check()
+        .is_err());
+        let _ = &PluginResponse::PanelUpdated(true);
     }
 
     /// A payload nesting past the budget is REFUSED instead of overflowing the

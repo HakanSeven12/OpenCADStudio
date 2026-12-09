@@ -13,7 +13,7 @@ use super::widgets::{
 };
 use super::{
     draw_panel, extras, first_tool_icon, keytips, position_ribbon_dropdown, render_group,
-    ribbon_menu, visibility_panel, CollapseMode, MinimizePref, Ribbon, RibbonMinimize, Strip,
+    ribbon_menu, visibility_panel, MinimizePref, Ribbon, RibbonMinimize, Strip,
 };
 use crate::ui::message::Message;
 use crate::ui::icons;
@@ -599,13 +599,15 @@ impl Ribbon {
         };
         if self.layout.minimize == RibbonMinimize::Tabs {
             let top = dropdown_bounds(TAB_BAR_ID).map_or(self.tab_bar_height(), |b| b.y + b.height);
-            // A popup is never squeezed: its panels show at full size.
+            // The popup sizes its panels as the docked ribbon does: forced
+            // to full size, a tab wider than the window overflowed here while
+            // the same tab docked shrank to fit.
             let area = self.tool_area(
                 is_paper,
                 is_start,
                 show_block_palette,
                 visibility,
-                CollapseMode::Full,
+                self.collapse_mode,
             );
             let placed = container(container(watched(area)).width(Fill))
                 .padding(Padding {

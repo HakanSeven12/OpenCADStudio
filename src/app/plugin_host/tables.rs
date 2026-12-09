@@ -242,6 +242,11 @@ impl<'a> HostSession<'a> {
             TableOperation::BlockVisibilitySet { insert, state } => {
                 self.block_visibility_set(insert, &state)
             }
+            TableOperation::BlockParameterSet {
+                insert,
+                property,
+                value,
+            } => self.block_parameter_set(insert, &property, &value),
             TableOperation::GroupCreate { name, members } => self.group_create(&name, &members),
             TableOperation::GroupAppend { name, members } => self.group_append(&name, &members),
             TableOperation::GroupRemove { name, members } => self.group_remove(&name, &members),
@@ -300,9 +305,6 @@ impl<'a> HostSession<'a> {
         use crate::scene::linetype_service as service;
         use ocs_plugin_api::host::TableOperation;
         let refused = |error: service::LinetypeError| error.to_string();
-        // Loading the standard linetypes first means a name that already exists as a
-        // standard pattern (Dashed, Center, ...) is seen as taken.
-        crate::io::linetypes::populate_document(self.document_mut());
         match operation {
             TableOperation::LinetypeCreate {
                 name,
@@ -788,6 +790,63 @@ impl<'a> HostSession<'a> {
                 }
             })
             .collect()
+    }
+
+    /// `TableOperation::BlockParameterSet`: one dynamic row of a block
+    /// reference, through the evaluation the Properties palette commits.
+    fn block_parameter_set(
+        &mut self,
+        insert: Handle,
+        property: &str,
+        value: &str,
+    ) -> Result<Handle, String> {
+        use crate::scene::block_parameter_properties as native;
+        use crate::scene::model::object::PropValue;
+        let scene = &self.app.tabs[self.tab].scene;
+        if !matches!(self.document().get_entity(insert), Some(EntityType::Insert(_))) {
+            return Err(format!("entity {insert:?} is not a block reference"));
+        }
+        if scene.is_layer_locked(insert) {
+            return Err(format!("entity {insert:?} is on a locked layer"));
+        }
+        if scene.native_edit_disabled(insert) {
+            return Err(format!("entity {insert:?} cannot be edited"));
+        }
+        let tab_id = self.app.tabs[self.tab].id;
+        let rows = native::properties(self.document(), None, tab_id, insert);
+        let row = rows
+            .into_iter()
+            .find(|row| match &row.value {
+                PropValue::BlockNumber { key, .. } | PropValue::BlockChoice { key, .. } => {
+                    row.label.eq_ignore_ascii_case(property)
+                        || native::field_id(key).eq_ignore_ascii_case(property)
+                }
+                _ => false,
+            })
+            .ok_or_else(|| format!("block reference {insert:?} has no dynamic property \"{property}\""))?;
+        let (key, input) = match row.value {
+            PropValue::BlockNumber { key, .. } => {
+                let number = crate::app::block_parameter_properties::parse_value(value)
+                    .ok_or_else(|| format!("\"{value}\" is not a finite number"))?;
+                (key, native::Input::Number(number))
+            }
+            PropValue::BlockChoice { key, options, .. } => {
+                let index = options
+                    .iter()
+                    .position(|option| option.eq_ignore_ascii_case(value))
+                    .ok_or_else(|| format!("\"{value}\" is not an option of \"{property}\""))?;
+                (key, native::Input::Choice(index))
+            }
+            _ => unreachable!(),
+        };
+        let staged = native::evaluate(self.document(), None, key, input).map_err(str::to_owned)?;
+        if let Some(staged) = staged {
+            self.push_undo("Block reference parameter");
+            self.app.apply_action_document_and_bump(self.tab, staged);
+            self.finish_block_change();
+            self.refresh_grips_of_active_tab();
+        }
+        Ok(insert)
     }
 
     /// `TableOperation::DrawingPropertiesSet`: what DWGPROPS OK does with the

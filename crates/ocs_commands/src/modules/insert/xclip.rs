@@ -211,10 +211,12 @@ impl XclipCommand {
                 self.step = Step::BackDistance;
                 CmdResult::NeedPoint
             }
-            (Step::FrontDistance | Step::BackDistance, value) => match value.parse::<f64>() {
-                Ok(d) => self.take_depth(d),
-                Err(_) => CmdResult::ReportError("Requires numeric distance.".to_string()),
-            },
+            (Step::FrontDistance | Step::BackDistance, value) => {
+                match crate::entities::common::parse_typed_length(value) {
+                    Some(d) => self.take_depth(d),
+                    None => CmdResult::ReportError("Requires numeric distance.".to_string()),
+                }
+            }
             _ => CmdResult::ReportError("Invalid option keyword.".to_string()),
         }
     }
@@ -594,3 +596,20 @@ impl crate::command::SelectionOptions for ClipCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["XCLIP", "CLIP"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// XCLIP reads a clipping depth as a length.
+    #[test]
+    fn xclip_reads_a_depth_with_units() {
+        in_units(4, || {
+            let mut command = XclipCommand::new();
+            command.step = Step::FrontDistance;
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.front, Some(10.0));
+        });
+    }
+}

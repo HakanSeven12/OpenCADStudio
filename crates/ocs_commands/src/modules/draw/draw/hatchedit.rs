@@ -635,8 +635,13 @@ impl CadCommand for HatcheditCommand {
                     }
                 }
                 "scale" | "angle" => {
-                    if let Ok(value) = keyword.parse::<f32>() {
-                        if value.is_finite() && (input == "angle" || value > 0.0) {
+                    let typed = if input == "angle" {
+                        typed_angle_degrees(&keyword)
+                    } else {
+                        typed_scale(&keyword)
+                    };
+                    if let Some(value) = typed {
+                        if input == "angle" || value > 0.0 {
                             if let HatcheditStep::EditOptions { scale, angle, .. } = &mut self.step
                             {
                                 if input == "scale" {
@@ -716,7 +721,7 @@ impl CadCommand for HatcheditCommand {
             return Some(CmdResult::NeedPoint);
         }
         if let Some(rest) = text.strip_prefix('S') {
-            if let Ok(v) = rest.trim().replace(',', ".").parse::<f32>() {
+            if let Some(v) = typed_scale(rest) {
                 if v > 0.0 {
                     *scale = v;
                 }
@@ -724,7 +729,7 @@ impl CadCommand for HatcheditCommand {
             return Some(CmdResult::NeedPoint);
         }
         if let Some(rest) = text.strip_prefix('A') {
-            if let Ok(v) = rest.trim().replace(',', ".").parse::<f32>() {
+            if let Some(v) = typed_angle_degrees(rest) {
                 *angle = v;
             }
             return Some(CmdResult::NeedPoint);
@@ -735,7 +740,7 @@ impl CadCommand for HatcheditCommand {
                 .trim()
                 .split([',', ';', ' '])
                 .filter(|part| !part.is_empty())
-                .filter_map(|part| part.replace(',', ".").parse::<f64>().ok())
+                .filter_map(crate::entities::common::parse_length)
                 .collect();
             if values.len() >= 2 {
                 self.origin = Some((values[0], values[1]));
@@ -1011,6 +1016,18 @@ impl crate::command::HatchPanel for HatcheditCommand {
     }
 }
 
+/// A typed hatch scale: a plain factor (`2`, `=4/3`); a length is refused.
+fn typed_scale(text: &str) -> Option<f32> {
+    use crate::entities::entry::{parse_entry, EntryKind};
+    parse_entry(text, EntryKind::Scalar).ok().map(|v| v as f32)
+}
+
+/// A typed hatch angle, in the degrees the hatch keeps: the drawing's angle
+/// unit unless the text names one (`50g`, `0.5rad`).
+fn typed_angle_degrees(text: &str) -> Option<f32> {
+    crate::entities::common::parse_typed_angle(text).map(|r| r.to_degrees() as f32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1241,3 +1258,20 @@ mod tests {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["HATCHEDIT"]
 }); // HatcheditCommand
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// HATCHEDIT reads its scale as a factor and its angle in degrees.
+    #[test]
+    fn hatchedit_reads_its_scale_and_angle() {
+        in_units(4, || {
+            assert_eq!(typed_scale("=3/2"), Some(1.5));
+            assert_eq!(typed_scale("2m"), None);
+            assert_eq!(typed_angle_degrees("100g"), Some(90.0));
+            assert_eq!(typed_angle_degrees("2m"), None);
+        });
+    }
+}

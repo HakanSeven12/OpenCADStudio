@@ -75,7 +75,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "1f073d3342bd18004c31d35ff7508044799b226e", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "78f2bc0290c30343117badc47340607285927048", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -195,8 +195,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -210,22 +210,24 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306
 # window's WM_PAINTs on Windows. Fork-only (#2626): a generic present error
 # (a Vulkan driver refusing the next image after Alt-Tab) recreates the
 # surface instead of retrying it forever, which froze the window.
+# Fork-only (#4492): each window keeps its own triangle MSAA targets, so a
+# dialog window's canvas no longer shows in the main window on OpenGL.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "1820306e865790eb9762c7f4876b0c714637628b" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "c71c119faa56be53d03549e2243956628fc51d64" }
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -620,6 +622,10 @@ path = "tests/geodata_roundtrip.rs"
 [[test]]
 name = "hatch_shader_lod"
 path = "tests/hatch_shader_lod.rs"
+
+[[test]]
+name = "headless_session"
+path = "tests/headless_session.rs"
 
 [[test]]
 name = "mesh_shader_limits"

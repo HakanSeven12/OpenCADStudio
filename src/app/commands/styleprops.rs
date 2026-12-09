@@ -115,7 +115,9 @@ impl OpenCADStudio {
                 let rest = cmd.strip_prefix("SETVAR").unwrap_or("").trim();
                 let mut it = rest.splitn(2, char::is_whitespace);
                 let name = it.next().unwrap_or("").to_uppercase();
-                let value = it.next().map(|s| s.trim().to_string());
+                let value = it
+                    .next()
+                    .map(|s| crate::app::sysvars::typed_value(&name, s.trim()));
                 if name.is_empty() || name == "?" {
                     self.command_line.push_info(&crate::app::sysvars::listing());
                 } else {
@@ -841,22 +843,24 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                 .push_error(crate::t!("CHPROP: no entities selected.").as_ref());
         } else {
             // Validate value early to give clear errors
+            // LTSCALE and TRANSPARENCY are factors: arithmetic, no unit names.
+            let factor = |text: &str| {
+                crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+                    .ok()
+            };
             let color_val: Option<document::types::Color> =
                 if prop == "COLOR" { command_color(&value) } else { None };
             let ltscale_val: Option<f64> = if prop == "LTSCALE" {
-                value.parse().ok()
+                factor(&value)
             } else {
                 None
             };
-            let transparency_val: Option<document::types::Transparency> =
-                if prop == "TRANSPARENCY" {
-                    value
-                        .parse::<f64>()
-                        .ok()
-                        .map(document::types::Transparency::from_percent)
-                } else {
-                    None
-                };
+            let transparency_val: Option<document::types::Transparency> = if prop == "TRANSPARENCY"
+            {
+                factor(&value).map(document::types::Transparency::from_percent)
+            } else {
+                None
+            };
 
             if (prop == "COLOR" && color_val.is_none())
                 || (prop == "LTSCALE" && ltscale_val.is_none())
@@ -1165,6 +1169,14 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_clayer_args,
 });
 
+/// A whole number typed after a variable's name: arithmetic works (`=2*5`),
+/// a fraction does not.
+fn whole_number(text: &str) -> Option<i64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Count)
+        .ok()
+        .map(|v| v as i64)
+}
+
 fn start_ltscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let val_str = cmd.trim_start_matches("LTSCALE").trim();
@@ -1172,7 +1184,9 @@ fn start_ltscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
         let v = app.tabs[i].scene.session.document.header.linetype_scale;
         app.command_line
             .push_output(crate::tf!("LTSCALE = {v:.4}").as_ref());
-    } else if let Ok(v) = val_str.parse::<f64>() {
+    } else if let Ok(v) =
+        crate::entities::entry::parse_entry(val_str, crate::entities::entry::EntryKind::Scalar)
+    {
         if v > 0.0 {
             app.push_undo_snapshot(i, "LTSCALE");
             app.tabs[i].scene.session.document.header.linetype_scale = v;
@@ -1204,7 +1218,7 @@ fn start_pdmode_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         let v = app.tabs[i].scene.session.document.header.point_display_mode;
         app.command_line
             .push_output(crate::tf!("PDMODE = {v}").as_ref());
-    } else if let Ok(v) = val_str.parse::<i16>() {
+    } else if let Some(v) = whole_number(val_str).and_then(|v| i16::try_from(v).ok()) {
         app.push_undo_snapshot(i, "PDMODE");
         app.tabs[i].scene.session.document.header.point_display_mode = v;
         // Point glyphs are built at tessellation time — rebuild them.
@@ -1340,8 +1354,8 @@ fn start_savetime_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
             .push_output(crate::tf!("SAVETIME = {}", app.prefs.savetime_min).as_ref());
         return Some(Task::none());
     }
-    match arg.parse::<i32>() {
-        Ok(v) if v >= 0 => {
+    match whole_number(arg).and_then(|v| i32::try_from(v).ok()) {
+        Some(v) if v >= 0 => {
             app.prefs.savetime_min = v;
             app.persist_settings_if_changed();
             let msg = if v == 0 {
@@ -1370,7 +1384,9 @@ fn start_pdsize_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         let v = app.tabs[i].scene.session.document.header.point_display_size;
         app.command_line
             .push_output(crate::tf!("PDSIZE = {v:.4}").as_ref());
-    } else if let Ok(v) = val_str.parse::<f64>() {
+    } else if let Ok(v) =
+        crate::entities::entry::parse_entry(val_str, crate::entities::entry::LENGTH)
+    {
         app.push_undo_snapshot(i, "PDSIZE");
         app.tabs[i].scene.session.document.header.point_display_size = v;
         app.tabs[i].scene.invalidate_point_dependencies();
@@ -1469,7 +1485,9 @@ fn start_celtscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
             .current_entity_linetype_scale;
         app.command_line
             .push_output(crate::tf!("CELTSCALE = {v:.4}").as_ref());
-    } else if let Ok(v) = val_str.parse::<f64>() {
+    } else if let Ok(v) =
+        crate::entities::entry::parse_entry(val_str, crate::entities::entry::EntryKind::Scalar)
+    {
         if v > 0.0 {
             app.tabs[i]
                 .scene
@@ -2526,6 +2544,7 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
 mod tests {
     use crate::ui::messages::StatusBarMsg;
     use crate::ui::messages::GripMsg;
+    use crate::ui::messages::SelectionMsg;
     use crate::app::OpenCADStudio;
 
     fn fresh_app() -> OpenCADStudio {
@@ -2795,10 +2814,28 @@ mod tests {
             "Selection visual must not be wiped by display restore"
         );
 
+        app.theme.model_space.selection_highlight_opacity = 40;
+        app.theme.model_space.selection_highlight_widen = 5;
+        let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(2)));
+        assert_eq!(app.theme.model_space.selection_halo_width, 2, "Options sets the halo width");
+        let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(40)));
+        assert_eq!(app.theme.model_space.selection_halo_width, 14, "the halo width stops at 14 px");
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(
             app.theme.model_space.selection_opacity, 12,
             "Selection restore resets selection visual defaults"
+        );
+        assert_eq!(
+            app.theme.model_space.selection_highlight_opacity, 100,
+            "Selection restore resets the highlight opacity"
+        );
+        assert_eq!(
+            app.theme.model_space.selection_highlight_widen, 0,
+            "Selection restore resets the highlight extra width"
+        );
+        assert_eq!(
+            app.theme.model_space.selection_halo_width, 8,
+            "Selection restore resets the halo width"
         );
     }
 

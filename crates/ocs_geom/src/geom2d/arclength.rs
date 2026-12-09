@@ -104,7 +104,15 @@ impl Curve {
                 // there are.
                 let scaled = (t.clamp(0.0, 1.0) * count as f64).min(count as f64 - 1e-12);
                 let index = (scaled.floor() as usize).min(count - 1);
-                let local = segments[index].tangent_at(scaled - index as f64);
+                let within = scaled - index as f64;
+                // A clockwise arc piece runs the other way, so it is read
+                // from its far end and its tangent turned round.
+                let local = if self.segment_reversed(index) {
+                    let back = segments[index].tangent_at(1.0 - within);
+                    [-back[0], -back[1]]
+                } else {
+                    segments[index].tangent_at(within)
+                };
                 let _ = polyline;
                 [local[0] * count as f64, local[1] * count as f64]
             }
@@ -614,6 +622,43 @@ mod tests {
                 let scale = numeric.length().max(1.0);
                 assert!(
                     (analytic - numeric).length() < 1e-4 * scale,
+                    "t={t}: {analytic:?} vs {numeric:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_clockwise_bulge_keeps_the_tangent_pointing_the_way_the_polyline_runs() {
+        // A bulge of -1 is a clockwise half turn from (0,0) over (1,1) to
+        // (2,0). The second chain puts it between a counter-clockwise arc and
+        // a straight run, which must keep their tangents as they were.
+        let chains = [
+            vec![
+                PolylineVertex::curved([0.0, 0.0], -1.0),
+                PolylineVertex::straight([2.0, 0.0]),
+            ],
+            vec![
+                PolylineVertex::curved([0.0, 0.0], 0.5),
+                PolylineVertex::curved([2.0, 0.0], -1.0),
+                PolylineVertex::straight([4.0, 0.0]),
+                PolylineVertex::straight([5.0, 1.0]),
+            ],
+        ];
+        for vertices in chains {
+            let curve = Curve::Polyline(Polyline {
+                vertices,
+                closed: false,
+            });
+            for i in 1..20 {
+                let t = i as f64 / 20.0 + 0.01;
+                let step = 1e-7;
+                let before = Vec2::from(curve.point_at(t - step));
+                let after = Vec2::from(curve.point_at(t + step));
+                let numeric = (after - before) / (2.0 * step);
+                let analytic = Vec2::from(curve.tangent_at(t));
+                assert!(
+                    (analytic - numeric).length() < 1e-4 * numeric.length().max(1.0),
                     "t={t}: {analytic:?} vs {numeric:?}"
                 );
             }

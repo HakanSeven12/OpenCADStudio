@@ -167,31 +167,25 @@ impl OrientationParameterCommand {
                 | Asking::ValueSetMaximum
                 | Asking::ValueSetList
         ) {
-            // The questions take degrees; the parameter stores radians.
+            // The questions take angles in the drawing's angle unit; the
+            // parameter stores radians.
             let answer = text.unwrap_or("").trim();
             if asking == Asking::ValueSetList {
                 let values = answer
                     .split(',')
-                    .map(|part| part.trim().parse::<f64>())
-                    .collect::<Result<Vec<_>, _>>()
-                    .ok()
-                    .filter(|values| !values.is_empty() && values.iter().all(|v| v.is_finite()));
+                    .map(crate::entities::common::parse_angle)
+                    .collect::<Option<Vec<_>>>()
+                    .filter(|values| !values.is_empty());
                 let Some(values) = values else {
                     return CmdResult::ReportError(
                         crate::t!("Requires numeric value.").into_owned(),
                     );
                 };
-                self.options.value_set = Some(ValueSet::List(
-                    values.into_iter().map(f64::to_radians).collect(),
-                ));
+                self.options.value_set = Some(ValueSet::List(values));
                 self.asking = None;
                 return CmdResult::NeedPoint;
             }
-            let number = answer
-                .parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite())
-                .map(f64::to_radians);
+            let number = crate::entities::common::parse_typed_angle(answer);
             let Some(number) = number else {
                 return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
             };
@@ -543,17 +537,20 @@ impl CadCommand for OrientationParameterCommand {
         }
         let text = text.trim();
         if self.asking_base_angle() {
+            // A direction, from ANGBASE in the ANGDIR sense. A typed point
+            // goes to the point step; other text it cannot read is refused.
             let value = if text.is_empty() {
                 0.0
+            } else if let Some(value) = crate::entities::common::parse_direction(text) {
+                value
+            } else if crate::entities::coord_parse::parse_coord(text).is_some() {
+                return None;
             } else {
-                text.parse::<f64>().ok()?
-            };
-            if !value.is_finite() {
                 return Some(CmdResult::ReportError(
                     crate::t!("Specify a finite base angle.").into_owned(),
                 ));
-            }
-            self.set_base_angle(value.to_radians());
+            };
+            self.set_base_angle(value);
             return Some(CmdResult::NeedPoint);
         }
         if self.asking_grips() {
@@ -583,14 +580,15 @@ impl CadCommand for OrientationParameterCommand {
             self.choosing_base_angle = true;
             return Some(CmdResult::NeedPoint);
         }
-        let value = text.parse::<f64>().ok()?;
-        if !value.is_finite() {
-            return Some(CmdResult::ReportError(
-                crate::t!("Specify a finite radius or angle.").into_owned(),
-            ));
-        }
+        // After the radius point an angle (a direction); before it a radius.
+        // No decimal comma: `5,5` is a typed point, left to the point step.
+        let value = if self.second.is_some() {
+            crate::entities::common::parse_direction(text)?
+        } else {
+            crate::entities::common::parse_length(text)?
+        };
         Some(if self.second.is_some() {
-            self.rotation_at(value.rem_euclid(360.0).to_radians())
+            self.rotation_at(value.rem_euclid(std::f64::consts::TAU))
         } else if value > 1e-10 {
             self.on_point(self.base.unwrap() + DVec3::X * value)
         } else {
@@ -1123,5 +1121,50 @@ mod tests {
         ));
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert_eq!(command.options.palette, None);
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// A rotation parameter reads its radius as a length, its value set as
+    /// angles and its base angle as a direction.
+    #[test]
+    fn a_rotation_parameter_reads_its_values() {
+        in_units(4, || {
+            let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
+            command.asking = Some(Asking::ValueSetList);
+            let _ = command.accept(Some("90, 100g"));
+            let Some(ValueSet::List(angles)) = command.options.value_set.clone() else {
+                panic!("expected an angle list");
+            };
+            assert!(angles
+                .iter()
+                .all(|a| (a - std::f64::consts::FRAC_PI_2).abs() < 1e-12));
+
+            let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
+            command.base = Some(DVec3::ZERO);
+            assert!(
+                command.on_text_input("5,5").is_none(),
+                "a typed point is left to on_point"
+            );
+            let _ = command.on_text_input("1cm");
+            assert_eq!(command.second, Some(DVec3::new(10.0, 0.0, 0.0)));
+        });
+        // The base angle counts from ANGBASE.
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
+        command.base = Some(DVec3::ZERO);
+        command.second = Some(DVec3::new(10.0, 0.0, 0.0));
+        command.choosing_base_angle = true;
+        let _ = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        assert!((command.base_angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
     }
 }

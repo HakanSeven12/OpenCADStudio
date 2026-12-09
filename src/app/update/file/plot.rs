@@ -1024,13 +1024,16 @@ impl OpenCADStudio {
         if self.plot_ui.plot_dialog.plot_offset_from_edge {
             return (x, y);
         }
+        let (left, bottom, ..) = self.dialog_margins_mm();
+        (x + left, y + bottom)
+    }
+
+    /// The unprintable margins of the dialog's sheet as they lie on the
+    /// page, `(left, bottom, right, top)` in millimetres.
+    pub(in crate::app) fn dialog_margins_mm(&self) -> (f64, f64, f64, f64) {
         let ps = self.plot_settings_from_dialog(self.dialog_base_settings());
         let m = ps.margins;
-        let (left, bottom, ..) = crate::scene::rotated_margins(
-            (m.left, m.bottom, m.right, m.top),
-            ps.rotation.to_code(),
-        );
-        (x + left, y + bottom)
+        crate::scene::rotated_margins((m.left, m.bottom, m.right, m.top), ps.rotation.to_code())
     }
 
     /// The settings the dialog edits on top of: the named page setup it was
@@ -1661,6 +1664,26 @@ impl OpenCADStudio {
         Ok(pages)
     }
 
+    /// Make `name` the current layout of tab `i` for plotting it. While a
+    /// sheet plots it is the current layout, so its CTAB fields (sheet
+    /// numbers in a title block) read its name.
+    pub(in crate::app) fn enter_plot_layout(&mut self, i: usize, name: &str) {
+        let scene = &mut self.tabs[i].scene;
+        scene.session.current_layout = name.to_string();
+        scene.session.active_viewport = None;
+        scene.load_current_layout_state();
+        let block = scene.current_layout_block_handle();
+        let hosts = crate::entities::field::stamp_layout_plot_fields(
+            &mut scene.session.document,
+            name,
+            block,
+        );
+        if !hosts.is_empty() {
+            scene.bump_text_hosts(&hosts);
+            self.tabs[i].dirty = true;
+        }
+    }
+
     /// The pages of `sheets` in the active drawing, each layout plotted with
     /// its own page setup or with the page setup given beside it.
     pub(in crate::app) fn plot_layout_pages(
@@ -1688,6 +1711,8 @@ impl OpenCADStudio {
         let override_style = self
             .print_all.print_all_settings_override
             .then(|| original_style.clone());
+        // Plot style tables the sheets name that could not be found.
+        let mut missing_styles: Vec<String> = Vec::new();
         let result = (|| {
             let mut pages = Vec::with_capacity(sheets.len());
             for (name, setup) in sheets {
@@ -1697,12 +1722,7 @@ impl OpenCADStudio {
                         crate::tf!("Layout '{name}' has no page setup.").into_owned()
                     })?,
                 };
-                {
-                    let scene = &mut self.tabs[i].scene;
-                    scene.session.current_layout = name.clone();
-                    scene.session.active_viewport = None;
-                    scene.load_current_layout_state();
-                }
+                self.enter_plot_layout(i, name);
                 if let Some(dialog) = &override_dialog {
                     self.plot_ui.plot_dialog = dialog.clone();
                     self.plot_style_panel.active_plot_style = override_style.clone().flatten();
@@ -1718,12 +1738,16 @@ impl OpenCADStudio {
                 if dialog.area == "Display" {
                     self.tabs[i].scene.restore_saved_camera();
                 }
-                if dialog.style_missing && dialog.apply_plot_styles {
-                    return Err(crate::tf!(
-                        "Layout '{name}' plot style table '{}' is not loaded.",
-                        dialog.style_name
-                    )
-                    .into_owned());
+                // A table that is not found plots as no table at all (object
+                // colours and lineweights, `dialog_plot_style` is then None);
+                // the user is told once, after the last sheet.
+                if dialog.style_missing
+                    && dialog.apply_plot_styles
+                    && !missing_styles
+                        .iter()
+                        .any(|seen| seen.eq_ignore_ascii_case(&dialog.style_name))
+                {
+                    missing_styles.push(dialog.style_name.clone());
                 }
                 let area_page = match dialog.area.as_str() {
                     "Display" => self.display_plot_job(),
@@ -1760,17 +1784,31 @@ impl OpenCADStudio {
         self.plot_ui.plot_setup_template = original_setup;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
+        self.warn_plot_style_missing(&missing_styles);
         result
+    }
+
+    /// Say once which plot style tables were not found. The plot goes on
+    /// without a table, so object colours and lineweights are used.
+    pub(in crate::app) fn warn_plot_style_missing(&mut self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        let names = names
+            .iter()
+            .map(|name| format!("'{name}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.command_line.push_warning(
+            crate::tf!(
+                "Plot style table {names} is not loaded; plotting with object colors and lineweights."
+            )
+            .as_ref(),
+        );
     }
 
     pub(in crate::app) fn on_print_all_pdf_path_some(&mut self, path: std::path::PathBuf) -> Task<Message> {
         let dialog = self.plot_ui.plot_dialog.clone();
-        if self.print_all.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
-            self.command_line.push_error(
-                crate::tf!("Plot style table '{}' is not loaded.", dialog.style_name).as_ref(),
-            );
-            return Task::none();
-        }
         let pages = match self.print_all_pages() {
             Ok(pages) => pages,
             Err(error) => {
@@ -1803,12 +1841,6 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_print_all_print(&mut self) -> Task<Message> {
         let dialog = self.plot_ui.plot_dialog.clone();
-        if self.print_all.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
-            self.command_line.push_error(
-                crate::tf!("Plot style table '{}' is not loaded.", dialog.style_name).as_ref(),
-            );
-            return Task::none();
-        }
         let pages = match self.print_all_pages() {
             Ok(pages) => pages,
             Err(error) => {
@@ -2071,26 +2103,24 @@ impl OpenCADStudio {
                     plot_content_extents(&content).unwrap_or((x0, y0, x1, y1));
                 let content_w = (max_x - min_x).max(1e-9);
                 let content_h = (max_y - min_y).max(1e-9);
-                let scale = if self.plot_ui.plot_dialog.fit_to_paper {
-                    const MARGIN: f64 = 1.05;
-                    ((paper_w / MARGIN) / content_w)
-                        .min((paper_h / MARGIN) / content_h)
-                        .max(1e-9)
+                use crate::entities::layout_sheet::{window_to_printable, PlotScale};
+                let scale_sel = if self.plot_ui.plot_dialog.fit_to_paper {
+                    PlotScale::Fit
                 } else {
                     // Millimetres per paper unit already, as in
                     // `area_plot_job` (#3437, #3769).
-                    plot_dialog_scale_factor(&self.plot_ui.plot_dialog).max(1e-9)
+                    PlotScale::Ratio(plot_dialog_scale_factor(&self.plot_ui.plot_dialog))
                 };
-                let target_x = if centered {
-                    (paper_w - content_w * scale) * 0.5
-                } else {
-                    origin_x
-                };
-                let target_y = if centered {
-                    (paper_h - content_h * scale) * 0.5
-                } else {
-                    origin_y
-                };
+                // Fitted and centred on the printable area, as in
+                // `area_plot_job`.
+                let (scale, centered_x, centered_y) = window_to_printable(
+                    (content_w, content_h),
+                    (paper_w, paper_h),
+                    self.dialog_margins_mm(),
+                    scale_sel,
+                );
+                let target_x = if centered { centered_x } else { origin_x };
+                let target_y = if centered { centered_y } else { origin_y };
                 (scale, target_x / scale - min_x, target_y / scale - min_y)
             } else if plot_layout {
                 // Map the complete paper-space sheet to the physical paper
@@ -3353,16 +3383,6 @@ impl OpenCADStudio {
                 self.on_plot_dlg_commit(false)
             }
             M::Commit if self.print_all.print_all_options => {
-                if self.plot_ui.plot_dialog.style_missing && self.plot_ui.plot_dialog.apply_plot_styles {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "Plot style table '{}' is not loaded.",
-                            self.plot_ui.plot_dialog.style_name
-                        )
-                        .as_ref(),
-                    );
-                    return Task::none();
-                }
                 self.plot_ui.plot_dialog.paper_space = true;
                 self.plot_ui.plot_dialog.area = "Layout".into();
                 self.sync_dialog_plot_runtime();
@@ -3743,14 +3763,8 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         let to_file = d.to_file;
         if d.style_missing && d.apply_plot_styles {
-            let error = crate::tf!("Plot style table '{}' is not loaded.", d.style_name);
-            self.command_line.push_error(error.as_ref());
-            // The dialog may be in a window of its own, away from the command
-            // line: say there why Export/Preview did nothing.
-            self.plot_ui.plot_dialog
-                .style_error
-                .get_or_insert_with(|| error.into_owned());
-            return Task::none();
+            // The plot goes on without a table (`dialog_plot_style` is None).
+            self.warn_plot_style_missing(std::slice::from_ref(&d.style_name));
         }
         if d.geopdf
             && !preview
@@ -4278,7 +4292,7 @@ impl OpenCADStudio {
     /// Render a selected rectangle through one shared Model/Paper path. The
     /// window may lie partly or wholly outside a paper sheet.
     pub(in crate::app) fn area_plot_job(&self, window: (f64, f64, f64, f64)) -> Option<PdfPageInput> {
-        use crate::entities::layout_sheet::{window_to_sheet, PlotScale};
+        use crate::entities::layout_sheet::{window_to_printable, PlotScale};
         let i = self.active_tab;
         let (x0, y0, x1, y1) = window;
         if (x1 - x0) < 1e-6 || (y1 - y0) < 1e-6 {
@@ -4301,8 +4315,13 @@ impl OpenCADStudio {
                 PlotScale::Fit
             }
         };
-        let (scale, centered_x, centered_y) =
-            window_to_sheet((win_w, win_h), (sheet_w, sheet_h), scale_sel);
+        // Fitted and centred on the printable area, as the page setup plots.
+        let (scale, centered_x, centered_y) = window_to_printable(
+            (win_w, win_h),
+            (sheet_w, sheet_h),
+            self.dialog_margins_mm(),
+            scale_sel,
+        );
         let (origin_x, origin_y) = self.dialog_plot_origin_mm();
         let target_x = if self.plot_ui.plot_dialog.center {
             centered_x

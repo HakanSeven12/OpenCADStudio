@@ -412,12 +412,11 @@ impl CadCommand for ExtrudeCommand {
                 self.step = self.taper_return;
                 Some(CmdResult::NeedPoint)
             }
-            ExtrudeStep::Expression => crate::entities::expr_eval::eval_number(value)
-                .filter(|height| height.is_finite() && height.abs() > 1e-6)
+            ExtrudeStep::Expression => crate::entities::common::parse_typed_length(value)
+                .filter(|height| height.abs() > 1e-6)
                 .map(|height| self.finish(ExtrudeExtent::Height(height))),
             ExtrudeStep::TaperExpression => {
-                let angle = crate::entities::expr_eval::eval_number(value)
-                    .and_then(|value| crate::entities::common::parse_angle(&value.to_string()))?;
+                let angle = crate::entities::common::parse_typed_angle(value)?;
                 if !angle.is_finite() || angle.abs() >= std::f64::consts::FRAC_PI_2 {
                     return Some(CmdResult::NeedPoint);
                 }
@@ -1748,8 +1747,7 @@ impl CadCommand for RevolveCommand {
                 Some(CmdResult::NeedPoint)
             }
             RevolveStep::Expression => {
-                let angle = crate::entities::expr_eval::eval_number(value)
-                    .and_then(|value| crate::entities::common::parse_angle(&value.to_string()))?;
+                let angle = crate::entities::common::parse_typed_angle(value)?;
                 if !angle.is_finite()
                     || angle.abs() <= 1e-9
                     || angle.abs() > std::f64::consts::TAU + 1e-9
@@ -2315,7 +2313,10 @@ impl CadCommand for SweepCommand {
                     self.reference_start = None;
                     self.new_length_start = None;
                     self.step = SweepStep::ReferenceLength;
-                } else if let Ok(scale) = value.parse::<f64>() {
+                } else if let Ok(scale) = crate::entities::entry::parse_entry(
+                    value,
+                    crate::entities::entry::EntryKind::Scalar,
+                ) {
                     self.expressions[0] = None;
                     self.set_scale(scale);
                 }
@@ -2877,7 +2878,9 @@ impl LoftCommand {
         let number = if angle {
             crate::entities::common::parse_angle(text)
         } else {
-            text.trim().replace(',', ".").parse::<f64>().ok()
+            // A bulge magnitude is a factor: no unit names.
+            crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+                .ok()
         };
         let Some(number) = number.filter(|number| number.is_finite()) else {
             return false;

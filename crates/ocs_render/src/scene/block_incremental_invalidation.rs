@@ -140,3 +140,43 @@ fn with_rebuilt_blocks_drops_deleted_block_definitions() {
     assert!(after_cache.defn_ptr("TempBlock").is_none());
     assert_eq!(keep_before, after_cache.defn_ptr("KeepBlock").unwrap());
 }
+
+/// A field that rewrites a text inside a block definition (a title block's
+/// sheet number stamped as each sheet plots) must rebuild that definition and
+/// the definitions nesting it: the references draw from the cached definition.
+#[test]
+fn a_field_host_in_a_block_definition_rebuilds_its_definition() {
+    use document::entities::Text;
+
+    let mut scene = Scene::new();
+    let mut text = Text::new();
+    text.value = "Model/08".into();
+    scene.define_block_raw("Stamp", Vector3::ZERO, vec![EntityType::Text(text)]);
+    let host = scene
+        .session.document
+        .block_records
+        .get("Stamp")
+        .unwrap()
+        .entity_handles[0];
+    let mut nested = Insert::new("Stamp", Vector3::ZERO);
+    nested.common.handle = Handle::NULL;
+    scene.define_block_raw("Frame", Vector3::ZERO, vec![EntityType::Insert(nested)]);
+    let mut frame = Insert::new("Frame", Vector3::ZERO);
+    frame.common.handle = Handle::NULL;
+    scene.add_entity(EntityType::Insert(frame));
+
+    let _ = scene.entity_wires();
+    let before = scene.active_block_cache_arc();
+    let stamp_before = before.defn_ptr("Stamp").unwrap();
+    let frame_before = before.defn_ptr("Frame").unwrap();
+
+    if let Some(EntityType::Text(text)) = scene.session.document.get_entity_mut(host) {
+        text.value = "02/08".into();
+    }
+    scene.bump_text_hosts(&[host]);
+
+    let _ = scene.entity_wires();
+    let after = scene.active_block_cache_arc();
+    assert_ne!(stamp_before, after.defn_ptr("Stamp").unwrap());
+    assert_ne!(frame_before, after.defn_ptr("Frame").unwrap());
+}

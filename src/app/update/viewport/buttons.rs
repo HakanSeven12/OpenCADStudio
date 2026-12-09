@@ -1925,7 +1925,9 @@ impl OpenCADStudio {
                         .iter()
                         .find_map(|f| f.buffer.clone())
                     {
-                        let text = crate::app::expr_eval::eval_to_string(text.trim());
+                        // As at the command line, the step's reader
+                        // evaluates the text.
+                        let text = text.trim().to_string();
                         if let Some(c) = self.tabs[i].active_cmd.as_mut() {
                             c.on_text_input(&text);
                         }

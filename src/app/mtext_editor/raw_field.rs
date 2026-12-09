@@ -415,13 +415,14 @@ impl crate::app::OpenCADStudio {
         );
     }
 
-    /// Ctrl+F in the text editor: choose a field to put at the caret. Only an
-    /// existing MTEXT can host one, as the field belongs to its entity.
+    /// Ctrl+F in the text editor: choose a field to put at the caret. A new
+    /// MTEXT gets its fields when it is saved; text typed for a command's
+    /// prompt has no entity to hold one.
     pub(in crate::app) fn mtext_insert_field_open(&mut self) {
         if self
             .mtext_editor
             .as_ref()
-            .is_some_and(|e| e.editing.is_some())
+            .is_some_and(|e| e.editing.is_some() || !self.command_line_ui.command_mtext_input)
         {
             self.open_field_dialog(crate::ui::window::field_dialog::FieldTarget::EditorInsert);
         } else if self.mtext_editor.is_some() {

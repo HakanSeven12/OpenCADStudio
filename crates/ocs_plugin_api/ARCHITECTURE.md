@@ -17,6 +17,131 @@ The host and each plugin run in separate OS processes. The host re-executes itse
 
 ---
 
+## API 47 — host operation frames and registry
+
+A plugin runs a host operation through one generic request, answered by one
+generic response:
+
+- `PluginRequest::OpInvoke { request: Box<OpRequest> }` (wire tag 72) and
+  `PluginResponse::OpResult(Box<OpResponse>)` (wire tag 59), appended at the
+  enum tails (`ipc/protocol.rs` pins both tags).
+- `HostApi::op_invoke`, appended at the trait tail and forwarded by the
+  client implementations. The host's registry entry point is
+  `src/plugin/ops.rs`.
+- [`src/ops.rs`](src/ops.rs): the frame types, the caps, and the functions
+  that check a request or a response against them.
+
+A request names an op (`family.name@major`) and carries items: an id and the
+JSON *text* of the arguments. The frames are bincode, which cannot read a
+self-describing value, so arguments and summaries are bounded JSON text, and
+an op over document data parses the text against its own schema. No such op
+exists in API 47.
+
+Caps: 256 items and 256 KiB per request, 1 MiB per response, 64 KiB of JSON
+text per item, 64 field errors per rejected item, 200 characters of text.
+Each op of the registry declares caps that are equal or tighter. They are
+held in three places: the client checks a request before sending it; the
+host checks the encoded size of a request when it arrives; and the host
+checks a response before sending it.
+
+Known limit of the receive path: the transport accepts a message of up to
+1 GiB and decodes a whole plugin message before any op code runs, so a
+message above the op caps is allocated first and refused after decoding.
+This is how every plugin request is received today, not only the op frames.
+`decode_op_request` and `decode_op_response` in `ops.rs` show the byte check
+before decoding on its own; they are used by tests. A limit that is applied
+before a message is read is a change to the transport and is not part of
+API 47.
+
+Rules of the host's answer (`ipc/server.rs`, `answer_op_invoke`):
+
+- A request that breaks a rule is refused with one reason for each of its
+  first 256 items. A frame with too many items is refused without an answer
+  that repeats the excess.
+- A host answer is forwarded only when it names the request id and exactly
+  one verdict per item; otherwise the request is refused as not answered.
+- The answer is checked against the response cap before it is sent.
+
+What API 47 serves: one op, the catalog read `ops.catalog@1`. It needs no
+host state, reads no document data and needs no plugin identity. Any other op
+is refused by name. The undo settings are part of the frame, and a read
+refuses them. The rule that a mutating request opens exactly one undo step
+is not implemented yet; the first mutating op implements it.
+
+Tests in `ops.rs` round-trip the frames, hold every cap, run random bytes
+through the decoders, and trace the wire shape of the frames against an
+allowlist (text, small integers and the frame types only), so no document,
+entity, geometry or record type can enter a frame. Tests in
+`ipc/server.rs` send the frames through the plugin request codec and check
+the host's answers, including an oversized request and an answer that does
+not match its request.
+
+The bridge lists the catalog through `ocs_read` with `op: plugin_ops`. It
+adds no tool of its own and cannot run an op yet.
+
+Note for later entries: `wire_schema()` (the wire fingerprint) hashes the
+document codec types only, so adding a frame does not change it.
+
+## API 47 — plugin declarations and the record write gate
+
+At spawn, the host asks every plugin that declares API 47 or newer for its
+declarations: `HostRequest::GetDeclarations` (wire tag 22) and
+`HostResponse::Declarations` (wire tag 16), appended at the enum tails
+(`ipc/protocol.rs` pins both tags). Older runners are never sent the request
+— they could not decode it. The text is stored
+(`PluginProcess::declarations()`) and parsed once at spawn
+(`PluginProcess::declarations_json()`); it is never re-parsed per call.
+
+The keys the host reads today: `record_schemas`, a list of
+`{ "app", "schema_version", "schema" }` entries. The `capabilities` key is
+carried by the frame and read by no code yet.
+
+A schema describes an application record in its JSON form
+(`records.rs`, `xdata_record_json`): an array with one entry per value, in
+record order — a string as a string, a number as a number, a point as three
+numbers, a handle as its hexadecimal digits, binary data as an array of
+numbers. Only schemas whose `app` is named in the same plugin's manifest
+(`xdata_apps`) count.
+
+The gate is `HostApi::check_plugin_record_write` (appended at the trait
+tail; the default accepts every write). The host's implementation,
+`src/plugin/record_schemas.rs`, checks the calling plugin's identity, the
+record bounds and the schema, and the IPC dispatch runs it on every path
+that writes application records on entities: the record write
+(`WriteRecord`), a single entity add (`AddEntity`, `AddEntities`), a single
+entity replace (`UpdateEntity`) and the batched replace (`UpdateEntities`).
+A refusal pushes the reason to the host's error log and nothing is written:
+the write answers `false`, a refused add answers a null handle, and a
+refused entity of a batch answers `false` or a null handle while the rest of
+the batch proceeds.
+
+The ownership rule: only the plugin that declared a schema may write the app
+under it; another plugin's write is refused. Validation is not limited to
+the declaring plugin's own write path — every plugin write of that app goes
+through the gate, because the dispatch passes the transport's authenticated
+plugin id.
+
+The gate refuses (fail-closed) when:
+
+- the declarations of a manifest-naming plugin cannot be read: text that is
+  not valid JSON, or a malformed `record_schemas` entry (no text `app`, a
+  non-number or over-range `schema_version`, a `schema` that is neither
+  object nor array);
+- the schema is outside the bounded limits: more than 10,000 nodes, deeper
+  than 32 levels, any `$ref`, `$dynamicRef` or `$recursiveRef` keyword, or a
+  `pattern` longer than 256 characters;
+- the schema does not compile;
+- the record carries more than 4,096 JSON values.
+
+A matching record reports at most 64 field errors, each with its path inside
+the record form. Compiled validators are cached per (process identity, app
+name, schema version); a process identity is unique per spawn and never
+reused, so a reloaded plugin is never served its predecessor's validator.
+
+XRecords under dictionary paths (`CreateXRecord`, `UpdateXRecord`, and the
+batched `UpdateXRecords`) have no application name, so no schema applies to
+them and they are not gated.
+
 ## API 19 — styled text and SVG images in dialogs and panels
 
 API v19 appends two presentation controls to `DialogControl`:
@@ -283,7 +408,7 @@ Broadcasting is V4-gated inside `PluginManager::broadcast_notification`: V2/V3 p
 The crate embeds two JSON blobs at build time:
 
 - **Type registry** (`OUT_DIR/type_registry.json`) — a language-binding-friendly schema for every editor record root and its dependent types, generated by `serde-reflection` in `build.rs`. See [`src/type_registry.rs`](src/type_registry.rs).
-- **Version info** (`OUT_DIR/version_info.json`) — host version, `ocs_plugin_api` version, codec (`acadrust`) version and source, `rustc` version, API versions, build timestamp. See [`src/version_info.rs`](src/version_info.rs).
+- **Version info** (`OUT_DIR/version_info.json`) — host version, `ocs_plugin_api` version, codec (`acadrust`) version and source, `rustc` version, API versions, build timestamp, and the wire schema (the hash a host and a plugin build must share), so the record in a binary tells which hosts a plugin build runs on. See [`src/version_info.rs`](src/version_info.rs).
 
 Both are accessible without enabling the `host` feature.
 

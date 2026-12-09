@@ -94,7 +94,7 @@ fn collection_record_name(collection: &str) -> Option<&'static str> {
     })
 }
 
-fn identity_paths(collection: &str) -> &'static [&'static str] {
+pub(crate) fn identity_paths(collection: &str) -> &'static [&'static str] {
     match collection {
         "entities" => &["/common/handle", "/common/owner_handle"],
         "objects" => &[
@@ -364,6 +364,29 @@ fn build_record_entity(
     Ok(entity)
 }
 
+/// A TABLE draws its saved picture block while `block_record_handle` is set;
+/// the picture is rebuilt from the cells only when the handle is cleared. A
+/// property edit that changes the cells, columns, merges or the style must
+/// therefore drop the stale picture, the same as every other cell-edit path.
+/// An edit that set `block_record_handle` itself keeps what it asked for.
+fn drop_stale_table_picture(source: &document::EntityType, edited: &mut document::EntityType) {
+    let (document::EntityType::Table(old), document::EntityType::Table(new)) = (source, edited)
+    else {
+        return;
+    };
+    if new.block_record_handle != old.block_record_handle {
+        return;
+    }
+    if new.rows != old.rows
+        || new.columns != old.columns
+        || new.table_style_handle != old.table_style_handle
+        || new.base_style != old.base_style
+        || new.merged_ranges != old.merged_ranges
+    {
+        new.block_record_handle = None;
+    }
+}
+
 fn handle_text(handle: document::Handle) -> String {
     format!("{:X}", handle.value())
 }
@@ -450,6 +473,19 @@ fn object_record(
         true,
         properties,
     ))
+}
+
+/// The properties of one entity as its record serializes them (S03b read
+/// helper for the bounded reads): the JSON the record schema's field paths
+/// point into, without the record wrapper around them. Pure read.
+pub(crate) fn entity_properties(entity: &document::EntityType) -> Result<Value, String> {
+    Ok(enum_parts(entity)?.1)
+}
+
+/// The properties of one dictionary object, the same way
+/// ([`object_record`] wraps them).
+pub(crate) fn object_properties(object: &document::objects::ObjectType) -> Result<Value, String> {
+    Ok(enum_parts(object)?.1)
 }
 
 fn table_records<T: Serialize + TableEntry>(
@@ -1120,7 +1156,14 @@ fn append_schema_fields(
     }
 }
 
-fn append_field_descriptions(
+/// The field walk the record schema serves: every field of `type_name` at
+/// `prefix`, with unit, constraints and the writable marking of `collection`
+/// (a mutable collection marks a field writable unless its path changes an
+/// identity path; with no collection, every field is reported as not
+/// writable). `pub(crate)` for the kind registry (`plugin::kinds`), which
+/// builds a kind's generic record catalog from the same walk; the behaviour
+/// is the record schema's own.
+pub(crate) fn append_field_descriptions(
     type_name: &str,
     prefix: &str,
     collection: Option<&str>,
@@ -2001,6 +2044,7 @@ impl OpenCADStudio {
                     return Err(failure("identity_changed", "entity identity is read-only"));
                 }
                 edited.preserve_storage_data_from(&source);
+                drop_stale_table_picture(&source, &mut edited);
                 changed = edited != source;
                 if changed {
                     self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
@@ -2710,6 +2754,71 @@ mod tests {
                 .common()
                 .color,
             Color::Index(1)
+        );
+    }
+
+    /// A TABLE draws its saved picture block until `block_record_handle` is
+    /// cleared. A `set_properties` edit of a cell's text left the old picture
+    /// in place, so the drawing kept showing the previous text.
+    #[test]
+    fn set_properties_cell_text_redraws_the_table_picture() {
+        use document::entities::Table;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut source = Table::new(Vector3::ZERO, 3, 2);
+        source.set_cell_text(2, 0, "A");
+        let entity = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Table(Box::new(source)));
+        let picture_texts = |app: &OpenCADStudio| -> Vec<String> {
+            let document = &app.tabs[i].scene.session.document;
+            let Some(EntityType::Table(table)) = document.get_entity(entity) else {
+                panic!("expected TABLE");
+            };
+            let record = table
+                .block_record_handle
+                .and_then(|h| document.block_records.iter().find(|r| r.handle == h))
+                .or_else(|| document.block_records.get(&table.block_name))
+                .expect("table resolves to a picture block");
+            record
+                .entity_handles
+                .iter()
+                .filter_map(|h| match document.get_entity(*h) {
+                    Some(EntityType::MText(text)) => Some(text.value.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(picture_texts(&app).iter().any(|text| text == "A"));
+
+        let edit = execute(
+            &mut app,
+            json!({
+                "op":"set_properties",
+                "collection":"entities",
+                "handle":format!("{:X}", entity.value()),
+                "updates":[
+                    {"path":"/rows/2/cells/0/contents/0/value/text","value":"B"},
+                    {"path":"/rows/2/cells/0/contents/0/value/formatted_value","value":"B"}
+                ]
+            }),
+            "table-cell-text",
+        );
+        assert_eq!(edit["status"], "completed", "{edit}");
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(entity)
+        else {
+            panic!("expected TABLE");
+        };
+        assert_eq!(table.cell_text(2, 0), Some("B"));
+        let texts = picture_texts(&app);
+        assert!(
+            texts.iter().any(|text| text == "B"),
+            "picture shows {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|text| text == "A"),
+            "stale picture {texts:?}"
         );
     }
 

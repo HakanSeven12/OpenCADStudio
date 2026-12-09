@@ -1621,7 +1621,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// (an open one stays open); EXTERNALREFERENCESCLOSE closes it.
 /// (XREFMAN was a provisional name and is not kept, not even as an
 /// alias.) The XREF command below is untouched.
-fn start_externalreferences(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+pub(super) fn start_externalreferences(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
     app.panels_shown.show_external_references = true;
     // Always open expanded so the panel is immediately usable;
@@ -2045,7 +2045,7 @@ fn start_base_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
         let nums: Vec<f64> = rest
             .split([' ', ','])
             .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse::<f64>().ok())
+            .filter_map(crate::entities::common::parse_length)
             .collect();
         if nums.len() >= 2 {
             let z = nums.get(2).copied().unwrap_or(0.0);

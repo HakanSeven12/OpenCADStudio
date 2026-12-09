@@ -799,6 +799,21 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn post_ref_op(&mut self, i: usize) {
+        // An image path set since the drawing opened is stored as written
+        // (often relative): resolve it against the drawing's folder, as
+        // opening does, inside the step that changed it.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let base_dir = self.tabs[i]
+                .current_path
+                .as_deref()
+                .and_then(std::path::Path::parent)
+                .map(std::path::Path::to_path_buf);
+            crate::io::resolve_image_references(
+                &mut self.tabs[i].scene.session.document,
+                base_dir.as_deref(),
+            );
+        }
         if let Some(session) = &self.tabs[i].ifccad_session {
             session.invalidate_source_generation();
         }

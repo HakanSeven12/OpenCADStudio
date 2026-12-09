@@ -24,12 +24,18 @@ bytemuck = { version = "1.25", features = ["derive"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 inventory = "0.3"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "1f073d3342bd18004c31d35ff7508044799b226e", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "78f2bc0290c30343117badc47340607285927048", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
+# Large TIFFs read in parts (tiles and overviews, `media::tiff_region`); the
+# same version and features `image` builds.
+tiff = "0.11"
 hayro = "0.9.0"
+# JPEG 2000 raster images (.jp2): pure Rust, hooked into `image` by
+# media::image_source::register_jpeg2000.
+hayro-jpeg2000 = "0.5"
 proj4rs = { version = "0.3", default-features = false, features = ["crs-definitions", "wasm-strict"] }
 crs-definitions = "0.6"
 zip = { version = "9", default-features = false, features = ["deflate"] }

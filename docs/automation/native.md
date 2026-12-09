@@ -12,11 +12,31 @@ converter (`OpenCADStudio --export IN OUT`). The browser entry is described in
 |---|---|---|
 | Transport | MCP (JSON-RPC over stdio) with the four tools of the README | one JSON request per line on stdin, one reply per line on stdout; `--port N` listens on `127.0.0.1:N` instead |
 | Editor | attaches to a running desktop editor, or starts one when there is none (`ocs_sessions`, `launch_if_none`) | no window; a document session of its own that lives as long as the process |
-| Needs a display | yes (`xvfb-run` works on a headless machine; software rendering may raise the GPU warning dialog) | no |
+| Needs a display | yes, unless `--headless` (below) | no |
 | Needs a writable `HOME` / `XDG_CONFIG_HOME` | yes — the session descriptors live in the user configuration directory; without one `ocs_sessions` answers `No user configuration directory` | no |
 | Startup dialogs | those of the editor (below) | none |
-| `capture` | `ocs_capture` | not available (`gui_required`): there is no window to capture |
+| `capture` | `ocs_capture` | off-screen captures only (`"renderer":"cpu"`, `aspect_fit`, `layout`); a window screenshot answers `gui_required` |
 | Good for | an MCP client driving a real editor | batch jobs, CI, agents without a display |
+
+## `--mcp --headless`
+
+`OpenCADStudio --mcp --headless` (or `--mcp` with `OCS_MCP_HEADLESS=1`; with
+`--http PORT` too) runs the same MCP server, but when no editor is running it
+starts a document session without a window instead of the desktop editor. No
+display, GPU or startup dialog is involved. The session writes the usual
+private descriptor with `"headless": true`, so `ocs_sessions` lists it like an
+editor, and later MCP servers attach to it. Requests are answered as the
+editor answers them: a long operation replies `accepted` and runs while
+`hello`, `state` and `operation` polls are answered, so `ocs_sessions` keeps
+finding the session (and does not start a second one), and another operation
+meanwhile answers `busy`. Plugins are served every 100 ms. Tools that need a
+window (`view_focus`, `user_select`, `getpoint`, and an `ocs_capture` of the
+window) answer `gui_required`; an off-screen `ocs_capture` (`renderer: "cpu"`)
+works; a window or clipboard step inside an operation is skipped and noted in
+`gui.log` in the automation directory. With `--read-only`, the session this
+server starts is read-only. The
+session ends after 30 minutes without a request or a running operation; save
+the drawing before leaving it.
 
 ## `--serve`
 

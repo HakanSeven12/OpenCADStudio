@@ -55,6 +55,9 @@ impl ConnectionWorkers {
     }
 
     /// Reject excess connections immediately, retaining the transport's bound.
+    // `fetch_update` is renamed `try_update` on newer toolchains; the new name
+    // is unstable on the stable toolchain the project still builds with.
+    #[allow(deprecated)]
     pub fn try_execute(&self, task: impl FnOnce() + Send + 'static) -> bool {
         let previous =
             match self

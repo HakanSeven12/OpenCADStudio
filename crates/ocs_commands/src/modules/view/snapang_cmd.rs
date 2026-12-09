@@ -86,9 +86,15 @@ impl CadCommand for SnapAngCommand {
         if t.is_empty() {
             return Some(CmdResult::Done);
         }
-        match t.parse::<f64>() {
-            Ok(angle) if angle.is_finite() => Some(CmdResult::Dispatch(format!("SNAPANG {t}"))),
-            _ => Some(rejection()),
+        // SNAPANG takes degrees: a typed angle with a unit (`50g`) is
+        // handed on converted, rounded so `30` stays 30 after the trip
+        // through radians.
+        match crate::entities::common::parse_typed_angle(t) {
+            Some(angle) => {
+                let degrees = (angle.to_degrees() * 1e9).round() / 1e9;
+                Some(CmdResult::Dispatch(format!("SNAPANG {degrees}")))
+            }
+            None => Some(rejection()),
         }
     }
 
@@ -199,5 +205,25 @@ mod tests {
         assert!(cmd.first.is_none());
         assert!(matches!(cmd.on_enter(), CmdResult::Done));
         assert!(cmd.prompt().contains("<15>"), "{}", cmd.prompt());
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// SNAPANG takes a typed angle with a unit and hands on degrees.
+    #[test]
+    fn snapang_hands_on_degrees() {
+        let mut command = SnapAngCommand::new(0.0);
+        let Some(CmdResult::Dispatch(line)) = command.on_text_input("100g") else {
+            panic!("expected the value to be set");
+        };
+        let angle: f64 = line.strip_prefix("SNAPANG ").unwrap().parse().unwrap();
+        assert!((angle - 90.0).abs() < 1e-9, "{line}");
+        assert!(!matches!(
+            command.on_text_input("2m"),
+            Some(CmdResult::Dispatch(_))
+        ));
     }
 }

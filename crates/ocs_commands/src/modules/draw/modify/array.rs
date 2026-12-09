@@ -82,6 +82,12 @@ pub fn array_limit_error() -> CmdResult {
     )
 }
 
+/// A typed count of items, rows, columns or levels: a whole number, so
+/// arithmetic works (`2*4`) and `2.5` is refused.
+fn typed_count(text: &str) -> Option<u32> {
+    crate::entities::common::parse_typed_count(text).and_then(|n| u32::try_from(n).ok())
+}
+
 // ── Rectangular Array ──────────────────────────────────────────────────────
 
 /// Spacing offered when the selection has no extent to measure (a point).
@@ -287,7 +293,7 @@ impl CadCommand for ArrayRectCommand {
                 let rows = if t.is_empty() {
                     self.default_rows
                 } else {
-                    let v = t.parse::<u32>().unwrap_or(self.default_rows).max(1);
+                    let v = typed_count(t).unwrap_or(self.default_rows).max(1);
                     if !array_items_within_limit(&[v as u64]) {
                         return Some(array_limit_error());
                     }
@@ -302,7 +308,7 @@ impl CadCommand for ArrayRectCommand {
                 let cols = if t.is_empty() {
                     self.default_cols
                 } else {
-                    t.parse::<u32>().unwrap_or(self.default_cols).max(1)
+                    typed_count(t).unwrap_or(self.default_cols).max(1)
                 };
                 if !array_items_within_limit(&[rows as u64, cols as u64]) {
                     return Some(array_limit_error());
@@ -496,7 +502,7 @@ impl CadCommand for ArrayPolarCommand {
                 let count = if t.is_empty() {
                     self.default_count
                 } else {
-                    let v = t.parse::<u32>().unwrap_or(self.default_count).max(2);
+                    let v = typed_count(t).unwrap_or(self.default_count).max(2);
                     if !array_items_within_limit(&[v as u64]) {
                         return Some(array_limit_error());
                     }
@@ -1086,8 +1092,8 @@ impl CadCommand for ArrayPathCommand {
                 let count = if t.is_empty() {
                     *maximum
                 } else {
-                    match t.parse::<u32>() {
-                        Ok(v) if v >= 1 => v.min(*maximum),
+                    match typed_count(&t) {
+                        Some(v) if v >= 1 => v.min(*maximum),
                         _ => return None,
                     }
                 };
@@ -1105,7 +1111,7 @@ impl CadCommand for ArrayPathCommand {
         let count = if t.is_empty() {
             self.default_count
         } else {
-            let v = t.parse::<u32>().unwrap_or(self.default_count).max(2);
+            let v = typed_count(&t).unwrap_or(self.default_count).max(2);
             if !array_items_within_limit(&[v as u64]) {
                 return Some(array_limit_error());
             }
@@ -1358,7 +1364,7 @@ impl CadCommand for Array3DCommand {
                 let v = if t.is_empty() {
                     2
                 } else {
-                    t.parse::<u32>().unwrap_or(2).max(1)
+                    typed_count(t).unwrap_or(2).max(1)
                 };
                 if !array_items_within_limit(&[v as u64]) {
                     return Some(array_limit_error());
@@ -1370,7 +1376,7 @@ impl CadCommand for Array3DCommand {
                 let v = if t.is_empty() {
                     2
                 } else {
-                    t.parse::<u32>().unwrap_or(2).max(1)
+                    typed_count(t).unwrap_or(2).max(1)
                 };
                 if !array_items_within_limit(&[rows as u64, v as u64]) {
                     return Some(array_limit_error());
@@ -1382,7 +1388,7 @@ impl CadCommand for Array3DCommand {
                 let v = if t.is_empty() {
                     2
                 } else {
-                    t.parse::<u32>().unwrap_or(2).max(1)
+                    typed_count(t).unwrap_or(2).max(1)
                 };
                 if !array_items_within_limit(&[rows as u64, cols as u64, v as u64]) {
                     return Some(array_limit_error());
@@ -1398,7 +1404,7 @@ impl CadCommand for Array3DCommand {
                 let v: f64 = if t.is_empty() {
                     1.0
                 } else {
-                    t.parse().unwrap_or(1.0)
+                    crate::entities::common::parse_typed_length(t).unwrap_or(1.0)
                 };
                 self.step = Array3DStep::ColSp {
                     rows,
@@ -1417,7 +1423,7 @@ impl CadCommand for Array3DCommand {
                 let v: f64 = if t.is_empty() {
                     1.0
                 } else {
-                    t.parse().unwrap_or(1.0)
+                    crate::entities::common::parse_typed_length(t).unwrap_or(1.0)
                 };
                 self.step = Array3DStep::LvlSp {
                     rows,
@@ -1438,7 +1444,7 @@ impl CadCommand for Array3DCommand {
                 let v: f64 = if t.is_empty() {
                     1.0
                 } else {
-                    t.parse().unwrap_or(1.0)
+                    crate::entities::common::parse_typed_length(t).unwrap_or(1.0)
                 };
                 let transforms = Self::build_transforms(rows, cols, levels, row_sp, col_sp, v);
                 Some(CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms)))
@@ -1609,5 +1615,30 @@ mod default_grid_tests {
         cmd.set_working_plane(plane);
         assert!((cmd.default_col_sp - 15.0).abs() < 1e-4, "{}", cmd.default_col_sp);
         assert!((cmd.default_row_sp - 45.0).abs() < 1e-4, "{}", cmd.default_row_sp);
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// ARRAY reads its counts as whole numbers and its spacings as lengths.
+    #[test]
+    fn array_reads_counts_and_spacings() {
+        in_units(4, || {
+            let mut command = ArrayRectCommand::new(vec![], vec![]);
+            let _ = command.on_text_input("=2*2");
+            assert!(matches!(command.step, RectStep::Cols { rows: 4 }));
+
+            let mut command = Array3DCommand::new(vec![]);
+            command.step = Array3DStep::RowSp {
+                rows: 2,
+                cols: 2,
+                levels: 2,
+            };
+            let _ = command.on_text_input("1cm");
+            assert!(matches!(command.step, Array3DStep::ColSp { row_sp, .. } if row_sp == 10.0));
+        });
     }
 }

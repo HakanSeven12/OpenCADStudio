@@ -20,3 +20,4 @@ ribbon: Layout tab › Viewport panel
 ## Notes
 - The viewport boundary follows the printable area of the layout's page setup.
 - Use [`VPCLIP`](VPCLIP-Command) to clip an existing viewport with a polygon or an object.
+- A length typed while drawing a polygonal viewport takes unit names and arithmetic (`50mm`); see [Typing numbers](Precision-Drawing#typing-numbers).

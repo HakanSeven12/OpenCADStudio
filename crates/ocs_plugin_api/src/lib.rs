@@ -31,6 +31,7 @@
 //! - `process` — `PluginProcess` and `PluginManager`.
 //! - `runner` — child-process runner entry point.
 //! - `shm` — shared-memory document views.
+//! - `ops` — the host-operation frames and their caps.
 
 pub mod dialog;
 pub mod entity_coverage;
@@ -64,6 +65,24 @@ pub mod process;
 /// Shared-memory document view — only built with the `host` feature.
 #[cfg(feature = "host")]
 pub mod shm;
+
+/// Host-operation frames, caps and codec checks — only built with the `host`
+/// feature (they travel on the IPC frames).
+#[cfg(feature = "host")]
+pub mod ops;
+
+/// The plugin-side page cache (API v47, stage S03d): what a plugin keeps of
+/// its bounded reads between the host's document deltas, how it decides
+/// what still binds, and how it finds the changed fields of a changed
+/// object from one repeated bounded read. Only built with the `host`
+/// feature (it rides the op frames' caps).
+#[cfg(feature = "host")]
+pub mod page_cache;
+
+/// The JSON form of application records, for schema validation — only built
+/// with the `host` feature (the record types it converts live in `document`).
+#[cfg(feature = "host")]
+pub mod records;
 
 /// Plugin runner implementation used by the host when it spawns itself in
 /// runner mode — only built with the `host` feature.
@@ -114,6 +133,20 @@ pub use widget::{
 
 #[cfg(feature = "host")]
 pub use process::{DispatchResult, PluginError, PluginManager, PluginProcess};
+
+#[cfg(feature = "host")]
+pub use ops::{
+    DeclaredCommand, DeclaredCommandKind, OpApply, OpDescriptor, OpEffect, OpFieldError,
+    OpFrameError, OpItem, OpItemOutcome, OpItemResult, OpRequest, OpResponse, OpUndo, OpUndoMode,
+    OpUndoStep, MAX_OP_ID_LEN, MAX_OP_ITEMS, MAX_OP_JSON_BYTES, MAX_OP_REQUEST_BYTES,
+    MAX_OP_RESPONSE_BYTES, MAX_OP_TEXT_LEN, OP_CATALOG,
+};
+
+#[cfg(feature = "host")]
+pub use page_cache::{PageCache, StoredRead};
+
+#[cfg(feature = "host")]
+pub use records::xdata_record_json;
 
 #[cfg(test)]
 pub(crate) mod test_lock {

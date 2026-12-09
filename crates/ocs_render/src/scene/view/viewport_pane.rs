@@ -156,6 +156,7 @@ impl<Msg> shader::Program<Msg> for ReleaseClosedViewports {
             selection_effect: false,
             selection_glow: true,
             selection_widen: 0.0,
+            selection_halo: 8.0,
             nav_perf: None,
             geometry_epoch: 0,
             display_scale: None,

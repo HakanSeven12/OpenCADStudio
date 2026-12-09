@@ -129,7 +129,7 @@ impl Ribbon {
 }
 
 /// The application menu's commands: icon, label, shortcut and command.
-pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str); 7] {
+pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str); 8] {
     [
         (
             icons::DOC_NEW,
@@ -154,6 +154,13 @@ pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str)
             crate::t!("Save as...").into_owned(),
             "",
             "SAVEAS",
+        ),
+        // Closes the active drawing (#4435).
+        (
+            icons::CLOSE,
+            crate::t!("Close").into_owned(),
+            "",
+            "CLOSE",
         ),
         (
             icons::DOC,

@@ -124,11 +124,17 @@ impl CadCommand for ZoomWindowCommand {
                 self.scale_prompt = true;
                 return Some(CmdResult::NeedPoint);
             }
-            // A scale factor straight at the first prompt: n, nX or nXP.
+            // A scale factor straight at the first prompt: n, nX or nXP. No
+            // decimal comma: `5,5` is the first corner, left to the point step.
             upper
                 if upper.ends_with('X')
                     || upper.ends_with("XP")
-                    || crate::entities::expr_eval::eval_number(upper).is_some() =>
+                    || (!upper.contains(',')
+                        && crate::entities::entry::parse_entry(
+                            upper,
+                            crate::entities::entry::EntryKind::Scalar,
+                        )
+                        .is_ok()) =>
             {
                 return Some(CmdResult::Dispatch(format!("ZOOM SCALE {text}")));
             }
@@ -251,5 +257,28 @@ impl crate::command::DragSelection for ZoomWindowCommand {
         // the opposite corner to an axis or the window collapses to a line
         // (#363, same class as #291).
         true
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// A scale factor typed at ZOOM's first prompt may be arithmetic.
+    #[test]
+    fn zoom_takes_a_scale_factor_written_as_arithmetic() {
+        let mut command = ZoomWindowCommand::new();
+        assert!(matches!(
+            command.on_text_input("=1/2"),
+            Some(CmdResult::Dispatch(line)) if line == "ZOOM SCALE =1/2"
+        ));
+        assert!(
+            command.on_text_input("2M").is_none(),
+            "a length is no scale"
+        );
+        assert!(
+            command.on_text_input("5,5").is_none(),
+            "a typed corner is left to on_point"
+        );
     }
 }

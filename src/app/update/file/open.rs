@@ -994,7 +994,12 @@ impl OpenCADStudio {
         self.sync_render_mode_to_active_tile(i);
         self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         self.tabs[i].dirty = document_repaired;
-        self.tabs[i].recovery_save_as_required = document_repaired;
+        // A `.bak` backup or `.sv$` autosave is a copy, not the drawing:
+        // Save asks for a real file instead of writing over the copy (#4454).
+        let recovery_copy = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            e.eq_ignore_ascii_case("bak") || e.eq_ignore_ascii_case("sv$")
+        });
+        self.tabs[i].recovery_save_as_required = document_repaired || recovery_copy;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
         self.refresh_properties();
         if let Some(opening) = &self.file_jobs.opening {

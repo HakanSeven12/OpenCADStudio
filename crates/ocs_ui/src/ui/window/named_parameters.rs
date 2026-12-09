@@ -60,12 +60,12 @@ fn usage_lines(scene: &Scene, name: &str) -> Vec<String> {
 /// show entity lists inline once a parameter drives more than one or two
 /// constraints. A blank name (a fresh, not-yet-named row) or a name driving
 /// nothing shows a muted em dash instead.
-fn used_by_cell<'a>(scene: &Scene, name: &str) -> Element<'a, Message> {
+fn used_by_cell<'a>(scene: &Scene, name: &str, property_readers: usize) -> Element<'a, Message> {
     if name.is_empty() {
         return Space::new().into();
     }
     let lines = usage_lines(scene, name);
-    if lines.is_empty() {
+    if lines.is_empty() && property_readers == 0 {
         return text("—").size(11).style(muted_style).into();
     }
     let mut counts: Vec<(String, usize)> = Vec::new();
@@ -76,12 +76,21 @@ fn used_by_cell<'a>(scene: &Scene, name: &str) -> Element<'a, Message> {
             None => counts.push((kind, 1)),
         }
     }
+    if property_readers > 0 {
+        counts.push((t!("Properties").into_owned(), property_readers));
+    }
     let summary = counts
         .iter()
         .map(|(k, n)| format!("{k} ×{n}"))
         .collect::<Vec<_>>()
         .join(", ");
     let mut body = column![].spacing(2);
+    if property_readers > 0 {
+        body = body.push(
+            text(crate::tf!("Linked properties: {count}", count = property_readers).into_owned())
+                .size(11),
+        );
+    }
     for line in &lines {
         body = body.push(text(line.clone()).size(11));
     }
@@ -106,6 +115,9 @@ pub enum ParamField {
 /// does the real validation then, not on every keystroke.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParamEditorRow {
+    /// Identity of an existing row across rename, removal and insertion before Apply.
+    pub original_name: Option<String>,
+    pub property_readers: usize,
     pub name: String,
     pub formula: String,
 }
@@ -143,33 +155,105 @@ pub fn duplicate_name_rows(rows: &[ParamEditorRow]) -> std::collections::HashSet
         .collect()
 }
 
-/// Builds a scratch table from every row's *current* text and resolves each
-/// row's own value against it, so the preview reflects cross-row references
-/// (including a row referencing one defined further down — order in the
-/// buffer doesn't matter, same as it doesn't for the real table). Returns
-/// one `Result` per row, in row order:
-/// - `Err` from a blank name is suppressed (`Ok` with no text shown instead,
-///   handled by the caller) — a fresh row from "+ Add parameter" before the
-///   user has typed a name yet isn't an error to flag.
-/// - A name shared with another row is its own error (`duplicate_name_rows`)
-///   before anything is even attempted.
-/// - `Err` from `ParameterTable::set` itself (bad name, parse error, a
-///   formula that would close a cycle right now) is that row's own problem.
-/// - `Err(UndefinedReference)`/other resolve failure means the row's own
-///   formula is fine but something *it* depends on isn't.
-fn preview(rows: &[ParamEditorRow]) -> Vec<Option<Result<f64, String>>> {
+/// The same proposed table, row errors and renames drive the dialog preview
+/// and Apply.
+pub struct BufferedParameters {
+    pub table: ParameterTable,
+    pub duplicates: std::collections::HashSet<usize>,
+    pub errors: Vec<Option<String>>,
+    /// Renames of rows that were accepted; a rejected row renames nothing.
+    pub renames: Vec<(String, String)>,
+}
+
+pub fn buffered_parameters(
+    rows: &[ParamEditorRow],
+    previous: &ParameterTable,
+) -> BufferedParameters {
     let duplicates = duplicate_name_rows(rows);
+    let mut accepted: Vec<bool> = (0..rows.len()).map(|idx| !duplicates.contains(&idx)).collect();
+    // Whether a renamed row is accepted depends on the renames applied to the
+    // others; the accepted set only shrinks, so this ends.
+    loop {
+        let renames: Vec<_> = rows
+            .iter()
+            .zip(&accepted)
+            .filter(|(_, accepted)| **accepted)
+            .filter_map(|(row, _)| row.rename())
+            .collect();
+        let (table, errors) = build_table(rows, previous, &duplicates, &renames);
+        let still: Vec<bool> = accepted
+            .iter()
+            .zip(&errors)
+            .map(|(accepted, error)| *accepted && error.is_none())
+            .collect();
+        let settled = rows
+            .iter()
+            .enumerate()
+            .all(|(idx, row)| row.rename().is_none() || still[idx] == accepted[idx]);
+        if settled {
+            let renames = renames
+                .into_iter()
+                .map(|(old, new)| (old.to_owned(), new.to_owned()))
+                .collect();
+            return BufferedParameters {
+                table,
+                duplicates,
+                errors,
+                renames,
+            };
+        }
+        accepted = still;
+    }
+}
+
+fn build_table(
+    rows: &[ParamEditorRow],
+    previous: &ParameterTable,
+    duplicates: &std::collections::HashSet<usize>,
+    renames: &[(&str, &str)],
+) -> (ParameterTable, Vec<Option<String>>) {
     let mut table = ParameterTable::new();
-    let mut set_errors: Vec<Option<String>> = vec![None; rows.len()];
+    let mut errors = vec![None; rows.len()];
     for (idx, row) in rows.iter().enumerate() {
         let name = row.name.trim();
         if name.is_empty() || duplicates.contains(&idx) {
             continue;
         }
-        if let Err(e) = table.set(name, row.formula.trim()) {
-            set_errors[idx] = Some(e.to_string());
+        let formula = row.formula.trim();
+        let original = row
+            .original_name
+            .as_deref()
+            .and_then(|name| previous.get(name));
+        let result = if !renames.is_empty() && original.is_some_and(|p| p.source == formula) {
+            crate::scene::named_parameters::rename_references(formula, renames)
+                .and_then(|source| table.set(name, &source))
+        } else {
+            table.set(name, formula)
+        };
+        if let Err(error) = result {
+            errors[idx] = Some(error.to_string());
+        } else if let Some(p) = original {
+            table.set_description(name, previous.description(&p.name));
         }
     }
+    (table, errors)
+}
+
+impl ParamEditorRow {
+    pub fn rename(&self) -> Option<(&str, &str)> {
+        let old = self.original_name.as_deref()?;
+        let new = self.name.trim();
+        (old != new && !new.is_empty()).then_some((old, new))
+    }
+}
+
+fn preview(rows: &[ParamEditorRow], previous: &ParameterTable) -> Vec<Option<Result<f64, String>>> {
+    let BufferedParameters {
+        table,
+        duplicates,
+        errors: set_errors,
+        ..
+    } = buffered_parameters(rows, previous);
     rows.iter()
         .enumerate()
         .map(|(idx, row)| {
@@ -196,15 +280,17 @@ fn preview(rows: &[ParamEditorRow]) -> Vec<Option<Result<f64, String>>> {
 /// on Apply.
 pub fn view_window<'a>(
     rows: &'a [ParamEditorRow],
+    apply_error: Option<&'a str>,
     scene: &'a Scene,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let title = text(t!("Named Parameters")).size(15);
-    let hint = text(t!(
-        "Type a name and a formula (e.g. hole_dia = 12, hole_spacing = 2 * hole_dia + 1.5). Apply to save and re-solve; closing discards unapplied edits."
-    ))
-    .size(11)
-    .style(muted_style);
+    let hint = match apply_error {
+        Some(error) => text(error).size(12).style(danger_style),
+        None => text(t!(
+            "Type a name and a formula (e.g. hole_dia = 12, hole_spacing = 2 * hole_dia + 1.5). Apply to save and re-solve; closing discards unapplied edits."
+        )).size(11).style(muted_style),
+    };
 
     let gutter = iced::Padding {
         top: 0.0,
@@ -231,7 +317,7 @@ pub fn view_window<'a>(
     )
     .padding(gutter);
 
-    let results = preview(rows);
+    let results = preview(rows, scene.named_parameters());
     let mut list = column![].spacing(3);
     for (idx, row) in rows.iter().enumerate() {
         let name_box = text_input(t!("name").as_ref(), &row.name)
@@ -259,7 +345,11 @@ pub fn view_window<'a>(
             Some(Err(msg)) => container(text(msg).size(11).style(danger_style)).into(),
             None => Space::new().into(),
         };
-        let used_by_cell = used_by_cell(scene, row.name.trim());
+        let used_by_cell = used_by_cell(
+            scene,
+            row.original_name.as_deref().unwrap_or(row.name.trim()),
+            row.property_readers,
+        );
         let del = button(crate::ui::icons::themed_danger_text(
             crate::ui::icons::CLOSE,
             12.0,
@@ -344,6 +434,8 @@ mod tests {
 
     fn row(name: &str, formula: &str) -> ParamEditorRow {
         ParamEditorRow {
+            original_name: None,
+            property_readers: 0,
             name: name.to_string(),
             formula: formula.to_string(),
         }
@@ -355,7 +447,7 @@ mod tests {
             row("hole_dia", "5"),
             row("hole_spacing", "2 * hole_dia + 1.5"),
         ];
-        let results = preview(&rows);
+        let results = preview(&rows, &ParameterTable::new());
         assert_eq!(results[0], Some(Ok(5.0)));
         assert_eq!(results[1], Some(Ok(11.5)));
     }
@@ -366,7 +458,7 @@ mod tests {
         // *after* it in the buffer. Order in the editor must not matter, same
         // as it doesn't for the real `ParameterTable`.
         let rows = vec![row("plate_width", "plate_len / 2"), row("plate_len", "20")];
-        let results = preview(&rows);
+        let results = preview(&rows, &ParameterTable::new());
         assert_eq!(results[0], Some(Ok(10.0)));
         assert_eq!(results[1], Some(Ok(20.0)));
     }
@@ -374,7 +466,7 @@ mod tests {
     #[test]
     fn preview_reports_a_cycle_on_the_row_that_closes_it() {
         let rows = vec![row("a", "b"), row("b", "a")];
-        let results = preview(&rows);
+        let results = preview(&rows, &ParameterTable::new());
         // Row 0 (a = b) is accepted first (b doesn't exist yet, no cycle);
         // row 1 (b = a) is the one that would close the loop and is rejected.
         assert!(
@@ -387,20 +479,20 @@ mod tests {
     #[test]
     fn preview_leaves_a_blank_row_without_a_name_unflagged() {
         let rows = vec![row("", "")];
-        assert_eq!(preview(&rows), vec![None]);
+        assert_eq!(preview(&rows, &ParameterTable::new()), vec![None]);
     }
 
     #[test]
     fn preview_reports_a_malformed_formula_on_its_own_row() {
         let rows = vec![row("bad", "1 +")];
-        let results = preview(&rows);
+        let results = preview(&rows, &ParameterTable::new());
         assert!(matches!(&results[0], Some(Err(e)) if e.contains("formula error")));
     }
 
     #[test]
     fn preview_flags_every_row_sharing_a_duplicate_name_instead_of_picking_one() {
         let rows = vec![row("x", "1"), row("x", "2"), row("y", "3")];
-        let results = preview(&rows);
+        let results = preview(&rows, &ParameterTable::new());
         assert!(matches!(&results[0], Some(Err(e)) if e.contains("duplicate")));
         assert!(matches!(&results[1], Some(Err(e)) if e.contains("duplicate")));
         assert_eq!(

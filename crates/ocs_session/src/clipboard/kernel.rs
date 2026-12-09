@@ -695,6 +695,7 @@ pub fn paste_entities_kernel(
         Some(crate::entities::transform::EntityTransform::Translate(delta)) => *delta,
         _ => glam::DVec3::ZERO,
     };
+    let fields_before: rustc_hash::FxHashSet<Handle> = doc.fields.keys().copied().collect();
     for cap in &deps.ext_objects {
         let Some(&new_entity) = by_index.get(cap.entity_index) else {
             continue;
@@ -763,6 +764,14 @@ pub fn paste_entities_kernel(
     crate::copy_fixups::remap_copied_reactors(doc, &handle_map);
     // A pasted clipped viewport is clipped by the pasted boundary.
     crate::copy_fixups::remap_copied_viewport_clips(doc, &handle_map, true);
+    // A pasted field naming an object pasted with it reads the pasted one.
+    let pasted_fields: Vec<Handle> = doc
+        .fields
+        .keys()
+        .filter(|h| !fields_before.contains(h))
+        .copied()
+        .collect();
+    crate::copy_entities::remap_copied_xdict_cross_refs(doc, &handle_map, &pasted_fields);
     let leader_links: Vec<(Handle, Handle)> = entities
         .iter()
         .filter_map(|source| {
@@ -899,6 +908,7 @@ pub fn recreate_ext_subtree(
     for (old, _) in &cap.objects {
         remap.insert(*old, doc.allocate_handle());
     }
+    let mut fields = Vec::new();
     for (old, obj) in &cap.objects {
         let mut obj = obj.clone();
         let new_h = remap[old];
@@ -911,7 +921,17 @@ pub fn recreate_ext_subtree(
                 }
             }
         }
-        doc.objects.insert(new_h, obj);
+        match obj {
+            document::objects::ObjectType::Field(f) => fields.push(*f),
+            obj => {
+                doc.objects.insert(new_h, obj);
+            }
+        }
+    }
+    // Registered, not just stored: the field index is what evaluates the
+    // pasted text's field (#3435).
+    if !fields.is_empty() {
+        doc.register_fields(fields);
     }
     remap.get(&cap.root).copied()
 }

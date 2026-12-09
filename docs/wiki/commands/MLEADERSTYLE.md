@@ -27,3 +27,4 @@ Properties for NEW and SET: `text_height`, `arrowhead_size`, `landing_distance`,
 ## Notes
 - New multileaders use the current style. You can also choose it in the style list on the Leaders panel.
 - The compare list shows how the selected style differs from another one.
+- `MLEADERSTYLE SET <style> <property> <value>` reads a text height, arrowhead size, landing distance or gap as a length (`2.5mm`) and the scale as a factor (`=3/2`); see [Typing numbers](Precision-Drawing#typing-numbers).

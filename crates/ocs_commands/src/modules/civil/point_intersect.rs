@@ -6,6 +6,7 @@
 //! description and elevation are asked as CREATEPOINTMANUAL does; then the
 //! command starts over until Enter at an object prompt or Esc.
 
+use super::typed::{degrees, length, spaced_dms};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::entities::curve::entity_curve_xy;
 use document::{EntityType, Handle};
@@ -137,21 +138,6 @@ pub struct IntersectionPointCommand {
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
-/// A direction typed as degrees, minutes and seconds, spaced ("45 30 15.5").
-fn dms(text: &str) -> Option<f64> {
-    let parts: Vec<f64> = text.split_whitespace().map(number).collect::<Option<_>>()?;
-    match parts[..] {
-        [d] => Some(d),
-        [d, m] => Some(d + m / 60.0),
-        [d, m, s] => Some(d + m / 60.0 + s / 3600.0),
-        _ => None,
-    }
 }
 
 const QUADRANTS: &str = "Quadrants - NE = 1, SE = 2, SW = 3, NW = 4";
@@ -701,7 +687,7 @@ impl CadCommand for IntersectionPointCommand {
                         self.direction = 0.0;
                         self.step = Step::Offset;
                     }
-                    _ => match number(typed) {
+                    _ => match degrees(typed) {
                         Some(a) => {
                             self.direction = a;
                             self.step = Step::Offset;
@@ -735,7 +721,7 @@ impl CadCommand for IntersectionPointCommand {
                             // A bearing turns from north or south toward east or west.
                             // Enter at a bearing or azimuth gives east, as at the main prompt (measured).
                             Step::Bearing(_) if typed.is_empty() => 0.0,
-                            Step::Bearing(q) => match dms(typed) {
+                            Step::Bearing(q) => match spaced_dms(typed) {
                                 Some(b) if (0.0..=90.0).contains(&b) => 90.0 - azimuth_of(q, b),
                                 Some(b) => {
                                     let (ns, ew) = quadrant_letters(q);
@@ -750,7 +736,7 @@ impl CadCommand for IntersectionPointCommand {
                             },
                             // Text it cannot read asks again, silently (measured).
                             Step::Azimuth if typed.is_empty() => 0.0,
-                            Step::Azimuth => match dms(typed) {
+                            Step::Azimuth => match spaced_dms(typed) {
                                 Some(a) => 90.0 - a,
                                 None => return Some(CmdResult::NeedPoint),
                             },
@@ -765,14 +751,22 @@ impl CadCommand for IntersectionPointCommand {
                 }
             }
             Step::Offset | Step::OffsetSecond(_) => {
-                let o = if typed.is_empty() { Some(self.offset) } else { number(typed) };
+                let o = if typed.is_empty() {
+                    Some(self.offset)
+                } else {
+                    length(typed)
+                };
                 return Some(match o {
                     Some(o) => self.offset_given(o),
                     None => CmdResult::ReportError(crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned()),
                 });
             }
             Step::Radius => {
-                let r = if typed.is_empty() { Some(0.0) } else { number(typed) };
+                let r = if typed.is_empty() {
+                    Some(0.0)
+                } else {
+                    length(typed)
+                };
                 return Some(match r {
                     Some(r) if r < 0.0 => CmdResult::ReportError(t("'Distance' validation error.  Please enter a positive value.")),
                     Some(r) => {
@@ -801,7 +795,7 @@ impl CadCommand for IntersectionPointCommand {
             Step::Elevation(d) => {
                 let elevation = match typed {
                     "" | "." => None,
-                    _ => match number(typed) {
+                    _ => match length(typed) {
                         Some(z) => Some(z),
                         None => return invalid(),
                     },

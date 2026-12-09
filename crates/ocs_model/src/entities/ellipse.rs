@@ -8,13 +8,13 @@ use crate::entities::curve::CurveSnap;
 use crate::t;
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, format_area, format_length, oriented_triangle_grip, parse_f64,
-    ro_prop as ro, square_grip,
+    center_grip, edit_angle_prop as edit_angle, edit_prop as edit, format_area, format_decimal,
+    format_length, oriented_triangle_grip, parse_prop, ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
 use crate::display::render_entity::{RenderEntity, RenderObject};
-use crate::entities::object::{GripApply, GripDef, PropSection};
+use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::TangentGeom;
 
 fn to_render(ell: &Ellipse) -> RenderEntity {
@@ -189,9 +189,14 @@ fn properties(ell: &Ellipse) -> Vec<PropSection> {
             ro(t!("End Z").as_ref(), "end_z", format_length(end.z)),
             edit(t!("Major radius").as_ref(), "major_r", r_major),
             edit(t!("Minor radius").as_ref(), "minor_r", r_minor),
-            edit(t!("Radius ratio").as_ref(), "ratio", ell.minor_axis_ratio),
-            edit(t!("Start angle").as_ref(), "start_angle", start_angle),
-            edit(t!("End angle").as_ref(), "end_angle", end_angle),
+            // A ratio has no unit: a decimal whatever the length format.
+            Property {
+                label: t!("Radius ratio").into_owned(),
+                field: "ratio",
+                value: PropValue::EditText(format_decimal(ell.minor_axis_ratio)),
+            },
+            edit_angle(t!("Start angle").as_ref(), "start_angle", start_angle),
+            edit_angle(t!("End angle").as_ref(), "end_angle", end_angle),
             ro(
                 t!("Major axis vector X").as_ref(),
                 "major_x",
@@ -228,7 +233,12 @@ fn properties(ell: &Ellipse) -> Vec<PropSection> {
 }
 
 fn apply_geom_prop(ell: &mut Ellipse, field: &str, value: &str) {
-    let Some(v) = parse_f64(value) else {
+    let kind = match field {
+        "ratio" => PropKind::Factor,
+        "start_angle" | "end_angle" => PropKind::Angle,
+        _ => PropKind::Length,
+    };
+    let Some(v) = parse_prop(value, kind) else {
         return;
     };
     match field {

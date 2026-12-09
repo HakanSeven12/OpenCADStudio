@@ -1,6 +1,7 @@
 //! Create Points > Surface: COGO points that take a TIN surface's elevation
 //! at picked locations, on a grid, along a polyline and at its vertices.
 
+use super::typed::{degrees, length};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickContext};
 use crate::entities::curve::entity_curve;
 use document::entities::ExtendedEntityData;
@@ -40,10 +41,6 @@ impl Kind {
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// Whether `e` is a TIN surface.
@@ -606,14 +603,14 @@ impl CadCommand for SurfacePointCommand {
                 if coordinate {
                     return None;
                 }
-                if self.step == Step::UpperRight && number(typed).is_some() {
+                if self.step == Step::UpperRight && length(typed).is_some() {
                     return Some(CmdResult::ReportError(t("The specified point was not a valid upper right point.")));
                 }
                 Some(CmdResult::ReportError(t("Point or option keyword required.")))
             }
             Step::Rotation => {
                 if !typed.is_empty() {
-                    match number(typed) {
+                    match degrees(typed) {
                         Some(a) => self.rotation = a.to_radians(),
                         None => return Some(CmdResult::ReportError(t("Invalid input"))),
                     }
@@ -635,7 +632,7 @@ impl CadCommand for SurfacePointCommand {
                         _ => self.distance,
                     }
                 } else {
-                    match number(typed) {
+                    match length(typed) {
                         Some(v) => v,
                         None => return Some(CmdResult::ReportError(t("Invalid Input"))),
                     }

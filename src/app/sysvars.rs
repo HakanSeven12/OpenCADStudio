@@ -1858,6 +1858,32 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
     },
 ];
 
+/// A value typed for SETVAR, read once for the handlers that read a plain
+/// number: arithmetic works (`=2*4`). HPGAPTOL, DONUTID, DONUTOD and
+/// CENTEREXE are lengths: unit names work. ANGBASE and SNAPANG are in degrees,
+/// so a plain number stays degrees and an angle unit name converts
+/// (`100g`). The header table reads its own values with their kinds, and
+/// text that is not a number (a name, a path) passes through unchanged.
+pub(crate) fn typed_value(name: &str, value: &str) -> String {
+    use crate::entities::entry::{parse_entry, EntryKind};
+    // A comma or semicolon separates the parts of a point (GRIDUNIT 10,10):
+    // read as a decimal comma, `1,2` would become one number.
+    if crate::entities::header_vars::find(name).is_some() || value.contains([',', ';']) {
+        return value.to_string();
+    }
+    let number = parse_entry(value, EntryKind::Scalar).ok();
+    let number = match name {
+        "ANGBASE" | "SNAPANG" => number
+            .or_else(|| crate::entities::common::parse_typed_angle(value).map(f64::to_degrees)),
+        // Lengths kept outside the header table, in drawing units.
+        "HPGAPTOL" | "DONUTID" | "DONUTOD" | "CENTEREXE" => {
+            crate::entities::common::parse_typed_length(value)
+        }
+        _ => number,
+    };
+    number.map_or_else(|| value.to_string(), |n| n.to_string())
+}
+
 /// The variable with a handler of its own called `name`, if it is one.
 pub(crate) fn command_var(name: &str) -> Option<&'static CommandVar> {
     // `REVCLOUDAPPROXARCLEN@x,y,z`: a variable given as two points carries

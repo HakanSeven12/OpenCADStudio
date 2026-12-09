@@ -19,14 +19,15 @@ use crate::activex_mleader;
 use crate::activex_table;
 use crate::bridge::{CadBridge, DxfValue};
 use crate::curve;
+use crate::handle_space;
 use crate::activex_items::{self, vlax_bool, VLA_LINETYPES};
 
-pub const VLA_SYNTHETIC_PREFIX: u64 = 0xFF00_0000_0000_0000;
-pub const VLA_TABLE_ITEM_PREFIX: u64 = 0xFE00_0000_0000_0000;
-pub const DICT_ROOT_HANDLE: u64 = 0xFD00_0000_0000_0001;
-pub const TABLE_OBJ_PREFIX: u64 = 0xFC00_0000_0000_0000;
-pub const DICT_OBJ_PREFIX: u64 = 0xFB00_0000_0000_0000;
-const VLA_SYNTHETIC_MASK: u64 = 0xFE00_0000_0000_0000;
+// Handle ranges live in one table: `crate::handle_space`.
+pub const VLA_SYNTHETIC_PREFIX: u64 = handle_space::SINGLETON;
+pub const VLA_TABLE_ITEM_PREFIX: u64 = handle_space::TABLE_ITEM;
+pub const DICT_ROOT_HANDLE: u64 = handle_space::DICT_ROOT | 1;
+pub const TABLE_OBJ_PREFIX: u64 = handle_space::TABLE_OBJ;
+pub const DICT_OBJ_PREFIX: u64 = handle_space::DICT_OBJ;
 
 static RELEASED_VLA_HANDLES: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
 
@@ -163,7 +164,7 @@ pub(crate) fn rename_table_item(kind: &TableItemKind, from: &str, to: &str) {
 }
 
 pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
-    if (id & VLA_SYNTHETIC_PREFIX) == VLA_TABLE_ITEM_PREFIX {
+    if handle_space::is_kind(id, VLA_TABLE_ITEM_PREFIX) {
         let reg = table_registry().lock().unwrap_or_else(|e| e.into_inner());
         reg.by_id.get(&id).cloned()
     } else {
@@ -172,7 +173,7 @@ pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
 }
 
 pub fn is_synthetic_vla_handle(handle: u64) -> bool {
-    (handle & VLA_SYNTHETIC_MASK) != 0
+    handle_space::is_synthetic(handle)
 }
 
 pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
@@ -192,6 +193,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "SOLID" => "AcDbSolid".to_string(),
         "TRACE" => "AcDbTrace".to_string(),
         "DIMENSION" => "AcDbDimension".to_string(),
+        "IMAGE" => "AcDbRasterImage".to_string(),
         "ARC_DIMENSION" => "AcDbArcDimension".to_string(),
         "LARGE_RADIAL_DIMENSION" => "AcDbRadialDimensionLarge".to_string(),
         "ELLIPSE" => "AcDbEllipse".to_string(),
@@ -300,6 +302,13 @@ pub(crate) fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]>
     })
 }
 
+/// The major radius of an ELLIPSE: the length of its major-axis vector (DXF 11
+/// is the endpoint relative to the centre).
+fn ellipse_major_len(records: &[(i16, DxfValue)]) -> f64 {
+    let major = dxf_pt(records, 11).unwrap_or([1.0, 0.0, 0.0]);
+    (major[0] * major[0] + major[1] * major[1] + major[2] * major[2]).sqrt()
+}
+
 /// Group code of the vertical justification, which TEXT and ATTRIB store differently.
 fn vertical_code(etype: &str) -> i16 {
     if etype == "ATTRIB" { 74 } else { 73 }
@@ -315,6 +324,25 @@ fn text_alignment(records: &[(i16, DxfValue)], etype: &str) -> i64 {
         1 => 12 + h.clamp(0, 2),
         _ => h,
     }
+}
+
+/// A flat coordinate list (x y z ...) as points.
+fn val_to_points(val: &Value) -> Result<Vec<[f64; 3]>, LispError> {
+    let items = val.to_vec().unwrap_or_default();
+    if items.len() % 3 != 0 {
+        return Err(LispError::Cad(
+            "Coordinates needs whole points (a multiple of 3 numbers)".into(),
+        ));
+    }
+    let mut out = Vec::with_capacity(items.len() / 3);
+    for chunk in items.chunks_exact(3) {
+        let mut point = [0.0; 3];
+        for (slot, item) in point.iter_mut().zip(chunk) {
+            *slot = val_to_f64(item)?;
+        }
+        out.push(point);
+    }
+    Ok(out)
 }
 
 fn val_to_string(val: &Value) -> String {
@@ -665,6 +693,10 @@ fn get_entity_property(
     }
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
+    } else if etype == "INSERT"
+        && (dxf_i64(&records, 70).unwrap_or(0) > 1 || dxf_i64(&records, 71).unwrap_or(0) > 1)
+    {
+        "AcDbMInsertBlock".to_string()
     } else {
         dxf_type_to_object_name(&etype)
     };
@@ -749,9 +781,24 @@ fn get_entity_property(
             let info = curve::extract_curve_info(&records);
             Ok(pt_to_lisp(curve::curve_end_point(&info)))
         }
-        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC" | "ELLIPSE") => {
             Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
         }
+        "MAJORRADIUS" if etype == "ELLIPSE" => Ok(Value::Real(ellipse_major_len(&records))),
+        "MINORRADIUS" if etype == "ELLIPSE" => Ok(Value::Real(
+            ellipse_major_len(&records) * dxf_f64(&records, 40).unwrap_or(1.0),
+        )),
+        "BASEPOINT" if matches!(etype.as_str(), "RAY" | "XLINE") => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "ORIGIN" if etype == "IMAGE" => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "INSERTIONPOINT" if matches!(etype.as_str(), "SHAPE" | "TOLERANCE") => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "COLUMNSPACING" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 44).unwrap_or(0.0))),
+        "ROWSPACING" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 45).unwrap_or(0.0))),
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0)))
         }
@@ -819,6 +866,26 @@ fn get_entity_property(
                     Ok(Value::from_slice(&flat))
                 }
             }
+        }
+        "COORDINATES" if matches!(etype.as_str(), "3DFACE" | "SOLID" | "TRACE") => {
+            let mut flat = Vec::new();
+            for code in [10, 11, 12, 13] {
+                if let Some(pt) = dxf_pt(&records, code) {
+                    flat.extend(pt.map(Value::Real));
+                }
+            }
+            Ok(Value::from_slice(&flat))
+        }
+        "COORDINATES" if etype == "LEADER" => {
+            let mut flat = Vec::new();
+            for (c, v) in &records {
+                if *c == 10 {
+                    if let DxfValue::Point(pt) = v {
+                        flat.extend(pt.map(Value::Real));
+                    }
+                }
+            }
+            Ok(Value::from_slice(&flat))
         }
         "NAME" if etype == "INSERT" => Ok(Value::Str(dxf_str(&records, 2).unwrap_or("").to_string())),
         "EFFECTIVENAME" if etype == "INSERT" => Ok(Value::Str(
@@ -946,6 +1013,10 @@ pub fn vlax_put_property(
     }
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
+    } else if etype == "INSERT"
+        && (dxf_i64(&records, 70).unwrap_or(0) > 1 || dxf_i64(&records, 71).unwrap_or(0) > 1)
+    {
+        "AcDbMInsertBlock".to_string()
     } else {
         dxf_type_to_object_name(&etype)
     };
@@ -1077,8 +1148,46 @@ pub fn vlax_put_property(
         "ENDPOINT" if etype == "LINE" => {
             set_dxf_code(&mut records, 11, DxfValue::Point(val_to_point(val)?));
         }
-        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC" | "ELLIPSE") => {
             set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }        "MAJORRADIUS" if etype == "ELLIPSE" => {
+            let wanted = val_to_f64(val)?.max(1e-9);
+            let major = dxf_pt(&records, 11).unwrap_or([1.0, 0.0, 0.0]);
+            let had = ellipse_major_len(&records).max(1e-9);
+            set_dxf_code(
+                &mut records,
+                11,
+                DxfValue::Point([
+                    major[0] * wanted / had,
+                    major[1] * wanted / had,
+                    major[2] * wanted / had,
+                ]),
+            );
+        }
+        "MINORRADIUS" if etype == "ELLIPSE" => {
+            let minor = val_to_f64(val)?.max(0.0);
+            let major = ellipse_major_len(&records);
+            if major < 1e-9 {
+                return Err(LispError::Cad(
+                    "MinorRadius needs a non-zero MajorRadius".into(),
+                ));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real((minor / major).clamp(0.0, 1.0)));
+        }
+        "BASEPOINT" if matches!(etype.as_str(), "RAY" | "XLINE") => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "ORIGIN" if etype == "IMAGE" => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "INSERTIONPOINT" if matches!(etype.as_str(), "SHAPE" | "TOLERANCE") => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "COLUMNSPACING" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 44, DxfValue::Real(val_to_f64(val)?));
+        }
+        "ROWSPACING" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 45, DxfValue::Real(val_to_f64(val)?));
         }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
             set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
@@ -1108,6 +1217,26 @@ pub fn vlax_put_property(
         }
         "ZSCALEFACTOR" if etype == "INSERT" => {
             set_dxf_code(&mut records, 43, DxfValue::Real(val_to_f64(val)?));
+        }
+        "COORDINATES" if matches!(etype.as_str(), "3DFACE" | "SOLID" | "TRACE") => {
+            let points = val_to_points(val)?;
+            if points.len() != 4 {
+                return Err(LispError::Cad(format!(
+                    "Coordinates of {} needs 4 points, not {}",
+                    etype,
+                    points.len()
+                )));
+            }
+            for (index, code) in [10, 11, 12, 13].into_iter().enumerate() {
+                set_dxf_code(&mut records, code, DxfValue::Point(points[index]));
+            }
+        }
+        "COORDINATES" if etype == "LEADER" => {
+            let points = val_to_points(val)?;
+            records.retain(|(code, _)| *code != 10);
+            for point in points {
+                records.push((10, DxfValue::Point(point)));
+            }
         }
         _ => {
             return Err(LispError::Cad(format!(
@@ -1518,6 +1647,7 @@ pub(crate) fn invoke_space_method(
                     (1, DxfValue::Str(txt)),
                     (10, DxfValue::Point(pt)),
                     (40, DxfValue::Real(height)),
+                    (50, DxfValue::Real(0.0)),
                 ])
                 .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(h))
@@ -1542,6 +1672,7 @@ pub(crate) fn invoke_space_method(
                     (10, DxfValue::Point(pt)),
                     (40, DxfValue::Real(2.5)),
                     (41, DxfValue::Real(width)),
+                    (50, DxfValue::Real(0.0)),
                 ])
                 .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(h))
@@ -1581,6 +1712,7 @@ pub(crate) fn invoke_space_method(
             let mut elist = vec![
                 (0, DxfValue::Str("LWPOLYLINE".into())),
                 (70, DxfValue::Int(0)),
+                (38, DxfValue::Real(0.0)),
             ];
             for chunk in nums.chunks(2) {
                 let x = val_to_f64(&chunk[0])?;
@@ -1638,6 +1770,10 @@ fn invoke_entity_method(
     let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
+    } else if etype == "INSERT"
+        && (dxf_i64(&records, 70).unwrap_or(0) > 1 || dxf_i64(&records, 71).unwrap_or(0) > 1)
+    {
+        "AcDbMInsertBlock".to_string()
     } else {
         dxf_type_to_object_name(&etype)
     };
@@ -1679,11 +1815,27 @@ fn invoke_entity_method(
             Ok(Value::Nil)
         }
         "COPY" => {
-            let cloned: Vec<(i16, DxfValue)> = records
-                .into_iter()
-                .filter(|(c, _)| *c != 5 && *c != -1)
-                .collect();
-            let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+            let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
+                recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
+            };
+            let attribs = if etype == "INSERT" { insert_attributes(br, handle) } else { Vec::new() };
+            let mut cloned = strip(records);
+            if attribs.is_empty() {
+                let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+                return Ok(Value::VlaObject(new_h));
+            }
+            // An INSERT with attributes is a sequence (INSERT, ATTRIBs, SEQEND): make all of it,
+            // so the sequence is closed and the copy is the finished INSERT.
+            set_dxf_code(&mut cloned, 66, DxfValue::Int(1));
+            br.ent_make(&cloned).map_err(LispError::Cad)?;
+            for a in attribs {
+                let Value::VlaObject(ah) = a else { continue };
+                let recs = br.ent_get(ah, None).map_err(LispError::Cad)?;
+                br.ent_make(&strip(recs)).map_err(LispError::Cad)?;
+            }
+            let new_h = br
+                .ent_make(&[(0, DxfValue::Str("SEQEND".to_string()))])
+                .map_err(LispError::Cad)?;
             Ok(Value::VlaObject(new_h))
         }
         "MOVE" => {
@@ -1699,6 +1851,7 @@ fn invoke_entity_method(
             let dy = p2[1] - p1[1];
             let dz = p2[2] - p1[2];
             let mut moved = records;
+            let mut has_elev = false;
             for (code, val) in &mut moved {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
@@ -1707,10 +1860,21 @@ fn invoke_entity_method(
                         });
                     }
                 } else if *code == 38 && etype == "LWPOLYLINE" {
-                    if let DxfValue::Real(elev) = val {
-                        *elev += dz;
+                    match val {
+                        DxfValue::Real(elev) => {
+                            *elev += dz;
+                            has_elev = true;
+                        }
+                        DxfValue::Int(elev) => {
+                            *val = DxfValue::Real(*elev as f64 + dz);
+                            has_elev = true;
+                        }
+                        _ => {}
                     }
                 }
+            }
+            if etype == "LWPOLYLINE" && !has_elev && dz.abs() > 1e-12 {
+                set_dxf_code(&mut moved, 38, DxfValue::Real(dz));
             }
             br.ent_mod(&moved).map_err(LispError::Cad)?;
             Ok(Value::Nil)
@@ -1726,6 +1890,7 @@ fn invoke_entity_method(
             let ang = val_to_f64(&extra[1])?;
             let (s, c) = ang.sin_cos();
             let mut rotated = records;
+            let mut has_rot50 = false;
             for (code, val) in &mut rotated {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
@@ -1738,7 +1903,16 @@ fn invoke_entity_method(
                 } else if *code == 50 || (*code == 51 && etype == "ARC") {
                     if let DxfValue::Real(a) = val {
                         *a = (*a + ang).rem_euclid(TAU);
+                        if *code == 50 {
+                            has_rot50 = true;
+                        }
                     }
+                }
+            }
+            if !has_rot50 && matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
+                let new_rot = ang.rem_euclid(TAU);
+                if new_rot > 1e-12 {
+                    set_dxf_code(&mut rotated, 50, DxfValue::Real(new_rot));
                 }
             }
             br.ent_mod(&rotated).map_err(LispError::Cad)?;
@@ -1761,7 +1935,9 @@ fn invoke_entity_method(
                             std::array::from_fn(|i| base[i] + (p[i] - base[i]) * sf)
                         });
                     }
-                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
+                } else if *code == 40
+                    && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF" | "ATTRIB")
+                {
                     if let DxfValue::Real(r) = val {
                         *r *= sf.abs();
                     }
@@ -1806,6 +1982,7 @@ fn invoke_entity_method(
                 .collect();
             let mut old_sa = None;
             let mut old_ea = None;
+            let mut has_rot50 = false;
             for (code, val) in &mut mirrored {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
@@ -1821,12 +1998,19 @@ fn invoke_entity_method(
                             old_sa = Some(*a);
                         } else {
                             *a = (2.0 * axis_ang - *a).rem_euclid(TAU);
+                            has_rot50 = true;
                         }
                     }
                 } else if *code == 51 && etype == "ARC" {
                     if let DxfValue::Real(a) = val {
                         old_ea = Some(*a);
                     }
+                }
+            }
+            if !has_rot50 && matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
+                let new_rot = (2.0 * axis_ang).rem_euclid(TAU);
+                if new_rot > 1e-12 {
+                    set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_rot));
                 }
             }
             if etype == "ARC" {
@@ -1860,19 +2044,39 @@ fn invoke_entity_method(
                 }
             };
             let scale_x = mat[0][0].hypot(mat[1][0]);
-            let rot_ang = mat[1][0].atan2(mat[0][0]);
             let det2d = mat[0][0] * mat[1][1] - mat[0][1] * mat[1][0];
             let is_reflected = det2d < 0.0;
+            let xform_ang = |ang: f64| -> Option<f64> {
+                let vx = mat[0][0] * ang.cos() + mat[0][1] * ang.sin();
+                let vy = mat[1][0] * ang.cos() + mat[1][1] * ang.sin();
+                (vx.hypot(vy) > 1e-12).then(|| vy.atan2(vx).rem_euclid(TAU))
+            };
 
             let mut transformed = records;
             let mut old_sa = None;
             let mut old_ea = None;
+            let mut has_rot50 = false;
+            let mut has_elev = false;
             for (code, val) in &mut transformed {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
                     if let DxfValue::Point(pt) = val {
                         *pt = map_point_group(&etype, *code, *pt, xform_pt);
                     }
-                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF") {
+                } else if *code == 38 && etype == "LWPOLYLINE" {
+                    match val {
+                        DxfValue::Real(elev) => {
+                            *elev = mat[2][2] * *elev + mat[2][3];
+                            has_elev = true;
+                        }
+                        DxfValue::Int(elev) => {
+                            *val = DxfValue::Real(mat[2][2] * (*elev as f64) + mat[2][3]);
+                            has_elev = true;
+                        }
+                        _ => {}
+                    }
+                } else if *code == 40
+                    && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF" | "ATTRIB")
+                {
                     if let DxfValue::Real(r) = val {
                         if scale_x > 1e-12 {
                             *r *= scale_x;
@@ -1893,7 +2097,10 @@ fn invoke_entity_method(
                         if etype == "ARC" {
                             old_sa = Some(*a);
                         } else {
-                            *a = (*a + rot_ang).rem_euclid(TAU);
+                            if let Some(new_a) = xform_ang(*a) {
+                                *a = new_a;
+                            }
+                            has_rot50 = true;
                         }
                     }
                 } else if *code == 51 && etype == "ARC" {
@@ -1902,18 +2109,22 @@ fn invoke_entity_method(
                     }
                 }
             }
+            if etype == "LWPOLYLINE" && !has_elev && mat[2][3].abs() > 1e-12 {
+                set_dxf_code(&mut transformed, 38, DxfValue::Real(mat[2][3]));
+            }
+            if !has_rot50 && matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
+                if let Some(new_a) = xform_ang(0.0) {
+                    if new_a > 1e-12 {
+                        set_dxf_code(&mut transformed, 50, DxfValue::Real(new_a));
+                    }
+                }
+            }
             if etype == "ARC" {
                 if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
-                    let xform_ang = |ang: f64| -> f64 {
-                        let vx = mat[0][0] * ang.cos() + mat[0][1] * ang.sin();
-                        let vy = mat[1][0] * ang.cos() + mat[1][1] * ang.sin();
-                        vy.atan2(vx).rem_euclid(TAU)
-                    };
-                    let (new_sa, new_ea) = if is_reflected {
-                        (xform_ang(ea), xform_ang(sa))
-                    } else {
-                        (xform_ang(sa), xform_ang(ea))
-                    };
+                    let new_sa = xform_ang(if is_reflected { ea } else { sa })
+                        .unwrap_or(if is_reflected { ea } else { sa });
+                    let new_ea = xform_ang(if is_reflected { sa } else { ea })
+                        .unwrap_or(if is_reflected { sa } else { ea });
                     set_dxf_code(&mut transformed, 50, DxfValue::Real(new_sa));
                     set_dxf_code(&mut transformed, 51, DxfValue::Real(new_ea));
                 }
@@ -2042,9 +2253,19 @@ fn map_point_group(
 ) -> [f64; 3] {
     match (etype, code) {
         ("WIPEOUT", 13 | 14) => pt,
-        ("WIPEOUT", 11 | 12) | ("SPLINE", 12 | 13) => {
+        ("WIPEOUT", 11 | 12) | ("SPLINE", 12 | 13) | ("ELLIPSE", 11) => {
             let (origin, end) = (map([0.0; 3]), map(pt));
             std::array::from_fn(|i| end[i] - origin[i])
+        }
+        ("MTEXT" | "RAY" | "XLINE", 11) => {
+            let (origin, end) = (map([0.0; 3]), map(pt));
+            let v = [end[0] - origin[0], end[1] - origin[1], end[2] - origin[2]];
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            if len > 1e-12 {
+                [v[0] / len, v[1] / len, v[2] / len]
+            } else {
+                pt
+            }
         }
         _ => map(pt),
     }
@@ -2152,6 +2373,18 @@ pub fn compute_entity_bbox(records: &[(i16, DxfValue)]) -> ([f64; 3], [f64; 3]) 
         "WIPEOUT" => {
             for p in wipeout_outline(records) {
                 expand_bbox(&mut min, &mut max, p);
+            }
+        }
+        "ELLIPSE" => {
+            if let Some(found) = crate::dxf::ellipse_bbox_3d(records) {
+                return found;
+            }
+        }
+        "MTEXT" | "RAY" | "XLINE" => {
+            for (c, v) in records {
+                if let (10, DxfValue::Point(pt)) = (*c, v) {
+                    expand_bbox(&mut min, &mut max, *pt);
+                }
             }
         }
         // The curve lies inside its control points; the tangents (12, 13) are no points.
@@ -2280,6 +2513,11 @@ pub fn vlax_property_available_p(
                 "LINE" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT"),
                 "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
                 "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
+                "ELLIPSE" => matches!(prop_upper, "CENTER" | "MAJORRADIUS" | "MINORRADIUS"),
+                "3DFACE" | "SOLID" | "TRACE" | "LEADER" => prop_upper == "COORDINATES",
+                "RAY" | "XLINE" => prop_upper == "BASEPOINT",
+                "SHAPE" | "TOLERANCE" => prop_upper == "INSERTIONPOINT",
+                "IMAGE" => prop_upper == "ORIGIN",
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
                 "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(
@@ -2302,7 +2540,13 @@ pub fn vlax_property_available_p(
                 }
                 "INSERT" => matches!(
                     prop_upper,
-                    "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
+                    "INSERTIONPOINT"
+                        | "ROTATION"
+                        | "XSCALEFACTOR"
+                        | "YSCALEFACTOR"
+                        | "ZSCALEFACTOR"
+                        | "COLUMNSPACING"
+                        | "ROWSPACING"
                 ),
                 activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, true),
                 activex_hatch::DXF_NAME => activex_hatch::has_property(prop_upper, true),
@@ -2450,4 +2694,138 @@ pub(crate) fn parse_tmatrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {
         }
     }
     Ok(mat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dxf::get_entity_bbox;
+    use crate::mock::MockCadBridge;
+    use lisp_core::eval_str;
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn synthetic_handle_prefixes_are_distinct() {
+        let prefixes = [
+            VLA_SYNTHETIC_PREFIX & 0xFF00_0000_0000_0000,
+            VLA_TABLE_ITEM_PREFIX & 0xFF00_0000_0000_0000,
+            DICT_ROOT_HANDLE & 0xFF00_0000_0000_0000,
+            TABLE_OBJ_PREFIX & 0xFF00_0000_0000_0000,
+            DICT_OBJ_PREFIX & 0xFF00_0000_0000_0000,
+            crate::reactors::REACTOR_PREFIX & 0xFF00_0000_0000_0000,
+            handle_space::DYN_PROPERTY & 0xFF00_0000_0000_0000,
+        ];
+        let unique: HashSet<u64> = prefixes.into_iter().collect();
+        assert_eq!(unique.len(), prefixes.len());
+    }
+
+    #[test]
+    fn activex_transforms_preserve_vectors_and_update_attributes() {
+        let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+        let mut env = crate::create_cad_env(mock.clone());
+
+        // Move an ELLIPSE: group 10 shifts, relative major axis group 11 stays [10, 0, 0].
+        // Move MTEXT, RAY, XLINE: group 10 shifts, direction vector 11 stays unchanged.
+        // ScaleEntity on MTEXT keeps group 11 unit length.
+        // Rotate on newly AddText / AddMText updates group 50.
+        // Move Z on AddLightWeightPolyline updates group 38.
+        // ScaleEntity on ATTRIB scales group 40.
+        // TransformBy with Y-axis mirror reflects TEXT group 50 and updates LWPOLYLINE group 38.
+        let code = r#"
+            (entmake '((0 . "ELLIPSE") (10 10.0 20.0 0.0) (11 10.0 0.0 0.0) (40 . 0.5)))
+            (setq el (vlax-ename->vla-object (entlast)))
+            (vla-Move el '(0.0 0.0 0.0) '(100.0 50.0 0.0))
+
+            (entmake '((0 . "RAY") (10 10.0 10.0 0.0) (11 1.0 0.0 0.0)))
+            (setq ry (vlax-ename->vla-object (entlast)))
+            (vla-Move ry '(0.0 0.0 0.0) '(5.0 5.0 0.0))
+            (vla-ScaleEntity ry '(15.0 15.0 0.0) 5.0)
+
+            (entmake '((0 . "ATTRIB") (10 0.0 0.0 0.0) (40 . 2.0) (50 . 0.0) (1 . "V") (2 . "TAG")))
+            (setq at (vlax-ename->vla-object (entlast)))
+            (vla-ScaleEntity at '(0.0 0.0 0.0) 3.0)
+
+            (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)))
+            (setq ms (vla-get-ModelSpace doc))
+            (setq tx (vla-AddText ms "hi" '(0.0 0.0 0.0) 2.5))
+            (vla-Rotate tx '(0.0 0.0 0.0) 0.5)
+            (setq pl (vla-AddLightWeightPolyline ms '(0.0 0.0 10.0 0.0)))
+            (vla-Move pl '(0.0 0.0 0.0) '(0.0 0.0 7.0))
+
+            (entmake '((0 . "TEXT") (1 . "ref") (10 1.0 1.0 0.0) (40 . 2.0) (50 . 0.7853981633974483)))
+            (setq txr (vlax-ename->vla-object (entlast)))
+            (vla-TransformBy txr '((-1.0 0.0 0.0 0.0)
+                                   (0.0 1.0 0.0 0.0)
+                                   (0.0 0.0 1.0 0.0)
+                                   (0.0 0.0 0.0 1.0)))
+            (vla-TransformBy pl '((1.0 0.0 0.0 0.0)
+                                  (0.0 1.0 0.0 0.0)
+                                  (0.0 0.0 1.0 3.0)
+                                  (0.0 0.0 0.0 1.0)))
+            T
+        "#;
+        eval_str(code, &mut env).unwrap();
+
+        let br = mock.lock().unwrap();
+        let handles: Vec<u64> = {
+            let mut h = Vec::new();
+            let mut cur = br.ent_next(None);
+            while let Some(id) = cur {
+                h.push(id);
+                cur = br.ent_next(Some(id));
+            }
+            h
+        };
+        let recs: Vec<Vec<(i16, DxfValue)>> = handles
+            .into_iter()
+            .map(|h| br.ent_get(h, None).unwrap())
+            .collect();
+
+        // 0: ELLIPSE
+        assert_eq!(dxf_pt(&recs[0], 10), Some([110.0, 70.0, 0.0]));
+        assert_eq!(dxf_pt(&recs[0], 11), Some([10.0, 0.0, 0.0]));
+        // 1: RAY
+        assert_eq!(dxf_pt(&recs[1], 10), Some([15.0, 15.0, 0.0]));
+        assert_eq!(dxf_pt(&recs[1], 11), Some([1.0, 0.0, 0.0]));
+        // 2: ATTRIB
+        assert!((dxf_f64(&recs[2], 40).unwrap() - 6.0).abs() < 1e-9);
+        // 3: TEXT (vla-AddText + vla-Rotate 0.5)
+        assert!((dxf_f64(&recs[3], 50).unwrap() - 0.5).abs() < 1e-9);
+        // 4: LWPOLYLINE (Move Z +7, TransformBy Z +3)
+        assert!((dxf_f64(&recs[4], 38).unwrap() - 10.0).abs() < 1e-9);
+        // 5: TEXT reflected across Y-axis: pi/4 -> 3*pi/4
+        let expected_rot = 3.0 * std::f64::consts::FRAC_PI_4;
+        assert!((dxf_f64(&recs[5], 50).unwrap() - expected_rot).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bbox_ignores_direction_vectors_and_uses_ellipse_axes() {
+        let ellipse = vec![
+            (0, DxfValue::Str("ELLIPSE".into())),
+            (10, DxfValue::Point([100.0, 100.0, 0.0])),
+            (11, DxfValue::Point([10.0, 0.0, 0.0])),
+            (40, DxfValue::Real(0.5)),
+        ];
+        let b2 = get_entity_bbox(&ellipse).unwrap();
+        assert!((b2[0] - 90.0).abs() < 1e-9 && (b2[1] - 95.0).abs() < 1e-9);
+        assert!((b2[2] - 110.0).abs() < 1e-9 && (b2[3] - 105.0).abs() < 1e-9);
+        let (min3, max3) = compute_entity_bbox(&ellipse);
+        assert!((min3[0] - 90.0).abs() < 1e-9 && (min3[1] - 95.0).abs() < 1e-9);
+        assert!((max3[0] - 110.0).abs() < 1e-9 && (max3[1] - 105.0).abs() < 1e-9);
+
+        for kind in ["MTEXT", "RAY", "XLINE"] {
+            let rec = vec![
+                (0, DxfValue::Str(kind.into())),
+                (10, DxfValue::Point([100.0, 100.0, 0.0])),
+                (11, DxfValue::Point([1.0, 0.0, 0.0])),
+            ];
+            assert_eq!(get_entity_bbox(&rec), Some([100.0, 100.0, 100.0, 100.0]), "{kind}");
+            assert_eq!(
+                compute_entity_bbox(&rec),
+                ([100.0, 100.0, 0.0], [100.0, 100.0, 0.0]),
+                "{kind}"
+            );
+        }
+    }
 }

@@ -169,14 +169,15 @@ impl CadCommand for DimTeditCommand {
                 _ => None,
             },
             Step::EnterAngle { handle, entity } => {
-                let degrees = text.trim().parse::<f64>().ok()?;
+                // The text angle is a direction, as every typed text rotation.
+                let rotation = crate::entities::common::parse_typed_direction(text)?;
                 let Some(mut entity) = entity.take() else {
                     return Some(CmdResult::NeedPoint);
                 };
                 let EntityType::Dimension(dimension) = &mut entity else {
                     return Some(CmdResult::Cancel);
                 };
-                dimension.base_mut().text_rotation = degrees.to_radians();
+                dimension.base_mut().text_rotation = rotation;
                 Some(CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
                     handle: *handle,
                     entity,
@@ -327,3 +328,43 @@ inventory::submit!(crate::command::CommandStart {
     names: &["DIMTEDIT", "DIMTED"],
     start: || Box::new(DimTeditCommand::new()),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use document::entities::{Dimension, DimensionLinear};
+    use document::types::Vector3;
+
+    /// DIMTEDIT reads the text angle as a direction: it counts from ANGBASE.
+    #[test]
+    fn dimtedit_reads_the_text_angle_as_a_direction() {
+        let dimension =
+            DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
+        let mut command = DimTeditCommand::new();
+        command.step = Step::EnterAngle {
+            handle: Handle::new(1),
+            entity: Some(EntityType::Dimension(Box::new(Dimension::Linear(
+                dimension,
+            )))),
+        };
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(crate::entities::common::UnitContext {
+            angbase: std::f64::consts::FRAC_PI_2,
+            ..saved
+        });
+        let result = command.on_text_input("0");
+        crate::entities::common::set_unit_context(saved);
+        let Some(CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish { entity, .. })) = result
+        else {
+            panic!("expected the dimension");
+        };
+        let EntityType::Dimension(dimension) = entity else {
+            panic!("not a dimension");
+        };
+        let rotation = dimension.base().text_rotation;
+        assert!(
+            (rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
+            "{rotation}"
+        );
+    }
+}

@@ -1066,7 +1066,7 @@ impl OpenCADStudio {
                     let Some(buffer) = field.buffer.as_ref() else {
                         continue;
                     };
-                    let Some(value) = crate::app::expr_eval::eval_number(buffer) else {
+                    let Some(value) = crate::entities::common::parse_typed_length(buffer) else {
                         continue;
                     };
                     match field.role {

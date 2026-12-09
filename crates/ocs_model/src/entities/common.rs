@@ -247,15 +247,15 @@ fn format_signed_length(value: f64) -> String {
 
 /// `value` at `precision` decimals, a tie rounding away from zero as the
 /// drawing's own readouts do (878.90625 → 878.9063); plain `{:.4}` rounds a
-/// tie to even.
+/// tie to even. A decimal tie stored a hair off (1.005 → 1.01) is settled
+/// the way the dimension text settles it.
 fn fixed(value: f64, precision: usize) -> String {
     let scale = 10f64.powi(precision as i32);
-    let rounded = (value * scale).round() / scale;
-    format!(
-        "{:.*}",
-        precision,
-        if rounded.is_finite() { rounded } else { value }
-    )
+    if (value * scale).is_finite() {
+        crate::entities::dimension::decimal_text(value, precision)
+    } else {
+        format!("{:.*}", precision, value)
+    }
 }
 
 /// Drop the trailing zeros of a decimal (and a bare point) when DIMZIN asks
@@ -1511,6 +1511,27 @@ mod length_format_tests {
         assert_eq!(with_units(3, 1, 23.99), "2'-0.0\"");
         assert_eq!(with_units(3, 2, 11.999), "1'-0.00\"");
         assert_eq!(with_units(3, 1, 66.5), "5'-6.5\"");
+    }
+
+    /// A decimal halfway between two shown values reads the way it was
+    /// typed. The double nearest 1.005 lies a hair below it, so a length
+    /// drawn as 1.005 read 1.00 at LUPREC 2 while its dimension text read
+    /// 1.01.
+    #[test]
+    fn a_typed_decimal_tie_rounds_away_from_zero() {
+        assert_eq!(with_units(2, 2, 1.005), "1.01");
+        assert_eq!(with_units(2, 2, -1.005), "-1.01");
+        assert_eq!(with_units(2, 2, 0.285), "0.29");
+        for value in [1.005, 0.285, 8.575] {
+            assert_eq!(
+                with_units(2, 2, value),
+                crate::entities::dimension::decimal_text(value, 2)
+            );
+        }
+        assert_eq!(format_area(8.575), "8.58");
+        // Values that are not ties keep their reading.
+        assert_eq!(with_units(2, 2, 1.0049), "1.00");
+        assert_eq!(with_units(2, 4, 1.005), "1.0050");
     }
 
     #[test]

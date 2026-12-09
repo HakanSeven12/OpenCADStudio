@@ -1,6 +1,6 @@
 //! Read-only inspection and one atomic, explicit overview action.
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::super::{self as host, XrefRead, XrefStatus};
+use crate::io::xref::{self as host, XrefRead, XrefStatus};
 use super::{
     continuity::{bootstrap, runtime, storage, transaction},
     reload_policy::{self, Choice},

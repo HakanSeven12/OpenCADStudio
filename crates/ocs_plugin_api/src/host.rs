@@ -734,15 +734,15 @@ pub enum HostNotification {
         sequence: u64,
         event: crate::scene::SurfaceEvent,
     },
-    /// v52 the entity the user double-clicked in the drawing and that took
+    /// v53 the entity the user double-clicked in the drawing and that took
     /// none of the host's editors — the double-click started no command and
     /// edited no table cell: the entity was activated, and the plugin opens
     /// whatever edit surface it holds for it. `tab_id` is the tab of the
     /// viewport the double-click happened in, `handle` names the entity and
     /// `kind` is the kind id the host's registry assigns the object
     /// (`"unknown"` when the registry holds no kind for it). Routed per
-    /// endpoint: only plugins whose manifest declares v52 receive it —
-    /// a v51 runner cannot decode tag 17 (`notification_api_version`
+    /// endpoint: only plugins whose manifest declares v53 receive it —
+    /// a v52 runner cannot decode tag 17 (`notification_api_version`
     /// gate). Discriminant 17.
     EntityActivated {
         tab_id: u64,

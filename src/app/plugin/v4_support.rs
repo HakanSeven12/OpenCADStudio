@@ -414,7 +414,7 @@ fn broadcast(notification: HostNotification) {
     });
 }
 
-/// Announce the entity a double-click activated (the tail of the v52
+/// Announce the entity a double-click activated (the tail of the v53
 /// notification stream): a double click that resolved an entity and took
 /// none of the host's editors — no command started, no table cell edited —
 /// reached for that entity. Routed per endpoint by the notification gate:
@@ -434,7 +434,7 @@ pub fn publish_entity_activated(tab_id: u64, handle: document::Handle, kind: Str
     // runner's `notification_api_version`.
     crate::plugin::external::with_manager(|mgr| {
         let gated = notification.clone();
-        mgr.broadcast_for_api(None, &|api: u32| (api >= 52).then(|| gated.clone()));
+        mgr.broadcast_for_api(None, &|api: u32| (api >= 53).then(|| gated.clone()));
     });
 }
 
@@ -611,7 +611,7 @@ fn record_test_dispatch(notification: &HostNotification) {
             action,
             ..
         } => format!("PanelAction({panel_id}.{control_id}, {action})"),
-        // API v52: one entry per qualifying double-click, not one per
+        // API v53: one entry per qualifying double-click, not one per
         // endpoint — the gate filters at the manager like every fan-out.
         HostNotification::EntityActivated { tab_id, handle, kind } => {
             format!("EntityActivated({tab_id}, {:X}, {kind})", handle.value())

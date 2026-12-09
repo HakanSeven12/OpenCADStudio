@@ -354,9 +354,9 @@ fn notification_api_version(notification: &crate::host::HostNotification) -> u32
         N::DocumentChangedRegions { .. } => 13,
         N::DocumentChangedDelta { .. } => 27,
         N::PanelSurfaceEvent { .. } => 29,
-        // EntityActivated is a v52 addition; the gate keeps it from a runner
+        // EntityActivated is a v53 addition; the gate keeps it from a runner
         // whose declared version predates the enum that holds the variant.
-        N::EntityActivated { .. } => 52,
+        N::EntityActivated { .. } => 53,
         N::DocumentOpened { .. } => 9,
         N::CommandStateChanged { .. } | N::DrawingChanged { .. } => 7,
         N::DocumentChangedV4 { .. }
@@ -1801,9 +1801,9 @@ mod tests {
     }
 
     #[test]
-    fn notification_api_version_pins_entity_activated_at_52() {
-        // The v52 entity-activated notification routes (via the runner gate)
-        // to plugins whose declared version reports 52+; the gate above it
+    fn notification_api_version_pins_entity_activated_at_53() {
+        // The v53 entity-activated notification routes (via the runner gate)
+        // to plugins whose declared version reports 53+; the gate above it
         // keeps every older notification at the version that added it.
         assert_eq!(
             notification_api_version(&HostNotification::EntityActivated {
@@ -1811,11 +1811,11 @@ mod tests {
                 handle: document::Handle::from(0),
                 kind: String::new(),
             }),
-            52
+            53
         );
     }
 
-    /// Deliver the v13 Regions stream next to the v52 entity-activated
+    /// Deliver the v13 Regions stream next to the v53 entity-activated
     /// notification at `socket`, then end the connection — the drain
     /// harness of the boundary pair, with the new variant in the second
     /// slot.
@@ -1847,51 +1847,51 @@ mod tests {
     }
 
     #[test]
-    fn run_v4_drops_entity_activated_from_pre_v52_plugin() {
-        // API v51 runner: EntityActivated is newer than the plugin's
+    fn run_v4_drops_entity_activated_from_pre_v53_plugin() {
+        // API v52 runner: EntityActivated is newer than the plugin's
         // declared ABI — the runner gate drops it and the legacy Regions
         // stream is the exact, sole delivery.
-        let from_v51 = drain_entity_activated_through_run_v4(51);
+        let from_v52 = drain_entity_activated_through_run_v4(52);
         assert_eq!(
-            from_v51.len(),
+            from_v52.len(),
             1,
-            "a pre-52 runner delivers exactly the legacy stream: {from_v51:?}"
+            "a pre-53 runner delivers exactly the legacy stream: {from_v52:?}"
         );
         assert!(
             matches!(
-                from_v51.first(),
+                from_v52.first(),
                 Some(HostNotification::DocumentChangedRegions { .. })
             ),
-            "the legacy stream is what a v51 plugin sees: {from_v51:?}"
+            "the legacy stream is what a v52 plugin sees: {from_v52:?}"
         );
         assert!(
-            !from_v51
+            !from_v52
                 .iter()
                 .any(|n| matches!(n, HostNotification::EntityActivated { .. })),
-            "a pre-52 plugin must never see the activation (UB guard): {from_v51:?}"
+            "a pre-53 plugin must never see the activation (UB guard): {from_v52:?}"
         );
     }
 
     #[test]
-    fn run_v4_delivers_entity_activated_to_v52_plugin() {
-        // API v52 runner: the entity activation rides the state-only
+    fn run_v4_delivers_entity_activated_to_v53_plugin() {
+        // API v53 runner: the entity activation rides the state-only
         // on_notification callback exactly like the legacy Regions stream
         // next to it.
-        let from_v52 = drain_entity_activated_through_run_v4(52);
+        let from_v53 = drain_entity_activated_through_run_v4(53);
         assert!(
-            from_v52
+            from_v53
                 .iter()
                 .any(|n| matches!(n, HostNotification::EntityActivated {
                     tab_id: 7,
                     handle,
                     kind
                 } if *handle == document::Handle::from(0x2A) && kind == "cogo_point")),
-            "a v52 plugin receives the entity activation: {from_v52:?}"
+            "a v53 plugin receives the entity activation: {from_v53:?}"
         );
         assert_eq!(
-            from_v52.len(),
+            from_v53.len(),
             2,
-            "both notifications arrive once each: {from_v52:?}"
+            "both notifications arrive once each: {from_v53:?}"
         );
     }
 

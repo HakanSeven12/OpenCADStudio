@@ -709,7 +709,7 @@ mod tests {
         }
     }
 
-    /// The v52 entity-activated notification is pinned at tag 17 (appended
+    /// The v53 entity-activated notification is pinned at tag 17 (appended
     /// after the v29 panel-surface event's 16) and round-trips with its
     /// tab, handle and registry kind.
     #[test]

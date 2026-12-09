@@ -295,8 +295,10 @@
 /// v52 (stage S09) appends the object pick answered as a reference
 /// ([`crate::host::ObjectPickRef`], carried by the new
 /// `InteractiveEvent::ObjectPickRef` and the `InteractiveCommand` trait
-/// method at its tail). A v51 host cannot decode the new pick event, so a
-/// plugin that receives it declares v52.
+/// method at its tail) and the optional reference anchor of a custom grip
+/// ([`crate::host::PluginGrip::reference`], a serde-default trailing field
+/// an older plugin's bytes decode without). A v51 host cannot decode the
+/// new pick event, so a plugin that receives it declares v52.
 pub const API_VERSION: u32 = 52;
 
 /// Oldest plugin API major the current host still loads. This keeps previously

@@ -531,6 +531,18 @@ pub enum PluginRequest {
         panel_id: String,
         values: crate::dialog::UpdatePanelValues,
     },
+    /// V52 (additive; appended at the tail): declare (or clear) the calling
+    /// plugin's custom grip points with the optional reference anchors
+    /// ([`crate::host::PluginGripDecl`]; answered with the existing
+    /// [`PluginResponse::SetPluginGripsResult`]). The v11
+    /// [`PluginRequest::SetPluginGrips`] keeps its exact payload — a bincode
+    /// payload shorter than its struct is a decode error, so the grip struct
+    /// does not grow; a reference-anchored declaration rides this tail twin
+    /// instead. A peer that predates the tag never decodes it, so a plugin
+    /// that sends it declares v52.
+    SetPluginGripsRef {
+        grips: Vec<crate::host::PluginGripDecl>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

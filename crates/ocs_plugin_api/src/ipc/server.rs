@@ -516,6 +516,12 @@ pub fn handle_plugin_request(
                 host.update_panel_values_extended_for_plugin(plugin_id, &panel_id, values)
             },
         ),
+        // API v52: the reference-anchored grip batch. The answer is the
+        // v11 grip declaration's own verdict variant: a declaration is a
+        // declaration, whatever anchored its points.
+        SetPluginGripsRef { grips } => {
+            PluginResponse::SetPluginGripsResult(host.set_plugin_grips_ref(plugin_id, grips))
+        }
         TogglePanel { panel_id, show } => PluginResponse::PanelToggled(if plugin_id.is_empty() {
             host.toggle_panel(&panel_id, show)
         } else {

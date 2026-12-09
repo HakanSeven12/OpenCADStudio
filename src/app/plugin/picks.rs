@@ -217,6 +217,116 @@ fn point_in_triangle(pt: [f64; 3], corners: [[f64; 2]; 3]) -> bool {
     true
 }
 
+/// The world point a grip's reference anchor names (API v52, stage S09
+/// part 2). The path must be one of the kind's catalog `/civil` paths; the
+/// value is decoded through the same bounded read decode the reads serve,
+/// and must be a point — `[x, y]` or `[x, y, z]` of finite numbers — or,
+/// with a slot, that slot's entry of a list value, where an entry that
+/// carries a `point` field (an alignment geometry point) uses it. Every
+/// refusal names a reason.
+pub(crate) fn resolve_grip_reference(
+    document: &Document,
+    reference: &ocs_plugin_api::host::PluginGripRef,
+) -> Result<[f64; 3], String> {
+    use ocs_plugin_api::ops::clip_text;
+    let ocs_plugin_api::host::PluginGripRef { kind, handle, path, slot } = reference;
+    let Some(kind) = crate::plugin::kinds::find_kind(kind) else {
+        return Err(format!(
+            "the grip's reference names kind {:?}, which the registry does not serve",
+            clip_text(kind)
+        ));
+    };
+    let served = crate::plugin::reads::kind_of_handle(document, *handle)
+        .map(|served| served.id)
+        .unwrap_or("");
+    if served != kind.id {
+        return Err(format!(
+            "the grip's reference names kind {:?}, but handle {:X} is of kind {:?}",
+            kind.id,
+            handle.value(),
+            served
+        ));
+    }
+    if !kind.civil.iter().any(|param| param.path == path.as_str()) {
+        return Err(format!(
+            "the grip's reference path {:?} is not in the {:?} catalog",
+            clip_text(path),
+            kind.id
+        ));
+    }
+    let answer = crate::app::civil_values(
+        document,
+        *handle,
+        kind.id,
+        std::slice::from_ref(path),
+    );
+    let value = answer
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("the path {:?} decodes to no value", clip_text(path)))?;
+    let entry = match slot {
+        None => value,
+        Some(slot) => {
+            let list = value.as_array().ok_or_else(|| {
+                format!(
+                    "the path {:?} holds no list, so the grip's slot does not apply",
+                    clip_text(path)
+                )
+            })?;
+            list.get(*slot as usize).cloned().ok_or_else(|| {
+                format!(
+                    "the path {:?} holds {} entries; the grip's slot {} is outside",
+                    clip_text(path),
+                    list.len(),
+                    slot
+                )
+            })?
+        }
+    };
+    point_of_value(&entry).ok_or_else(|| "the grip's reference entry is not a point of finite numbers".to_owned())
+}
+
+/// The `[x, y, z]` a catalog value entry carries: a point array, an
+/// `{x, y(, z)}` object, or an object with a `point` field of either shape
+/// (an alignment geometry point). `None` for anything else.
+fn point_of_value(value: &serde_json::Value) -> Option<[f64; 3]> {
+    let point = value
+        .get("point")
+        .filter(|_| value.is_object())
+        .unwrap_or(value);
+    if let Some(numbers) = point.as_array() {
+        if numbers.len() < 2 || numbers.len() > 3 {
+            return None;
+        }
+        let mut out = [0.0; 3];
+        for (index, number) in numbers.iter().enumerate() {
+            let number = number.as_f64()?;
+            if !number.is_finite() {
+                return None;
+            }
+            out[index] = number;
+        }
+        return Some(out);
+    }
+    if point.is_object() {
+        let mut out = [0.0; 3];
+        for (axis, index) in [("x", 0usize), ("y", 1), ("z", 2)] {
+            let Some(number) = point.get(axis).and_then(serde_json::Value::as_f64) else {
+                if index >= 2 {
+                    break;
+                }
+                return None;
+            };
+            if !number.is_finite() {
+                return None;
+            }
+            out[index] = number;
+        }
+        return Some(out);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

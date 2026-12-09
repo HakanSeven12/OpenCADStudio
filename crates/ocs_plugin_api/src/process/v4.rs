@@ -2184,4 +2184,17 @@ mod tests {
         std::env::remove_var("OCS_PLUGIN_CALL_TIMEOUT_SECS");
         restore_test_env();
     }
+
+    /// API v52 (stage S09): the reference-anchored grip declaration sits at
+    /// the HostApi tail, so an older plugin's vtable — a prefix of the
+    /// current one — never reads past its last slot; the tail default
+    /// refuses with a reason instead.
+    #[test]
+    fn set_plugin_grips_ref_tail_default_refuses_with_a_reason() {
+        let mut host = DummyHost::new();
+        let error = host
+            .set_plugin_grips_ref("test.plugin", Vec::new())
+            .expect_err("the tail default refuses");
+        assert!(error.contains("not supported"), "{error}");
+    }
 }

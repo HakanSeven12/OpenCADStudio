@@ -448,6 +448,12 @@ pub enum DialogControl {
     /// host itself: the commit becomes an `entity.update@1` write under the
     /// panel owner's rights, with one undo step per commit, and no round
     /// trip to the plugin.
+    ///
+    /// The reads the host serves for the table are the plugin's own
+    /// budget reads: the binding names the read grant the plugin
+    /// acquired with `entity.read_grant@1`, and every page, child-row
+    /// and cell read spends that grant's rows and answer bytes exactly
+    /// like a read the plugin ran itself.
     HostPagedTable {
         id: String,
         label: Option<String>,
@@ -462,6 +468,14 @@ pub enum DialogControl {
         key_column: String,
         /// Whether rows can expand to child rows the host serves.
         tree: bool,
+        /// The id of the read grant the panel owner acquired with
+        /// `entity.read_grant@1`: the page, child-row and cell reads the
+        /// host serves for this table carry it and spend the owner's
+        /// budget. A binding that names no grant, or one the host does
+        /// not hold for the owner on this drawing, refuses the
+        /// registration.
+        #[serde(default)]
+        grant_id: Option<String>,
         /// The page source of a row's child rows (tree rows). Its argument
         /// template may name the text `"$row_key"` as its `handle`, which
         /// the host replaces with the expanded row's key when that key is
@@ -569,6 +583,7 @@ pub fn check_host_paged_table(
     args_json: &str,
     columns: &[HostTableColumn],
     key_column: &str,
+    grant_id: Option<&String>,
 ) -> Result<(), String> {
     let over = |name: &str, text: &str| {
         (text.chars().count() > MAX_HOST_TABLE_TEXT_LEN)
@@ -582,6 +597,7 @@ pub fn check_host_paged_table(
         ("the table label", label.map(String::as_str).unwrap_or("")),
         ("the op id", op),
         ("the key column id", key_column),
+        ("the grant id", grant_id.map(String::as_str).unwrap_or("")),
     ] {
         if let Some(message) = over(name, text) {
             return Err(message);
@@ -1693,6 +1709,7 @@ mod tests {
             ],
             key_column: "ref".to_owned(),
             tree: true,
+            grant_id: Some("抽奖-OCSGR1-1".to_owned()),
             child: Some(crate::dialog::HostTableChild {
                 op: "entity.page@1".to_owned(),
                 args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#
@@ -1726,6 +1743,7 @@ mod tests {
                     },
                 ],
                 "ref",
+                Some(&"抽奖-OCSGR1-1".to_owned()),
             )
             .is_ok(),
             "the pinned binding passes its checks"
@@ -1776,6 +1794,7 @@ mod tests {
                 .collect(),
             key_column: "c0".to_owned(),
             tree: false,
+            grant_id: None,
             child: None,
         };
         let bytes = bincode::serialize(&wide).expect("serialize");

@@ -10,10 +10,12 @@ use crate::app::Message;
 use crate::plugin::v4_support::take_test_dispatch_log;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 use ocs_plugin_api::dialog::{DialogControl, HostTableChild, HostTableColumn, PanelDef};
+use ocs_plugin_api::ops::{OpApply, OpItem, OpRequest};
 
 /// The object list of the COGO points, with one direct cell binding: the
-/// description column is written by the host.
-fn points_panel(control_id: &str, with_description: bool) -> PanelDef {
+/// description column is written by the host. The binding names the grant
+/// the owner acquired — the test passes the id its acquire answered.
+fn points_panel(control_id: &str, with_description: bool, grant: &str) -> PanelDef {
     let mut columns = vec![
         HostTableColumn {
             id: "ref".to_owned(),
@@ -47,6 +49,7 @@ fn points_panel(control_id: &str, with_description: bool) -> PanelDef {
         columns,
         key_column: "ref".to_owned(),
         tree: false,
+        grant_id: Some(grant.to_owned()),
         child: None,
     })
 }
@@ -56,6 +59,49 @@ fn points_panel(control_id: &str, with_description: bool) -> PanelDef {
 fn register(app: &mut OpenCADStudio, owner: &str, panel: PanelDef) -> bool {
     let mut host = HostSession::new(app, 0);
     host.register_panel_for_plugin(owner, panel)
+}
+
+/// The owner acquires its read grant the way a plugin does — the control
+/// op `entity.read_grant@1` rides the same dispatch — and the helper
+/// returns the id the host answered with.
+fn acquire_grant(
+    app: &mut OpenCADStudio,
+    owner: &str,
+    rows: u64,
+    bytes: u64,
+    window_ms: u64,
+) -> String {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    let acquire = OpRequest {
+        request_id: 901,
+        op_id: ocs_plugin_api::ops::OP_READ_GRANT.to_owned(),
+        undo: None,
+        apply: OpApply::AllOrNothing,
+        items: vec![OpItem {
+            item_id: 1,
+            args_json: format!(
+                r#"{{"requested_rows":{rows},"requested_bytes":{bytes},"window_ms":{window_ms}}}"#
+            ),
+        }],
+    };
+    let mut host = HostSession::new(app, 0);
+    let PluginResponse::OpResult(response) = ocs_plugin_api::ipc::server::handle_plugin_request(
+        &mut host,
+        owner,
+        PluginRequest::OpInvoke {
+            request: Box::new(acquire),
+        },
+        &mut |_| {},
+        true,
+    ) else {
+        panic!("an op invoke is answered with an op result");
+    };
+    let ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } = &response.results[0].outcome
+    else {
+        panic!("the acquire is applied: {:?}", &response.results[0].outcome);
+    };
+    let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+    summary["grant_id"].as_str().expect("a grant id").to_owned()
 }
 
 /// The description the drawing stores for the point `handle` names.
@@ -123,8 +169,15 @@ fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
         }
     }
     let _ = take_test_dispatch_log();
+    // The reads are budget reads: the owner acquires its grant first and
+    // the binding names it, so every page spends the owner's budget.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
     assert!(
-        register(&mut app, "acme.points", points_panel("points", false)),
+        register(
+            &mut app,
+            "acme.points",
+            points_panel("points", false, &grant)
+        ),
         "the object list of 10,000 points registers"
     );
     // The first page is served at registration; the rest through the
@@ -206,6 +259,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
             columns,
             key_column: key,
             tree: false,
+            grant_id: Some("OCSGR1-textual".to_owned()),
             child: None,
         })
     };
@@ -221,8 +275,12 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
         vec![column("ref", "ref", None)],
     );
     assert!(reasons(&over).contains("1 to 200"), "{}", reasons(&over));
+    let mut app = OpenCADStudio::new_for_test();
+    // The reads are budget reads: the owner acquires its grant first, so
+    // the refusal below is the page cap's, not the grant check's.
+    let _grant = acquire_grant(&mut app, "acme", 1_000_000, 1_048_576, 3_600_000);
     assert!(
-        !register(&mut OpenCADStudio::new_for_test(), "acme", over),
+        !register(&mut app, "acme", over),
         "the registration refuses the over-cap page"
     );
     // An unknown kind, an op the host does not page, and an unknown key.
@@ -259,6 +317,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
             key_column: "ref".to_owned(),
             columns: page_columns,
             tree: false,
+            grant_id: Some("OCSGR1-textual".to_owned()),
             child: None,
         },)
     )
@@ -286,6 +345,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
             key_column: "style".to_owned(),
             columns: vec![column("style", "", Some("/civil/point_style"))],
             tree: false,
+            grant_id: Some("OCSGR1-textual".to_owned()),
             child: None,
         }),
     );
@@ -319,6 +379,8 @@ fn a_page_after_the_drawing_moved_refuses_instead_of_serving_a_mixed_page() {
             );
         }
     }
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
     assert!(register(&mut app, "acme.points", {
         let columns = vec![HostTableColumn {
             id: "ref".to_owned(),
@@ -335,6 +397,7 @@ fn a_page_after_the_drawing_moved_refuses_instead_of_serving_a_mixed_page() {
             key_column: "ref".to_owned(),
             columns,
             tree: false,
+            grant_id: Some(grant),
             child: None,
         })
     },));
@@ -414,10 +477,12 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
         "acme.points",
         r#"{"capabilities":["entity.write.cogo_point@1"]}"#,
     );
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
     assert!(register(
         &mut app,
         "acme.points",
-        points_panel("points", true)
+        points_panel("points", true, &grant)
     ));
     // The served window shows the stored descriptions.
     let view = &app.plugin_panels["survey"].host_tables["points"];
@@ -594,6 +659,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
             key_column: "ref".to_owned(),
             columns,
             tree: false,
+            grant_id: Some(grant.clone()),
             child: None,
         })
     },));
@@ -669,10 +735,12 @@ fn an_unbound_cell_edit_reaches_the_owner_as_a_table_edit_action() {
             None,
         );
     }
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
     assert!(register(
         &mut app,
         "acme.points",
-        points_panel("points", false)
+        points_panel("points", false, &grant)
     ));
     let _ = take_test_dispatch_log();
     // The typed text carries multi-byte characters and an emoji; it is
@@ -714,10 +782,12 @@ fn cell_errors_and_kpis_ride_the_update_panel_payload() {
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
     assert!(register(
         &mut app,
         "acme.points",
-        points_panel("points", false)
+        points_panel("points", false, &grant)
     ));
     let applied = {
         let mut host = HostSession::new(&mut app, 0);
@@ -804,10 +874,12 @@ fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
         )
         .unwrap()
     };
+    // The reads are budget reads: the owner acquires its grant first.
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
     assert!(register(
         &mut app,
         "acme.points",
-        points_panel("points", false)
+        points_panel("points", false, &grant)
     ));
     let _ = take_test_dispatch_log();
     app.host_table_row_clicked("survey", "points", 0);
@@ -900,6 +972,15 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
         columns,
         key_column: "ref".to_owned(),
         tree: true,
+        // The pages and the child-row pages are the owner's budget reads:
+        // one grant covers both, the binding names it.
+        grant_id: Some(acquire_grant(
+            &mut app,
+            "acme.groups",
+            1_000_000,
+            1_048_576,
+            3_600_000,
+        )),
         child: Some(HostTableChild {
             op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
             args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#.to_owned(),
@@ -967,6 +1048,15 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
                 write: None,
             }],
             tree: true,
+            // The same owner, so the same grant still serves: the acquire
+            // returns the live grant unchanged while its window is open.
+            grant_id: Some(acquire_grant(
+                &mut app,
+                "acme.groups",
+                1_000_000,
+                1_048_576,
+                3_600_000,
+            )),
             child: Some(HostTableChild {
                 op: ocs_plugin_api::ops::OP_PAGE.to_owned(),
                 args_json: r#"{"handle":"$row_key","collection":"/civil/point_numbers"}"#
@@ -979,5 +1069,190 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
     assert!(
         view.rows.iter().all(|row| row.depth == 0),
         "a row key that is no handle expands nothing"
+    );
+}
+
+/// The table binding the grant-refusal tests register: the points list at
+/// a small page, with the multi-byte table id the refusal reasons must
+/// quote exactly, and the grant id the test chooses.
+fn grant_test_panel(grant_id: Option<String>) -> PanelDef {
+    PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+        id: "抽奖.сетка".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+        args_json: r#"{"kind":"cogo_point","range":{"limit":2}}"#.to_owned(),
+        key_column: "ref".to_owned(),
+        columns: vec![HostTableColumn {
+            id: "ref".to_owned(),
+            label: "Handle".to_owned(),
+            path: "ref".to_owned(),
+            format: "text".to_owned(),
+            write: None,
+        }],
+        tree: false,
+        grant_id,
+        child: None,
+    })
+}
+
+/// The grant check's own reason for one panel, from the checker the
+/// registration runs.
+fn table_grant_reason(app: &mut OpenCADStudio, owner: &str, panel: &PanelDef) -> String {
+    let mut host = HostSession::new(app, 0);
+    crate::app::plugin_host::host_tables::table_bindings_name_the_owners_grant(
+        &mut host,
+        owner,
+        &panel.controls,
+    )
+    .expect_err("the binding is refused with a reason")
+}
+
+/// A table binding that names no read grant refuses the registration with
+/// a reason per table: the host serves no page for a table whose reads
+/// would spend nobody's budget.
+#[test]
+fn a_table_binding_without_a_grant_id_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let panel = grant_test_panel(None);
+    assert!(
+        !register(&mut app, "acme.points", panel.clone()),
+        "the registration refuses the binding without a grant"
+    );
+    let reason = table_grant_reason(&mut app, "acme.points", &panel);
+    assert!(reason.contains("NoReadGrant"), "{reason}");
+    assert!(reason.contains("抽奖.сетка"), "{reason}");
+}
+
+/// A table binding that names another plugin's grant refuses the
+/// registration: the ledger is keyed by the authenticated caller, so the
+/// host holds no grant for this owner and the binding's id is unknown to
+/// it. The multi-byte owner id rides the same rules.
+#[test]
+fn a_table_binding_naming_another_plugins_grant_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let held = acquire_grant(&mut app, "cl.steerline", 1_000_000, 1_048_576, 3_600_000);
+    let panel = grant_test_panel(Some(held));
+    assert!(
+        !register(&mut app, "заёмщик.borrower", panel.clone()),
+        "the registration refuses another plugin's grant"
+    );
+    let reason = table_grant_reason(&mut app, "заёмщик.borrower", &panel);
+    assert!(reason.contains("UnknownGrant"), "{reason}");
+    assert!(reason.contains("抽奖.сетка"), "{reason}");
+}
+
+/// A table binding that names a grant the host never issued refuses the
+/// registration, and the reason quotes the multi-byte id exactly as the
+/// binding spelled it.
+#[test]
+fn a_table_binding_naming_an_unknown_grant_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let panel = grant_test_panel(Some("кредит-抽奖-77".to_owned()));
+    assert!(
+        !register(&mut app, "acme.points", panel.clone()),
+        "the registration refuses the unknown grant"
+    );
+    let reason = table_grant_reason(&mut app, "acme.points", &panel);
+    assert!(reason.contains("UnknownGrant"), "{reason}");
+    assert!(reason.contains("кредит-抽奖-77"), "{reason}");
+    assert!(reason.contains("抽奖.сетка"), "{reason}");
+}
+
+/// A table binding that names an expired grant refuses the registration
+/// the same way: only an unexpired grant serves a table's reads.
+#[test]
+fn a_table_binding_naming_an_expired_grant_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    // The shortest window a request may ask for, then the test lets it
+    // run out before the panel is registered.
+    let expired = acquire_grant(&mut app, "抽奖.owner", 1_000_000, 1_048_576, 1);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let panel = grant_test_panel(Some(expired));
+    assert!(
+        !register(&mut app, "抽奖.owner", panel.clone()),
+        "the registration refuses the expired grant"
+    );
+    let reason = table_grant_reason(&mut app, "抽奖.owner", &panel);
+    assert!(reason.contains("GrantExpired"), "{reason}");
+    assert!(reason.contains("抽奖.сетка"), "{reason}");
+}
+
+/// A table binding that names a grant held for the drawing that was
+/// replaced refuses the registration: the grant was acquired under the
+/// old document generation, and a replaced drawing invalidates it.
+#[test]
+fn a_table_binding_naming_a_grant_of_another_drawing_refuses_the_registration() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let held = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    // A fresh drawing replaces the tab's content in place, the way CLEAR
+    // does: the next generation begins, the old grant is dead.
+    app.tabs[0].note_drawing_cleared();
+    let panel = grant_test_panel(Some(held));
+    assert!(
+        !register(&mut app, "acme.points", panel.clone()),
+        "the registration refuses the replaced drawing's grant"
+    );
+    let reason = table_grant_reason(&mut app, "acme.points", &panel);
+    assert!(reason.contains("UnknownGrant"), "{reason}");
+    assert!(reason.contains("抽奖.сетка"), "{reason}");
+}
+
+/// When the budget runs out while the table is shown, the page reads
+/// refuse with `ReadBudgetExhausted` and the table shows the bounded
+/// refusal text in its status: nothing partial is served, the rows the
+/// window holds stay and the table is not marked complete.
+#[test]
+fn an_exhausted_budget_refuses_the_pages_and_shows_a_bounded_refusal_in_the_status() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        for number in 1..=5u32 {
+            let _ = document::classes::civil::add_cogo_point(
+                doc,
+                Some(number),
+                document::types::Vector3::new(f64::from(number), 0.0, 0.0),
+                None,
+                None,
+                None,
+            )
+            .expect("the test point is created");
+        }
+    }
+    // A grant of one row and one byte: the first page's own read already
+    // demands more than the budget covers, so the acquire serves the
+    // registration and the first page read refuses whole.
+    let grant = acquire_grant(&mut app, "acme.points", 1, 1, 3_600_000);
+    assert!(
+        register(&mut app, "acme.points", grant_test_panel(Some(grant))),
+        "the registration accepts the binding that names the held grant"
+    );
+    let view = &app.plugin_panels["survey"].host_tables["抽奖.сетка"];
+    assert!(
+        view.status
+            .as_deref()
+            .is_some_and(|status| status.starts_with("ReadBudgetExhausted:")),
+        "the status names the exhausted budget: {:?}",
+        view.status
+    );
+    assert!(
+        view.rows.is_empty(),
+        "nothing partial is shown as if complete"
+    );
+    let state = app.host_table_state("survey", "抽奖.сетка").unwrap();
+    assert!(!state.complete, "an exhausted budget serves no full page");
+    let mut host = HostSession::new(&mut app, 0);
+    let outcome = host.host_table_fetch_next("acme.points", "survey", "抽奖.сетка");
+    assert!(
+        outcome
+            .refused
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with("ReadBudgetExhausted:")),
+        "the next page refuses too: {outcome:?}"
     );
 }

@@ -109,6 +109,10 @@ pub(crate) struct HostTableBinding {
     pub columns: Vec<HostTableColumn>,
     pub key_column: String,
     pub tree: bool,
+    /// The owner's read grant the binding names: every page, child-row
+    /// and cell read the host serves for the table carries it and spends
+    /// the owner's budget like the owner's own read.
+    pub grant_id: Option<String>,
     /// The page source of a row's child rows (tree rows).
     pub child: Option<HostTableChild>,
 }
@@ -123,6 +127,7 @@ impl HostTableBinding {
                 columns,
                 key_column,
                 tree,
+                grant_id,
                 child,
                 ..
             } if id == control_id => Some(Self {
@@ -131,17 +136,25 @@ impl HostTableBinding {
                 columns: columns.clone(),
                 key_column: key_column.clone(),
                 tree: *tree,
+                grant_id: grant_id.clone(),
                 child: child.clone(),
             }),
             _ => None,
         })
     }
 
+    /// The item arguments one read of this binding carries: the binding's
+    /// template plus the owner's grant id, so the read spends the owner's
+    /// budget exactly like a read the plugin ran itself.
     fn args(&self) -> serde_json::Map<String, serde_json::Value> {
-        serde_json::from_str::<serde_json::Value>(&self.args_json)
+        let mut args = serde_json::from_str::<serde_json::Value>(&self.args_json)
             .ok()
             .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(grant_id) = &self.grant_id {
+            args.insert("grant_id".to_owned(), serde_json::json!(grant_id));
+        }
+        args
     }
 }
 
@@ -156,15 +169,61 @@ pub(crate) fn validate_host_table_bindings(controls: &[DialogControl]) -> Result
             columns,
             key_column,
             tree,
+            grant_id,
             child,
             ..
         } = control
         else {
             continue;
         };
-        binding_reason(id, op, args_json, columns, key_column, *tree)?;
+        binding_reason(
+            id,
+            op,
+            args_json,
+            columns,
+            key_column,
+            grant_id.as_ref(),
+            *tree,
+        )?;
         if let Some(child) = child {
             child_reason(id, child)?;
+        }
+    }
+    Ok(())
+}
+
+/// The registration check of a panel's table bindings against the owner's
+/// read grant: every binding must name the grant the host holds for this
+/// owner on this drawing, unexpired — the page, child-row and cell reads
+/// the host serves for the table spend that grant's budget exactly like
+/// the owner's own reads, so there is no host-made grant and no
+/// exemption. The reason names the table and the grant rule's own code.
+pub(crate) fn table_bindings_name_the_owners_grant(
+    session: &mut HostSession<'_>,
+    plugin_id: &str,
+    controls: &[DialogControl],
+) -> Result<(), String> {
+    for control in controls {
+        let DialogControl::HostPagedTable { id, grant_id, .. } = control else {
+            continue;
+        };
+        let (ledger, generation) = session.read_grant_ledger();
+        let mut budget = crate::plugin::grants::ReadBudget::new(plugin_id, generation, ledger);
+        let named = grant_id
+            .as_deref()
+            .map(|text| serde_json::Value::String(text.to_owned()));
+        if let Err(outcome) = budget.check(named.as_ref()) {
+            let (code, message) = match outcome {
+                OpItemOutcome::Rejected { code, message, .. } => (code, message),
+                OpItemOutcome::Applied { .. } => (
+                    "UnexpectedOutcome".to_owned(),
+                    "the grant check applied something".to_owned(),
+                ),
+            };
+            return Err(format!(
+                "host-paged table {id:?} does not name the owner's read grant: \
+                 {code}: {message}"
+            ));
         }
     }
     Ok(())
@@ -225,18 +284,20 @@ fn child_reason(id: &str, child: &HostTableChild) -> Result<(), String> {
 
 /// The registration checks of one binding, as their own step so the panel
 /// check and the tests answer with the same reasons.
+#[allow(clippy::too_many_arguments)]
 fn binding_reason(
     id: &str,
     op: &str,
     args_json: &str,
     columns: &[HostTableColumn],
     key_column: &str,
+    grant_id: Option<&String>,
     _tree: bool,
 ) -> Result<(), String> {
     let fail = |message: String| Err(format!("host-paged table {id:?}: {message}"));
-    if let Err(message) =
-        ocs_plugin_api::dialog::check_host_paged_table(id, None, op, args_json, columns, key_column)
-    {
+    if let Err(message) = ocs_plugin_api::dialog::check_host_paged_table(
+        id, None, op, args_json, columns, key_column, grant_id,
+    ) {
         return fail(message);
     }
     let Some((_, allowed_keys)) = PAGE_SOURCES.iter().find(|(served, _)| *served == op) else {
@@ -575,13 +636,20 @@ impl<'a> HostSession<'a> {
             let items: Vec<OpItem> = rows_value
                 .iter()
                 .enumerate()
-                .map(|(item_id, row)| OpItem {
-                    item_id: item_id as u32,
-                    args_json: serde_json::json!({
+                .map(|(item_id, row)| {
+                    let mut item = serde_json::json!({
                         "handle": row.get("ref").and_then(serde_json::Value::as_str).unwrap_or(""),
                         "paths": write_paths,
-                    })
-                    .to_string(),
+                    });
+                    // The cell read is the owner's budget read too: the
+                    // binding's grant covers every read the table needs.
+                    if let Some(grant_id) = &binding.grant_id {
+                        item["grant_id"] = serde_json::json!(grant_id);
+                    }
+                    OpItem {
+                        item_id: item_id as u32,
+                        args_json: item.to_string(),
+                    }
                 })
                 .collect();
             let get_request = OpRequest {
@@ -1077,6 +1145,11 @@ impl<'a> HostSession<'a> {
                 .unwrap_or_default();
         if args.get("handle").and_then(serde_json::Value::as_str) == Some("$row_key") {
             args.insert("handle".to_owned(), serde_json::json!(key));
+        }
+        // The child page rides the same grant as the table's own pages:
+        // the binding names it, the read spends the owner's budget.
+        if let Some(grant_id) = &binding.grant_id {
+            args.insert("grant_id".to_owned(), serde_json::json!(grant_id));
         }
         let limit = args
             .get("range")

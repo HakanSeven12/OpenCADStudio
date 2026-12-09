@@ -547,6 +547,22 @@ impl HostApi for HostSession<'_> {
                 return true;
             }
         }
+        // Every host-paged table binding names the owner's read grant:
+        // the page, child-row and cell reads the host serves for the
+        // table spend that grant's budget like the owner's own reads. A
+        // binding that names no grant, or one the host does not hold for
+        // this owner on this drawing, refuses the registration with its
+        // reason per table.
+        if let Err(reason) =
+            crate::app::plugin_host::host_tables::table_bindings_name_the_owners_grant(
+                self,
+                plugin_id,
+                &panel.controls,
+            )
+        {
+            eprintln!("[plugin] {panel_id}: {reason}");
+            return false;
+        }
         if !self.register_panel(panel) {
             return false;
         }

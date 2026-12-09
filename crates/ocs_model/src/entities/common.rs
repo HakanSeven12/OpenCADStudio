@@ -684,6 +684,17 @@ pub fn edit_prop(label: &str, field: &'static str, value: f64) -> Property {
     }
 }
 
+/// Editable factor (a scale, a width factor, a number of turns), read back with
+/// `PropKind::Factor`: a plain decimal at the drawing's linear precision, since
+/// the factor reader takes no feet, inches or fractions.
+pub fn edit_factor_prop(label: &str, field: &'static str, value: f64) -> Property {
+    Property {
+        label: label.into(),
+        field,
+        value: PropValue::EditText(format_decimal(value)),
+    }
+}
+
 /// Editable dimensionless value independent of drawing units.
 pub fn edit_scalar_prop(label: &str, field: &'static str, value: f64) -> Property {
     let value = if value == 0.0 { 0.0 } else { value };

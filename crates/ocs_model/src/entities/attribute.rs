@@ -5,8 +5,8 @@ use document::entities::{AttributeDefinition, AttributeEntity};
 use document::types::Vector3;
 
 use crate::entities::common::{
-    edit_angle_prop as edit_angle, edit_prop as edit, parse_prop, ro_prop as ro, square_grip,
-    PropKind,
+    edit_angle_prop as edit_angle, edit_factor_prop as edit_factor, edit_prop as edit, parse_prop,
+    ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::text_support::{
     layout_mtext, resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
@@ -879,7 +879,7 @@ impl PropertyEditable for AttributeDefinition {
                 "att_rot",
                 self.rotation.to_degrees(),
             ),
-            edit(t!("Width factor").as_ref(), "att_wf", self.width_factor),
+            edit_factor(t!("Width factor").as_ref(), "att_wf", self.width_factor),
             edit_angle(
                 t!("Obliquing").as_ref(),
                 "att_ob",
@@ -1291,7 +1291,7 @@ impl PropertyEditable for AttributeEntity {
                         "atte_rot",
                         self.rotation.to_degrees(),
                     ),
-                    edit(t!("Width factor").as_ref(), "atte_wf", self.width_factor),
+                    edit_factor(t!("Width factor").as_ref(), "atte_wf", self.width_factor),
                     edit_angle(
                         t!("Obliquing").as_ref(),
                         "atte_ob",

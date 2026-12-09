@@ -6,8 +6,8 @@ use document::entities::{
 use glam::{DVec3, Vec3};
 
 use crate::entities::common::{
-    center_grip, edit_angle_prop as edit_angle, edit_prop as edit, lineweight_label,
-    lineweight_options, parse_prop, ro_prop as ro, square_grip, PropKind,
+    center_grip, edit_angle_prop as edit_angle, edit_factor_prop as edit_factor, edit_prop as edit,
+    lineweight_label, lineweight_options, parse_prop, ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;

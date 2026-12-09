@@ -11,13 +11,29 @@ use iced::Task;
 ///
 /// LUNITS can print a length as a fraction, as feet-and-inches or in
 /// scientific notation, none of which reads as arithmetic, so the display
-/// forms are tried after the expression grammar.
+/// forms are tried after the expression grammar. It does not know what the
+/// value is: a block row reads with [`parse_row_value`], which does.
 pub(crate) fn parse_value(raw: &str) -> Option<f64> {
     let text = raw.trim();
     super::expr_eval::eval_number(text)
         .or_else(|| text.parse::<f64>().ok())
         .or_else(|| crate::entities::common::parse_length(text))
         .filter(|value| value.is_finite())
+}
+
+/// Read a dynamic block row's value as its component: a position or a
+/// distance as a length in the drawing's unit, an angle in degrees.
+///
+/// The rows print angles as plain degrees whatever AUNITS is, so a plain
+/// number is degrees; a unit name (`100g`) converts.
+pub(crate) fn parse_row_value(raw: &str, component: BlockParameterComponent) -> Option<f64> {
+    use crate::entities::common::{parse_prop, parse_typed_angle, parse_typed_length, PropKind};
+    match component {
+        BlockParameterComponent::Angle => parse_prop(raw, PropKind::Factor)
+            .or_else(|| parse_typed_angle(raw).map(f64::to_degrees)),
+        _ => parse_typed_length(raw),
+    }
+    .filter(|value| value.is_finite())
 }
 
 impl OpenCADStudio {
@@ -210,7 +226,7 @@ impl OpenCADStudio {
             let Some(raw) = self.tabs[i].properties.edit_buf.get(&field) else {
                 return Task::none();
             };
-            let Some(value) = parse_value(raw) else {
+            let Some(value) = parse_row_value(raw, key.component) else {
                 self.command_line
                     .push_error(crate::t!("Specify a finite numeric parameter value.").as_ref());
                 return Task::none();

@@ -31,9 +31,10 @@ use crate::mcp::Inbound;
 use ocs_io::http::{IDLE_TIMEOUT, MAX_BODY};
 use ocs_io::io::connection_workers::ConnectionWorkers;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Shortest token accepted off loopback, in characters.
 pub const MIN_TOKEN: usize = 32;
@@ -91,10 +92,12 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
     let port = bound.map_or(port, |address| address.port());
     eprintln!("OpenCADStudio MCP on http://{shown}:{port}/mcp");
     let (inbox, messages) = std::sync::mpsc::channel();
+    let sessions: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (gate, inbox) = (Arc::clone(&gate), inbox.clone());
-            workers.try_execute(move || serve_connection(stream, &gate, &inbox));
+            let (gate, inbox, sessions) =
+                (Arc::clone(&gate), inbox.clone(), Arc::clone(&sessions));
+            workers.try_execute(move || serve_connection(stream, &gate, &inbox, &sessions));
         }
     });
     crate::mcp::serve_messages(messages, false);
@@ -230,14 +233,73 @@ fn env_list(name: &str) -> Vec<String> {
 
 /// Read one request, answer it, close. The message itself goes to the
 /// MCP loop through `inbox`; this thread waits for its answer.
-fn serve_connection(mut stream: TcpStream, gate: &Gate, inbox: &Sender<Result<Inbound, String>>) {
+fn serve_connection(
+    mut stream: TcpStream,
+    gate: &Gate,
+    inbox: &Sender<Result<Inbound, String>>,
+    sessions: &Mutex<HashSet<String>>,
+) {
     let _ = stream.set_write_timeout(Some(IDLE_TIMEOUT));
-    let (status, body, extra) = match read_request(&mut stream) {
-        Ok(Some(request)) => answer(gate, &request, inbox),
+    let request = match read_request(&mut stream) {
+        Ok(Some(request)) => request,
         Ok(None) => return,
-        Err((status, reason)) => (status, json!({"error": reason}), NO_HEADERS),
+        Err((status, reason)) => {
+            let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
+            return;
+        }
     };
-    let _ = write_response(&mut stream, status, &body, extra);
+    // A request that carries a message needs an MCP session; the others (a
+    // bare GET, say) are answered without one.
+    let session = if request.body.is_empty() {
+        String::new()
+    } else {
+        match session_for(&request, sessions) {
+            Ok(session) => session,
+            Err((status, reason)) => {
+                let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
+                return;
+            }
+        }
+    };
+    let (status, body, extra) = answer(gate, &request, inbox, &session);
+    let mut headers: Vec<(&str, &str)> = extra.to_vec();
+    if !session.is_empty() {
+        headers.push(("Mcp-Session-Id", &session));
+    }
+    let _ = write_response(&mut stream, status, &body, &headers);
+}
+
+/// The MCP session a request belongs to: the `Mcp-Session-Id` header of an
+/// established one, or a fresh id for an `initialize` request. Tasks, batches
+/// and resources are scoped by it, so one client never reads another's.
+fn session_for(
+    request: &HttpRequest,
+    sessions: &Mutex<HashSet<String>>,
+) -> Result<String, (u16, &'static str)> {
+    if let Some(id) = request.headers("mcp-session-id").first() {
+        return if sessions.lock().unwrap().contains(*id) {
+            Ok(id.to_string())
+        } else {
+            Err((404, "unknown Mcp-Session-Id"))
+        };
+    }
+    let initialize = serde_json::from_slice::<Value>(&request.body)
+        .ok()
+        .and_then(|message| {
+            message
+                .get("method")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .is_some_and(|method| method == "initialize");
+    if !initialize {
+        return Err((400, "missing Mcp-Session-Id"));
+    }
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| (500, "cannot generate a session id"))?;
+    let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    sessions.lock().unwrap().insert(id.clone());
+    Ok(id)
 }
 
 /// One HTTP/1.1 request as this transport reads it.
@@ -312,7 +374,7 @@ fn write_response(
     stream: &mut TcpStream,
     status: u16,
     body: &Value,
-    extra: Headers,
+    extra: &[(&str, &str)],
 ) -> std::io::Result<()> {
     let body = if body.is_null() {
         Vec::new()
@@ -332,6 +394,7 @@ fn answer(
     gate: &Gate,
     request: &HttpRequest,
     inbox: &Sender<Result<Inbound, String>>,
+    client: &str,
 ) -> (u16, Value, Headers) {
     if let Some((status, reason)) = gate.refusal(request) {
         let extra = if status == 401 {
@@ -396,6 +459,7 @@ fn answer(
     let inbound = Inbound {
         line: message.to_string(),
         reply: Some(reply),
+        client: client.to_string(),
     };
     if inbox.send(Ok(inbound)).is_err() {
         return (
@@ -448,8 +512,11 @@ mod tests {
             }
             seen
         });
+        // Every test request rides an established session, as a client's do.
+        let sessions = Mutex::new(HashSet::from(["test-session".to_string()]));
+        let raw = raw.replacen("\r\n", "\r\nMcp-Session-Id: test-session\r\n", 1);
         client.write_all(raw.as_bytes()).unwrap();
-        serve_connection(server, gate, &inbox);
+        serve_connection(server, gate, &inbox, &sessions);
         drop(inbox);
         let mut answer = String::new();
         client
@@ -711,5 +778,41 @@ mod parser_properties {
             // Arbitrary headers never panic.
             let _ = bearer_matches(&rng.text(20), &rng.text(12));
         }
+    }
+
+    fn request_with(headers: &[(&str, &str)], body: &str) -> HttpRequest {
+        HttpRequest {
+            method: "POST".into(),
+            path: "/mcp".into(),
+            headers: headers
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+            body: body.as_bytes().to_vec(),
+            oversized: false,
+        }
+    }
+
+    #[test]
+    fn a_session_is_issued_on_initialize_and_required_after() {
+        let sessions = Mutex::new(HashSet::new());
+        let initialize = request_with(&[], r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
+        let id = session_for(&initialize, &sessions).expect("initialize gets a session");
+        assert_eq!(id.len(), 32);
+
+        let again = request_with(
+            &[("mcp-session-id", id.as_str())],
+            r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#,
+        );
+        assert_eq!(session_for(&again, &sessions).unwrap(), id);
+
+        let bare = request_with(&[], r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#);
+        assert_eq!(session_for(&bare, &sessions).unwrap_err().0, 400);
+
+        let unknown = request_with(
+            &[("mcp-session-id", "never-issued")],
+            r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#,
+        );
+        assert_eq!(session_for(&unknown, &sessions).unwrap_err().0, 404);
     }
 }

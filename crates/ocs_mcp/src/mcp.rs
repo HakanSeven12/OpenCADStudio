@@ -403,6 +403,9 @@ struct GuiClient {
 pub(crate) struct Inbound {
     pub(crate) line: String,
     pub(crate) reply: Option<Sender<Option<Value>>>,
+    /// The MCP client this message belongs to: an HTTP session id, or
+    /// "stdio" for the standard streams. Tasks and resources are scoped to it.
+    pub(crate) client: String,
 }
 
 /// Inbox for incoming messages, fed by the stdin reader thread or the HTTP
@@ -529,6 +532,8 @@ struct McpTask {
 
 struct StoredTask {
     expires_at: Instant,
+    /// The MCP client that created it; another client never sees it.
+    client: String,
     task: McpTask,
 }
 
@@ -538,14 +543,24 @@ struct TaskStore {
 }
 
 impl TaskStore {
+    /// A task of the stdio client (tests and the single-client transport).
     fn insert(&mut self, task: McpTask) {
-        self.insert_at(task, Instant::now());
+        self.insert_for("stdio", task);
+    }
+
+    fn insert_for(&mut self, client: &str, task: McpTask) {
+        self.insert_at_for(client, task, Instant::now());
     }
 
     fn insert_at(&mut self, task: McpTask, now: Instant) {
+        self.insert_at_for("stdio", task, now);
+    }
+
+    fn insert_at_for(&mut self, client: &str, task: McpTask, now: Instant) {
         self.evict_expired_at(now);
         self.tasks.push_back(StoredTask {
             expires_at: now + Duration::from_millis(TASK_TTL_MS),
+            client: client.to_string(),
             task,
         });
     }
@@ -555,10 +570,18 @@ impl TaskStore {
     }
 
     fn get_mut_at(&mut self, id: &str, now: Instant) -> Option<&mut McpTask> {
+        self.get_mut_at_for("stdio", id, now)
+    }
+
+    fn get_mut_for(&mut self, client: &str, id: &str) -> Option<&mut McpTask> {
+        self.get_mut_at_for(client, id, Instant::now())
+    }
+
+    fn get_mut_at_for(&mut self, client: &str, id: &str, now: Instant) -> Option<&mut McpTask> {
         self.evict_expired_at(now);
         self.tasks
             .iter_mut()
-            .find(|stored| stored.task.id == id)
+            .find(|stored| stored.task.id == id && stored.client == client)
             .map(|stored| &mut stored.task)
     }
 
@@ -3301,7 +3324,20 @@ fn read_resource(
     Err(format!("Resource not found: {uri}"))
 }
 
+#[cfg(test)]
 fn call_tool(
+    name: &str,
+    arguments: &Value,
+    clients: &mut HashMap<String, GuiClient>,
+    resources: &mut ResourceStore,
+    pump: &mut CancelPump,
+    mcp_id: Option<&Value>,
+) -> Result<Value, CallError> {
+    call_tool_for("stdio", name, arguments, clients, resources, pump, mcp_id)
+}
+
+fn call_tool_for(
+    client_id: &str,
     name: &str,
     arguments: &Value,
     clients: &mut HashMap<String, GuiClient>,
@@ -3812,7 +3848,7 @@ fn call_tool(
                 .ok_or_else(|| CallError::Tool("missing normalized ocs_session_id".to_string()))?;
             let (facade, facade_arguments) =
                 crate::mcp_intent::facade_arguments(descriptor, &normalized, session_id, None);
-            call_tool(facade, &facade_arguments, clients, resources, pump, mcp_id)
+            call_tool_for(client_id, facade, &facade_arguments, clients, resources, pump, mcp_id)
         }
     }
 }
@@ -4255,6 +4291,7 @@ fn task_value(task: &McpTask, status: &str) -> Value {
 }
 
 fn poll_task(
+    client_id: &str,
     task: &mut McpTask,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
@@ -4281,7 +4318,7 @@ fn poll_task(
     arguments["wait_seconds"] = Value::from(0);
     // Task re-issues are server-driven with no client wait: no MCP id to
     // match cancels against, and a cancel here only means "stop polling".
-    match call_tool(&task.name, &arguments, clients, resources, pump, None) {
+    match call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None) {
         Ok(value) if matches!(value["status"].as_str(), Some("accepted" | "running")) => {
             task_value(task, "working")
         }
@@ -4342,7 +4379,19 @@ fn unsupported_protocol(id: Value, requested: &str) -> Value {
     })
 }
 
+#[cfg(test)]
 fn handle_message(
+    message: Value,
+    clients: &mut HashMap<String, GuiClient>,
+    tasks: &mut TaskStore,
+    resources: &mut ResourceStore,
+    pump: &mut CancelPump,
+) -> Option<Value> {
+    handle_message_for("stdio", message, clients, tasks, resources, pump)
+}
+
+fn handle_message_for(
+    client_id: &str,
     message: Value,
     clients: &mut HashMap<String, GuiClient>,
     tasks: &mut TaskStore,
@@ -4523,7 +4572,7 @@ fn handle_message(
             let called = match normalize_intent_arguments(name, &arguments, clients) {
                 Ok(normalized) => {
                     arguments = normalized;
-                    call_tool(name, &arguments, clients, resources, pump, Some(&id))
+                    call_tool_for(client_id, name, &arguments, clients, resources, pump, Some(&id))
                 }
                 Err(error) => Err(error),
             };
@@ -4533,7 +4582,7 @@ fn handle_message(
                         let task_id =
                             random_id().unwrap_or_else(|_| format!("task-{}", iso8601_now()));
                         let now = iso8601_now();
-                        tasks.insert(McpTask {
+                        tasks.insert_for(client_id, McpTask {
                             id: task_id.clone(),
                             name: name.to_owned(),
                             arguments: task_arguments(name, &arguments, value),
@@ -4578,19 +4627,19 @@ fn handle_message(
             let Some(task_id) = params["taskId"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing taskId"));
             };
-            let Some(task) = tasks.get_mut(task_id) else {
+            let Some(task) = tasks.get_mut_for(client_id, task_id) else {
                 return Some(rpc_error(id, -32602, "Unknown or expired taskId"));
             };
             response(
                 id,
-                protocol_result(poll_task(task, clients, resources, pump), true, None),
+                protocol_result(poll_task(client_id, task, clients, resources, pump), true, None),
             )
         }
         "tasks/update" if modern && supports_tasks(&params) => {
             let Some(task_id) = params["taskId"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing taskId"));
             };
-            if tasks.get_mut(task_id).is_none() {
+            if tasks.get_mut_for(client_id, task_id).is_none() {
                 return Some(rpc_error(id, -32602, "Unknown or expired taskId"));
             }
             response(id, protocol_result(json!({}), true, None))
@@ -4599,7 +4648,7 @@ fn handle_message(
             let Some(task_id) = params["taskId"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing taskId"));
             };
-            let Some(task) = tasks.get_mut(task_id) else {
+            let Some(task) = tasks.get_mut_for(client_id, task_id) else {
                 return Some(rpc_error(id, -32602, "Unknown or expired taskId"));
             };
             // Cooperative cancel, honored: the op is dropped (nothing
@@ -4693,7 +4742,7 @@ pub fn run() {
             ocs_io::io::line_read::lines_capped(stdin.lock(), ocs_io::io::line_read::MAX_LINE_BYTES)
         {
             let inbound = line
-                .map(|line| Inbound { line, reply: None })
+                .map(|line| Inbound { line, reply: None, client: "stdio".to_string() })
                 .map_err(|error| error.to_string());
             if tx.send(inbound).is_err() {
                 break;
@@ -4742,7 +4791,7 @@ pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool)
                         idle_cancel(&mut clients, &message["params"]);
                         None
                     } else {
-                        handle_message(message, &mut clients, &mut tasks, &mut resources, &mut pump)
+                        handle_message_for(&inbound.client, message, &mut clients, &mut tasks, &mut resources, &mut pump)
                     }
                 }
                 Err(error) => Some(rpc_error(Value::Null, -32700, error)),
@@ -5540,6 +5589,7 @@ mod tests {
         let mut task = stub_task("t-fail");
         task.arguments = json!({"ocs_session_id":"00000000","op":"state","wait_seconds":0});
         let failed = poll_task(
+            "stdio",
             &mut task,
             &mut HashMap::new(),
             &mut ResourceStore::default(),

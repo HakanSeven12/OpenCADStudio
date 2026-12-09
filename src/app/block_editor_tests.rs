@@ -22,6 +22,7 @@ mod properties_internal_rows;
 mod retained_save_as;
 mod synthetic_reference_grips;
 mod table_properties;
+mod typed_units;
 mod visibility_properties;
 mod window_scale;
 

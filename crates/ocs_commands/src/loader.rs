@@ -114,7 +114,8 @@ async fn open_path_with_phase_attempt(
         .spawn(move || {
             let initial_fingerprint = crate::io::edit_lock::FileFingerprint::capture(&path2).ok();
             let attempted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                (|| -> Result<_, OpenAttemptFailure> {
+                // Parallel work apart from the UI thread's: see `par::background`.
+                ocs_base::par::background(|| -> Result<_, OpenAttemptFailure> {
                     use iced::time::Instant;
                     progress2.set(OPEN_PHASE_PARSING, 200, 0, 1000);
                     let t_parse = Instant::now();
@@ -259,7 +260,7 @@ async fn open_path_with_phase_attempt(
                     caches.timings.finalize_ms,
                 );
                     Ok((doc, caches, ifccad_session))
-                })()
+                })
             }));
             let result = match attempted {
                 Ok(Ok(value)) => Ok(value),

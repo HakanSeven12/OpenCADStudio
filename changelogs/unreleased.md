@@ -11,4 +11,5 @@
 
 ### ⚡ Performance
 
+* **Opening drawings with large xrefs:** the window no longer stalls for seconds once the drawing appears. The sheets an open prepares in the background ran their parallel work on the thread pool the UI thread uses, and that pool takes work from outside it only once its own is done, so the first frame waited for the background preparation to build every block definition (2.2 s gathering the glyphs of a 271-wire sheet). Background tasks and the file-open loader now run their parallel work on a pool of their own: a project drawing with ~20 xrefs, two of them cadastral maps, held the window for ~6 s after opening and now for ~4.5 s, with its first frame built in ~0.9 s instead of ~2.4 s.
 * **Save:** saving a drawing with large resolved xrefs (cadastral maps) no longer freezes the editor for seconds: dropping the xrefs' merged content from the save copy removed one entity at a time, and each removal swept every object of the drawing, so the cost grew with entities × objects (a drawing with two cadastral xrefs froze the editor for ~15 s on every save, now for about half a second). The saved file is unchanged.

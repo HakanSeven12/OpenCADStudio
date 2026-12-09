@@ -110,7 +110,8 @@ pub(in crate::app) fn raster_page(
     Ok(bytes)
 }
 
-/// Run `work` on a worker thread and map its result into a `Message`.
+/// Run `work` on a worker thread, its parallel iterators on the background
+/// pool ([`crate::par::background`]), and map its result into a `Message`.
 ///
 /// `context` names the operation for error reporting. A worker panic never
 /// reaches the UI thread: it is caught on the worker and re-surfaced as
@@ -152,7 +153,12 @@ where
         let job = crate::app::background_jobs::register(context.clone(), progress);
         let (tx, rx) = iced::futures::channel::oneshot::channel();
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            // Its parallel work runs apart from the UI thread's, which would
+            // otherwise wait for it (a frame stalled for seconds behind an
+            // open's sheet preparation).
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::par::background(work)
+            }));
             let _ = tx.send(result);
         });
         Task::perform(

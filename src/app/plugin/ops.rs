@@ -17,7 +17,10 @@
 //! aggregate and dependents reads `entity.aggregate@1` and
 //! `entity.dependents@1` (S03c, the dependents lookup in
 //! `plugin::dependents`), the kind listing `entity.list@1` (S03d, also
-//! answered in `plugin::reads`) — and the write `entity.create@1` (S05a,
+//! answered in `plugin::reads`) — the read-grant control
+//! `entity.read_grant@1` (S03d, `plugin::grants`), which answers from the
+//! tab's per-plugin grant ledger and whose grants the object-data reads
+//! consume — and the write `entity.create@1` (S05a,
 //! `plugin::writes`), which checks the calling plugin's write capability
 //! against the authenticated id the request arrives with and opens the
 //! request's undo step — and the change and delete ops `entity.update@1`
@@ -56,6 +59,16 @@ pub(crate) struct OpContext<'a, 'h> {
 /// Every operation this host serves, in catalog order.
 pub fn catalog() -> Vec<OpDescriptor> {
     ops::builtin_ops().to_vec()
+}
+
+/// The host's read-grant row, byte and window maxima, as the catalog read
+/// advertises them under `read_grant` and the bridge read lists them.
+pub fn read_grant_maxima() -> serde_json::Value {
+    serde_json::json!({
+        "max_rows": ops::READ_GRANT_MAX_ROWS,
+        "max_bytes": ops::READ_GRANT_MAX_BYTES,
+        "max_window_ms": ops::READ_GRANT_MAX_WINDOW_MS,
+    })
 }
 
 /// The short fingerprint of the whole kind catalog (S03a): a plugin caches
@@ -98,29 +111,35 @@ pub(crate) fn invoke(
     match request.op_id.as_str() {
         ops::OP_DESCRIBE => crate::plugin::kinds::describe(request),
         ops::OP_GET => {
-            let (document, revision) = (context.session.document(), context.session.revision());
-            crate::plugin::reads::entity_get(document, revision, request)
+            let (document, revision, grants, generation) = context.session.read_parts();
+            let mut budget = crate::plugin::grants::ReadBudget::new(context.plugin_id, generation, grants);
+            crate::plugin::reads::entity_get(document, revision, &mut budget, request)
         }
         ops::OP_PAGE => {
-            let (document, revision) = (context.session.document(), context.session.revision());
-            crate::plugin::reads::entity_page(document, revision, request)
+            let (document, revision, grants, generation) = context.session.read_parts();
+            let mut budget = crate::plugin::grants::ReadBudget::new(context.plugin_id, generation, grants);
+            crate::plugin::reads::entity_page(document, revision, &mut budget, request)
         }
         ops::OP_RESOLVE => {
-            let (document, revision) = (context.session.document(), context.session.revision());
+            let (document, revision, _, _) = context.session.read_parts();
             crate::plugin::reads::entity_resolve(document, revision, request)
         }
         ops::OP_AGGREGATE => {
-            let (document, revision) = (context.session.document(), context.session.revision());
-            crate::plugin::reads::entity_aggregate(document, revision, request)
+            let (document, revision, grants, generation) = context.session.read_parts();
+            let mut budget = crate::plugin::grants::ReadBudget::new(context.plugin_id, generation, grants);
+            crate::plugin::reads::entity_aggregate(document, revision, &mut budget, request)
         }
         ops::OP_DEPENDENTS => {
-            let (document, revision) = (context.session.document(), context.session.revision());
-            crate::plugin::reads::entity_dependents(document, revision, request)
+            let (document, revision, grants, generation) = context.session.read_parts();
+            let mut budget = crate::plugin::grants::ReadBudget::new(context.plugin_id, generation, grants);
+            crate::plugin::reads::entity_dependents(document, revision, &mut budget, request)
         }
         ops::OP_LIST => {
-            let (document, revision) = (context.session.document(), context.session.revision());
-            crate::plugin::reads::entity_list(document, revision, request)
+            let (document, revision, grants, generation) = context.session.read_parts();
+            let mut budget = crate::plugin::grants::ReadBudget::new(context.plugin_id, generation, grants);
+            crate::plugin::reads::entity_list(document, revision, &mut budget, request)
         }
+        ops::OP_READ_GRANT => crate::plugin::grants::entity_read_grant(context, request),
         ops::OP_CREATE => crate::plugin::writes::entity_create(context, request),
         ops::OP_UPDATE => crate::plugin::updates::entity_update(context, request),
         ops::OP_DELETE => crate::plugin::updates::entity_delete(context, request),
@@ -362,7 +381,9 @@ mod tests {
     }
 
     /// The bounded reads route to the reads module and refuse a selector
-    /// per item; over an empty drawing nothing else can be served.
+    /// per item; over an empty drawing nothing else can be served. A read
+    /// without the caller's grant is refused with `NoReadGrant` before its
+    /// selector is judged.
     #[test]
     fn the_bounded_reads_route_with_their_registry_rules() {
         for op_id in [
@@ -383,14 +404,79 @@ mod tests {
                 &response.results[0].outcome,
                 OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
             ));
-            // Without a selector the item is refused, not applied.
+            // Without a selector the item is refused, not applied — for the
+            // two object-data reads with the grant missing, the grant
+            // refusal comes first.
             let response = invoke(&request(op_id)).unwrap();
+            let expected = if op_id == ocs_plugin_api::ops::OP_RESOLVE {
+                "InvalidRequest"
+            } else {
+                "NoReadGrant"
+            };
             assert!(matches!(
                 &response.results[0].outcome,
-                OpItemOutcome::Rejected { code, .. } if code == "InvalidRequest"
+                OpItemOutcome::Rejected { code, .. } if code == expected
             ));
             assert_eq!(response.undo_step, None);
         }
+    }
+
+    /// The read-grant op routes to the grants module: an ill-formed
+    /// acquire is refused per item, and a well-formed one is answered with
+    /// a grant the caller's following reads name. Another caller's grant
+    /// is unknown to this one. One app carries the ledger across the
+    /// calls, the way a host does.
+    #[test]
+    fn the_read_grant_op_routes_to_the_grants_module() {
+        use crate::app::plugin_host::HostSession;
+        let mut app = OpenCADStudio::new_for_test();
+        let mut host = HostSession::new(&mut app, 0);
+        let mut context = OpContext {
+            plugin_id: "test.reads.plugin",
+            session: &mut host,
+        };
+        let run = |context: &mut OpContext<'_, '_>, op_id: &str, args: &str| {
+            let mut request = request(op_id);
+            request.items[0].args_json = args.to_owned();
+            super::invoke(context, &request).unwrap()
+        };
+        let response = run(&mut context, ops::OP_READ_GRANT, "{}");
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "InvalidRequest"
+        ));
+        let response = run(
+            &mut context,
+            ops::OP_READ_GRANT,
+            r#"{"requested_rows":1000,"requested_bytes":100000,"window_ms":3600000}"#,
+        );
+        let OpItemOutcome::Applied { summary_json } = &response.results[0].outcome else {
+            panic!("a well-formed acquire is applied");
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        let grant_id = summary["grant_id"].as_str().expect("a grant id").to_owned();
+        assert_eq!(summary["row_cap"], 1000);
+        assert_eq!(summary["byte_cap"], 100000);
+        // A get naming the grant passes the grant check (and fails on its
+        // unknown handle instead); another caller's grant is unknown.
+        let with_grant = format!(
+            r#"{{"handle":"2A","paths":["/common/handle"],"grant_id":"{grant_id}"}}"#
+        );
+        let response = run(&mut context, ops::OP_GET, &with_grant);
+        assert!(matches!(
+            &response.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UnknownHandle"
+        ));
+        let other = run(
+            &mut context,
+            ops::OP_GET,
+            r#"{"handle":"2A","paths":["/common/handle"],"grant_id":"OCSGR1-999"}"#,
+        );
+        assert!(matches!(
+            &other.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UnknownGrant"
+        ));
+        assert_eq!(response.undo_step, None);
     }
 
     #[test]

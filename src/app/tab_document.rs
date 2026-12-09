@@ -264,6 +264,12 @@ pub(super) struct DocumentTab {
     /// identity keys + record linkages instead.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) plugin_classes: crate::plugin::plugin_classes::PluginClassStore,
+    /// The read grants the plugin operations hold (API v47, S03d): one
+    /// budget per authenticated calling plugin, keyed by its id. Lives on
+    /// the tab, so a reconnect keeps it and a replaced document (the tab's
+    /// `document_generation`) invalidates it. Never persisted.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) read_grants: crate::plugin::grants::ReadGrants,
     /// DIRTY REGION accumulation (API v13): the identity set of what plugin
     /// and built-in paths changed since the previous boundary notification —
     /// `DocumentChangedRegions` carries it so boundary work is O(changed),
@@ -964,6 +970,8 @@ impl DocumentTab {
             plugin_grips: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugin_classes: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            read_grants: Default::default(),
             plugin_dirty_entities: Default::default(),
             plugin_dirty_records: Default::default(),
             plugin_dirty_overflow: false,

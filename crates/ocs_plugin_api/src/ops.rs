@@ -37,6 +37,10 @@
 //! and `entity.resolve@1` (stage S03b), which the host answers from resident
 //! document data under each op's caps; the kind listing `entity.list@1`
 //! (stage S03d), which answers the objects of one kind in bounded pages;
+//! the aggregate and dependents reads `entity.aggregate@1` and
+//! `entity.dependents@1` (stage S03c); the read-grant control
+//! `entity.read_grant@1` (stage S03d), which the host answers from its
+//! per-plugin grant ledger and which the object-data reads consume;
 //! the mutating op
 //! `entity.create@1` (stage S05a), which the host serves through its own
 //! creation functions; and the mutating ops `entity.update@1` and
@@ -354,6 +358,41 @@ pub const OP_COMMANDS: &str = "ops.commands@1";
 /// Most commands one plugin may declare; the excess is dropped with one
 /// problem line for the plugin.
 pub const MAX_COMMANDS: usize = 256;
+
+/// The control op that grants a plugin its read budget (stage S03d). Each
+/// The control op that grants a plugin its read budget (stage S03d). Each
+/// item carries the row, byte and window sizes it wants
+/// (`requested_rows`, `requested_bytes`, `window_ms`, each an unsigned
+/// number above zero) and the host answers with the grant it holds from
+/// then on: `grant_id`, `row_cap`, `byte_cap` and `expires_at_ms` — each
+/// at most the host's advertised maximum (the catalog read
+/// [`OP_CATALOG`] carries them under `read_grant`). One grant serves one
+/// authenticated plugin on one document: renewing a grant whose window is
+/// still open returns it unchanged, with the consumption it already
+/// carries, so reading through a window cannot be reset by asking again;
+/// only a grant acquired after the window closed starts fresh. The grant
+/// is never persisted and never enters the undo stack. Every item of a
+/// request is answered with the same grant: the items of one request
+/// describe one acquire. The object-data
+/// reads (`entity.get@1`, `entity.page@1`, `entity.list@1`,
+/// `entity.aggregate@1`, `entity.dependents@1`) name the `grant_id` on
+/// every item and consume the rows they examine and the answer bytes they
+/// spend; a read without a grant, or past what the grant has left, is
+/// refused with a reason and no partial answer.
+pub const OP_READ_GRANT: &str = "entity.read_grant@1";
+
+/// Most rows one read grant may cover. A request above it is granted at
+/// the maximum; the host advertises the value in the catalog.
+pub const READ_GRANT_MAX_ROWS: u64 = 1_000_000;
+
+/// Most answer bytes one read grant may cover. A request above it is
+/// granted at the maximum; the host advertises the value in the catalog.
+pub const READ_GRANT_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Most milliseconds one read grant's window may stay open. A request
+/// above it is granted at the maximum; the host advertises the value in
+/// the catalog.
+pub const READ_GRANT_MAX_WINDOW_MS: u64 = 3_600_000;
 
 /// Most entries one summary list carries. A longer result reports the true
 /// total with `truncated: true` — never silently shortened (the boundary's
@@ -839,7 +878,7 @@ impl OpDescriptor {
 /// The ops every host serves: the catalog read, the plugin's own command
 /// read, the kind-catalog read, the three bounded reads, the aggregate and
 /// dependents reads, the kind listing read, and the create, update and
-/// delete ops.
+/// delete ops, followed by the read-grant control.
 /// `OP_CATALOG` is answered statelessly by [`invoke_builtin`]; the document-
 /// data ops are served by the host's kind registry and reads, which apply
 /// the same registry rules through [`check_registry_rules`]. The reads
@@ -848,7 +887,8 @@ impl OpDescriptor {
 /// delete op declares the same cap for the scan of the point groups that
 /// list a point, which it runs before a removal, and the update op
 /// declares none — its checks scan the point database and the point-group
-/// records they compare names and member numbers against.
+/// records they compare names and member numbers against. The read-grant
+/// op reads no document rows either; it writes the host's grant ledger.
 pub fn builtin_ops() -> &'static [OpDescriptor] {
     &[
         OpDescriptor {
@@ -974,6 +1014,16 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
             max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
             max_rows_examined: None,
         },
+        OpDescriptor {
+            op_id: OP_READ_GRANT,
+            effect: OpEffect::Control,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
     ]
 }
 
@@ -982,10 +1032,18 @@ pub fn find_op(op_id: &str) -> Option<&'static OpDescriptor> {
     builtin_ops().iter().find(|op| op.op_id == op_id)
 }
 
-/// The JSON text of the catalog: `{"ops":[...]}`.
+/// The JSON text of the catalog: the ops and the host's read-grant maxima.
 pub fn catalog_json() -> String {
     let ops: Vec<serde_json::Value> = builtin_ops().iter().map(OpDescriptor::summary).collect();
-    serde_json::to_string(&serde_json::json!({ "ops": ops })).unwrap_or_else(|_| "{}".to_owned())
+    serde_json::to_string(&serde_json::json!({
+        "ops": ops,
+        "read_grant": {
+            "max_rows": READ_GRANT_MAX_ROWS,
+            "max_bytes": READ_GRANT_MAX_BYTES,
+            "max_window_ms": READ_GRANT_MAX_WINDOW_MS,
+        },
+    }))
+    .unwrap_or_else(|_| "{}".to_owned())
 }
 
 /// Serves the operations that need no host state (today: the catalog read)
@@ -1867,8 +1925,8 @@ mod tests {
         let ids: Vec<&str> = builtin_ops().iter().map(|op| op.op_id).collect();
         // The pinned catalog order; the S03c reads joined it before the
         // S03d kind listing, the S05a create op and the S05b update and
-        // delete ops follow it, and S07 appends the plugin's own command
-        // read.
+        // delete ops follow it, S07 appends the plugin's own command
+        // read, and the S03d read-grant control closes the list.
         assert_eq!(
             ids,
             vec![
@@ -1883,8 +1941,69 @@ mod tests {
                 OP_CREATE,
                 OP_UPDATE,
                 OP_DELETE,
-                OP_COMMANDS
+                OP_COMMANDS,
+                OP_READ_GRANT
             ]
+        );
+    }
+
+    /// The read-grant op is the registry's control entry: it accepts no
+    /// undo and no best-effort request (the rules every non-mutating op
+    /// follows), reads no document rows, and the catalog advertises the
+    /// host's row, byte and window maxima for it. The stateless builtin
+    /// invoker lists it but does not serve it — the host serves it from
+    /// its grant ledger.
+    #[test]
+    fn read_grant_op_is_listed_as_the_control_entry() {
+        let listed = catalog_json();
+        assert!(listed.contains("\"op_id\":\"entity.read_grant@1\""));
+        let op = find_op(OP_READ_GRANT).expect("read_grant is registered");
+        assert_eq!(op.effect, OpEffect::Control);
+        assert!(!op.effect.accepts_undo());
+        assert!(!op.best_effort);
+        assert_eq!(op.max_items, MAX_OP_ITEMS as u32);
+        assert_eq!(op.max_item_json_bytes, MAX_OP_JSON_BYTES as u32);
+        assert_eq!(op.max_request_bytes, MAX_OP_REQUEST_BYTES as u32);
+        assert_eq!(op.max_response_bytes, MAX_OP_RESPONSE_BYTES as u32);
+        assert_eq!(op.max_rows_examined, None);
+        let mut request = OpRequest::new(14, OP_READ_GRANT, 1, "{}".to_owned());
+        request.undo = Some(OpUndo {
+            label: "grant".to_owned(),
+            mode: OpUndoMode::Auto,
+        });
+        let refusal = check_registry_rules(&request)
+            .unwrap()
+            .expect("a per-item refusal");
+        assert!(matches!(
+            &refusal.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "UndoNotAllowed"
+        ));
+        request.undo = None;
+        request.apply = OpApply::BestEffort;
+        let refusal = check_registry_rules(&request)
+            .unwrap()
+            .expect("a per-item refusal");
+        assert!(matches!(
+            &refusal.results[0].outcome,
+            OpItemOutcome::Rejected { code, .. } if code == "BestEffortNotAllowed"
+        ));
+        request.apply = OpApply::AllOrNothing;
+        assert!(check_registry_rules(&request).unwrap().is_none());
+        assert!(invoke_builtin(&request)
+            .unwrap_err()
+            .contains("not implemented"));
+        // The catalog advertises the host's maxima, and the boundary keeps
+        // them honest: a grant can never exceed the at-most values.
+        assert!(listed.contains("\"read_grant\""));
+        assert_eq!(READ_GRANT_MAX_ROWS, 1_000_000);
+        assert_eq!(READ_GRANT_MAX_BYTES, 64 * 1024 * 1024);
+        assert_eq!(READ_GRANT_MAX_WINDOW_MS, 3_600_000);
+        let advertised: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(advertised["read_grant"]["max_rows"], READ_GRANT_MAX_ROWS);
+        assert_eq!(advertised["read_grant"]["max_bytes"], READ_GRANT_MAX_BYTES);
+        assert_eq!(
+            advertised["read_grant"]["max_window_ms"],
+            READ_GRANT_MAX_WINDOW_MS
         );
     }
 

@@ -6,6 +6,7 @@
 //! ask for a profile of the alignment when it has a profile view: a point
 //! within the profile's stations takes its elevation from it.
 
+use super::typed::{length, whole};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickContext};
 use crate::entities::curve::entity_curve;
 use document::entities::{ExtendedEntityData, LwPolyline, LwVertex};
@@ -64,6 +65,8 @@ fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
 }
 
+/// A field of an imported file, or an indicator code compared with those
+/// fields: data, read as written (no units, no arithmetic).
 fn number(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
@@ -643,7 +646,7 @@ impl AlignmentPointCommand {
     fn station_given(&mut self, typed: &str, ending: bool) -> Option<CmdResult> {
         let default = if ending { self.end_station } else { self.start_station };
         let s = if typed.is_empty() { default } else {
-            match number(typed) {
+            match length(typed) {
                 Some(s) => s,
                 None => return Some(CmdResult::ReportError(t("Invalid input"))),
             }
@@ -883,7 +886,7 @@ impl CadCommand for AlignmentPointCommand {
                 if typed.is_empty() {
                     return Some(CmdResult::Done);
                 }
-                let Some(s) = number(typed) else { return bad() };
+                let Some(s) = length(typed) else { return bad() };
                 let a = self.alignment.as_ref()?;
                 let Some(raw) = a.raw_of(s) else {
                     return Some(CmdResult::ReportError(self.station_outside(s)));
@@ -893,7 +896,7 @@ impl CadCommand for AlignmentPointCommand {
             }
             Step::Offset => {
                 let o = if typed.is_empty() { self.offset } else {
-                    match number(typed) {
+                    match length(typed) {
                         Some(o) => o,
                         None => return Some(CmdResult::ReportError(crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned())),
                     }
@@ -914,9 +917,13 @@ impl CadCommand for AlignmentPointCommand {
             }
             Step::Segments => {
                 let n = if typed.is_empty() { i64::from(self.segments) } else {
-                    match integer(typed) {
-                        Ok(n) => n,
-                        Err(e) => return Some(e),
+                    match whole(typed) {
+                        Some(n) => n,
+                        None => {
+                            return Some(CmdResult::ReportError(t(
+                                "'Generic Integer' validation error.  Please enter an integer.",
+                            )))
+                        }
                     }
                 };
                 if n <= 0 {
@@ -930,7 +937,7 @@ impl CadCommand for AlignmentPointCommand {
             Step::EndStation => return self.station_given(typed, true),
             Step::Interval => {
                 let v = if typed.is_empty() { self.interval } else {
-                    match number(typed) {
+                    match length(typed) {
                         Some(v) => v,
                         None => return Some(CmdResult::ReportError(crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned())),
                     }
@@ -997,7 +1004,7 @@ impl CadCommand for AlignmentPointCommand {
             Step::Elevation(d) => {
                 let elevation = match typed {
                     "" | "." => None,
-                    _ => match number(typed) {
+                    _ => match length(typed) {
                         Some(z) => Some(z),
                         None => return bad(),
                     },

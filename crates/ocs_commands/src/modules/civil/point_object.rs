@@ -3,6 +3,7 @@
 //! every point's description and elevation as CREATEPOINTMANUAL does before
 //! writing it. Esc goes back one prompt; at the object prompt it ends.
 
+use super::typed::{length, whole};
 use crate::command::{CadCommand, CmdResult, InputKind, SelectionEntity};
 use crate::entities::curve::entity_curve;
 use document::{EntityType, Handle};
@@ -140,10 +141,6 @@ pub struct ObjectPointCommand {
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
-}
-
-fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// Three-point resection: the station from which the first known point turns
@@ -289,7 +286,7 @@ impl ObjectPointCommand {
         if typed.is_empty() {
             Some(default)
         } else {
-            number(typed)
+            length(typed)
         }
     }
 
@@ -542,7 +539,7 @@ impl CadCommand for ObjectPointCommand {
                     self.default_elevation = 0.0;
                     self.step = Step::Object;
                 }
-                _ => match number(typed) {
+                _ => match length(typed) {
                     Some(z) => {
                         self.default_elevation = z;
                         self.step = Step::Object;
@@ -551,7 +548,7 @@ impl CadCommand for ObjectPointCommand {
                 },
             },
             Step::ValuePoint(inner, _) => {
-                return Some(match (typed.is_empty(), number(typed)) {
+                return Some(match (typed.is_empty(), length(typed)) {
                     // Enter takes the prompt's own value; without one the
                     // prompt is asked again.
                     (true, _) => match self.default_of(&inner) {
@@ -577,7 +574,11 @@ impl CadCommand for ObjectPointCommand {
             }
             // Measured: zero and negative counts, then text, decimals and
             // points.
-            Step::Segments => match if typed.is_empty() { Some(i64::from(self.segments)) } else { typed.parse::<i64>().ok() } {
+            Step::Segments => match if typed.is_empty() {
+                Some(i64::from(self.segments))
+            } else {
+                whole(typed)
+            } {
                 Some(n) if n > 0 => {
                     self.segments = u32::try_from(n).unwrap_or(u32::MAX);
                     self.step = Step::Offset;
@@ -603,7 +604,7 @@ impl CadCommand for ObjectPointCommand {
             Step::Elevation(d) => {
                 let elevation = match typed {
                     "" | "." => None,
-                    _ => match number(typed) {
+                    _ => match length(typed) {
                         Some(z) => Some(z),
                         None => return bad,
                     },

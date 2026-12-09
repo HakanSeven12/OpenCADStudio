@@ -13,3 +13,4 @@ You can give both on one line, for example `SETVAR LTSCALE 2`. Use `SETVAR ?` to
 ## Notes
 - Some variables are read-only, for example `CLAYER`, `CELTYPE` and `TEXTSTYLE` in the list.
 - Many variables can also be typed directly at the command prompt without SETVAR.
+- A number takes arithmetic (`SETVAR PICKBOX =2*4`). A length (`TEXTSIZE`, `PDSIZE`, `THICKNESS`, `ELEVATION`, `TRACEWID`) takes unit names and is in the drawing's unit (`SETVAR TEXTSIZE 1cm`). `HPGAPTOL`, `DONUTID`, `DONUTOD` and `CENTEREXE` are lengths too. `ANGBASE` and `SNAPANG` are in degrees; an angle unit name converts (`SETVAR SNAPANG 100g` is 90). A variable typed with its value reads the same way (`LTSCALE =2*3`, `PDSIZE 1cm`). See [Typing numbers](Precision-Drawing#typing-numbers).

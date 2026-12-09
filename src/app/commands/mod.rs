@@ -22,6 +22,8 @@ mod linetype_cmd_tests;
 mod typed_args_tests;
 #[cfg(test)]
 mod typed_prompt_args_tests;
+#[cfg(test)]
+mod typed_setvar_tests;
 
 /// The library folder and the catalog are one per process.
 #[cfg(test)]

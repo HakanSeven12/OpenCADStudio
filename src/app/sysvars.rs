@@ -1766,6 +1766,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         run: setvar_donutid,
     },
     CommandVar {
+        names: &["PLINEWID"],
+        run: setvar_plinewid,
+    },
+    CommandVar {
         names: &[
             "FRAME",
             "IMAGEFRAME",
@@ -1901,7 +1905,7 @@ pub(crate) fn typed_value(name: &str, value: &str) -> String {
         "ANGBASE" | "SNAPANG" => number
             .or_else(|| crate::entities::common::parse_typed_angle(value).map(f64::to_degrees)),
         // Lengths kept outside the header table, in drawing units.
-        "HPGAPTOL" | "DONUTID" | "DONUTOD" | "CENTEREXE" => {
+        "HPGAPTOL" | "DONUTID" | "DONUTOD" | "PLINEWID" | "CENTEREXE" => {
             crate::entities::common::parse_typed_length(value)
         }
         _ => number,
@@ -2979,6 +2983,31 @@ fn setvar_constraintsolvemode(
             crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
         );
         app.pending.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// PLINEWID: the width PLINE starts with. PLINE's Width option sets it too.
+fn setvar_plinewid(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::modules::draw::defaults::{get_pline_width, set_pline_width};
+    match value.as_deref().map(|v| v.trim().replace(',', ".").parse::<f64>()) {
+        Some(Ok(number)) if number.is_finite() && number >= 0.0 => {
+            set_pline_width(number);
+            app.command_line.push_output(&crate::tf!("{name} = {number}"));
+        }
+        Some(_) => app.command_line.push_rejection(crate::t!("Requires a number.").as_ref()),
+        None => {
+            let current = get_pline_width();
+            app.command_line
+                .push_output(crate::tf!("Enter new value for {name} <{current}>:").as_ref());
+            app.pending.pending_setvar = Some(name.clone());
+        }
     }
     Some(app.finish_dispatch(cmd))
 }

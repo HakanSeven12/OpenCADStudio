@@ -4028,6 +4028,17 @@ impl OpenCADStudio {
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
                 let bad = || failure("invalid_value", spec);
+                let style_list = |l: &str| {
+                    use crate::ui::window::parcel_dialogs::StyleList as L;
+                    match l {
+                        "parcel" => Some(L::Parcel),
+                        "area" => Some(L::Area),
+                        "line" => Some(L::Line),
+                        "curve" => Some(L::Curve),
+                        "marker" => Some(L::Marker),
+                        _ => None,
+                    }
+                };
                 let menu = |m: &str| match m {
                     "curve" => Some(LayoutMenu::Curve),
                     "slide" => Some(LayoutMenu::Slide),
@@ -4037,7 +4048,8 @@ impl OpenCADStudio {
                 };
                 let palette = matches!(key, "tool" | "menu" | "pick" | "expand" | "param" | "undo" | "redo");
                 let row = !palette && !self.focus_dialog(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelRow);
-                if !palette && !row && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
+                let misc = !palette && !row && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelMisc);
+                if !palette && !row && !misc && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
                     return Err(failure("no_dialog", "No Parcel menu window is open"));
                 }
                 if key == "cancel" {
@@ -4061,8 +4073,79 @@ impl OpenCADStudio {
                         "site_next_auto" => D::SiteNextAuto(value.into()),
                         "site_next_manual" => D::SiteNextManual(value.into()),
                         "site_ok" => D::SiteOk,
+                        "site_apply" => D::SiteApply,
+                        "style_tab" => D::StyleTab(value.parse().map_err(|_| bad())?),
+                        "style_observe" => D::StyleObserve(value == "on"),
+                        "style_fill_distance" => D::StyleFillDistance(value.into()),
+                        "style_template" => D::StyleTemplate(value.into()),
+                        "style_marker" => D::StyleMarker(value.into()),
+                        "style_view" => D::StyleView(value.parse().map_err(|_| bad())?),
+                        "detail_tab" => D::DetailTab(value.parse().map_err(|_| bad())?),
+                        "style_visible" => {
+                            let (k, b) = value.split_once(':').ok_or_else(bad)?;
+                            D::StyleVisible(k.parse().map_err(|_| bad())?, b == "on")
+                        }
+                        "style_row" => {
+                            // "<row>:<layer|color|linetype|scale|lineweight>:<value>"
+                            let mut p = value.splitn(3, ':');
+                            let k = p.next().and_then(|k| k.parse().ok()).ok_or_else(bad)?;
+                            let f = match p.next() {
+                                Some("layer") => crate::ui::window::parcel_dialogs::StyleField::Layer,
+                                Some("color") => crate::ui::window::parcel_dialogs::StyleField::Color,
+                                Some("linetype") => crate::ui::window::parcel_dialogs::StyleField::Linetype,
+                                Some("scale") => crate::ui::window::parcel_dialogs::StyleField::Scale,
+                                Some("lineweight") => crate::ui::window::parcel_dialogs::StyleField::Lineweight,
+                                _ => return Err(bad()),
+                            };
+                            D::StyleRowField(k, f, p.next().unwrap_or("").into())
+                        }
+                        "layer_pick_open" => D::LayerPickOpen(value.parse().map_err(|_| bad())?),
+                        "layer_picked" => D::LayerPicked(value.into()),
+                        "layer_pick_cancel" => D::LayerPickCancel,
                         "site_cancel" => D::SiteCancel,
                         "style" => D::Style(value.into()),
+                        "style_menu" => D::StyleMenu(style_list(value).ok_or_else(bad)?),
+                        "style_action" => {
+                            use crate::ui::window::parcel_dialogs::StyleAction as A;
+                            let (l, a) = value.split_once(':').ok_or_else(bad)?;
+                            let a = match a {
+                                "new" => A::New,
+                                "copy" => A::Copy,
+                                "edit" => A::Edit,
+                                "pick" => A::Pick,
+                                _ => return Err(bad()),
+                            };
+                            D::StyleAction(style_list(l).ok_or_else(bad)?, a)
+                        }
+                        "style_detail" => D::StyleDetail(style_list(value).ok_or_else(bad)?),
+                        "style_name" => D::StyleEditName(value.into()),
+                        "style_description" => D::StyleEditDescription(value.into()),
+                        "style_ok" => D::StyleEditOk,
+                        "style_apply" => D::StyleEditApply,
+                        "style_cancel" => D::StyleEditCancel,
+                        "template_edit" => D::StyleTemplateEdit,
+                        "template_text" => D::StyleTemplateText(value.into()),
+                        "template_field" => D::StyleTemplateField(value.parse().map_err(|_| bad())?),
+                        "template_insert" => D::StyleTemplateInsert,
+                        "template_ok" => D::StyleTemplateOk,
+                        "template_cancel" => D::StyleTemplateCancel,
+                        "detail_style" => D::DetailStyle(value.into()),
+                        "detail_close" => D::DetailClose,
+                        "detail_cancel" => D::DetailCancel,
+                        "renumber_site" => D::RenumberSite(value.into()),
+                        "renumber_pick_site" => D::RenumberPickSite,
+                        "renumber_start" => D::RenumberStart(value.into()),
+                        "renumber_mode" => D::RenumberMode(value == "rename"),
+                        "renumber_template" => D::RenumberTemplate(value == "on"),
+                        "rename_template" => D::RenameTemplate(value == "on"),
+                        "rename_name" => D::RenameName(value.into()),
+                        "rename_digits" => D::RenameDigits(value.parse().map_err(|_| bad())?),
+                        "rename_start" => D::RenameStart(value.into()),
+                        "rename_increment" => D::RenameIncrement(value.into()),
+                        "rename_counter" => D::RenameInsertCounter,
+                        "rename_field" => D::RenameField(value.parse().map_err(|_| bad())?),
+                        "renumber_increment" => D::RenumberIncrement(value.into()),
+                        "ok" if misc && self.dialogs.parcel_dialogs.renumber.is_some() => D::RenumberOk,
                         "parcel_layer" => D::ParcelLayer(value.into()),
                         "segment_layer" => D::SegmentLayer(value.into()),
                         "area_label" => D::AreaLabel(value.into()),

@@ -122,19 +122,28 @@ impl Frontage {
     }
 }
 
-/// Whether a parcel `piece` cut off the frontage between stations `from`
-/// and `to` meets the parameters.
-fn fits(piece: &[DVec2], f: &Frontage, inward: DVec2, frontage: f64, s: &Sizing) -> bool {
-    if piece.len() < 3 || area(piece) + 1e-9 < s.min_area {
-        return false;
+/// How far a parcel `piece` cut off the frontage between stations `from`
+/// and `to` is past each parameter it has to meet (negative: short of it);
+/// `None` when the cut leaves no parcel.
+fn margins(piece: &[DVec2], f: &Frontage, inward: DVec2, frontage: f64, s: &Sizing) -> Option<Vec<f64>> {
+    if piece.len() < 3 {
+        return None;
     }
     let width = chord(piece, f.start + inward * s.frontage_offset, f.dir());
     let need = if s.frontage_at_offset { s.min_width.max(s.min_frontage) } else { s.min_width };
-    if width + 1e-9 < need || (!s.frontage_at_offset && frontage + 1e-9 < s.min_frontage) {
-        return false;
-    }
     let depth = piece.iter().map(|q| (*q - f.start).dot(inward)).fold(0.0, f64::max);
-    depth + 1e-9 >= s.min_depth && (!s.use_max_depth || depth <= s.max_depth + 1e-9)
+    let mut m = vec![area(piece) - s.min_area, width - need, depth - s.min_depth];
+    if !s.frontage_at_offset {
+        m.push(frontage - s.min_frontage);
+    }
+    if s.use_max_depth {
+        m.push(s.max_depth - depth);
+    }
+    Some(m)
+}
+
+fn fits(piece: &[DVec2], f: &Frontage, inward: DVec2, frontage: f64, s: &Sizing) -> bool {
+    margins(piece, f, inward, frontage, s).is_some_and(|m| m.iter().all(|v| *v + 1e-9 >= 0.0))
 }
 
 /// The smallest station past `from` whose cut (a line through the
@@ -169,6 +178,19 @@ fn solve(poly: &[DVec2], f: &Frontage, from: Option<(f64, DVec2)>, s: &Sizing, d
         }
         if hi - lo < 1e-12 * (1.0 + len) {
             break;
+        }
+    }
+    // The station bisection lands on is the one where the parameter that
+    // binds there is just met: a linear step through it between the two
+    // ends of the bracket puts the cut on it exactly (measured: cuts at
+    // 150 and 300, not 149.9999999994).
+    let m = |t: f64| margins(&piece(t), f, inward, t - s0, s);
+    if let (Some(a), Some(b)) = (m(lo), m(hi)) {
+        if let Some(k) = (0..b.len()).filter(|&k| a[k] < 0.0).min_by(|&x, &y| b[x].total_cmp(&b[y])) {
+            let t = lo - a[k] * (hi - lo) / (b[k] - a[k]);
+            if t.is_finite() && (lo..=hi).contains(&t) && ok(t) {
+                return Some(t);
+            }
         }
     }
     Some(hi)
@@ -253,7 +275,7 @@ mod tests {
         let xs: Vec<f64> = cuts.iter().map(|c| c.0.x).collect();
         assert_eq!(xs.len(), 3);
         for (x, want) in xs.iter().zip([150.0, 300.0, 450.0]) {
-            assert!((x - want).abs() < 1e-6, "{xs:?}");
+            assert!((x - want).abs() < 1e-9, "{xs:?}");
         }
         let f = Frontage { start: DVec2::ZERO, end: DVec2::new(200.0, 0.0) };
         let cuts = slide_lines(&rect(), &f, 60f64.to_radians(), &Sizing::default());

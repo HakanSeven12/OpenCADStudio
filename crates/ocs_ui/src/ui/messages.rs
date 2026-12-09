@@ -244,6 +244,8 @@ pub enum ModalKind {
     ParcelCreate,
     /// Create Right Of Way.
     ParcelRow,
+    /// Site Properties of a site, Renumber/Rename Parcels and its Site window.
+    ParcelMisc,
     PointBlocks,
     BlockDuplicate,
     DuplicatePoint,

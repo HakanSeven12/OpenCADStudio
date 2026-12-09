@@ -459,22 +459,29 @@ impl OpenCADStudio {
             }
             M::StyleTemplateEdit => {
                 if let Some(d) = self.parcel_style_design() {
-                    d.template_edit = Some((d.name_template.clone(), 0));
+                    // Measured: the window opens with its name all selected.
+                    let mut text = Multiline::new(&d.name_template);
+                    text.0.perform(iced::widget::text_editor::Action::SelectAll);
+                    d.template_edit = Some((text, 0));
                 }
             }
-            M::StyleTemplateText(_) | M::StyleTemplateField(_) | M::StyleTemplateInsert | M::StyleTemplateOk | M::StyleTemplateCancel => {
+            M::StyleTemplateText(_) | M::StyleTemplateTextEdit(_) | M::StyleTemplateField(_) | M::StyleTemplateInsert | M::StyleTemplateOk | M::StyleTemplateCancel => {
                 if let Some(d) = self.parcel_style_design() {
                     match (&message, d.template_edit.as_mut()) {
-                        (M::StyleTemplateText(v), Some(t)) => t.0 = v.clone(),
+                        (M::StyleTemplateText(v), Some(t)) => t.0 = Multiline::new(v),
+                        // One line: Enter adds nothing.
+                        (M::StyleTemplateTextEdit(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Enter)), Some(_)) => {}
+                        (M::StyleTemplateTextEdit(a), Some(t)) => t.0.0.perform(a.clone()),
                         (M::StyleTemplateField(k), Some(t)) => t.1 = *k,
-                        // Measured: Insert puts `<[field]>` in the name.
+                        // Measured: Insert puts `<[field]>` at the cursor, in place
+                        // of the selection.
                         (M::StyleTemplateInsert, Some(t)) => {
                             let field = crate::ui::window::parcel_dialogs::TEMPLATE_FIELDS.get(t.1).copied().unwrap_or("Parcel Number");
-                            t.0.push_str(&format!("<[{field}]>"));
+                            t.0.0.perform(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Paste(std::sync::Arc::new(format!("<[{field}]>")))));
                         }
                         (M::StyleTemplateOk, Some(_)) => {
                             if let Some((text, _)) = d.template_edit.take() {
-                                d.name_template = text;
+                                d.name_template = text.text().replace(['\r', '\n'], "");
                             }
                         }
                         _ => d.template_edit = None,
@@ -1850,11 +1857,15 @@ fn name_fields(doc: &document::Document, parcel: Handle, site: Handle, name: &st
         _ => None,
     }
     .unwrap_or_else(|| "???".into());
+    // Measured: a parcel without an address or tax id shows "???".
+    let info = c3d::parcel_info(doc, parcel).unwrap_or_default();
+    let address = info.address.filter(|a| !a.is_empty()).unwrap_or_else(|| "???".into());
+    let tax_id = info.tax_id.map_or_else(|| "???".into(), |v| v.to_string());
     name.replace("<[Parcel Number]>", &number)
         .replace("<[Parcel Site Name]>", &site_name)
         .replace("<[Parcel Style Name]>", &style)
-        .replace("<[Parcel Address]>", "???")
-        .replace("<[Parcel Tax ID]>", "???")
+        .replace("<[Parcel Address]>", &address)
+        .replace("<[Parcel Tax ID]>", &tax_id)
 }
 
 /// Fields and format options of a parcel name template: the record keeps
@@ -1980,11 +1991,13 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
             l.iter().filter_map(|(_, h)| h.as_ref()).map(|h| StyleHatchRow {
                 component: "Parcel Area Fill".into(),
                 // Type 0 is a user-defined single hatch: its pattern name is
-                // not used (measured: the record's "ANSI31" shows as "user
-                // single", angle 0, scale 1.000).
+                // not used and its Scale column shows the line spacing
+                // (measured: the record's "ANSI31" shows as "user single";
+                // a scale factor of 2.5 still shows 1.000, a spacing of 3.25
+                // shows 3.250).
                 pattern: if h.kind == 0 { crate::t!("user single").into_owned() } else { h.pattern.clone() },
                 angle: with_units(doc, || crate::entities::common::format_angle(h.angle)),
-                scale: "1.000".into(),
+                scale: format!("{:.3}", if h.kind == 0 { h.spacing } else { h.scale }),
             }).collect()
         })
     };
@@ -2006,6 +2019,7 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
         linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
         marker_handles,
+        no_markers: no_markers.unwrap_or(0),
         marker_menu: false,
         template_edit: None,
     })
@@ -2141,14 +2155,14 @@ impl OpenCADStudio {
             StyleList::Area => (w.area_labels.clone(), w.area_label),
             StyleList::Line => (w.line_labels.clone(), w.line_label),
             StyleList::Curve => (w.curve_labels.clone(), w.curve_label),
-            // The named marker styles; none is picked while the style has
-            // No Markers.
+            // The marker styles after "_No Markers", which is picked while
+            // the style has none (measured).
             StyleList::Marker => match w.style_edit.as_ref().and_then(|e| e.design.as_ref()) {
                 Some(d) => (
-                    d.markers.iter().cloned().zip(d.marker_handles.iter().copied()).skip(1).collect(),
-                    d.markers.iter().position(|m| *m == d.marker).and_then(|k| k.checked_sub(1)).unwrap_or(usize::MAX),
+                    d.markers.iter().cloned().zip(d.marker_handles.iter().enumerate().map(|(k, h)| if k == 0 && *h == 0 { d.no_markers } else { *h })).collect(),
+                    d.markers.iter().position(|m| *m == d.marker).unwrap_or(0),
                 ),
-                None => (Vec::new(), usize::MAX),
+                None => (Vec::new(), 0),
             },
         }
     }
@@ -2216,7 +2230,7 @@ impl OpenCADStudio {
                     // scratch copy of the drawing.
                     let mut scratch = doc.clone();
                     let design = c3d::add_new_parcel_style(&mut scratch, Handle::new(default), "\u{1}", &user_name(), now_secs()).ok().and_then(|h| style_design(&scratch, h));
-                    Some(StyleEditWindow { source: default, editing: false, name: free(crate::t!("New Parcel Style").into_owned()), description: Multiline::default(), created_by: user_name(), created: now.clone(), modified_by: user_name(), modified: now, error: None, tab: 0, design })
+                    Some(StyleEditWindow { source: default, editing: false, name: free(crate::t!("New Parcel Style").into_owned()), description: Multiline::default(), created_by: user_name(), created: now.clone(), modified_by: user_name(), modified: now, error: None, tab: 0, title: String::new(), design })
                 }
             }
             // Measured: Copy Current Selection names the copy "<name> [Copy]"
@@ -2236,6 +2250,7 @@ impl OpenCADStudio {
                     modified: now,
                     error: None,
                     tab: 0,
+                    title: String::new(),
                     design: style_design(doc, Handle::new(source)),
                 })
             }
@@ -2250,6 +2265,7 @@ impl OpenCADStudio {
                 modified: local_stamp(info.modified),
                 error: None,
                 tab: 0,
+                title: String::new(),
                 design: style_design(doc, Handle::new(source)),
             }),
             // A label style copies straight away (its editor is the label
@@ -2272,7 +2288,10 @@ impl OpenCADStudio {
             }
             _ => None,
         };
-        if let (Some(w), Some(edit)) = (self.dialogs.parcel_dialogs.create.as_mut(), edit) {
+        if let (Some(w), Some(mut edit)) = (self.dialogs.parcel_dialogs.create.as_mut(), edit) {
+            // Measured: the title keeps the name the window opened with
+            // (typing a name or Apply does not change it).
+            edit.title = edit.name.clone();
             w.style_edit = Some(edit);
         }
         Task::none()

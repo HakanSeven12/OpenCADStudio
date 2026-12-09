@@ -98,6 +98,8 @@ pub struct StyleEditWindow {
     pub error: Option<String>,
     /// 0 Information, 1 Design, 2 Section, 3 Display, 4 Summary.
     pub tab: usize,
+    /// The name the window's title shows: the one it opened with.
+    pub title: String,
     /// The other settings, when the style's record reads.
     pub design: Option<StyleDesign>,
 }
@@ -119,11 +121,14 @@ pub struct StyleDesign {
     pub linetypes: Vec<String>,
     /// The marker styles' records, in `markers`' order (0 for No Markers).
     pub marker_handles: Vec<u64>,
+    /// The "_No Markers" style record, when the drawing has one (its
+    /// Information is the one Style Detail shows for No Markers).
+    pub no_markers: u64,
     /// Whether the marker style's button menu is open.
     pub marker_menu: bool,
     /// Name Template over the Design page: the template and the property
     /// field Insert puts in it.
-    pub template_edit: Option<(String, usize)>,
+    pub template_edit: Option<(Multiline, usize)>,
 }
 
 /// A component's display in one view direction.
@@ -439,6 +444,7 @@ pub enum ParcelDialogMsg {
     /// Cancel.
     StyleTemplateEdit,
     StyleTemplateText(String),
+    StyleTemplateTextEdit(iced::widget::text_editor::Action),
     StyleTemplateField(usize),
     StyleTemplateInsert,
     StyleTemplateOk,
@@ -913,7 +919,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
 
 /// Name Template of a parcel style (measured: the property fields without
 /// the counter; Insert puts the field picked in the name).
-fn view_template_edit<'a>(template: &'a str, field: usize, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+fn view_template_edit<'a>(template: &'a Multiline, field: usize, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     let fields: Vec<String> = TEMPLATE_FIELDS.iter().map(|f| t!(*f).into_owned()).collect();
     let current = fields.get(field).cloned();
     let shown = fields.clone();
@@ -931,7 +937,9 @@ fn view_template_edit<'a>(template: &'a str, field: usize, sizing: crate::ui::mo
                     .spacing(6)
                     .align_y(iced::Center),
                 ),
-                labelled(t!("Name").into_owned(), text_input("", template).size(11).padding([4, 8]).style(field_style).on_input(|s| msg(ParcelDialogMsg::StyleTemplateText(s)))),
+                // A one-line editor: Insert puts the field at its cursor, in
+                // place of its selection (measured).
+                labelled(t!("Name").into_owned(), iced::widget::text_editor(&template.0).size(11).padding([4, 8]).height(Length::Fixed(28.0)).on_action(|a| msg(ParcelDialogMsg::StyleTemplateTextEdit(a)))),
             ]
             .spacing(8),
         ),

@@ -1274,6 +1274,15 @@ mod tests {
         if read.len() != 1 || !loss.is_empty() {
             return Err(format!("{} bodies read back from ACIS, {loss:?}", read.len()));
         }
+        // Read back where it was made, with its volume (#4533 reads a far one near the origin).
+        let back = model::volume(&read[0].brep).map_err(|e| format!("read back, but does not open: {e:?}"))?;
+        if (back - volume).abs() > 1e-6 * volume {
+            return Err(format!("read back with volume {back}, not {volume}"));
+        }
+        let at = |b: &model::Brep| b.vertices.iter().map(|v| v.point).fold([f64::INFINITY; 3], |m, p| [m[0].min(p[0]), m[1].min(p[1]), m[2].min(p[2])]);
+        if Vec3::from(at(&read[0].brep)).distance(Vec3::from(at(&body))) > 1e-6 {
+            return Err(format!("read back at {:?}, not {:?}", at(&read[0].brep), at(&body)));
+        }
         let length: f64 = points.windows(2).map(|w| Vec3::from(w[0]).distance(Vec3::from(w[1]))).sum();
         let expected = PI * radius * radius * length;
         // One wall a chord and the two ends.
@@ -1319,7 +1328,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "solidcore#3400: a thin tube far from the origin is refused on import"]
     fn a_sloped_pipe_is_swept_wherever_it_lies() {
         let mut failed = Vec::new();
         for origin in ORIGINS {
@@ -1331,7 +1339,19 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "solidcore#3400: a thin tube far from the origin is refused on import"]
+    fn a_pipe_round_a_sloped_corner_is_swept_wherever_it_lies() {
+        // #4533 case A, moved to each origin.
+        let corner = [[5.5, 2.0, 10.13], [15.5, 2.0, 10.33], [15.5, 12.0, 10.43]];
+        let mut failed = Vec::new();
+        for origin in ORIGINS {
+            if let Err(e) = swept_pipe(&corner, origin, 0.01) {
+                failed.push(format!("{origin:?}: {e}"));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    #[test]
     fn a_pipe_over_a_ridge_is_swept_wherever_it_lies() {
         // Two slopes of 1:5 and the bend between them in three chords of 3 cm.
         let ridge = [

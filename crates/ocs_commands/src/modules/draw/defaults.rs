@@ -39,6 +39,7 @@ thread_local! {
     static FILLET_TRIM:     Cell<bool> = const { Cell::new(true) };   // TRIMMODE
     static PELLIPSE:        Cell<bool> = const { Cell::new(false) };  // ELLIPSE draws a polyline
     static SCALE_PICK_MODE: Cell<u8>   = const { Cell::new(0) };      // SCALEPICKMODE
+    static ISO_AXES: Cell<Option<[f64; 2]>> = const { Cell::new(None) }; // isometric drafting axes
 }
 
 macro_rules! accessors {
@@ -108,6 +109,16 @@ pub fn get_helix_counter_clockwise() -> bool {
 pub fn set_helix_counter_clockwise(value: bool) {
     HELIX_COUNTER_CLOCKWISE.with(|current| current.set(value));
 }
+/// The active isometric drafting axes (degrees in the working plane), or
+/// `None` while isometric drafting is off. ELLIPSE offers Isocircle with them.
+pub fn get_iso_axes() -> Option<[f64; 2]> {
+    ISO_AXES.with(|value| value.get())
+}
+
+pub fn set_iso_axes(value: Option<[f64; 2]>) {
+    ISO_AXES.with(|current| current.set(value));
+}
+
 pub fn get_pellipse() -> bool {
     PELLIPSE.with(|value| value.get())
 }

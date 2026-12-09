@@ -2167,6 +2167,9 @@ impl Scene {
             }
         }
         set.metrics.translate(delta);
+        if let Some(centers) = &mut set.face_centers {
+            *centers = centers.iter().map(|c| [c[0] + delta[0], c[1] + delta[1], c[2] + delta[2]]).collect();
+        }
         set.recompute_aabb();
     }
 

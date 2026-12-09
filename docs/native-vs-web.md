@@ -91,6 +91,13 @@ native and sequential `std` iterators on wasm, so the same call sites run in
 parallel on the desktop and serially in the browser. Large drawings are slower
 on the web.
 
+On the desktop, work that runs off the UI thread (background tasks, the
+file-open loader) goes through `crate::par::background`, which runs its
+parallel iterators on a pool of their own. Rayon takes a job from outside a
+pool only after the pool's own work, so a long background job on the shared
+pool held up every `par_iter` the UI thread started. In the browser
+`background` simply runs the work.
+
 ### External plugins — web: unavailable
 
 Marketplace plugins are native `.dll`, `.so`, or `.dylib` packages launched in

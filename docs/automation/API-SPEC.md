@@ -600,8 +600,13 @@ dedicated op needed:
 
 ### 6.9a DGN import — `dgn_import`
 
-`{path,model?,units?,mapping?,codepage?}` imports synchronously through the
-same conversion/placement path as `-DGNIMPORT`, with no prompt replay. Model
+`{path,model?,units?,mapping?,codepage?}` imports through the same
+conversion/placement path as `-DGNIMPORT`, with no prompt replay. Reading,
+conversion and, for a new drawing, building it run off the UI thread; the
+operation settles once the import is placed (`accepted`/`running` until then).
+A new drawing edited, saved or closed before the import is built is left alone:
+the import opens in another new drawing, which `state.document_id` then names;
+`cancel` during the build drops the import and leaves the new drawing empty. Model
 lookup is case-insensitive and defaults to the first design model; units are
 `Master`/`Sub`, mapping is `Standard` with optional `;codepage=N`, and numeric
 `codepage` overrides suffix/stored settings (0/1252 select the default).

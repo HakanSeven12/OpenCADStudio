@@ -247,13 +247,17 @@ impl<'a> HostSession<'a> {
 
         // The same two guards `run_command` applies: this is the other route a
         // script reaches the command line by, so it cannot be the unguarded one.
-        // Cancelling stays allowed, as it does there.
+        // Cancelling stays allowed, as it does there. A running command takes
+        // the words as answers to its prompts and never starts another with
+        // them, so `(command "_close")` closes a PLINE rather than being read
+        // as the CLOSE command (#4542).
+        let answering = self.app.tabs[self.tab].active_cmd.is_some();
         let cancelling = trimmed.eq_ignore_ascii_case("ESC")
             || trimmed.eq_ignore_ascii_case("ESCAPE")
             || trimmed.eq_ignore_ascii_case("CANCEL");
         if !cancelling
             && (self.script_commands_allowed().is_err()
-                || self.script_command_allowed(trimmed).is_err())
+                || (!answering && self.script_command_allowed(trimmed).is_err()))
         {
             return false;
         }

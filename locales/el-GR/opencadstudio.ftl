@@ -3363,6 +3363,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Ορίστε άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Ορίστε σημείο αρχικής γωνίας ή πληκτρολογήστε μοίρες:
+    .isocircle = Ισοκύκλος
+    .ellipse-isocircle-specify-center = ELLIPSE (Ισοκύκλος)  Καθορίστε το κέντρο του ισοκύκλου:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Ισοκύκλος)  Καθορίστε την ακτίνα του ισοκύκλου:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Ισοκύκλος)  Καθορίστε τη διάμετρο του ισοκύκλου:
     .ellipse-arc = Ελλειπτικό τόξο
     .ext-line-color-aci-dimclre = Χρώμα γραμμής προέκτασης ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Πάχος γραμμής προέκτασης (DIMLWE)

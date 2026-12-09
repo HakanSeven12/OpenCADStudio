@@ -5,6 +5,7 @@
 //   ELLIPSE        — Axis, End     (axis endpoint 1 → endpoint 2 → minor distance),
 //                    AutoCAD's default; ELLIPSE_AXIS is kept as an alias
 //   ELLIPSE_ARC  — Ellipse Arc   (shape as above, then start/end parametric angles)
+//   ELLIPSE_ISO  — Isocircle     (center → radius, on the active isometric plane)
 
 use crate::t;
 use document::types::Vector3;
@@ -171,6 +172,163 @@ fn ellipse_polyline(
     Some(plane.place_entity(EntityType::LwPolyline(polyline)))
 }
 
+// ── Isocircle ─────────────────────────────────────────────────────────────
+
+/// The Isocircle option, offered while isometric drafting is on.
+fn with_isocircle(mut options: Vec<crate::command::CmdOption>) -> Vec<crate::command::CmdOption> {
+    if crate::modules::draw::defaults::get_iso_axes().is_some() {
+        options.push(crate::command::CmdOption::new("Isocircle", "I"));
+    }
+    options
+}
+
+fn isocircle_keyword(text: &str) -> Option<CmdResult> {
+    (matches!(text, "I" | "ISOCIRCLE") && crate::modules::draw::defaults::get_iso_axes().is_some())
+        .then(|| CmdResult::Dispatch("ELLIPSE_ISO".into()))
+}
+
+/// The isocircle of radius `r` on the isometric plane whose drafting
+/// directions are `axes` (degrees in the working plane): the points
+/// `r·(cos t·e1 + sin t·e2)`. Returns the major-axis vector and the ratio.
+fn isocircle(axes: [f64; 2], r: f64, plane: WorkingPlane) -> (DVec3, f64) {
+    let dir = |deg: f64| {
+        let a = deg.to_radians();
+        plane.x * a.cos() + plane.y * a.sin()
+    };
+    let (e1, e2) = (dir(axes[0]), dir(axes[1]));
+    let (sum, diff) = (e1 + e2, e1 - e2);
+    let (long, short) = if sum.length() >= diff.length() { (sum, diff) } else { (diff, sum) };
+    // The axis ends sit at t = ±45°: r/√2·(e1 ± e2).
+    (long * (r * std::f64::consts::FRAC_1_SQRT_2), short.length() / long.length())
+}
+
+enum IsoStep {
+    Center,
+    Size { center: DVec3, diameter: bool },
+}
+
+/// ELLIPSE Isocircle: a center and a radius (or diameter) on the active
+/// isometric plane, read live so F5 switches the plane before the pick.
+pub struct EllipseIsoCommand {
+    step: IsoStep,
+    plane: WorkingPlane,
+}
+
+impl Default for EllipseIsoCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EllipseIsoCommand {
+    pub fn new() -> Self {
+        Self {
+            step: IsoStep::Center,
+            plane: WorkingPlane::default(),
+        }
+    }
+
+    fn shape(&self, size: f64, diameter: bool) -> (DVec3, f64) {
+        let axes = crate::modules::draw::defaults::get_iso_axes().unwrap_or([30.0, 150.0]);
+        isocircle(axes, if diameter { size / 2.0 } else { size }, self.plane)
+    }
+
+    fn in_plane_distance(&self, a: DVec3, b: DVec3) -> f64 {
+        let d = b - a;
+        (d - self.plane.z * d.dot(self.plane.z)).length()
+    }
+}
+
+impl CadCommand for EllipseIsoCommand {
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
+    }
+
+    fn name(&self) -> &'static str {
+        "ELLIPSE_ISO"
+    }
+
+    fn prompt(&self) -> String {
+        match self.step {
+            IsoStep::Center => t!("ELLIPSE (Isocircle)  Specify center of isocircle:").into_owned(),
+            IsoStep::Size { diameter: false, .. } => {
+                t!("ELLIPSE (Isocircle)  Specify radius of isocircle:").into_owned()
+            }
+            IsoStep::Size { diameter: true, .. } => {
+                t!("ELLIPSE (Isocircle)  Specify diameter of isocircle:").into_owned()
+            }
+        }
+    }
+
+    fn options(&self) -> Vec<crate::command::CmdOption> {
+        match self.step {
+            IsoStep::Size { diameter: false, .. } => {
+                vec![crate::command::CmdOption::new("Diameter", "D")]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.step {
+            IsoStep::Center => {
+                self.step = IsoStep::Size {
+                    center: pt,
+                    diameter: false,
+                };
+                CmdResult::NeedPoint
+            }
+            IsoStep::Size { center, diameter } => {
+                let size = self.in_plane_distance(center, pt);
+                if size < 1e-9 {
+                    return CmdResult::NeedPoint;
+                }
+                let (major, ratio) = self.shape(size, diameter);
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
+                    center, major, ratio, 0.0, TAU, self.plane,
+                )))
+            }
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let IsoStep::Size { center, diameter } = self.step else {
+            return None;
+        };
+        if !diameter && matches!(text.trim().to_uppercase().as_str(), "D" | "DIAMETER") {
+            self.step = IsoStep::Size {
+                center,
+                diameter: true,
+            };
+            return Some(CmdResult::NeedPoint);
+        }
+        let size = crate::entities::common::parse_typed_length(text)?;
+        if size <= 0.0 {
+            return None;
+        }
+        let (major, ratio) = self.shape(size, diameter);
+        Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
+            center, major, ratio, 0.0, TAU, self.plane,
+        ))))
+    }
+
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        let IsoStep::Size { center, diameter } = self.step else {
+            return None;
+        };
+        let size = self.in_plane_distance(center, pt);
+        if size < 1e-9 {
+            return None;
+        }
+        let (major, ratio) = self.shape(size, diameter);
+        Some(ellipse_wire(center, major, ratio, 0.0, TAU, self.plane))
+    }
+}
+
 // ── 1. Center mode ────────────────────────────────────────────────────────
 //   Step 1: center   Step 2: major-axis endpoint   Step 3: minor-axis point
 
@@ -224,7 +382,10 @@ impl CadCommand for EllipseCommand {
     fn options(&self) -> Vec<crate::command::CmdOption> {
         use crate::command::CmdOption;
         match self.step {
-            CtrStep::Center => vec![CmdOption::new("Arc", "ARC"), CmdOption::new("aXis", "AXIS")],
+            CtrStep::Center => with_isocircle(vec![
+                CmdOption::new("Arc", "ARC"),
+                CmdOption::new("aXis", "AXIS"),
+            ]),
             _ => vec![],
         }
     }
@@ -266,7 +427,7 @@ impl CadCommand for EllipseCommand {
             return match text.trim().to_uppercase().as_str() {
                 "A" | "ARC" => Some(CmdResult::Dispatch("ELLIPSE_ARC".into())),
                 "X" | "AXIS" => Some(CmdResult::Dispatch("ELLIPSE".into())),
-                _ => None,
+                other => isocircle_keyword(other),
             };
         }
         if let CtrStep::MinorRatio { center, major } = &self.step {
@@ -364,7 +525,10 @@ impl CadCommand for EllipseAxisCommand {
     fn options(&self) -> Vec<crate::command::CmdOption> {
         use crate::command::CmdOption;
         match self.step {
-            AxisStep::Pt1 => vec![CmdOption::new("Arc", "ARC"), CmdOption::new("Center", "C")],
+            AxisStep::Pt1 => with_isocircle(vec![
+                CmdOption::new("Arc", "ARC"),
+                CmdOption::new("Center", "C"),
+            ]),
             _ => vec![],
         }
     }
@@ -414,12 +578,12 @@ impl CadCommand for EllipseAxisCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        // AutoCAD's ELLIPSE: an axis endpoint, or [Arc/Center].
+        // An axis endpoint, or [Arc/Center/Isocircle].
         if matches!(self.step, AxisStep::Pt1) {
             return match text.trim().to_uppercase().as_str() {
                 "A" | "ARC" => Some(CmdResult::Dispatch("ELLIPSE_ARC".into())),
                 "C" | "CENTER" => Some(CmdResult::Dispatch("ELLIPSE_CENTER".into())),
-                _ => None,
+                other => isocircle_keyword(other),
             };
         }
         if let AxisStep::MinorRatio { center, major } = &self.step {

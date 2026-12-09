@@ -1248,6 +1248,7 @@ fn layout_tab_context_menu(name: String) -> Element<'static, Message> {
         Item::new(t!("Delete"), Message::Layout(LayoutMsg::Delete(name.clone()))),
         Item::new(t!("Page Setup"), Message::Layout(LayoutMsg::PageSetup(name.clone()))),
         Item::new(t!("Plot"), Message::Layout(LayoutMsg::Plot(name))),
+        Item::new(t!("Publish..."), Message::Command("PUBLISH".to_string())),
     ])
 }
 

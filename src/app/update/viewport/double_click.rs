@@ -168,7 +168,12 @@ impl OpenCADStudio {
             && self.prefs.double_click_block_attedit
             && self.tabs[i].active_block_edit.is_none()
         {
-            return Some(Task::done(Message::Attr(AttrMsg::EditorOpen(handle))));
+            let open = Task::done(Message::Attr(AttrMsg::EditorOpen(handle)));
+            // The list opens on the attribute that was double-clicked (#4518).
+            return Some(match self.attr_row_near(i, handle, click_world) {
+                Some(row) => open.chain(Task::done(Message::Attr(AttrMsg::EditorSelect(row)))),
+                None => open,
+            });
         }
         let is_insert = matches!(
             self.tabs[i].scene.session.document.get_entity(handle),
@@ -236,4 +241,36 @@ impl OpenCADStudio {
         }
     }
 
+}
+
+impl OpenCADStudio {
+    /// The attribute editor row (editable attributes, in order) whose text
+    /// lies nearest `click`: each text is taken as its baseline run from the
+    /// insertion point, about 0.7 of a height per character, at mid height.
+    fn attr_row_near(&self, i: usize, handle: document::Handle, click: glam::DVec3) -> Option<usize> {
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(AcadEntityType::Insert(ins)) = doc.get_entity(handle) else {
+            return None;
+        };
+        let meta = crate::app::update::command::block_attr_meta(doc, &ins.block_name);
+        let distance = |a: &document::entities::AttributeEntity| {
+            let (sin, cos) = a.rotation.sin_cos();
+            let dx = click.x - a.insertion_point.x;
+            let dy = click.y - a.insertion_point.y;
+            let along = dx * cos + dy * sin;
+            let across = -dx * sin + dy * cos - 0.5 * a.height;
+            let chars = a.get_value().chars().count().max(1) as f64;
+            let run = 0.7 * a.height * a.width_factor.abs().max(0.01) * chars;
+            let off = (along - along.clamp(0.0, run)).abs();
+            off.hypot(across)
+        };
+        ins.attributes
+            .iter()
+            .filter(|a| {
+                !(a.flags.constant || meta.get(&a.tag).is_some_and(|m| m.constant))
+            })
+            .enumerate()
+            .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+            .map(|(row, _)| row)
+    }
 }

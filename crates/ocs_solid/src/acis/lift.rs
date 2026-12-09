@@ -37,6 +37,13 @@ pub struct Loss {
 }
 
 impl Loss {
+    fn append(&mut self, mut other: Loss) {
+        self.surfaces.append(&mut other.surfaces);
+        self.curves.append(&mut other.curves);
+        self.broken.append(&mut other.broken);
+        self.refusals.append(&mut other.refusals);
+    }
+
     /// Whether the document lifted completely.
     pub fn is_empty(&self) -> bool {
         self.surfaces.is_empty() && self.curves.is_empty() && self.broken.is_empty() && self.refusals.is_empty()
@@ -111,9 +118,47 @@ struct Reader<'d> {
 }
 
 fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss: &mut Loss) -> Option<Lifted> {
+    let mut first = Loss::default();
+    if let Some(lifted) = lift_placed(document, source, at, &mut first, false) {
+        loss.append(first);
+        return Some(lifted);
+    }
+    // A thin body far from the origin can be refused by the assembler where the same body
+    // near it is read (#4533): read it moved near the origin, then move the record back.
+    // ponytail: retries only a refused body; drop once solidcore#3400 is fixed upstream.
+    let mut second = Loss::default();
+    if let Some(lifted) = lift_placed(document, source, at, &mut second, true) {
+        loss.append(second);
+        return Some(lifted);
+    }
+    loss.append(first);
+    None
+}
+
+/// Where a body is read near the origin: its first point placed, rounded to whole units so
+/// that moving by it is exact; `None` at the origin already.
+fn near_origin_shift(document: &SatDocument, source: &SatBody<'_>, place: &Place) -> Option<[f64; 3]> {
+    let lump = SatLump::from_record(resolve(document, source.lump())?)?;
+    let shell = SatShell::from_record(resolve(document, lump.shell())?)?;
+    let face = SatFace::from_record(resolve(document, shell.face())?)?;
+    let first = SatLoop::from_record(resolve(document, face.first_loop())?)?;
+    let coedge = SatCoedge::from_record(resolve(document, first.first_coedge())?)?;
+    let edge = SatEdge::from_record(resolve(document, coedge.edge())?)?;
+    let point = vertex_point(document, resolve(document, edge.start_vertex())?)?;
+    let shift = place.point(point).map(f64::round);
+    (shift.iter().all(|v| v.is_finite()) && shift != [0.0; 3]).then_some(shift)
+}
+
+fn lift_placed(
+    document: &SatDocument,
+    source: &SatBody<'_>,
+    at: Option<u32>,
+    loss: &mut Loss,
+    near_origin: bool,
+) -> Option<Lifted> {
     // The topology is stored in body space; the body's `transform` record places it, applied
     // as the records are read.
-    let place = match resolve(document, source.transform()) {
+    let mut place = match resolve(document, source.transform()) {
         None => Place::NONE,
         Some(record) => match body_placement(record).and_then(|matrix| Place::of(&matrix)) {
             Some(place) => place,
@@ -122,6 +167,13 @@ fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss:
                 return None;
             }
         },
+    };
+    let shift = if near_origin {
+        let shift = near_origin_shift(document, source, &place)?;
+        place.translation = sub(place.translation, shift);
+        Some(shift)
+    } else {
+        None
     };
     let mut reader = Reader {
         document,
@@ -222,12 +274,27 @@ fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss:
         }
     };
     let edge_records = edge_records(&curves, &edge_origins, &solid.brep);
-    Some(Lifted {
-        brep: solid.brep,
-        face_records: solid.face_origin.iter().map(|o| *o as u32).collect(),
-        edge_records,
-        body_record: at,
-    })
+    let face_records: Vec<u32> = solid.face_origin.iter().map(|o| *o as u32).collect();
+    let Some(shift) = shift else {
+        return Some(Lifted { brep: solid.brep, face_records, edge_records, body_record: at });
+    };
+    // Back where the document places it; the move keeps the edges and may reorder faces.
+    let back = crate::model::affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], shift);
+    let (mut brep, faces) = crate::geometry::transformed(&solid.brep, &back)?;
+    if brep.edges.len() != solid.brep.edges.len() {
+        return None;
+    }
+    // Far out, a circle or ellipse label on its NURBS form is not proved again when the record
+    // is opened; the edge stays its exact NURBS, as the kernel reads an unproved label.
+    for edge in &mut brep.edges {
+        if matches!(edge.curve, r::Curve::Circle { .. } | r::Curve::Ellipse { .. }) {
+            if let Some(form) = edge.nurbs.take() {
+                edge.curve = form;
+            }
+        }
+    }
+    let face_records = faces.iter().map(|f| face_records.get(*f as usize).copied()).collect::<Option<_>>()?;
+    Some(Lifted { brep, face_records, edge_records, body_record: at })
 }
 
 #[allow(dead_code)]
@@ -652,8 +719,20 @@ fn read_edge_curve(
             // spline is its domain.
             domain
         } else if apart {
-            let a = parameter_on(&curve, ends[0])?;
-            let b = parameter_on(&curve, ends[1])?;
+            let mut a = parameter_on(&curve, ends[0])?;
+            let mut b = parameter_on(&curve, ends[1])?;
+            // On a closed spline an end on the seam reads as either end of the domain: the
+            // piece starts at the domain's start and ends at its end, or it reads as a piece
+            // over the seam with nothing on one side.
+            if closed {
+                let seam = period * 1e-7;
+                if a >= domain[1] - seam {
+                    a = domain[0];
+                }
+                if b <= domain[0] + seam {
+                    b = domain[1];
+                }
+            }
             if b > a {
                 [a, b]
             } else if closed {
@@ -667,7 +746,6 @@ fn read_edge_curve(
                 [b, a]
             }
         } else {
-            let _ = period;
             return None;
         };
         return Some((curve, interval));

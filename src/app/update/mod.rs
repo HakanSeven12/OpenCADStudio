@@ -1426,6 +1426,9 @@ impl OpenCADStudio {
         if std::mem::take(&mut self.selection_ui.selection_reprompt) && gathering {
             self.command_line.set_step_prompt(None);
         }
+        if self.tabs[self.active_tab].active_cmd.is_none() {
+            self.command_line.claimed = false;
+        }
         self.command_line.set_step_prompt(prompt);
         // Mirror the step's clickable options so they render as buttons (#304).
         let opts = box_step

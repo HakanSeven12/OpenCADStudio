@@ -363,7 +363,11 @@ impl OpenCADStudio {
         let linetype = u64::from_str_radix(border.linetype.trim(), 16)
             .map(document::Handle::new)
             .unwrap_or(document::Handle::NULL);
-        let spacing = crate::entities::common::parse_f64(&border.spacing).filter(|v| *v > 0.0);
+        let spacing = crate::entities::common::parse_prop(
+            &border.spacing,
+            crate::entities::common::PropKind::Length,
+        )
+        .filter(|v| *v > 0.0);
         self.edit_table_cell_style(|cell| {
             for edge in TABLE_GRID_EDGES.iter().copied().filter(|edge| mask & edge != 0) {
                 let data = &mut cell.cell_style;

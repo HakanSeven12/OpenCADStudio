@@ -3363,6 +3363,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Specificare il punto finale dell'asse principale:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Specificare il punto dell'asse minore o tipo mezza lunghezza [maggiore r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Specificare il punto dell'angolo iniziale o digitare i gradi:
+    .isocircle = Isocerchio
+    .ellipse-isocircle-specify-center = ELLIPSE (Isocerchio)  Specificare il centro dell'isocerchio:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Isocerchio)  Specificare il raggio dell'isocerchio:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Isocerchio)  Specificare il diametro dell'isocerchio:
     .ellipse-arc = Arco di ellisse
     .ext-line-color-aci-dimclre = Colore linea esterna ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Spessore linea esterno (DIMLWE)

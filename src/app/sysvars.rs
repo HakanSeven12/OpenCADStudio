@@ -44,6 +44,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_shortcutmenuduration,
     },
     AppVar {
+        names: &["INPUTSEARCHDELAY"],
+        run: setvar_inputsearchdelay,
+    },
+    AppVar {
         names: &["QUAD"],
         run: setvar_quad,
     },
@@ -472,6 +476,27 @@ fn setvar_shortcutmenuduration(
         },
         None => Ok((
             format!("SHORTCUTMENUDURATION = {}", app.prefs.right_click_hold_ms),
+            false,
+        )),
+    }
+}
+
+fn setvar_inputsearchdelay(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value {
+        Some(v) => match v.parse::<u64>() {
+            Ok(ms) if (100..=10_000).contains(&ms) => {
+                app.prefs.input_search_delay_ms = ms;
+                Ok((format!("INPUTSEARCHDELAY = {ms}"), true))
+            }
+            _ => Err("SETVAR: integer from 100 to 10000 required.".into()),
+        },
+        None => Ok((
+            format!("INPUTSEARCHDELAY = {}", app.prefs.input_search_delay_ms),
             false,
         )),
     }

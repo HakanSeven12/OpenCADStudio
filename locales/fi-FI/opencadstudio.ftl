@@ -3363,6 +3363,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Määritä pääakselin päätepiste:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Määritä sivuakselin piste tai tyyppi puolipituus [päär=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Määritä aloituskulmapiste tai tyyppi asteet:
+    .isocircle = Isoympyrä
+    .ellipse-isocircle-specify-center = ELLIPSE (Isoympyrä)  Määritä isoympyrän keskipiste:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Isoympyrä)  Määritä isoympyrän säde:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Isoympyrä)  Määritä isoympyrän halkaisija:
     .ellipse-arc = Ellipsikaari
     .ext-line-color-aci-dimclre = Ulkolinjan väri ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Ulkolinjan paino (DIMLWE)

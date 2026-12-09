@@ -2387,8 +2387,12 @@ impl Primitive {
             // large selection tints it in place instead of re-emitting every
             // wire on the CPU (SELECT ALL: 130-260 ms).
             inner.prepare_highlight_wire_cache(arena_content, vp.draw_depth_generation);
+            // The mask is drawn opaque: the highlight opacity is applied once,
+            // in the composite (`upload_halo`). Drawn at the opacity, a thin
+            // line's anti-aliased edge fell under the mask floor at low
+            // settings and the halo broke into rings and stray dots (#4519).
             let sel_color = if self.selection_effect {
-                Some(self.selection_color)
+                Some(opaque(self.selection_color))
             } else {
                 None
             };
@@ -5597,7 +5601,7 @@ impl Scene {
             }
 
             let tint = if selected {
-                self.display_settings.selection_color
+                opaque(self.display_settings.selection_color)
             } else {
                 WireModel::HOVER
             };
@@ -5648,7 +5652,7 @@ impl Scene {
                                 entity,
                                 content_viewport.then_some(inst.handle),
                             );
-                        wire.color = self.display_settings.selection_color;
+                        wire.color = opaque(self.display_settings.selection_color);
                         wire.selected = true;
                         wire.pattern_length = pattern_length;
                         wire.pattern = pattern;
@@ -7837,4 +7841,10 @@ impl Scene {
             hidden_sig,
         })
     }
+}
+
+/// A highlight colour for the halo mask: full alpha, the opacity setting is
+/// applied by the composite.
+fn opaque([r, g, b, _]: [f32; 4]) -> [f32; 4] {
+    [r, g, b, 1.0]
 }

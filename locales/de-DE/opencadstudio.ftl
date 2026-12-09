@@ -3364,6 +3364,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Endpunkt der Hauptachse angeben:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Kleinachsenpunkt oder Typhalblänge angeben [Hauptachse r=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Startwinkelpunkt oder Typgrad angeben:
+    .isocircle = Isokreis
+    .ellipse-isocircle-specify-center = ELLIPSE (Isokreis)  Mittelpunkt des Isokreises angeben:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Isokreis)  Radius des Isokreises angeben:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Isokreis)  Durchmesser des Isokreises angeben:
     .ellipse-arc = Ellipsenbogen
     .ext-line-color-aci-dimclre = ACI-Farbe der Maßhilfslinie (DIMCLRE)
     .ext-line-weight-dimlwe = Linienstärke der Maßhilfslinie (DIMLWE)

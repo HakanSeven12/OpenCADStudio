@@ -344,6 +344,9 @@ pub struct UserSettings {
     /// Hold duration that turns a time-sensitive right-click into the menu,
     /// in milliseconds (SHORTCUTMENUDURATION, 100..=1000).
     pub right_click_hold_ms: i32,
+    /// How long after a key the command line waits before it lists the
+    /// matching commands, in milliseconds (INPUTSEARCHDELAY, 100..=10000).
+    pub input_search_delay_ms: u64,
     /// Whether the Quad cursor menu exists at all (F12, the status-bar QUAD
     /// field, `SETVAR QUAD`). Off by default: with a target present the quad
     /// takes over the right-click, so existing users keep their habit until
@@ -1018,6 +1021,7 @@ impl Default for UserSettings {
             double_click_block_attedit: true,
             right_click_mode: RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
+            input_search_delay_ms: 300,
             // The quad is opt-in in v1 (see the run of `quad_*` fields); when
             // it is on, every trigger except command-launch ships enabled,
             // and the layout matches the commercial default of 6 columns.

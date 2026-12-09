@@ -4,8 +4,8 @@ use glam::DVec3;
 use ocs_geom::space::{HelixCurve, HelixDirection, NurbsCurve3, Vec3};
 
 use crate::entities::common::{
-    center_grip, edit_prop as edit, format_angle, format_length, parse_prop, ro_prop as ro,
-    square_grip, PropKind,
+    center_grip, edit_factor_prop as edit_factor, edit_prop as edit, format_angle, format_length,
+    parse_prop, ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::traits::{Grippable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -253,7 +253,7 @@ fn properties(helix: &Helix) -> Vec<PropSection> {
                 &constraint_options,
             ),
             edit(t!("Height").as_ref(), "height", height),
-            edit(t!("Turns").as_ref(), "turns", helix.turns),
+            edit_factor(t!("Turns").as_ref(), "turns", helix.turns),
             edit(t!("Turn height").as_ref(), "turn_height", helix.turn_height),
             edit(
                 t!("Base radius").as_ref(),

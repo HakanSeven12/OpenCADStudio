@@ -4809,6 +4809,7 @@ mod tests {
             edge_vert_colors: Vec::new(),
             curved_gens: Default::default(),
             metrics: Default::default(),
+            face_centers: None,
             world_aabb: [0.0; 4],
             z_aabb: [0.0; 2],
             instance_source: None,

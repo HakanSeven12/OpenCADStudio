@@ -3369,6 +3369,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Chỉ định điểm cuối trục lớn:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Chỉ định điểm góc đầu hoặc nhập số độ:
+    .isocircle = Đường tròn đẳng cự
+    .ellipse-isocircle-specify-center = ELLIPSE (Đường tròn đẳng cự)  Chỉ định tâm đường tròn đẳng cự:
+    .ellipse-isocircle-specify-radius = ELLIPSE (Đường tròn đẳng cự)  Chỉ định bán kính đường tròn đẳng cự:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (Đường tròn đẳng cự)  Chỉ định đường kính đường tròn đẳng cự:
     .ellipse-arc = Cung elip
     .ext-line-color-aci-dimclre = Màu đường gióng ACI (DIMCLRE)
     .ext-line-weight-dimlwe = Độ dày đường gióng (DIMLWE)

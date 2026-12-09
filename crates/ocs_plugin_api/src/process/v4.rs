@@ -44,6 +44,14 @@ fn park_bounded<T>(queue: &Mutex<VecDeque<T>>, cap: usize, what: &str, item: T) 
 /// and the connection dies honestly instead of growing without bound.
 const MAX_DEFERRED_REQUESTS: usize = 256;
 
+/// Whether a plugin request stamped with `tab_id` is served while the host
+/// is on `current_tab_id`. `GetTabId` names no drawing, so any tab serves it
+/// (#4511: a keepalive parked as foreign deadlocked the next dispatch).
+fn serves_on_tab(tab_id: Option<u64>, payload: &PluginRequest, current_tab_id: u64) -> bool {
+    matches!(payload, PluginRequest::GetTabId)
+        || tab_id.is_none_or(|request_tab| request_tab == current_tab_id)
+}
+
 /// Maximum plugin requests served per `drain_requests` tick: bounds one
 /// host frame's plugin work; the rest stay queued for the next tick.
 const MAX_REQUESTS_PER_DRAIN: usize = 256;
@@ -248,6 +256,8 @@ impl V4Connection {
             }
         }
 
+        self.answer_parked(host, on_start_interactive)?;
+
         {
             let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
             let stream = writer.as_mut().ok_or_else(|| {
@@ -324,11 +334,7 @@ impl V4Connection {
                     // while paused in an interactive debugger).
                     deadline = Instant::now() + timeout;
                     let current_tab_id = host.tab_id();
-                    if matches!(*payload, PluginRequest::GetTabId)
-                        || tab_id.is_none_or(|request_tab| {
-                            request_tab == current_tab_id || current_tab_id == 0
-                        })
-                    {
+                    if serves_on_tab(tab_id, &payload, current_tab_id) || current_tab_id == 0 {
                         self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
                     } else {
                         // Deferring here causes a cycle: the runner waits for this
@@ -336,28 +342,7 @@ impl V4Connection {
                         // holds call_lock and blocks drain_requests from servicing
                         // the deferred queue. Wrong-tab execution is forbidden, so
                         // refuse the nested request and let the runner proceed.
-                        let requested_tab =
-                            tab_id.expect("an unserviceable foreign-tab request has a tab id");
-                        let response = PluginResponse::Error(format!(
-                            "nested plugin request for tab {requested_tab} cannot be served inline \
-                             while the host dispatches to tab {current_tab_id}; send it again \
-                             after that dispatch returns"
-                        ));
-                        let mut writer =
-                            self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
-                        let stream = writer.as_mut().ok_or_else(|| {
-                            PluginError::Io(std::io::Error::new(
-                                std::io::ErrorKind::NotConnected,
-                                "V4 connection is shut down",
-                            ))
-                        })?;
-                        send(
-                            stream,
-                            &HostToPluginV4::Response {
-                                id: rid,
-                                payload: response,
-                            },
-                        )?;
+                        self.refuse_foreign_tab(rid, tab_id, current_tab_id)?;
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -382,6 +367,65 @@ impl V4Connection {
                 }
             }
         }
+    }
+
+    /// Answer the requests `drain_requests` parked for another tab before
+    /// the host waits on this connection (#4511): the runner may block on one
+    /// before it reads the new request, and nothing serves the parked queue
+    /// while the host waits. Each is answered as a nested request is.
+    #[allow(clippy::result_large_err)]
+    fn answer_parked(
+        &self,
+        host: &mut dyn HostApi,
+        on_start_interactive: &mut dyn FnMut(u64),
+    ) -> Result<(), PluginError> {
+        let parked: Vec<_> = self
+            .deferred
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .collect();
+        for (rid, tab_id, payload) in parked {
+            let current_tab_id = host.tab_id();
+            if serves_on_tab(tab_id, &payload, current_tab_id) || current_tab_id == 0 {
+                self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
+            } else {
+                self.refuse_foreign_tab(rid, tab_id, current_tab_id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Answer a request stamped with another tab than the one the host
+    /// serves with an error, so the runner goes on instead of waiting.
+    #[allow(clippy::result_large_err)]
+    fn refuse_foreign_tab(
+        &self,
+        rid: u64,
+        tab_id: Option<u64>,
+        current_tab_id: u64,
+    ) -> Result<(), PluginError> {
+        let requested_tab = tab_id.expect("an unserviceable foreign-tab request has a tab id");
+        let response = PluginResponse::Error(format!(
+            "nested plugin request for tab {requested_tab} cannot be served inline \
+             while the host dispatches to tab {current_tab_id}; send it again \
+             after that dispatch returns"
+        ));
+        let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let stream = writer.as_mut().ok_or_else(|| {
+            PluginError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "V4 connection is shut down",
+            ))
+        })?;
+        send(
+            stream,
+            &HostToPluginV4::Response {
+                id: rid,
+                payload: response,
+            },
+        )?;
+        Ok(())
     }
 
     /// Whether a dispatch runs without the host waiting for it.
@@ -487,6 +531,10 @@ impl V4Connection {
                 return Ok(Some(payload));
             }
         }
+        if let Err(e) = self.answer_parked(host, on_start_interactive) {
+            self.end_detached();
+            return Err(e);
+        }
         let incoming = self.incoming.lock().unwrap_or_else(|e| e.into_inner());
         let mut served = 0usize;
         let turn = Instant::now();
@@ -530,11 +578,7 @@ impl V4Connection {
                     served += 1;
                     state.deadline = Instant::now() + state.timeout;
                     let current_tab_id = host.tab_id();
-                    if matches!(*payload, PluginRequest::GetTabId)
-                        || tab_id.is_none_or(|request_tab| {
-                            request_tab == current_tab_id || current_tab_id == 0
-                        })
-                    {
+                    if serves_on_tab(tab_id, &payload, current_tab_id) || current_tab_id == 0 {
                         if let Err(e) =
                             self.respond_to_plugin_request(host, rid, payload, on_start_interactive)
                         {
@@ -643,7 +687,7 @@ impl V4Connection {
             let mut deferred = self.deferred.lock().unwrap_or_else(|e| e.into_inner());
             let mut waiting = VecDeque::new();
             while let Some((id, tab_id, payload)) = deferred.pop_front() {
-                if tab_id.is_none_or(|request_tab| request_tab == current_tab_id) {
+                if serves_on_tab(tab_id, &payload, current_tab_id) {
                     ready.push_back((id, payload));
                 } else {
                     waiting.push_back((id, tab_id, payload));
@@ -671,7 +715,7 @@ impl V4Connection {
                     payload,
                 }) => {
                     served += 1;
-                    if tab_id.is_none_or(|request_tab| request_tab == current_tab_id) {
+                    if serves_on_tab(tab_id, &payload, current_tab_id) {
                         self.respond_to_plugin_request(host, id, payload, on_start_interactive)?;
                     } else {
                         park_bounded(

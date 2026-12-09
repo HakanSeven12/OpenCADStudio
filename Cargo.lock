@@ -4976,6 +4976,7 @@ dependencies = [
  "image",
  "js-sys",
  "kurbo 0.13.1",
+ "libc",
  "log",
  "lopdf",
  "objc2 0.5.3",

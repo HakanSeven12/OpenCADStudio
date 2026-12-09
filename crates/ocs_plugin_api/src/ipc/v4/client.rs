@@ -495,7 +495,11 @@ impl PluginRequestSender for V4PluginRequestSender {
                 operation: crate::host::TableOperation::DrawingOpen { .. }
             }
         );
-        let response = send_plugin_request(&self.shared, Some(self.tab_id.load(Ordering::Relaxed)), req)
+        // GetTabId names no drawing: unstamped, a host parking foreign-tab
+        // requests never parks it (#4511).
+        let tab_id = (!matches!(req, PluginRequest::GetTabId))
+            .then(|| self.tab_id.load(Ordering::Relaxed));
+        let response = send_plugin_request(&self.shared, tab_id, req)
             .map_err(|e| PluginRequestError(e.to_string()))?;
         if opens && matches!(response, PluginResponse::TableResult(Ok(_))) {
             // The opened drawing is the active tab: an unstamped request is

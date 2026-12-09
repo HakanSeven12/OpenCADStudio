@@ -86,6 +86,80 @@ pub fn set_textfill(on: bool) {
     }
 }
 
+/// The glyph entries of the process-wide atlas that one thread has used,
+/// with the atlas generation they belong to. Entries never change once
+/// baked until the atlas resets (which bumps the generation), so a thread
+/// answers its own lookups and locks the atlas only for a glyph it has not
+/// seen: with the lock taken for every text, tessellating a drawing full of
+/// text on all cores ran on little more than one. A thread keeps its copy
+/// for its life, at most the atlas's entries (a few MB for a drawing with
+/// thousands of CJK glyphs).
+#[derive(Default)]
+struct ThreadEntries {
+    generation: u64,
+    solid_uv: Option<[f32; 2]>,
+    families: HashMap<String, HashMap<(char, bool), Option<AtlasEntry>>>,
+}
+
+thread_local! {
+    static THREAD_ENTRIES: std::cell::RefCell<ThreadEntries> =
+        std::cell::RefCell::new(ThreadEntries::default());
+}
+
+impl ThreadEntries {
+    /// Drops the copies when the atlas has reset since they were taken.
+    fn follow(&mut self, generation: u64) {
+        if self.generation != generation {
+            self.families.clear();
+            self.solid_uv = None;
+            self.generation = generation;
+        }
+    }
+}
+
+/// [`GlyphAtlas::get_or_insert`] on the process-wide atlas, answered from
+/// this thread's copy of the entries when it has the glyph (see
+/// [`ThreadEntries`]). `None` also when the atlas lock is poisoned.
+pub fn shared_entry(family: &str, ch: char, bold: bool) -> Option<AtlasEntry> {
+    THREAD_ENTRIES.with(|entries| {
+        let mut entries = entries.borrow_mut();
+        entries.follow(generation());
+        if let Some(entry) = entries.families.get(family).and_then(|glyphs| glyphs.get(&(ch, bold))) {
+            return *entry;
+        }
+        let entry = {
+            let mut atlas = text_atlas().lock().ok()?;
+            // Read under the lock: a reset bumps it while holding the lock.
+            entries.follow(generation());
+            atlas.get_or_insert(family, ch, bold)
+        };
+        entries
+            .families
+            .entry(family.to_string())
+            .or_default()
+            .insert((ch, bold), entry);
+        entry
+    })
+}
+
+/// [`GlyphAtlas::solid_uv`] of the process-wide atlas, from this thread's
+/// copy (see [`ThreadEntries`]).
+pub fn shared_solid_uv() -> [f32; 2] {
+    THREAD_ENTRIES.with(|entries| {
+        let mut entries = entries.borrow_mut();
+        entries.follow(generation());
+        if let Some(uv) = entries.solid_uv {
+            return uv;
+        }
+        let Ok(atlas) = text_atlas().lock() else {
+            return [0.0, 0.0];
+        };
+        let uv = atlas.solid_uv();
+        entries.solid_uv = Some(uv);
+        uv
+    })
+}
+
 pub fn reset_font_entries() {
     if let Ok(mut atlas) = text_atlas().lock() {
         atlas.reset();

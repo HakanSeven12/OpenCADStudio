@@ -326,12 +326,14 @@ impl OpenCADStudio {
             }
             StatusBarMsg::ToggleIsometricDrafting => {
                 self.prefs.isometric_drafting = !self.prefs.isometric_drafting;
+                self.sync_iso_axes();
                 self.persist_settings_if_changed();
                 Task::none()
             }
             StatusBarMsg::SetIsoPlane(plane) => {
                 self.prefs.isometric_drafting = true;
                 self.prefs.iso_plane = plane;
+                self.sync_iso_axes();
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -344,6 +346,7 @@ impl OpenCADStudio {
                 self.command_line.push_output(
                     crate::tf!("Isometric plane: {}.", self.prefs.iso_plane.label()).as_ref(),
                 );
+                self.sync_iso_axes();
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -951,6 +954,12 @@ impl OpenCADStudio {
                             .push_error(error["error"].as_str().unwrap_or("template")),
                     }
                 }
+                // Open on the drawing limits (ZOOM All), so the origin sits
+                // at the lower left as in a new drawing elsewhere (#4517).
+                self.tabs[idx].scene.fit_all_with_limits();
+                // The opening view is not an edit.
+                self.tabs[idx].scene.sync_camera_to_document();
+                self.tabs[idx].last_synced_camera_gen = self.tabs[idx].scene.epochs.camera_generation;
                 Task::none()
             }
             TabMsg::Switch(idx) => {

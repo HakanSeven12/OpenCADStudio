@@ -795,13 +795,39 @@ impl OpenCADStudio {
             self.tabs[i].xref_stat_cache.remove(key);
         }
         crate::scene::model::image_model::clear_image_cache();
-        self.post_ref_op(i);
+        self.post_image_ref_op(i);
     }
 
-    pub(crate) fn post_ref_op(&mut self, i: usize) {
-        // An image path set since the drawing opened is stored as written
-        // (often relative): resolve it against the drawing's folder, as
-        // opening does, inside the step that changed it.
+    /// [`Self::post_ref_op`] for a change that touches raster images only
+    /// (an image's path, an image reload): the image models are rebuilt and
+    /// the reference report follows, but the drawing's hatches and meshes,
+    /// which no image change reaches, are left as they are. On a large
+    /// drawing their rebuild is most of the wait.
+    pub(crate) fn post_image_ref_op(&mut self, i: usize) {
+        self.resolve_image_paths(i);
+        let tab = &mut self.tabs[i];
+        let unloaded = &tab.xref_unloaded;
+        let hidden = |entity: &document::EntityType| match entity {
+            document::EntityType::RasterImage(image) => image
+                .definition_handle
+                .is_some_and(|key| unloaded.is_unloaded(key.value())),
+            document::EntityType::Underlay(underlay) => {
+                unloaded.is_unloaded(underlay.definition_handle.value())
+            }
+            _ => false,
+        };
+        tab.scene.refresh_images_in_place(hidden);
+        self.tabs[i].dirty = true;
+        self.refresh_xref_report(i);
+        if i == self.active_tab {
+            self.refresh_properties();
+        }
+    }
+
+    /// An image path set since the drawing opened is stored as written
+    /// (often relative): resolve it against the drawing's folder, as
+    /// opening does, inside the step that changed it.
+    fn resolve_image_paths(&mut self, i: usize) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let base_dir = self.tabs[i]
@@ -814,10 +840,10 @@ impl OpenCADStudio {
                 base_dir.as_deref(),
             );
         }
-        if let Some(session) = &self.tabs[i].ifccad_session {
-            session.invalidate_source_generation();
-        }
-        self.tabs[i].scene.populate_hatches_from_document();
+    }
+
+    /// Rebuild the image models, leaving out the images unloaded this session.
+    fn populate_shown_images(&mut self, i: usize) {
         self.tabs[i].scene.populate_images_from_document();
         // Image/PDF unload is intentionally session-only (the file formats do
         // not persist an unloaded bit), so keep their source entities but
@@ -848,6 +874,15 @@ impl OpenCADStudio {
         for handle in hidden_images {
             self.tabs[i].scene.models.images.remove(&handle);
         }
+    }
+
+    pub(crate) fn post_ref_op(&mut self, i: usize) {
+        self.resolve_image_paths(i);
+        if let Some(session) = &self.tabs[i].ifccad_session {
+            session.invalidate_source_generation();
+        }
+        self.tabs[i].scene.populate_hatches_from_document();
+        self.populate_shown_images(i);
         self.tabs[i].scene.populate_meshes_from_document();
         // A reload re-links dimensions to the freshly merged xref copies;
         // touching those copies re-measures the dimensions from them.

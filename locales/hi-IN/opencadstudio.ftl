@@ -3352,6 +3352,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC प्रमुख अक्ष समापन बिंदु निर्दिष्ट करें:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC लघु अक्ष बिंदु या प्रकार अर्ध-लंबाई निर्दिष्ट करें [अंजूर r = __ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC प्रारंभ कोण बिंदु या प्रकार की डिग्री निर्दिष्ट करें:
+    .isocircle = आइसोसर्कल
+    .ellipse-isocircle-specify-center = ELLIPSE (आइसोसर्कल)  आइसोसर्कल का केंद्र निर्दिष्ट करें:
+    .ellipse-isocircle-specify-radius = ELLIPSE (आइसोसर्कल)  आइसोसर्कल की त्रिज्या निर्दिष्ट करें:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (आइसोसर्कल)  आइसोसर्कल का व्यास निर्दिष्ट करें:
     .ellipse-arc = दीर्घवृत्तीय चाप
     .ext-line-color-aci-dimclre = एक्सटेंशन लाइन का ACI रंग (DIMCLRE)
     .ext-line-weight-dimlwe = एक्स्ट लाइन वजन (DIMLWE)

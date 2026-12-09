@@ -295,7 +295,7 @@ struct RegionPrintTile {
 }
 
 /// Longest side of one region print tile, in output pixels.
-const REGION_PRINT_TILE: u32 = 2048;
+const REGION_PRINT_TILE: u32 = 1024;
 /// Most output pixels of the box of one region-decoded placement on one sheet; past it
 /// the plot takes a lower resolution for that image.
 const REGION_PRINT_MAX_PIXELS: f64 = 256.0 * 1024.0 * 1024.0;
@@ -329,11 +329,54 @@ fn box_meets_triangle([l, b, r, t]: [f64; 4], tri: [[f64; 2]; 3]) -> bool {
     })
 }
 
+/// Whether the box `[l, b, r, t]` and the closed ring `ring` (any simple
+/// polygon, convex or not) share a point.
+fn box_meets_ring([l, b, r, t]: [f64; 4], ring: &[[f64; 2]]) -> bool {
+    let inside_box = |p: &[f64; 2]| p[0] >= l && p[0] <= r && p[1] >= b && p[1] <= t;
+    if ring.iter().any(inside_box) {
+        return true;
+    }
+    // A box corner inside the ring (even-odd rule): the box lies in it.
+    let (cx, cy) = (l, b);
+    let mut inside = false;
+    for i in 0..ring.len() {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        if (p[1] > cy) != (q[1] > cy) && cx < (q[0] - p[0]) * (cy - p[1]) / (q[1] - p[1]) + p[0] {
+            inside = !inside;
+        }
+    }
+    if inside {
+        return true;
+    }
+    // An edge of the ring crossing the box (Liang–Barsky).
+    (0..ring.len()).any(|i| {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+        for (den, num) in [(-dx, p[0] - l), (dx, r - p[0]), (-dy, p[1] - b), (dy, t - p[1])] {
+            if den == 0.0 {
+                if num < 0.0 {
+                    return false;
+                }
+            } else {
+                let k = num / den;
+                if den < 0.0 {
+                    t0 = t0.max(k);
+                } else {
+                    t1 = t1.min(k);
+                }
+            }
+        }
+        t0 <= t1
+    })
+}
+
 /// The tiles a region-decoded placement is read in for a plot at `target_dpi`: the part
 /// of the image inside its clip, the plot's clips and the plot window, at the
 /// plot resolution up to the file's own pixels, cut in tiles of at most
-/// [`REGION_PRINT_TILE`] pixels; tiles wholly outside the image's clip are left
-/// out, so a clip along a diagonal route reads only the strip. `None` when
+/// [`REGION_PRINT_TILE`] pixels; tiles wholly outside the image's clip, a plot
+/// clip or the plot window are left out, so a clip along a diagonal route
+/// reads only the strip. `None` when
 /// the image has no region decoder or the plot needs no more pixels than it already has.
 fn region_print_tiles(
     plot: &PlotImage,
@@ -428,6 +471,16 @@ fn region_print_tiles(
             std::array::from_fn(|i| [f64::from(tri[i].uv[0]), 1.0 - f64::from(tri[i].uv[1])])
         })
         .collect();
+    // The plot's clips and window in the same UV: a tile only inside their
+    // boxes but outside them (a diagonal strip in a sheet's viewport) is not
+    // read.
+    let rings: Vec<Vec<[f64; 2]>> = plot
+        .clips
+        .iter()
+        .map(Vec::as_slice)
+        .chain(plot_window.as_ref().map(|p| &p[..]))
+        .map(|ring| ring.iter().copied().map(uv).collect())
+        .collect();
     // File pixels per output pixel along each axis.
     let (step_x, step_y) = (
         f64::from(width) / f64::from(out_w),
@@ -457,6 +510,7 @@ fn region_print_tiles(
             if !triangles
                 .iter()
                 .any(|tri| box_meets_triangle([l, b, r, t], *tri))
+                || !rings.iter().all(|ring| box_meets_ring([l, b, r, t], ring))
             {
                 continue;
             }
@@ -1753,6 +1807,9 @@ fn append_pdf_page(
         let mut alpha_states: std::collections::HashMap<u8, ExtendedGraphicsStateId> =
             std::collections::HashMap::new();
         let mut item_state_open = false;
+        // The viewport clip in force: consecutive objects of one viewport
+        // share one `q clip W* n … Q` instead of each restating the clip.
+        let mut open_clip: Option<std::sync::Arc<[[f32; 2]]>> = None;
 
         for (_, _, _, item) in draw_items {
             if item_state_open {
@@ -1793,6 +1850,26 @@ fn append_pdf_page(
                 }
                 (table, _) => table,
             };
+            let viewport_clip = match &item {
+                DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
+                    w.plot_clip.clone()
+                }
+                _ => None,
+            };
+            let same_clip = match (&viewport_clip, &open_clip) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b) || a[..] == b[..],
+                (None, None) => true,
+                _ => false,
+            };
+            if open_clip.is_some() && (!same_clip || layer != open_layer) {
+                ops.push(Op::RestoreGraphicsState);
+                open_clip = None;
+                last_color = None;
+                last_lw = None;
+                last_cap = None;
+                last_join = None;
+                last_dash = None;
+            }
             if layer != open_layer {
                 if open_layer.is_some() {
                     ops.push(Op::EndLayer);
@@ -1816,19 +1893,10 @@ fn append_pdf_page(
                 DrawItem::Hatch(h) if h.name != "WIPEOUT_FILL" => Some(h.color[3]),
                 _ => None,
             };
-            let viewport_clip = match &item {
-                DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
-                    w.plot_clip.as_deref()
-                }
-                _ => None,
-            };
             let alpha = object_alpha(alpha, options);
-            if viewport_clip.is_some() || alpha.is_some() {
+            if let (Some(ring), None) = (viewport_clip, &open_clip) {
                 ops.push(Op::SaveGraphicsState);
-                item_state_open = true;
-            }
-            if let Some(ring) = viewport_clip {
-                let ring = ring
+                let points = ring
                     .iter()
                     .map(|&[x, y]| {
                         [
@@ -1837,7 +1905,12 @@ fn append_pdf_page(
                         ]
                     })
                     .collect();
-                clip_path(&mut ops, vec![ring]);
+                clip_path(&mut ops, vec![points]);
+                open_clip = Some(ring);
+            }
+            if alpha.is_some() {
+                ops.push(Op::SaveGraphicsState);
+                item_state_open = true;
             }
             if let Some(alpha) = alpha {
                 let gs = alpha_states
@@ -2266,6 +2339,9 @@ fn append_pdf_page(
             flush_stroke(&mut ops, &segment, dot_radius, line_step, chain);
         }
         if item_state_open {
+            ops.push(Op::RestoreGraphicsState);
+        }
+        if open_clip.is_some() {
             ops.push(Op::RestoreGraphicsState);
         }
         if open_layer.is_some() {
@@ -4641,6 +4717,45 @@ mod tests {
             }
             assert!(render_plot_pdf_bytes(std::slice::from_ref(&page), None).is_err());
         }
+    }
+
+    /// Objects drawn through one viewport share one clip: the clip path is
+    /// written once for the run, not once per object, and a different clip
+    /// or no clip ends it.
+    #[test]
+    fn a_viewport_clip_is_written_once_for_its_objects() {
+        let clip: std::sync::Arc<[[f32; 2]]> =
+            std::sync::Arc::from(vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]]);
+        let other: std::sync::Arc<[[f32; 2]]> =
+            std::sync::Arc::from(vec![[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]]);
+        let wire = |y: f32, depth: f32, ring: Option<&std::sync::Arc<[[f32; 2]]>>| {
+            let mut wire = WireModel::solid(
+                "126".into(),
+                vec![[10.0, y, 0.0], [30.0, y, 0.0]],
+                WireModel::WHITE,
+                false,
+            );
+            wire.plot_clip = ring.cloned();
+            PlotWire {
+                wire,
+                draw_depth: depth,
+            }
+        };
+        let page = test_page(vec![
+            wire(10.0, 0.1, Some(&clip)),
+            wire(20.0, 0.2, Some(&clip)),
+            wire(30.0, 0.3, Some(&clip)),
+            wire(40.0, 0.4, Some(&other)),
+            wire(50.0, 0.5, None),
+        ]);
+        let text = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
+        let clips = text.split_whitespace().filter(|op| *op == "W*").count();
+        assert_eq!(clips, 2, "{text}");
+        let saves = text.split_whitespace().filter(|op| *op == "q").count();
+        let restores = text.split_whitespace().filter(|op| *op == "Q").count();
+        assert_eq!(saves, restores, "{text}");
+        let strokes = text.split_whitespace().filter(|op| *op == "S").count();
+        assert_eq!(strokes, 5, "{text}");
     }
 
     #[test]

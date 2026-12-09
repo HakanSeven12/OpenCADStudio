@@ -145,6 +145,12 @@ pub fn tessellate_sat(
             }
         }
     }
+    // What snapping asks of the body ([`crate::entities::solid3d::acis_record`]'s one whole
+    // body), kept now: reading it again for every solid on open took longer than the meshing.
+    set.face_centers = Some(match bodies.as_slice() {
+        [single] if loss.is_empty() => solid_model::face_centers(&single.brep).into(),
+        _ => std::sync::Arc::from([]),
+    });
     set.curved_gens = curved_gens.into();
     if edge_colors.iter().any(Option::is_some) {
         set.edge_vert_colors = edge_colors;

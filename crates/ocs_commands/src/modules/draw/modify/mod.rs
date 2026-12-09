@@ -1,4 +1,5 @@
 pub mod align;
+pub mod fit_transform;
 pub mod array;
 pub mod array_grip;
 pub mod arrayedit;

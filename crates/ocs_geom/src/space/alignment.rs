@@ -1,4 +1,5 @@
-//! Rigid placement from one, two, or three corresponding point pairs.
+//! Rigid placement from one, two, or three corresponding point pairs, and
+//! plan transformations fitted to many.
 
 use super::Vec3;
 
@@ -128,9 +129,113 @@ pub fn align_point_pairs(
     matrix.iter().flatten().all(|v| v.is_finite()).then_some(matrix)
 }
 
+/// A plan (XY) transformation fitted to any number of point pairs by least
+/// squares: Helmert (move, rotate, one scale; two pairs or more) or affine
+/// (a scale per axis and shear too; three pairs or more, not in a line).
+/// Returns the row-major matrix, which leaves Z alone, and each pair's
+/// residual (target minus transformed source) in XY. `None` for too few,
+/// nonfinite or degenerate pairs.
+pub fn fit_point_pairs_2d(
+    source: &[[f64; 2]],
+    target: &[[f64; 2]],
+    affine: bool,
+) -> Option<([[f64; 4]; 4], Vec<[f64; 2]>)> {
+    let n = source.len();
+    if n != target.len() || n < if affine { 3 } else { 2 }
+        || source.iter().chain(target).flatten().any(|v| !v.is_finite())
+    {
+        return None;
+    }
+    let mean = |points: &[[f64; 2]]| {
+        let sum = points.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+        [sum[0] / n as f64, sum[1] / n as f64]
+    };
+    let (cs, ct) = (mean(source), mean(target));
+    let pairs = source.iter().zip(target).map(|(s, t)| ([s[0] - cs[0], s[1] - cs[1]], [t[0] - ct[0], t[1] - ct[1]]));
+    // Row-major 2x2 linear part.
+    let linear = if affine {
+        // Normal equations, the same for both output rows.
+        let (mut xx, mut xy, mut yy, mut xu, mut yu, mut xv, mut yv) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for ([x, y], [u, v]) in pairs {
+            (xx, xy, yy) = (xx + x * x, xy + x * y, yy + y * y);
+            (xu, yu, xv, yv) = (xu + x * u, yu + y * u, xv + x * v, yv + y * v);
+        }
+        let det = xx * yy - xy * xy;
+        if det.abs() <= 1e-12 * (xx * yy).max(1e-300) {
+            return None;
+        }
+        [
+            [(xu * yy - yu * xy) / det, (yu * xx - xu * xy) / det],
+            [(xv * yy - yv * xy) / det, (yv * xx - xv * xy) / det],
+        ]
+    } else {
+        let (mut ss, mut a, mut b) = (0.0, 0.0, 0.0);
+        for ([x, y], [u, v]) in pairs {
+            ss += x * x + y * y;
+            a += x * u + y * v;
+            b += x * v - y * u;
+        }
+        if ss <= 1e-24 {
+            return None;
+        }
+        let (a, b) = (a / ss, b / ss);
+        [[a, -b], [b, a]]
+    };
+    let tx = ct[0] - linear[0][0] * cs[0] - linear[0][1] * cs[1];
+    let ty = ct[1] - linear[1][0] * cs[0] - linear[1][1] * cs[1];
+    let matrix = [
+        [linear[0][0], linear[0][1], 0.0, tx],
+        [linear[1][0], linear[1][1], 0.0, ty],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    if !matrix.iter().flatten().all(|v| v.is_finite()) {
+        return None;
+    }
+    let residuals = source
+        .iter()
+        .zip(target)
+        .map(|(s, t)| {
+            [
+                t[0] - (matrix[0][0] * s[0] + matrix[0][1] * s[1] + tx),
+                t[1] - (matrix[1][0] * s[0] + matrix[1][1] * s[1] + ty),
+            ]
+        })
+        .collect();
+    Some((matrix, residuals))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan_fits_recover_helmert_and_affine_and_spread_the_error() {
+        // Scale 2, a quarter turn, then (10, 5): every pair exact.
+        let source = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [2.0, 3.0]];
+        let helmert = |p: [f64; 2]| [10.0 - 2.0 * p[1], 5.0 + 2.0 * p[0]];
+        let target = source.map(helmert);
+        let (m, residuals) = fit_point_pairs_2d(&source, &target, false).unwrap();
+        assert!((m[0][0]).abs() < 1e-12 && (m[1][0] - 2.0).abs() < 1e-12 && (m[0][3] - 10.0).abs() < 1e-12);
+        assert!(residuals.iter().flatten().all(|r| r.abs() < 1e-12));
+        // A shear Helmert cannot take: affine fits it exactly.
+        let sheared = source.map(|p| [p[0] + 0.5 * p[1], 3.0 * p[1]]);
+        let (_, off) = fit_point_pairs_2d(&source, &sheared, false).unwrap();
+        assert!(off.iter().flatten().any(|r| r.abs() > 0.1));
+        let (m, exact) = fit_point_pairs_2d(&source, &sheared, true).unwrap();
+        assert!((m[0][1] - 0.5).abs() < 1e-12 && (m[1][1] - 3.0).abs() < 1e-12);
+        assert!(exact.iter().flatten().all(|r| r.abs() < 1e-12));
+        // One pair off by 0.3 in X: the error is spread, summing to zero.
+        let mut noisy = target;
+        noisy[3][0] += 0.3;
+        let (_, spread) = fit_point_pairs_2d(&source, &noisy, false).unwrap();
+        assert!(spread.iter().map(|r| r[0]).sum::<f64>().abs() < 1e-9);
+        assert!(spread[3][0] > 0.0 && spread[3][0] < 0.3);
+        // Too few or collinear pairs.
+        assert!(fit_point_pairs_2d(&source[..1], &target[..1], false).is_none());
+        let line = [[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]];
+        assert!(fit_point_pairs_2d(&line, &line, true).is_none());
+    }
 
     #[test]
     fn three_pairs_map_a_spatial_frame() {

@@ -629,12 +629,13 @@ pub fn format_architectural(
     let whole = rem / denom;
     let frac_str = format_fraction_component(&reduce_fraction(rem % denom, denom), dimfrac);
 
-    // DIMZIN feet/inch suppression:
+    // DIMZIN feet/inch suppression, in its low two bits (4 and 8 are the
+    // decimal flags):
     //   0 suppress zero feet & zero inches, 1 include both,
     //   2 include zero feet / suppress zero inches,
     //   3 suppress zero feet / include zero inches.
-    let suppress_zero_feet = zin == 0 || zin == 3;
-    let suppress_zero_inches = zin == 0 || zin == 2;
+    let suppress_zero_feet = matches!(zin & 3, 0 | 3);
+    let suppress_zero_inches = matches!(zin & 3, 0 | 2);
     let feet_zero = feet == 0;
     let inches_zero = whole == 0 && frac_str.is_empty();
     let show_feet = !feet_zero || !suppress_zero_feet;
@@ -728,7 +729,7 @@ pub fn format_angular_value(measurement_deg: f64, style: Option<&DimStyle>) -> S
         // 2 = Gradians
         2 => {
             let g = measurement_deg / 0.9;
-            let raw = format!("{:.*}", adec, g);
+            let raw = decimal_text(g, adec);
             format!(
                 "{}g",
                 swap_decimal_sep(
@@ -740,7 +741,7 @@ pub fn format_angular_value(measurement_deg: f64, style: Option<&DimStyle>) -> S
         // 3 = Radians
         3 => {
             let r = measurement_deg.to_radians();
-            let raw = format!("{:.*}", adec, r);
+            let raw = decimal_text(r, adec);
             format!(
                 "{}r",
                 swap_decimal_sep(
@@ -753,7 +754,7 @@ pub fn format_angular_value(measurement_deg: f64, style: Option<&DimStyle>) -> S
         4 => format_surveyor(measurement_deg, adec, azin, decimal_separator),
         // 0 or unknown = Decimal Degrees
         _ => {
-            let raw = format!("{:.*}", adec, measurement_deg);
+            let raw = decimal_text(measurement_deg, adec);
             format!(
                 "{}°",
                 swap_decimal_sep(

@@ -146,6 +146,7 @@ impl OpenCADStudio {
         self.snapper.snap_spacing_y = sy;
         self.prefs.isometric_drafting = state.isometric;
         self.prefs.iso_plane = state.iso_plane;
+        self.sync_iso_axes();
         self.prefs.snap_angle_deg = state.snap_angle_deg;
         self.prefs.polar = state.polar_on;
         self.drafting_settings.ortho_mode = state.ortho_on;

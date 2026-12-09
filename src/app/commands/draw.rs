@@ -1449,6 +1449,7 @@ fn start_ellipse_center(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         .header
         .create_ellipse_as_polyline;
     crate::modules::draw::defaults::set_pellipse(pellipse);
+    app.sync_iso_axes();
     let new_cmd = EllipseCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -1468,6 +1469,7 @@ fn start_ellipse(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         .header
         .create_ellipse_as_polyline;
     crate::modules::draw::defaults::set_pellipse(pellipse);
+    app.sync_iso_axes();
     let new_cmd = EllipseAxisCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -1487,6 +1489,7 @@ fn start_ellipse_arc(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         .header
         .create_ellipse_as_polyline;
     crate::modules::draw::defaults::set_pellipse(pellipse);
+    app.sync_iso_axes();
     let new_cmd = EllipseArcCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -1497,6 +1500,38 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["ELLIPSE_ARC"],
     start: start_ellipse_arc,
 });
+
+fn start_ellipse_iso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::ellipse::EllipseIsoCommand;
+    let pellipse = app.tabs[i]
+        .scene
+        .session.document
+        .header
+        .create_ellipse_as_polyline;
+    crate::modules::draw::defaults::set_pellipse(pellipse);
+    app.sync_iso_axes();
+    let new_cmd = EllipseIsoCommand::new();
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ELLIPSE_ISO"],
+    start: start_ellipse_iso,
+});
+
+impl OpenCADStudio {
+    /// Hand the isometric drafting axes to the drawing commands (ELLIPSE
+    /// Isocircle), after any change of the mode or the plane.
+    pub(crate) fn sync_iso_axes(&self) {
+        crate::modules::draw::defaults::set_iso_axes(
+            self.prefs
+                .isometric_drafting
+                .then(|| self.prefs.iso_plane.angles()),
+        );
+    }
+}
 
 fn start_spline(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;

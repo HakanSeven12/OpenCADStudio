@@ -7,7 +7,9 @@ const BAR: [u8; 2] = [0x60, 0x00];
 /// The open worker reads the font of each text style, also of a style
 /// that no text in model space uses. The first refresh of the
 /// Properties palette resolves each style on the UI thread
-/// (`set_fixed_text_heights`), and read those font files there.
+/// (`set_fixed_text_heights`), and read those font files there. The open
+/// reads them on a thread of its own, done before the open returns: the UI
+/// thread then reads nothing.
 #[test]
 fn the_open_worker_reads_the_font_of_a_style_that_no_text_uses() {
     let path = tmp("unused-style.shx", &synthetic_bigfont());
@@ -21,12 +23,11 @@ fn the_open_worker_reads_the_font_of_a_style_that_no_text_uses() {
         let mut caches = crate::scene::build_derived_caches_impl(&document, None, None);
         let (document, _) =
             crate::scene::prepare_open_geometry(document, &mut caches, [0.0, 0.0, 0.0, 1.0]);
-        (document, FILE_READS.with(|count| count.get()))
+        document
     })
     .join()
     .unwrap();
-    let (document, worker_reads) = prepared;
-    assert_eq!(worker_reads, 1, "the worker read the font file");
+    let document = prepared;
 
     // The UI thread: the style is resolved from what the worker read.
     let before = FILE_READS.with(|count| count.get());

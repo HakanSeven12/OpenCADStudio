@@ -647,7 +647,11 @@ impl CellFormatState {
         if let Some(separator) = THOUSANDS_SEPARATORS[self.thousands.min(3)] {
             picture.push_str(&format!("%th{}", separator as u32));
         }
-        let factor = crate::entities::common::parse_f64(&self.conversion).unwrap_or(1.0);
+        let factor = crate::entities::common::parse_prop(
+            &self.conversion,
+            crate::entities::common::PropKind::Factor,
+        )
+        .unwrap_or(1.0);
         if (factor - 1.0).abs() > 1e-12 && factor != 0.0 {
             picture.push_str(&format!("%ct8[{factor}]"));
         }
@@ -1195,4 +1199,40 @@ pub fn view_format<'a>(
         .width(sizing.width)
         .height(sizing.height)
         .into()
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    fn decimal_with_conversion(conversion: &str) -> CellFormatState {
+        CellFormatState {
+            kind: 1,
+            unit: 0,
+            precision: 0,
+            symbol: String::new(),
+            append: false,
+            negative_parens: false,
+            separator: 0,
+            axes: [true; 3],
+            date: String::new(),
+            sample: None,
+            preview: String::new(),
+            conversion: conversion.into(),
+            prefix: String::new(),
+            suffix: String::new(),
+            decimal: 0,
+            thousands: 0,
+            zeros: 0,
+        }
+    }
+
+    #[test]
+    fn a_conversion_factor_takes_arithmetic_and_no_unit() {
+        assert!(decimal_with_conversion("=1/2")
+            .picture()
+            .contains("%ct8[0.5]"));
+        // A factor has no unit: `2m` is no conversion at all.
+        assert!(!decimal_with_conversion("2m").picture().contains("%ct8"));
+    }
 }

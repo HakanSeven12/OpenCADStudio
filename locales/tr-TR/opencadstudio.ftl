@@ -3345,6 +3345,10 @@ draw =
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Büyük eksen uç noktasını belirtin:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_arg_r__]:
     .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Başlangıç açısı noktasını belirtin veya dereceyi yazın:
+    .isocircle = İzodaire
+    .ellipse-isocircle-specify-center = ELLIPSE (İzodaire)  İzodairenin merkezini belirtin:
+    .ellipse-isocircle-specify-radius = ELLIPSE (İzodaire)  İzodairenin yarıçapını belirtin:
+    .ellipse-isocircle-specify-diameter = ELLIPSE (İzodaire)  İzodairenin çapını belirtin:
     .ellipse-arc = Elips Yayı
     .ext-line-color-aci-dimclre = Uzatma çizgisi ACI rengi (DIMCLRE)
     .ext-line-weight-dimlwe = Uzatma çizgisi kalınlığı (DIMLWE)

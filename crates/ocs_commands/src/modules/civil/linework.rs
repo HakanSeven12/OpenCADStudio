@@ -755,6 +755,10 @@ fn with_arcs(
 /// Bulges of the arc from `a` through `b` to `c` (plan), for `a`→`b` and
 /// `b`→`c`; `None` when the three are in line.
 fn arc3_bulges(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<(f64, f64)> {
+    // Local to `a`: survey coordinates (a northing of 6 000 000 m) would
+    // otherwise swamp both the in-line test and the centre.
+    let o = a;
+    let [a, b, c] = [a, b, c].map(|p| [p[0] - o[0], p[1] - o[1], p[2]]);
     let d = 2.0 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
     let scale = [a, b, c]
         .iter()
@@ -1374,6 +1378,17 @@ RECT,control,,rectangle,
             );
         }
         assert!(close(*pts.last().unwrap(), [10.0, -3.0, 1.0]));
+        // The same arc at survey coordinates.
+        let far: Vec<Shot> = shots
+            .iter()
+            .map(|s| Shot {
+                at: [s.at[0] + 500_000.0, s.at[1] + 6_000_000.0, s.at[2]],
+                ..s.clone()
+            })
+            .collect();
+        let w = process(&far, &table());
+        assert!(w.warnings.is_empty(), "{:?}", w.warnings);
+        assert!((w.lines[0].vertices[1].bulge + (PI / 8.0).tan()).abs() < 1e-9);
         // In line: drawn straight, with a warning at the arc's first shot.
         let shots = vec![
             shot(1, 0.0, 0.0, 0.0, "EP1 BC"),

@@ -51,6 +51,7 @@ fn cogo_number(e: &EntityType) -> Option<u32> {
 /// The drawing's COGO points whose numbers are in `numbers`, as shots in
 /// import order (the order of the drawing's point database).
 fn shots(doc: &document::Document, numbers: &[u32]) -> Vec<Shot> {
+    let numbers: std::collections::HashSet<u32> = numbers.iter().copied().collect();
     c3d::cogo_points(doc)
         .into_iter()
         .enumerate()

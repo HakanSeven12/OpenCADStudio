@@ -58,7 +58,7 @@ fn xbind_kind(word: &str) -> Option<crate::io::xref::XbindKind> {
 
 impl OpenCADStudio {
     /// Shared per-reference status reporting for XRELOAD and XREF Reload.
-    /// Extracted verbatim from the XRELOAD arm â€” no behavior change.
+    /// Extracted verbatim from the XRELOAD arm — no behavior change.
     pub(in crate::app) fn report_xref_status(&mut self, info: &crate::io::xref::XrefInfo) {
         let is_ifc=crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&info.path));
         if is_ifc && info.diagnostics.iter().any(|d|d==crate::io::xref::ifc_slice::METHOD_CHOICE_REQUIRED) {
@@ -401,7 +401,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 if !op.is_empty() && op != "?" {
                     self.command_line.push_error(crate::t!(
-                        "Reference changes are not available on web â€” the reference list is read-only."
+                        "Reference changes are not available on web — the reference list is read-only."
                     ).as_ref());
                     return Some(self.finish_dispatch(cmd));
                 }
@@ -429,7 +429,7 @@ impl OpenCADStudio {
                                 crate::io::xref_model::RefType::Attach => " [Attach]",
                             };
                             self.command_line.push_output(&format!(
-                                "  {} â€” {}{} [{}]",
+                                "  {} — {}{} [{}]",
                                 entry.name,
                                 path,
                                 suffix,
@@ -455,7 +455,7 @@ impl OpenCADStudio {
                         if stale > 0 {
                             self.command_line.push_output(
                                 crate::tf!(
-                                    "XREF  {} reference(s) stale â€” the source changed since it was loaded.",
+                                    "XREF  {} reference(s) stale — the source changed since it was loaded.",
                                     stale
                                 )
                                 .as_ref(),
@@ -469,7 +469,7 @@ impl OpenCADStudio {
                     // A concrete pattern that matches no entry resolves
                     // nothing: pre-check the entry list (same base_dir +
                     // session sets as the list path) and return early
-                    // without touching resolve_xrefs â€” no mutation, no
+                    // without touching resolve_xrefs — no mutation, no
                     // populate/refresh. Bare Reload and `*` keep the
                     // resolve-everything path below.
                     if !pattern.is_empty() && pattern != "*" {
@@ -736,8 +736,8 @@ impl OpenCADStudio {
                         }
                     }
                 } else if op.eq_ignore_ascii_case("Path") {
-                    // Path Find <old> <new> â†’ prefix rewrite across all;
-                    // Path <pattern> <new path> â†’ verbatim per-ref store.
+                    // Path Find <old> <new> → prefix rewrite across all;
+                    // Path <pattern> <new path> → verbatim per-ref store.
                     let after_op = rest.get(op.len()..).unwrap_or("").trim();
                     if after_op
                         .split_whitespace()
@@ -828,7 +828,7 @@ impl OpenCADStudio {
                                         Ok(name) => {
                                             self.command_line.push_output(
                                                 crate::tf!(
-                                                    "XREF: Path set for \"{}\" â€” Reload to apply.",
+                                                    "XREF: Path set for \"{}\" — Reload to apply.",
                                                     name
                                                 )
                                                 .as_ref(),
@@ -912,7 +912,7 @@ impl OpenCADStudio {
                                 Ok(_) => {
                                     self.command_line.push_output(
                                         crate::tf!(
-                                            "XREF: Path set for \"{}\" â€” Reload to apply.",
+                                            "XREF: Path set for \"{}\" — Reload to apply.",
                                             e.name
                                         )
                                         .as_ref(),
@@ -1132,7 +1132,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_copyclip,
 });
 
-/// COPYBASE â€” copy the selection to the clipboard with a picked base
+/// COPYBASE — copy the selection to the clipboard with a picked base
 /// point (vs COPYCLIP, which uses the selection's lower-left corner).
 fn start_copybase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
@@ -1185,7 +1185,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_cutclip,
 });
 
-/// ARRAYEDIT â€” edit an associative array; a preselected one skips
+/// ARRAYEDIT — edit an associative array; a preselected one skips
 /// the pick.
 fn start_arrayedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::arrayedit::ArrayEditCommand;
@@ -1206,7 +1206,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_arrayedit,
 });
 
-/// PASTESPEC â€” offer the copied objects now; the system clipboard's
+/// PASTESPEC — offer the copied objects now; the system clipboard's
 /// text and picture join the formats once read
 /// (|v0, v1, v2| Message::Clipboard(ClipboardMsg::PasteSpecial(v0, v1, v2))), and the prompt that lists them is
 /// shown then.
@@ -1228,7 +1228,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_pastespec,
 });
 
-/// PASTEORIG â€” paste at the entities' original coordinates (no pick).
+/// PASTEORIG — paste at the entities' original coordinates (no pick).
 fn start_pasteorig(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.copied.clipboard.is_empty() {
         app.command_line
@@ -1257,7 +1257,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_pasteorig,
 });
 
-/// PASTEBLOCK â€” wrap the clipboard contents in a new block definition
+/// PASTEBLOCK — wrap the clipboard contents in a new block definition
 /// and place one insert of it at the clipboard's original location.
 fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.copied.clipboard.is_empty() {
@@ -1642,7 +1642,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_externalreferences,
 });
 
-/// XOPEN â€” open the source file of the selected external reference in
+/// XOPEN — open the source file of the selected external reference in
 /// a new tab (reuses the existence-checked OpenRecent path). With
 /// nothing selected it asks to pick one under the point.
 fn start_xopen(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1763,7 +1763,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_arrayedit_source_args,
 });
 
-/// ARRAYEDIT's single-item edits: ARRAYEDIT_ITEM:<array>:<op>[:x,y,zâ€¦]
+/// ARRAYEDIT's single-item edits: ARRAYEDIT_ITEM:<array>:<op>[:x,y,z…]
 /// with E (erase the item at a point), M (move the item at a
 /// point by an offset) or R (reset every item).
 fn start_arrayedit_item_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2036,7 +2036,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_xopen_pick_args,
 });
 
-/// â”€â”€ BASE â€” drawing insertion base point â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+/// ── BASE — drawing insertion base point ───────────────────────
 /// Bare BASE picks a point interactively; BASE <x> <y> [z] sets it
 /// directly. The base point is stored per active space (model/paper).
 fn start_base_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2095,7 +2095,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_base_args,
 });
 
-/// Internal: the base point picked by COPYBASE or CUTBASE â€” perform
+/// Internal: the base point picked by COPYBASE or CUTBASE — perform
 /// the copy, or the cut.
 fn start_copybase_at_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -2239,7 +2239,7 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             app.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
             let reloaded=infos.iter().any(|info|matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered));
             if !reloaded {app.discard_last_undo_entry(i);}
-            // `resolve_xrefs` re-merges ALL references â€” refresh stat
+            // `resolve_xrefs` re-merges ALL references — refresh stat
             // baselines for every currently-Loaded entry so no row
             // reports false Stale.
             {
@@ -2325,7 +2325,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_pdfclip,
 });
 
-/// ADCENTER / CONTENTBROWSER â€” browse another drawing's named
+/// ADCENTER / CONTENTBROWSER — browse another drawing's named
 /// content and add it to this one.
 fn start_adcenter(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_design_center();
@@ -2425,12 +2425,12 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_wblock_args,
 });
 
-/// XBIND / -XBIND â€” copy named symbols out of one reference and
+/// XBIND / -XBIND — copy named symbols out of one reference and
 /// leave the reference attached. The bound copy uses the same
 /// `PLAN$0$WALLS` names a full BIND produces.
 /// XBIND                         list the drawing references
 /// XBIND <reference>             list its bindable symbols
-/// XBIND <reference> <kind> <name> [<name>â€¦] [<kind> <name>â€¦]
+/// XBIND <reference> <kind> <name> [<name>…] [<kind> <name>…]
 fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd
@@ -2467,7 +2467,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
             }
             app.command_line.push_info(
                 crate::t!(
-                    "Usage: XBIND <reference> <layer|block|ltype|style|dimstyle> <name> â€¦"
+                    "Usage: XBIND <reference> <layer|block|ltype|style|dimstyle> <name> …"
                 )
                 .as_ref(),
             );
@@ -3665,29 +3665,58 @@ mod tests {
 
     #[test]
     fn xref_reload_pushes_undo() {
-        // F2: XREF Reload resolves (merges content) â€” it must push an undo
-        // snapshot first, mirroring the neighboring Unload/Detach arms. The
-        // snapshot sits in `pending` until the next history flush, so assert
-        // on the pending label, then that undo consumes it.
+        // A successful merge must be undoable. Use a real source: a missing
+        // file must not create an empty undo step just to satisfy this test.
+        let dir = tempfile::tempdir().unwrap();
+        let mut source = document::Document::new();
+        let mut line = document::entities::Line::new();
+        line.end = document::types::Vector3::new(10.0, 0.0, 0.0);
+        source.add_entity(document::EntityType::Line(line)).unwrap();
+        let bytes = crate::io::save_to_bytes(&source, "dwg", source.version).unwrap();
+        std::fs::write(dir.path().join("plan.dwg"), bytes).unwrap();
         let mut app = fresh_app();
-        add_dwg_xref(&mut app, "PLAN", "old/plan.dwg");
+        add_dwg_xref(&mut app, "PLAN", "plan.dwg");
         let i = app.active_tab;
-        app.tabs[i].current_path = Some(std::path::PathBuf::from("C:/Drawings/host.dwg"));
+        app.tabs[i].current_path = Some(dir.path().join("host.dwg"));
+        let block = app.tabs[i].scene.session.document.block_records.get("PLAN").unwrap().handle;
+        let body_count = |app: &OpenCADStudio| app.tabs[i].scene.session.document.entities()
+            .filter(|e| e.common().owner_handle == block).count();
+        assert_eq!(body_count(&app), 0);
         let out = run_capture(&mut app, "XREF Reload PLAN");
-        assert!(!out.contains("no references match"), "got: {out:?}");
+        assert!(out.contains("Reloaded"), "got: {out:?}");
+        assert_eq!(body_count(&app), 1, "source content must actually be merged");
         assert_eq!(
-            app.tabs[i]
-                .history
-                .pending
-                .as_ref()
-                .map(|p| p.label.as_str()),
+            app.tabs[i].history.pending.as_ref().map(|p| p.label.as_str()),
             Some("XREF-RELOAD"),
-            "reload must push an undo snapshot, got: {out:?}"
+            "successful reload must push an undo snapshot, got: {out:?}"
         );
-        let redo_before = app.tabs[i].history.redo_stack.len();
         app.undo_active_tab();
         assert!(app.tabs[i].history.pending.is_none());
-        let _ = redo_before;
+        assert_eq!(body_count(&app), 0, "undo removes the imported source body");
+        app.redo_active_tab();
+        assert_eq!(body_count(&app), 1, "redo restores the imported source body");
+    }
+
+    #[test]
+    fn xref_reload_missing_source_keeps_state_without_empty_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = fresh_app();
+        add_dwg_xref(&mut app, "PLAN", "missing/plan.dwg");
+        let i = app.active_tab;
+        app.tabs[i].current_path = Some(dir.path().join("host.dwg"));
+        let mut line = document::entities::Line::new();
+        line.end = document::types::Vector3::new(20.0, 0.0, 0.0);
+        let handle = app.tabs[i].scene.session.document.add_entity(document::EntityType::Line(line)).unwrap();
+        let entity = app.tabs[i].scene.session.document.get_entity(handle).cloned();
+        let undo_count = app.tabs[i].history.undo_stack.len();
+        let dirty = app.tabs[i].dirty;
+        let out = run_capture(&mut app, "XREF Reload PLAN");
+        assert!(out.contains("Not found"), "got: {out:?}");
+        assert!(app.tabs[i].history.pending.is_none(), "failed reload has no pending undo");
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo_count);
+        assert_eq!(app.tabs[i].scene.session.document.get_entity(handle), entity.as_ref());
+        assert_eq!(app.tabs[i].scene.session.document.block_records.get("PLAN").unwrap().xref_path, "missing/plan.dwg");
+        assert_eq!(app.tabs[i].dirty, dirty);
     }
 
     #[test]

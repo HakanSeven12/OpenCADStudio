@@ -12431,6 +12431,73 @@ fn plugin_stage_and_discard_never_touch_the_drawing() {
     assert_eq!(state(&app), before);
 }
 
+/// API v52 (stage S09 part 3): an applied stage answer carries no internal
+/// field — no item repeats the `_staged` carrier the apply pass takes out —
+/// while the staging itself still works: both staged overlays reach the
+/// scene's plugin-overlay projection.
+#[test]
+fn an_applied_stage_answer_repeats_no_internal_carrier() {
+    use ocs_plugin_api::host::PreviewWire;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+    use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_STAGE};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let wires = serde_json::json!([PreviewWire::Polyline {
+        points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+        color: Some([1.0, 0.5, 0.0, 1.0]),
+    }]);
+    let request = OpRequest {
+        request_id: 47,
+        op_id: OP_STAGE.to_owned(),
+        undo: None,
+        apply: OpApply::AllOrNothing,
+        items: vec![
+            OpItem {
+                item_id: 1,
+                args_json: format!(r#"{{"key":"answer-1","wires":{wires}}}"#),
+            },
+            OpItem {
+                item_id: 2,
+                args_json: format!(r#"{{"key":"answer-2","wires":{wires}}}"#),
+            },
+        ],
+    };
+    let mut host = HostSession::new(&mut app, tab);
+    let response = match ocs_plugin_api::ipc::server::handle_plugin_request(
+        &mut host,
+        "cl.steerline",
+        PluginRequest::OpInvoke {
+            request: Box::new(request),
+        },
+        &mut |_| {},
+        true,
+    ) {
+        PluginResponse::OpResult(response) => response,
+        other => panic!("an OpInvoke is answered with OpResult, got {other:?}"),
+    };
+    assert_eq!(response.results.len(), 2);
+    for result in &response.results {
+        let OpItemOutcome::Applied { summary_json } = &result.outcome else {
+            panic!("item {} applies", result.item_id);
+        };
+        let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
+        assert!(
+            summary.get("_staged").is_none(),
+            "item {} repeats the internal carrier: {summary}",
+            result.item_id
+        );
+    }
+    // The staging itself still works: both overlays are staged and their
+    // wires ride the scene's plugin-overlay projection (one wire each).
+    assert_eq!(
+        app.tabs[tab].scene.previews.plugin_overlays.len(),
+        2,
+        "both staged overlays reach the preview"
+    );
+}
+
 /// API v52 (stage S09 part 3): the settle deadline tears a staged overlay
 /// down through the periodic reaper, and a dead plugin's staged set goes
 /// with it — the projection follows, and the drawing is still unchanged.

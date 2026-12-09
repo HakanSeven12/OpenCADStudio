@@ -340,7 +340,8 @@ pub(crate) fn entity_stage_discard(
 }
 
 /// The verdict on one stage item: the parsed overlay is carried in the
-/// summary under `"_staged"` until the apply pass takes it out.
+/// summary under `"_staged"` until the apply pass takes it out, leaving no
+/// internal field in the applied answer.
 fn stage_item(context: &OpContext<'_, '_>, args_json: &str) -> OpItemOutcome {
     let refused = |code: &str, message: String| OpItemOutcome::Rejected {
         code: code.to_owned(),
@@ -558,13 +559,14 @@ fn discard_item(store: &mut PluginOverlayStore, plugin: &str, args_json: &str) -
     }
 }
 
-/// Takes the parsed overlay back out of a carried summary, stamping the
-/// settle deadline's clock at apply time.
+/// Takes the parsed overlay back out of a carried summary — removing the
+/// `"_staged"` key, so the applied answer repeats no internal field — and
+/// stamping the settle deadline's clock at apply time.
 fn take_overlay(summary: &mut serde_json::Value) -> StagedOverlay {
     let carried: CarriedOverlay = serde_json::from_value(
         summary
-            .get("_staged")
-            .cloned()
+            .as_object_mut()
+            .and_then(|object| object.remove("_staged"))
             .unwrap_or(serde_json::Value::Null),
     )
     .expect("the carried overlay decodes");

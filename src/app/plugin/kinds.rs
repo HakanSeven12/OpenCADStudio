@@ -67,6 +67,18 @@ pub(crate) struct CivilParam {
     pub meaning: &'static str,
 }
 
+/// An "element at a point" resolver a kind may serve: the arch record of an
+/// object of the kind and a pick's point, answered with the element's
+/// zero-based slot — the position in the element collection the bounded
+/// reads serve — or none where the kind names no element under the point.
+pub type ElementAtPoint = fn(&document::classes::arch::ArchEntityData, [f64; 3]) -> Option<u32>;
+
+/// The resolver a kind carries when it names no element: the kind's record
+/// keeps no element collection a pick can point into.
+fn no_element_at_point(_: &document::classes::arch::ArchEntityData, _: [f64; 3]) -> Option<u32> {
+    None
+}
+
 /// One registered kind: an id, how the host recognizes an object of the
 /// kind, where its record lives, and what this version serves.
 pub(crate) struct CivilKind {
@@ -92,6 +104,11 @@ pub(crate) struct CivilKind {
     pub writable: bool,
     /// The decoded civil parameters of the first version, under `/civil`.
     pub civil: &'static [CivilParam],
+    /// The element of the kind's record a pick point names, the way the
+    /// object picks answer it: the resolver reads the kind's own decode and
+    /// answers the element's zero-based slot, or none. The kinds that serve
+    /// no element keep the default resolver, which answers none.
+    pub element_at_point: ElementAtPoint,
 }
 
 /// The record of every entity-backed civil kind: the entity's common part
@@ -172,6 +189,7 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 meaning: "Handle of the parent alignment of an offset alignment.",
             },
         ],
+        element_at_point: alignment_element_at_point,
     },
     CivilKind {
         id: "profile",
@@ -182,6 +200,7 @@ pub(crate) static KINDS: &[CivilKind] = &[
         writable: false,
         // No decoded parameters in the first version.
         civil: &[],
+        element_at_point: no_element_at_point,
     },
     CivilKind {
         id: "tin_surface",
@@ -234,6 +253,7 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 meaning: "Triangles the surface draws: inside the boundary and not dropped.",
             },
         ],
+        element_at_point: surface_triangle_at_point,
     },
     CivilKind {
         id: "cogo_point",
@@ -273,6 +293,7 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 meaning: "Easting, northing and elevation of the point.",
             },
         ],
+        element_at_point: no_element_at_point,
     },
     CivilKind {
         id: "point_group",
@@ -318,6 +339,7 @@ pub(crate) static KINDS: &[CivilKind] = &[
                 meaning: "Handle of the group's label style.",
             },
         ],
+        element_at_point: no_element_at_point,
     },
 ];
 
@@ -329,6 +351,133 @@ pub(crate) fn find_kind(id: &str) -> Option<&'static CivilKind> {
 /// The registered kind ids, for reasons that name what is known.
 pub(crate) fn kind_ids() -> Vec<&'static str> {
     KINDS.iter().map(|kind| kind.id).collect()
+}
+
+/// Most triangles one surface pick may examine before it gives up and
+/// answers without an element (the boundary's scan cap; a bounded neighborhood
+/// read over the same kind is capped the same way). A pick over a larger
+/// triangulation names the object but not the triangle.
+const MAX_TRIANGLES_EXAMINED: usize = 100_000;
+
+/// The alignment element under `pt`: the element whose solved geometry the
+/// pick point lies nearest to. The elements are walked in station order —
+/// the same walk `app::civil`'s station math uses — and each element's slot
+/// is its position in the `/civil/elements` list the reads serve, so a
+/// plugin can index the collection it already read.
+fn alignment_element_at_point(
+    data: &document::classes::arch::ArchEntityData,
+    pt: [f64; 3],
+) -> Option<u32> {
+    use document::classes::civil as c3d;
+    let elements = data.alignment_elements()?;
+    let pieces = data.alignment_pieces();
+    // Walk the chain in station order, giving each element the pieces it
+    // solved into (a spiral-curve-spiral solves into three, every other
+    // element into one).
+    let mut best: Option<(f64, u32)> = None;
+    let mut used = 0usize;
+    let mut at = elements.iter().find(|e| e.previous == 0);
+    while let Some(element) = at {
+        let n = if matches!(
+            element.kind,
+            c3d::AlignmentElementKind::FreeSpiralCurveSpiral { .. }
+        ) {
+            3
+        } else {
+            1
+        };
+        let own = pieces.get(used..used + n)?;
+        used += n;
+        let slot = elements
+            .iter()
+            .position(|e| e.id == element.id)
+            .filter(|slot| *slot <= u32::MAX as usize)? as u32;
+        for (_, points) in own {
+            for window in points.windows(2) {
+                let d = segment_distance(pt, window[0], window[1]);
+                if best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, slot));
+                }
+            }
+        }
+        at = (element.next != 0)
+            .then(|| elements.iter().find(|x| x.id == element.next))
+            .flatten();
+    }
+    best.map(|(_, slot)| slot)
+}
+
+/// The surface triangle under `pt`: the first visible triangle of the decoded
+/// triangulation whose XY contains the pick point (a TIN does not overlap
+/// itself, so the first hit is the one the cursor is on). The scan is capped:
+/// a pick over a larger triangulation answers without an element.
+fn surface_triangle_at_point(
+    data: &document::classes::arch::ArchEntityData,
+    pt: [f64; 3],
+) -> Option<u32> {
+    let surface = data.tin_surface().or_else(|| data.tin_snapshot())?;
+    for (index, triangle) in surface
+        .triangles
+        .iter()
+        .take(MAX_TRIANGLES_EXAMINED)
+        .enumerate()
+    {
+        if !triangle.is_visible() {
+            continue;
+        }
+        let mut corners = [[0.0f64; 2]; 3];
+        let mut complete = true;
+        for (corner, vertex_index) in corners.iter_mut().zip(triangle.vertices) {
+            let Some(vertex) = surface.vertices.get(vertex_index as usize) else {
+                complete = false;
+                break;
+            };
+            *corner = [vertex.position.x, vertex.position.y];
+        }
+        if complete && point_in_triangle(pt, corners) {
+            return u32::try_from(index).ok();
+        }
+    }
+    None
+}
+
+/// Squared distance from `pt` to the segment `a`-`b` in XY (the pick plane).
+fn segment_distance(pt: [f64; 3], a: document::types::Vector2, b: document::types::Vector2) -> f64 {
+    let (px, py) = (pt[0], pt[1]);
+    let (ax, ay) = (a.x, a.y);
+    let (bx, by) = (b.x, b.y);
+    let (dx, dy) = (bx - ax, by - ay);
+    let length_sq = dx * dx + dy * dy;
+    let t = if length_sq <= f64::EPSILON {
+        0.0
+    } else {
+        (((px - ax) * dx + (py - ay) * dy) / length_sq).clamp(0.0, 1.0)
+    };
+    let (cx, cy) = (ax + t * dx, ay + t * dy);
+    let (ex, ey) = (px - cx, py - cy);
+    ex * ex + ey * ey
+}
+
+/// Whether `pt`'s XY lies inside the triangle `corners` (edge-inclusive, so a
+/// pick on a shared edge names the triangle found first).
+fn point_in_triangle(pt: [f64; 3], corners: [[f64; 2]; 3]) -> bool {
+    let (px, py) = (pt[0], pt[1]);
+    let mut sign = 0.0f64;
+    for index in 0..3 {
+        let [ax, ay] = corners[index];
+        let [bx, by] = corners[(index + 1) % 3];
+        let cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+        if cross == 0.0 {
+            continue;
+        }
+        let current = cross.signum();
+        if sign == 0.0 {
+            sign = current;
+        } else if current != sign {
+            return false;
+        }
+    }
+    true
 }
 
 /// A kind's catalog without its fingerprint — the text the fingerprint
@@ -912,6 +1061,7 @@ mod tests {
             record_roots: kind.record_roots,
             writable: kind.writable,
             civil,
+            element_at_point: kind.element_at_point,
         };
         // The unchanged build fingerprints as the registry does.
         assert_eq!(catalog_fingerprint_of(KINDS), catalog_fingerprint());

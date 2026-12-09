@@ -359,6 +359,19 @@ mod tests {
     }
 
     #[test]
+    fn vports_gives_the_panes_their_size_at_once() {
+        let mut app = app();
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        let _ = app.run_command_line("-VPORTS 2V");
+        // Without a frame in between: a ZOOM in the right-hand pane fits a
+        // pane half as wide as the canvas.
+        let tiles = app.tabs[i].scene.view_state.model_tiles.borrow();
+        assert_eq!(tiles.len(), 2);
+        assert!(tiles[1].rect.x > 0.4 && tiles[1].rect.width < 0.6);
+    }
+
+    #[test]
     fn cvport_on_a_layout_is_the_sheet_or_a_viewport() {
         let mut app = app();
         let _ = app.run_command_line("CTAB Layout1");

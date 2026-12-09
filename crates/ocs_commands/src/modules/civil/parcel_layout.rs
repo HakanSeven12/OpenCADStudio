@@ -3,7 +3,9 @@
 //! prompts). A drawn lot line is handed back to the application, which
 //! adds it and starts the tool again for the next one.
 
+use super::typed::{degrees, length};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::modules::draw::draw::centerline::is_typed_point;
 use glam::DVec3;
 
 /// A lot line drawn by a tool: `<tool> <closed 0|1> x y bulge …`.
@@ -213,8 +215,7 @@ impl CadCommand for ParcelLayoutCommand {
         if typed.is_empty() {
             return None;
         }
-        let number = typed.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite());
-        let coordinate = matches!(typed.split(',').count(), 2 | 3) && typed.split(',').all(|v| v.trim().parse::<f64>().is_ok());
+        let coordinate = is_typed_point(&typed);
         match self.tool {
             Tool::Idle => match typed.as_str() {
                 "X" | "EXIT" => Some(CmdResult::Dispatch(LAYOUT_END.to_string())),
@@ -226,7 +227,7 @@ impl CadCommand for ParcelLayoutCommand {
                     self.radius = Radius::Degree;
                     Some(CmdResult::NeedPoint)
                 }
-                Radius::Asking if !coordinate => match number.filter(|v| *v > 0.0) {
+                Radius::Asking if !coordinate => match length(&typed).filter(|v| *v > 0.0) {
                     Some(r) => {
                         self.last_radius = r;
                         self.radius = Radius::Direction(r);
@@ -235,7 +236,7 @@ impl CadCommand for ParcelLayoutCommand {
                     None => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
                 },
                 Radius::SecondPoint(_) if !coordinate => Some(CmdResult::ReportError(crate::t!("Invalid input").into_owned())),
-                Radius::Degree => match number.filter(|v| *v > 0.0) {
+                Radius::Degree => match degrees(&typed).filter(|v| *v > 0.0) {
                     // Arc definition: the angle a 100-unit arc subtends.
                     Some(d) => {
                         let r = 100.0 * 180.0 / (std::f64::consts::PI * d);
@@ -394,5 +395,23 @@ mod tests {
         let b = radius_bulge(DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0), 10.0, false).unwrap();
         assert!((b - 1.0).abs() < 1e-9);
         assert!(radius_bulge(DVec3::ZERO, DVec3::new(20.0, 0.0, 0.0), 9.0, true).is_none());
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    #[test]
+    fn a_radius_reads_units_and_a_pick_takes_a_point_with_units() {
+        let mut c = ParcelLayoutCommand::new(Tool::Curve2R, 5.0);
+        c.points.push(DVec3::ZERO);
+        let r = in_units(4, || c.on_text_input("2m"));
+        assert!(matches!(r, Some(CmdResult::NeedPoint)));
+        assert_eq!(c.last_radius, 2000.0);
+        // A typed point with units at a pick is handed on as a point.
+        let mut c = ParcelLayoutCommand::new(Tool::DeleteSub, 5.0);
+        assert!(in_units(4, || c.on_text_input("2m,30cm")).is_none());
     }
 }

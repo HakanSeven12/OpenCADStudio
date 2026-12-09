@@ -385,7 +385,12 @@ impl HostApi for DebugHost {
             let _ = s.request(PluginRequest::BumpGeometry);
         }
     }
-    fn read_record(&self, _handle: ocs_plugin_api::host::Handle, _app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> { None }
+    fn read_record(&self, handle: ocs_plugin_api::host::Handle, app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> {
+        if self.sender.is_some() {
+            return None;
+        }
+        self.document().get_entity(handle)?.common().extended_data.get_record(app_name)
+    }
     fn write_record(&mut self, handle: ocs_plugin_api::host::Handle, record: ocs_plugin_api::host::codec::xdata::ExtendedDataRecord) -> bool {
         use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
         match &self.sender {
@@ -393,7 +398,23 @@ impl HostApi for DebugHost {
                 s.request(PluginRequest::WriteRecord { handle, record }),
                 Ok(PluginResponse::Bool(true))
             ),
-            None => true,
+            // No host: keep the record in the local drawing, and the application name
+            // in its table, as the host does.
+            None => {
+                let doc = self.ensure_doc();
+                if !doc.app_ids.contains(&record.application_name) {
+                    let mut app = ocs_plugin_api::host::codec::tables::AppId::new(&record.application_name);
+                    app.handle = doc.allocate_handle();
+                    let _ = doc.app_ids.add(app);
+                }
+                match doc.get_entity_mut(handle) {
+                    Some(entity) => {
+                        entity.common_mut().extended_data.upsert_record(record);
+                        true
+                    }
+                    None => false,
+                }
+            }
         }
     }
     fn remove_record(&mut self, handle: ocs_plugin_api::host::Handle, app_name: &str) -> bool {

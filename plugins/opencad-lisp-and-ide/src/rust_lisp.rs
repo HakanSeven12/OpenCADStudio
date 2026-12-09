@@ -2612,7 +2612,21 @@ struct DeferredEdits {
 impl DeferredEdits {
     fn apply(self, host: &mut dyn HostApi) {
         if !self.made.is_empty() {
-            host.add_entities(self.made);
+            let records: Vec<Vec<_>> = self
+                .made
+                .iter()
+                .map(|e| e.common().extended_data.records().to_vec())
+                .collect();
+            let handles = host.add_entities(self.made);
+            // The host lists an application name in the drawing when xdata is written for it.
+            for (handle, records) in handles.into_iter().zip(records) {
+                if handle.is_null() {
+                    continue;
+                }
+                for rec in records {
+                    let _ = host.write_record(handle, rec);
+                }
+            }
         }
         for (k, v) in self.vars {
             let _ = apply_host_sysvar(host, &k, &v);
@@ -4354,10 +4368,16 @@ impl OpenCadRustBridge {
     /// Put a made entity into the drawing (or the interactive command's pending list).
     fn commit_entity(
         &mut self,
-        entity: EntityType,
+        mut entity: EntityType,
         xdata_apps: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
     ) -> Result<u64, String> {
         if let Some(bridge) = active_interactive() {
+            // The entity waits for the end of the command, so its xdata waits on it.
+            for (app_name, records) in xdata_apps.iter().flatten() {
+                if !records.is_empty() {
+                    entity.common_mut().extended_data.upsert_record(dxf_to_xdata_record(app_name, records));
+                }
+            }
             let handle = bridge.add_pending_entity(entity);
             return Ok(handle);
         }
@@ -6104,7 +6124,9 @@ impl CadBridge for OpenCadRustBridge {
                 if let Ok(list) = bridge.coordinator.pending_entities.lock() {
                     // Newest first, as in the reference (see below).
                     for ent in list.iter().rev() {
-                        candidates.push((ent.common().handle.value(), entity_list(ent, &layouts)));
+                        let mut elist = entity_list(ent, &layouts);
+                        add_entity_xdata(&mut elist, ent, app_list.unwrap_or_default());
+                        candidates.push((ent.common().handle.value(), elist));
                     }
                 }
             }
@@ -8782,6 +8804,22 @@ fn add_filter_xdata(elist: &mut Vec<(i16, DxfValue)>, host: &dyn HostApi, ent: &
         if let Some(rec) = host.read_record(ent.common().handle, app_name) {
             found.push((rec.application_name.clone(), xdata_record_to_dxf(rec)));
         }
+    }
+    push_entity_xdata(elist, ent, apps, found);
+}
+
+/// `add_filter_xdata` for an entity the running command made: the xdata it holds itself.
+fn add_entity_xdata(elist: &mut Vec<(i16, DxfValue)>, ent: &EntityType, apps: &[String]) {
+    push_entity_xdata(elist, ent, apps, Vec::new());
+}
+
+fn push_entity_xdata(
+    elist: &mut Vec<(i16, DxfValue)>,
+    ent: &EntityType,
+    apps: &[String],
+    mut found: Vec<(String, Vec<(i16, DxfValue)>)>,
+) {
+    for app_name in apps {
         for rec in ent.common().extended_data.records() {
             if lisp_cad::dxf_wildcard_match(&rec.application_name, app_name)
                 && !found.iter().any(|(n, _)| n.eq_ignore_ascii_case(&rec.application_name))
@@ -11324,6 +11362,105 @@ mod tests {
         let layer = host.document().get_entity(handle).map(|e| e.common().layer.clone());
         assert_eq!(layer.as_deref(), Some("PICKED"));
         clean_tab_state(9254);
+    }
+
+    /// The script that makes a LINE with xdata, after a prompt when `prompt` is set, and reads
+    /// the xdata back by entget and by an ssget filter. `then` runs last in the command.
+    fn xdata_make_script(prompt: bool, then: &str) -> String {
+        let pick = if prompt { "(setq p (getpoint \"\\nPoint: \"))" } else { "(setq p '(1.0 2.0 0.0))" };
+        format!(
+            r#"
+            (defun c:mk (/ p)
+              {pick}
+              (regapp "XDAPP")
+              (entmake (list '(0 . "LINE") (cons 10 p) '(11 5.0 5.0 0.0)
+                             '(-3 ("XDAPP" (1000 . "tag") (1070 . 7)))))
+              (setq got (cdr (assoc -3 (entget (entlast) '("XDAPP"))))
+                    found (if (setq ss (ssget "_X" '((-3 ("XDAPP"))))) (sslength ss) 0))
+              {then}
+              (princ))
+            "#
+        )
+    }
+
+    /// A printed string value: what is inside its quotes, escapes undone.
+    fn unquote(printed: &str) -> String {
+        let inner = printed.strip_prefix('"').and_then(|p| p.strip_suffix('"')).unwrap_or(printed);
+        inner.replace("\\\"", "\"")
+    }
+
+    /// What the script read back of the xdata of the LINE it made.
+    fn assert_xdata_read(got: &str, found: &str) {
+        assert_eq!(got, r#"(("XDAPP" (1000 . "tag") (1070 . 7)))"#, "entget with the application name");
+        assert_eq!(found, "1", "ssget with a -3 filter");
+    }
+
+    fn assert_line_has_xdata(line: &EntityType) {
+        let rec = line.common().extended_data.get_record("XDAPP").expect("xdata on the made LINE");
+        assert_eq!(xdata_record_to_dxf(rec), vec![(1000, DxfValue::Str("tag".into())), (1070, DxfValue::Int(7))]);
+    }
+
+    fn read_script_results(tab: u64) -> (String, String) {
+        let got = eval_on_tab(tab, "(vl-prin1-to-string got)").unwrap();
+        let found = eval_on_tab(tab, "(vl-prin1-to-string found)").unwrap();
+        (unquote(&got), unquote(&found))
+    }
+
+    /// An entity made after a pick carries its xdata to the host, as one made without a pick does.
+    #[test]
+    fn entmake_after_a_pick_keeps_its_xdata() {
+        let mut host = crate::context::DebugHost::new(None);
+        let (mut cmd, done) = start_interactive(9261, &xdata_make_script(true, ""), "(c:mk)", &mut host);
+        let step = cmd.on_point([1.0, 2.0, 0.0]);
+        done.recv().unwrap();
+        let ocs_plugin_api::host::CommandStep::CommitAndEnd(line) = step else {
+            panic!("the made LINE is not handed to the host: {step:?}")
+        };
+        assert_line_has_xdata(&line);
+        let (got, found) = read_script_results(9261);
+        assert_xdata_read(&got, &found);
+        clean_tab_state(9261);
+    }
+
+    /// The same when a `(command ...)` follows: the host then takes the LINE with the edits
+    /// parked for the end of the command, and the application name is listed with them.
+    #[test]
+    fn entmake_after_a_pick_before_a_command_keeps_its_xdata() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = xdata_make_script(true, "(command \"_.REGEN\")");
+        let (mut cmd, done) = start_interactive(9263, &code, "(c:mk)", &mut host);
+        let step = cmd.on_point([1.0, 2.0, 0.0]);
+        done.recv().unwrap();
+        let ocs_plugin_api::host::CommandStep::Dispatch(line) = step else {
+            panic!("the command is dropped: {step:?}")
+        };
+        crate::context::set_thread_tab_id(Some(9263));
+        for command in line.lines() {
+            crate::dispatcher::dispatch_command(&mut host, command);
+        }
+        let (got, found) = read_script_results(9263);
+        assert_xdata_read(&got, &found);
+        let line = host.document().entities().find(|e| matches!(e, EntityType::Line(_))).expect("the LINE");
+        assert_line_has_xdata(line);
+        assert!(host.document().app_ids.contains("XDAPP"), "regapp'd name is in the APPID table");
+        clean_tab_state(9263);
+    }
+
+    #[test]
+    fn entmake_without_a_pick_keeps_its_xdata() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = format!(
+            "{} (c:mk) (princ (strcat \"GOT=\" (vl-prin1-to-string got) \"\\nFOUND=\" (itoa found) \"\\n\"))",
+            xdata_make_script(false, "")
+        );
+        assert!(eval_lisp_expr(&code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("\n");
+        let got = out.lines().find_map(|l| l.strip_prefix("GOT=")).expect(&out).to_string();
+        let found = out.lines().find_map(|l| l.strip_prefix("FOUND=")).expect(&out).to_string();
+        assert_xdata_read(&got, &found);
+        let line = host.document().entities().find(|e| matches!(e, EntityType::Line(_))).expect("the LINE");
+        assert_line_has_xdata(line);
+        assert!(host.document().app_ids.contains("XDAPP"), "regapp'd name is in the APPID table");
     }
 
     /// What a command adds after a pick is in the drawing before its own `(command ...)` runs.

@@ -3669,6 +3669,38 @@ fn plugin_interactive_command_drives_host_flow() {
     );
 }
 
+/// A plugin command that commits a LINE carrying xdata of an application the drawing does not list.
+struct PlaceTaggedLine;
+impl ocs_plugin_api::host::InteractiveCommand for PlaceTaggedLine {
+    fn prompt(&self) -> String {
+        crate::t!("Pick a point").into_owned()
+    }
+    fn on_point(&mut self, pt: [f64; 3]) -> ocs_plugin_api::host::CommandStep {
+        let mut line = document::entities::Line::from_coords(pt[0], pt[1], 0.0, pt[0] + 5.0, pt[1], 0.0);
+        let mut record = ocs_plugin_api::host::ExtendedDataRecord::new("PICKED_APP");
+        record.add_value(ocs_plugin_api::host::XDataValue::String("tag".into()));
+        line.common.extended_data.add_record(record);
+        ocs_plugin_api::host::CommandStep::CommitAndEnd(document::EntityType::Line(line))
+    }
+}
+
+/// A plugin command's entity keeps its xdata, and the application name is listed in the drawing.
+#[test]
+fn plugin_committed_entity_keeps_xdata_and_lists_its_application() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let mut host = HostSession::new(&mut app, 0);
+        host.start_interactive(Box::new(PlaceTaggedLine));
+    }
+    let r = app.tabs[0].active_cmd.as_mut().unwrap().on_point(glam::DVec3::new(1.0, 2.0, 0.0));
+    let _ = app.apply_cmd_result(r);
+    let doc = &app.tabs[0].scene.session.document;
+    let line = doc.entities().next().expect("the LINE was committed");
+    assert!(line.common().extended_data.get_record("PICKED_APP").is_some());
+    assert!(doc.app_ids.contains("PICKED_APP"));
+}
+
 /// A plugin command that collects points; with `steps_back` it takes
 /// Ctrl+Z itself and drops its last point.
 struct CollectPoints {

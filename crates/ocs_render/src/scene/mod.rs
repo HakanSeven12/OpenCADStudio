@@ -3166,6 +3166,8 @@ impl TableEdit {
     }
 }
 
+/// Root entities a scene-graph walk visits (`Scene::content_walk_targets`).
+type WalkTargets = Arc<rustc_hash::FxHashSet<Handle>>;
 
 /// The view scales the underlay and OLE rasters are made for, and the raster
 /// redraw a zoom step hands to a worker (`raster_reseed`).
@@ -3199,6 +3201,13 @@ pub struct RasterRefresh {
 }
 
 impl RasterRefresh {
+    /// Drops the lists of raster sources found for the current geometry
+    /// epoch, so the next zoom step finds them again.
+    fn forget_sources(&self) {
+        self.region_images.set(None);
+        *self.raster_sources.borrow_mut() = None;
+    }
+
     fn new() -> Self {
         Self {
             underlay_scale: raster_scale::RasterScale::default(),
@@ -4126,6 +4135,10 @@ pub struct RenderCaches {
     /// Cached image models, keyed by target block and geometry_epoch. No camera
     /// key needed here.
     image_cache: RefCell<HashMap<Handle, (u64, Arc<Vec<ImageModel>>)>>,
+    /// The root entities of a block an image or fill walk visits
+    /// (`content_walk_targets`), with the geometry epoch and entity count they
+    /// were found at.
+    content_walk_targets: RefCell<HashMap<Handle, (u64, usize, WalkTargets)>>,
     /// Cached mesh models, keyed by target block and geometry_epoch.
     mesh_cache: RefCell<HashMap<(Handle, String), (u64, Arc<Vec<MeshLodSet>>)>>,
     /// Picking mesh source for a non-model active space, keyed by geometry epoch
@@ -4403,6 +4416,7 @@ impl RenderCaches {
             selection_summary: std::cell::Cell::new(None),
             wipeout_cache: RefCell::new(HashMap::default()),
             image_cache: RefCell::new(HashMap::default()),
+            content_walk_targets: RefCell::new(HashMap::default()),
             mesh_cache: RefCell::new(HashMap::default()),
             interaction_mesh_cache: RefCell::new(None),
             mesh_pick_lookup_cache: RefCell::new(None),
@@ -8385,6 +8399,61 @@ impl Scene {
             if crate::entities::ole2frame::hidden(ole, self.display_settings.display_options.ole_hide))
     }
 
+    /// The root entities of `block` that may hold or place a picture or a
+    /// fill: all but the plain line, curve, point and text primitives, which
+    /// own no content. Found once per geometry epoch and shared by every
+    /// view and sheet: the image and fill walks then skip the millions of
+    /// lines and labels of a large drawing.
+    pub(super) fn content_walk_targets(&self, block: Handle) -> Arc<rustc_hash::FxHashSet<Handle>> {
+        let epoch = self.epochs.geometry_epoch;
+        let Some(record) = self
+            .session
+            .document
+            .block_records
+            .iter()
+            .find(|record| record.handle == block)
+        else {
+            return Arc::default();
+        };
+        let count = record.entity_handles.len();
+        if let Some((at, len, targets)) = self.caches.content_walk_targets.borrow().get(&block) {
+            if *at == epoch && *len == count {
+                return Arc::clone(targets);
+            }
+        }
+        let targets: rustc_hash::FxHashSet<Handle> = record
+            .entity_handles
+            .iter()
+            .copied()
+            .filter(|&handle| {
+                !matches!(
+                    self.session.document.get_entity(handle),
+                    Some(
+                        EntityType::Line(_)
+                            | EntityType::Arc(_)
+                            | EntityType::Circle(_)
+                            | EntityType::Ellipse(_)
+                            | EntityType::Spline(_)
+                            | EntityType::LwPolyline(_)
+                            | EntityType::Polyline2D(_)
+                            | EntityType::Polyline3D(_)
+                            | EntityType::Point(_)
+                            | EntityType::Text(_)
+                            | EntityType::Face3D(_)
+                            | EntityType::Ray(_)
+                            | EntityType::XLine(_)
+                    ) | None
+                )
+            })
+            .collect();
+        let targets = Arc::new(targets);
+        self.caches
+            .content_walk_targets
+            .borrow_mut()
+            .insert(block, (epoch, count, Arc::clone(&targets)));
+        targets
+    }
+
     fn collect_images<T>(
         &self,
         target_block: Handle,
@@ -8435,8 +8504,10 @@ impl Scene {
         .unwrap_or_else(|| self.render_scene_root(target_block));
         let mut image_block_memo = std::collections::HashMap::new();
         let is_image = |entity: &EntityType| self.models.images.contains_key(&entity.common().handle);
-        graph.walk_root(
+        let targets = self.content_walk_targets(root.content_block());
+        graph.walk_root_filtered(
             root,
+            Some(&targets),
             |entity, context| {
                 if plotting
                     && self

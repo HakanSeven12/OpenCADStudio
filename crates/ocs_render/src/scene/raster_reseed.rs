@@ -415,6 +415,39 @@ mod tests {
         entity::IMAGE_SEEDS.with(std::cell::Cell::get)
     }
 
+    /// An image whose file was missing at open and whose path is then set
+    /// right is read again at the view's resolution: refreshing the images
+    /// in place keeps the geometry epoch, so the sources a zoom step reads
+    /// are found again instead of kept from when the file was missing.
+    #[test]
+    fn an_image_found_after_a_path_change_is_read_again_on_zoom() {
+        crate::media::region_decoder::PatternDecoder::install();
+        let mut scene = Scene::new();
+        let image = document::entities::RasterImage::new(
+            "missing-300x200.nowhere",
+            Vector3::ZERO,
+            300.0,
+            200.0,
+        );
+        let handle = scene.add_entity(EntityType::RasterImage(image));
+        assert!(!scene.has_region_images());
+        assert!(scene.raster_source_handles().is_empty());
+        let epoch = scene.epochs.geometry_epoch;
+        let EntityType::RasterImage(image) = scene
+            .session
+            .document
+            .get_entity_mut(handle)
+            .expect("the image")
+        else {
+            unreachable!("added as an image")
+        };
+        image.file_path = "found-300x200.pattern".into();
+        scene.refresh_images_in_place(|_| false);
+        assert_eq!(scene.epochs.geometry_epoch, epoch, "no geometry bump");
+        assert!(scene.has_region_images());
+        assert_eq!(scene.raster_source_handles(), vec![handle]);
+    }
+
     /// Four PDF underlays of a one-inch page, side by side in model space.
     fn model_with_underlays(name: &str) -> (Scene, Vec<Handle>) {
         use printpdf::{Mm, PdfDocument, PdfPage, PdfSaveOptions};

@@ -1458,9 +1458,9 @@ impl OpenCADStudio {
                         .entries
                         .get(a)
                         .filter(|_| !self.xref_ui.xref_manager.nested.contains(&a))
-                        .map(|e| (e.key, e.name.clone()))
+                        .map(|e| (e.key, e.kind))
                 });
-                let Some((key, _)) = anchor else {
+                let Some((key, kind)) = anchor else {
                     return Task::none();
                 };
                 let new_raw = path.to_string_lossy().into_owned();
@@ -1472,7 +1472,11 @@ impl OpenCADStudio {
                             crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name)
                                 .as_ref(),
                         );
-                        self.post_ref_op(i);
+                        if kind == crate::io::xref_model::RefKind::Image {
+                            self.post_image_ref_op(i);
+                        } else {
+                            self.post_ref_op(i);
+                        }
                     }
                     Err(msg) => self.command_line.push_error(msg.as_str()),
                 }

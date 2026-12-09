@@ -195,7 +195,7 @@ fn a_region_decoded_plot_is_read_in_tiles_inside_the_clip_only() {
     // Only the triangle below the diagonal from (10, 10) to (50, 50).
     plot.image.verts.truncate(3);
     let mut input = page(vec![plot]);
-    // 110 px per mm: the 40 mm image is 4400 px, three tiles of 2048 a side.
+    // 110 px per mm: the 40 mm image is 4400 px, five tiles of 1024 a side.
     input.options.raster_dpi = Some(2794);
     let pdf = lopdf::Document::load_mem(&export(&[input])).unwrap();
     let images = pdf
@@ -210,8 +210,50 @@ fn a_region_decoded_plot_is_read_in_tiles_inside_the_clip_only() {
                 .is_ok_and(|name| name == b"Image")
         })
         .count();
-    // The upper-left tile lies wholly above the diagonal.
-    assert_eq!(images, 8);
+    // Tiles wholly above the diagonal are left out: 19 of the 25 remain.
+    assert_eq!(images, 19);
+}
+
+fn pdf_image_count(bytes: &[u8]) -> usize {
+    lopdf::Document::load_mem(bytes)
+        .unwrap()
+        .objects
+        .values()
+        .filter_map(|object| object.as_stream().ok())
+        .filter(|stream| {
+            stream
+                .dict
+                .get(b"Subtype")
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == b"Image")
+        })
+        .count()
+}
+
+/// A plot clip along the diagonal (a sheet viewport over a route strip)
+/// leaves out the tiles it does not reach, though its box covers them all.
+#[test]
+fn a_region_decoded_plot_leaves_out_tiles_outside_a_diagonal_plot_clip() {
+    OpenCADStudio::media::region_decoder::PatternDecoder::install();
+    let mut plot = image();
+    plot.image.file_path = "plot-strip-10000x10000.pattern".into();
+    plot.region_adjustments = Some([50, 50]);
+    let mut whole = page(vec![plot.clone()]);
+    whole.options.raster_dpi = Some(2794);
+    let all = pdf_image_count(&export(&[whole]));
+    assert_eq!(all, 25);
+    plot.clips = vec![vec![
+        [10.0, 10.0],
+        [14.0, 10.0],
+        [50.0, 46.0],
+        [50.0, 50.0],
+        [46.0, 50.0],
+        [10.0, 14.0],
+    ]];
+    let mut strip = page(vec![plot]);
+    strip.options.raster_dpi = Some(2794);
+    let kept = pdf_image_count(&export(&[strip]));
+    assert!((5..=13).contains(&kept), "{kept} tiles along the strip");
 }
 
 #[test]

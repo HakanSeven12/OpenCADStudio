@@ -1050,3 +1050,5 @@ mod tablestyle_buffer_tests;
 mod tablestyle_ribbon_tests;
 #[cfg(test)]
 mod transparency_property_tests;
+#[cfg(test)]
+mod typed_space_tests;

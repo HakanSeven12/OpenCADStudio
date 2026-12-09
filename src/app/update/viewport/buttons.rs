@@ -1925,9 +1925,9 @@ impl OpenCADStudio {
                         .iter()
                         .find_map(|f| f.buffer.clone())
                     {
-                        // As at the command line: plain arithmetic for the
-                        // bare-number readers, unit text to the step's reader.
-                        let text = crate::entities::entry::early_evaluation(text.trim());
+                        // As at the command line, the step's reader
+                        // evaluates the text.
+                        let text = text.trim().to_string();
                         if let Some(c) = self.tabs[i].active_cmd.as_mut() {
                             c.on_text_input(&text);
                         }

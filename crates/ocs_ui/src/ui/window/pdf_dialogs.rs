@@ -553,22 +553,24 @@ pub fn chip_enabled<'a>(
     }
 }
 
-/// A labelled field on one row; read-only while `enabled` is false.
+/// A labelled field on one row; read-only while `enabled` is false. `kind`
+/// is what the text reads as: the field shows when it does not.
 fn field<'a>(
+    kind: crate::entities::entry::EntryKind,
     label: String,
     value: &'a str,
     enabled: bool,
     label_width: f32,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let mut input = text_input("", value)
-        .size(11)
-        .padding([4, 8])
-        .width(Fill)
-        .style(field_style);
-    if enabled {
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill);
+    // Only a field that takes typing shows that its text does not read.
+    let input: Element<'a, Message> = if enabled {
         input = input.on_input(on_input);
-    }
+        crate::ui::style::panel_look::number_checked(input, value, kind, field_style)
+    } else {
+        input.style(field_style).into()
+    };
     row![
         text(label)
             .size(11)
@@ -918,15 +920,30 @@ pub fn view_attach<'a>(
     let manual_enabled = !geopdf_auto;
     let insert_enabled = manual_enabled && !state.insert_on_screen;
     let xyz = row![
-        field("X".into(), &state.insert[0], insert_enabled, 12.0, |v| msg(
-            PdfDialogMsg::AttachInsert(0, v)
-        )),
-        field("Y".into(), &state.insert[1], insert_enabled, 12.0, |v| msg(
-            PdfDialogMsg::AttachInsert(1, v)
-        )),
-        field("Z".into(), &state.insert[2], insert_enabled, 12.0, |v| msg(
-            PdfDialogMsg::AttachInsert(2, v)
-        )),
+        field(
+            crate::entities::entry::LENGTH,
+            "X".into(),
+            &state.insert[0],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::AttachInsert(0, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Y".into(),
+            &state.insert[1],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::AttachInsert(1, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Z".into(),
+            &state.insert[2],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::AttachInsert(2, v))
+        ),
     ]
     .spacing(8);
     let heading =
@@ -960,6 +977,7 @@ pub fn view_attach<'a>(
                 manual_enabled
             ),
             field(
+                crate::entities::entry::EntryKind::Scalar,
                 String::new(),
                 &state.scale,
                 manual_enabled && !state.scale_on_screen,
@@ -975,6 +993,7 @@ pub fn view_attach<'a>(
                 manual_enabled
             ),
             field(
+                crate::entities::entry::EntryKind::Angle,
                 String::new(),
                 &state.rotation,
                 manual_enabled && !state.rotation_on_screen,
@@ -1147,15 +1166,30 @@ pub fn view_point_cloud_attach<'a>(
     };
     let insert_enabled = !state.insert_on_screen;
     let xyz = row![
-        field("X".into(), &state.insert[0], insert_enabled, 12.0, |v| msg(
-            PdfDialogMsg::CloudInsert(0, v)
-        )),
-        field("Y".into(), &state.insert[1], insert_enabled, 12.0, |v| msg(
-            PdfDialogMsg::CloudInsert(1, v)
-        )),
-        field("Z".into(), &state.insert[2], insert_enabled, 12.0, |v| msg(
-            PdfDialogMsg::CloudInsert(2, v)
-        )),
+        field(
+            crate::entities::entry::LENGTH,
+            "X".into(),
+            &state.insert[0],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::CloudInsert(0, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Y".into(),
+            &state.insert[1],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::CloudInsert(1, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Z".into(),
+            &state.insert[2],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::CloudInsert(2, v))
+        ),
     ]
     .spacing(8);
     let placement = card(
@@ -1173,6 +1207,7 @@ pub fn view_point_cloud_attach<'a>(
                 msg(PdfDialogMsg::CloudScaleOnScreen(!state.scale_on_screen))
             ),
             field(
+                crate::entities::entry::EntryKind::Scalar,
                 String::new(),
                 &state.scale,
                 !state.scale_on_screen,
@@ -1187,6 +1222,7 @@ pub fn view_point_cloud_attach<'a>(
                 ))
             ),
             field(
+                crate::entities::entry::EntryKind::Angle,
                 String::new(),
                 &state.rotation,
                 !state.rotation_on_screen,
@@ -2046,9 +2082,14 @@ pub fn view_import_file<'a>(
                 ),
             ]
             .align_y(iced::Center),
-            field(t!("Scale").into_owned(), &state.scale, true, 60.0, |s| msg(
-                PdfDialogMsg::ImportScale(s)
-            )),
+            field(
+                crate::entities::entry::EntryKind::Scalar,
+                t!("Scale").into_owned(),
+                &state.scale,
+                true,
+                60.0,
+                |s| msg(PdfDialogMsg::ImportScale(s))
+            ),
             row![
                 text(t!("Rotation"))
                     .size(11)
@@ -2496,6 +2537,7 @@ pub fn view_point_cloud_color_map<'a>(
                 msg(PdfDialogMsg::MapExtents(!state.extents))
             ),
             field(
+                crate::entities::entry::LENGTH,
                 t!("Interval height").into_owned(),
                 interval,
                 editable,
@@ -2504,6 +2546,7 @@ pub fn view_point_cloud_color_map<'a>(
             ),
             with_swatch(
                 field(
+                    crate::entities::entry::LENGTH,
                     t!("Maximum elevation").into_owned(),
                     &slot.max,
                     editable,
@@ -2514,6 +2557,7 @@ pub fn view_point_cloud_color_map<'a>(
             ),
             with_swatch(
                 field(
+                    crate::entities::entry::LENGTH,
                     t!("Minimum elevation").into_owned(),
                     &slot.min,
                     editable,
@@ -2529,6 +2573,7 @@ pub fn view_point_cloud_color_map<'a>(
         column![
             with_swatch(
                 field(
+                    crate::entities::entry::EntryKind::Count,
                     t!("Maximum intensity").into_owned(),
                     &slot.max,
                     editable,
@@ -2539,6 +2584,7 @@ pub fn view_point_cloud_color_map<'a>(
             ),
             with_swatch(
                 field(
+                    crate::entities::entry::EntryKind::Count,
                     t!("Minimum intensity").into_owned(),
                     &slot.min,
                     editable,
@@ -2746,6 +2792,7 @@ pub fn view_pc_section<'a>(
                 PdfDialogMsg::SecPolylines,
             ),
             field(
+                crate::entities::entry::LENGTH,
                 t!("Polyline width").into_owned(),
                 &state.width,
                 state.polylines,
@@ -2766,6 +2813,7 @@ pub fn view_pc_section<'a>(
         column![
             row![
                 field(
+                    crate::entities::entry::LENGTH,
                     t!("Minimum line length").into_owned(),
                     &state.min_length,
                     true,
@@ -2778,6 +2826,7 @@ pub fn view_pc_section<'a>(
             .align_y(iced::Center),
             row![
                 field(
+                    crate::entities::entry::LENGTH,
                     t!("Connect lines tolerance").into_owned(),
                     &state.connect,
                     true,
@@ -2790,6 +2839,7 @@ pub fn view_pc_section<'a>(
             .align_y(iced::Center),
             row![
                 field(
+                    crate::entities::entry::EntryKind::Count,
                     t!("Collinear angle tolerance").into_owned(),
                     &state.angle,
                     true,

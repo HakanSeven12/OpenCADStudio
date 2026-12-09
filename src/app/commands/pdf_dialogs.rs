@@ -496,14 +496,22 @@ impl OpenCADStudio {
         let Some(state) = self.point_ui.point_cloud_attach.as_ref() else {
             return Task::none();
         };
-        let number = |s: &str| s.trim().parse::<f64>().ok();
+        // An insertion point is a length, a scale a factor, the rotation an angle
+        // (kept in degrees).
+        let length = |s: &str| crate::entities::common::parse_typed_length(s);
+        let factor = |s: &str| {
+            crate::entities::common::parse_prop(s, crate::entities::common::PropKind::Factor)
+        };
+        let angle = |s: &str| {
+            crate::entities::common::parse_prop(s, crate::entities::common::PropKind::Angle)
+        };
         let insertion = if state.insert_on_screen {
             None
         } else {
             match (
-                number(&state.insert[0]),
-                number(&state.insert[1]),
-                number(&state.insert[2]),
+                length(&state.insert[0]),
+                length(&state.insert[1]),
+                length(&state.insert[2]),
             ) {
                 (Some(x), Some(y), Some(z)) => Some(glam::DVec3::new(x, y, z)),
                 _ => {
@@ -515,7 +523,7 @@ impl OpenCADStudio {
         let scale = if state.scale_on_screen {
             None
         } else {
-            match number(&state.scale).filter(|v| *v > 0.0) {
+            match factor(&state.scale).filter(|v| *v > 0.0) {
                 Some(v) => Some(v),
                 None => {
                     self.command_line
@@ -527,7 +535,7 @@ impl OpenCADStudio {
         let rotation = if state.rotation_on_screen {
             None
         } else {
-            match number(&state.rotation) {
+            match angle(&state.rotation) {
                 Some(v) => Some(v),
                 None => {
                     self.command_line.push_rejection("Requires numeric value.");
@@ -1409,8 +1417,11 @@ impl OpenCADStudio {
                 let Some(state) = self.pdf_dialogs.pdf_import_file.as_ref() else {
                     return Task::none();
                 };
-                let Some(scale) = state.scale.trim().parse::<f64>().ok().filter(|v| *v > 0.0)
-                else {
+                let Some(scale) = crate::entities::common::parse_prop(
+                    &state.scale,
+                    crate::entities::common::PropKind::Factor,
+                )
+                .filter(|v| *v > 0.0) else {
                     self.command_line
                         .push_rejection("Value must be positive and nonzero.");
                     return Task::none();
@@ -1531,16 +1542,24 @@ impl OpenCADStudio {
         let Some(state) = self.pdf_dialogs.pdf_attach.as_ref() else {
             return Task::none();
         };
-        let number = |s: &str| s.trim().parse::<f64>().ok();
+        // An insertion point is a length, a scale a factor, the rotation an angle
+        // (kept in degrees).
+        let length = |s: &str| crate::entities::common::parse_typed_length(s);
+        let factor = |s: &str| {
+            crate::entities::common::parse_prop(s, crate::entities::common::PropKind::Factor)
+        };
+        let angle = |s: &str| {
+            crate::entities::common::parse_prop(s, crate::entities::common::PropKind::Angle)
+        };
         let insertion = if automatic.is_some() {
             None
         } else if state.insert_on_screen {
             None
         } else {
             match (
-                number(&state.insert[0]),
-                number(&state.insert[1]),
-                number(&state.insert[2]),
+                length(&state.insert[0]),
+                length(&state.insert[1]),
+                length(&state.insert[2]),
             ) {
                 (Some(x), Some(y), Some(z)) => Some(glam::DVec3::new(x, y, z)),
                 _ => {
@@ -1554,7 +1573,7 @@ impl OpenCADStudio {
         } else if state.scale_on_screen {
             None
         } else {
-            match number(&state.scale).filter(|v| *v > 0.0) {
+            match factor(&state.scale).filter(|v| *v > 0.0) {
                 Some(v) => Some(v),
                 None => {
                     self.command_line
@@ -1568,7 +1587,7 @@ impl OpenCADStudio {
         } else if state.rotation_on_screen {
             None
         } else {
-            match number(&state.rotation) {
+            match angle(&state.rotation) {
                 Some(v) => Some(v),
                 None => {
                     self.command_line.push_rejection("Requires numeric value.");

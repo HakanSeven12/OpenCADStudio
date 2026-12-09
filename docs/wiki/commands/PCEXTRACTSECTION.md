@@ -33,6 +33,7 @@ The settings dialog has these settings:
 `-PCEXTRACTSECTION` asks only for the point cloud. It uses the current settings and creates the lines at once, without the dialog or the preview. It suits scripts.
 
 ## Notes
+- The polyline width, minimum line length and connect tolerance take lengths with unit names and arithmetic; the collinear angle tolerance takes a whole number from 0 to 10. A box whose text does not read has a red edge.
 - If the drawing has no section object, or none has live section turned on, the command stops with a message. The first live section found is used.
 - The lines are drawn on the section plane, from the points on the side the section keeps.
 - Only structured (segmented) scans give section lines; an unstructured scan gives nothing.

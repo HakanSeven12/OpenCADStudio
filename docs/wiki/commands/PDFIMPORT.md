@@ -50,6 +50,7 @@ When importing from a PDF file with **Import as block**, select the placed block
 It suits scripts. `PDFIMPORT` also uses these prompts when [`FILEDIA`](FILEDIA-System-Variable) is 0.
 
 ## Notes
+- In the dialog, the scale takes a factor with arithmetic (`=1/50`) but no unit names; a scale that does not read has a red edge.
 - With the PDF layers setting, content on a PDF layer goes to a layer named `PDF_<layer name>`. Other content goes to `PDF_Geometry`, `PDF_Solid Fills`, `PDF_Text` and `PDF_Images`.
 - Straight strokes that meet become polylines. Curves that are circular become arcs or circles; other curves become splines.
 - Text becomes multiline text in a text style named after the PDF font.

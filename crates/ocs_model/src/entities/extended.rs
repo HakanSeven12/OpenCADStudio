@@ -1516,7 +1516,7 @@ fn point_cloud_ex_properties(data: &PointCloudExData) -> Vec<PropSection> {
                 plain_row(t!("Insertion point X").as_ref(), "ext_pcx_ix", origin.x),
                 plain_row(t!("Insertion point Y").as_ref(), "ext_pcx_iy", origin.y),
                 plain_row(t!("Insertion point Z").as_ref(), "ext_pcx_iz", origin.z),
-                plain_row(
+                edit_angle_prop(
                     t!("Rotation").as_ref(),
                     "ext_pcx_rotation",
                     rotation.to_degrees(),

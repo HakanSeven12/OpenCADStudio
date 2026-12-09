@@ -736,7 +736,11 @@ impl OpenCADStudio {
             }));
             return Ok(Task::none());
         }
-        self.post_ref_op(i);
+        if target.kind == RefKind::Image {
+            self.post_image_ref_op(i);
+        } else {
+            self.post_ref_op(i);
+        }
         let reference = self.reference_after(i, id)?;
         self.set_control_result(json!({
             "old_path": old_path,

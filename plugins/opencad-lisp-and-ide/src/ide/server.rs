@@ -112,23 +112,38 @@ fn push_breakpoints_to_lisp_core(map: &HashMap<String, HashSet<ParenBreakpoint>>
 }
 
 pub fn sync_breakpoints_for_file(file: String, breakpoints: Vec<ParenBreakpoint>) {
-    let mut guard = ACTIVE_BREAKPOINTS.lock().unwrap_or_else(|e| e.into_inner());
-    let map = guard.get_or_insert_with(HashMap::new);
     let key = std::path::Path::new(&file)
         .file_name()
         .and_then(|f| f.to_str())
         .unwrap_or(&file)
         .to_lowercase();
+    let mut guard = ACTIVE_BREAKPOINTS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
     if breakpoints.is_empty() {
         map.remove(&key);
         map.remove(&file);
     } else {
         let set: HashSet<ParenBreakpoint> = breakpoints.into_iter().collect();
-        map.insert(key, set.clone());
+        map.insert(key.clone(), set.clone());
         map.insert(file.clone(), set);
     }
-    drop(guard);
-    set_active_debug_file(file);
+    let debug_active =
+        crate::rust_lisp::is_debug_session_active() || crate::rust_lisp::is_debug_task_running();
+    let matches_active = !debug_active || {
+        let active = get_active_debug_file();
+        let active_key = std::path::Path::new(&active)
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or(&active)
+            .to_lowercase();
+        active == file || active_key == key
+    };
+    if matches_active {
+        if !debug_active {
+            *ACTIVE_DEBUG_FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+        }
+        push_breakpoints_to_lisp_core(map);
+    }
 }
 
 pub fn get_active_breakpoints() -> HashMap<String, HashSet<ParenBreakpoint>> {
@@ -150,6 +165,7 @@ pub fn has_active_breakpoints() -> bool {
 enum MiniTok {
     Open,
     Close,
+    Quote,
     Atom(String),
 }
 
@@ -214,10 +230,16 @@ fn tokenize_lisp_atoms(code: &str) -> Vec<MiniTok> {
             continue;
         }
         if b == b'\'' || b == b'`' || b == b',' {
+            out.push(MiniTok::Quote);
             i += 1;
             if b == b',' && i < len && bytes[i] == b'@' {
                 i += 1;
             }
+            continue;
+        }
+        if b == b'#' && i + 1 < len && bytes[i + 1] == b'\'' {
+            out.push(MiniTok::Quote);
+            i += 2;
             continue;
         }
         let start = i;
@@ -236,7 +258,10 @@ fn tokenize_lisp_atoms(code: &str) -> Vec<MiniTok> {
 fn extract_defined_c_command(code: &str) -> Option<String> {
     let toks = tokenize_lisp_atoms(code);
     let mut last_cmd = None;
-    for w in toks.windows(3) {
+    for (idx, w) in toks.windows(3).enumerate() {
+        if idx > 0 && matches!(toks[idx - 1], MiniTok::Quote) {
+            continue;
+        }
         if let [MiniTok::Open, MiniTok::Atom(head), MiniTok::Atom(sym)] = w {
             if head == "defun" || head == "defun-q" {
                 if let Some(cmd) = sym.strip_prefix("c:") {
@@ -249,7 +274,10 @@ fn extract_defined_c_command(code: &str) -> Option<String> {
     }
     if let Some(ref cmd) = last_cmd {
         let target = format!("c:{cmd}");
-        for w in toks.windows(2) {
+        for (idx, w) in toks.windows(2).enumerate() {
+            if idx > 0 && matches!(toks[idx - 1], MiniTok::Quote) {
+                continue;
+            }
             if let [MiniTok::Open, MiniTok::Atom(callee)] = w {
                 if callee == &target {
                     return None;
@@ -587,7 +615,6 @@ fn handle_client(stream: TcpStream) {
                 eprintln!("[plugin] [OCIDE Server] Running/Debugging OpenCAD LISP script: {title} (step_into={step_into}, bps={})", breakpoints.len());
                 crate::dispatcher::set_last_dispatched_command(None);
                 crate::rust_lisp::store_loaded_script(&title, &code);
-                clear_debug_command_queue();
                 sync_breakpoints_for_file(title.clone(), breakpoints);
 
                 if title.ends_with(".py") {
@@ -601,12 +628,14 @@ fn handle_client(stream: TcpStream) {
                     continue;
                 }
 
-                crate::rust_lisp::set_debug_task_running(true);
                 let stream_clone = Arc::clone(&stream_arc);
                 let code_clone = code.clone();
+                let title_clone = title.clone();
                 thread::spawn(move || {
                     stop_paused_debugger_and_wait(Duration::from_secs(2));
                     clear_debug_command_queue();
+                    set_active_debug_file(title_clone);
+                    crate::rust_lisp::set_debug_task_running(true);
                     let c_cmd_opt = if step_into {
                         extract_defined_c_command(&code_clone)
                     } else {
@@ -619,7 +648,9 @@ fn handle_client(stream: TcpStream) {
                         lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
                     }
 
-                    match crate::rust_lisp::eval_lisp_str_headless(&code_clone) {
+                    let (eval_res, load_emitted_finished) =
+                        crate::rust_lisp::eval_lisp_str_headless_tracked(&code_clone, false);
+                    match eval_res {
                         Ok(out_opt) => {
                             if let Some(out) = out_opt {
                                 if !out.is_empty() {
@@ -636,7 +667,9 @@ fn handle_client(stream: TcpStream) {
                                 lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::StepInto);
                                 if !dispatch_command_to_cad_automation(&cmd_name) {
                                     let call_expr = format!("(c:{cmd_name})");
-                                    match crate::rust_lisp::eval_lisp_str_unspanned_headless(&call_expr) {
+                                    let (cmd_res, cmd_emitted_finished) =
+                                        crate::rust_lisp::eval_lisp_str_headless_tracked(&call_expr, true);
+                                    match cmd_res {
                                         Ok(Some(out)) if !out.is_empty() => {
                                             send_to_stream(
                                                 &stream_clone,
@@ -661,13 +694,13 @@ fn handle_client(stream: TcpStream) {
                                         }
                                     }
                                     crate::rust_lisp::set_debug_task_running(false);
-                                    if !crate::rust_lisp::take_last_eval_emitted_debug_finished() {
+                                    if !cmd_emitted_finished {
                                         broadcast_to_ide(&PluginToIde::DebugEvt(DebugEvent::Finished));
                                     }
                                 }
                             } else {
                                 crate::rust_lisp::set_debug_task_running(false);
-                                if !crate::rust_lisp::take_last_eval_emitted_debug_finished() {
+                                if !load_emitted_finished {
                                     broadcast_to_ide(&PluginToIde::DebugEvt(DebugEvent::Finished));
                                 }
                             }
@@ -1137,6 +1170,9 @@ mod tests {
 
         let similar = "(defun c:foo () nil) (c:foobar)";
         assert_eq!(extract_defined_c_command(similar).as_deref(), Some("foo"));
+
+        let quoted = "'(defun c:quoted () nil) (defun c:real2 () (c:quoted))";
+        assert_eq!(extract_defined_c_command(quoted).as_deref(), Some("real2"));
     }
 
     #[test]
@@ -1188,6 +1224,13 @@ mod tests {
         let map = get_active_breakpoints();
         assert!(map.get("alpha.lsp").is_some_and(|s| s.contains(&ParenBreakpoint::new(3, 5))));
         assert!(map.get("beta.lsp").is_some_and(|s| s.contains(&ParenBreakpoint::new(10, 2))));
+
+        // While debugging alpha.lsp, switching to beta.lsp must not switch active_debug_file.
+        set_active_debug_file("alpha.lsp".into());
+        crate::rust_lisp::set_debug_task_running(true);
+        sync_breakpoints_for_file("beta.lsp".into(), vec![ParenBreakpoint::new(10, 2)]);
+        assert_eq!(get_active_debug_file(), "alpha.lsp");
+        crate::rust_lisp::set_debug_task_running(false);
 
         // Clean up test breakpoints
         sync_breakpoints_for_file("alpha.lsp".into(), vec![]);

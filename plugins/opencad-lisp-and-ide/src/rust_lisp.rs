@@ -290,10 +290,12 @@ enum LispTask {
         resp: std::sync::mpsc::Sender<Result<Option<String>, String>>,
         worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
     },
-    EvalUnspanned {
+    EvalTracked {
         code: String,
+        unspanned: bool,
         resp: std::sync::mpsc::Sender<Result<Option<String>, String>>,
         worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
+        finished_emitted: Arc<std::sync::atomic::AtomicBool>,
     },
     Load {
         path: PathBuf,
@@ -332,12 +334,6 @@ static DEBUG_TASK_RUNNING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static DEBUG_PAUSE_DEPTH: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
-static LAST_EVAL_EMITTED_DEBUG_FINISHED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-pub fn take_last_eval_emitted_debug_finished() -> bool {
-    LAST_EVAL_EMITTED_DEBUG_FINISHED.swap(false, std::sync::atomic::Ordering::SeqCst)
-}
 
 pub struct DebugPauseGuard;
 impl DebugPauseGuard {
@@ -886,64 +882,35 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                         match task {
                             LispTask::CloseTab { .. } | LispTask::WithTab { .. } => unreachable!(),
                             LispTask::Eval { code, resp, worker_tx } => {
-                                DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
-                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
-                                crate::ide::server::clear_debug_command_queue();
-                                global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
-                                LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                                crate::context::set_worker_tx(Some(worker_tx));
-                                begin_command_batch(&global_bridge);
-                                let eval_res = with_lisp_reactors(&code, &mut env, |env| eval_str(&code, env));
-                                finish_host_dirty_batch(&global_bridge);
-                                close_leaked_undo_marks(&global_bridge);
-                                crate::context::set_worker_tx(None);
-                                lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
-                                if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
-                                    crate::ide::server::broadcast_to_ide(
-                                        &crate::ide::protocol::PluginToIde::DebugEvt(
-                                            crate::ide::protocol::DebugEvent::Finished,
-                                        ),
-                                    );
-                                }
-
-                                let buffered = {
-                                    let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
-                                    std::mem::take(&mut *buf)
-                                };
-                                finish_interactive_or_eval(eval_res, buffered, Some(resp), None, &global_bridge);
+                                run_worker_eval_task(
+                                    &code,
+                                    false,
+                                    resp,
+                                    worker_tx,
+                                    None,
+                                    &mut env,
+                                    &global_bridge,
+                                );
                             }
-                            LispTask::EvalUnspanned { code, resp, worker_tx } => {
-                                DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
-                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
-                                crate::ide::server::clear_debug_command_queue();
-                                global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
-                                LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                                crate::context::set_worker_tx(Some(worker_tx));
-                                begin_command_batch(&global_bridge);
-                                let eval_res = lisp_core::eval_str_unspanned(&code, &mut env);
-                                finish_host_dirty_batch(&global_bridge);
-                                close_leaked_undo_marks(&global_bridge);
-                                crate::context::set_worker_tx(None);
-                                lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
-                                if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
-                                    crate::ide::server::broadcast_to_ide(
-                                        &crate::ide::protocol::PluginToIde::DebugEvt(
-                                            crate::ide::protocol::DebugEvent::Finished,
-                                        ),
-                                    );
-                                }
-
-                                let buffered = {
-                                    let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
-                                    std::mem::take(&mut *buf)
-                                };
-                                finish_interactive_or_eval(eval_res, buffered, Some(resp), None, &global_bridge);
+                            LispTask::EvalTracked {
+                                code,
+                                unspanned,
+                                resp,
+                                worker_tx,
+                                finished_emitted,
+                            } => {
+                                run_worker_eval_task(
+                                    &code,
+                                    unspanned,
+                                    resp,
+                                    worker_tx,
+                                    Some(&finished_emitted),
+                                    &mut env,
+                                    &global_bridge,
+                                );
                             }
                             LispTask::Load { path, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
-                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
                                 crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -958,7 +925,6 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 crate::context::set_worker_tx(None);
                                 lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
                                 if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
                                     crate::ide::server::broadcast_to_ide(
                                         &crate::ide::protocol::PluginToIde::DebugEvt(
                                             crate::ide::protocol::DebugEvent::Finished,
@@ -1014,7 +980,6 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                             LispTask::ExecuteCommand { lisp_call, worker_tx, done } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
-                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
                                 crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -1030,7 +995,6 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 let was_paused = DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst);
                                 let was_running = DEBUG_TASK_RUNNING.swap(false, std::sync::atomic::Ordering::SeqCst);
                                 if was_paused || was_running {
-                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
                                     crate::ide::server::broadcast_to_ide(
                                         &crate::ide::protocol::PluginToIde::DebugEvt(
                                             crate::ide::protocol::DebugEvent::Finished,
@@ -1068,6 +1032,49 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
             .expect("spawn opencad-lisp-worker thread");
         tx
     })
+}
+
+/// Evaluate an eval task (`Eval`, `EvalUnspanned`, or `EvalTracked`) on the worker thread.
+fn run_worker_eval_task(
+    code: &str,
+    unspanned: bool,
+    resp: std::sync::mpsc::Sender<Result<Option<String>, String>>,
+    worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
+    finished_emitted: Option<&Arc<std::sync::atomic::AtomicBool>>,
+    env: &mut std::rc::Rc<std::cell::RefCell<Env>>,
+    global_bridge: &Arc<Mutex<OpenCadRustBridge>>,
+) {
+    DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+    crate::ide::server::clear_debug_command_queue();
+    global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
+    LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    crate::context::set_worker_tx(Some(worker_tx));
+    begin_command_batch(global_bridge);
+    let eval_res = if unspanned {
+        lisp_core::eval_str_unspanned(code, env)
+    } else {
+        with_lisp_reactors(code, env, |env| eval_str(code, env))
+    };
+    finish_host_dirty_batch(global_bridge);
+    close_leaked_undo_marks(global_bridge);
+    crate::context::set_worker_tx(None);
+    lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
+    if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        if let Some(flag) = finished_emitted {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        crate::ide::server::broadcast_to_ide(
+            &crate::ide::protocol::PluginToIde::DebugEvt(
+                crate::ide::protocol::DebugEvent::Finished,
+            ),
+        );
+    }
+
+    let buffered = {
+        let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *buf)
+    };
+    finish_interactive_or_eval(eval_res, buffered, Some(resp), None, global_bridge);
 }
 
 fn extract_point(val: &Value) -> Result<[f64; 3], LispError> {
@@ -9286,36 +9293,31 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
 /// Evaluate OpenCAD LISP code returning the formatted result or error string.
 /// Used by OCIDE (`RunScript`, `DebugScript`, `ReplEval`) and `py_runtime::execute_lisp_named`.
 pub fn eval_lisp_str_headless(code: &str) -> Result<Option<String>, String> {
-    eval_lisp_str_headless_impl(code, false)
+    eval_lisp_str_headless_tracked(code, false).0
 }
 
 /// Evaluate OpenCAD LISP code without attaching source spans to the top-level parsed expressions.
 /// Used for synthetic command invocations like `(c:mycmd)` during debugging so they do not
 /// trigger `(1, 1)` breakpoints while still stepping into the function's spanned body.
 pub fn eval_lisp_str_unspanned_headless(code: &str) -> Result<Option<String>, String> {
-    eval_lisp_str_headless_impl(code, true)
+    eval_lisp_str_headless_tracked(code, true).0
 }
 
-fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<String>, String> {
+/// Evaluate OpenCAD LISP code and also report whether the worker itself emitted `DebugEvent::Finished`.
+pub fn eval_lisp_str_headless_tracked(code: &str, unspanned: bool) -> (Result<Option<String>, String>, bool) {
     let tab_id = crate::context::get_active_tab_id();
     let (tx, rx) = std::sync::mpsc::channel();
     let (worker_tx, worker_rx) = std::sync::mpsc::channel();
-    let inner = if unspanned {
-        LispTask::EvalUnspanned {
-            code: code.to_string(),
-            resp: tx,
-            worker_tx,
-        }
-    } else {
-        LispTask::Eval {
-            code: code.to_string(),
-            resp: tx,
-            worker_tx,
-        }
-    };
+    let finished_emitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let task = LispTask::WithTab {
         tab_id,
-        task: Box::new(inner),
+        task: Box::new(LispTask::EvalTracked {
+            code: code.to_string(),
+            unspanned,
+            resp: tx,
+            worker_tx,
+            finished_emitted: Arc::clone(&finished_emitted),
+        }),
     };
     let _ = get_task_tx().send(task);
 
@@ -9337,7 +9339,10 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
                 if with_host(|h| h.start_interactive(cmd)).is_err() {
                     // Cannot start interactive if no host available
                 }
-                return Ok(None);
+                return (
+                    Ok(None),
+                    finished_emitted.load(std::sync::atomic::Ordering::SeqCst),
+                );
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 std::thread::sleep(Duration::from_millis(1));
@@ -9345,9 +9350,17 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
             _ => {}
         }
         match rx.try_recv() {
-            Ok(res) => return res,
+            Ok(res) => {
+                return (
+                    res,
+                    finished_emitted.load(std::sync::atomic::Ordering::SeqCst),
+                );
+            }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                return Err("OpenCAD LISP worker disconnected".to_string());
+                return (
+                    Err("OpenCAD LISP worker disconnected".to_string()),
+                    finished_emitted.load(std::sync::atomic::Ordering::SeqCst),
+                );
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }

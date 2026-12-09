@@ -321,8 +321,10 @@ impl IdeApp {
         let slice = &line_str[m.col..m.col + m.len];
         if match_case {
             slice == query
-        } else {
+        } else if slice.is_ascii() && query.is_ascii() {
             slice.eq_ignore_ascii_case(query)
+        } else {
+            slice.to_lowercase() == query.to_lowercase()
         }
     }
 
@@ -859,9 +861,13 @@ impl IdeApp {
             IdeMessage::NewTab => {
                 let count = self.tabs.len() + 1;
                 let title = format!("untitled_{count}.lsp");
-                self.tabs.push(IdeTab::new_empty(title));
+                self.tabs.push(IdeTab::new_empty(title.clone()));
                 self.active_tab = self.tabs.len() - 1;
                 self.repl_mode = crate::ide::protocol::ReplMode::Lisp;
+                self.client.send(IdeToPlugin::SyncBreakpoints {
+                    file: title,
+                    breakpoints: Vec::new(),
+                });
                 self.refresh_find_matches();
                 Task::none()
             }
@@ -2966,7 +2972,7 @@ impl IdeApp {
                 }
             }
             IdeMessage::ConfirmSaveAndProceed => {
-                if let Some(state) = self.save_prompt.take() {
+                if let Some(mut state) = self.save_prompt.take() {
                     let mut cancel = false;
                     let mut errors = Vec::new();
                     for &(tab_id, _) in &state.dirty_files {
@@ -3020,6 +3026,9 @@ impl IdeApp {
                         self.append_to_console(&format!("{err}\n"));
                     }
                     if cancel {
+                        state
+                            .dirty_files
+                            .retain(|(id, _)| self.tabs.iter().any(|t| t.id == *id && t.dirty));
                         self.save_prompt = Some(state);
                         return Task::none();
                     }
@@ -3053,6 +3062,7 @@ impl IdeApp {
             }
             IdeMessage::CancelSavePrompt => {
                 self.save_prompt = None;
+                self.client.resume_reconnect();
                 Task::none()
             }
             IdeMessage::OpenFind => {

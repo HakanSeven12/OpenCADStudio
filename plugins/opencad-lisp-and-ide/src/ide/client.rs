@@ -14,6 +14,7 @@ use crate::ide::protocol::{
 pub struct IdeClient {
     tx: Sender<IdeToPlugin>,
     connected: Arc<AtomicBool>,
+    paused_on_host_close: Arc<AtomicBool>,
 }
 
 impl IdeClient {
@@ -21,14 +22,24 @@ impl IdeClient {
         let (req_tx, req_rx) = channel::<IdeToPlugin>();
         let (resp_tx, resp_rx) = channel::<PluginToIde>();
         let connected = Arc::new(AtomicBool::new(false));
+        let paused_on_host_close = Arc::new(AtomicBool::new(false));
         let connected_clone = Arc::clone(&connected);
+        let paused_clone = Arc::clone(&paused_on_host_close);
 
         thread::spawn(move || {
             let mut pending_req: Option<IdeToPlugin> = None;
-            let host_closed = Arc::new(AtomicBool::new(false));
             'outer: loop {
-                if host_closed.load(Ordering::Acquire) {
-                    break;
+                if paused_clone.load(Ordering::Acquire) {
+                    match req_rx.recv_timeout(Duration::from_millis(250)) {
+                        Ok(req) => {
+                            if !matches!(req, IdeToPlugin::Ping) {
+                                pending_req = Some(req);
+                            }
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break 'outer,
+                    }
+                    continue;
                 }
                 // Try reading port file: `port` and the server's token, one per line.
                 let server = std::fs::read_to_string(port_file_path()).ok().and_then(|s| {
@@ -69,7 +80,7 @@ impl IdeClient {
 
                         let alive = Arc::new(AtomicBool::new(true));
                         let alive_reader = Arc::clone(&alive);
-                        let host_closed_reader = Arc::clone(&host_closed);
+                        let paused_reader = Arc::clone(&paused_clone);
                         let resp_tx_clone = resp_tx.clone();
                         let connected_reader = Arc::clone(&connected_clone);
 
@@ -81,7 +92,7 @@ impl IdeClient {
                                 if let Ok(msg) = serde_json::from_str::<PluginToIde>(&line) {
                                     let is_closing = matches!(msg, PluginToIde::HostClosing);
                                     if is_closing {
-                                        host_closed_reader.store(true, Ordering::Release);
+                                        paused_reader.store(true, Ordering::Release);
                                     }
                                     if resp_tx_clone.send(msg).is_err() || is_closing {
                                         break;
@@ -129,14 +140,25 @@ impl IdeClient {
                 }
 
                 connected_clone.store(false, Ordering::Release);
-                if host_closed.load(Ordering::Acquire) {
-                    break;
+                if paused_clone.load(Ordering::Acquire) {
+                    continue;
                 }
                 thread::sleep(Duration::from_millis(1500));
             }
         });
 
-        (Self { tx: req_tx, connected }, resp_rx)
+        (
+            Self {
+                tx: req_tx,
+                connected,
+                paused_on_host_close,
+            },
+            resp_rx,
+        )
+    }
+
+    pub fn resume_reconnect(&self) {
+        self.paused_on_host_close.store(false, Ordering::Release);
     }
 
     pub fn is_connected(&self) -> bool {

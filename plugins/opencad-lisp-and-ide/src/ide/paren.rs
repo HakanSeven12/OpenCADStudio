@@ -93,7 +93,7 @@ pub fn pos_to_offset(text: &str, target_line: usize, target_col: usize) -> usize
 
 /// Converts a 0-based byte offset into a 0-based (line, byte_col) position.
 pub fn offset_to_pos(text: &str, target_offset: usize) -> (usize, usize) {
-    let target_offset = target_offset.min(text.len());
+    let target_offset = floor_char_boundary(text, target_offset);
     let mut line = 0;
     let mut col = 0;
     for (i, b) in text.bytes().enumerate() {
@@ -915,7 +915,8 @@ pub fn normalize_lisp_line_whitespace_with_options(
             let after_reader_hash = b == b'\''
                 && out.ends_with('#')
                 && (out.len() == 1
-                    || out[..out.len() - 1].ends_with(['(', '\'', '`', ',', ' ']));
+                    || out[..out.len() - 1].ends_with(['(', '\'', '`', ',', ' '])
+                    || out[..out.len() - 1].ends_with(",@"));
             if !out.is_empty()
                 && !out.ends_with(['(', '\'', '`', ',', ' '])
                 && !after_reader_hash
@@ -935,7 +936,10 @@ pub fn normalize_lisp_line_whitespace_with_options(
 
         // 7. String literal start `"`
         if b == b'"' {
-            if !out.is_empty() && !out.ends_with(['(', '\'', '`', ',', ' ']) {
+            if !out.is_empty()
+                && !out.ends_with(['(', '\'', '`', ',', ' '])
+                && !out.ends_with(",@")
+            {
                 out.push(' ');
             }
             pending_space = false;
@@ -1954,34 +1958,36 @@ fn render_form_reflowed(form: &LispForm, out: &mut String, options: &LispFormatO
                 }
             });
 
-            if let Some(h) = head {
-                if h.eq_ignore_ascii_case("defun") || h.eq_ignore_ascii_case("defun-q") {
-                    render_defun(prefix.as_deref(), elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("progn") {
-                    render_progn(prefix.as_deref(), h, elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("while")
-                    || h.eq_ignore_ascii_case("repeat")
-                    || h.eq_ignore_ascii_case("foreach")
-                {
-                    render_loop(prefix.as_deref(), h, elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("cond") {
-                    render_cond(prefix.as_deref(), h, elements, out, options);
-                    return;
-                }
-                if h.eq_ignore_ascii_case("setq") {
-                    if render_setq(prefix.as_deref(), h, elements, *close_on_newline, out, options) {
+            if prefix.is_none() {
+                if let Some(h) = head {
+                    if h.eq_ignore_ascii_case("defun") || h.eq_ignore_ascii_case("defun-q") {
+                        render_defun(prefix.as_deref(), elements, out, options);
                         return;
                     }
-                }
-                if h.eq_ignore_ascii_case("if") {
-                    if render_if(prefix.as_deref(), h, elements, out, options) {
+                    if h.eq_ignore_ascii_case("progn") {
+                        render_progn(prefix.as_deref(), h, elements, out, options);
                         return;
+                    }
+                    if h.eq_ignore_ascii_case("while")
+                        || h.eq_ignore_ascii_case("repeat")
+                        || h.eq_ignore_ascii_case("foreach")
+                    {
+                        render_loop(prefix.as_deref(), h, elements, out, options);
+                        return;
+                    }
+                    if h.eq_ignore_ascii_case("cond") {
+                        render_cond(prefix.as_deref(), h, elements, out, options);
+                        return;
+                    }
+                    if h.eq_ignore_ascii_case("setq") {
+                        if render_setq(prefix.as_deref(), h, elements, *close_on_newline, out, options) {
+                            return;
+                        }
+                    }
+                    if h.eq_ignore_ascii_case("if") {
+                        if render_if(prefix.as_deref(), h, elements, out, options) {
+                            return;
+                        }
                     }
                 }
             }
@@ -2166,13 +2172,15 @@ pub fn format_lisp_line_range_with_options(
     end_line: usize,
     options: &LispFormatOptions,
 ) -> String {
-    if options.structural_reflow {
+    let preserve_crlf = text.contains("\r\n");
+    let formatted = if options.structural_reflow {
         if start_line == 0 && end_line == usize::MAX {
             let reflowed = reflow_lisp_text(text, options);
-            return format_lisp_line_range_indent_only(&reflowed, 0, usize::MAX, options);
+            format_lisp_line_range_indent_only(&reflowed, 0, usize::MAX, options)
         } else {
             let has_trailing_newline = text.ends_with('\n');
             let lines: Vec<&str> = text.lines().collect();
+            let mut result = None;
             if !lines.is_empty() {
                 let s_line = start_line.min(lines.len() - 1);
                 let e_line = end_line.min(lines.len() - 1);
@@ -2204,14 +2212,28 @@ pub fn format_lisp_line_range_with_options(
                         }
                         let reflowed_line_count = reflowed_slice.lines().count().max(1);
                         let new_end_line = s_line + reflowed_line_count - 1;
-                        return format_lisp_line_range_indent_only(&rebuilt, s_line, new_end_line, options);
+                        result = Some(format_lisp_line_range_indent_only(
+                            &rebuilt,
+                            s_line,
+                            new_end_line,
+                            options,
+                        ));
                     }
                 }
             }
+            result.unwrap_or_else(|| {
+                format_lisp_line_range_indent_only(text, start_line, end_line, options)
+            })
         }
-    }
+    } else {
+        format_lisp_line_range_indent_only(text, start_line, end_line, options)
+    };
 
-    format_lisp_line_range_indent_only(text, start_line, end_line, options)
+    if preserve_crlf {
+        formatted.replace('\n', "\r\n")
+    } else {
+        formatted
+    }
 }
 
 pub fn format_lisp_line_range(text: &str, start_line: usize, end_line: usize) -> String {
@@ -2679,6 +2701,11 @@ dist   (  distance   pt1   pt2  )
         let prev = sexpr_preview_at_bp(utf8_sexpr, crate::ide::protocol::ParenBreakpoint::new(1, 1)).unwrap();
         assert!(prev.ends_with("...)"), "{prev}");
         assert_eq!(pos_to_offset("abc\ndef", 0, 999), 3);
+        assert_eq!(offset_to_pos("(princ \"你\")", 9), (0, 8));
+
+        // 7. Quoted data lists with keyword heads are not reflowed as special forms, and CRLF is preserved
+        assert_eq!(format_lisp_code("'(if a b c)"), "'(if a b c)");
+        assert_eq!(format_lisp_code("(progn\r\n(setq a 1))"), "(progn\r\n  (setq a 1)\r\n)");
     }
 }
 

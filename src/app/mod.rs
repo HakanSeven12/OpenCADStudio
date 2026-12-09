@@ -162,6 +162,7 @@ pub mod plugin_host;
 /// the web runtime has no plugin host, so the store stays empty there and
 /// panels render exactly their legacy bodies.
 pub mod panel_surfaces;
+mod ifc_inspection;
 mod presspull_ops;
 pub(crate) mod properties;
 #[doc(hidden)]
@@ -632,6 +633,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) hatch_ui: HatchUi,
     /// The External References palette and attach (`XrefUi`).
     pub(crate) xref_ui: Box<XrefUi>,
+    pub(crate) ifc_review_scope: Option<(u64,u64,u64)>,
+    ifc_inspections:ifc_inspection::InspectionQueue<(u64,u64,u64,crate::ui::window::xref_manager::XrefRowId)>,
     /// What Clean Screen hid, to show it again (`CleanScreenSaved`).
     pub(crate) clean_screen_saved: CleanScreenSaved,
     /// The layout list, its manager and renames (`LayoutUi`).
@@ -3260,9 +3263,12 @@ impl OpenCADStudio {
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
             },
+            ifc_review_scope: None,
+            ifc_inspections:Default::default(),
             xref_ui: Box::new(XrefUi {
                 xref_attach: None,
                 xref_manager: Default::default(),
+                ifc_method_review: None,
                 xref_col_drag: None,
                 xref_col_last: None,
                 xref_split_drag: false,

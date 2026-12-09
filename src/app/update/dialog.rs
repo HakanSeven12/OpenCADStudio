@@ -754,6 +754,7 @@ impl OpenCADStudio {
         }
         self.xref_ui.xref_manager.source_tab_id = Some(tab_id);
         self.xref_ui.xref_manager.source_edit_revision = revision;
+        self.sync_ifc_reference_review();
     }
 
     /// Re-scan when the palette is open but showing another tab's drawing or
@@ -1081,6 +1082,7 @@ impl OpenCADStudio {
                                 self.tabs[i].scene.session.document.objects.get_mut(&handle)
                             {
                                 def.unloaded = false;
+                                done += 1;
                             }
                             self.tabs[i].xref_unloaded.remove(key);
                         }
@@ -1094,6 +1096,7 @@ impl OpenCADStudio {
                                     document::types::Handle::new(*key),
                                     true,
                                 );
+                                done += 1;
                             }
                         }
                         self.tabs[i].scene.bump_geometry();
@@ -1107,10 +1110,6 @@ impl OpenCADStudio {
                         done += 1;
                     }
                 }
-                for (key, _) in &dwg_picked {
-                    self.tabs[i].xref_unloaded.remove(key);
-                    self.tabs[i].xref_stat_cache.remove(key);
-                }
                 let handles: rustc_hash::FxHashSet<document::types::Handle> = self.tabs[i]
                     .scene
                     .session.document
@@ -1120,12 +1119,14 @@ impl OpenCADStudio {
                     .map(|br| br.handle)
                     .collect();
                 let xref_session = self.tabs[i].ifccad_session.clone();
-                let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
+                let (infos, upgrades) = crate::io::xref::resolve_xrefs_for_keys_with_ifc_upgrades(
                     &mut self.tabs[i].scene.session.document,
                     &base_dir,
                     &handles,
                     xref_session.as_ref(),
                 );
+                let reload_keys: Vec<_> = dwg_picked.iter().map(|(key,_)|*key).collect();
+                self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
                 // Targeted reload updates baselines only for selected rows.
                 {
                     let fresh = crate::io::xref::collect_entries_with_prev(
@@ -1149,7 +1150,7 @@ impl OpenCADStudio {
                     match infos.iter().find(|n| n.name.eq_ignore_ascii_case(name)) {
                         Some(info) => {
                             self.report_xref_status(info);
-                            done += 1;
+                            if matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered) {done += 1;}
                         }
                         None => self.command_line.push_error(
                             crate::tf!("XREF: no references match '{}'.", name).as_ref(),
@@ -1283,6 +1284,8 @@ impl OpenCADStudio {
         }
         if done > 0 {
             self.post_ref_op(i);
+        } else {
+            self.discard_last_undo_entry(i);
         }
         self.refresh_xref_manager();
     }
@@ -1316,11 +1319,13 @@ impl OpenCADStudio {
         .map(|e| e.key)
         .collect();
         self.push_undo_snapshot(i, "XREF-RELOAD");
-        for key in &reload_keys {
-            self.tabs[i].xref_unloaded.remove(key);
-            self.tabs[i].xref_stat_cache.remove(key);
-        }
-        let infos = crate::io::xref::resolve_xrefs(&mut self.tabs[i].scene.session.document, &base_dir);
+        let (infos, upgrades) = crate::io::xref::resolve_xrefs_with_ifc_upgrades(
+            &mut self.tabs[i].scene.session.document,
+            &base_dir,
+        );
+        self.finish_xref_reload_flags(i, &reload_keys, &upgrades, &infos);
+        let reloaded=infos.iter().any(|info|matches!(info.status,crate::io::xref::XrefStatus::Loaded|crate::io::xref::XrefStatus::Recovered));
+        if !reloaded {self.discard_last_undo_entry(i);}
         let fresh = crate::io::xref::collect_entries_with_prev(
             &self.tabs[i].scene.session.document,
             &base_dir,
@@ -1337,7 +1342,7 @@ impl OpenCADStudio {
         for info in &infos {
             self.report_xref_status(info);
         }
-        self.post_ref_op(i);
+        if reloaded {self.post_ref_op(i);}
         self.refresh_xref_manager();
     }
 }

@@ -8,6 +8,46 @@ use document::Document;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Re-measure dimensions after the open-time IFC merge, before caches and
+/// prepared first-frame geometry capture the drawing. Use the same resolver
+/// as XRELOAD; any unresolved slot keeps the entire dimension unchanged.
+fn refresh_opened_ifc_dimensions(doc: &mut Document, infos: &[crate::io::xref::XrefInfo]) {
+    let blocks: std::collections::HashSet<_> = crate::io::xref::ifc_slice::views(doc)
+        .into_iter()
+        .filter_map(|(handle, view)| {
+            (view.is_tracked()
+                && doc.block_records.iter().any(|b| {
+                    b.handle == handle
+                        && infos.iter().any(|info| {
+                            info.name.eq_ignore_ascii_case(&b.name)
+                                && matches!(
+                                    info.status,
+                                    crate::io::xref::XrefStatus::Loaded
+                                        | crate::io::xref::XrefStatus::Recovered
+                                )
+                        })
+                }))
+            .then_some(handle)
+        })
+        .collect();
+    if blocks.is_empty() {
+        return;
+    }
+    let changes: Vec<_> = doc
+        .entities()
+        .filter(|e| blocks.contains(&e.common().owner_handle))
+        .map(|e| (e.common().handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    if changes.is_empty() {
+        return;
+    }
+    let mut scene = crate::scene::Scene::new();
+    scene.session.document = std::mem::take(doc);
+    scene.sync_annotation_scale_from_header();
+    scene.refresh_associative_dimensions(&changes);
+    *doc = scene.session.document;
+}
+
 fn recovery_fingerprint_needed(caches: &DerivedCaches) -> bool {
     let parser_issue = caches.read_stats.as_ref().is_some_and(|stats| {
         stats.recovered() || stats.skipped_source_records > 0 || !stats.stream_completed
@@ -207,6 +247,7 @@ async fn open_path_with_phase_attempt(
                     } else {
                         Vec::new()
                     };
+                    refresh_opened_ifc_dimensions(&mut doc, &xref_infos);
                     let xref_ms = t_xref.elapsed().as_millis() as u32;
                     progress2.set(OPEN_PHASE_CACHING, 7400, 0, 10000);
                     let t_caches = Instant::now();
@@ -529,6 +570,7 @@ async fn load_web_bytes(
     // document, so merged xref geometry is part of the caches — the same
     // phase order the native open uses.
     let xref_infos = resolve_web_xrefs(&mut doc, progress.clone(), ifccad_session.as_ref()).await;
+    refresh_opened_ifc_dimensions(&mut doc, &xref_infos);
     let mut caches = crate::scene::build_derived_caches(&doc);
     caches.read_stats = Some(outcome.stats);
     caches.xrefs = xref_infos;

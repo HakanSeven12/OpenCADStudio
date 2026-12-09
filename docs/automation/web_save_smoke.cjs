@@ -75,6 +75,10 @@ const playwright = require('playwright');
             let state = await raw({op: 'state'});
             if (state.modal) await act({op: 'action', name: 'close_modal'});
             await act({op: 'new'});
+            // Exercise an application inventory handler as well as LINE's
+            // core factory. No references makes this a harmless no-op; missing
+            // Wasm registration instead returns Unknown command.
+            await act({op: 'start', cmd: 'XRELOAD'});
             await act({op: 'run', cmd: 'LINE 0,0 10,0'});
             await act({op: 'action', name: 'zoom_extents'});
             await page.screenshot({path: path.join(output, `${format}-drawing.png`)});

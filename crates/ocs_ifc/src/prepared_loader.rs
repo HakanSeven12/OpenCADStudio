@@ -91,6 +91,11 @@ pub(super) fn load(bytes: &[u8], label: &str) -> Result<PlanModel, String> {
                 )
             })
             .collect(),
+        comparison_preparation: if model.geometry_quality().unlocalized {
+            bim_drawing::compare::PreparationQualification::UnlocalizedFailure
+        } else {
+            bim_drawing::compare::PreparationQualification::Qualified
+        },
         preparation_warnings: report
             .diagnostics
             .iter()

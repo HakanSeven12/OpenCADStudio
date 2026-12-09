@@ -1,82 +1,156 @@
 # IFC floor plans and references
 
-IFC preparation and projection are provided by the Git-pinned
-`bim-drawing-ifc` and `bim-drawing` crates from
-https://github.com/OpenAEC-Foundation/open-bim-drawing.
-OCS owns file selection, UI, millimetre CAD materialization, layers, IFC XDATA,
-XREF persistence, line handles and dimension associations. It does not own the
-cutting, feature-edge or hidden-line algorithms.
+IFC preparation and projection come from the Git-pinned `bim-drawing-ifc` and
+`bim-drawing` crates in [open-bim-drawing](https://github.com/OpenAEC-Foundation/open-bim-drawing),
+at immutable main commit `fe5e12bdb50207835126463fd2459e51c337f3f0`.
+OCS's `ocs_ifc` adapter materializes millimetre CAD lines, layers and IFC XDATA.
+OCS owns document persistence, handles, dimensions, undo and synchronization UI.
+No IFCCAD intermediate document is required for IFC2PLAN or an IFC XREF.
 
-An IFC is processed once with IFClite and retained as a prepared model.
-Storey elevation plus cut offset and viewing depth select a new projection,
-without another geometry pass. New plans conservatively exclude whole objects
-outside the requested depth interval after preparation. This is not selective
-tessellation and does not filter solely by IFC storey membership.
+IFClite prepares the model once. Storey elevation, cut offset and viewing depth
+then select a projection without repeating geometry preparation. Depth selection
+conservatively excludes whole prepared objects; it is not selective tessellation
+or a filter solely on IFC storey membership.
 
-## Persisted reference versions
+## Drawing methods and the XREF panel
 
-| Stored XDATA | Projection | Selection |
-| --- | --- | --- |
-| `OPENAEC_IFC_XREF`: `v1`, project, storey, cut, depth | Frozen `OcsLegacyV1` in the shared crate | Complete scene |
-| `OPENAEC_IFC_XREF`: `v2`, project, storey, cut, depth, `bim-drawing.downward-plan/2` | `SharedV2` | Conservative depth range |
+New IFC2PLAN drawings and IFC references use `ObjectScopedV3`
+(`bim-drawing:downward-plan/3`). Object-scoped adjacency prevents edges of
+different objects from cancelling each other. Silhouettes, cut regions,
+architectural joins and a replacement visibility algorithm are outside this change.
 
-Existing v1 references keep the old f32 subdivision, raster and exact-endpoint
-cut precedence. Their metadata and original `ocs-ifc-slice-v1` handle namespace
-remain unchanged on save. They are never automatically upgraded to a different
-projection profile. Full geometry is intentional for v1: filtering can change
-its global edge adjacency and raster sampling grid.
+Existing references retain their saved method on ordinary opening. An explicit
+XRELOAD of an old reference with no recorded choice leaves it unchanged and
+directs the user to **External References**. Its loaded status also indicates
+that a choice is needed. The command area reports information; it does not ask
+the user to choose a method.
 
-IFC2PLAN and newly attached XREFs use the shared profile. New XREFs use a distinct
-handle namespace and persist the profile explicitly. Unknown versions/profiles
-are not projected under a guessed default. OCS versions that only read v1 cannot
-regenerate v2 references; opening such a reference requires a supporting version.
+Select the IFC row and use the IFC drawing section below the normal file
+properties in **Details**. The user can keep the earlier method or use the new
+method. The saved method and draft choice appear while the source is being
+checked; **Apply and reload** waits for that check. Applying successfully saves
+the choice with this reference and the drawing, in the same undo operation as
+the reload. Cancelling or failure does not save a new choice. An earlier-method
+choice can later be changed to the new method. A tracked reference cannot be
+downgraded to the old method.
 
-Geometry warnings are retained and displayed; usable returned geometry may be
-drawn after a reported CSG failure. This does not repair CSG geometry. Invalid
-STEP, refused units/inputs and malformed geometry still fail. Duplicate GlobalIds
-are explicitly retained with warnings and snapshot-local projection identities;
-they do not become eligible for reliable persistent line correspondence.
+Later XRELOAD operations use the saved choice without asking again. Healthy
+current references use the normal reload controls and show no redundant method
+row or Apply button. Their version and comparison metadata remain in storage.
+The legacy `IFCXREFRELOADV2` alias honors the same choice policy; it is not a
+hidden way around the normal XRELOAD workflow.
 
-The legacy profile supports compatibility, not a general continuity algorithm.
-Existing shape-change limitations (for example a new opening splitting a line)
-remain explicit unresolved associations, rather than guessed matches.
+Usable geometry warnings do not prevent selecting the new method. The pane
+shows a short warning and expandable technical details, distinguishing warnings
+saved with the displayed drawing from the source inspected for a pending reload.
+Warnings can prevent reliable line matching; they do not prove source deletion.
+Invalid STEP, malformed geometry, invalid units, corrupt saved packets and stale
+source/drawing guards still fail without replacing the accepted state.
 
-## Existing boundaries
+## Line correspondence and dimensions
 
-This migration covers direct IFC slices and imports. IFC slices nested inside
-another referenced DWG/DXF remain unsupported by the existing OCS graph reader,
-which does not carry the child's INSERT view into IFC dispatch. That limitation
-already exists on upstream main; supporting it needs a separate graph/cache
-change with per-view projected results and shared source preparation.
+OCS records the actual final CAD strokes, their full source/object attribution,
+source handles, generation context, coverage and available source-feature
+evidence. The core compares these records; OCS applies handle decisions to CAD.
+This does not assign a persistent UUID to every projected line.
 
-GlobalId ambiguity is classified across the source, including representation-free
-products, not just emitted lines. For invalid duplicated IDs, safety takes
-precedence over unsafe legacy persistent-key eligibility: reload may report
-unresolved dimensions rather than guess another object. The legacy geometry and
-hash formula/namespace stay frozen for ordinary valid identities. Missing-ID
-fallback keys are snapshot-local; cross-revision or cross-target correspondence
-is not guaranteed for them.
+The bounded `source-features/1` policy supports mutually unique unchanged visible
+strokes, translation backed by matching complete translation-normalized 3D
+shape evidence, and restricted deformation of proven complete boxes. It does
+not infer arbitrary shape edits or match by nearest location. Source scope,
+object identity, contributors, supported view/materialization settings and
+qualification must agree. Endpoint tolerance is 1 micrometre. Without feature
+evidence, only the unchanged-stroke rule is available. Split/merge, ambiguous
+identities and uncertain support do not acquire guessed correspondence.
 
-The short-lived opt-in shared-projection development viewer preceded profile
-versioning and could produce shared geometry while tagging an XREF as v1. Such
-prototype drawings cannot be unambiguously distinguished from released OCS v1
-solely by their view tag; reattach those development references. The v1
-compatibility promise concerns released OCS's original projection semantics.
+Qualified endpoint and midpoint associations can follow retained source lines,
+including supported source moves/extensions and movement of the XREF INSERT.
+Endpoint orientation is preserved. Fresh handles are collision-checked, disjoint
+from frozen legacy namespaces, and never recycle retired handles.
 
-OCS retains its prior f32 slab-range guard even for SharedV2; extremely thin
-viewing depths at large local elevations can still be refused. General f64
-projection remains available directly through the shared crate.
+If any bound point of a dimension cannot be resolved, the whole dimension keeps
+its last accepted points and displayed value. It is not partly updated into a
+plausible but incorrect value. The XREF pane reports affected dimensions and can
+select them or start **DIMREASSOCIATE**. Explicit endpoint/midpoint snaps to the
+IFC XREF support repairing model-space linear/aligned dimensions. A repair is
+undoable. Unsupported snaps may need repair again after a later reload.
+Automatic text positions refresh when the dimension actually changes; manual
+text placement and unchanged cached appearance retain their existing policy.
+
+Both algorithm changes and a revised IFC model use this comparison path.
+Unqualified but usable results can regenerate with fresh handles and visible
+warnings, leaving unproven bindings unresolved. Globally unlocalized geometry
+failures conservatively prevent automatic reuse. More general physical-feature
+tracking or interactive conflict resolution is not implemented.
+
+## Storage and compatibility
+
+| Saved `OPENAEC_IFC_XREF` tag | Meaning |
+| --- | --- |
+| `v1` | Frozen `OcsLegacyV1`, complete scene and historical key namespace |
+| `v2` | Frozen `SharedV2`, conservative depth range |
+| `tracked-v1` | Explicit profile, persistent block-scoped token and saved comparison packet |
+
+The `tracked-v1` tag names the reference storage contract, not projection
+algorithm version 1. Packet schema, generation semantics, comparison policy,
+crate versions and DWG/DXF format versions are separate identifiers.
+
+The named-object dictionary `OPENAEC_IFC_XREF_CONTINUITY` stores a block-bound
+packet in ordered UTF-8-safe XRecord chunks. Readers support packet schemas 1,
+2 and 3; current writers use schema 3 for feature evidence and bounded saved
+diagnostics. Older packets receive no fabricated feature history. The instance
+XDATA record `OPENAEC_IFC_XREF_RELOAD` stores the explicit old/current choice.
+Conflicting choices among instances are rejected.
+
+Packets survive generated-body stripping for save and XREF unload. Detach removes
+the packet within undo. Limits are 64 MiB JSON, 1,000,000 strokes and 4,000,000
+issued handles. Malformed chunks, ownership conflicts, unknown critical fields
+and nonfinite geometry are rejected. DWG and DXF roundtrips are tested separately.
+
+For the first v2 transition, frozen v2 and the new method are evaluated from the
+same frozen current IFC input. Only reproducible old keys and qualified anchors
+can be recovered; a missing historical IFC revision cannot be reconstructed.
+An explicit v1 transition generates fresh current geometry without claiming
+historical v1 correspondence. Frozen v1/v2 remain supported for existing
+references; there is no removal date. This is not a commitment to retain every
+future algorithm. Older OCS releases cannot regenerate tracked references.
+
+Source bytes/path and relevant drawing/association state are checked again at
+Apply. Stale results cannot overwrite another drawing, later edits or newer
+IFC bytes. Failed reloads preserve accepted geometry, unload flags and status.
+Native and web opening refresh dimensions after resolving successfully loaded
+tracked IFC geometry; native execution is tested, latest web execution is pending.
+
+## Boundaries
+
+Direct IFC references/imports are covered. IFC slices nested inside another
+referenced DWG/DXF remain unsupported by the existing graph reader, which does
+not carry the child's INSERT view into IFC dispatch. Missing/duplicate GlobalIds
+are diagnosed and cannot become reliable persistent identities by filtering.
+
+The original v1 geometry and hash namespace remain frozen for valid identities.
+The short-lived unversioned shared-projection prototype could write a v1 tag
+with different geometry; those development references need reattachment. The
+compatibility promise concerns released OCS semantics. The prior f32 slab-range
+guard remains, including its limit for very thin depths at large elevations.
+
+The IFC **Preview** thumbnail is not implemented here.
 
 ## Focused qualification
 
-`cargo test -p ocs_ifc --locked` exercises IFC-to-CAD materialization without building the app's windowing, GPU or solid-modelling dependencies; `cargo test -p ocs_io --locked ifc_` adds the XREF import and reload.
-`cargo test -p ocs_io --locked compatibility_tests` compares exact legacy CAD
-endpoint bits and XREF handles with a frozen export from unchanged OCS main
-e766db75 (section blob 52de5264d356fe263ee2567141f8163c55999675).
-The fixture includes unchanged/moved/opening geometry, missing/duplicate IDs,
-and a UTF-8 BOM. It is not generated with the new projection implementation.
+See [executed qualification and remaining gates](verification/ifc-xref-continuity.md).
+Useful focused commands are:
 
-`cargo test --lib --locked io_tests::xref_ifc_probe -- --test-threads=1` exercises
-host dimension associations, moved-wall reload and DWG/DXF save/reopen for both
-persisted profiles. The legacy cases assert original pre-migration keys before
-creating associations. UI warning/readiness tests live in `ocs_ui`.
+```text
+cargo test -p ocs_ifc --locked
+cargo test -p ocs_io --locked ifc_
+cargo test -p ocs_io --locked compatibility_tests
+cargo test -p OpenCADStudio --lib ifc_ --locked --timings
+cargo test -p ocs_ui --lib ifc_xref_ --locked --timings
+```
+
+The compatibility tests use a frozen export of unchanged OCS main `e766db75`
+(section blob `52de5264d356fe263ee2567141f8163c55999675`), including moved/opening
+geometry, missing/duplicate IDs and UTF-8 BOM. They are not regenerated by the
+new implementation. Core fixtures and focused adapter tests precede actual
+consumer qualification; they do not replace it.

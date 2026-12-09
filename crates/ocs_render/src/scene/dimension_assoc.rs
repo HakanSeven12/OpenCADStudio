@@ -14,11 +14,14 @@ use crate::snap::DimensionAssociationSource;
 use super::dimension_assoc_chain::{self as chain, ChainError, FeatureContext, ReferenceChain};
 use super::viewport_ref::{AcceptedSnap, MeasurementScale, ViewportFrame};
 use super::{ChangeKind, Scene};
-pub use crate::entities::dimension::source_points::{ocs_point, source_points};
+
+#[path = "dimension_reassociate_snap.rs"]
+mod reassociate_snap;
 pub use crate::entities::dimension::radial_source::{
     dpoint, positive_sweep, radial_candidates, radial_extension_points, radial_source_for_marker,
     region_boundary_pieces, vector3, DPoint, RadialSourceGeometry,
 };
+pub use crate::entities::dimension::source_points::{ocs_point, source_points};
 
 pub const POLYLINE_ARC_CENTER_MARKER: i32 = -4;
 const POLYLINE_ARC_POINT_MARKER_BASE: i32 = -5;
@@ -51,10 +54,7 @@ fn curve_distance_squared_to(plane: &Plane, curve: &KernelCurve, point: DPoint) 
     planar * planar + dx * dx + dy * dy + dz * dz
 }
 
-pub fn radial_source_at(
-    entity: &EntityType,
-    point: Vector3,
-) -> Option<RadialSourceGeometry> {
+pub fn radial_source_at(entity: &EntityType, point: Vector3) -> Option<RadialSourceGeometry> {
     if matches!(entity, EntityType::Region(_)) {
         let (plane, pieces) = region_boundary_pieces(entity)?;
         let pt = dpoint(point);
@@ -279,7 +279,11 @@ impl ChainMap {
         let direction = self.transform.apply_rotation(direction);
         match &self.frame {
             Some(frame) => {
-                let xy = frame.model_to_paper_dir(glam::DVec3::new(direction.x, direction.y, direction.z));
+                let xy = frame.model_to_paper_dir(glam::DVec3::new(
+                    direction.x,
+                    direction.y,
+                    direction.z,
+                ));
                 Vector3::new(xy.x, xy.y, direction.z)
             }
             None => direction,
@@ -797,7 +801,8 @@ impl Scene {
         dimension: Handle,
         sources: Vec<Option<DimensionAssociationSource>>,
     ) {
-        let Some(EntityType::Dimension(dimension_entity)) = self.session.document.get_entity(dimension)
+        let Some(EntityType::Dimension(dimension_entity)) =
+            self.session.document.get_entity(dimension)
         else {
             return;
         };
@@ -888,19 +893,23 @@ impl Scene {
             return;
         }
 
-        let reference =
-            |source: Handle, subent: i32, marker: i32, parameter: f64, osnap_type: u8, point: Vector3| {
-                AssocDimensionReference {
-                    class_name: "AcDbOsnapPointRef".to_string(),
-                    osnap_type,
-                    xrefs: vec![source],
-                    main_subent_type: subent,
-                    main_gs_marker: marker,
-                    osnap_distance: parameter,
-                    osnap_point: point,
-                    ..AssocDimensionReference::default()
-                }
-            };
+        let reference = |source: Handle,
+                         subent: i32,
+                         marker: i32,
+                         parameter: f64,
+                         osnap_type: u8,
+                         point: Vector3| {
+            AssocDimensionReference {
+                class_name: "AcDbOsnapPointRef".to_string(),
+                osnap_type,
+                xrefs: vec![source],
+                main_subent_type: subent,
+                main_gs_marker: marker,
+                osnap_distance: parameter,
+                osnap_point: point,
+                ..AssocDimensionReference::default()
+            }
+        };
         let mut references: [Vec<AssocDimensionReference>; 4] = std::array::from_fn(|_| Vec::new());
         let mut associativity = 0;
         for (index, resolved) in resolved.into_iter().enumerate() {
@@ -962,7 +971,9 @@ impl Scene {
         let association_handle = self.session.document.allocate_handle();
         let mut object = AssociativeObject::new("DIMASSOC", "AcDbDimAssoc");
         object.handle = association_handle;
-        self.content_hints.has_dimension_associations.set(Some(true));
+        self.content_hints
+            .has_dimension_associations
+            .set(Some(true));
         // The association lives in the dimension's extension dictionary,
         // under ACAD_DIMASSOC and owned by it, as the file format keeps it.
         let existing = self.session.document.extension_dictionary_handle(dimension);
@@ -978,7 +989,9 @@ impl Scene {
         if existing.is_none() {
             self.session.record_undo_object_before(dictionary, None);
         }
-        if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&dictionary) {
+        if let Some(ObjectType::Dictionary(entries)) =
+            self.session.document.objects.get_mut(&dictionary)
+        {
             if let Some((_, handle)) = entries
                 .entries
                 .iter_mut()
@@ -1000,8 +1013,10 @@ impl Scene {
             ..AssocDimensionAssociation::default()
         });
         // A brand-new object: its before-image is "absent", so undo erases it.
-        self.session.record_undo_object_before(association_handle, None);
-        self.session.document
+        self.session
+            .record_undo_object_before(association_handle, None);
+        self.session
+            .document
             .objects
             .insert(association_handle, ObjectType::Associative(object));
 
@@ -1012,7 +1027,8 @@ impl Scene {
         reactor_targets.dedup();
         for handle in reactor_targets {
             if self
-                .session.document
+                .session
+                .document
                 .get_entity(handle)
                 .is_some_and(|entity| !entity.common().reactors.contains(&association_handle))
             {
@@ -1044,7 +1060,8 @@ impl Scene {
         dimension: Handle,
         snaps: &[Option<AcceptedSnap>],
     ) {
-        let Some(EntityType::Dimension(dimension_entity)) = self.session.document.get_entity(dimension)
+        let Some(EntityType::Dimension(dimension_entity)) =
+            self.session.document.get_entity(dimension)
         else {
             return;
         };
@@ -1212,7 +1229,8 @@ impl Scene {
     /// the accepted snaps: slot `k` of that array must describe the feature
     /// sitting at `dimension_association_slot_points()[k]`.
     pub fn dimension_association_slot_points(&self, dimension: Handle) -> Vec<Vector3> {
-        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity(dimension) else {
+        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity(dimension)
+        else {
             return Vec::new();
         };
         match &**entity {
@@ -1257,7 +1275,8 @@ impl Scene {
             };
         };
         let owner = self
-            .session.document
+            .session
+            .document
             .get_entity(association.dimension)
             .ok_or(())?
             .common()
@@ -1268,7 +1287,8 @@ impl Scene {
                     continue;
                 };
                 if self
-                    .session.document
+                    .session
+                    .document
                     .get_entity(*root)
                     .ok_or(())?
                     .common()
@@ -1288,30 +1308,45 @@ impl Scene {
             return Vec::new();
         };
         let measurement_supported = !association.trans_space
-            || self.session.document.get_entity(dimension).is_some_and(|entity| {
-                matches!(
-                    crate::entities::dimension::as_dimension(entity),
-                    Some(Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_))
-                ) || persisted_measurement_scale(&self.session.document, entity).is_some()
-            });
+            || self
+                .session
+                .document
+                .get_entity(dimension)
+                .is_some_and(|entity| {
+                    matches!(
+                        crate::entities::dimension::as_dimension(entity),
+                        Some(Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_))
+                    ) || persisted_measurement_scale(&self.session.document, entity).is_some()
+                });
         let measurement_supported = measurement_supported
-            && self.session.document.get_entity(dimension).is_some_and(|entity| {
-                if !matches!(
-                    crate::entities::dimension::as_dimension(entity),
-                    Some(Dimension::Radius(_) | Dimension::Diameter(_) | Dimension::LargeRadial(_))
-                ) {
-                    return true;
-                }
-                association.references[0]
-                    .first()
-                    .and_then(|reference| {
-                        let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
-                        let source = self.session.document.get_entity(walked.entity)?;
-                        chain_map(self, &walked)
-                            .map_radial(radial_source_for_marker(source, reference.main_gs_marker)?)
-                    })
-                    .is_some()
-            });
+            && self
+                .session
+                .document
+                .get_entity(dimension)
+                .is_some_and(|entity| {
+                    if !matches!(
+                        crate::entities::dimension::as_dimension(entity),
+                        Some(
+                            Dimension::Radius(_)
+                                | Dimension::Diameter(_)
+                                | Dimension::LargeRadial(_)
+                        )
+                    ) {
+                        return true;
+                    }
+                    association.references[0]
+                        .first()
+                        .and_then(|reference| {
+                            let walked =
+                                chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
+                            let source = self.session.document.get_entity(walked.entity)?;
+                            chain_map(self, &walked).map_radial(radial_source_for_marker(
+                                source,
+                                reference.main_gs_marker,
+                            )?)
+                        })
+                        .is_some()
+                });
         let measurement_supported = measurement_supported
             && association
                 .references
@@ -1385,10 +1420,7 @@ impl Scene {
 
     /// The DIMASSOCs of erased dimensions go with them: one left behind
     /// points at a dimension no reader can resolve.
-    pub fn detach_erased_dimension_associations(
-        &mut self,
-        erased: &rustc_hash::FxHashSet<Handle>,
-    ) {
+    pub fn detach_erased_dimension_associations(&mut self, erased: &rustc_hash::FxHashSet<Handle>) {
         if !erased.is_empty() && self.dimension_associations_possible() {
             self.detach_dimension_associations(erased);
         }
@@ -1422,11 +1454,14 @@ impl Scene {
         for &(association, owner) in &found {
             let before = self.session.document.objects.get(&association).cloned();
             self.session.record_undo_object_before(association, before);
-            if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get(&owner) {
+            if let Some(ObjectType::Dictionary(dictionary)) =
+                self.session.document.objects.get(&owner)
+            {
                 let before = ObjectType::Dictionary(dictionary.clone());
                 self.session.record_undo_object_before(owner, Some(before));
             }
-            if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&owner)
+            if let Some(ObjectType::Dictionary(dictionary)) =
+                self.session.document.objects.get_mut(&owner)
             {
                 dictionary
                     .entries
@@ -1436,7 +1471,8 @@ impl Scene {
         }
         let removed: rustc_hash::FxHashSet<Handle> = found.iter().map(|(h, _)| *h).collect();
         let holders: Vec<Handle> = self
-            .session.document
+            .session
+            .document
             .entities()
             .filter(|entity| {
                 entity
@@ -1473,7 +1509,8 @@ impl Scene {
             return;
         }
         let copies: Vec<_> = self
-            .session.document
+            .session
+            .document
             .objects
             .values()
             .filter_map(|object| {
@@ -1563,14 +1600,16 @@ impl Scene {
     ) -> bool {
         use crate::scene::dimension_assoc::ReassociateTarget as T;
         let Some(owner) = self
-            .session.document
+            .session
+            .document
             .get_entity(dimension)
             .map(|entity| entity.common().owner_handle)
         else {
             return false;
         };
         let object = |handle: Handle| {
-            self.session.document
+            self.session
+                .document
                 .get_entity(handle)
                 .filter(|entity| entity.common().owner_handle == owner && handle != dimension)
                 .cloned()
@@ -1632,7 +1671,8 @@ impl Scene {
                 _ => return false,
             },
         }
-        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity_mut(dimension) else {
+        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity_mut(dimension)
+        else {
             return false;
         };
         let along = |from: Vector3, to: Vector3| {
@@ -1695,7 +1735,8 @@ impl Scene {
             .into_iter()
             .map(|source| {
                 source.filter(|source| {
-                    self.session.document
+                    self.session
+                        .document
                         .get_entity(*source)
                         .is_some_and(|entity| entity.common().owner_handle == owner)
                 })
@@ -1710,7 +1751,9 @@ impl Scene {
     }
 
     pub fn infer_dimension_sources(&self, dimension: Handle) -> Vec<Option<Handle>> {
-        let Some(found @ EntityType::Dimension(entity)) = self.session.document.get_entity(dimension) else {
+        let Some(found @ EntityType::Dimension(entity)) =
+            self.session.document.get_entity(dimension)
+        else {
             return Vec::new();
         };
         // Only geometry of the dimension's own space: a block definition's
@@ -1803,7 +1846,8 @@ impl Scene {
         }
         let changed: rustc_hash::FxHashSet<_> = changes.iter().map(|(handle, _)| *handle).collect();
         let associations: Vec<_> = self
-            .session.document
+            .session
+            .document
             .objects
             .values()
             .filter_map(|object| {
@@ -1859,7 +1903,8 @@ impl Scene {
                 resolve_reference_chain(self, reference, None).ok()
             });
             let previous = self
-                .session.document
+                .session
+                .document
                 .get_entity(association.dimension)
                 .and_then(|entity| match entity {
                     EntityType::Dimension(dimension) => Some(dimension_reference_points(dimension)),
@@ -1934,7 +1979,12 @@ impl Scene {
             if radial_source.is_none() && resolved.iter().all(Option::is_none) {
                 continue;
             }
-            let Some(before) = self.session.document.get_entity(association.dimension).cloned() else {
+            let Some(before) = self
+                .session
+                .document
+                .get_entity(association.dimension)
+                .cloned()
+            else {
                 continue;
             };
             let angular = matches!(
@@ -1942,7 +1992,8 @@ impl Scene {
                 Some(Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_))
             );
             let measurement_scale = if let Some(frame) = map.frame.filter(|_| !angular) {
-                let Some(mut scale) = persisted_measurement_scale(&self.session.document, &before) else {
+                let Some(mut scale) = persisted_measurement_scale(&self.session.document, &before)
+                else {
                     continue;
                 };
                 scale.viewport_compensation = frame.paper_to_model_length_factor();
@@ -2007,7 +2058,8 @@ impl Scene {
                 Dimension::Angular3Pt(angular) => {
                     // An angle is measured in the dimension's plane: a source
                     // out of it (a 3D line) is projected, as DIMANGULAR picks it.
-                    let flat = |point| onto_plane(point, angular.definition_point, angular.base.normal);
+                    let flat =
+                        |point| onto_plane(point, angular.definition_point, angular.base.normal);
                     if let Some(point) = resolved[0] {
                         angular.angle_vertex = flat(point);
                     }
@@ -2021,7 +2073,8 @@ impl Scene {
                     angular.base.actual_measurement = angular.measurement_radians();
                 }
                 Dimension::Angular2Ln(angular) => {
-                    let flat = |point| onto_plane(point, angular.dimension_arc, angular.base.normal);
+                    let flat =
+                        |point| onto_plane(point, angular.dimension_arc, angular.base.normal);
                     if let Some(point) = resolved[0] {
                         angular.first_point = flat(point);
                     }
@@ -2229,7 +2282,8 @@ impl Scene {
                 }
             }
             let entity = self
-                .session.document
+                .session
+                .document
                 .get_entity_mut(association.dimension)
                 .expect("dimension exists");
             if let Some(scale) = measurement_scale {
@@ -2242,6 +2296,10 @@ impl Scene {
             // Invalidate only after a completely resolved, committed update;
             // the undo snapshot above retains the previous picture and data.
             if let EntityType::Dimension(dimension) = entity {
+                // A saved automatic text point describes the old geometry.
+                // Re-layout it only after an actual, fully resolved update;
+                // manually placed text retains the carry/frame policy above.
+                crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
                 dimension.base_mut().block_name.clear();
             }
             refreshed.push((association.dimension, ChangeKind::Modified));
@@ -2250,7 +2308,8 @@ impl Scene {
     }
     pub fn sync_diameter_association_angle(&mut self, dimension: Handle) {
         let chord = match self
-            .session.document
+            .session
+            .document
             .get_entity(dimension)
             .and_then(crate::entities::dimension::as_dimension)
         {
@@ -2258,17 +2317,22 @@ impl Scene {
             _ => return,
         };
 
-        let association_handle = self.session.document.objects.iter().find_map(|(handle, object)| {
-            let ObjectType::Associative(object) = object else {
-                return None;
-            };
+        let association_handle =
+            self.session
+                .document
+                .objects
+                .iter()
+                .find_map(|(handle, object)| {
+                    let ObjectType::Associative(object) = object else {
+                        return None;
+                    };
 
-            let AssociativeData::DimensionAssociation(association) = &object.data else {
-                return None;
-            };
+                    let AssociativeData::DimensionAssociation(association) = &object.data else {
+                        return None;
+                    };
 
-            (association.dimension == dimension).then_some(*handle)
-        });
+                    (association.dimension == dimension).then_some(*handle)
+                });
 
         let Some(association_handle) = association_handle else {
             return;
@@ -2310,8 +2374,14 @@ impl Scene {
         };
 
         if self.session.is_recording_undo() {
-            let before = self.session.document.objects.get(&association_handle).cloned();
-            self.session.record_undo_object_before(association_handle, before);
+            let before = self
+                .session
+                .document
+                .objects
+                .get(&association_handle)
+                .cloned();
+            self.session
+                .record_undo_object_before(association_handle, before);
         }
 
         let Some(ObjectType::Associative(object)) =
@@ -2365,7 +2435,8 @@ mod tests {
         ))));
         scene.attach_dimension_association(dimension, vec![Some(circle)]);
         let association = scene
-            .session.document
+            .session
+            .document
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
@@ -2384,7 +2455,8 @@ mod tests {
 
         scene.begin_undo_recording();
         let Some(Dimension::Diameter(diameter)) = scene
-            .session.document
+            .session
+            .document
             .get_entity_mut(dimension)
             .and_then(crate::entities::dimension::as_dimension_mut)
         else {
@@ -2478,14 +2550,18 @@ mod tests {
         ))));
         scene.attach_dimension_association(dimension, vec![Some(circle)]);
         let dictionary = scene
-            .session.document
+            .session
+            .document
             .extension_dictionary_handle(dimension)
             .expect("the dimension gets an extension dictionary");
-        let Some(ObjectType::Dictionary(entries)) = scene.session.document.objects.get(&dictionary) else {
+        let Some(ObjectType::Dictionary(entries)) = scene.session.document.objects.get(&dictionary)
+        else {
             panic!("expected the extension dictionary");
         };
         let association = entries.get("ACAD_DIMASSOC").expect("ACAD_DIMASSOC entry");
-        let Some(ObjectType::Associative(object)) = scene.session.document.objects.get(&association) else {
+        let Some(ObjectType::Associative(object)) =
+            scene.session.document.objects.get(&association)
+        else {
             panic!("expected the DIMASSOC object");
         };
         assert_eq!(object.owner, dictionary);
@@ -2493,7 +2569,8 @@ mod tests {
         scene.erase_entities(&[dimension]);
         assert!(scene.session.document.objects.get(&association).is_none());
         assert!(scene
-            .session.document
+            .session
+            .document
             .get_entity(circle)
             .is_some_and(|c| !c.common().reactors.contains(&association)));
     }
@@ -2508,7 +2585,11 @@ fn onto_plane(point: Vector3, origin: Vector3, normal: Vector3) -> Vector3 {
     }
     let (x, y, z) = (normal.x / length, normal.y / length, normal.z / length);
     let height = (point.x - origin.x) * x + (point.y - origin.y) * y + (point.z - origin.z) * z;
-    Vector3::new(point.x - x * height, point.y - y * height, point.z - z * height)
+    Vector3::new(
+        point.x - x * height,
+        point.y - y * height,
+        point.z - z * height,
+    )
 }
 
 fn centroid_shift(before: [Option<Vector3>; 2], after: [Option<Vector3>; 2]) -> Vector3 {

@@ -11,9 +11,16 @@ fn fresh_result_id() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct MaterializationEvidence {
+    pub view: ProjectedView,
+    pub diagnostics: Vec<Diagnostic>,
+    pub segments: Vec<Vec<usize>>,
+}
 pub(super) struct ProjectedLines {
     pub lines: Vec<PlanLine>,
     pub warnings: Vec<String>,
+    pub evidence: Option<MaterializationEvidence>,
 }
 
 pub(super) fn drawing_lines_with_profile(
@@ -32,12 +39,27 @@ pub(super) fn drawing_lines_with_profile(
             GeometrySelection::DepthRange
         },
         profile,
+        false,
+    )
+}
+pub(super) fn drawing_lines_for_comparison(
+    model: &PlanModel,
+    cut: f64,
+    depth: f64,
+    profile: ProjectionProfile,
+) -> Result<ProjectedLines, String> {
+    selected_lines_with_profile(
+        model,
+        cut,
+        depth,
+        GeometrySelection::DepthRange,
+        profile,
+        true,
     )
 }
 #[cfg(test)]
 fn drawing_lines(model: &PlanModel, cut: f64, depth: f64) -> Result<Vec<PlanLine>, String> {
-    drawing_lines_with_profile(model, cut, depth, ProjectionProfile::SharedV2)
-        .map(|p| p.lines)
+    drawing_lines_with_profile(model, cut, depth, ProjectionProfile::SharedV2).map(|p| p.lines)
 }
 #[cfg(test)]
 fn selected_lines(
@@ -46,8 +68,15 @@ fn selected_lines(
     depth: f64,
     selection: GeometrySelection,
 ) -> Result<Vec<PlanLine>, String> {
-    selected_lines_with_profile(model, cut, depth, selection, ProjectionProfile::SharedV2)
-        .map(|p| p.lines)
+    selected_lines_with_profile(
+        model,
+        cut,
+        depth,
+        selection,
+        ProjectionProfile::SharedV2,
+        false,
+    )
+    .map(|p| p.lines)
 }
 fn selected_lines_with_profile(
     model: &PlanModel,
@@ -55,6 +84,7 @@ fn selected_lines_with_profile(
     depth: f64,
     selection: GeometrySelection,
     profile: ProjectionProfile,
+    retain_comparison: bool,
 ) -> Result<ProjectedLines, String> {
     let plan = model
         .prepared
@@ -119,9 +149,16 @@ fn selected_lines_with_profile(
     );
     let mut lines: Vec<PlanLine> = vec![];
     let mut lookup = HashMap::new();
+    let mut segment_bindings: Vec<Vec<usize>> = vec![];
     // Preserve OCS's CAD-level exact-endpoint cut precedence; no f32 output conversion.
     for role in [ProjectionRole::Cut, ProjectionRole::Projected] {
-        for segment in report.view.segments.iter().filter(|s| s.role == role) {
+        for (segment_index, segment) in report
+            .view
+            .segments
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.role == role)
+        {
             let [from, to] = segment.ends_metres;
             let key = |p: [f64; 2]| p.map(|v| (v * 1_000_000.).round() as i64);
             let ends = [key(from), key(to)];
@@ -141,6 +178,12 @@ fn selected_lines_with_profile(
             let i = *lookup
                 .entry((ends[0].min(ends[1]), ends[0].max(ends[1])))
                 .or_insert(lines.len());
+            if retain_comparison {
+                if i == segment_bindings.len() {
+                    segment_bindings.push(vec![]);
+                }
+                segment_bindings[i].push(segment_index);
+            }
             if i == lines.len() {
                 let mm = |p: [f64; 2]| {
                     [
@@ -168,10 +211,18 @@ fn selected_lines_with_profile(
         l.sources.sort_unstable();
         l.sources.dedup();
     }
-    if lines.is_empty() {
+    if lines.is_empty() && !retain_comparison {
         return Err("No lines at this cut height or within the view depth.".into());
     }
-    Ok(ProjectedLines { lines, warnings })
+    Ok(ProjectedLines {
+        lines,
+        warnings,
+        evidence: retain_comparison.then(|| MaterializationEvidence {
+            view: report.view,
+            diagnostics: report.diagnostics,
+            segments: segment_bindings,
+        }),
+    })
 }
 
 #[cfg(test)]
@@ -330,12 +381,8 @@ mod tests {
     #[test]
     fn shared_prepared_reuses_model_and_new_result_ids() {
         let model = load_model_for_source(super::super::TWO_WALLS_FIXTURE, "walls.ifc").unwrap();
-        assert!(!drawing_lines(&model, 0.8, 3.)
-            .unwrap()
-            .is_empty());
-        assert!(!drawing_lines(&model, 2.4, 3.)
-            .unwrap()
-            .is_empty());
+        assert!(!drawing_lines(&model, 0.8, 3.).unwrap().is_empty());
+        assert!(!drawing_lines(&model, 2.4, 3.).unwrap().is_empty());
         assert_ne!(fresh_result_id().unwrap(), fresh_result_id().unwrap());
         assert!(drawing_lines(&model, 1.2, 0.).is_err());
     }

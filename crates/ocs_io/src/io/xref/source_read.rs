@@ -72,6 +72,7 @@ pub(super) fn read(
         graph_diagnostics: Vec::new(),
         guard: None,
         circular_root: false,
+        ifc_reload: None,
     }
 }
 

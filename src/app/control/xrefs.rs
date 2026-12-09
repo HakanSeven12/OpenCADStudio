@@ -477,7 +477,7 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, "XREF-RELOAD");
                 let handles = [Handle::new(id)].into_iter().collect();
                 let xref_session = self.tabs[i].ifccad_session.clone();
-                let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
+                let (infos, _upgrades) = crate::io::xref::resolve_xrefs_for_keys_with_ifc_upgrades(
                     &mut self.tabs[i].scene.session.document,
                     &base_dir,
                     &handles,

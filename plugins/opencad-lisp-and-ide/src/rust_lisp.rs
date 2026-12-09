@@ -332,6 +332,12 @@ static DEBUG_TASK_RUNNING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static DEBUG_PAUSE_DEPTH: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
+static LAST_EVAL_EMITTED_DEBUG_FINISHED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn take_last_eval_emitted_debug_finished() -> bool {
+    LAST_EVAL_EMITTED_DEBUG_FINISHED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
 
 pub struct DebugPauseGuard;
 impl DebugPauseGuard {
@@ -881,6 +887,8 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             LispTask::CloseTab { .. } | LispTask::WithTab { .. } => unreachable!(),
                             LispTask::Eval { code, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                                crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx));
@@ -891,6 +899,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 crate::context::set_worker_tx(None);
                                 lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
                                 if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
                                     crate::ide::server::broadcast_to_ide(
                                         &crate::ide::protocol::PluginToIde::DebugEvt(
                                             crate::ide::protocol::DebugEvent::Finished,
@@ -906,6 +915,8 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                             LispTask::EvalUnspanned { code, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                                crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx));
@@ -916,6 +927,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 crate::context::set_worker_tx(None);
                                 lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
                                 if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
                                     crate::ide::server::broadcast_to_ide(
                                         &crate::ide::protocol::PluginToIde::DebugEvt(
                                             crate::ide::protocol::DebugEvent::Finished,
@@ -931,6 +943,8 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                             LispTask::Load { path, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                                crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx));
@@ -944,6 +958,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 crate::context::set_worker_tx(None);
                                 lisp_core::set_debug_step_mode(lisp_core::DebugStepMode::None);
                                 if DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
                                     crate::ide::server::broadcast_to_ide(
                                         &crate::ide::protocol::PluginToIde::DebugEvt(
                                             crate::ide::protocol::DebugEvent::Finished,
@@ -999,6 +1014,8 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             }
                             LispTask::ExecuteCommand { lisp_call, worker_tx, done } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
+                                LAST_EVAL_EMITTED_DEBUG_FINISHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                                crate::ide::server::clear_debug_command_queue();
                                 global_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx.clone()));
@@ -1013,6 +1030,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 let was_paused = DEBUG_PAUSED_DURING_TASK.swap(false, std::sync::atomic::Ordering::SeqCst);
                                 let was_running = DEBUG_TASK_RUNNING.swap(false, std::sync::atomic::Ordering::SeqCst);
                                 if was_paused || was_running {
+                                    LAST_EVAL_EMITTED_DEBUG_FINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
                                     crate::ide::server::broadcast_to_ide(
                                         &crate::ide::protocol::PluginToIde::DebugEvt(
                                             crate::ide::protocol::DebugEvent::Finished,

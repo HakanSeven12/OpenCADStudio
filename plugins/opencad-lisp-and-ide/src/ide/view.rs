@@ -61,13 +61,78 @@ pub fn ide_secondary_button(theme: &Theme, status: button::Status) -> button::St
 }
 
 
-/// Helper to extract an identifier under or immediately adjacent to a cursor column in a line.
+fn byte_col_to_char_idx(line: &str, byte_col: usize) -> usize {
+    let b = crate::ide::paren::floor_char_boundary(line, byte_col);
+    line[..b].chars().count()
+}
+
+fn code_char_mask(line: &str) -> Vec<bool> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut mask = vec![true; chars.len()];
+    let mut i = 0usize;
+    let mut in_string = false;
+    let mut in_escape = false;
+    let mut block_depth = 0usize;
+
+    while i < chars.len() {
+        if block_depth > 0 {
+            mask[i] = false;
+            if i + 1 < chars.len() && chars[i] == ';' && chars[i + 1] == '|' {
+                block_depth += 1;
+                mask[i + 1] = false;
+                i += 2;
+            } else if i + 1 < chars.len() && chars[i] == '|' && chars[i + 1] == ';' {
+                block_depth -= 1;
+                mask[i + 1] = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if in_string {
+            mask[i] = false;
+            if in_escape {
+                in_escape = false;
+            } else if chars[i] == '\\' {
+                in_escape = true;
+            } else if chars[i] == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if i + 1 < chars.len() && chars[i] == ';' && chars[i + 1] == '|' {
+            block_depth = 1;
+            mask[i] = false;
+            mask[i + 1] = false;
+            i += 2;
+            continue;
+        }
+        if chars[i] == ';' {
+            for m in &mut mask[i..] {
+                *m = false;
+            }
+            break;
+        }
+        if chars[i] == '"' {
+            in_string = true;
+            mask[i] = false;
+            i += 1;
+            continue;
+        }
+        i += 1;
+    }
+    mask
+}
+
+/// Helper to extract an identifier under or immediately adjacent to a cursor byte column in a line.
 pub fn identifier_in_line(line: &str, cursor_col: usize) -> Option<String> {
     if line.is_empty() {
         return None;
     }
     let chars: Vec<char> = line.chars().collect();
-    let col = cursor_col.min(chars.len());
+    let col = byte_col_to_char_idx(line, cursor_col).min(chars.len());
 
     let check_idx = if col < chars.len() && is_lisp_ident_char(chars[col]) {
         col
@@ -103,19 +168,23 @@ pub fn identifier_at_cursor(text: &str, cursor_line: usize, cursor_col: usize) -
     identifier_in_line(line, cursor_col)
 }
 
-/// Helper to identify an active function call at or immediately before cursor column in a single line.
+/// Helper to identify an active function call at or immediately before cursor byte column in a single line.
 pub fn active_function_call_in_line(
     line: &str,
     cursor_col: usize,
 ) -> Option<&'static ApiDoc> {
     let chars: Vec<char> = line.chars().collect();
-    let col = cursor_col.min(chars.len());
+    let mask = code_char_mask(line);
+    let col = byte_col_to_char_idx(line, cursor_col).min(chars.len());
     let prefix = &chars[..col];
 
-    // 1. Look backwards from cursor for an unclosed '(':
+    // 1. Look backwards from cursor for an unclosed '(' outside strings and comments:
     let mut paren_depth = 0;
     let mut open_paren_idx = None;
     for i in (0..prefix.len()).rev() {
+        if !mask[i] {
+            continue;
+        }
         match prefix[i] {
             ')' => paren_depth += 1,
             '(' => {
@@ -200,11 +269,15 @@ pub fn active_function_call_at_cursor(
     // 1. First check the current line
     let cur_line = lines[cursor_line];
     let chars: Vec<char> = cur_line.chars().collect();
-    let col = cursor_col.min(chars.len());
+    let cur_mask = code_char_mask(cur_line);
+    let col = byte_col_to_char_idx(cur_line, cursor_col).min(chars.len());
     let prefix = &chars[..col];
 
     let mut paren_depth = 0;
     for i in (0..prefix.len()).rev() {
+        if !cur_mask[i] {
+            continue;
+        }
         match prefix[i] {
             ')' => paren_depth += 1,
             '(' => {
@@ -236,7 +309,7 @@ pub fn active_function_call_at_cursor(
         // If parens were completely balanced on this line, check if word at cursor is an API function
         if let Some(ident) = identifier_in_line(cur_line, cursor_col) {
             let trimmed = ident.trim().trim_start_matches('\'');
-            let is_after_close = col > 0 && chars[col - 1] == ')';
+            let is_after_close = col > 0 && chars[col - 1] == ')' && cur_mask[col - 1];
             if !is_after_close {
                 if let Some(doc) = API_DOCS.iter().find(|d| d.name.eq_ignore_ascii_case(trimmed)) {
                     return Some(doc);
@@ -251,7 +324,11 @@ pub fn active_function_call_at_cursor(
     for prev_idx in (scan_start..cursor_line).rev() {
         let prev_line = lines[prev_idx];
         let p_chars: Vec<char> = prev_line.chars().collect();
+        let p_mask = code_char_mask(prev_line);
         for i in (0..p_chars.len()).rev() {
+            if !p_mask[i] {
+                continue;
+            }
             match p_chars[i] {
                 ')' => net_depth += 1,
                 '(' => {
@@ -2324,6 +2401,7 @@ fn render_ide_layout<'a>(
         let mut highlight_items: Vec<Element<'a, IdeMessage>> = Vec::new();
 
         let mut last_hl_y = 0.0;
+        let editor_font = settings.editor_font();
 
         for line_num in visible_start..=visible_end {
             let line_bps = current.breakpoints_on_line(line_num);
@@ -2358,7 +2436,7 @@ fn render_ide_layout<'a>(
                 container(
                     text(label_text)
                         .size(10)
-                        .font(settings.editor_font())
+                        .font(editor_font)
                         .style(move |_t| text::Style { color: Some(text_color) })
                 )
                 .center_x(Fill)
@@ -5205,6 +5283,23 @@ mod tests {
         // Cursor at line 0 inside c:test defun
         let doc0 = active_function_call_at_cursor(code, 0, 15);
         assert_eq!(doc0.map(|d| d.name), Some("defun"));
+    }
+
+    #[test]
+    fn cursor_helpers_handle_utf8_byte_offsets_and_ignore_string_parens() {
+        let line = "(setq s \"你好(cons\" (list 1 2))";
+        // Byte offset right after `(list ` (before `1`)
+        let list_arg_col = line.find("1 2").unwrap();
+        let doc = active_function_call_in_line(line, list_arg_col);
+        assert_eq!(doc.map(|d| d.name), Some("list"));
+
+        // Inside the outer `(setq ...)` after `"你好(cons"` -> paren inside string must be ignored!
+        let after_str_col = line.find("(list").unwrap();
+        let doc_outer = active_function_call_at_cursor(line, 0, after_str_col);
+        assert_eq!(doc_outer.map(|d| d.name), Some("setq"));
+
+        let ident_col = line.find("list").unwrap() + 2;
+        assert_eq!(identifier_in_line(line, ident_col).as_deref(), Some("list"));
     }
 }
 

@@ -118,9 +118,10 @@ pub fn format_snap_spacing(v: f32) -> String {
 }
 
 /// Parse a snap or grid spacing input, as any length the command line reads
-/// (`10`, `2.5`, `1/2"`, `1'-6"`). Spacings must be positive and finite.
+/// (`10`, `2.5`, `1/2"`, `1'-6"`, `2m+45cm`). Spacings must be positive and
+/// finite.
 pub fn parse_snap_spacing(s: &str) -> Option<f32> {
-    let v = crate::entities::common::parse_length(s)? as f32;
+    let v = crate::entities::common::parse_typed_length(s)? as f32;
     if v.is_finite() && v > 0.0 && v <= 1e9 {
         Some(v)
     } else {
@@ -139,10 +140,18 @@ pub fn applied_spacing(input: &str, current: f32) -> Option<f32> {
     }
 }
 
-/// Parse a major-line interval. Must be an integer in 2..=100.
+/// Parse a major-line interval: a whole number in 2..=100 (arithmetic
+/// works).
 pub fn parse_grid_major(s: &str) -> Option<u32> {
-    let v: u32 = s.trim().parse().ok()?;
-    (2..=100).contains(&v).then_some(v)
+    let v = crate::entities::common::parse_typed_count(s)?;
+    (2..=100).contains(&v).then_some(v as u32)
+}
+
+/// Parse the OSNAP capture radius: a number of pixels (arithmetic works).
+pub fn parse_osnap_aperture(s: &str) -> Option<f32> {
+    crate::entities::entry::parse_entry(s, crate::entities::entry::EntryKind::Scalar)
+        .ok()
+        .map(|v| v as f32)
 }
 
 /// A group of controls: heading over a card (the Options look).
@@ -156,11 +165,6 @@ fn group<'a>(
 /// A checkbox in the Options look.
 fn checkbox<'a>(value: bool) -> iced::widget::Checkbox<'a, Message> {
     iced::widget::checkbox(value).style(pl::checkbox_style)
-}
-
-/// A text field in the Options look.
-fn text_input<'a>(placeholder: &str, value: &str) -> iced::widget::TextInput<'a, Message> {
-    iced::widget::text_input(placeholder, value).style(pl::input_style)
 }
 
 pub fn view_window<'a>(
@@ -217,21 +221,25 @@ pub fn view_window<'a>(
             column![
                 row![
                     text(crate::t!("Snap X spacing:")).size(11).width(120),
-                    text_input("10", &state.snap_x_input)
-                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsSnapXChanged(v0)))
-                        .size(11)
-                        .padding([4, 7])
-                        .width(100),
+                    pl::number_field(
+                        "10",
+                        &state.snap_x_input,
+                        crate::entities::entry::LENGTH,
+                        100,
+                        |v0| Message::Drafting(DraftingMsg::SettingsSnapXChanged(v0)),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(iced::Center),
                 row![
                     text(crate::t!("Snap Y spacing:")).size(11).width(120),
-                    text_input("10", &state.snap_y_input)
-                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsSnapYChanged(v0)))
-                        .size(11)
-                        .padding([4, 7])
-                        .width(100),
+                    pl::number_field(
+                        "10",
+                        &state.snap_y_input,
+                        crate::entities::entry::LENGTH,
+                        100,
+                        |v0| Message::Drafting(DraftingMsg::SettingsSnapYChanged(v0)),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(iced::Center),
@@ -306,31 +314,37 @@ pub fn view_window<'a>(
             column![
                 row![
                     text(crate::t!("Grid X spacing:")).size(11).width(120),
-                    text_input("10", &state.grid_x_input)
-                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsGridXChanged(v0)))
-                        .size(11)
-                        .padding([4, 7])
-                        .width(100),
+                    pl::number_field(
+                        "10",
+                        &state.grid_x_input,
+                        crate::entities::entry::LENGTH,
+                        100,
+                        |v0| Message::Drafting(DraftingMsg::SettingsGridXChanged(v0)),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(iced::Center),
                 row![
                     text(crate::t!("Grid Y spacing:")).size(11).width(120),
-                    text_input("10", &state.grid_y_input)
-                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsGridYChanged(v0)))
-                        .size(11)
-                        .padding([4, 7])
-                        .width(100),
+                    pl::number_field(
+                        "10",
+                        &state.grid_y_input,
+                        crate::entities::entry::LENGTH,
+                        100,
+                        |v0| Message::Drafting(DraftingMsg::SettingsGridYChanged(v0)),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(iced::Center),
                 row![
                     text(crate::t!("Major line every:")).size(11).width(120),
-                    text_input("5", &state.grid_major_input)
-                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsGridMajorChanged(v0)))
-                        .size(11)
-                        .padding([4, 7])
-                        .width(100),
+                    pl::number_field(
+                        "5",
+                        &state.grid_major_input,
+                        crate::entities::entry::EntryKind::Count,
+                        100,
+                        |v0| Message::Drafting(DraftingMsg::SettingsGridMajorChanged(v0)),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(iced::Center),
@@ -488,9 +502,13 @@ pub fn view_window<'a>(
             row![osnap_on_toggle, Space::new().width(24), otrack_on_toggle].align_y(iced::Center),
             row![
                 text("OSNAP capture radius (pixels)").size(11),
-                text_input("25", &state.osnap_aperture_input)
-                    .on_input(|v0| Message::Drafting(DraftingMsg::SettingsOsnapApertureChanged(v0)))
-                    .width(70),
+                pl::number_field(
+                    "25",
+                    &state.osnap_aperture_input,
+                    crate::entities::entry::EntryKind::Scalar,
+                    70,
+                    |v0| Message::Drafting(DraftingMsg::SettingsOsnapApertureChanged(v0)),
+                ),
                 // The accepted range, so a refused value is not a surprise (#2167).
                 text(format!(
                     "{}–{}",

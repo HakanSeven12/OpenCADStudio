@@ -2037,7 +2037,8 @@ pub trait HostApi {
     /// The desktop host reads `CLAYER`, `CTAB`, `CTEXTSTYLE`, `CELTYPE` and
     /// `SNAPANG`; the editing context: `TILEMODE` (1 on the Model tab),
     /// `CVPORT` (1 on a layout's paper, else the `id` of the active
-    /// `Viewport` entity of the current layout), `CANNOSCALE` and
+    /// `Viewport` entity of the current layout; on the Model tab the current
+    /// tiled viewport, 2, 3, … in pane order), `CANNOSCALE` and
     /// `CANNOSCALEVALUE` (paper units per drawing unit of the current
     /// annotation scale); and the drawing's numeric and point variables (`INSUNITS`,
     /// `MEASUREMENT`, `LUNITS`, `LUPREC`, `LTSCALE`, `PDMODE`, `PDSIZE`,

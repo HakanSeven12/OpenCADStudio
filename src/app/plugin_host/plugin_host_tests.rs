@@ -3441,6 +3441,22 @@ fn insert_transform_transaction_undoes_without_changing_block_identity() {
 }
 
 #[test]
+fn a_plugin_reads_the_current_model_viewport() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    assert_eq!(
+        HostSession::new(&mut app, 0).system_variable("CVPORT"),
+        Some(HostSettingValue::Number(2.0))
+    );
+    let _ = app.run_command_line("-VPORTS 2V");
+    let _ = app.run_command_line("CVPORT 3");
+    assert_eq!(
+        HostSession::new(&mut app, 0).system_variable("cvport"),
+        Some(HostSettingValue::Number(3.0))
+    );
+}
+
+#[test]
 fn system_variables_change_without_command_reentry() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;

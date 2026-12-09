@@ -64,6 +64,7 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
         ("ctextstyle", SysVar::Text),
         ("celtype", SysVar::Text),
     ]);
+    map.insert("cvport", i(tab.scene.current_viewport_number()));
     let base = h.model_space_insertion_base;
     map.insert("insbase", SysVar::Point(DVec3::new(base.x, base.y, base.z)));
     let (lo, hi) = (h.model_space_limits_min, h.model_space_limits_max);

@@ -81,9 +81,17 @@ pub enum QuadTarget {
     /// Right-click in the void: the No Selection quad.
     None,
     /// A single hovered entity; `type_key` is the canonical
-    /// `entity_type_name()` string ("Line", "Insert", …).
-    Hovered { handle: Handle, type_key: String },
-    /// The current selection set, possibly of mixed types.
+    /// `entity_type_name()` string ("Line", "Insert", …). `kind_key` is the
+    /// registered kind id when the entity is of a served kind (stage S07,
+    /// U2: kinds as filter keys) — `applies_to` lists may name either.
+    Hovered {
+        handle: Handle,
+        type_key: String,
+        kind_key: Option<String>,
+    },
+    /// The current selection set, possibly of mixed types. The keys carry
+    /// each selected object's `entity_type_name()` and, for served kinds,
+    /// its kind id beside it (stage S07, U2).
     Selection {
         handles: Vec<Handle>,
         type_keys: Vec<String>,
@@ -100,20 +108,21 @@ impl QuadTarget {
     /// target. An empty list or a `"*"` entry makes the panel universal.
     ///
     /// - `None` matches only universal panels.
-    /// - `Hovered` matches when its `type_key` is contained.
-    /// - `Selection` matches when *any* of its `type_keys` is contained.
+    /// - `Hovered` matches when its `type_key` or its registered kind id is
+    ///   contained.
+    /// - `Selection` matches when *any* of its keys (type names and kind
+    ///   ids) is contained.
     pub fn matches_applies(&self, applies_to: &[String]) -> bool {
         if applies_to.is_empty() || applies_to.iter().any(|k| k == "*") {
             return true;
         }
+        let listed = |key: &str| applies_to.iter().any(|k| k.eq_ignore_ascii_case(key));
         match self {
             QuadTarget::None => false,
-            QuadTarget::Hovered { type_key, .. } => {
-                applies_to.iter().any(|k| k.eq_ignore_ascii_case(type_key))
-            }
-            QuadTarget::Selection { type_keys, .. } => type_keys
-                .iter()
-                .any(|type_key| applies_to.iter().any(|k| k.eq_ignore_ascii_case(type_key))),
+            QuadTarget::Hovered {
+                type_key, kind_key, ..
+            } => listed(type_key) || kind_key.as_deref().is_some_and(listed),
+            QuadTarget::Selection { type_keys, .. } => type_keys.iter().any(|type_key| listed(type_key)),
         }
     }
 }
@@ -514,6 +523,7 @@ mod quad_tests {
         let target = QuadTarget::Hovered {
             handle: Handle::new(1),
             type_key: "Line".to_string(),
+            kind_key: None,
         };
 
         // MRU leads (moves the type-specific edit commands to the front);
@@ -630,6 +640,7 @@ mod quad_tests {
         let hovered = QuadTarget::Hovered {
             handle: Handle::new(7),
             type_key: line.clone(),
+            kind_key: None,
         };
         assert!(hovered.matches_applies(&[line.clone()]));
         assert!(hovered.matches_applies(&[any.clone()]));

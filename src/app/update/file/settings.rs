@@ -636,6 +636,11 @@ impl OpenCADStudio {
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
         let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
+        // Stage S07: with the tabs rebuilt, the declared commands' buttons
+        // take their selection state again (fresh modules start enabled;
+        // commands with `applies_to` kinds follow the live selection).
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::plugin::bindings::refresh_declared_command_tools(self);
         // Refresh the command-line autocomplete pool so a newly enabled plugin's
         // commands become typeable (and a disabled one's drop out). This runs on
         // startup load, settings reload, and every enable/disable toggle (#272).

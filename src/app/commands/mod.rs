@@ -506,6 +506,19 @@ impl OpenCADStudio {
         if self.plugin_run_refuses(cmd) {
             return Some(Task::none());
         }
+        // A placed declared command (stage S07): the ribbon buttons, the
+        // quad entries and typed input all arrive here with the
+        // `plugincommand:` scheme, and one route runs the declared command
+        // through the checks the bridge run applies (identity, liveness,
+        // the applies_to kinds). The scheme is matched in any letter case:
+        // the command line uppercases a typed verb, and the ids ride their
+        // own case-insensitive laws. No plugin surface on the web build.
+        #[cfg(not(target_arch = "wasm32"))]
+        if cmd.get(..crate::plugin::bindings::PLUGIN_COMMAND_PREFIX.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(crate::plugin::bindings::PLUGIN_COMMAND_PREFIX))
+        {
+            return Some(self.plugin_command_ui_run(cmd));
+        }
         if self.table_edit_ui.table_cell_editor.is_some()
             && self.field_dialogs.field_dialog.is_none()
             && !self.commit_table_cell_editor()

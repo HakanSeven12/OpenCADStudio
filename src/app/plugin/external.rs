@@ -67,6 +67,16 @@ pub fn bundled_plugins_dir() -> Option<PathBuf> {
     }
 }
 
+/// The host's kind registry as the declared-commands parse reads it (stage
+/// S07): an `applies_to` kind id is accepted only when the registry serves
+/// it. Every load path passes this one function, so a command judged at
+/// spawn sits within the same registry the invocation checks. Host-only:
+/// the registry and the declaration parse are.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn plugin_kind_check(id: &str) -> bool {
+    crate::plugin::kinds::find_kind(id).is_some()
+}
+
 /// A plugin id that is safe as one folder name under `plugins/` on every
 /// platform: ASCII letters, digits, `.`, `_` and `-`, no `..`, not a Windows
 /// device name.
@@ -911,6 +921,7 @@ pub(crate) use loader::reload_plugin;
 mod loader {
     #[cfg(test)]
     pub(super) use super::lib_file_for;
+    use super::plugin_kind_check;
     use crate::plugin::v4_support;
     use ocs_plugin_api::process::PluginManager;
 
@@ -1058,7 +1069,7 @@ mod loader {
                 continue;
             };
             let mut host = crate::app::plugin_host::HostSession::new(app, 0);
-            match manager.load_with_expected_id(&path, Some(&d.id), &mut host) {
+            match manager.load_with_expected_id(&path, Some(&d.id), &mut host, &plugin_kind_check) {
                 Ok(id) => out.push((id, Ok(()))),
                 Err(e) => {
                     // Also on stderr: a headless or automation session never
@@ -1069,6 +1080,11 @@ mod loader {
                 }
             }
         }
+        // Stage S07: a loaded plugin's declared commands with
+        // `applies_to` kinds start disabled (no selection yet); the
+        // selection-change notifications keep the state true.
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::plugin::bindings::refresh_declared_command_tools(app);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         out
     }
@@ -1119,7 +1135,7 @@ mod loader {
         manager.unload(&desc.id);
         let mut host = crate::app::plugin_host::HostSession::new(app, 0);
         let res = manager
-            .load_with_expected_id(&path, Some(&desc.id), &mut host)
+            .load_with_expected_id(&path, Some(&desc.id), &mut host, &plugin_kind_check)
             .map_err(|e| e.to_string());
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         res
@@ -1185,7 +1201,7 @@ mod loader {
             let mut manager = guard.take().unwrap_or_default();
             manager.set_notification_handler(handler);
             let result = manager
-                .load(cdylib_path, host)
+                .load(cdylib_path, host, &plugin_kind_check)
                 .map(|id| {
                     let process = manager
                         .grip_endpoint(&id)
@@ -1248,7 +1264,7 @@ mod loader {
         }
         let results = {
             let mut host = crate::app::plugin_host::HostSession::new(app, 0);
-            manager.restart_all(&mut host)
+            manager.restart_all(&mut host, &plugin_kind_check)
         };
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         results
@@ -1691,6 +1707,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
             &mut host,
             v4_support::notification_handler(),
             None,
+            &plugin_kind_check,
         )
         .expect("spawn test plugin");
         assert_eq!(process.id(), "opencad.my_plugin");
@@ -1759,6 +1776,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
                 &mut host,
                 v4_support::notification_handler(),
                 None,
+                &plugin_kind_check,
             )
             .unwrap_or_else(|e| panic!("fresh boot {boot}: spawn failed: {e}"));
             let handled = process

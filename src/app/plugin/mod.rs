@@ -68,6 +68,12 @@ pub mod picks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod staging;
 pub mod marketplace;
+/// The declared commands' placements in the host UI (S07): the
+/// `plugincommand:` route, the selection's kinds, and the ribbon tools'
+/// selection state. Host UI and kind registry, so the web build has no use
+/// for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bindings;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ops;
 /// The create op (S05a): `entity.create@1`, served from the kind registry

@@ -583,6 +583,71 @@ pub fn to_shared_module(
     SharedCadModule(Arc::from(module))
 }
 
+/// The ribbon tab a plugin's declared commands synthesize (stage S07): the
+/// declared tab title and, per declared group in first-seen order, one
+/// labeled button per bound command in declaration order. The button's id
+/// and dispatch string are the same `plugincommand:` scheme string, so the
+/// host's one route serves both the click and the enable state; a `Command`
+/// kind's dispatch inside the route is the ordinary command dispatch (the
+/// plugin carries it out), a `HostOp` kind's is the host's registry run.
+/// `None` when no command declares a ribbon binding. The command's title is
+/// the label; without a declared icon the button shows the title's first
+/// letter as a glyph, the quad items' fallback. Host-only: the declared
+/// commands are a host-feature type.
+#[cfg(feature = "host")]
+pub fn declared_commands_tab(
+    plugin_id: &str,
+    commands: &[crate::ops::DeclaredCommand],
+) -> Option<(String, Vec<OwnedRibbonGroup>)> {
+    const PREFIX: &str = crate::ops::PLUGIN_COMMAND_PREFIX;
+    let tab = commands
+        .iter()
+        .find_map(|command| command.ribbon.as_ref().map(|binding| binding.tab.clone()))?;
+    let mut groups: Vec<(String, OwnedRibbonGroup)> = Vec::new();
+    for command in commands {
+        let Some(binding) = &command.ribbon else {
+            continue;
+        };
+        let dispatch = format!("{PREFIX}{plugin_id}:{}", command.id);
+        let glyph = command
+            .title
+            .chars()
+            .next()
+            .map(|ch| ch.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".to_owned());
+        let tool = OwnedToolDef {
+            id: dispatch.clone(),
+            label: command.title.clone(),
+            icon: OwnedIconKind::Glyph(glyph),
+            event: ModuleEvent::Command(dispatch),
+        };
+        let item = match binding.size {
+            crate::ops::DeclaredButtonSize::Small => OwnedRibbonItem::LabeledTool(tool),
+            crate::ops::DeclaredButtonSize::Large => OwnedRibbonItem::LargeTool(tool),
+        };
+        match groups
+            .iter_mut()
+            .find(|(title, _)| *title == binding.group)
+        {
+            Some((_, group)) => group.tools.push(item),
+            None => groups.push((
+                binding.group.clone(),
+                OwnedRibbonGroup {
+                    title: binding.group.clone(),
+                    tools: vec![item],
+                },
+            )),
+        }
+    }
+    Some((
+        tab,
+        groups
+            .into_iter()
+            .map(|(_, group)| group)
+            .collect(),
+    ))
+}
+
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
@@ -651,6 +716,96 @@ mod tests {
         let ids = group.command_ids();
         assert!(ids.contains(&"LS_LABEL".to_string()), "got {ids:?}");
         assert!(ids.contains(&"LS_AUTOLABEL".to_string()), "got {ids:?}");
+    }
+
+    /// The declared commands' tab (stage S07): one tab named by the first
+    /// binding, groups in first-seen order, one button per bound command in
+    /// declaration order, each dispatching the `plugincommand:` scheme; a
+    /// plugin with no bound commands synthesizes no tab.
+    #[test]
+    fn declared_commands_tab_groups_the_bound_commands() {
+        use crate::ops::{
+            DeclaredButtonSize, DeclaredCommand, DeclaredCommandKind, DeclaredRibbonBinding,
+            PLUGIN_COMMAND_PREFIX,
+        };
+        let command = |id: &str, title: &str, binding: Option<DeclaredRibbonBinding>| DeclaredCommand {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            kind: DeclaredCommandKind::HostOp,
+            op: Some("entity.create@1".to_owned()),
+            input_schema: None,
+            undo_label: "U".to_owned(),
+            applies_to: Vec::new(),
+            ribbon: binding,
+            quad: false,
+        };
+        let binding = |group: &str, size: DeclaredButtonSize| DeclaredRibbonBinding {
+            tab: "Civil".to_owned(),
+            group: group.to_owned(),
+            size,
+        };
+        let commands = vec![
+            command("a.one", "Ädd One", Some(binding("Design", DeclaredButtonSize::Large))),
+            command("a.two", "Two", Some(binding("Design", DeclaredButtonSize::Small))),
+            command("a.three", "Three", Some(binding("Review", DeclaredButtonSize::Small))),
+            command("a.unbound", "Unbound", None),
+        ];
+        let (tab, groups) = declared_commands_tab("test.plugin", &commands).expect("a tab");
+        assert_eq!(tab, "Civil");
+        assert_eq!(
+            groups.iter().map(|group| group.title.as_str()).collect::<Vec<_>>(),
+            vec!["Design", "Review"]
+        );
+        let tools = |group: &str| -> Vec<&OwnedToolDef> {
+            let group = groups.iter().find(|g| g.title == group).expect("group");
+            group.tools.iter().map(|item| match item {
+                OwnedRibbonItem::LabeledTool(tool) | OwnedRibbonItem::LargeTool(tool) => tool,
+                other => panic!("a plain button, got {other:?}"),
+            }).collect()
+        };
+        let dispatch_of = |item: &OwnedRibbonItem| -> String {
+            let item = match item {
+                OwnedRibbonItem::LabeledTool(tool) | OwnedRibbonItem::LargeTool(tool) => tool,
+                other => panic!("a plain button, got {other:?}"),
+            };
+            match &item.event {
+                ModuleEvent::Command(cmd) => cmd.clone(),
+                other => panic!("a command dispatch, got {other:?}"),
+            }
+        };
+        let design = tools("Design");
+        assert_eq!(design.len(), 2);
+        // The LargeTool size and the scheme dispatch; the title is the label.
+        assert!(matches!(groups[0].tools[0], OwnedRibbonItem::LargeTool(_)));
+        assert_eq!(design[0].label, "Ädd One");
+        assert_eq!(
+            dispatch_of(&groups[0].tools[0]),
+            format!("{PLUGIN_COMMAND_PREFIX}test.plugin:a.one")
+        );
+        assert!(matches!(groups[0].tools[1], OwnedRibbonItem::LabeledTool(_)));
+        // Multi-byte titles are kept exactly.
+        assert_eq!(
+            design[0].icon,
+            OwnedIconKind::Glyph("Ä".to_string())
+        );
+        let review = tools("Review");
+        assert_eq!(review.len(), 1);
+        assert_eq!(
+            dispatch_of(&groups[1].tools[0]),
+            format!("{PLUGIN_COMMAND_PREFIX}test.plugin:a.three")
+        );
+
+        // No binding at all — no tab.
+        assert!(declared_commands_tab("test.plugin", &[command("a.x", "X", None)]).is_none());
+        // The module it converts to reports the tab under the plugin id.
+        let module = to_shared_module(
+            "test.plugin::declared_commands".to_owned(),
+            tab.clone(),
+            groups.clone(),
+        );
+        assert_eq!(CadModule::id(&module), "test.plugin::declared_commands");
+        assert_eq!(CadModule::title(&module), "Civil");
+        assert_eq!(module.ribbon_groups().len(), 2);
     }
 
     #[test]

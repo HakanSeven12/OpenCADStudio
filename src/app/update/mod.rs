@@ -686,6 +686,10 @@ impl OpenCADStudio {
         );
         self.ribbon.set_plugin_contextual(contextual);
         self.ribbon.set_plugin_context(on);
+        // Stage S07: the declared commands' buttons follow the same
+        // selection — a command with `applies_to` kinds is enabled exactly
+        // while the selection carries one of them.
+        crate::plugin::bindings::refresh_declared_command_tools(self);
         // Per-endpoint API routing (v22): digest to v22+ runners, the exact
         // legacy streams (v4..v21 handle list; plain below v4) to older ones.
         crate::plugin::v4_support::publish_selection_changed_versioned(

@@ -5024,6 +5024,7 @@ dependencies = [
  "ocs_commands",
  "ocs_io",
  "ocs_model",
+ "ocs_plugin_api",
  "ocs_render",
  "serde",
  "serde_json",

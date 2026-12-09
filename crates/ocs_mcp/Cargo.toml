@@ -28,6 +28,10 @@ getrandom = "0.4"
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 serial_test = "4.0"
 tempfile = "3.27"
+# The release-1 coverage test walks the operation registry
+# (`builtin_ops`) and names each operation's bridge path, so the test
+# needs the contract crate; the `ops` module sits behind the host feature.
+ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
 
 [target.'cfg(unix)'.dependencies]
 # The MCP token file's owner check (`geteuid`).

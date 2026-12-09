@@ -248,6 +248,9 @@ const HISTORY_SELECTION_ALPHA: f32 = 0.5;
 #[derive(Clone)]
 pub struct CommandLine {
     pub input: String,
+    /// When the input last changed: the suggestion list waits
+    /// INPUTSEARCHDELAY from here.
+    pub typed_at: Option<Instant>,
     /// The text input's own value: set to `input` each time the field is
     /// drawn and to each value the field publishes. Keys that arrive in one
     /// event batch are computed by the field on this value, not on `input`;
@@ -355,6 +358,7 @@ impl Default for CommandLine {
         Self {
             quiet_replay: 0,
             input: String::new(),
+            typed_at: None,
             rendered_input: Default::default(),
             literal_spaces: false,
             history: Vec::new(),

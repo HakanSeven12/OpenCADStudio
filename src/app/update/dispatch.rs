@@ -255,6 +255,7 @@ impl OpenCADStudio {
             Message::DocTab(msg) => self.update_doc_tab(msg),
             Message::Window(msg) => self.update_window(msg),
             Message::CommandInput(s) => {
+                self.command_line.typed_at = Some(iced::time::Instant::now());
                 // Keys typed faster than a redraw (a keyboard macro) reach the
                 // field computed on the text it last drew: keep the text the
                 // other keys already added and append only the new part.

@@ -2824,7 +2824,9 @@ bg={bg_ms:.1}ms n={view_count}"
             // Five rows, scrolled so the highlighted match stays in them.
             let cursor = self.command_line.autocomplete_cursor.unwrap_or(0);
             let first = cursor.saturating_sub(4);
-            let suggestions: Vec<String> = if self.command_line.input.trim().is_empty() {
+            let suggestions: Vec<String> = if self.command_line.input.trim().is_empty()
+                || self.input_search_pending()
+            {
                 Vec::new()
             } else {
                 self.command_line.autocomplete_matches().into_iter().skip(first).take(5).collect()
@@ -3875,7 +3877,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // collecting its own input. A pending Lengthen / Radius / Arc Length
         // value is numeric input, not the prefix of a new command (for example,
         // `3` must not open the 3DALIGN / 3DARRAY suggestions).
-        let allow_autocomplete = self.autocomplete_allowed();
+        let allow_autocomplete = self.autocomplete_allowed() && !self.input_search_pending();
         let dyn_capturing = self.dyn_capturing();
         // The workspace row is: left edge stack, viewport, right edge stack.
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
@@ -4681,7 +4683,7 @@ impl OpenCADStudio {
         // recently-pushed history entry that is expiring, re-render every frame so the
         // entry disappears at the moment its visible window expires.
         // The subscription auto-stops once no entry is expiring.
-        let history_tick = if self.command_line.has_expiring_history() {
+        let history_tick = if self.command_line.has_expiring_history() || self.input_search_pending() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
         } else {
             Subscription::none()
@@ -5057,6 +5059,13 @@ impl OpenCADStudio {
     /// Whether typed text may open the command suggestions. A clicked box
     /// waiting for its opposite corner takes the text as its answer (Fence /
     /// WPolygon / CPolygon), not as the start of a command name.
+    /// The last key is younger than INPUTSEARCHDELAY: the list waits.
+    pub(in crate::app) fn input_search_pending(&self) -> bool {
+        self.command_line.typed_at.is_some_and(|at| {
+            at.elapsed() < std::time::Duration::from_millis(self.prefs.input_search_delay_ms)
+        })
+    }
+
     pub(in crate::app) fn autocomplete_allowed(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
         self.grip_edit.grip_pending.is_none()

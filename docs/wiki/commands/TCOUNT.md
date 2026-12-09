@@ -20,3 +20,4 @@ related: TCASE, TEXT, FIND
 - Texts are numbered top to bottom, then left to right, by their insertion points.
 - Only single-line text is numbered. Text on locked layers is skipped.
 - The change can be undone in one step.
+- The start and the increment are whole numbers (negative allowed) and take arithmetic (`=10*5`); see [Typing numbers](Precision-Drawing#typing-numbers).

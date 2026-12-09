@@ -24,3 +24,4 @@ related: OVERKILL, JOIN, BOUNDARY
 - Closed curves (circles, closed polylines) have no ends and are skipped, as are rays and construction lines.
 - A gap found is a place to look at, not an error: some openings are meant to be there. Close the ones you want with `JOIN`, `FILLET` (radius 0) or `EXTEND`.
 - The command does not change the drawing, the undo history or `HPGAPTOL`.
+- The largest gap takes unit names and arithmetic (`2mm`, `=1/16"`); see [Typing numbers](Precision-Drawing#typing-numbers).

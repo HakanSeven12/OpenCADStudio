@@ -33,7 +33,9 @@ use crate::command::result::DocumentEdit;
 /// this project's "no incremental/cached resolution" approach throughout.
 fn parse_driving_value(text: &str, known_names: &[String]) -> Option<DrivingValue> {
     let text = text.trim();
-    if let Ok(value) = text.parse::<f64>() {
+    // A distance in drawing units, unit names and arithmetic included; a
+    // parameter name or an expression of names is handled below.
+    if let Some(value) = crate::entities::common::parse_typed_length(text) {
         return Some(DrivingValue::Literal(value));
     }
     // Case-insensitive: the command line uppercases `SingleToken` input
@@ -587,5 +589,27 @@ mod tests {
             }
             _ => panic!("expected an AddParametricConstraint{{Radius}}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::modules::draw::draw::typed_units_tests::in_units;
+
+    /// A distance constraint's typed value is a length in drawing units.
+    #[test]
+    fn a_driving_value_reads_units_and_arithmetic() {
+        in_units(4, || {
+            let known = vec!["hole_dia".to_string()];
+            assert_eq!(
+                parse_driving_value("1cm", &known),
+                Some(DrivingValue::Literal(10.0))
+            );
+            assert_eq!(
+                parse_driving_value("=2*3", &known),
+                Some(DrivingValue::Literal(6.0))
+            );
+        });
     }
 }

@@ -453,7 +453,24 @@ impl CancelPump {
                         }
                         return PumpEvent::Cancelled;
                     }
-                    self.backlog.push_back(inbound);
+                    // Stateless requests are answered now: the main loop is
+                    // waiting on the GUI and would otherwise hold them.
+                    let answer = serde_json::from_str::<Value>(&inbound.line)
+                        .ok()
+                        .and_then(|message| answer_without_state(&message));
+                    match answer {
+                        Some(answer) => match inbound.reply {
+                            Some(reply) => {
+                                let _ = reply.send(answer);
+                            }
+                            None => {
+                                if let Some(answer) = answer {
+                                    let _ = write_stdout_line(&answer);
+                                }
+                            }
+                        },
+                        None => self.backlog.push_back(inbound),
+                    }
                 }
                 // Reader gone or input broken: end the wait quietly; the
                 // main loop observes the closed channel right after.
@@ -467,6 +484,16 @@ impl CancelPump {
             }
         }
     }
+}
+
+/// Write one response line to stdout. The main loop and a wait take turns on
+/// the same thread, so the lock is taken per write, not held across the loop.
+fn write_stdout_line(response: &Value) -> std::io::Result<()> {
+    let mut line = response.to_string();
+    line.push('\n');
+    let mut out = io::stdout().lock();
+    out.write_all(line.as_bytes())?;
+    out.flush()
 }
 
 /// MCP request-id key for cancel matching. String and number ids stay
@@ -4550,37 +4577,21 @@ fn handle_message(
     handle_message_for("stdio", message, clients, tasks, resources, pump)
 }
 
-fn handle_message_for(
-    client_id: &str,
-    message: Value,
-    clients: &mut HashMap<String, GuiClient>,
-    tasks: &mut TaskStore,
-    resources: &mut ResourceStore,
-    pump: &mut CancelPump,
-) -> Option<Value> {
-    // Non-object input (batches included: the spec defines no batch
-    // semantics for us) is Invalid Request, never silence: a sender must
-    // not hang waiting for a response that will never come. Id-less
-    // *objects* stay silent (notifications).
-    if !message.is_object() {
-        return Some(rpc_error(
-            Value::Null,
-            -32600,
-            "Invalid request: expected a JSON-RPC object",
-        ));
-    }
-    let id = message.get("id").cloned();
+/// Answers that need no session state: the handshake, the catalog and ping.
+/// `None` leaves the message to the main loop. The wait loop serves these while
+/// a GUI request holds the main loop, so a second client is not blocked behind
+/// a command waiting for a person.
+fn answer_without_state(message: &Value) -> Option<Option<Value>> {
+    let id = message.get("id").cloned()?;
     let method = message.get("method").and_then(Value::as_str)?;
-    id.as_ref()?;
-    let id = id.unwrap();
     let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
     if let Some(requested) = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str() {
         if requested != MODERN_PROTOCOL_VERSION {
-            return Some(unsupported_protocol(id, requested));
+            return Some(Some(unsupported_protocol(id, requested)));
         }
     }
     let modern = modern_request(&params);
-    Some(match method {
+    let reply = match method {
         "initialize" if modern => rpc_error(id, -32601, "Method not found: initialize"),
         "initialize" => {
             let requested = params["protocolVersion"]
@@ -4623,6 +4634,80 @@ fn handle_message_for(
             ),
         ),
         "ping" => response(id, protocol_result(json!({}), modern, None)),
+        "resources/templates/list" => response(
+            id,
+            protocol_result(
+                json!({"resourceTemplates": [
+                    {
+                        "uriTemplate": "cad://session/{session_id}/tile/{level}/{x}/{y}.png",
+                        "name": "Pyramid tile",
+                        "description": "DeepZoom viewport tile at zoom level, column x, row y.",
+                        "mimeType": "image/png"
+                    },
+                    {
+                        "uriTemplate": "cad://session/{session_id}/layout/{layout}/tile/{level}/{x}/{y}.png",
+                        "name": "Layout pyramid tile",
+                        "description": "DeepZoom off-screen tile for a specific layout at zoom level, column x, row y.",
+                        "mimeType": "image/png"
+                    },
+                    {
+                        "uriTemplate": "cad://session/{session_id}/snapshot/{hash}.png",
+                        "name": "Viewport snapshot",
+                        "description": "Captured viewport frame addressed by content hash.",
+                        "mimeType": "image/png"
+                    }
+                ]}),
+                modern,
+                Some(RESOURCE_TTL_MS),
+            ),
+        ),
+        "tools/list" => response(
+            id,
+            protocol_result(
+                json!({"tools":tool_definitions_cached()}),
+                modern,
+                Some(CACHE_TTL_MS),
+            ),
+        ),
+        _ => return None,
+    };
+    Some(Some(reply))
+}
+
+fn handle_message_for(
+    client_id: &str,
+    message: Value,
+    clients: &mut HashMap<String, GuiClient>,
+    tasks: &mut TaskStore,
+    resources: &mut ResourceStore,
+    pump: &mut CancelPump,
+) -> Option<Value> {
+    // Non-object input (batches included: the spec defines no batch
+    // semantics for us) is Invalid Request, never silence: a sender must
+    // not hang waiting for a response that will never come. Id-less
+    // *objects* stay silent (notifications).
+    if !message.is_object() {
+        return Some(rpc_error(
+            Value::Null,
+            -32600,
+            "Invalid request: expected a JSON-RPC object",
+        ));
+    }
+    if let Some(answer) = answer_without_state(&message) {
+        return answer;
+    }
+    let id = message.get("id").cloned();
+    let method = message.get("method").and_then(Value::as_str)?;
+    id.as_ref()?;
+    let id = id.unwrap();
+    let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+    if let Some(requested) = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str() {
+        if requested != MODERN_PROTOCOL_VERSION {
+            return Some(unsupported_protocol(id, requested));
+        }
+    }
+    let modern = modern_request(&params);
+    Some(match method {
         "resources/list" => {
             let mut session_ids = Vec::new();
             if let Ok(available) = descriptors() {
@@ -4675,41 +4760,6 @@ fn handle_message_for(
                 Err(err) => rpc_error(id, if modern { -32602 } else { -32002 }, err),
             }
         }
-        "resources/templates/list" => response(
-            id,
-            protocol_result(
-                json!({"resourceTemplates": [
-                    {
-                        "uriTemplate": "cad://session/{session_id}/tile/{level}/{x}/{y}.png",
-                        "name": "Pyramid tile",
-                        "description": "DeepZoom viewport tile at zoom level, column x, row y.",
-                        "mimeType": "image/png"
-                    },
-                    {
-                        "uriTemplate": "cad://session/{session_id}/layout/{layout}/tile/{level}/{x}/{y}.png",
-                        "name": "Layout pyramid tile",
-                        "description": "DeepZoom off-screen tile for a specific layout at zoom level, column x, row y.",
-                        "mimeType": "image/png"
-                    },
-                    {
-                        "uriTemplate": "cad://session/{session_id}/snapshot/{hash}.png",
-                        "name": "Viewport snapshot",
-                        "description": "Captured viewport frame addressed by content hash.",
-                        "mimeType": "image/png"
-                    }
-                ]}),
-                modern,
-                Some(RESOURCE_TTL_MS),
-            ),
-        ),
-        "tools/list" => response(
-            id,
-            protocol_result(
-                json!({"tools":tool_definitions_cached()}),
-                modern,
-                Some(CACHE_TTL_MS),
-            ),
-        ),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(rpc_error(id, -32602, "Missing tool name"));
@@ -4923,8 +4973,6 @@ pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool)
         eprintln!("MCP agent schemas synchronized");
     }
     let exe_stamp = if stdio { exe_fingerprint() } else { None };
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
     let mut clients = HashMap::new();
     let mut tasks = TaskStore::default();
     let mut resources = ResourceStore::default();
@@ -4963,17 +5011,9 @@ pub(crate) fn serve_messages(rx: Receiver<Result<Inbound, String>>, stdio: bool)
             // The HTTP connection may have gone; its answer is then moot.
             let _ = reply.send(response);
         } else if let Some(response) = response {
-            // Serialize once: write_fmt on a Value Display streams every
-            // JSON token through the (line-buffered) stdout lock as its own
-            // write, so big replies pay hundreds of pipe writes. One String
-            // + one write_all produces the identical bytes.
-            let mut response_line = response.to_string();
-            response_line.push('\n');
-            if output
-                .write_all(response_line.as_bytes())
-                .and_then(|_| output.flush())
-                .is_err()
-            {
+            // One String + one write_all: write_fmt on a Value Display would
+            // stream every JSON token as its own write.
+            if write_stdout_line(&response).is_err() {
                 break;
             }
         }
@@ -7687,5 +7727,45 @@ mod isolation_tests {
         assert!(resources
             .find_snapshot("client-b", "aaaa1111", Some("s1"))
             .is_err());
+    }
+}
+
+/// The wait loop serves what needs no state, and keeps everything else.
+#[cfg(test)]
+mod dispatcher_tests {
+    use super::*;
+
+    #[test]
+    fn stateless_requests_are_answered_from_the_wait() {
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":1,"method":"ping"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":3,"method":"server/discover"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ocs_inspect","arguments":{}}})).is_none());
+        // A notification has no id and stays for the main loop.
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
+    }
+
+    #[test]
+    fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump { rx, backlog: VecDeque::new() };
+        let (reply, answered) = std::sync::mpsc::channel();
+        tx.send(Ok(Inbound {
+            line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),
+            reply: Some(reply),
+            client: "c1".into(),
+        }))
+        .unwrap();
+        tx.send(Ok(Inbound {
+            line: r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"ocs_inspect","arguments":{}}}"#.into(),
+            reply: None,
+            client: "c1".into(),
+        }))
+        .unwrap();
+        assert!(matches!(pump.wait_line(Duration::from_millis(10), None), PumpEvent::Quiet));
+        let answer = answered.try_recv().expect("ping answered during the wait");
+        assert_eq!(answer.unwrap()["id"], 9);
+        assert_eq!(pump.backlog.len(), 1, "the stateful request waits its turn");
+        assert!(pump.backlog[0].line.contains("tools/call"));
     }
 }

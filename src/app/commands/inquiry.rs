@@ -2240,6 +2240,22 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_align,
 });
 
+fn start_fit_transform(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::fit_transform::FitTransformCommand;
+
+    let selected: Vec<document::Handle> =
+        app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+    let cmd = FitTransformCommand::with_selection(selected);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TRANSFORM"],
+    start: start_fit_transform,
+});
+
 /// ── Find / Replace ────────────────────────────────────────────────
 /// FIND <search>              — list all Text/MText/Dimension containing <search>
 /// FIND <search> REPLACE <rep> — replace first occurrence (case-insensitive)

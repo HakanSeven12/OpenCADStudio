@@ -1,5 +1,6 @@
 // Quad menu panel conversion helpers.
 
+use ocs_plugin_api::ribbon::owned::OwnedIconKind;
 
 /// Map the visible plugins' registered quad panels into the quad model's
 /// panels (docs/quad-menu.md §4): builtin panels first, then plugins in
@@ -18,13 +19,72 @@ pub fn plugin_quad_panels(
 ) -> Vec<crate::ui::popup::quad_menu::QuadPanel> {
     let visible = crate::plugin::grip_points::visibility(disabled);
     let panels = crate::plugin::quad::with_store(|store| store.panels_for_visible(visible));
+    let mut out: Vec<crate::ui::popup::quad_menu::QuadPanel> = panels
+        .into_iter()
+        .map(|(plugin_id, def)| plugin_quad_panel(&plugin_id, def))
+        .collect();
     // User decision: only explicitly-registered quad panels contribute.
     // Plain plugin commands stay command-line / auto-complete; no auto
     // "Plugins" tab is synthesized (the v14 compat feed is gone).
-    panels
-        .into_iter()
-        .map(|(plugin_id, def)| plugin_quad_panel(&plugin_id, def))
-        .collect()
+    // The declared commands' context-menu entries (stage S07) are
+    // explicit too: only a command whose declaration carries
+    // `"quad": true` contributes, one panel per visible plugin that
+    // declared any, with the command's `applies_to` kinds as the panel's
+    // filter keys. The kind ids ride the quad target's type keys next to
+    // the entity type names, so the model's own `matches_applies` does the
+    // filtering.
+    for (plugin_id, commands) in
+        crate::plugin::ops::declared_commands_all(&|id| disabled.contains(id))
+    {
+        let quad_commands: Vec<_> = commands.iter().filter(|command| command.quad).collect();
+        if quad_commands.is_empty() {
+            continue;
+        }
+        let items = quad_commands
+            .iter()
+            .map(|command| crate::ui::popup::quad_menu::QuadItem {
+                label: command.title.clone(),
+                command: format!(
+                    "{}{plugin_id}:{}",
+                    crate::plugin::bindings::PLUGIN_COMMAND_PREFIX,
+                    command.id
+                ),
+                icon: quad_item_icon(command.title.clone(), OwnedIconKind::Glyph(
+                    command
+                        .title
+                        .chars()
+                        .next()
+                        .map(|ch| ch.to_uppercase().to_string())
+                        .unwrap_or_else(|| "?".to_owned()),
+                )),
+            })
+            .collect();
+        // The panel shows while the selection or hover carries any kind its
+        // commands apply to; a universal command (an empty applies_to)
+        // makes the panel universal, the quad's own rule. The union of the
+        // commands' kinds, without duplicates.
+        let mut applies_to: Vec<String> = Vec::new();
+        for command in &quad_commands {
+            for kind in &command.applies_to {
+                if !applies_to.contains(kind) {
+                    applies_to.push(kind.clone());
+                }
+            }
+        }
+        let title = crate::plugin::external::with_manager(|manager| {
+            manager
+                .process(&plugin_id)
+                .map(|process| process.manifest().name.clone())
+        })
+        .unwrap_or_else(|| plugin_id.clone());
+        out.push(crate::ui::popup::quad_menu::QuadPanel {
+            id: format!("plugin_decl:{plugin_id}"),
+            label: title,
+            items,
+            applies_to,
+        });
+    }
+    out
 }
 
 /// One declared quad panel (API v15) as the quad model's

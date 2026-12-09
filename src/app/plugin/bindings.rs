@@ -34,17 +34,47 @@ use document::Handle;
 pub(crate) use ocs_plugin_api::ops::PLUGIN_COMMAND_PREFIX;
 
 /// Parses a `plugincommand:` dispatch string into its
-/// `(plugin id, command id)`. Exactly two non-empty segments ride the
-/// scheme; the command id is the rest after the second colon, verbatim, so
-/// an id that carries a colon still round-trips. Anything else refuses —
-/// a malformed string is never a dispatchable command.
+/// `(plugin id, command id)`. The scheme prefix matches in any letter
+/// case (the command line uppercases a typed verb); the ids are the rest
+/// after the first colon, verbatim — the caller canonicalizes them, since
+/// both are the same in any letter case by their own laws. Anything else
+/// refuses — a malformed string is never a dispatchable command.
 pub(crate) fn split_plugin_command(cmd: &str) -> Option<(&str, &str)> {
-    let rest = cmd.strip_prefix(PLUGIN_COMMAND_PREFIX)?;
+    let rest = cmd
+        .get(PLUGIN_COMMAND_PREFIX.len()..)
+        .filter(|_| {
+            cmd.get(..PLUGIN_COMMAND_PREFIX.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(PLUGIN_COMMAND_PREFIX))
+        })?;
     let (plugin_id, command_id) = rest.split_once(':')?;
     if plugin_id.is_empty() || command_id.is_empty() {
         return None;
     }
     Some((plugin_id, command_id))
+}
+
+/// The canonical `(plugin id, command id)` for a pair that may arrive in
+/// any letter case — the command line uppercases a typed verb, and both
+/// ids are the same in any letter case by their own laws (the manager
+/// compares plugin ids case-insensitively, the parse refuses a second
+/// command id that differs only in case). The first plugin whose id
+/// matches and that declares a matching command wins; `None` when no
+/// loaded plugin declares the pair.
+pub(crate) fn canonical_plugin_command(
+    plugin_id: &str,
+    command_id: &str,
+) -> Option<(String, String)> {
+    crate::plugin::ops::declared_commands_all(&|_| false).into_iter().find_map(
+        |(loaded_id, commands)| {
+            if !loaded_id.eq_ignore_ascii_case(plugin_id) {
+                return None;
+            }
+            let command = commands
+                .iter()
+                .find(|command| command.id.eq_ignore_ascii_case(command_id))?;
+            Some((loaded_id, command.id.clone()))
+        },
+    )
 }
 
 /// The registered kinds of the selected handles, in selection order (a

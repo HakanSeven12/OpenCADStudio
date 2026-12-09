@@ -5586,6 +5586,8 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
 
 mod plugin_panels;
 
+mod plugin_bindings;
+
 mod language_restart;
 
 /// A plugin opens a drawing by path into a tab, goes back to it when it is

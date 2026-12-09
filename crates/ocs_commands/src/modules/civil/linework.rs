@@ -981,6 +981,131 @@ pub fn densify(vertices: &[Vertex], closed: bool, step_deg: f64) -> Vec<[f64; 3]
     out
 }
 
+/// What the lines are written as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Output {
+    /// 3D polylines, arcs as chords: they open everywhere.
+    #[default]
+    Polylines,
+    /// Survey figures of the drawing's survey database.
+    Figures,
+    /// Feature lines on a site, arcs kept.
+    FeatureLines,
+}
+
+impl Output {
+    /// The output a keyword names (`POLYLINES`, `FIGURES`, `FEATURELINES`,
+    /// any case, or the start of one).
+    pub fn parse(word: &str) -> Option<Output> {
+        let w = word.trim().to_ascii_uppercase();
+        if w.is_empty() {
+            return None;
+        }
+        [
+            ("POLYLINES", Output::Polylines),
+            ("FIGURES", Output::Figures),
+            ("FEATURELINES", Output::FeatureLines),
+        ]
+        .into_iter()
+        .find(|(name, _)| name.starts_with(&w))
+        .map(|(_, o)| o)
+    }
+
+    /// The keyword of the output, as `parse` reads it and the settings keep it.
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Output::Polylines => "POLYLINES",
+            Output::Figures => "FIGURES",
+            Output::FeatureLines => "FEATURELINES",
+        }
+    }
+}
+
+fn same_plan(a: [f64; 3], b: [f64; 3]) -> bool {
+    a[0] == b[0] && a[1] == b[1]
+}
+
+/// The vertices of `line` as a feature line takes them: each with the
+/// bulge of the segment that starts there, the first again at the end of a
+/// closed line, the last without a bulge. A vertex at the plan position of
+/// the one before it is left out (a feature line's points are apart in
+/// plan; the first of the two keeps its elevation, the second's arc goes
+/// on): the second value counts them.
+pub fn path_vertices(line: &Line) -> (Vec<Vertex>, usize) {
+    let mut out: Vec<Vertex> = Vec::with_capacity(line.vertices.len() + 1);
+    let mut dropped = 0;
+    for v in &line.vertices {
+        match out.last_mut() {
+            Some(last) if same_plan(last.at, v.at) => {
+                last.bulge = v.bulge;
+                dropped += 1;
+            }
+            _ => out.push(*v),
+        }
+    }
+    if line.closed && out.len() >= 2 {
+        if out.len() > 2 && same_plan(out[0].at, out[out.len() - 1].at) {
+            out.pop();
+            dropped += 1;
+        }
+        let first = out[0].at;
+        out.push(straight(first));
+    }
+    if let Some(last) = out.last_mut() {
+        last.bulge = 0.0;
+    }
+    (out, dropped)
+}
+
+/// The plan shape of a survey figure, as the drawing's survey database
+/// keeps one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Figure {
+    /// A closed straight figure over three or more vertices.
+    Straight(Vec<[f64; 2]>),
+    /// A closed figure over three PIs with one arc, from the second PI to
+    /// the third (its bulge).
+    Curved([[f64; 2]; 3], f64),
+}
+
+/// The survey figure `line` makes, or why it makes none: the survey
+/// figures written today are closed and flat, straight or three PIs with
+/// one arc.
+pub fn figure(line: &Line) -> Result<Figure, String> {
+    if !line.closed {
+        return Err("an open line is not written as a survey figure yet".into());
+    }
+    let (mut v, _) = path_vertices(line);
+    v.pop(); // the closing repeat of the first vertex
+    let plan = |v: &Vertex| [v.at[0], v.at[1]];
+    let arcs: Vec<usize> = (0..v.len()).filter(|k| v[*k].bulge != 0.0).collect();
+    match (v.len(), arcs.as_slice()) {
+        (n, []) if n >= 3 => Ok(Figure::Straight(v.iter().map(plan).collect())),
+        (3, [k]) => {
+            // Turn the ring so the arc leaves the second PI.
+            let at = |i: usize| &v[(k + 2 + i) % 3];
+            Ok(Figure::Curved([plan(at(0)), plan(at(1)), plan(at(2))], v[*k].bulge))
+        }
+        (n, []) => Err(format!("a survey figure needs 3 or more points, not {n}")),
+        _ => Err(
+            "a survey figure with arcs is written only as 3 points with one arc; this line has more"
+                .into(),
+        ),
+    }
+}
+
+/// `base`, or `base (2)`, `base (3)` … when that name is taken (case
+/// ignored); the name returned is taken from then on.
+pub fn unique_name(base: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    if taken.insert(base.to_uppercase()) {
+        return base.to_string();
+    }
+    (2..)
+        .map(|k| format!("{base} ({k})"))
+        .find(|name| taken.insert(name.to_uppercase()))
+        .expect("a free name")
+}
+
 /// The report: lines and points per layer, then every warning with its
 /// point number.
 pub fn report(work: &Linework) -> Vec<String> {
@@ -1525,6 +1650,174 @@ RECT,control,,rectangle,
                 "Point 4: TK9: a line code with one shot; kept as a point"
             ]
         );
+    }
+
+    /// `shots` moved to survey coordinates (easting 500 000, northing 6 000 000).
+    fn far(shots: &[Shot]) -> Vec<Shot> {
+        shots
+            .iter()
+            .map(|s| Shot {
+                at: [s.at[0] + 500_000.0, s.at[1] + 6_000_000.0, s.at[2]],
+                ..s.clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn outputs_by_keyword() {
+        assert_eq!(Output::parse("figures"), Some(Output::Figures));
+        assert_eq!(Output::parse("FEAT"), Some(Output::FeatureLines));
+        assert_eq!(Output::parse("p"), Some(Output::Polylines));
+        assert_eq!(Output::parse(""), None);
+        assert_eq!(Output::parse("blocks"), None);
+        for o in [Output::Polylines, Output::Figures, Output::FeatureLines] {
+            assert_eq!(Output::parse(o.keyword()), Some(o));
+        }
+        assert_eq!(Output::default(), Output::Polylines);
+    }
+
+    #[test]
+    fn feature_line_vertices_keep_the_arc_and_close_the_ring() {
+        // The half circle of `three_point_arc_is_a_true_arc`: its two quarter arcs stay
+        // arcs, near the origin and at survey coordinates.
+        let shots = vec![
+            shot(1, -3.0, 0.0, 0.0, "EP1"),
+            shot(2, 0.0, 0.0, 0.0, "EP1 BC"),
+            shot(3, 5.0, 5.0, 0.5, "EP1"),
+            shot(4, 10.0, 0.0, 1.0, "EP1 EC"),
+            shot(5, 10.0, -3.0, 1.0, "EP1"),
+        ];
+        let q = (PI / 8.0).tan();
+        for (dx, dy, shots) in [
+            (0.0, 0.0, shots.clone()),
+            (500_000.0, 6_000_000.0, far(&shots)),
+        ] {
+            let w = process(&shots, &table());
+            assert!(w.warnings.is_empty(), "{:?}", w.warnings);
+            let (v, dropped) = path_vertices(&w.lines[0]);
+            assert_eq!(dropped, 0);
+            let got: Vec<([f64; 3], f64)> = v.iter().map(|v| (v.at, v.bulge)).collect();
+            let want = [
+                ([-3.0, 0.0, 0.0], 0.0),
+                ([0.0, 0.0, 0.0], -q),
+                ([5.0, 5.0, 0.5], -q),
+                ([10.0, 0.0, 1.0], 0.0),
+                ([10.0, -3.0, 1.0], 0.0),
+            ];
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(want) {
+                assert!(close(g.0, [w.0[0] + dx, w.0[1] + dy, w.0[2]]), "{g:?}");
+                assert!((g.1 - w.1).abs() < 1e-9, "bulge {} for {}", g.1, w.1);
+            }
+        }
+        // A closed pit: the first point again at the end, without a bulge.
+        let pit = process(
+            &[
+                shot(1, 0.0, 0.0, 9.0, "PIT1"),
+                shot(2, 0.0, 2.0, 9.0, "PIT1"),
+                shot(3, 1.0, 2.0, 9.0, "PIT1"),
+                shot(4, 1.0, 0.0, 9.1, "PIT1"),
+            ],
+            &table(),
+        );
+        let (v, _) = path_vertices(&pit.lines[0]);
+        assert_eq!(v.len(), 5);
+        assert_eq!(v[4].at, v[0].at);
+        assert!(v.iter().all(|v| v.bulge == 0.0));
+        // A plan circle: two half-circle arcs, then the first point again.
+        let circle = process(&[shot(7, 10.0, 10.0, 3.0, "TK1 CIRC 0.5")], &table());
+        let (v, _) = path_vertices(&circle.lines[0]);
+        let got: Vec<f64> = v.iter().map(|v| v.bulge).collect();
+        assert_eq!(got, vec![1.0, 1.0, 0.0]);
+        assert!(close(v[0].at, [10.5, 10.0, 3.0]) && close(v[1].at, [9.5, 10.0, 3.0]));
+    }
+
+    #[test]
+    fn shots_at_one_plan_position_make_one_feature_line_point() {
+        // A wall shot top and bottom at one place: the first shot's point stays.
+        let w = process(
+            &[
+                shot(1, 0.0, 0.0, 10.0, "EP1"),
+                shot(2, 5.0, 0.0, 10.0, "EP1"),
+                shot(3, 5.0, 0.0, 9.0, "EP1"),
+                shot(4, 9.0, 0.0, 9.0, "EP1"),
+            ],
+            &table(),
+        );
+        let (v, dropped) = path_vertices(&w.lines[0]);
+        assert_eq!(dropped, 1);
+        let at: Vec<[f64; 3]> = v.iter().map(|v| v.at).collect();
+        assert_eq!(
+            at,
+            vec![[0.0, 0.0, 10.0], [5.0, 0.0, 10.0], [9.0, 0.0, 9.0]]
+        );
+    }
+
+    #[test]
+    fn survey_figures_are_closed_straight_or_three_pis_with_one_arc() {
+        let rect = process(
+            &[
+                shot(1, 0.0, 0.0, 9.0, "PIT1"),
+                shot(2, 0.0, 2.0, 9.0, "PIT1"),
+                shot(3, 1.0, 2.0, 9.0, "PIT1"),
+                shot(4, 1.0, 0.0, 9.0, "PIT1"),
+            ],
+            &table(),
+        );
+        assert_eq!(
+            figure(&rect.lines[0]),
+            Ok(Figure::Straight(vec![
+                [0.0, 0.0],
+                [0.0, 2.0],
+                [1.0, 2.0],
+                [1.0, 0.0]
+            ]))
+        );
+        // An open line, a plan circle (two arcs) and a two-shot line make none.
+        let open = process(
+            &[shot(1, 0.0, 0.0, 0.0, "EP1"), shot(2, 1.0, 0.0, 0.0, "EP1")],
+            &table(),
+        );
+        assert!(figure(&open.lines[0]).unwrap_err().contains("open line"));
+        let circle = process(&[shot(7, 0.0, 0.0, 3.0, "TK1 CIRC 0.5")], &table());
+        assert!(figure(&circle.lines[0]).unwrap_err().contains("one arc"));
+        // A "D": a straight side, then a half circle from the third PI back to the first,
+        // turned so the arc leaves the second PI — near the origin and at survey coordinates.
+        for (dx, dy) in [(0.0, 0.0), (500_000.0, 6_000_000.0)] {
+            let line = Line {
+                name: "PIT".into(),
+                code: "PIT1".into(),
+                layer: "PIT".into(),
+                points: vec![1, 2, 3],
+                vertices: vec![
+                    straight([dx, dy, 9.0]),
+                    straight([dx + 4.0, dy, 9.0]),
+                    Vertex {
+                        at: [dx + 4.0, dy + 2.0, 9.0],
+                        bulge: 0.4,
+                    },
+                ],
+                closed: true,
+                note: String::new(),
+                comments: Vec::new(),
+            };
+            assert_eq!(
+                figure(&line),
+                Ok(Figure::Curved(
+                    [[dx + 4.0, dy], [dx + 4.0, dy + 2.0], [dx, dy]],
+                    0.4
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_names_are_counted_on() {
+        let mut taken: std::collections::HashSet<String> = ["EP".to_string()].into();
+        assert_eq!(unique_name("EP", &mut taken), "EP (2)");
+        assert_eq!(unique_name("ep", &mut taken), "ep (3)");
+        assert_eq!(unique_name("PIT", &mut taken), "PIT");
+        assert_eq!(unique_name("PIT", &mut taken), "PIT (2)");
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! PROCESSLINEWORK: coded COGO points joined into 3D polylines by a code
-//! table, as one undo step (#4434). The rules are in
-//! `modules::civil::linework`; this reads the points and writes the lines.
+//! PROCESSLINEWORK: coded COGO points joined into lines by a code table, as
+//! one undo step (#4434). The rules are in `modules::civil::linework`; this
+//! reads the points and writes the lines: 3D polylines, survey figures of
+//! the drawing's survey database, or feature lines on a site.
 //!
 //! - `PROCESSLINEWORK` runs on the selected COGO points, or asks for a
 //!   point group (or another code table).
@@ -9,6 +10,12 @@
 //! - `PROCESSLINEWORK TABLE <file>` sets the code table, remembered in the
 //!   user settings. Without one the example table that ships with the
 //!   application is used.
+//! - `PROCESSLINEWORK OUTPUT <Polylines|Figures|Featurelines>` sets what
+//!   the lines are written as, remembered in the user settings (3D
+//!   polylines until then). Survey figures need the drawing's survey
+//!   database and stop when it has none; a line a survey figure or feature
+//!   line cannot be is drawn as a 3D polyline, with a warning at its first
+//!   point.
 
 use document::classes::civil as c3d;
 use document::types::Vector3;
@@ -16,12 +23,13 @@ use document::{EntityType, Handle};
 use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::civil::linework::{self, CodeTable, Shot};
+use crate::modules::civil::linework::{self, CodeTable, Figure, Line, Output, Shot, Warning};
 
 /// The example code table in `assets/`, used until the user picks one.
 pub const EXAMPLE_TABLE: &str = include_str!("../../../assets/linework/linework_codes_example.csv");
 
-const PROMPT: &str = "PROCESSLINEWORK  Points to process [Group/Table] <Group>:";
+const PROMPT: &str = "PROCESSLINEWORK  Points to process [Group/Table/Output] <Group>:";
+const OUTPUT_PROMPT: &str = "Write the lines as [Polylines/Figures/Featurelines]:";
 
 /// The code table the command uses: the user's file when one is set,
 /// else the example. An unreadable or wrong file is an error.
@@ -65,6 +73,94 @@ fn shots(doc: &document::Document, numbers: &[u32]) -> Vec<Shot> {
         .collect()
 }
 
+/// The output's name in messages.
+fn output_name(output: Output) -> String {
+    match output {
+        Output::Polylines => crate::t!("3D polylines"),
+        Output::Figures => crate::t!("survey figures"),
+        Output::FeatureLines => crate::t!("feature lines"),
+    }
+    .into_owned()
+}
+
+/// The names the drawing's records of class `dxf` already carry
+/// (upper case): a new survey figure or feature line takes another.
+fn taken_names(doc: &document::Document, dxf: &str) -> std::collections::HashSet<String> {
+    doc.entities()
+        .filter_map(|e| match e {
+            EntityType::Extended(x) => match &x.data {
+                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => match dxf {
+                    "AECC_FEATURE_LINE" => a.feature_line_name().map(|n| n.0),
+                    _ => a.decode().strings.get(3).cloned(),
+                },
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|n| !n.is_empty())
+        .map(|n| n.to_uppercase())
+        .collect()
+}
+
+/// `line` as a 3D polyline on its layer (arcs as chords).
+fn add_polyline(scene: &mut crate::scene::Scene, line: &Line) -> Handle {
+    let points = linework::densify(&line.vertices, line.closed, linework::ARC_STEP_DEG);
+    let mut pl = document::entities::Polyline3D::from_points(
+        points
+            .iter()
+            .map(|p| Vector3::new(p[0], p[1], p[2]))
+            .collect(),
+    );
+    if line.closed {
+        pl.close();
+    }
+    pl.common.layer = line.layer.clone();
+    scene.add_entity(EntityType::Polyline3D(pl))
+}
+
+/// The survey figure `shape` named `name` in the drawing's survey database `db`, on `layer`
+/// (layer 0 when `None`).
+fn write_figure(
+    doc: &mut document::Document,
+    db: &super::super::civil::SurveyDatabase,
+    name: &str,
+    shape: &Figure,
+    layer: Option<&str>,
+) -> Result<Handle, document::error::DxfError> {
+    match shape {
+        Figure::Straight(pts) => {
+            let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p[0], p[1])).collect();
+            c3d::add_survey_figure(
+                doc, db.face, db.display, db.style, name, &db.site, &pts, layer,
+            )
+        }
+        Figure::Curved(pis, bulge) => {
+            let pis: Vec<(f64, f64)> = pis.iter().map(|p| (p[0], p[1])).collect();
+            c3d::add_survey_figure_curved(
+                doc, db.face, db.style, name, &db.site, &pis, *bulge, layer,
+            )
+            .map(|(h, _satellite)| h)
+        }
+    }
+}
+
+/// Entity `h` moved to `layer` (an existing layer).
+fn put_on_layer(doc: &mut document::Document, h: Handle, layer: &str) {
+    let layer_handle = doc.layers.get(layer).map(|l| l.handle);
+    if let Some(EntityType::Extended(x)) = doc.get_entity_mut(h) {
+        x.common.layer = layer.to_string();
+        x.common.layer_handle = layer_handle;
+    }
+}
+
+/// A warning at the first point of `line`.
+fn warn(line: &Line, message: String) -> Warning {
+    Warning {
+        point: line.points.first().copied().unwrap_or(0),
+        message: format!("{}: {message}", line.code),
+    }
+}
+
 fn start_processlinework(
     app: &mut OpenCADStudio,
     command_text: &str,
@@ -94,7 +190,11 @@ fn start_processlinework(
             let command = crate::command::KeywordCommand::new(
                 "PROCESSLINEWORK",
                 PROMPT,
-                vec![("Group", "GROUP", None), ("Table", "TABLE", None)],
+                vec![
+                    ("Group", "GROUP", None),
+                    ("Table", "TABLE", None),
+                    ("Output", "OUTPUT", None),
+                ],
             )
             .with_default("GROUP");
             app.command_line
@@ -171,6 +271,38 @@ fn start_processlinework(
             }
             Some(Task::none())
         }
+        (Some("OUTPUT"), None) => {
+            let command = crate::command::KeywordCommand::new(
+                "PROCESSLINEWORK OUTPUT",
+                OUTPUT_PROMPT,
+                vec![
+                    ("Polylines", "POLYLINES", None),
+                    ("Figures", "FIGURES", None),
+                    ("Featurelines", "FEATURELINES", None),
+                ],
+            )
+            .with_default(app.linework_output().keyword());
+            app.command_line
+                .push_info(&crate::command::CadCommand::prompt(&command));
+            app.tabs[i].active_cmd = Some(Box::new(command));
+            Some(app.finish_dispatch(command_text))
+        }
+        (Some("OUTPUT"), Some(word)) => {
+            match Output::parse(&word) {
+                Some(output) => {
+                    app.prefs.linework_output = Some(output.keyword().to_string());
+                    app.save_config();
+                    app.command_line.push_info(&crate::tf!(
+                        "PROCESSLINEWORK: lines are written as {}.",
+                        output_name(output)
+                    ));
+                }
+                None => app
+                    .command_line
+                    .push_error(&crate::tf!("Unknown PROCESSLINEWORK output: {}", word)),
+            }
+            Some(Task::none())
+        }
         (Some(other), _) => {
             app.command_line
                 .push_error(&crate::tf!("Unknown PROCESSLINEWORK option: {}", other));
@@ -180,8 +312,161 @@ fn start_processlinework(
 }
 
 impl OpenCADStudio {
-    /// The COGO points numbered `numbers` joined into 3D polylines on their
-    /// codes' layers, then the report on the command line.
+    /// The output PROCESSLINEWORK writes: the user's last choice, else 3D
+    /// polylines.
+    pub(crate) fn linework_output(&self) -> Output {
+        self.prefs
+            .linework_output
+            .as_deref()
+            .and_then(Output::parse)
+            .unwrap_or_default()
+    }
+
+    /// `work`'s lines written as `output` on their layers, as one undo
+    /// step: how many were written so; the rest are 3D polylines, each with
+    /// a warning at its first point added to `work`. `None` (and nothing
+    /// written) when survey figures find no survey database in the drawing.
+    pub(crate) fn write_linework(
+        &mut self,
+        i: usize,
+        work: &mut linework::Linework,
+        output: Output,
+    ) -> Option<usize> {
+        if work.lines.is_empty() {
+            return Some(0);
+        }
+        // Survey figures join the drawing's survey database; without one the choice stops
+        // here, before anything is written.
+        let survey = match output {
+            Output::Figures => {
+                match super::super::civil::survey_database(&self.tabs[i].scene.session.document) {
+                    Ok(db) => Some(db),
+                    Err(e) => {
+                        self.command_line.push_error(&crate::tf!(
+                            "PROCESSLINEWORK: survey figures need the drawing's survey database. {}",
+                            e
+                        ));
+                        return None;
+                    }
+                }
+            }
+            _ => None,
+        };
+        let shapes: Vec<Result<Figure, String>> = match output {
+            Output::Figures => work.lines.iter().map(linework::figure).collect(),
+            _ => Vec::new(),
+        };
+        let mut taken = match output {
+            Output::Figures => taken_names(&self.tabs[i].scene.session.document, "AECC_SVFIGURE"),
+            Output::FeatureLines => {
+                taken_names(&self.tabs[i].scene.session.document, "AECC_FEATURE_LINE")
+            }
+            Output::Polylines => Default::default(),
+        };
+        self.push_undo_snapshot(i, "PROCESSLINEWORK");
+        // The first survey figure is written before anything else (on layer 0, moved to its
+        // own layer below): a survey database the writer cannot join refuses it with nothing
+        // changed, and the choice stops there.
+        let mut first_figure: Option<(usize, Handle)> = None;
+        if let (Some(db), Some(k)) = (&survey, shapes.iter().position(Result::is_ok)) {
+            let Ok(shape) = &shapes[k] else {
+                unreachable!()
+            };
+            let name = linework::unique_name(&work.lines[k].name, &mut taken);
+            let doc = &mut self.tabs[i].scene.session.document;
+            match write_figure(doc, db, &name, shape, None) {
+                Ok(h) => first_figure = Some((k, h)),
+                Err(e) => {
+                    self.discard_last_undo_entry(i);
+                    self.command_line.push_error(&crate::tf!(
+                        "PROCESSLINEWORK: the drawing's survey database takes no new survey figures. {}",
+                        e
+                    ));
+                    return None;
+                }
+            }
+        }
+        let mut added: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
+        let mut warnings: Vec<Warning> = Vec::new();
+        let mut written = 0usize;
+        let scene = &mut self.tabs[i].scene;
+        for line in &work.lines {
+            if !scene.session.document.layers.contains(&line.layer) {
+                scene.ensure_layer(&line.layer);
+            }
+        }
+        let mut site = super::super::civil::last_site(&scene.session.document);
+        let site_name =
+            super::super::civil::next_name(&scene.session.document, "AECC_PARCEL", "Site");
+        for (k, line) in work.lines.iter().enumerate() {
+            let doc = &mut scene.session.document;
+            let layer = Some(line.layer.as_str());
+            let made: Result<Handle, String> = match (output, &survey) {
+                (Output::Figures, Some(db)) => match (&shapes[k], first_figure) {
+                    (Err(reason), _) => Err(reason.clone()),
+                    (Ok(_), Some((first, h))) if first == k => {
+                        put_on_layer(doc, h, &line.layer);
+                        Ok(h)
+                    }
+                    (Ok(shape), _) => {
+                        let name = linework::unique_name(&line.name, &mut taken);
+                        let made = write_figure(doc, db, &name, shape, layer);
+                        if made.is_err() {
+                            taken.remove(&name.to_uppercase());
+                        }
+                        made.map_err(|e| e.to_string())
+                    }
+                },
+                (Output::FeatureLines, _) => {
+                    let (vertices, dropped) = linework::path_vertices(line);
+                    if dropped > 0 {
+                        warnings.push(warn(
+                            line,
+                            format!("{dropped} shot(s) at the plan position of the one before left out of the feature line"),
+                        ));
+                    }
+                    let vertices: Vec<c3d::FeatureLineVertex> = vertices
+                        .iter()
+                        .map(|v| c3d::FeatureLineVertex {
+                            point: Vector3::new(v.at[0], v.at[1], v.at[2]),
+                            bulge: v.bulge,
+                            elevation_point: false,
+                        })
+                        .collect();
+                    let name = linework::unique_name(&line.name, &mut taken);
+                    let made =
+                        super::super::civil::add_on_site(doc, &mut site, &site_name, |doc, s| {
+                            c3d::add_feature_line_vertices(doc, s, &name, &vertices, layer)
+                        })
+                        .map_err(|e| e.to_string());
+                    if made.is_err() {
+                        taken.remove(&name.to_uppercase());
+                    }
+                    made
+                }
+                _ => Ok(add_polyline(scene, line)),
+            };
+            let h = match made {
+                Ok(h) => {
+                    written += 1;
+                    h
+                }
+                Err(reason) => {
+                    warnings.push(warn(line, format!("{reason}; drawn as a 3D polyline")));
+                    add_polyline(scene, line)
+                }
+            };
+            added.push((h, crate::scene::ChangeKind::Added));
+        }
+        work.warnings.extend(warnings);
+        scene.bump_entities(&added);
+        self.tabs[i].dirty |= !added.is_empty();
+        Some(written)
+    }
+
+    /// The COGO points numbered `numbers` joined into lines on their codes'
+    /// layers, written as the chosen output, then the report on the command
+    /// line.
     pub(crate) fn process_linework(&mut self, i: usize, numbers: &[u32]) {
         let (table, source) = match code_table(self.prefs.linework_table.as_deref()) {
             Ok(t) => t,
@@ -196,32 +481,11 @@ impl OpenCADStudio {
                 .push_error(&crate::t!("PROCESSLINEWORK: no COGO points to process."));
             return;
         }
-        let work = linework::process(&shots, &table);
-        if !work.lines.is_empty() {
-            self.push_undo_snapshot(i, "PROCESSLINEWORK");
-        }
-        let mut added: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
-        for line in &work.lines {
-            let scene = &mut self.tabs[i].scene;
-            if !scene.session.document.layers.contains(&line.layer) {
-                scene.ensure_layer(&line.layer);
-            }
-            let points = linework::densify(&line.vertices, line.closed, linework::ARC_STEP_DEG);
-            let mut pl = document::entities::Polyline3D::from_points(
-                points
-                    .iter()
-                    .map(|p| Vector3::new(p[0], p[1], p[2]))
-                    .collect(),
-            );
-            if line.closed {
-                pl.close();
-            }
-            pl.common.layer = line.layer.clone();
-            let h = scene.add_entity(EntityType::Polyline3D(pl));
-            added.push((h, crate::scene::ChangeKind::Added));
-        }
-        self.tabs[i].scene.bump_entities(&added);
-        self.tabs[i].dirty |= !added.is_empty();
+        let output = self.linework_output();
+        let mut work = linework::process(&shots, &table);
+        let Some(written) = self.write_linework(i, &mut work, output) else {
+            return;
+        };
         self.command_line.push_info(&crate::tf!(
             "PROCESSLINEWORK: {} point(s) with {}: {} line(s), {} point(s), {} warning(s).",
             shots.len(),
@@ -230,6 +494,19 @@ impl OpenCADStudio {
             work.points.len(),
             work.warnings.len()
         ));
+        if output != Output::Polylines {
+            self.command_line.push_info(&crate::tf!(
+                "PROCESSLINEWORK: {} of {} line(s) written as {}.",
+                written,
+                work.lines.len(),
+                output_name(output)
+            ));
+        }
+        if output == Output::Figures && written > 0 {
+            self.command_line.push_info(&crate::t!(
+                "PROCESSLINEWORK: survey figures are written flat; the points keep the elevations."
+            ));
+        }
         for row in linework::report(&work) {
             self.command_line.push_info(&row);
         }
@@ -402,6 +679,171 @@ mod tests {
         let lines = polylines(&app);
         assert_eq!(lines.len(), 1, "an empty group name is _All Points");
         assert_eq!(lines[0].0, "MY-LAYER");
+    }
+
+    /// The drawing's Civil 3D records of class `dxf`.
+    fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Extended(x) => match &x.data {
+                    document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => {
+                        Some(x.common.handle)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A 3-point arc (a half circle of radius 5, clockwise, rising 1 m), a
+    /// second string of the same code, a closed pit and a tree, at easting
+    /// `e` and northing `n` (PNEZD).
+    fn arc_points(e: f64, n: f64) -> String {
+        [
+            (1, -3.0, 0.0, 0.0, "EP1"),
+            (2, 0.0, 0.0, 0.0, "EP1 BC"),
+            (3, 5.0, 5.0, 0.5, "EP1"),
+            (4, 10.0, 0.0, 1.0, "EP1 EC"),
+            (5, 10.0, -3.0, 1.0, "EP1"),
+            (6, 0.0, 20.0, 2.0, "EP2"),
+            (7, 10.0, 20.0, 2.0, "EP2"),
+            (8, 50.0, 50.0, 9.0, "PIT1"),
+            (9, 50.0, 52.0, 9.0, "PIT1"),
+            (10, 51.0, 52.0, 9.0, "PIT1"),
+            (11, 51.0, 50.0, 9.1, "PIT1"),
+            (12, 30.0, 30.0, 5.0, "TREE"),
+        ]
+        .iter()
+        .map(|(p, x, y, z, d)| format!("{p},{},{},{z},{d}\n", n + y, e + x))
+        .collect()
+    }
+
+    #[test]
+    fn feature_lines_keep_names_layers_and_true_arcs_at_survey_coordinates() {
+        let q = (std::f64::consts::PI / 8.0).tan();
+        for (e, n) in [(0.0, 0.0), (500_000.0, 6_000_000.0)] {
+            let (mut app, i) = app_with_points(&arc_points(e, n), &format!("fl{}", e as i64));
+            run(&mut app, "PROCESSLINEWORK OUTPUT featurelines");
+            assert_eq!(app.prefs.linework_output.as_deref(), Some("FEATURELINES"));
+            run(&mut app, "PROCESSLINEWORK GROUP _All Points");
+            assert_eq!(app.command_line.last_error, None);
+            assert!(
+                polylines(&app).is_empty(),
+                "no line falls back to a 3D polyline"
+            );
+            let lines = civil_of(&app, "AECC_FEATURE_LINE");
+            assert_eq!(lines.len(), 3, "EP1, EP2 and the pit");
+            let doc = &app.tabs[i].scene.session.document;
+            let named = |h: Handle| -> (String, String, Vec<c3d::FeatureLineVertex>) {
+                let Some(EntityType::Extended(x)) = doc.get_entity(h) else {
+                    unreachable!()
+                };
+                let document::entities::ExtendedEntityData::Arch(a) = &x.data else {
+                    unreachable!()
+                };
+                (
+                    a.feature_line_name().unwrap().0,
+                    x.common.layer.clone(),
+                    c3d::feature_line_vertices(doc, h).expect("the feature line reads back"),
+                )
+            };
+            let mut got: Vec<_> = lines.iter().map(|h| named(*h)).collect();
+            got.sort_by(|a, b| a.0.cmp(&b.0));
+            let names: Vec<(&str, &str)> =
+                got.iter().map(|g| (g.0.as_str(), g.1.as_str())).collect();
+            assert_eq!(
+                names,
+                vec![("EP", "ROAD-EDGE"), ("EP (2)", "ROAD-EDGE"), ("PIT", "PIT")],
+                "bare code names, counted on when repeated"
+            );
+            let ep = &got[0].2;
+            let want = [
+                ([-3.0, 0.0, 0.0], 0.0),
+                ([0.0, 0.0, 0.0], -q),
+                ([5.0, 5.0, 0.5], -q),
+                ([10.0, 0.0, 1.0], 0.0),
+                ([10.0, -3.0, 1.0], 0.0),
+            ];
+            assert_eq!(ep.len(), want.len(), "{ep:?}");
+            for (v, (at, bulge)) in ep.iter().zip(want) {
+                assert!(
+                    (v.point.x - e - at[0]).abs() < 1e-6
+                        && (v.point.y - n - at[1]).abs() < 1e-6
+                        && (v.point.z - at[2]).abs() < 1e-9,
+                    "{v:?} at {e}, {n}"
+                );
+                assert!(
+                    (v.bulge - bulge).abs() < 1e-9,
+                    "a true arc: {} for {bulge}",
+                    v.bulge
+                );
+            }
+            assert!(ep.iter().all(|v| !v.elevation_point));
+            let pit = &got[2].2;
+            assert_eq!(pit.len(), 5, "the pit closes on its first point: {pit:?}");
+            assert_eq!(
+                (pit[0].point.x, pit[0].point.y),
+                (pit[4].point.x, pit[4].point.y)
+            );
+            assert!((pit[3].point.z - 9.1).abs() < 1e-9, "the elevations stay");
+            let log: String = app
+                .command_line
+                .history
+                .iter()
+                .map(|e| format!("{}\n", e.text))
+                .collect();
+            assert!(
+                log.contains("3 of 3 line(s) written as feature lines"),
+                "{log}"
+            );
+            let _ = app.update(crate::app::Message::History(
+                crate::ui::messages::HistoryMsg::Undo,
+            ));
+            assert!(
+                civil_of(&app, "AECC_FEATURE_LINE").is_empty(),
+                "one undo takes back every line"
+            );
+            assert!(
+                civil_of(&app, "AECC_PARCEL").is_empty(),
+                "and the site made for them"
+            );
+        }
+    }
+
+    #[test]
+    fn survey_figures_stop_without_the_drawing_s_survey_database() {
+        let (mut app, i) = app_with_points(&arc_points(500_000.0, 6_000_000.0), "figures");
+        run(&mut app, "PROCESSLINEWORK OUTPUT Figures");
+        assert_eq!(app.linework_output(), Output::Figures);
+        let undo_before = app.tabs[i].history.undo_stack.len();
+        run(&mut app, "PROCESSLINEWORK GROUP _All Points");
+        let error = app.command_line.last_error.clone().unwrap_or_default();
+        assert!(error.contains("survey database"), "{error}");
+        assert!(
+            polylines(&app).is_empty() && civil_of(&app, "AECC_SVFIGURE").is_empty(),
+            "nothing is written"
+        );
+        assert_eq!(
+            app.tabs[i].history.undo_stack.len(),
+            undo_before,
+            "and nothing is put on the undo list"
+        );
+        run(&mut app, "PROCESSLINEWORK OUTPUT blocks");
+        assert!(app
+            .command_line
+            .last_error
+            .as_deref()
+            .is_some_and(|e| e.contains("Unknown PROCESSLINEWORK output")));
+        assert_eq!(
+            app.linework_output(),
+            Output::Figures,
+            "a wrong word keeps the choice"
+        );
     }
 
     #[test]

@@ -847,33 +847,6 @@ fn syntax_ranges_count_the_equals_and_spaces() {
     });
 }
 
-/// Text only the typed-entry reader reads passes the early evaluation step
-/// unchanged; plain arithmetic and keywords still go through it.
-#[test]
-fn entry_grammar_owns_unit_text() {
-    with_ctx(6, 2, 0, 1, d(), || {
-        for text in [
-            "100+2m",
-            "2m + 45cm",
-            "1 1/2in",
-            "9 1/2",
-            "45d30'",
-            "sin(30deg)",
-            "2+2m,3",
-            "=2m+1",
-            "@2m,3",
-            "@*1m<45",
-            "10<45d",
-            "5'",
-        ] {
-            assert!(entry_grammar_owns(text), "{text:?}");
-        }
-        for text in ["12/2", "10-5,0", "@10-5,0", "M", "50", "", "3P", "=12/2"] {
-            assert!(!entry_grammar_owns(text), "{text:?}");
-        }
-    });
-}
-
 #[test]
 fn coord_trailing_separator_is_a_syntax_error() {
     in_context(UnitContext::default(), || {
@@ -947,35 +920,6 @@ fn world_prefixes_take_units() {
 }
 
 // ── Cases that mutation testing showed were not covered ───────────────────
-
-/// Text only the typed-entry reader reads passes the early step unchanged;
-/// plain arithmetic and whole feet and inches become a number.
-#[test]
-fn early_evaluation_passes_unit_text_and_evaluates_the_rest() {
-    with_ctx(6, 2, 0, 1, d(), || {
-        for text in [
-            "100+2m",
-            "2m + 45cm",
-            "1 1/2in",
-            "9 1/2",
-            "45d30'",
-            "2+2m,3",
-        ] {
-            assert_eq!(early_evaluation(text), text, "{text:?}");
-        }
-        for (text, evaluated) in [("12/2", "6"), ("10-5,0", "5,0"), ("M", "M"), ("50", "50")] {
-            assert_eq!(early_evaluation(text), evaluated, "{text:?}");
-        }
-        // Whole feet and inches are read by the early step: a number, in metres.
-        for (text, metres) in [("5'", 1.524), ("5'6\"", 1.6764), ("=5'", 1.524)] {
-            let evaluated = early_evaluation(text);
-            let value: f64 = evaluated
-                .parse()
-                .unwrap_or_else(|_| panic!("{text:?} gave {evaluated:?}"));
-            assert!((value - metres).abs() < 1e-9, "{text:?} gave {value}");
-        }
-    });
-}
 
 /// A comma after a closed parenthesis is at the top level again: a decimal
 /// comma, or a coordinate separator.

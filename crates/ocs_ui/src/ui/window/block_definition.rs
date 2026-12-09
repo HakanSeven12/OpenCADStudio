@@ -11,7 +11,7 @@ use iced::widget::{
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
 use crate::ui::message::Message;
-use crate::entities::common::{coordinate_text, parse_length};
+use crate::entities::common::coordinate_text;
 use crate::modules::draw::units;
 use crate::scene::WireModel;
 use crate::t;
@@ -153,9 +153,9 @@ impl BlockDefinitionState {
     }
 
     pub fn parse_base_point(&self) -> glam::DVec3 {
-        let x = parse_length(&self.base_point_x).unwrap_or(0.0);
-        let y = parse_length(&self.base_point_y).unwrap_or(0.0);
-        let z = parse_length(&self.base_point_z).unwrap_or(0.0);
+        let x = crate::entities::common::parse_typed_length(&self.base_point_x).unwrap_or(0.0);
+        let y = crate::entities::common::parse_typed_length(&self.base_point_y).unwrap_or(0.0);
+        let z = crate::entities::common::parse_typed_length(&self.base_point_z).unwrap_or(0.0);
         glam::DVec3::new(x, y, z)
     }
 
@@ -371,14 +371,17 @@ pub fn view_window<'a>(
     let coord_row = |axis: &'static str, val: &'a str, on_input: fn(String) -> Message| {
         let is_enabled = !state.base_point_specify_onscreen;
         let input: Element<'a, Message> = if is_enabled {
-            text_input("", val)
-                .on_input(on_input)
-                .on_submit(Message::BlockDef(BlockDefMsg::Apply))
-                .style(field_style)
-                .size(11)
-                .padding([2, 5])
-                .width(Fill)
-                .into()
+            crate::ui::style::panel_look::number_checked(
+                text_input("", val)
+                    .on_input(on_input)
+                    .on_submit(Message::BlockDef(BlockDefMsg::Apply))
+                    .size(11)
+                    .padding([2, 5])
+                    .width(Fill),
+                val,
+                crate::entities::entry::LENGTH,
+                field_style,
+            )
         } else {
             crate::ui::read_only::field(val, 11.0, Fill)
         };

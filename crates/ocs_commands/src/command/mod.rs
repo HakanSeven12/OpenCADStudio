@@ -3271,6 +3271,12 @@ pub trait TangentInput: CadCommand {
     fn tangent_to_lines(&self) -> bool {
         false
     }
+    /// Whether a Perpendicular pick with no base point yet is taken as a
+    /// deferred perpendicular (LINE's first point). Elsewhere it is not
+    /// offered: its point would be the one under the cursor.
+    fn deferred_perpendicular(&self) -> bool {
+        false
+    }
     /// Outcome of the latest live tangent preview: keep the raw indicator
     /// (`Unresolved`), move it to the solved contact point (`Contact`), or
     /// hide it when no tangent exists on the visible linework (`Rejected`).

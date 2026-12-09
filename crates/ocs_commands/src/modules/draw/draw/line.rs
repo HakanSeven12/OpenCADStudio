@@ -403,6 +403,9 @@ impl crate::command::PointStepDetails for LineCommand {
 }
 
 impl crate::command::TangentInput for LineCommand {
+    fn deferred_perpendicular(&self) -> bool {
+        true
+    }
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,

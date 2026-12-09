@@ -456,21 +456,39 @@ pub fn number_field<'a, M: Clone + 'a>(
     width: impl Into<Length>,
     on: impl Fn(String) -> M + 'a,
 ) -> Element<'a, M> {
-    let error = number_error(value, kind);
-    let style: fn(&Theme, text_input::Status) -> text_input::Style = if error.is_some() {
-        input_danger_style
-    } else {
-        input_style
-    };
     let field = text_input(placeholder, value)
         .on_input(on)
         .size(11)
         .padding([4, 7])
-        .width(width)
-        .style(style);
-    match error {
-        Some(reason) => tooltip(field, tip_box(reason), tooltip::Position::Bottom).into(),
-        None => field.into(),
+        .width(width);
+    number_checked(field, value, kind, input_style)
+}
+
+/// [`number_field`]'s check for an input a dialog builds in its own look:
+/// `style` is that look. While `value` does not read as `kind`, the input's
+/// edge turns red and the reader's reason shows when the pointer rests on it.
+pub fn number_checked<'a, M: Clone + 'a>(
+    input: text_input::TextInput<'a, M>,
+    value: &str,
+    kind: crate::entities::entry::EntryKind,
+    style: fn(&Theme, text_input::Status) -> text_input::Style,
+) -> Element<'a, M> {
+    match number_error(value, kind) {
+        Some(reason) => {
+            let red = move |theme: &Theme, status: text_input::Status| {
+                let look = style(theme, status);
+                text_input::Style {
+                    border: Border {
+                        color: DANGER(),
+                        width: look.border.width.max(1.0),
+                        ..look.border
+                    },
+                    ..look
+                }
+            };
+            tooltip(input.style(red), tip_box(reason), tooltip::Position::Bottom).into()
+        }
+        None => input.style(style).into(),
     }
 }
 

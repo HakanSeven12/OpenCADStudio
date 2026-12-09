@@ -2113,6 +2113,11 @@ impl OpenCADStudio {
                     .active_cmd
                     .as_ref()
                     .is_some_and(|c| c.tangent_input().is_some_and(|c| c.tangent_to_lines()));
+                // Deferred TAN / PER only where the step resolves them.
+                let tangent_input = self.tabs[i].active_cmd.as_ref().and_then(|c| c.tangent_input());
+                self.snapper.deferred_tangent = tangent_input.is_some();
+                self.snapper.deferred_perpendicular =
+                    tangent_input.is_some_and(|c| c.deferred_perpendicular());
 
                 let construction_ray = if free_point {
                     None

@@ -96,15 +96,20 @@ impl OpenCADStudio {
             return;
         }
         let label = process.manifest().name.clone();
+        let mut started = None;
         let answer = {
             let mut host = HostSession::new(self, tab);
             host.begin_undo_group(&label);
-            let answer = process.context_menu(&mut host, entry, &handles);
+            let answer =
+                process.context_menu(&mut host, entry, &handles, &mut |id| started = Some(id));
             host.end_undo_group();
             answer
         };
         match answer {
-            Ok(true) => self.refresh_properties(),
+            Ok(true) => {
+                self.start_hook_command(tab, &process, started);
+                self.refresh_properties();
+            }
             Ok(false) => {}
             Err(error) => self.push_plugin_error(&format!(
                 "Plugin '{}' context menu error: {error}",

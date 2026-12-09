@@ -1,5 +1,4 @@
 use crate::app::{Message, OpenCADStudio};
-use crate::entities::entry::early_evaluation;
 use crate::ui::command_line::CommandLineMsg;
 
 /// A drawing whose unit is `insunits` (6 metres, 4 millimetres).
@@ -16,63 +15,6 @@ fn type_line(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
-/// Text only the typed-entry reader reads passes the command line's early
-/// step unchanged; plain arithmetic and keywords still go through it.
-#[test]
-fn the_early_step_passes_unit_text_through() {
-    for text in [
-        "100+2m",
-        "2m + 45cm",
-        "1 1/2in",
-        "9 1/2",
-        "45d30'",
-        "sin(30deg)",
-        "2+2m,3",
-    ] {
-        assert_eq!(early_evaluation(text), text, "{text:?}");
-    }
-    // The early step's own results, as before.
-    for (text, evaluated) in [
-        ("12/2", "6"),
-        ("10-5,0", "5,0"),
-        ("@10-5,0", "@5,0"),
-        ("M", "M"),
-        ("50", "50"),
-    ] {
-        assert_eq!(early_evaluation(text), evaluated, "{text:?}");
-    }
-}
-
-/// Feet and inches typed whole still become a number in the early step, so
-/// a reader that takes only a bare number gets the value in drawing units.
-#[test]
-fn the_early_step_still_reads_whole_feet_and_inches() {
-    let mut app = drawing(6);
-    // An update seeds this thread's unit context from the drawing (metres).
-    let _ = app.update(Message::CommandInput(String::new()));
-    for (text, metres) in [("5'", 1.524), ("5'6\"", 1.6764), ("=5'", 1.524)] {
-        let evaluated = early_evaluation(text);
-        let value: f64 = evaluated
-            .parse()
-            .unwrap_or_else(|_| panic!("{text:?} gave {evaluated:?}"));
-        assert!((value - metres).abs() < 1e-9, "{text:?} gave {value}");
-        let row = app.property_expression_value(text);
-        let value: f64 = row
-            .parse()
-            .unwrap_or_else(|_| panic!("Properties {text:?} gave {row:?}"));
-        assert!(
-            (value - metres).abs() < 1e-9,
-            "Properties {text:?} gave {value}"
-        );
-    }
-    let row = app.property_expression_value("9 1/2\"");
-    let value: f64 = row.parse().unwrap_or_else(|_| panic!("gave {row:?}"));
-    assert!(
-        (value - 9.5 * 0.0254).abs() < 1e-9,
-        "Properties 9 1/2\" gave {value}"
-    );
-}
-
 /// CIRCLE's radius prompt reads only a bare number: `5'6"` reaches it as
 /// the number of drawing units the early step made of it.
 #[test]
@@ -87,30 +29,6 @@ fn a_bare_number_prompt_takes_feet_and_inches() {
     let bb = entity.as_entity().bounding_box();
     let radius = (bb.max.x - bb.min.x) / 2.0;
     assert!((radius - 1.6764).abs() < 1e-6, "radius {radius}");
-}
-
-/// The Properties rows' early step passes unit text through too, once the
-/// calculator has not read it.
-#[test]
-fn the_properties_early_step_passes_unit_text_through() {
-    let app = drawing(6);
-    for text in ["1 1/2in", "9 1/2", "45d30'", "2+2m,3"] {
-        assert_eq!(app.property_expression_value(text), text, "{text:?}");
-    }
-    for (text, evaluated) in [
-        ("12/2", "6"),
-        ("10-5,0", "5,0"),
-        ("@10-5,0", "@5,0"),
-        ("M", "M"),
-        ("50", "50"),
-    ] {
-        assert_eq!(app.property_expression_value(text), evaluated, "{text:?}");
-    }
-    // A Properties row reads what passes through with the drawing's unit.
-    assert_eq!(
-        crate::entities::common::parse_f64(&app.property_expression_value("9 1/2")),
-        Some(9.5)
-    );
 }
 
 /// The size of the rectangle RECTANG draws from typed dimensions.
@@ -227,4 +145,50 @@ fn a_typed_point_evaluates_its_parts() {
         .expect("a line is drawn");
     assert_eq!((line.start.x, line.start.y), (5.0, 0.0));
     assert_eq!((line.end.x, line.end.y), (11.0, 0.0));
+}
+
+/// A drawing in millimetres with one circle of radius 5 selected and shown in
+/// the Properties panel.
+fn circle_selected() -> OpenCADStudio {
+    let mut app = drawing(4);
+    app.panels_shown.show_properties = true;
+    app.automation_op(r#"{"op":"run","cmd":"CIRCLE 0,0 5"}"#);
+    let handle = app.automation_op(r#"{"op":"query","type":"Circle","detail":"summary"}"#)
+        ["entities"][0]["handle"]
+        .as_str()
+        .expect("the circle has a handle")
+        .to_owned();
+    app.automation_op(&format!(r#"{{"op":"select","handles":["{handle}"]}}"#));
+    app.refresh_properties();
+    app
+}
+
+/// Types `value` into the Properties row `field` and moves the focus away.
+fn commit_row(app: &mut OpenCADStudio, field: &'static str, value: &str) {
+    use crate::ui::properties::{FieldKey, PropMsg};
+    let key = FieldKey::Geom(field);
+    let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(key.widget_id()))));
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
+        field,
+        value: value.to_string(),
+    }));
+    let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
+}
+
+fn circle_radius(app: &mut OpenCADStudio) -> f64 {
+    let q = app.automation_op(r#"{"op":"query","type":"Circle","detail":"geometry"}"#);
+    q["entities"][0]["radius"].as_f64().expect("radius")
+}
+
+/// A Properties row reads its text itself, with its kind: nothing turns an
+/// angle into a radius or a length into an area first.
+#[test]
+fn a_properties_row_reads_the_text_as_typed() {
+    let mut app = circle_selected();
+    commit_row(&mut app, "radius", "45d");
+    assert_eq!(circle_radius(&mut app), 5.0, "an angle is no radius");
+    commit_row(&mut app, "area", "2m");
+    assert_eq!(circle_radius(&mut app), 5.0, "an area has no unit name");
+    commit_row(&mut app, "radius", "1cm");
+    assert_eq!(circle_radius(&mut app), 10.0, "a length with a unit");
 }

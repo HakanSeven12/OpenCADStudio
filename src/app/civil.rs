@@ -1805,6 +1805,46 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// The Parcel Address or Parcel Tax ID row of the selected parcels: the
+    /// typed value written with the other one kept.
+    pub(super) fn commit_parcel_info(&mut self, field: &'static str) -> iced::Task<crate::app::Message> {
+        let i = self.active_tab;
+        self.tabs[i].properties.active_field = None;
+        let Some(typed) = self.tabs[i].properties.edit_buf.remove(&crate::ui::properties::FieldKey::Geom(field)) else {
+            return iced::Task::none();
+        };
+        let typed = typed.trim().to_string();
+        let tax = if field == crate::entities::civil::PARCEL_TAX_ID {
+            match typed.parse::<i32>() {
+                Ok(v) => Some(v),
+                Err(_) => {
+                    self.command_line.push_error(&crate::t!("Enter a number."));
+                    self.refresh_properties();
+                    return iced::Task::none();
+                }
+            }
+        } else {
+            None
+        };
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let Some(info) = c3d::parcel_info(doc, h) else { continue };
+            let address = if tax.is_none() { typed.clone() } else { info.address.unwrap_or_default() };
+            let tax_id = tax.or(info.tax_id).unwrap_or(0);
+            match c3d::set_parcel_info(doc, h, &address, tax_id) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// The Name row of a selected COGO point: the typed name, none when cleared.
     pub(super) fn commit_cogo_point_name(&mut self) -> iced::Task<crate::app::Message> {
         let i = self.active_tab;

@@ -104,6 +104,9 @@ impl OpenCADStudio {
                 format!("{} - {}", crate::t!("Site Properties"), self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.site_props.as_ref()).map_or("", |p| p.name.as_str()))
             }
             Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.style_detail.is_some()) => crate::t!("Style Detail").into_owned(),
+            Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.marker_edit.is_some()) => {
+                format!("{} - {}", crate::t!("Marker Style"), self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.marker_edit.as_ref()).map_or("", |e| e.title.as_str()))
+            }
             Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().and_then(|w| w.style_edit.as_ref()).and_then(|e| e.design.as_ref()).is_some_and(|d| d.template_edit.is_some()) => {
                 crate::t!("Name Template").into_owned()
             }

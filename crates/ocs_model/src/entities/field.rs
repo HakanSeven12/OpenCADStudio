@@ -552,29 +552,37 @@ fn now_utc_julian() -> f64 {
 
 /// Local time minus UTC, in days (the zone's current offset).
 pub fn utc_offset_days() -> f64 {
+    utc_offset_days_at(epoch_secs() as i64)
+}
+
+/// Local time minus UTC, in days, at `secs` seconds since 1970: the zone's
+/// offset then (its daylight saving and historical rules), as the reference
+/// shows a stored time.
+pub fn utc_offset_days_at(secs: i64) -> f64 {
     #[cfg(target_os = "windows")]
     {
-        use windows_sys::Win32::Foundation::FILETIME;
-        use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
+        use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+        use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
         // 100 ns ticks since 1601-01-01.
-        let ticks = (epoch_secs() as u64 + 11_644_473_600) * 10_000_000;
+        let ticks = (secs + 11_644_473_600).max(0) as u64 * 10_000_000;
         let utc = FILETIME {
             dwLowDateTime: ticks as u32,
             dwHighDateTime: (ticks >> 32) as u32,
         };
-        let mut local = FILETIME {
-            dwLowDateTime: 0,
-            dwHighDateTime: 0,
-        };
-        if unsafe { FileTimeToLocalFileTime(&utc, &mut local) } != 0 {
-            let local = ((local.dwHighDateTime as u64) << 32) | local.dwLowDateTime as u64;
-            return (local as i64 - ticks as i64) as f64 / 864_000_000_000.0;
+        // SAFETY: each call only writes the structure it is given.
+        unsafe {
+            let (mut st, mut lst): (SYSTEMTIME, SYSTEMTIME) = (std::mem::zeroed(), std::mem::zeroed());
+            let mut local: FILETIME = std::mem::zeroed();
+            if FileTimeToSystemTime(&utc, &mut st) != 0 && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &st, &mut lst) != 0 && SystemTimeToFileTime(&lst, &mut local) != 0 {
+                let local = ((local.dwHighDateTime as u64) << 32) | local.dwLowDateTime as u64;
+                return (local as i64 - ticks as i64) as f64 / 864_000_000_000.0;
+            }
         }
         0.0
     }
     #[cfg(unix)]
     {
-        let now = epoch_secs() as libc::time_t;
+        let now = secs as libc::time_t;
         // SAFETY: `localtime_r` only writes the `tm` it is given.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         if !unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {

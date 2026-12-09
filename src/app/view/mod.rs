@@ -7177,7 +7177,8 @@ impl OpenCADStudio {
         (self.prefs.dyn_input
             && (tab.active_cmd.is_some() || tab.active_grip.is_some())
             && !tab.dyn_fields.is_empty()
-            && !interactive_value_grip)
+            && !interactive_value_grip
+            && !self.command_line.claimed)
             || self.mtext_editor.as_ref().is_some_and(|e| e.show_preview)
             || self.text_inline.is_some()
     }

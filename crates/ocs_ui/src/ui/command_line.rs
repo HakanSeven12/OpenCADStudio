@@ -299,6 +299,9 @@ pub struct CommandLine {
     /// Enter, node graph and MCP buttons folded away behind the arrow at the
     /// right end of the input row (#4486). Persisted.
     pub tools_hidden: bool,
+    /// The field was clicked while dynamic input held the keystrokes: it
+    /// takes them until the command ends (#4539).
+    pub claimed: bool,
     /// Offset of the floating command line from its docked spot (bottom
     /// centre of the drawing area), in logical pixels. Zero is docked.
     pub float_offset: iced::Vector,
@@ -374,6 +377,7 @@ impl Default for CommandLine {
             history_height: 0.0,
             width: WIDTH_DEFAULT,
             tools_hidden: false,
+            claimed: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             contextual_suggestions: Vec::new(),
@@ -1493,6 +1497,14 @@ impl CommandLine {
                 value: text_color(theme),
                 ..text_input::default(theme, status)
             });
+        // A click on the read-only field hands the keys to it (#4539).
+        let input: Element<'a, Message> = if dyn_capturing {
+            iced::widget::mouse_area(input)
+                .on_press(Message::CommandLine(CommandLineMsg::Claim))
+                .into()
+        } else {
+            input.into()
+        };
         let autocomplete = self.suggestions(show_autocomplete);
 
         // Dropdown trigger next to the input. Clicking it pops up the
@@ -2112,6 +2124,9 @@ pub enum CommandLineMsg {
     LiteralToggle,
     /// Fold the Enter, node graph and MCP buttons away, or bring them back.
     ToolsToggle,
+    /// The read-only field was clicked while dynamic input held the
+    /// keystrokes: the command line takes them until the command ends.
+    Claim,
     /// User clicked an autocomplete suggestion — fill the input with
     /// the chosen command name and dispatch it.
     SuggestionPick(String),

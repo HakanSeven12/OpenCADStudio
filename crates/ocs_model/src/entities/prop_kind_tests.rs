@@ -429,3 +429,92 @@ fn factor_rows_take_back_the_values_they_show() {
     }
     assert!(misread.is_empty(), "{misread:#?}");
 }
+
+#[test]
+fn more_factor_rows_take_back_the_values_they_show() {
+    use document::entities::{LeaderContentType, Light, MLine, MultiLeader, Ray};
+    let ray = || {
+        EntityType::Ray(Ray {
+            direction: Vector3::new(0.25, 0.0, 0.0),
+            ..Default::default()
+        })
+    };
+    // The line spacing row shows for text content, the block scale row for
+    // a block.
+    let leader = |content: LeaderContentType, scale: f64, spacing: f64, block: f64| {
+        let mut m = MultiLeader {
+            content_type: content,
+            scale_factor: scale,
+            block_scale: Vector3::new(block, block, block),
+            ..Default::default()
+        };
+        m.context.line_spacing_factor = spacing;
+        EntityType::MultiLeader(Box::new(m))
+    };
+    let (text, block) = (LeaderContentType::MText, LeaderContentType::Block);
+    let rows: [(EntityType, EntityType, &str, f64); 6] = [
+        (ray(), EntityType::Ray(Ray::default()), "ray_dx", 0.25),
+        (
+            EntityType::Light(Box::new(Light {
+                intensity: 0.25,
+                ..Default::default()
+            })),
+            EntityType::Light(Box::default()),
+            "li_intensity",
+            0.25,
+        ),
+        (
+            EntityType::MLine(MLine {
+                scale_factor: 0.25,
+                ..Default::default()
+            }),
+            EntityType::MLine(MLine {
+                scale_factor: 1.0,
+                ..Default::default()
+            }),
+            "ml_scale",
+            0.25,
+        ),
+        (
+            leader(text, 0.25, 1.0, 1.0),
+            leader(text, 1.0, 1.0, 1.0),
+            "scale_factor",
+            0.25,
+        ),
+        (
+            leader(text, 1.0, 0.25, 1.0),
+            leader(text, 1.0, 1.0, 1.0),
+            "line_spacing",
+            0.25,
+        ),
+        (
+            leader(block, 1.0, 1.0, 0.25),
+            leader(block, 1.0, 1.0, 1.0),
+            "block_scale",
+            0.25,
+        ),
+    ];
+    let read = |entity: &EntityType, field: &str| match (entity, field) {
+        (EntityType::Ray(r), _) => r.direction.x,
+        (EntityType::Light(l), _) => l.intensity,
+        (EntityType::MLine(m), _) => m.scale_factor,
+        (EntityType::MultiLeader(m), "scale_factor") => m.scale_factor,
+        (EntityType::MultiLeader(m), "line_spacing") => m.context.line_spacing_factor,
+        (EntityType::MultiLeader(m), _) => m.block_scale.x,
+        _ => unreachable!(),
+    };
+    let mut misread = Vec::new();
+    for (lunits, aunits, auprec) in FORMATS {
+        let _formats = formats(lunits, aunits, auprec);
+        for (shown_from, target, field, want) in &rows {
+            let text = shown(shown_from, field);
+            let got = read(&set(target.clone(), field, &text), field);
+            if (got - want).abs() > 1e-9 {
+                misread.push(format!(
+                    "LUNITS {lunits}: {field} `{text}` read as {got}, not {want}"
+                ));
+            }
+        }
+    }
+    assert!(misread.is_empty(), "{misread:#?}");
+}

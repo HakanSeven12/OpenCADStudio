@@ -110,3 +110,47 @@ fn a_line_drawn_in_a_plain_drawing_is_found_for_its_highlight() {
 fn a_line_drawn_in_a_drawing_with_a_3d_face_is_found_for_its_highlight() {
     assert_found(true);
 }
+
+/// The face pass draws a 3D face, so no line of the set the highlight
+/// searches carries it: selected, it showed its grips and no highlight.
+#[test]
+fn a_selected_3d_face_draws_its_edges_in_the_highlight() {
+    let mut scene = Scene::new();
+    scene.add_entity(line(0.0));
+    let mut hidden_edge = Face3D::new(
+        Vector3::new(20.0, 0.0, 0.0),
+        Vector3::new(30.0, 0.0, 0.0),
+        Vector3::new(30.0, 5.0, 0.0),
+        Vector3::new(20.0, 5.0, 0.0),
+    );
+    hidden_edge.invisible_edges.set_third_invisible(true);
+    let face = scene.add_entity(EntityType::Face3D(hidden_edge));
+    scene.select_entity(face, true);
+    let canvas = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 800.0,
+        height: 600.0,
+    };
+    let shown = scene.build_viewports(
+        canvas,
+        ViewportRenderMode::Wireframe2D,
+        None,
+        false,
+        true,
+        [1.0; 4],
+    );
+    let name = face.value().to_string();
+    let edges: Vec<_> = shown.viewports[0]
+        .selected_annotation_context_wires
+        .iter()
+        .filter(|wire| wire.name.to_string() == name)
+        .collect();
+    assert_eq!(edges.len(), 1, "the selected face's edges are highlighted");
+    assert!(edges[0].selected, "drawn as selected");
+    // Three visible edges: (20,0)-(30,0)-(30,5), a break, (20,5)-(20,0).
+    let points: Vec<[f32; 2]> = edges[0].points.iter().map(|p| [p[0], p[1]]).collect();
+    let corners: Vec<_> = points.iter().filter(|p| p[0].is_finite()).copied().collect();
+    assert_eq!(corners, [[20.0, 0.0], [30.0, 0.0], [30.0, 5.0], [20.0, 5.0], [20.0, 0.0]]);
+    assert_eq!(points.len(), 6, "the hidden edge is a break: {points:?}");
+}

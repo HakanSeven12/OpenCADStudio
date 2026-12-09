@@ -4394,6 +4394,9 @@ fn parametric_staging_refusals_change_nothing_and_record_no_steps() {
 
 mod quad_panels;
 
+pub(super) mod context_menu;
+pub(super) mod double_click;
+
 // ── API v14: plugin class objects ──────────────────────────────────────
 
 /// Becomes the owner plugin in these tests: the in-process sink installs

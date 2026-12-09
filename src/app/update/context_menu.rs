@@ -158,6 +158,8 @@ impl OpenCADStudio {
                 menu.rows,
                 &self.menus.context_menu_custom,
             );
+            #[cfg(not(target_arch = "wasm32"))]
+            rows.extend(self.plugin_context_menu_rows());
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             menu = ContextMenu::from_rows(rows);
         }
@@ -417,6 +419,13 @@ impl OpenCADStudio {
             MenuAction::ConstraintDelete(id) => self.update(Message::Prop(PropMsg::ConstraintDelete(id))),
             MenuAction::Grip(cmd) => self.on_grip_context_pick(cmd),
             MenuAction::DropMove | MenuAction::DropCopy | MenuAction::DropBlock => self.drop_selection(action, dropped),
+            MenuAction::Plugin { plugin, entry } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.plugin_context_menu_pick(&plugin, &entry);
+                #[cfg(target_arch = "wasm32")]
+                let _ = (plugin, entry);
+                Task::none()
+            }
             MenuAction::ToggleSubmenu(_) | MenuAction::Customize => Task::none(),
         };
         Task::batch(vec![focus, task])

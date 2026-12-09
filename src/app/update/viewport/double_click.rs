@@ -100,6 +100,11 @@ impl OpenCADStudio {
             );
             return Some(Task::none());
         }
+        // An entity a plugin owns: the plugin takes it first (API v53).
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.plugin_double_click(i, handle, click_world.to_array()) {
+            return Some(Task::none());
+        }
         // An embedded document opens in its own program.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(task) = self.ask_open_ole_package(i, handle) {

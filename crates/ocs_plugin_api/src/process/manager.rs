@@ -659,6 +659,28 @@ impl PluginManager {
         })
     }
 
+    /// The live, enabled plugins whose manifest `xdata_apps` name one of
+    /// `apps`, in load order (API v53 double-click routing).
+    pub fn xdata_owners(
+        &self,
+        apps: &[&str],
+        disabled: impl Fn(&str) -> bool,
+    ) -> Vec<Arc<PluginProcess>> {
+        self.plugins
+            .iter()
+            .map(|p| &p.process)
+            .filter(|process| !disabled(process.id()) && process.is_alive())
+            .filter(|process| {
+                process
+                    .manifest()
+                    .xdata_apps
+                    .iter()
+                    .any(|app| apps.iter().any(|a| a.eq_ignore_ascii_case(app)))
+            })
+            .map(Arc::clone)
+            .collect()
+    }
+
     /// Mark a plugin's boot as in flight: between this and [`Self::end_boot`],
     /// the owner-scoped declaration laws treat `id` as a live, authenticated
     /// transport (the spawn is actively talking to that process — see the

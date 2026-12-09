@@ -628,6 +628,9 @@ fn handle_host_request(
         HostRequest::ListTools => HostResponse::Tools(Vec::new()),
         HostRequest::GetRibbonTabs => HostResponse::RibbonTabs(Vec::new()),
         HostRequest::GetDeclarations => HostResponse::Declarations(None),
+        HostRequest::DoubleClick { .. } | HostRequest::ContextMenu { .. } => {
+            HostResponse::Bool(false)
+        }
         HostRequest::GetRibbonTitle => HostResponse::Text(String::new()),
         HostRequest::CallTool { .. } => {
             HostResponse::Error("AI tools require the V4 protocol".to_string())
@@ -982,6 +985,38 @@ fn handle_host_request_v4(
             Some(HostResponse::ToolResult(result.unwrap_or_else(|_| {
                 Err(format!("plugin tool '{name}' panicked"))
             })))
+        }
+        // API v53 gate: an older cdylib's vtable has no `on_double_click`
+        // slot. A panic counts as not handled: the host opens its own editor.
+        HostRequest::DoubleClick {
+            tab_index,
+            handle,
+            point,
+        } => {
+            if api_version < 53 {
+                return Some(HostResponse::Bool(false));
+            }
+            let mut proxy = client.plugin_host_api(tab_index, interactive.clone());
+            let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                plugin.on_double_click(&mut proxy, handle, point)
+            }));
+            Some(HostResponse::Bool(handled.unwrap_or(false)))
+        }
+        // API v53 gate, as for the double-click: a panic counts as not
+        // handled.
+        HostRequest::ContextMenu {
+            tab_index,
+            id,
+            handles,
+        } => {
+            if api_version < 53 {
+                return Some(HostResponse::Bool(false));
+            }
+            let mut proxy = client.plugin_host_api(tab_index, interactive.clone());
+            let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                plugin.on_context_menu(&mut proxy, &id, &handles)
+            }));
+            Some(HostResponse::Bool(handled.unwrap_or(false)))
         }
         HostRequest::GetInputKind { command_id } => {
             if api_version < 28 {

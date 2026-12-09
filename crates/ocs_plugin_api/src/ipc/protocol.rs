@@ -177,6 +177,25 @@ pub enum HostRequest {
     /// for a plugin without declarations. The runner answers with
     /// [`HostResponse::Declarations`]; sent only to plugins declaring v47.
     GetDeclarations,
+    /// V53 (additive): a double-click on `handle`, an entity carrying one of
+    /// the plugin's `xdata_apps`, at world `point`, on the given tab. The
+    /// runner answers with [`HostResponse::Bool`]: `true` when the plugin's
+    /// `on_double_click` handled it. Sent only to plugins declaring v53.
+    DoubleClick {
+        tab_index: usize,
+        handle: Handle,
+        point: [f64; 3],
+    },
+    /// V53 (additive): a pick of the plugin's right-click menu entry `id`
+    /// (from the `context_menu` key of its declarations) with the selected
+    /// entities the plugin owns, `handles`, on the given tab. The runner answers with
+    /// [`HostResponse::Bool`]: `true` when the plugin's `on_context_menu`
+    /// handled it. Sent only to plugins declaring v53.
+    ContextMenu {
+        tab_index: usize,
+        id: String,
+        handles: Vec<Handle>,
+    },
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.
@@ -1048,6 +1067,42 @@ mod tests {
         let bytes = bincode::serialize(&answer).expect("answer encodes");
         let back: HostResponse = bincode::deserialize(&bytes).expect("answer decodes");
         assert!(matches!(back, HostResponse::Declarations(Some(text)) if text == "{\"record_schemas\":[]}"));
+    }
+
+    /// The API v53 double-click request appends at the request wire tail.
+    #[test]
+    fn double_click_v53_wire_tail_is_pinned() {
+        let frame = HostRequest::DoubleClick {
+            tab_index: 1,
+            handle: Handle::new(0x2B),
+            point: [1.0, 2.0, 0.0],
+        };
+        assert_eq!(discriminant_of(&frame), 23);
+        let bytes = bincode::serialize(&frame).expect("request encodes");
+        let back: HostRequest = bincode::deserialize(&bytes).expect("request decodes");
+        assert!(matches!(
+            back,
+            HostRequest::DoubleClick { tab_index: 1, handle, point: [1.0, 2.0, 0.0] }
+                if handle == Handle::new(0x2B)
+        ));
+    }
+
+    /// The API v53 context-menu request follows the double-click request.
+    #[test]
+    fn context_menu_v53_wire_tail_is_pinned() {
+        let frame = HostRequest::ContextMenu {
+            tab_index: 1,
+            id: "edit".to_owned(),
+            handles: vec![Handle::new(0x2B), Handle::new(0x2C)],
+        };
+        assert_eq!(discriminant_of(&frame), 24);
+        let bytes = bincode::serialize(&frame).expect("request encodes");
+        let back: HostRequest = bincode::deserialize(&bytes).expect("request decodes");
+        assert!(matches!(
+            back,
+            HostRequest::ContextMenu { tab_index: 1, id, handles }
+                if id == "edit" && handles == [Handle::new(0x2B), Handle::new(0x2C)]
+        ));
     }
 
     /// API v47 host-operation frames append at the wire tail without shifting

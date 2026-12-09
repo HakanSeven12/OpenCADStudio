@@ -299,7 +299,15 @@
 /// ([`crate::host::PluginGrip::reference`], a serde-default trailing field
 /// an older plugin's bytes decode without). A v51 host cannot decode the
 /// new pick event, so a plugin that receives it declares v52.
-pub const API_VERSION: u32 = 52;
+/// v53 appends `BuiltinPlugin::on_double_click` and its
+/// `HostRequest::DoubleClick` frame: the host offers a double-click on an
+/// entity carrying one of a plugin's `xdata_apps` to that plugin first. It
+/// also appends `BuiltinPlugin::on_context_menu` and its
+/// `HostRequest::ContextMenu` frame, for the right-click menu entries a
+/// plugin lists under the `context_menu` key of its declarations. A v52
+/// runner cannot decode the frames, so the host sends them only to plugins
+/// declaring v53.
+pub const API_VERSION: u32 = 53;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

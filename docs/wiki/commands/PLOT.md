@@ -26,6 +26,12 @@ web: The web app has no system printers; it always saves the plot as a PDF file,
 | **Plot options** | **Plot in background**, **Object lineweights**, **Plot transparency**, **Plot with plot styles**, **Paper space last**, **Hide paperspace objects**, **Plot stamp**, **Plot upside-down**, **Merge overlapping lines**, and **Save changes to layout**. |
 | **Copies** | How many copies to print. |
 
+### Typed values
+- **Plot offset**, and the width, height and margins of a **Custom…** paper size, are distances on the sheet. A plain number is in the paper unit of the page setup (millimetres or inches), not in the drawing unit. A unit name converts (`1in` on a millimetre sheet, `12.7mm` on an inch sheet), and arithmetic works (`=10/4`).
+- Each side of the custom **Plot scale** is a number: arithmetic works (`=1/2`), a unit name does not.
+- **Copies** is a whole number (`=2*3`).
+- When the text in a box does not read, the box shows a red edge. Put the pointer on the box to see the reason.
+
 For PDF and SVG output, you also choose how the file is named, which folder it goes to, and whether to open it when done. SVG output additionally offers **Non-scaling strokes** under **Plot options**: off by default, or on to keep stroke widths constant under downstream SVG transforms, which is useful for web-map layers and does not change the CAD plot scale. SVG also offers **Text as outlines**: off by default to retain searchable text, or on to draw font-independent glyph paths. PDF never sees either flag.
 
 **Save to image file…** writes the sheet as a raster picture: PNG, JPEG, BMP or TIFF, chosen by the file type in the save dialog. The picture is the sheet at the **Raster DPI** under the plot quality settings, 300 DPI when that is blank, so an A3 sheet at 300 DPI is 4961 × 3508 pixels. The page setup stores this device as `PublishToWeb PNG.pc3`.

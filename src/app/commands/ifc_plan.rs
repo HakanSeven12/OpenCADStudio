@@ -545,6 +545,42 @@ mod upgrade_tests {
             std::fs::create_dir_all(&directory).unwrap();
             std::fs::write(directory.join("building.ifc"), ifc_plan::TWO_WALLS_FIXTURE).unwrap();
             let mut saved = before.clone();
+            // Make the technical legacy fixture readable in the desktop app.
+            // Keep the same frozen profile and unsupported nearest association.
+            let mut style = document::tables::DimStyle::new("IFC-Proef");
+            style.dimtxt = 130.;
+            style.dimasz = 80.;
+            style.dimexo = 80.;
+            style.dimexe = 60.;
+            style.dimgap = 60.;
+            style.dimlfac = 0.001;
+            style.dimdec = 2;
+            style.dimpost = "<> m".into();
+            saved.dim_styles.add(style).unwrap();
+            for handle in saved
+                .entities()
+                .filter(|e| matches!(e, EntityType::Dimension(_)))
+                .map(|e| e.common().handle)
+                .collect::<Vec<_>>()
+            {
+                let Some(EntityType::Dimension(d)) = saved.get_entity_mut(handle) else {
+                    unreachable!()
+                };
+                let document::entities::Dimension::Linear(d) = d.as_mut() else {
+                    unreachable!()
+                };
+                d.second_point = Vector3::ZERO;
+                d.definition_point = Vector3::new(3000., 3200., 0.);
+                d.base.definition_point = d.definition_point;
+                d.base.text_middle_point = Vector3::ZERO;
+                d.base.text_user_positioned = false;
+                d.base.style_name = "IFC-Proef".into();
+                d.base.actual_measurement = d.measurement();
+                crate::entities::dimension::set_dimension_text_override(
+                    &mut d.base,
+                    Some("Overstap: <>".into()),
+                );
+            }
             ifc_slice::ensure_app(&mut saved);
             saved.block_records.get_mut("IFC").unwrap().xref_path = "building.ifc".into();
             xref::strip_resolved_xref_content(&mut saved);
@@ -1006,6 +1042,133 @@ mod upgrade_tests {
         }
     }
     #[test]
+    fn actual_ifc_dimension_text_follows_source_edits_and_moved_insert() {
+        let _lock = crate::headless_ui_lock();
+        fn text_position(
+            app: &OpenCADStudio,
+            handle: Handle,
+            style: &document::tables::DimStyle,
+        ) -> Vector3 {
+            let doc = &app.tabs[app.active_tab].scene.session.document;
+            let Some(EntityType::Dimension(d)) = doc.get_entity(handle) else {
+                panic!("dimension")
+            };
+            crate::entities::dimension::dimension_text_pos_f64(d, Some(style), 130., 1., Some(doc))
+        }
+        for manual in [false, true] {
+            for operation in [
+                "source-translation",
+                "source-extension",
+                "insert-translation",
+            ] {
+                let (mut app, dir, block) = setup();
+                offer(&mut app, dir.path(), block);
+                apply_method(
+                    &mut app,
+                    crate::ui::window::ifc_xref_details::DrawingMethod::Current,
+                );
+                let i = app.active_tab;
+                let (dimension, _, _, _) = add_follow_dimension(&mut app, block, false, true);
+                let mut style = document::tables::DimStyle::new("Text-follow-test");
+                style.dimtxt = 130.;
+                style.dimasz = 80.;
+                let Some(EntityType::Dimension(d)) =
+                    app.tabs[i].scene.session.document.get_entity_mut(dimension)
+                else {
+                    panic!("dimension")
+                };
+                let document::entities::Dimension::Linear(d) = d.as_mut() else {
+                    panic!("linear")
+                };
+                d.definition_point = Vector3::new(3000., 3600., 0.);
+                d.base.definition_point = d.definition_point;
+                d.base.text_middle_point = Vector3::ZERO;
+                let automatic = text_position(&app, dimension, &style);
+                let cached = automatic
+                    + if manual {
+                        Vector3::new(700., 300., 0.)
+                    } else {
+                        Vector3::ZERO
+                    };
+                let Some(EntityType::Dimension(d)) =
+                    app.tabs[i].scene.session.document.get_entity_mut(dimension)
+                else {
+                    panic!("dimension")
+                };
+                d.base_mut().text_user_positioned = manual;
+                d.base_mut().text_middle_point = cached;
+                d.base_mut().insertion_point = cached;
+                app.post_ref_op(i);
+                assert_eq!(
+                    text_position(&app, dimension, &style),
+                    cached,
+                    "a no-op retains the saved appearance"
+                );
+                let carry = match operation {
+                    "source-translation" => {
+                        let source = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+                            .unwrap()
+                            .replace("(6.,0.,0.)", "(7.,0.,0.)");
+                        std::fs::write(dir.path().join("building.ifc"), source).unwrap();
+                        let _ = app.dispatch_command("XRELOAD");
+                        Vector3::new(500., 0., 0.)
+                    }
+                    "source-extension" => {
+                        let source = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+                            .unwrap()
+                            .replace("#21,0.2,4.)", "#21,0.2,4.5)");
+                        std::fs::write(dir.path().join("building.ifc"), source).unwrap();
+                        let _ = app.dispatch_command("XRELOAD");
+                        Vector3::new(0., 250., 0.)
+                    }
+                    _ => {
+                        let insert = app.tabs[i]
+                            .scene
+                            .session
+                            .document
+                            .entities()
+                            .find_map(|e| match e {
+                                EntityType::Insert(v) if v.block_name == "IFC" => {
+                                    Some(v.common.handle)
+                                }
+                                _ => None,
+                            })
+                            .unwrap();
+                        app.tabs[i].scene.transform_entities(
+                            &[insert],
+                            &crate::entities::transform::EntityTransform::Translate(
+                                glam::DVec3::new(1200., 400., 0.),
+                            ),
+                        );
+                        Vector3::new(1200., 400., 0.)
+                    }
+                };
+                let shown = text_position(&app, dimension, &style);
+                assert!(
+                    (shown - (cached + carry)).length_squared() < 0.0001,
+                    "{operation}, manual={manual}: shown {shown:?}, expected {:?}",
+                    cached + carry
+                );
+                let Some(EntityType::Dimension(d)) =
+                    app.tabs[i].scene.session.document.get_entity(dimension)
+                else {
+                    panic!("dimension")
+                };
+                assert_eq!(d.base().text_user_positioned, manual);
+                if manual {
+                    assert_eq!(d.base().text_middle_point, cached + carry);
+                } else {
+                    assert_eq!(
+                        d.base().text_middle_point,
+                        Vector3::ZERO,
+                        "changed automatic placement must be laid out again"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn actual_ifc_reassociation_example_preserves_replaced_object_uncertainty_through_save() {
         let _lock = crate::headless_ui_lock();
         let (mut app, dir, block) = setup();
@@ -1246,6 +1409,16 @@ mod upgrade_tests {
             app.push_accepted_snap(accepted);
             let result = app.tabs[i].active_cmd.as_mut().unwrap().on_point(at);
             let _ = app.apply_cmd_result(result);
+            let Some(EntityType::Dimension(repaired)) =
+                app.tabs[i].scene.session.document.get_entity(uncertain)
+            else {
+                panic!("repaired dimension")
+            };
+            assert_eq!(
+                repaired.base().text_middle_point,
+                Vector3::ZERO,
+                "manual endpoint repair re-lays automatic text"
+            );
             let association = app.tabs[i]
                 .scene
                 .session

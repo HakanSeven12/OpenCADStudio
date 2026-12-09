@@ -2296,6 +2296,10 @@ impl Scene {
             // Invalidate only after a completely resolved, committed update;
             // the undo snapshot above retains the previous picture and data.
             if let EntityType::Dimension(dimension) = entity {
+                // A saved automatic text point describes the old geometry.
+                // Re-layout it only after an actual, fully resolved update;
+                // manually placed text retains the carry/frame policy above.
+                crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
                 dimension.base_mut().block_name.clear();
             }
             refreshed.push((association.dimension, ChangeKind::Modified));

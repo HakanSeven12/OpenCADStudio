@@ -127,6 +127,7 @@ impl Scene {
             (Dimension::Aligned(d), 1) => d.second_point = resolved.space,
             _ => unreachable!("dimension kind and slot validated before mutation"),
         }
+        crate::entities::dimension::reset_automatic_text_position(d.base_mut());
         self.detach_dimension_association(dimension);
         self.store_dimension_association_full(
             dimension,

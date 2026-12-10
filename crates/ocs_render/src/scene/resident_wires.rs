@@ -1517,16 +1517,31 @@ impl Scene {
         // other entity is a group of its own.
         let mut groups: Vec<Vec<(Handle, &EntityType)>> = Vec::new();
         let mut group_of_block: HashMap<&str, usize> = HashMap::default();
-        let mut tess_order: Vec<(Handle, ChangeKind)> = deltas.clone();
-        tess_order.sort_by_key(|(h, _)| {
-            std::cmp::Reverse(
-                layout
-                    .ranges
-                    .get(h)
-                    .or_else(|| layout.vacant.get(h))
-                    .map_or(0, |&(_, len)| len),
-            )
-        });
+        // Decorate once with the run length and the original index, then
+        // sort_unstable: the index tiebreak reproduces the stable sort's
+        // order exactly, without re-probing the range maps per key
+        // extraction or the stable sort's auxiliary buffer.
+        let mut decorated: Vec<(std::cmp::Reverse<usize>, usize, Handle, ChangeKind)> = deltas
+            .iter()
+            .enumerate()
+            .map(|(index, (handle, kind))| {
+                (
+                    std::cmp::Reverse(
+                        layout
+                            .ranges
+                            .get(handle)
+                            .or_else(|| layout.vacant.get(handle))
+                            .map_or(0, |&(_, len)| len),
+                    ),
+                    index,
+                    *handle,
+                    *kind,
+                )
+            })
+            .collect();
+        decorated.sort_unstable_by_key(|entry| (entry.0, entry.1));
+        let tess_order: Vec<(Handle, ChangeKind)> =
+            decorated.into_iter().map(|(_, _, handle, kind)| (handle, kind)).collect();
         for (h, kind) in &tess_order {
             if matches!(kind, ChangeKind::Removed) {
                 continue;

@@ -672,6 +672,10 @@ harness = false
 name = "ttf_glyph_cache_borrow_key"
 harness = false
 
+[[bench]]
+name = "shx_cache_borrow_key"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

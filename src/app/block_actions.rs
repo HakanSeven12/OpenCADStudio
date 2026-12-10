@@ -1039,6 +1039,7 @@ impl OpenCADStudio {
             document: tab.id,
             definition: test.definition,
             parameter: p.handle,
+            rotation: p.rotation,
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
@@ -1212,6 +1213,7 @@ impl OpenCADStudio {
             document: tab.id,
             definition: def,
             parameter: p.handle,
+            rotation: p.rotation,
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));

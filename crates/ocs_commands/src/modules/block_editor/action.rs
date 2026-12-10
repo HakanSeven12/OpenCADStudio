@@ -992,8 +992,35 @@ pub struct TestParameterCommand {
     pub document: u64,
     pub definition: Handle,
     pub parameter: Handle,
+    /// A rotation parameter's grip: the step takes an angle around the
+    /// parameter's base point.
+    pub rotation: bool,
 }
 impl TestParameterCommand {
+    /// The world point a rotation grip turns around.
+    fn rotation_center(&self) -> Option<DVec3> {
+        let input = self.grip_input.as_ref().filter(|_| self.rotation)?;
+        Some(actions::v(
+            input
+                .to_world
+                .apply(actions::native(input.frame.base + input.offset)),
+        ))
+    }
+
+    /// The grip position at `angle` (radians from world X) around the
+    /// rotation center, at the grip's own radius.
+    fn rotation_point(&self, angle: f64) -> Option<DVec3> {
+        let input = self.grip_input.as_ref()?;
+        let center = self.rotation_center()?;
+        let grip = actions::v(
+            input
+                .to_world
+                .apply(actions::native(input.frame.end + input.offset)),
+        );
+        let radius = center.distance(grip).max(1.0);
+        Some(center + DVec3::new(angle.cos(), angle.sin(), 0.0) * radius)
+    }
+
     fn accepts_length(&self) -> bool {
         self.grip_input
             .as_ref()
@@ -1029,7 +1056,9 @@ impl CadCommand for TestParameterCommand {
         }
     }
     fn prompt(&self) -> String {
-        if self.accepts_length() {
+        if self.rotation_center().is_some() {
+            crate::t!("Specify rotation angle:").into_owned()
+        } else if self.accepts_length() {
             crate::t!("Specify the new grip position or enter the parameter length:").into_owned()
         } else {
             crate::t!("Specify the new block parameter grip position (Escape cancels):")
@@ -1037,13 +1066,17 @@ impl CadCommand for TestParameterCommand {
         }
     }
     fn input_kind(&self) -> InputKind {
-        if self.accepts_length() {
+        if self.accepts_length() || self.rotation_center().is_some() {
             InputKind::SingleToken
         } else {
             InputKind::Point
         }
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        if self.rotation_center().is_some() {
+            let angle = crate::entities::common::parse_angle(text)?;
+            return Some(self.position_result(self.rotation_point(angle)?));
+        }
         let input = self.grip_input.as_ref()?;
         input.linear_axis?;
         let length = crate::entities::common::parse_length(text)?;
@@ -1088,6 +1121,13 @@ impl crate::command::CursorConstraint for TestParameterCommand {
 
 impl crate::command::BlockParameterTest for TestParameterCommand {
     fn block_parameter_preview(&self, cursor: DVec3, typed: Option<&str>) -> Option<CmdResult> {
+        if self.rotation_center().is_some() {
+            let point = typed
+                .and_then(crate::entities::common::parse_angle)
+                .and_then(|angle| self.rotation_point(angle))
+                .unwrap_or(cursor);
+            return Some(self.position_result(point));
+        }
         let value = typed
             .and_then(crate::entities::common::parse_length)
             .filter(|&length| length > 0.0)
@@ -1114,9 +1154,27 @@ impl crate::command::DynamicInput for TestParameterCommand {
         }
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        if let Some(center) = self.rotation_center() {
+            let d = cursor - center;
+            return Some(d.y.atan2(d.x).to_degrees().rem_euclid(360.0));
+        }
         self.grip_input
             .as_ref()?
             .length_at(cursor, self.insert.is_some())
+    }
+    /// A rotation grip reads one angle around its center, from world X.
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        let center = self.rotation_center()?;
+        Some(DynSpec {
+            anchor: DynAnchor::Point(center),
+            fields: vec![DynFieldSpec::new(DynRole::Angle)],
+            guide: DynGuide::Polar,
+            ref_point: Some(center + DVec3::X),
+        })
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        self.rotation_center().is_some()
     }
 }
 
@@ -1180,5 +1238,53 @@ mod typed_unit_tests {
         command.override_input = Some(true);
         let _ = command.on_text_input("2m");
         assert_eq!(command.multiplier, 1.5, "a length is no multiplier");
+    }
+}
+
+#[cfg(test)]
+mod rotation_grip_tests {
+    use super::*;
+    use crate::command::DynamicInput;
+
+    /// #4592: a rotation grip asks for one angle around the parameter's
+    /// base point, and a typed angle turns the grip to it.
+    #[test]
+    fn a_rotation_grip_reads_an_angle_around_its_center() {
+        let center = DVec3::new(10.0, 5.0, 0.0);
+        let command = TestParameterCommand {
+            grip_input: Some(crate::scene::block_grips::runtime::Input {
+                id: 0,
+                role: 1,
+                frame: actions::instance::ParameterFrame {
+                    base: center,
+                    end: center + DVec3::new(0.0, 2.0, 0.0),
+                },
+                offset: DVec3::ZERO,
+                point: false,
+                linear_axis: None,
+                limits: Default::default(),
+                to_world: document::types::Transform::identity(),
+                to_local: document::types::Transform::identity(),
+            }),
+            display_offset: DVec3::ZERO,
+            insert: None,
+            document: 0,
+            definition: Handle::NULL,
+            parameter: Handle::NULL,
+            rotation: true,
+        };
+        assert!(command.dyn_spec().is_some());
+        let live = command.dyn_live_value(center + DVec3::new(-1.0, 1.0, 0.0)).unwrap();
+        assert!((live - 135.0).abs() < 1e-9, "{live}");
+        let mut command = command;
+        let Some(CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
+            value: actions::Value::Frame { base, end },
+            ..
+        })) = command.on_text_input("0")
+        else {
+            panic!("a typed angle evaluates the parameter");
+        };
+        assert!(base.distance(center) < 1e-9);
+        assert!(end.distance(center + DVec3::new(2.0, 0.0, 0.0)) < 1e-9, "{end}");
     }
 }

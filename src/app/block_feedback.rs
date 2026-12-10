@@ -475,6 +475,7 @@ mod tests {
                 document: app.tabs[i].id,
                 definition,
                 parameter,
+                rotation: false,
             },
         ));
         assert_eq!(app.block_feedback(clip).markers.len(), 3);

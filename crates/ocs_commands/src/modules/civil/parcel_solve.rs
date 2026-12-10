@@ -183,12 +183,14 @@ fn solve(poly: &[DVec2], f: &Frontage, from: Option<(f64, DVec2)>, s: &Sizing, d
     // The station bisection lands on is the one where the parameter that
     // binds there is just met: a linear step through it between the two
     // ends of the bracket puts the cut on it exactly (measured: cuts at
-    // 150 and 300, not 149.9999999994).
+    // 150 and 300, not 149.9999999994). `fits` takes a parameter short
+    // by its tolerance, so the bracket can end just short of that station
+    // and the step lands a little past `hi`.
     let m = |t: f64| margins(&piece(t), f, inward, t - s0, s);
     if let (Some(a), Some(b)) = (m(lo), m(hi)) {
         if let Some(k) = (0..b.len()).filter(|&k| a[k] < 0.0).min_by(|&x, &y| b[x].total_cmp(&b[y])) {
             let t = lo - a[k] * (hi - lo) / (b[k] - a[k]);
-            if t.is_finite() && (lo..=hi).contains(&t) && ok(t) {
+            if t.is_finite() && t >= lo && t - hi <= 1e-6 * (1.0 + len) && ok(t) {
                 return Some(t);
             }
         }
@@ -275,8 +277,7 @@ mod tests {
         let xs: Vec<f64> = cuts.iter().map(|c| c.0.x).collect();
         assert_eq!(xs.len(), 3);
         for (x, want) in xs.iter().zip([150.0, 300.0, 450.0]) {
-            // The station is bisected on area, so it lands within a few nanounits.
-            assert!((x - want).abs() < 1e-6, "{xs:?}");
+            assert!((x - want).abs() < 1e-9, "{xs:?}");
         }
         let f = Frontage { start: DVec2::ZERO, end: DVec2::new(200.0, 0.0) };
         let cuts = slide_lines(&rect(), &f, 60f64.to_radians(), &Sizing::default());

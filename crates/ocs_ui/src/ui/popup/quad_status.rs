@@ -116,7 +116,7 @@ mod tests {
         };
         // Master + divider + the four display options.
         assert_eq!(menu_entries(flags).len(), 6);
-        assert_eq!(menu_width(), 260.0);
+        assert_eq!(menu_width(), 320.0);
     }
 
 }

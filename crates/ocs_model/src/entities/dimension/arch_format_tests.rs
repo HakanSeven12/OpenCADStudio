@@ -58,17 +58,47 @@ fn fractional_carries_up() {
 // remainder that rounds up to 12" carries instead of printing "2'-12.00"".
 #[test]
 fn engineering_carries_inches_up_to_feet() {
-    assert_eq!(format_engineering(35.999, 2), "3'-0.00\"");
-    assert_eq!(format_engineering(11.999, 2), "1'-0.00\"");
-    assert_eq!(format_engineering(11.9, 0), "1'-0\"");
+    assert_eq!(format_engineering(35.999, 2, 1), "3'-0.00\"");
+    assert_eq!(format_engineering(11.999, 2, 1), "1'-0.00\"");
+    assert_eq!(format_engineering(11.9, 0, 1), "1'-0\"");
 }
 
 #[test]
 fn engineering_normal_values_unchanged() {
-    assert_eq!(format_engineering(30.5, 2), "2'-6.50\"");
-    assert_eq!(format_engineering(36.0, 2), "3'-0.00\"");
-    assert_eq!(format_engineering(0.0, 2), "0'-0.00\"");
-    assert_eq!(format_engineering(-30.25, 2), "-2'-6.25\"");
+    assert_eq!(format_engineering(30.5, 2, 1), "2'-6.50\"");
+    assert_eq!(format_engineering(36.0, 2, 1), "3'-0.00\"");
+    assert_eq!(format_engineering(0.0, 2, 1), "0'-0.00\"");
+    assert_eq!(format_engineering(-30.25, 2, 1), "-2'-6.25\"");
+}
+
+// Engineering units are feet and inches too: DIMZIN's low two bits pick the
+// zero feet and zero inches as they do for architectural units (the style
+// dialog and Properties offer both switches for engineering).
+#[test]
+fn engineering_zero_feet_and_inches_follow_dimzin() {
+    let eng = |v: f64, zin: i16| format_with_unit(v, 3, 2, 0, zin, false);
+    // 0: suppress zero feet and zero inches.
+    assert_eq!(eng(6.5, 0), "6.50\"");
+    assert_eq!(eng(36.0, 0), "3'");
+    assert_eq!(eng(30.5, 0), "2'-6.50\"");
+    assert_eq!(eng(-6.5, 0), "-6.50\"");
+    // 1: include both.
+    assert_eq!(eng(6.5, 1), "0'-6.50\"");
+    assert_eq!(eng(36.0, 1), "3'-0.00\"");
+    // 2: include zero feet, suppress zero inches.
+    assert_eq!(eng(6.5, 2), "0'-6.50\"");
+    assert_eq!(eng(36.0, 2), "3'");
+    // 3: suppress zero feet, include zero inches.
+    assert_eq!(eng(6.5, 3), "6.50\"");
+    assert_eq!(eng(36.0, 3), "3'-0.00\"");
+    // The decimal flags 4 and 8 sit above the feet and inch bits.
+    assert_eq!(eng(6.5, 9), "0'-6.50\"");
+    assert_eq!(eng(36.0, 12), "3'");
+    assert_eq!(
+        apply_linear_zero_suppression(&eng(36.0, 8), 8),
+        "3'",
+        "DIMZIN 8 suppresses the zero inches"
+    );
 }
 
 // DIMZIN 8 drops the zeros of a scientific value's mantissa, not of its
@@ -86,5 +116,5 @@ fn scientific_keeps_its_exponent_when_zeros_are_dropped() {
 // A magnitude that rounds away to zero must not keep a lone minus sign.
 #[test]
 fn engineering_negative_zero_has_no_sign() {
-    assert_eq!(format_engineering(-0.001, 2), "0'-0.00\"");
+    assert_eq!(format_engineering(-0.001, 2, 1), "0'-0.00\"");
 }

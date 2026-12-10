@@ -676,6 +676,10 @@ harness = false
 name = "shx_cache_borrow_key"
 harness = false
 
+[[bench]]
+name = "glyph_vertices_corners"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

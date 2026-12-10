@@ -752,6 +752,10 @@ harness = false
 name = "civil_cache_bound"
 harness = false
 
+[[bench]]
+name = "sysfont_families_snapshot"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

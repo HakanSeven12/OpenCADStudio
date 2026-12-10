@@ -898,16 +898,29 @@ impl BlockCache {
         cache.viewport = self.viewport;
         cache.prototypes_enabled = self.prototypes_enabled;
         cache.defns = self.defns.clone();
-        let changed_upper: HashSet<String> = changed.iter().map(|name| name.to_ascii_uppercase()).collect();
-        let mut touched: Vec<String> = cache
-            .defns
-            .keys()
-            .filter(|name| {
-                changed_upper.contains(name.as_str())
-                    || changed_upper.contains(&name.to_ascii_uppercase())
-            })
-            .cloned()
-            .collect();
+        // For the common small edit, scan `changed` case-insensitively in
+        // place: building the uppercase set (and uppercasing every defn key
+        // on a miss) allocated per key. Bulk changes keep the set path.
+        let mut touched: Vec<String> = if changed.len() <= 8 {
+            cache
+                .defns
+                .keys()
+                .filter(|name| changed.iter().any(|candidate| candidate.eq_ignore_ascii_case(name.as_str())))
+                .cloned()
+                .collect()
+        } else {
+            let changed_upper: HashSet<String> =
+                changed.iter().map(|name| name.to_ascii_uppercase()).collect();
+            cache
+                .defns
+                .keys()
+                .filter(|name| {
+                    changed_upper.contains(name.as_str())
+                        || changed_upper.contains(&name.to_ascii_uppercase())
+                })
+                .cloned()
+                .collect()
+        };
         let mut rebuilt = Vec::new();
         let mut removed = Vec::new();
         for name in touched.drain(..) {

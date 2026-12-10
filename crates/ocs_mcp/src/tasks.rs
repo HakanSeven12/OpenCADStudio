@@ -81,6 +81,11 @@ impl TaskStore {
         self.get_mut_at_for("stdio", id, now)
     }
 
+    /// Drop every task of `client` (its HTTP session expired).
+    pub(crate) fn remove_client(&mut self, client: &str) {
+        self.tasks.retain(|stored| stored.client != client);
+    }
+
     pub(crate) fn get_mut_for(&mut self, client: &str, id: &str) -> Option<&mut McpTask> {
         self.get_mut_at_for(client, id, Instant::now())
     }

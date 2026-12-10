@@ -15,7 +15,7 @@ use crate::agent_sync::sync_agent_tool_schemas;
 use crate::bridge::GuiClient;
 use crate::config::McpConfig;
 use crate::protocol::{handle_message_for, rpc_error};
-use crate::pump::{CancelPump, Inbound, NotificationHub, write_stdout_line};
+use crate::pump::{CancelPump, ExpiredClients, Inbound, NotificationHub, write_stdout_line};
 use crate::resources::ResourceStore;
 use crate::tasks::TaskStore;
 use crate::util::{exe_fingerprint, exe_superseded};
@@ -51,6 +51,7 @@ impl Server {
         rx: Receiver<Result<Inbound, String>>,
         hub: NotificationHub,
         config: McpConfig,
+        expired_clients: ExpiredClients,
     ) -> Server {
         Server {
             config,
@@ -62,8 +63,20 @@ impl Server {
                 backlog: VecDeque::new(),
                 outbox: VecDeque::new(),
                 hub,
+                expired_clients,
             },
         }
+    }
+
+    /// Drop one MCP client's retained state: stored tasks, cached
+    /// resources, and anything of its still queued in the pump. Called
+    /// by the loop when the HTTP transport reports the client's session
+    /// expired; stdio never expires, so its state is never evicted.
+    pub(crate) fn evict_client(&mut self, client: &str) {
+        self.tasks.remove_client(client);
+        self.resources.remove_client(client);
+        self.pump.outbox.retain(|(queued, _)| queued != client);
+        self.pump.backlog.retain(|inbound| inbound.client != client);
     }
 
     /// Answer one parsed JSON-RPC message for `client`.
@@ -132,6 +145,7 @@ pub fn run() {
             schema_sync: true,
         },
         NotificationHub::new(),
+        crate::pump::expired_clients_queue(),
     );
 }
 
@@ -141,8 +155,9 @@ pub(crate) fn serve_messages(
     rx: Receiver<Result<Inbound, String>>,
     policy: TransportPolicy,
     hub: NotificationHub,
+    expired_clients: ExpiredClients,
 ) {
-    let mut server = Server::new(rx, hub, McpConfig::snapshot());
+    let mut server = Server::new(rx, hub, McpConfig::snapshot(), expired_clients);
     if policy.schema_sync && schema_sync_enabled() && sync_agent_tool_schemas() {
         eprintln!("MCP agent schemas synchronized");
         if policy.exit_on_rebuild {
@@ -171,6 +186,9 @@ pub(crate) fn serve_messages(
         // ordering means a rebuild never fails a call that is already running.
         let superseded = policy.exit_on_rebuild && exe_superseded(&exe_stamp);
         let client = inbound.client.clone();
+        for expired in server.pump.take_expired_clients() {
+            server.evict_client(&expired);
+        }
         if superseded {
             server.pump.notify(
                 &client,

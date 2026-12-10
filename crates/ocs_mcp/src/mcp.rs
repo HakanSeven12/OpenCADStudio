@@ -130,6 +130,7 @@ mod tests {
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
             hub: NotificationHub::new(),
+            expired_clients: crate::pump::expired_clients_queue(),
         }
     }
 
@@ -851,6 +852,7 @@ mod tests {
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
             hub: hub.clone(),
+            expired_clients: crate::pump::expired_clients_queue(),
         };
         pump.notify("http-1", json!({"n": 1}));
         pump.notify("stdio", json!({"n": 2}));
@@ -965,6 +967,7 @@ mod tests {
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
             hub: NotificationHub::new(),
+            expired_clients: crate::pump::expired_clients_queue(),
         };
         tx.send(Err("boom".to_string())).unwrap();
         assert!(pump.next().is_none());
@@ -973,6 +976,37 @@ mod tests {
         assert_eq!(drained[0]["method"], "notifications/message");
         assert_eq!(drained[0]["params"]["level"], "error");
         assert!(drained[0]["params"]["data"].as_str().unwrap().contains("boom"));
+    }
+
+    #[test]
+    fn server_evicts_an_expired_clients_state() {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let mut server = Server::new(
+            rx,
+            NotificationHub::new(),
+            McpConfig::snapshot(),
+            crate::pump::expired_clients_queue(),
+        );
+        server.tasks.insert_for("http-1", stub_task("t1"));
+        server.tasks.insert_for("stdio", stub_task("t2"));
+        server
+            .resources
+            .for_client("http-1")
+            .insert("s1", "h1", "eA==".into(), 2, json!({}));
+        server
+            .resources
+            .for_client("stdio")
+            .insert("s1", "h2", "eA==".into(), 2, json!({}));
+        server.pump.notify("http-1", json!({"n": 1}));
+        server.pump.notify("stdio", json!({"n": 2}));
+
+        server.evict_client("http-1");
+
+        assert!(server.tasks.get_mut_for("http-1", "t1").is_none());
+        assert!(server.tasks.get_mut_for("stdio", "t2").is_some());
+        assert!(server.resources.of_client("http-1").is_none());
+        assert!(server.resources.of_client("stdio").is_some());
+        assert_eq!(server.pump.drain_outbox(), vec![json!({"n": 2})]);
     }
 
     fn modern_params() -> Value {
@@ -3324,7 +3358,7 @@ mod dispatcher_tests {
     #[test]
     fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new(), hub: NotificationHub::new() };
+        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new(), hub: NotificationHub::new(), expired_clients: crate::pump::expired_clients_queue() };
         let (reply, answered) = std::sync::mpsc::channel();
         tx.send(Ok(Inbound {
             line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),

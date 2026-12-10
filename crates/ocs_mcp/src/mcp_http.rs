@@ -32,7 +32,7 @@
 //!   cross-site form or "simple" request cannot send without a CORS preflight.
 
 use crate::mcp::Inbound;
-use crate::pump::NotificationHub;
+use crate::pump::{ExpiredClients, NotificationHub, expired_clients_queue};
 use ocs_io::http::{IDLE_TIMEOUT, MAX_BODY};
 use ocs_io::io::connection_workers::ConnectionWorkers;
 use serde_json::{json, Value};
@@ -110,16 +110,21 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
     let (inbox, messages) = std::sync::mpsc::channel();
     let sessions: Arc<Mutex<HashMap<String, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
     let hub = NotificationHub::new();
+    let expired_clients = expired_clients_queue();
     let hub_thread = hub.clone();
+    let expired_thread = expired_clients.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (gate, inbox, sessions, hub) = (
+            let (gate, inbox, sessions, hub, expired) = (
                 Arc::clone(&gate),
                 inbox.clone(),
                 Arc::clone(&sessions),
                 hub_thread.clone(),
+                expired_thread.clone(),
             );
-            workers.try_execute(move || serve_connection(stream, &gate, &inbox, &sessions, &hub));
+            workers.try_execute(move || {
+                serve_connection(stream, &gate, &inbox, &sessions, &hub, &expired)
+            });
         }
     });
     crate::mcp::serve_messages(
@@ -129,6 +134,7 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
             schema_sync: true,
         },
         hub,
+        expired_clients,
     );
     0
 }
@@ -268,6 +274,7 @@ fn serve_connection(
     inbox: &Sender<Result<Inbound, String>>,
     sessions: &Mutex<HashMap<String, Instant>>,
     hub: &NotificationHub,
+    expired_clients: &ExpiredClients,
 ) {
     let _ = stream.set_write_timeout(Some(IDLE_TIMEOUT));
     let request = match read_request(&mut stream) {
@@ -281,7 +288,7 @@ fn serve_connection(
     // GET opens the server-to-client event stream (or is refused there);
     // it never carries a message for the loop.
     if request.method == "GET" {
-        serve_sse(stream, gate, &request, sessions, hub);
+        serve_sse(stream, gate, &request, sessions, hub, expired_clients);
         return;
     }
     // A request that carries a message needs an MCP session; the others
@@ -289,7 +296,7 @@ fn serve_connection(
     let session = if request.body.is_empty() {
         String::new()
     } else {
-        match session_for(&request, sessions, hub) {
+        match session_for(&request, sessions, hub, expired_clients) {
             Ok(session) => session,
             Err((status, reason)) => {
                 let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
@@ -316,6 +323,7 @@ fn serve_sse(
     request: &HttpRequest,
     sessions: &Mutex<HashMap<String, Instant>>,
     hub: &NotificationHub,
+    expired_clients: &ExpiredClients,
 ) {
     if let Some((status, reason)) = gate.refusal(request) {
         let extra = if status == 401 { ASK_BEARER } else { NO_HEADERS };
@@ -339,7 +347,7 @@ fn serve_sse(
         let _ = write_response(&mut stream, 404, &json!({"error": "not found"}), NO_HEADERS);
         return;
     }
-    let session = match session_for(request, sessions, hub) {
+    let session = match session_for(request, sessions, hub, expired_clients) {
         Ok(session) => session,
         Err((status, reason)) => {
             let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
@@ -398,15 +406,26 @@ fn session_for(
     request: &HttpRequest,
     sessions: &Mutex<HashMap<String, Instant>>,
     hub: &NotificationHub,
+    expired_clients: &ExpiredClients,
 ) -> Result<String, (u16, &'static str)> {
     let now = Instant::now();
     // Prune expired ids so a long-lived server does not accumulate them,
-    // and cascade the pruning to retained notification history.
+    // cascade the pruning to retained notification history, and queue
+    // the ids for the loop to evict the clients' tasks/resources.
     {
         let mut sessions = sessions.lock().unwrap();
-        sessions.retain(|_, seen| now.duration_since(*seen) < SESSION_TTL);
+        let mut expired = Vec::new();
+        sessions.retain(|id, seen| {
+            let live = now.duration_since(*seen) < SESSION_TTL;
+            if !live {
+                expired.push(id.clone());
+            }
+            live
+        });
         let keep: HashSet<String> = sessions.keys().cloned().collect();
         hub.retain(&keep);
+        drop(sessions);
+        expired_clients.lock().unwrap().extend(expired);
     }
     if let Some(id) = request.headers("mcp-session-id").first() {
         let mut sessions = sessions.lock().unwrap();
@@ -652,7 +671,8 @@ mod tests {
         let raw = raw.replacen("\r\n", "\r\nMcp-Session-Id: test-session\r\n", 1);
         client.write_all(raw.as_bytes()).unwrap();
         let hub = NotificationHub::new();
-        serve_connection(server, gate, &inbox, &sessions, &hub);
+        let expired = expired_clients_queue();
+        serve_connection(server, gate, &inbox, &sessions, &hub, &expired);
         drop(inbox);
         let mut answer = String::new();
         client
@@ -719,16 +739,19 @@ mod tests {
         let gate = Arc::new(gate(None));
         let (handles_tx, handles_rx) = std::sync::mpsc::channel();
         let accept_hub = hub.clone();
+        let expired = expired_clients_queue();
+        let accept_expired = expired.clone();
         let acceptor = std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (gate, inbox, sessions, hub) = (
+                let (gate, inbox, sessions, hub, expired) = (
                     Arc::clone(&gate),
                     inbox.clone(),
                     Arc::clone(&sessions),
                     accept_hub.clone(),
+                    accept_expired.clone(),
                 );
                 let _ = handles_tx.send(std::thread::spawn(move || {
-                    serve_connection(stream, &gate, &inbox, &sessions, &hub)
+                    serve_connection(stream, &gate, &inbox, &sessions, &hub, &expired)
                 }));
             }
         });
@@ -1028,30 +1051,36 @@ mod parser_properties {
     fn a_session_is_issued_on_initialize_and_required_after() {
         let sessions = Mutex::new(HashMap::new());
         let hub = NotificationHub::new();
+        let expired = expired_clients_queue();
         let initialize = request_with(&[], r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
-        let id = session_for(&initialize, &sessions, &hub).expect("initialize gets a session");
+        let id = session_for(&initialize, &sessions, &hub, &expired).expect("initialize gets a session");
         assert_eq!(id.len(), 32);
 
         let again = request_with(
             &[("mcp-session-id", id.as_str())],
             r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#,
         );
-        assert_eq!(session_for(&again, &sessions, &hub).unwrap(), id);
+        assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap(), id);
 
         let bare = request_with(&[], r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#);
-        assert_eq!(session_for(&bare, &sessions, &hub).unwrap_err().0, 400);
+        assert_eq!(session_for(&bare, &sessions, &hub, &expired).unwrap_err().0, 400);
 
         let unknown = request_with(
             &[("mcp-session-id", "never-issued")],
             r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#,
         );
-        assert_eq!(session_for(&unknown, &sessions, &hub).unwrap_err().0, 404);
+        assert_eq!(session_for(&unknown, &sessions, &hub, &expired).unwrap_err().0, 404);
 
         // An id idle past the TTL is pruned and no longer accepted.
         sessions
             .lock()
             .unwrap()
             .insert(id.clone(), Instant::now() - SESSION_TTL - Duration::from_secs(1));
-        assert_eq!(session_for(&again, &sessions, &hub).unwrap_err().0, 404);
+        assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap_err().0, 404);
+        // The expired id was queued for the loop's state eviction.
+        assert_eq!(
+            expired.lock().unwrap().iter().cloned().collect::<Vec<_>>(),
+            vec![id.clone()]
+        );
     }
 }

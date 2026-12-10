@@ -146,11 +146,20 @@ impl NotificationHub {
 /// (and by waits) between responses. stdio notifications are written to
 /// stdout; HTTP ones are routed through [`NotificationHub`] to the
 /// session's SSE stream.
+/// HTTP session ids the transport has expired and the loop has not yet
+/// evicted state for. Connection threads push; the loop drains.
+pub(crate) type ExpiredClients = Arc<Mutex<VecDeque<String>>>;
+
+pub(crate) fn expired_clients_queue() -> ExpiredClients {
+    Arc::new(Mutex::new(VecDeque::new()))
+}
+
 pub(crate) struct CancelPump {
     pub(crate) rx: Receiver<Result<Inbound, String>>,
     pub(crate) backlog: VecDeque<Inbound>,
     pub(crate) outbox: VecDeque<(String, Value)>,
     pub(crate) hub: NotificationHub,
+    pub(crate) expired_clients: ExpiredClients,
 }
 
 pub(crate) enum PumpEvent {
@@ -178,6 +187,12 @@ impl CancelPump {
             }
         }
         stdio
+    }
+
+    /// Take the expired-client ids queued by the HTTP transport since
+    /// the last drain (in expiry order).
+    pub(crate) fn take_expired_clients(&mut self) -> Vec<String> {
+        self.expired_clients.lock().unwrap().drain(..).collect()
     }
 
     pub(crate) fn next(&mut self) -> Option<Inbound> {

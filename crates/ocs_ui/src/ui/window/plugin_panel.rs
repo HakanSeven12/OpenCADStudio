@@ -1634,6 +1634,16 @@ fn empty_host_table_view() -> &'static HostTableViewState {
 /// by the host, another column reaches the panel's owner as a `table_edit`
 /// action. A draft never commits by itself: leaving the cell drops it.
 /// Shared by the palette-style panel view and the form-style renderer.
+/// What a value cell of a host-paged table shows: the text typed in the
+/// cell while there is one, else the value the host served for it. A commit
+/// reads the typed text only, so an untouched cell commits nothing.
+fn cell_shown(drafts: &HashMap<String, String>, draft_key: &str, served: &str) -> String {
+    drafts
+        .get(draft_key)
+        .cloned()
+        .unwrap_or_else(|| served.to_owned())
+}
+
 pub(crate) fn host_paged_table_body<'a>(
     panel_id: &str,
     id: &str,
@@ -1749,7 +1759,7 @@ pub(crate) fn host_paged_table_body<'a>(
                 .into()
             } else {
                 let draft_key = format!("{r_idx}:{c_idx}");
-                let draft = state.drafts.get(&draft_key).cloned().unwrap_or_default();
+                let draft = cell_shown(&state.drafts, &draft_key, cell_text);
                 let (pid_input, tid_input) = (pid.clone(), tid.clone());
                 let (pid_submit, tid_submit) = (pid, tid);
                 let mut field = text_input("", draft.as_str())
@@ -2009,6 +2019,18 @@ pub enum PluginPanelMsg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A value cell of a host-paged table: the served value shows until the
+    /// user types in the cell, then the typed text.
+    #[test]
+    fn a_value_cell_shows_the_served_value_until_it_is_typed_in() {
+        let mut drafts = HashMap::new();
+        assert_eq!(cell_shown(&drafts, "1:0", "100.000"), "100.000");
+        assert_eq!(cell_shown(&drafts, "1:0", ""), "");
+        drafts.insert("1:0".to_string(), "2".to_string());
+        assert_eq!(cell_shown(&drafts, "1:0", "100.000"), "2");
+        assert_eq!(cell_shown(&drafts, "2:0", "200.000"), "200.000");
+    }
 
     fn text_control(id: &str, default: &str) -> DialogControl {
         DialogControl::Text {

@@ -627,6 +627,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// vl-file-systime gives the file's local modification time as the
+    /// reference lists it, (year month day-of-week day hours minutes seconds),
+    /// not a count of seconds.
+    #[test]
+    fn vl_file_systime_lists_the_modification_time() {
+        let mut env = create_default_env();
+        let path =
+            std::env::temp_dir().join(format!("ocs-lisp-systime-{}.txt", std::process::id()));
+        let file = std::fs::File::create(&path).unwrap();
+        // 2021-06-15 12:34:56 UTC, a Tuesday.
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_623_760_496);
+        file.set_modified(time).unwrap();
+        drop(file);
+        let name = path.to_string_lossy().replace('\\', "/");
+        let got = eval_str(&format!("(vl-file-systime \"{name}\")"), &mut env).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let parts: Vec<i64> = got
+            .to_vec()
+            .unwrap_or_else(|| panic!("not a list: {got}"))
+            .iter()
+            .map(|v| match v {
+                Value::Int(n) => *n,
+                other => panic!("not an integer: {other} in {got}"),
+            })
+            .collect();
+        // Every time zone has it on Tuesday June 15 or Wednesday June 16, at 56 seconds.
+        assert_eq!(parts.len(), 7, "{got}");
+        assert_eq!((parts[0], parts[1], parts[6]), (2021, 6, 56), "{got}");
+        assert!(matches!((parts[2], parts[3]), (2, 15) | (3, 16)), "{got}");
+        assert!(
+            (0..24).contains(&parts[4]) && (0..60).contains(&parts[5]),
+            "{got}"
+        );
+        assert_eq!(
+            eval_str(&format!("(vl-file-systime \"{name}\")"), &mut env).unwrap(),
+            Value::Nil
+        );
+    }
+
     #[test]
     fn test_geometry_math() {
         let mut env = create_default_env();

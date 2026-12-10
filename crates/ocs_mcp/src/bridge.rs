@@ -31,7 +31,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -50,7 +50,10 @@ pub(crate) trait BridgeTransport {
     ) -> Result<Value, CallError>;
 }
 
-/// The current transport: one bounded request per connection.
+/// The one-shot transport: one bounded request per connection. The
+/// session client itself reuses a persistent connection (see
+/// `GuiClient::exchange_persistent`); this remains for probe/dismiss
+/// one-offs that must not disturb it.
 #[allow(dead_code)]
 pub(crate) struct TcpBridge;
 
@@ -96,6 +99,17 @@ pub(crate) struct GuiClient {
     /// GUI request ids dismissed by cancel/timeout: late completions and
     /// re-polls answer `cancelled` without touching the GUI. Capped.
     pub(crate) dismissed: VecDeque<String>,
+    /// The reused bridge connection, opened lazily on first use and
+    /// dropped (then re-opened) on any transport failure.
+    pub(crate) conn: Option<PersistentConn>,
+}
+
+/// One persistent editor connection: requests marked `"persistent": true`
+/// in `bridge_wire` keep it open across calls; an older editor answers
+/// and closes, which the client treats as a reconnect-and-resend.
+pub(crate) struct PersistentConn {
+    pub(crate) writer: TcpStream,
+    pub(crate) reader: BufReader<TcpStream>,
 }
 
 
@@ -115,11 +129,7 @@ pub(crate) struct BatchExecution {
 }
 
 
-pub(crate) fn exchange(
-    descriptor: &Descriptor,
-    request: Value,
-    timeout: Duration,
-) -> Result<Value, CallError> {
+fn bridge_wire(descriptor: &Descriptor, request: Value, persistent: bool) -> Result<Vec<u8>, CallError> {
     let mut object = request
         .as_object()
         .cloned()
@@ -130,14 +140,22 @@ pub(crate) fn exchange(
         Value::String(descriptor.session_id.clone()),
     );
     object.insert("protocol".into(), Value::from(1));
+    if persistent {
+        // Ask the editor to keep this connection for the next request
+        // (older editors answer and close anyway; the client reconnects).
+        object.insert("persistent".into(), Value::Bool(true));
+    }
     let mut wire = serde_json::to_vec(&Value::Object(object)).map_err(CallError::infra)?;
     wire.push(b'\n');
     if wire.len() > MAX_REQUEST {
         // Caller-caused (batch too big): model-actionable, stays Tool.
         return Err("Request exceeds 1 MiB".to_string().into());
     }
+    Ok(wire)
+}
 
-    let mut stream = TcpStream::connect_timeout(
+fn connect_bridge(descriptor: &Descriptor, timeout: Duration) -> Result<TcpStream, CallError> {
+    let stream = TcpStream::connect_timeout(
         &SocketAddr::from(([127, 0, 0, 1], descriptor.port)),
         timeout,
     )
@@ -152,14 +170,58 @@ pub(crate) fn exchange(
     stream
         .set_write_timeout(Some(timeout))
         .map_err(CallError::infra)?;
-    stream.write_all(&wire).map_err(CallError::infra)?;
+    Ok(stream)
+}
 
-    let mut response = String::new();
-    BufReader::new(stream)
-        .take(MAX_RESPONSE + 1)
-        .read_to_string(&mut response)
-        .map_err(CallError::infra)?;
-    if response.is_empty() || response.len() as u64 > MAX_RESPONSE {
+/// Read one newline-terminated reply line, capped at [`MAX_RESPONSE`]
+/// bytes (the cap the old read-to-EOF path enforced with `take`). An
+/// empty return is EOF before any byte. Bytes are accumulated raw and
+/// decoded once, so chunk boundaries cannot split a UTF-8 sequence.
+fn read_reply_line(reader: &mut BufReader<TcpStream>) -> Result<String, CallError> {
+    use std::io::BufRead as _;
+    let mut bytes: Vec<u8> = Vec::new();
+    loop {
+        let available = reader.fill_buf().map_err(CallError::infra)?;
+        if available.is_empty() {
+            break;
+        }
+        match available.iter().position(|byte| *byte == b'\n') {
+            Some(pos) => {
+                bytes.extend_from_slice(&available[..=pos]);
+                reader.consume(pos + 1);
+                break;
+            }
+            None => {
+                bytes.extend_from_slice(available);
+                let consumed = available.len();
+                reader.consume(consumed);
+                if bytes.len() as u64 > MAX_RESPONSE {
+                    return Err(CallError::infra(
+                        "No valid OCS response; query request_id before retrying a mutation",
+                    ));
+                }
+            }
+        }
+    }
+    if bytes.len() as u64 > MAX_RESPONSE {
+        return Err(CallError::infra(
+            "No valid OCS response; query request_id before retrying a mutation",
+        ));
+    }
+    String::from_utf8(bytes).map_err(CallError::infra)
+}
+
+pub(crate) fn exchange(
+    descriptor: &Descriptor,
+    request: Value,
+    timeout: Duration,
+) -> Result<Value, CallError> {
+    let wire = bridge_wire(descriptor, request, false)?;
+    let mut stream = connect_bridge(descriptor, timeout)?;
+    stream.write_all(&wire).map_err(CallError::infra)?;
+    let mut reader = BufReader::new(stream);
+    let response = read_reply_line(&mut reader)?;
+    if response.is_empty() {
         return Err(CallError::infra(
             "No valid OCS response; query request_id before retrying a mutation",
         ));
@@ -476,6 +538,7 @@ impl GuiClient {
             batches: VecDeque::new(),
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
+            conn: None,
         })
     }
 
@@ -528,6 +591,63 @@ impl GuiClient {
         };
         crate::mcp_managed::guard(mode, request, &client_id, &mut read)
             .map_err(|error| CallError::Tool(format!("managed mode: {error}")))
+    }
+
+    /// One request over the reused session connection. A transport
+    /// failure drops the connection and resends once on a fresh one:
+    /// safe because mutations carry the request_id the editor dedupes
+    /// on, and reads/captures are repeatable.
+    pub(crate) fn exchange_persistent(
+        &mut self,
+        request: Value,
+        timeout: Duration,
+    ) -> Result<Value, CallError> {
+        let wire = bridge_wire(&self.descriptor, request, true)?;
+        let mut last_error: Option<CallError> = None;
+        for _attempt in 0..2 {
+            if self.conn.is_none() {
+                match connect_bridge(&self.descriptor, timeout) {
+                    Ok(stream) => {
+                        let writer = match stream.try_clone() {
+                            Ok(writer) => writer,
+                            Err(error) => {
+                                return Err(CallError::infra(error.to_string()));
+                            }
+                        };
+                        self.conn = Some(PersistentConn {
+                            writer,
+                            reader: BufReader::new(stream),
+                        });
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            let conn = self.conn.as_mut().expect("connection opened above");
+            let _ = conn.writer.set_read_timeout(Some(timeout));
+            let _ = conn.writer.set_write_timeout(Some(timeout));
+            let outcome = (|| -> Result<Value, CallError> {
+                conn.writer.write_all(&wire).map_err(CallError::infra)?;
+                let line = read_reply_line(&mut conn.reader)?;
+                if line.is_empty() {
+                    return Err(CallError::infra(
+                        "No valid OCS response; query request_id before retrying a mutation",
+                    ));
+                }
+                serde_json::from_str(line.trim_end()).map_err(CallError::infra)
+            })();
+            match outcome {
+                Ok(value) => return Ok(value),
+                Err(error @ CallError::Infra(_)) => {
+                    self.conn = None;
+                    last_error = Some(error);
+                }
+                Err(error) => {
+                    self.conn = None;
+                    return Err(error);
+                }
+            }
+        }
+        Err(last_error.expect("two attempts both failed with infra errors"))
     }
 
     pub(crate) fn request(
@@ -602,11 +722,8 @@ impl GuiClient {
                 }
             }
         }
-        let mut response = exchange(
-            &self.descriptor,
-            Value::Object(object),
-            Duration::from_secs(15),
-        )?;
+        let mut response =
+            self.exchange_persistent(Value::Object(object), Duration::from_secs(15))?;
         let gui_id = request_id
             .as_ref()
             .and_then(Value::as_str)
@@ -636,8 +753,7 @@ impl GuiClient {
                 }
                 PumpEvent::Quiet => {}
             }
-            response = exchange(
-                &self.descriptor,
+            response = self.exchange_persistent(
                 json!({"op":"operation","request_id":request_id}),
                 Duration::from_secs(15),
             )?;

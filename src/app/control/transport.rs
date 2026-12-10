@@ -220,65 +220,83 @@ fn listen(sender: mpsc::Sender<Envelope>, headless: bool) -> std::io::Result<()>
     let _ = crate::mcp::sync_agent_tool_schemas();
     let workers = crate::io::connection_workers::ConnectionWorkers::new("ocs-control", 8)?;
     for stream in listener.incoming().flatten() {
-        // Replies are one-shot request/response lines: Nagle would hold each
+        // Replies are request/response lines: Nagle would hold each
         // reply's tail segment for the peer's delayed ACK (the bridge sends
         // nothing back until the full reply arrives). Disable coalescing on
         // both ends of the exchange.
         let _ = stream.set_nodelay(true);
         let mut sender = sender.clone();
         let token = token.clone();
-        workers.try_execute(move || {
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
-            let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
-            if let Ok(mut writer) = stream.try_clone() {
-                let mut reader = BufReader::new(DeadlineStream::new(
-                    stream,
-                    Instant::now() + Duration::from_secs(15),
-                ));
-                // One bounded request per connection; operation polling reconnects.
-                let mut line = String::new();
-                if read_line_capped(&mut reader, &mut line, 1_048_576)
-                    .is_ok_and(|n| n > 0 && line.ends_with('\n'))
-                {
-                    if let Ok(mut request) = serde_json::from_str::<Value>(&line) {
-                        if request["token"]
-                            .as_str()
-                            .is_some_and(|presented| {
-                                crate::rest::constant_time_eq(presented.as_bytes(), token.as_bytes())
-                            })
-                        {
-                            if let Some(object) = request.as_object_mut() {
-                                object.remove("token");
-                            }
-                            let (reply, response) = std::sync::mpsc::channel();
-                            let result = if sender
-                                .try_send(Envelope {
-                                    request,
-                                    reply: Reply::Native(reply),
-                                })
-                                .is_ok()
-                            {
-                                response.recv_timeout(Duration::from_secs(15)).unwrap_or_else(|_| json!({"ok":false,"code":"response_timeout","error":"Query operation status with the same request_id; execution may continue."}))
-                            } else {
-                                json!({"ok":false,"code":"busy","error":"GUI queue full"})
-                            };
-                            // write_fmt streams a Value Display token by
-                            // token: one unbuffered TCP syscall per JSON
-                            // token (tens of thousands for a records reply,
-                            // ~20 us each on loopback = the dominant ocs_read
-                            // cost). Serialize once, write once; the bytes
-                            // are identical (Value's Display == to_string).
-                            let mut reply_line = result.to_string();
-                            reply_line.push('\n');
-                            let _ = writer.write_all(reply_line.as_bytes());
-                        }
-                    }
-                }
-            }
-        });
+        workers.try_execute(move || serve_stream(stream, &mut sender, &token));
     }
     let _ = std::fs::remove_file(path);
     Ok(())
+}
+
+/// Serve one bridge connection: a sequence of bounded request lines, one
+/// reply line each. The connection stays open across requests only when
+/// the peer marks them `"persistent": true` (the current bridge does, and
+/// reuses one connection per session); an unmarked request is answered
+/// and the connection closes, which is what older bridges expect — they
+/// read replies to EOF. Either way the 15 s read deadline bounds each
+/// line, so an idle connection is dropped and the peer reconnects.
+fn serve_stream(stream: std::net::TcpStream, sender: &mut mpsc::Sender<Envelope>, token: &str) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    loop {
+        let Ok(reader_stream) = stream.try_clone() else {
+            break;
+        };
+        let mut reader = BufReader::new(DeadlineStream::new(
+            reader_stream,
+            Instant::now() + Duration::from_secs(15),
+        ));
+        let mut line = String::new();
+        if !read_line_capped(&mut reader, &mut line, 1_048_576)
+            .is_ok_and(|n| n > 0 && line.ends_with('\n'))
+        {
+            break;
+        }
+        let Ok(mut request) = serde_json::from_str::<Value>(&line) else {
+            break;
+        };
+        if !request["token"]
+            .as_str()
+            .is_some_and(|presented| crate::rest::constant_time_eq(presented.as_bytes(), token.as_bytes()))
+        {
+            break;
+        }
+        let persistent = request["persistent"].as_bool() == Some(true);
+        if let Some(object) = request.as_object_mut() {
+            object.remove("token");
+            object.remove("persistent");
+        }
+        let (reply, response) = std::sync::mpsc::channel();
+        let result = if sender
+            .try_send(Envelope {
+                request,
+                reply: Reply::Native(reply),
+            })
+            .is_ok()
+        {
+            response.recv_timeout(Duration::from_secs(15)).unwrap_or_else(|_| json!({"ok":false,"code":"response_timeout","error":"Query operation status with the same request_id; execution may continue."}))
+        } else {
+            json!({"ok":false,"code":"busy","error":"GUI queue full"})
+        };
+        // write_fmt streams a Value Display token by token: one unbuffered
+        // TCP syscall per JSON token (tens of thousands for a records
+        // reply, ~20 us each on loopback = the dominant ocs_read cost).
+        // Serialize once, write once; the bytes are identical (Value's
+        // Display == to_string).
+        let mut reply_line = result.to_string();
+        reply_line.push('\n');
+        if writer.write_all(reply_line.as_bytes()).is_err() || !persistent {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -296,6 +314,55 @@ mod tests {
             reply: Reply::Native(reply),
         };
         (HeadlessEvent::Request(envelope), answer)
+    }
+
+    #[test]
+    fn persistent_stream_answers_marked_requests_then_closes_on_unmarked() {
+        use super::serve_stream;
+        use crate::app::control::ReplySend;
+        use iced::futures::{StreamExt, channel::mpsc};
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (mut sender, mut receiver) = mpsc::channel::<Envelope>(32);
+        let echo = std::thread::spawn(move || {
+            iced::futures::executor::block_on(async {
+                while let Some(envelope) = receiver.next().await {
+                    // The wire-only keys never reach the dispatcher.
+                    assert!(envelope.request.get("token").is_none());
+                    assert!(envelope.request.get("persistent").is_none());
+                    let op = envelope.request["op"].clone();
+                    envelope.reply.send(serde_json::json!({"ok": true, "op": op}));
+                }
+            });
+        });
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            serve_stream(stream, &mut sender, "tok");
+        });
+        let mut client = std::net::TcpStream::connect(addr).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        for (line, expect_op) in [
+            (r#"{"token":"tok","persistent":true,"op":"hello"}"#, "hello"),
+            (r#"{"token":"tok","persistent":true,"op":"state"}"#, "state"),
+            (r#"{"token":"tok","op":"state"}"#, "state"),
+        ] {
+            client.write_all(format!("{line}\n").as_bytes()).unwrap();
+            let mut reply = String::new();
+            reader.read_line(&mut reply).unwrap();
+            assert!(reply.contains("\"ok\":true"), "{reply}");
+            assert!(reply.contains(&format!("\"op\":\"{expect_op}\"")), "{reply}");
+        }
+        // The unmarked request closed the connection after its reply.
+        let mut extra = String::new();
+        assert_eq!(reader.read_line(&mut extra).unwrap(), 0);
+        drop(reader);
+        drop(client);
+        server.join().unwrap();
+        echo.join().unwrap();
     }
 
     #[test]

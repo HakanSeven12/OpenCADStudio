@@ -580,6 +580,7 @@ mod tests {
             batches: VecDeque::new(),
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
+            conn: None,
         };
         let mut clients = HashMap::new();
         clients.insert("session-1".into(), client("session-1"));
@@ -904,6 +905,7 @@ mod tests {
                 batches: VecDeque::new(),
                 inflight: HashMap::new(),
                 dismissed: VecDeque::new(),
+                conn: None,
             },
         );
         let mut task = stub_task("t-progress");
@@ -1007,6 +1009,99 @@ mod tests {
         assert!(server.resources.of_client("http-1").is_none());
         assert!(server.resources.of_client("stdio").is_some());
         assert_eq!(server.pump.drain_outbox(), vec![json!({"n": 2})]);
+    }
+
+    #[test]
+    fn gui_client_reuses_one_connection_across_requests() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = accepted_tx.send(());
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                stream
+                    .write_all(b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":1}}\n")
+                    .unwrap();
+            }
+        });
+        let mut gui = GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        for _ in 0..2 {
+            let reply = gui
+                .request(json!({"op": "state"}), 0.0, &mut detached_pump(), None)
+                .unwrap();
+            assert_eq!(reply["status"], "completed");
+        }
+        // One accepted connection served both requests.
+        accepted_rx.recv().unwrap();
+        assert!(accepted_rx.try_recv().is_err());
+        drop(gui);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn gui_client_reconnects_when_the_editor_closes_the_connection() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            // Each connection answers exactly one request, then closes —
+            // the pre-persistence editor shape.
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = accepted_tx.send(());
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                stream
+                    .write_all(b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":1}}\n")
+                    .unwrap();
+            }
+        });
+        let mut gui = GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        for _ in 0..2 {
+            let reply = gui
+                .request(json!({"op": "state"}), 0.0, &mut detached_pump(), None)
+                .unwrap();
+            assert_eq!(reply["status"], "completed");
+        }
+        assert!(accepted_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert!(accepted_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        drop(gui);
+        server.join().unwrap();
     }
 
     fn modern_params() -> Value {
@@ -1184,6 +1279,7 @@ mod tests {
                 batches: VecDeque::new(),
                 inflight: HashMap::new(),
                 dismissed: VecDeque::new(),
+                conn: None,
             },
         );
         let mut task = stub_task("t-fast");
@@ -2540,6 +2636,7 @@ mod tests {
             client_id: "test".into(),
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
+            conn: None,
             batches: VecDeque::from([BatchExecution {
                 client: "stdio".into(),
                 id: "binding-test".into(),
@@ -2676,6 +2773,7 @@ mod tests {
                 batches: VecDeque::new(),
                 inflight: HashMap::new(),
                 dismissed: VecDeque::new(),
+                conn: None,
             },
         );
         clients.get_mut("s1").unwrap().batches.push_back(batch);

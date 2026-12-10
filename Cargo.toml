@@ -600,6 +600,10 @@ harness = false
 name = "hatch_spans_sort"
 harness = false
 
+[[bench]]
+name = "properties_attr_key"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

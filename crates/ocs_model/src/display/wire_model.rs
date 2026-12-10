@@ -1028,6 +1028,22 @@ impl WireName {
             Self::Shared(text) => text,
         }
     }
+
+    /// `prefix` + this name, built directly in the inline representation
+    /// when it fits — no intermediate heap `String` (the preview-transform
+    /// path pays one per wire per pointer move otherwise).
+    pub fn prefixed(&self, prefix: &str) -> Self {
+        let text = self.as_str();
+        let total = prefix.len() + text.len();
+        if total <= WIRE_NAME_INLINE {
+            let mut bytes = [0; WIRE_NAME_INLINE];
+            bytes[..prefix.len()].copy_from_slice(prefix.as_bytes());
+            bytes[prefix.len()..total].copy_from_slice(text.as_bytes());
+            Self::Inline(total as u8, bytes)
+        } else {
+            format!("{prefix}{text}").into()
+        }
+    }
 }
 
 impl Default for WireName {
@@ -1416,7 +1432,7 @@ impl WireModel {
     /// is shared; a block placement that moves it copies it on the first write.
     pub fn clone_with_name(&self, name: &str) -> Self {
         Self {
-            name: name.to_string().into(),
+            name: name.into(),
             effective_layer: self.effective_layer.clone(),
             block_member: self.block_member,
             point_marker: self.point_marker.clone(),
@@ -1515,7 +1531,7 @@ impl WireModel {
     /// Return a clone with every point translated by `delta`.
     pub fn translated(&self, delta: glam::Vec3) -> Self {
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name).into();
+        out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
         {
@@ -1544,7 +1560,7 @@ impl WireModel {
     /// Tangent geometry is dropped; a preview is not snapped to.
     pub fn mapped(&self, map: impl Fn(glam::DVec3) -> glam::DVec3) -> Self {
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name).into();
+        out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
         {
@@ -1585,7 +1601,7 @@ impl WireModel {
         let rotation = glam::Quat::from_axis_angle(axis.normalize_or_zero(), angle_rad);
         let (s, c) = angle_rad.sin_cos();
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name).into();
+        out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
         for p in &mut out.points {
@@ -1633,7 +1649,7 @@ impl WireModel {
     /// Uniform preview scaling without rounding a world-space base to f32.
     pub fn scaled_precise(&self, center: glam::DVec3, factor: f64) -> Self {
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name).into();
+        out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
         if let Some(marker) = out.point_marker.as_deref().copied() {
@@ -1691,7 +1707,7 @@ impl WireModel {
             .cross(working_normal.normalize_or_zero())
             .normalize_or_zero();
         let mut out = self.clone();
-        out.name = format!("preview_{}", self.name).into();
+        out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
         if plane_normal.length_squared() < 1e-12 {

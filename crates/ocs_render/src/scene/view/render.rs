@@ -6630,11 +6630,22 @@ impl Scene {
         {
             Arc::new(Vec::new())
         } else {
+            // Exact capacity over every source extended below (the previous
+            // estimate counted only three of them, so the Vec regrew).
             let mut v: Vec<WireModel> = Vec::with_capacity(
-                command_preview.len()
+                usize::from(interim_wire.is_some())
+                    + command_preview.len()
                     + self.highlights.constraint_hover_wires.len()
+                    + self.highlights.ducs_face_wires.len()
+                    + self.highlights.part_hover_wires.len()
+                    + self.highlights.picked_face_wires.len()
+                    + self.highlights.cv_net_wires.values().map(Vec::len).sum::<usize>()
                     + cloud_2d_wires.len()
-                    + 1,
+                    + self.previews.temp_graphics.len()
+                    + self.previews.kept_temp_graphics.len()
+                    + self.previews.plugin_overlays.len()
+                    + indicator_wires.len()
+                    + other_scale_wires.len(),
             );
             if let Some(iw) = interim_wire {
                 v.push(iw.clone());
@@ -6660,8 +6671,15 @@ impl Scene {
         };
         // What a command points at goes to the halo mask, the rest is drawn.
         let halo_wires = if preview_wires.iter().any(WireModel::is_halo) {
+            // Partition by move: the Arc above is a fresh local allocation,
+            // so try_unwrap succeeds and no wire is cloned a second time
+            // (the fallback clone only fires if it were ever shared).
+            let owned_wires: Vec<WireModel> = match Arc::try_unwrap(preview_wires) {
+                Ok(wires) => wires,
+                Err(shared) => (*shared).clone(),
+            };
             let (halo, drawn): (Vec<WireModel>, Vec<WireModel>) =
-                preview_wires.iter().cloned().partition(WireModel::is_halo);
+                owned_wires.into_iter().partition(WireModel::is_halo);
             preview_wires = Arc::new(drawn);
             Arc::new(halo)
         } else {

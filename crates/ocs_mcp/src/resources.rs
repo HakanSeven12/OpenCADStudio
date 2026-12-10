@@ -1,8 +1,8 @@
 //! What the server remembers per MCP client: captured snapshots, pyramid
 //! tiles and layout manifests, addressed by `cad://` URIs. Captures are
-//! never shared across clients. Retention is count-bounded
-//! ([`MAX_STORED_SNAPSHOTS`]/[`MAX_STORED_TILES`]); a byte budget can
-//! replace the counts here without touching callers.
+//! never shared across clients. Retention is bounded by count
+//! ([`MAX_STORED_SNAPSHOTS`]/[`MAX_STORED_TILES`]) and by bytes
+//! ([`MAX_SNAPSHOT_BYTES`]/[`MAX_TILE_BYTES`]), oldest-first either way.
 
 use crate::util::iso8601_now;
 use serde_json::{Value, json};
@@ -207,6 +207,14 @@ pub(crate) struct ClientResources {
 const MAX_STORED_SNAPSHOTS: usize = 32;
 const MAX_STORED_TILES: usize = 64;
 
+/// Per-client byte budgets, on top of the count caps above: the counts
+/// alone would let 32 full-size captures (each base64-inflated in memory)
+/// grow without bound in a long-lived HTTP server. Accounting uses the
+/// semantic `bytes_len` (stored base64 is ~4/3 of that, absorbed by the
+/// generous bound); eviction is oldest-first, exactly like the counts.
+const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
+const MAX_TILE_BYTES: usize = 256 * 1024 * 1024;
+
 impl ClientResources {
     pub(crate) fn insert(
         &mut self,
@@ -252,7 +260,36 @@ impl ClientResources {
         if update_latest {
             self.latest.insert(session_id.to_string(), uri.clone());
         }
+        self.evict_snapshots_to_budget();
         uri
+    }
+
+    /// Oldest-first eviction until the snapshots fit the byte budget.
+    /// A `latest` pointer to an evicted snapshot dangles harmlessly:
+    /// lookups go through `snapshots.get`, which then misses.
+    fn evict_snapshots_to_budget(&mut self) {
+        let mut total: usize = self.snapshots.values().map(|s| s.bytes_len).sum();
+        while total > MAX_SNAPSHOT_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.snapshots.remove(&oldest) {
+                total = total.saturating_sub(evicted.bytes_len);
+            }
+        }
+    }
+
+    /// Oldest-first eviction until the tiles fit the byte budget.
+    fn evict_tiles_to_budget(&mut self) {
+        let mut total: usize = self.tiles.values().map(|s| s.bytes_len).sum();
+        while total > MAX_TILE_BYTES {
+            let Some(oldest) = self.tile_order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.tiles.remove(&oldest) {
+                total = total.saturating_sub(evicted.bytes_len);
+            }
+        }
     }
 
     pub(crate) fn insert_tile_entry(
@@ -284,6 +321,7 @@ impl ClientResources {
             self.tile_order.push_back(uri.clone());
         }
         self.tiles.insert(uri.clone(), snapshot);
+        self.evict_tiles_to_budget();
         uri
     }
 

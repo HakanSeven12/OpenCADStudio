@@ -891,6 +891,26 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_and_tile_byte_budgets_evict_oldest_first() {
+        let mut resources = ResourceStore::default();
+        // Fake `bytes_len` values: the budget accounts the semantic size,
+        // so no giant allocations are needed to exercise eviction.
+        let big = 200 * 1024 * 1024;
+        let first = resources.insert("s1", "aaaa1111", "eA==".into(), big, json!({}));
+        let second = resources.insert("s1", "bbbb2222", "eA==".into(), big, json!({}));
+        let own = resources.of_client("stdio").unwrap();
+        assert!(!own.snapshots.contains_key(&first));
+        assert!(own.snapshots.contains_key(&second));
+
+        let mut resources = ResourceStore::default();
+        let first = resources.insert_tile("s1", 0, 0, 0, "eA==".into(), big, json!({}));
+        let second = resources.insert_tile("s1", 1, 0, 0, "eA==".into(), big, json!({}));
+        let own = resources.of_client("stdio").unwrap();
+        assert!(!own.tiles.contains_key(&first));
+        assert!(own.tiles.contains_key(&second));
+    }
+
+    #[test]
     #[serial]
     fn schema_sync_respects_opt_out() {
         std::env::set_var("OCS_SKIP_SCHEMA_SYNC", "1");

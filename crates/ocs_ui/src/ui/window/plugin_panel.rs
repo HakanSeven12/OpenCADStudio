@@ -784,6 +784,7 @@ impl PluginPanelState {
                 collapsed_sections: &self.collapsed_sections,
                 disabled_controls: &self.disabled_controls,
                 placeholders: &self.def.placeholders,
+                tooltips: &self.def.tooltips,
                 hidden_controls: &self.hidden_controls,
                 dynamic_choice_options: &self.dynamic_choice_options,
                 svg_handles: &self.svg_handles,
@@ -834,7 +835,7 @@ impl PluginPanelState {
     /// A value control as a row of the Properties grid: its label in the
     /// name cell, the field, list, check box, swatch or path in the value
     /// cell. Anything else is laid out by [`Self::view_control_inner`].
-    fn view_field_item<'a>(
+    fn view_field_item_bare<'a>(
         &'a self,
         control: &'a DialogControl,
         parent_disabled: bool,
@@ -1050,11 +1051,11 @@ impl PluginPanelState {
                     row![input, browse_btn].align_y(iced::Alignment::Center),
                 )
             }
-            _ => self.view_control_inner(control, parent_disabled),
+            _ => self.view_control_bare(control, parent_disabled),
         }
     }
 
-    fn view_control_inner<'a>(
+    fn view_control_bare<'a>(
         &'a self,
         control: &'a DialogControl,
         parent_disabled: bool,
@@ -1400,7 +1401,7 @@ impl PluginPanelState {
             | DialogControl::Color { .. }
             | DialogControl::FilePicker { .. }
             | DialogControl::FolderPicker { .. }
-            | DialogControl::Date { .. } => self.view_field_item(control, parent_disabled),
+            | DialogControl::Date { .. } => self.view_field_item_bare(control, parent_disabled),
             DialogControl::Fields {
                 id,
                 title,
@@ -1461,7 +1462,7 @@ impl PluginPanelState {
                     .align_y(iced::Alignment::Center)
                     .width(Fill);
                 for h in headers {
-                    header_row = header_row.push(
+                    header_row = header_row.push(crate::ui::kit::tooltip(
                         container(
                             text(h)
                                 .size(ui_text::UI)
@@ -1480,7 +1481,9 @@ impl PluginPanelState {
                             ))),
                             ..Default::default()
                         }),
-                    );
+                        h.as_str(),
+                        crate::ui::kit::TipPosition::Bottom,
+                    ));
                 }
                 if *allow_delete {
                     header_row = header_row.push(
@@ -2106,6 +2109,7 @@ pub enum PluginPanelMsg {
 }
 
 mod tabs;
+mod tooltips;
 
 #[cfg(test)]
 mod tests;

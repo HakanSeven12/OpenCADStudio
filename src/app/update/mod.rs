@@ -1999,6 +1999,8 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod prop_pointer_tests;
+#[cfg(test)]
+mod row_error_tests;
 
 #[cfg(test)]
 mod anno_object_scale_keys_tests;

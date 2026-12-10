@@ -29,7 +29,12 @@ pub(crate) const CACHE_TTL_MS: u64 = 3_600_000;
 /// Freshness for resources/*, which vary as sessions open and snapshots
 /// land. Tools and discovery are static by comparison, so they keep the hour.
 pub(crate) const RESOURCE_TTL_MS: u64 = 60_000;
-pub(crate) fn tool_result(value: Value) -> Value {
+/// Era-aware rendering. On the modern protocol the structured content is
+/// first-class, so the text copy is truncated to a summary instead of
+/// sending every result twice on the wire (large reads are megabytes).
+/// Legacy clients, and error results (which carry no structured content
+/// to fall back on), always keep the full text.
+pub(crate) fn tool_result_era(value: Value, modern: bool) -> Value {
     if value.get("$resource").is_some() || value.get("$image").is_some() {
         let mut content = Vec::new();
         if let Some(res) = value.get("$resource") {
@@ -60,8 +65,18 @@ pub(crate) fn tool_result(value: Value) -> Value {
         });
     }
     let is_err = value["ok"].as_bool() == Some(false);
+    let text = if modern && !is_err {
+        let full = value.to_string();
+        if full.chars().count() <= 240 {
+            full
+        } else {
+            format!("{}…", full.chars().take(240).collect::<String>())
+        }
+    } else {
+        value.to_string()
+    };
     let mut result = json!({
-        "content":[{"type":"text","text":value.to_string()}],
+        "content":[{"type":"text","text":text}],
         "isError": is_err,
     });
     // Strict clients validate structuredContent against outputSchema, which
@@ -254,7 +269,7 @@ pub(crate) fn poll_task(
             task_value(task, "working")
         }
         Ok(value) => {
-            task.result = Some(tool_result(value));
+            task.result = Some(tool_result_era(value, true));
             task_value(task, "completed")
         }
         // Don't cache a cancel as failure: the client moved on, and the
@@ -644,7 +659,7 @@ pub(crate) fn handle_message_for(
             // infrastructure failures become -32603 (nothing to fix in-band);
             // a cancelled request gets no response at all (spec SHOULD).
             let result = match called {
-                Ok(value) => tool_result(value),
+                Ok(value) => tool_result_era(value, modern),
                 Err(CallError::Tool(message)) => error_result(message),
                 Err(CallError::Infra(message)) => return Some(rpc_error(id, -32603, message)),
                 Err(CallError::Cancelled) => return None,

@@ -1937,16 +1937,11 @@ impl OpenCADStudio {
             if taken {
                 continue;
             }
-            // The renumbering rewrites the parcel's record from its geometry;
-            // its Information and Data values are written back after it.
-            let kept = c3d::parcel_properties(doc, h);
-            let info = c3d::parcel_info(doc, h).unwrap_or_default();
-            let result = c3d::renumber_parcels(doc, Handle::new(site), &[h], number, 1)
-                .and_then(|_| kept.map_or(Ok(()), |p| c3d::set_parcel_properties(doc, h, &p)))
-                .and_then(|_| match (&info.address, info.tax_id) {
-                    (None, None) => Ok(()),
-                    (address, tax) => c3d::set_parcel_info(doc, h, address.as_deref().unwrap_or(""), tax.unwrap_or(0)),
-                });
+            // A number typed in the palette leaves the site's counters as
+            // they are (measured: 1 to 30 and 5 to 2 kept next manual 1 and
+            // next automatic 2, even with 2 taken).
+            let counters = c3d::site_settings(doc, Handle::new(site));
+            let result = c3d::renumber_parcels(doc, Handle::new(site), &[h], number, 1).and_then(|_| counters.map_or(Ok(()), |c| c3d::set_site_settings(doc, Handle::new(site), &c)));
             if let Err(e) = result {
                 self.command_line.push_error(&e.to_string());
             }

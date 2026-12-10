@@ -20,6 +20,7 @@ mod controls;
 mod form_view;
 mod host_pickers;
 mod search_choice;
+mod sketch;
 mod table_columns;
 mod tabs;
 mod text_area;
@@ -35,6 +36,8 @@ pub(crate) use host_pickers::{
 };
 pub use search_choice::SearchChoices;
 pub(crate) use search_choice::search_field;
+pub use sketch::Sketches;
+pub(crate) use sketch::sketch_view;
 pub use table_columns::{TableSorts, column_width, display_order};
 pub(crate) use table_columns::{header_title, sort_message, sortable};
 pub use text_area::TextAreas;
@@ -67,6 +70,9 @@ pub struct PluginDialogState {
     pub text_areas: TextAreas,
     /// The display sort of each sorted table (api v63).
     pub table_sorts: TableSorts,
+    /// The drawings the plugin sent its sketches since they opened (api
+    /// v64).
+    pub sketches: Sketches,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -118,7 +124,8 @@ impl PluginDialogState {
                 | DialogControl::StyledText { .. }
                 | DialogControl::Svg { .. }
                 | DialogControl::ImageButton { .. }
-                | DialogControl::HostPagedTable { .. } => {}
+                | DialogControl::HostPagedTable { .. }
+                | DialogControl::Sketch { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     text_values.insert(id.clone(), text.clone());
                 }
@@ -273,6 +280,7 @@ impl PluginDialogState {
             host_pickers: HostPickers::default(),
             text_areas,
             table_sorts: TableSorts::default(),
+            sketches: Sketches::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -316,7 +324,8 @@ impl PluginDialogState {
             .any(|r| is_listbox_multi_select(&r.controls, control_id))
     }
 
-    pub fn update_values(&mut self, values: HashMap<String, DialogValue>) {
+    pub fn update_values(&mut self, mut values: HashMap<String, DialogValue>) {
+        self.sketches.take_updates(&mut values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -356,6 +365,7 @@ impl PluginDialogState {
             | DialogControl::Svg { .. }
             | DialogControl::ImageButton { .. }
             | DialogControl::HostPagedTable { .. }
+            | DialogControl::Sketch { .. }
             | DialogControl::Button { .. }
             | DialogControl::StyledButton { .. }
             | DialogControl::Row { .. }
@@ -725,6 +735,7 @@ impl PluginDialogState {
             table_sorts: &self.table_sorts,
             column_widths: &self.def.column_widths,
             sortable_tables: &self.def.sortable_tables,
+            sketches: &self.sketches,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -807,6 +818,8 @@ mod open_state_tests;
 mod row_click_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod search_choice_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sketch_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod table_columns_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

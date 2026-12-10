@@ -21,11 +21,12 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, TableSorts,
-    TextAreas, apply_control_value_updates, collect_svg_handles, column_width, current_cad_color,
-    display_order, fill_table_column, find_choice_option_in_controls, format_slider_value,
-    header_title, host_color_field, host_name_field, is_listbox_multi_select, search_field,
-    sort_message, sortable, styled_text, svg_image, text_area_field, typed_table_cell,
+    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, Sketches,
+    TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
+    current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
+    format_slider_value, header_title, host_color_field, host_name_field, is_listbox_multi_select,
+    search_field, sketch_view, sort_message, sortable, styled_text, svg_image, text_area_field,
+    typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -82,6 +83,9 @@ pub struct PluginPanelState {
     pub text_areas: TextAreas,
     /// The display sort of each sorted table (api v63).
     pub table_sorts: TableSorts,
+    /// The drawings the plugin sent its sketches since they opened (api
+    /// v64).
+    pub sketches: Sketches,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -245,7 +249,7 @@ impl PluginPanelState {
                 DialogControl::Svg { .. } | DialogControl::ImageButton { .. } => {}
                 // A host-paged table is display state the host serves; it
                 // holds no form value of the plugin's.
-                DialogControl::HostPagedTable { .. } => {}
+                DialogControl::HostPagedTable { .. } | DialogControl::Sketch { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     tv.insert(id.clone(), text.clone());
                 }
@@ -296,6 +300,7 @@ impl PluginPanelState {
             host_pickers: HostPickers::default(),
             text_areas,
             table_sorts: TableSorts::default(),
+            sketches: Sketches::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -319,6 +324,7 @@ impl PluginPanelState {
                 self.def.title = title;
             }
         }
+        self.sketches.take_updates(&mut values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -428,7 +434,7 @@ impl PluginPanelState {
                     }
                     // A host-paged table is display state the host serves;
                     // it is no form value of the plugin's.
-                    DialogControl::HostPagedTable { id, .. } => {
+                    DialogControl::HostPagedTable { id, .. } | DialogControl::Sketch { id, .. } => {
                         declare_control(id, None, ids, expected, errors);
                     }
                     DialogControl::Text { id, .. }
@@ -843,6 +849,7 @@ impl PluginPanelState {
                 table_sorts: &self.table_sorts,
                 column_widths: &self.def.column_widths,
                 sortable_tables: &self.def.sortable_tables,
+                sketches: &self.sketches,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1148,6 +1155,18 @@ impl PluginPanelState {
             DialogControl::TextArea {
                 id, label, lines, ..
             } => self.palette_text_area(id, label, *lines, is_disabled),
+            DialogControl::Sketch {
+                id,
+                width,
+                height,
+                items,
+            } => container(sketch_view(
+                self.sketches.get(id).unwrap_or(items),
+                *width,
+                *height,
+            ))
+            .padding([4.0, km::CELL_PAD_X])
+            .into(),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..

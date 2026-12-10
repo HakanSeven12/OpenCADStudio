@@ -362,7 +362,12 @@
 /// `PanelDef`: relative table column widths, and the tables the user sorts
 /// by a header click, for display only. They trail the definition like
 /// `searchable`; a plugin that relies on them declares v63.
-pub const API_VERSION: u32 = 63;
+///
+/// v64 appends `Sketch`, a small drawing of lines, polylines, arcs and text
+/// the host draws from the list alone, at the control wire tail (tag 29),
+/// and its `Sketch` update at the value tail (tag 13). A plugin that sends
+/// them declares v64.
+pub const API_VERSION: u32 = 64;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -137,6 +137,8 @@ pub fn apply_control_value_updates(
             DialogValue::CadColor(c) => {
                 text_values.insert(k, c.to_string());
             }
+            // A sketch's drawing (api v64) is taken by its window first.
+            DialogValue::Sketch(_) => {}
             DialogValue::FilePath(f) => {
                 file_values.insert(k, f);
             }

@@ -385,3 +385,37 @@ mod tests {
         assert_eq!(draft.resolved(), style());
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::TextStyleDraft;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use document::tables::TextStyle;
+
+    #[test]
+    fn a_field_reads_a_length_a_factor_or_degrees() {
+        let saved = unit_context();
+        // A millimetre drawing that shows grads.
+        set_unit_context(UnitContext {
+            insunits: 4,
+            aunits: 2,
+            ..saved
+        });
+        let mut draft = TextStyleDraft::load(&TextStyle::new("Standard"));
+        draft.height.text = "2cm".to_string();
+        draft.width.text = "=3/2".to_string();
+        draft.oblique.text = "50g".to_string();
+        let first = draft.resolved();
+        // A plain oblique angle stays degrees; a factor refuses a unit name.
+        draft.oblique.text = "=30/2".to_string();
+        draft.width.text = "2cm".to_string();
+        let second = draft.resolved();
+        let refused = draft.width.error().is_some();
+        set_unit_context(saved);
+        assert!((first.height - 20.0).abs() < 1e-9, "{}", first.height);
+        assert!((first.width_factor - 1.5).abs() < 1e-9);
+        assert!((first.oblique_angle.to_degrees() - 45.0).abs() < 1e-9);
+        assert!((second.oblique_angle.to_degrees() - 15.0).abs() < 1e-9);
+        assert!(refused, "a width factor of 2cm is refused");
+    }
+}

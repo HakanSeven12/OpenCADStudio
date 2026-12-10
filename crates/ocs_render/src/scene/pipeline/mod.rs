@@ -1433,13 +1433,15 @@ impl Pipeline {
         // small-chunk cache covers those) but must not re-copy every hovered
         // glyph vertex per tick.
         if refresh_hover {
-            let hover_only = hovered.difference(selected).copied().collect();
-            self.upload_selected_wires(
+            // No hover_only set: the inner uploads filter hovered by the
+            // real selected set themselves (as the combined path does).
+            self.upload_selected_wires_inner(
                 device,
                 queue,
                 wires,
                 &empty,
-                &hover_only,
+                hovered,
+                selected,
                 hover_annotation,
                 depth_map,
                 selected_tint,
@@ -1454,12 +1456,13 @@ impl Pipeline {
                 self.text_highlight_gpu = cache.text.clone();
                 self.block_text_highlight_gpu = cache.block_text.clone();
             } else {
-                self.upload_text_highlight(
+                self.upload_text_highlight_inner(
                     device,
                     queue,
                     wires,
                     &empty,
-                    &hover_only,
+                    hovered,
+                    selected,
                     hover_annotation,
                     depth_map,
                     selected_tint,
@@ -1499,6 +1502,37 @@ impl Pipeline {
         selected_tint: Option<[f32; 4]>,
         lent: Option<LentArena<'_>>,
     ) {
+        self.upload_selected_wires_inner(
+            device,
+            queue,
+            wires,
+            selected,
+            hovered,
+            selected,
+            annotation_context_wires,
+            depth_map,
+            selected_tint,
+            lent,
+        )
+    }
+
+    /// `upload_selected_wires` with the hover-exclusion set explicit, so the
+    /// hover-only refresh can pass the real selection as the exclusion set
+    /// instead of materializing `hovered − selected` first.
+    #[allow(clippy::too_many_arguments)]
+    fn upload_selected_wires_inner(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &[WireModel],
+        selected: &rustc_hash::FxHashSet<document::Handle>,
+        hovered: &rustc_hash::FxHashSet<document::Handle>,
+        hover_exclude: &rustc_hash::FxHashSet<document::Handle>,
+        annotation_context_wires: &[WireModel],
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        selected_tint: Option<[f32; 4]>,
+        lent: Option<LentArena<'_>>,
+    ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         if selected.is_empty() && hovered.is_empty() && annotation_context_wires.is_empty() {
             self.gpu_selected_wires = vec![];
@@ -1529,7 +1563,7 @@ impl Pipeline {
                 }
             }
         }
-        for h in hovered.iter().filter(|handle| !selected.contains(handle)) {
+        for h in hovered.iter().filter(|handle| !hover_exclude.contains(handle)) {
             if let Some(idxs) = self.wire_handle_index.get(&h.value()) {
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
@@ -1683,6 +1717,34 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
         selected_tint: Option<[f32; 4]>,
     ) {
+        self.upload_text_highlight_inner(
+            device,
+            queue,
+            wires,
+            selected,
+            hovered,
+            selected,
+            annotation_context_wires,
+            depth_map,
+            selected_tint,
+        )
+    }
+
+    /// `upload_text_highlight` with the hover-exclusion set explicit (see
+    /// `upload_selected_wires_inner`).
+    #[allow(clippy::too_many_arguments)]
+    fn upload_text_highlight_inner(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &[WireModel],
+        selected: &rustc_hash::FxHashSet<document::Handle>,
+        hovered: &rustc_hash::FxHashSet<document::Handle>,
+        hover_exclude: &rustc_hash::FxHashSet<document::Handle>,
+        annotation_context_wires: &[WireModel],
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        selected_tint: Option<[f32; 4]>,
+    ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         if selected.is_empty() && hovered.is_empty() && annotation_context_wires.is_empty() {
             self.text_highlight_gpu.clear();
@@ -1739,7 +1801,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 selected_blocks.extend(blocks);
             }
         }
-        for h in hovered.iter().filter(|handle| !selected.contains(handle)) {
+        for h in hovered.iter().filter(|handle| !hover_exclude.contains(handle)) {
             push(
                 &self.wire_handle_index,
                 h.value(),

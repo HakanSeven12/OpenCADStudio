@@ -521,7 +521,40 @@ impl SearchableTextRun {
 ///   braces are dropped; `\M+…` paragraph controls are stripped.
 /// - DXF `%%d`/`%%p`/`%%c` decode to `°`/`±`/`Ø`; `%%` + 3 digits → the char.
 /// - Literal `\\` → `\`, `\~` → non-breaking space.
+/// Whether the two cleaning passes below would return `raw` byte-for-byte:
+/// pass 1 changes only backslash escapes, `%%` codes and braces; pass 2
+/// only rewrites whitespace runs (leading/trailing dropped, runs collapsed
+/// to one `' '`). Plain labels — the common case — skip both allocations.
+fn searchable_text_is_plain(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            // A trailing lone backslash is copied verbatim by pass 1.
+            b'\\' if i + 1 < bytes.len() => return false,
+            b'{' | b'}' => return false,
+            b'%' if i + 2 < bytes.len() && bytes[i + 1] == b'%' => return false,
+            _ => {}
+        }
+    }
+    let mut prev_space = true;
+    for ch in raw.chars() {
+        if ch.is_whitespace() {
+            if prev_space || ch != ' ' {
+                return false;
+            }
+            prev_space = true;
+        } else {
+            prev_space = false;
+        }
+    }
+    // A trailing space would be popped by pass 2 (leading already excluded).
+    !prev_space || raw.is_empty()
+}
+
 pub fn clean_searchable_text(raw: &str) -> String {
+    if searchable_text_is_plain(raw) {
+        return raw.to_string();
+    }
     let mut out = String::with_capacity(raw.len());
     let bytes = raw.as_bytes();
     let mut i = 0;

@@ -2851,7 +2851,7 @@ fn emit_wire_fills(
             let mut screening = 1.0;
             let mut color_overridden = false;
             if let Some(table) = plot_style {
-                if wire.aci > 0 {
+                if wire.aci > 0 || table.is_stb {
                     if let Some(color) = table.resolve_style_color(wire.aci) {
                         [r, g, b] = color;
                         color_overridden = true;
@@ -3165,7 +3165,7 @@ fn emit_hatch(
         && plot_style.is_some_and(|table| !table.is_stb);
     if !is_wipeout {
         if let Some(table) = plot_style {
-            if hatch.aci > 0 && !own_colors {
+            if (hatch.aci > 0 || table.is_stb) && !own_colors {
                 if let Some([cr, cg, cb]) = table.resolve_style_color(hatch.aci) {
                     r = cr;
                     g = cg;
@@ -3475,7 +3475,7 @@ fn emit_searchable_text(
         let mut ctb_color: Option<[f32; 3]> = None;
         let mut screening = 1.0;
         if let Some(ctb) = plot_style {
-            if wire.aci > 0 {
+            if wire.aci > 0 || ctb.is_stb {
                 ctb_color = ctb.resolve_style_color(wire.aci);
                 screening = ctb.resolve_style_screening(wire.aci);
             }
@@ -3866,7 +3866,7 @@ fn emit_text(
         let mut lw_override: Option<f32> = None;
         let mut screening = 1.0;
         if let Some(ctb) = plot_style {
-            if wire.aci > 0 {
+            if wire.aci > 0 || ctb.is_stb {
                 ctb_color = ctb.resolve_style_color(wire.aci);
                 lw_override = options
                     .object_lineweights

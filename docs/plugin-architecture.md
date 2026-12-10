@@ -1153,18 +1153,22 @@ internal field.
 
 A plugin may now declare a command whose kind is `Recipe`. It carries no
 operation id; it carries a `recipe` — a plan the host runs on resident data
-while the plugin process takes no part:
+while the plugin process takes no part. This description carries what the
+host serves today: the kinds' catalogs name the paths a recipe can write,
+and the alignment kind is read-only in this version — the example is the
+point group's member list, the one collection a recipe's writes land
+through today:
 
 ```json
-{ "id": "cvifc.rename", "title": "Rename alignment", "kind": "Recipe",
+{ "id": "cvifc.group.members", "title": "Set group members", "kind": "Recipe",
   "input_schema": { "type": "object", "properties": {
-      "alignment": { "type": "string" }, "alignment_rev": { "type": "integer" },
-      "new_name": { "type": "string" } } },
+      "group": { "type": "string" }, "group_rev": { "type": "integer" },
+      "members": { "type": "array", "items": { "type": "integer" } } } },
   "recipe": { "dialect": "recipe@1", "steps": [
-    { "op": "Set", "kind": "alignment", "ref": "$args.alignment",
-      "expected_rev": "$args.alignment_rev", "path": "/name",
-      "value": "$args.new_name" } ] },
-  "undo_label": "Rename alignment", "applies_to": ["alignment"] }
+    { "op": "Set", "kind": "point_group", "ref": "$args.group",
+      "expected_rev": "$args.group_rev", "path": "/civil/point_numbers",
+      "value": "$args.members" } ] },
+  "undo_label": "Set group members", "applies_to": ["point_group"] }
 ```
 
 The steps are `Set` (a whole-field set), `SetWhere`, `InsertRows`,

@@ -916,7 +916,7 @@ impl Recipe {
             ));
         }
         match map.get("dialect").and_then(Value::as_str) {
-            Some(dialect) if dialect.to_uppercase() == RECIPE_DIALECT.to_uppercase() => {}
+            Some(dialect) if dialect == RECIPE_DIALECT => {}
             Some(other) => {
                 return Err(format!(
                     "the recipe's dialect carries {other:?}, not {RECIPE_DIALECT:?}"
@@ -1492,6 +1492,16 @@ mod tests {
         whole_refuses(
             "not \"recipe@1\"",
             json!({ "dialect": "recipe@2", "steps": [set_step("$args.point", json!(1))] }),
+        );
+        // The tag pins exactly: the other tag comparisons of the plan read
+        // exact text, and a case that differs is another spelling.
+        whole_refuses(
+            "not \"recipe@1\"",
+            json!({ "dialect": "RECIPE@1", "steps": [set_step("$args.point", json!(1))] }),
+        );
+        whole_refuses(
+            "\"Recipe@1\"",
+            json!({ "dialect": "Recipe@1", "steps": [set_step("$args.point", json!(1))] }),
         );
         whole_refuses(
             "names its dialect",

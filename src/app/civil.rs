@@ -1805,6 +1805,51 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// A parcel's Information row written to the selected parcels (Style,
+    /// Parcel Area Label Style, Label Is Pinned, Name, Description). A
+    /// cleared name gives the parcel back its style's name template.
+    pub(in crate::app) fn write_parcel_property(&mut self, field: &'static str, value: String) -> iced::Task<crate::app::Message> {
+        use crate::entities::civil as cv;
+        let i = self.active_tab;
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        let choices = c3d::parcel_style_choices(&self.tabs[i].scene.session.document, "AeccCreateParcelFromObjects");
+        let pick = |list: &[(String, Handle)]| list.iter().find(|s| s.0 == value).map(|s| s.1);
+        for h in handles {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let Some(mut p) = c3d::parcel_properties(doc, h) else { continue };
+            match field {
+                cv::PARCEL_STYLE => match pick(&choices.parcel_styles) {
+                    Some(s) => p.style = s,
+                    None => continue,
+                },
+                cv::PARCEL_AREA_LABEL_STYLE => match pick(&choices.area_label_styles) {
+                    Some(s) => p.area_label_style = s,
+                    None => continue,
+                },
+                cv::PARCEL_PINNED => p.pinned = value == "True",
+                cv::PARCEL_SHOW_TOOLTIPS => p.show_tooltips = value == "Yes" || value == crate::t!("Yes"),
+                cv::PARCEL_NAME_FIELD => {
+                    let typed = value.trim();
+                    // The template's own name typed back keeps the template.
+                    let templated = p.name.is_none() && c3d::parcel_name(doc, h).as_deref() == Some(typed);
+                    p.name = (!typed.is_empty() && !templated).then(|| typed.to_string());
+                }
+                cv::PARCEL_DESCRIPTION => p.description = value.clone(),
+                _ => continue,
+            }
+            match c3d::set_parcel_properties(doc, h, &p) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// The Parcel Address or Parcel Tax ID row of the selected parcels: the
     /// typed value written with the other one kept.
     pub(super) fn commit_parcel_info(&mut self, field: &'static str) -> iced::Task<crate::app::Message> {
@@ -1837,6 +1882,73 @@ impl OpenCADStudio {
                 Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
                 Err(e) => self.command_line.push_error(&e.to_string()),
                 Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
+    /// The Parcel Number row of the selected parcels (measured): a whole
+    /// number, else "'Parcel Number' validation error.  Please enter an
+    /// integer." (beyond 32 bits "... value 'N' out of range."); a number
+    /// another parcel of the site has leaves the parcel as it was. A parcel
+    /// without a name of its own takes its style's name for the number.
+    pub(super) fn commit_parcel_number(&mut self) -> iced::Task<crate::app::Message> {
+        let i = self.active_tab;
+        let field = crate::entities::civil::PARCEL_NUMBER_FIELD;
+        self.tabs[i].properties.active_field = None;
+        let Some(typed) = self.tabs[i].properties.edit_buf.remove(&crate::ui::properties::FieldKey::Geom(field)) else {
+            return iced::Task::none();
+        };
+        let typed = typed.trim().to_string();
+        let number = match typed.parse::<i64>() {
+            Ok(v) => match i32::try_from(v) {
+                Ok(v) => v,
+                Err(_) => {
+                    self.command_line.push_error(&crate::tf!("'Parcel Number' validation error - value '{}' out of range.", typed));
+                    self.refresh_properties();
+                    return iced::Task::none();
+                }
+            },
+            Err(_) => {
+                self.command_line.push_error(&crate::t!("'Parcel Number' validation error.  Please enter an integer."));
+                self.refresh_properties();
+                return iced::Task::none();
+            }
+        };
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let parcel_of = |e: &document::EntityType| match e {
+                document::EntityType::Extended(x) => match &x.data {
+                    document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" => a.parcel_site().zip(a.parcel_face().map(|f| f.0)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some((site, own)) = doc.get_entity(h).and_then(parcel_of) else { continue };
+            if own == number {
+                continue;
+            }
+            let taken = doc.entities().any(|e| e.common().handle != h && parcel_of(e) == Some((site, number)));
+            if taken {
+                continue;
+            }
+            // The renumbering rewrites the parcel's record from its geometry;
+            // its Information and Data values are written back after it.
+            let kept = c3d::parcel_properties(doc, h);
+            let info = c3d::parcel_info(doc, h).unwrap_or_default();
+            let result = c3d::renumber_parcels(doc, Handle::new(site), &[h], number, 1)
+                .and_then(|_| kept.map_or(Ok(()), |p| c3d::set_parcel_properties(doc, h, &p)))
+                .and_then(|_| match (&info.address, info.tax_id) {
+                    (None, None) => Ok(()),
+                    (address, tax) => c3d::set_parcel_info(doc, h, address.as_deref().unwrap_or(""), tax.unwrap_or(0)),
+                });
+            if let Err(e) = result {
+                self.command_line.push_error(&e.to_string());
             }
         }
         self.tabs[i].dirty = true;

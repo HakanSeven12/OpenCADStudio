@@ -115,6 +115,10 @@ pub fn ui_name_or_class(e: &EntityType) -> String {
         ) {
             return "Point Cloud".to_string();
         }
+        // The palette names a parcel "Parcel" (measured).
+        if crate::entities::civil::is_parcel(e) {
+            return "Parcel".to_string();
+        }
         return entity.class_name().to_string();
     }
     if let EntityType::Unknown(u) = e {

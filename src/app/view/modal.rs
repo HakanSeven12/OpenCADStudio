@@ -381,6 +381,7 @@ impl OpenCADStudio {
                             textfill: self.prefs.textfill,
                             cliprompt_lines: self.prefs.cliprompt_lines,
                             commandline_fade_ms: self.prefs.commandline_fade_ms,
+                            autocomplete: self.prefs.autocomplete,
                             command_line_opacity: self.command_line.opacity_percent(),
                             command_line_font: self.command_line.font_family().to_owned(),
                             command_line_font_size: self.command_line.font_size(),
@@ -845,7 +846,19 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::ParcelCreate => {
                 let state = self.dialogs.parcel_dialogs.create.as_ref()?;
-                sized_flow(ex, 460, 560, |flow| crate::ui::window::parcel_dialogs::view_create(state, flow))
+                // The style windows over Create Parcels list their pages on
+                // the left: they open wider.
+                let (w, h) = if state.site_props.is_some() || state.layer_pick.is_some() {
+                    (460, 560)
+                } else if state.style_detail.is_some() {
+                    (820, 560)
+                } else if state.marker_edit.is_some() || state.style_edit.is_some() {
+                    // Name Template shows in the parcel style's window.
+                    (900, 640)
+                } else {
+                    (460, 560)
+                };
+                sized_flow(ex, w, h, |flow| crate::ui::window::parcel_dialogs::view_create(state, flow))
             }
             super::super::ModalKind::ParcelRow => {
                 let state = self.dialogs.parcel_dialogs.row.as_ref()?;

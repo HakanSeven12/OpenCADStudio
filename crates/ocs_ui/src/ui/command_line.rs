@@ -318,6 +318,9 @@ pub struct CommandLine {
     /// replace normal command-name autocomplete, allowing commands to offer
     /// drawing-specific values such as layers, blocks or styles.
     pub contextual_suggestions: Vec<crate::command::CommandSuggestion>,
+    /// Typing lists matching command and drawing names (AUTOCOMPLETEMODE).
+    /// Off, only a running command's own suggestions show (#4637).
+    suggest_commands: bool,
     /// Layers, blocks, hatch patterns, named views and styles that contain
     /// `content_input`, shown under the command names while no command runs.
     content_matches: Vec<ContentMatch>,
@@ -391,6 +394,7 @@ impl Default for CommandLine {
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             contextual_suggestions: Vec::new(),
+            suggest_commands: true,
             content_matches: Vec::new(),
             content_input: String::new(),
             dynamic_commands: Vec::new(),
@@ -804,6 +808,12 @@ impl CommandLine {
         &self.step_options
     }
 
+    /// AUTOCOMPLETEMODE: whether typing lists matching command names.
+    pub fn set_suggest_commands(&mut self, on: bool) {
+        self.suggest_commands = on;
+        self.autocomplete_cursor = None;
+    }
+
     pub fn set_cliprompt_lines(&mut self, n: u8) {
         self.cliprompt_lines = n.min(50);
     }
@@ -1016,7 +1026,10 @@ impl CommandLine {
     /// while a command offers its own suggestions, or when they were found
     /// for other text than the input has now.
     pub fn content_rows(&self) -> &[ContentMatch] {
-        if !self.contextual_suggestions.is_empty() || self.content_input != self.input.trim() {
+        if !self.suggest_commands
+            || !self.contextual_suggestions.is_empty()
+            || self.content_input != self.input.trim()
+        {
             return &[];
         }
         &self.content_matches
@@ -1085,6 +1098,9 @@ impl CommandLine {
                 .iter()
                 .map(|entry| entry.value.clone())
                 .collect();
+        }
+        if !self.suggest_commands {
+            return Vec::new();
         }
 
         ranked_matches(

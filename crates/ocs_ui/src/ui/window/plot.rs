@@ -1083,12 +1083,34 @@ fn custom_scale_row<'a>(s: &'a PlotDialogState, enabled: bool) -> Element<'a, Me
 }
 
 /// Why the selected plot style table is not loaded, under the Table row —
-/// the file's own problem, or where a copy would be found.
+/// the file's own problem, or where a copy would be found. Shown as a warning:
+/// the output will not use that table.
 fn style_note<'a>(s: &'a PlotDialogState) -> Element<'a, Message> {
     match &s.style_error {
-        Some(error) if s.style_missing => text(error.clone()).size(10).style(muted_style).into(),
+        Some(error) if s.style_missing => text(error.clone())
+            .size(10)
+            .style(crate::ui::style::editor_table::danger_text_style)
+            .into(),
         _ => Space::new().height(0).into(),
     }
+}
+
+/// The Table list: none, the installed tables, and the drawing's own table
+/// when it loaded from elsewhere. A table that is not available stays out of
+/// the list: the box still shows the drawing's name and the note under it
+/// says it is missing.
+fn style_choices(s: &PlotDialogState) -> Vec<PlotChoice> {
+    let mut options = vec![PlotChoice::localized(STYLE_NONE)];
+    options.extend(s.plot_styles.iter().cloned().map(PlotChoice::raw));
+    if !s.style_name.is_empty()
+        && !s.style_missing
+        && !options
+            .iter()
+            .any(|choice| choice.raw.eq_ignore_ascii_case(&s.style_name))
+    {
+        options.push(PlotChoice::raw(s.style_name.clone()));
+    }
+    options
 }
 
 fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -1873,15 +1895,7 @@ pub fn view_window(
     );
 
     // ── Style and shaded viewport settings ───────────────────────────────
-    let mut style_options = vec![PlotChoice::localized(STYLE_NONE)];
-    style_options.extend(s.plot_styles.iter().cloned().map(PlotChoice::raw));
-    if !s.style_name.is_empty()
-        && !style_options
-            .iter()
-            .any(|choice| choice.raw.eq_ignore_ascii_case(&s.style_name))
-    {
-        style_options.push(PlotChoice::raw(s.style_name.clone()));
-    }
+    let style_options = style_choices(s);
     let style_selected = if s.style_name.is_empty() {
         PlotChoice::localized(STYLE_NONE)
     } else {
@@ -2385,5 +2399,38 @@ mod typed_unit_tests {
             draft(false, "45d", "0").build().err(),
             Some(CustomPaperError::Size)
         );
+    }
+}
+
+#[cfg(test)]
+mod style_choice_tests {
+    use super::*;
+
+    fn dialog(name: &str, missing: bool) -> PlotDialogState {
+        PlotDialogState {
+            style_name: name.into(),
+            style_missing: missing,
+            plot_styles: vec!["monochrome.ctb".into()],
+            ..PlotDialogState::default()
+        }
+    }
+
+    fn listed(s: &PlotDialogState) -> Vec<String> {
+        style_choices(s)
+            .into_iter()
+            .map(|choice| choice.raw)
+            .collect()
+    }
+
+    #[test]
+    fn a_table_the_drawing_names_but_that_is_not_available_stays_off_the_list() {
+        let s = dialog("other-program.ctb", true);
+        assert!(!listed(&s).iter().any(|name| name == "other-program.ctb"));
+    }
+
+    #[test]
+    fn a_table_loaded_from_beside_the_drawing_is_listed() {
+        let s = dialog("beside-drawing.ctb", false);
+        assert!(listed(&s).iter().any(|name| name == "beside-drawing.ctb"));
     }
 }

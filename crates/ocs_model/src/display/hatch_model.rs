@@ -534,6 +534,24 @@ impl HatchModel {
         self.pattern_segments_with_dot_length(Some(0.0))
     }
 
+    /// Whether a stroke of the pattern runs inside `region`, a closed polygon
+    /// in the frame of [`Self::pattern_segments`] (absolute WCS XY) that lies
+    /// inside the boundary. The pattern is clipped to `region` alone, so the
+    /// cost follows the region's size, not the whole fill's.
+    pub fn pattern_strokes_within(&self, region: &[[f64; 2]]) -> bool {
+        let [ox, oy] = self.world_origin;
+        let probe = HatchModel {
+            boundary: Arc::new(
+                region
+                    .iter()
+                    .map(|&[x, y]| [(x - ox) as f32, (y - oy) as f32])
+                    .collect(),
+            ),
+            ..self.clone()
+        };
+        !probe.pattern_segments().is_empty()
+    }
+
     fn pattern_segments_with_dot_length(&self, plot_dot_length: Option<f64>) -> Vec<[[f64; 2]; 2]> {
         let HatchPattern::Pattern(families) = &self.pattern else {
             return Vec::new();

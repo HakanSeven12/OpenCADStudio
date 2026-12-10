@@ -559,7 +559,9 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     common.reactors.clear();
     // Reuse the live path (including spline leaders), hook and all arrow kinds.
     // The document-only explode API bakes at annotation scale 1.
-    let model = leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, 1.0);
+    let model = crate::display::dim_geom::with_lines_to_tip(|| {
+        leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, 1.0)
+    });
     explode_leader_wire(&model, common)
 }
 
@@ -605,23 +607,25 @@ fn explode_multileader(
     geometry.content_type = LeaderContentType::None;
     geometry.context.arrowhead_size = 0.0;
     let tessellate = |geometry: &document::entities::MultiLeader| {
-        geometry.tessellate(
-            doc,
-            Handle::NULL,
-            false,
-            [1.0; 4],
-            1.0,
-            anno_scale,
-            None,
-            None,
-            None,
-            None,
-            None,
-            [0.0; 4],
-            1.0,
-            // Exploded pieces carry no colour, so no fading applies.
-            Default::default(),
-        )
+        crate::display::dim_geom::with_lines_to_tip(|| {
+            geometry.tessellate(
+                doc,
+                Handle::NULL,
+                false,
+                [1.0; 4],
+                1.0,
+                anno_scale,
+                None,
+                None,
+                None,
+                None,
+                None,
+                [0.0; 4],
+                1.0,
+                // Exploded pieces carry no colour, so no fading applies.
+                Default::default(),
+            )
+        })
     };
     let models = tessellate(&geometry);
     let mut pieces = models

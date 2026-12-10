@@ -2,8 +2,9 @@
 //! in-memory store. Tasks are scoped to the MCP client that created them
 //! and expire after [`TASK_TTL_MS`].
 //!
-//! Known seam: `protocol::poll_task` currently re-issues the retained tool
-//! call with a zero wait to learn the outcome. When the bridge gains a
+//! `protocol::poll_task` polls single-op execute tasks directly by
+//! request id (`task_operation_request`); batch/capture/read tasks still
+//! re-issue the retained call with a zero wait. When the bridge gains a
 //! completion-progress report (see the `bridge` module's transport trait),
 //! this store is where completion lands instead; the store itself does not
 //! need to change.
@@ -24,6 +25,13 @@ pub(crate) struct McpTask {
     /// Cooperative cancel acknowledged: polls report `cancelled` and late
     /// completions are discarded (checked before result/error).
     pub(crate) cancelled: bool,
+    /// The client's `_meta.progressToken` from the creating call, when it
+    /// sent one: polls that still find the task working emit a
+    /// `notifications/progress` carrying it.
+    pub(crate) progress_token: Option<Value>,
+    /// How many polls have found this task still working (the progress
+    /// counter reported alongside `progress_token`).
+    pub(crate) polls: u64,
 }
 
 pub(crate) struct StoredTask {

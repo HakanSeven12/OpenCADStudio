@@ -86,9 +86,11 @@ pub(crate) use crate::platform::stale_snapshot_may_delete;
 #[cfg(test)]
 pub(crate) use crate::protocol::{
     CACHE_TTL_MS, MODERN_PROTOCOL_VERSION, PROTOCOL_VERSION, RESOURCE_TTL_MS,
-    answer_without_state, bridge_identity, error_result, handle_message_for, modern_request,
+    answer_without_state, bridge_identity, error_result, handle_message_for, log_notification,
+    modern_request,
     poll_task, protocol_result, response, rpc_error, server_info, supports_tasks,
-    task_arguments, task_value, tool_result, unsupported_protocol, with_bridge_identity,
+    task_arguments, task_operation_request, task_value, tool_result_era,
+    unsupported_protocol, with_bridge_identity,
 };
 #[cfg(test)]
 pub(crate) use crate::protocol::handle_message;
@@ -125,6 +127,7 @@ mod tests {
         CancelPump {
             rx,
             backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
         }
     }
 
@@ -809,10 +812,142 @@ mod tests {
             "geometry_revision": 3,
             "camera_revision": 4
         });
-        let result = tool_result(sample);
+        let result = tool_result_era(sample, false);
         assert_eq!(result["isError"], false);
         assert_eq!(result["structuredContent"]["ok"], true);
         assert_eq!(result["structuredContent"]["revision"], 2);
+    }
+
+    #[test]
+    fn modern_tool_results_deduplicate_the_text_copy() {
+        let big = json!({"ok": true, "status": "completed", "payload": "x".repeat(1000)});
+        // Legacy keeps the full text copy alongside structuredContent.
+        let legacy = tool_result_era(big.clone(), false);
+        assert_eq!(
+            legacy["content"][0]["text"].as_str().unwrap().len(),
+            big.to_string().len()
+        );
+        // Modern truncates the text copy; structuredContent stays whole.
+        let modern = tool_result_era(big.clone(), true);
+        let text = modern["content"][0]["text"].as_str().unwrap();
+        assert!(text.len() < 300 && text.ends_with('…'), "{text:.40}…");
+        assert_eq!(modern["structuredContent"], big);
+        // Errors carry no structuredContent, so their text stays complete.
+        let err = json!({"ok": false, "error": "x".repeat(1000)});
+        let modern_err = tool_result_era(err.clone(), true);
+        assert_eq!(modern_err["content"][0]["text"], err.to_string());
+        assert!(modern_err.get("structuredContent").is_none());
+    }
+
+    #[test]
+    fn outbox_drains_stdio_notifications_and_drops_http_ones() {
+        let mut pump = detached_pump();
+        pump.notify("stdio", json!({"n": 1}));
+        pump.notify("http-session", json!({"n": 2}));
+        pump.notify("stdio", json!({"n": 3}));
+        assert_eq!(pump.drain_outbox(), vec![json!({"n": 1}), json!({"n": 3})]);
+        assert!(pump.drain_outbox().is_empty());
+    }
+
+    #[test]
+    fn working_task_polls_emit_progress_notifications() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream
+                .write_all(b"{\"ok\":true,\"status\":\"running\",\"request_id\":\"r1\",\"state\":{\"document_id\":1,\"revision\":2}}\n")
+                .unwrap();
+            line
+        });
+        let mut clients = HashMap::new();
+        clients.insert(
+            "s1".to_string(),
+            GuiClient {
+                descriptor: Descriptor {
+                    session_id: "s1".into(),
+                    port,
+                    token: "t".into(),
+                    pid: None,
+                },
+                state: json!({"document_id": 1, "revision": 1}),
+                client_id: "test".into(),
+                batches: VecDeque::new(),
+                inflight: HashMap::new(),
+                dismissed: VecDeque::new(),
+            },
+        );
+        let mut task = stub_task("t-progress");
+        task.name = "ocs_execute".into();
+        task.arguments = json!({
+            "ocs_session_id": "s1",
+            "request": {"op": "run", "request_id": "r1", "document_id": 1, "cmd": "LINE 0,0 1,1"},
+        });
+        task.progress_token = Some(json!("tok-1"));
+        let mut pump = detached_pump();
+        let polled = poll_task(
+            "stdio",
+            &mut task,
+            &mut clients,
+            &mut ResourceStore::default(),
+            &mut pump,
+        );
+        assert_eq!(polled["status"], "working");
+        assert_eq!(task.polls, 1);
+        let drained = pump.drain_outbox();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0]["method"], "notifications/progress");
+        assert_eq!(drained[0]["params"]["progressToken"], "tok-1");
+        assert_eq!(drained[0]["params"]["progress"], 1);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn logging_is_advertised_and_input_errors_queue_a_log_line() {
+        let initialized = handle_message(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert!(initialized["result"]["capabilities"]["logging"].is_object());
+
+        let discovered = handle_message(
+            json!({"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert!(discovered["result"]["capabilities"]["logging"].is_object());
+
+        let shaped = log_notification("error", "boom");
+        assert_eq!(shaped["method"], "notifications/message");
+        assert_eq!(shaped["params"]["level"], "error");
+        assert_eq!(shaped["params"]["logger"], "ocs-mcp");
+        assert_eq!(shaped["params"]["data"], "boom");
+
+        // A reader error queues a stdio log notification as it ends next().
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump {
+            rx,
+            backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
+        };
+        tx.send(Err("boom".to_string())).unwrap();
+        assert!(pump.next().is_none());
+        let drained = pump.drain_outbox();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0]["method"], "notifications/message");
+        assert_eq!(drained[0]["params"]["level"], "error");
+        assert!(drained[0]["params"]["data"].as_str().unwrap().contains("boom"));
     }
 
     fn modern_params() -> Value {
@@ -829,6 +964,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         }
     }
 
@@ -888,6 +1025,239 @@ mod tests {
         );
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["error"]["code"], -32603);
+    }
+
+    #[test]
+    fn snapshot_and_tile_byte_budgets_evict_oldest_first() {
+        let mut resources = ResourceStore::default();
+        // Fake `bytes_len` values: the budget accounts the semantic size,
+        // so no giant allocations are needed to exercise eviction.
+        let big = 200 * 1024 * 1024;
+        let first = resources.insert("s1", "aaaa1111", "eA==".into(), big, json!({}));
+        let second = resources.insert("s1", "bbbb2222", "eA==".into(), big, json!({}));
+        let own = resources.of_client("stdio").unwrap();
+        assert!(!own.snapshots.contains_key(&first));
+        assert!(own.snapshots.contains_key(&second));
+
+        let mut resources = ResourceStore::default();
+        let first = resources.insert_tile("s1", 0, 0, 0, "eA==".into(), big, json!({}));
+        let second = resources.insert_tile("s1", 1, 0, 0, "eA==".into(), big, json!({}));
+        let own = resources.of_client("stdio").unwrap();
+        assert!(!own.tiles.contains_key(&first));
+        assert!(own.tiles.contains_key(&second));
+    }
+
+    #[test]
+    fn task_operation_request_selects_only_pollable_execute_tasks() {
+        let task = |name: &str, arguments: Value| McpTask {
+            id: "t".into(),
+            name: name.into(),
+            arguments,
+            created_at: String::new(),
+            last_updated_at: String::new(),
+            result: None,
+            error: None,
+            cancelled: false,
+            progress_token: None,
+            polls: 0,
+        };
+        // Facade execute: pollable by its envelope request_id.
+        assert_eq!(
+            task_operation_request(&task(
+                "ocs_execute",
+                json!({"request": {"op": "run", "request_id": "r1", "document_id": 3}}),
+            )),
+            Some(("r1".to_string(), Some(json!(3))))
+        );
+        // Facade batch: the bridge drives the steps, so polls re-issue.
+        assert_eq!(
+            task_operation_request(&task(
+                "ocs_execute",
+                json!({"request": {"op": "batch", "request_id": "r1"}}),
+            )),
+            None
+        );
+        // Execute intent with the retained (possibly generated) id.
+        assert_eq!(
+            task_operation_request(&task("ocs_run", json!({"request_id": "r2"}))),
+            Some(("r2".to_string(), None))
+        );
+        // Capture/read intents and id-less execute intents fall back.
+        assert_eq!(task_operation_request(&task("ocs_render", json!({}))), None);
+        assert_eq!(
+            task_operation_request(&task("ocs_read", json!({"request_id": "r3"}))),
+            None
+        );
+        assert_eq!(
+            task_operation_request(&task("ocs_run", json!({"command": "LINE"}))),
+            None
+        );
+    }
+
+    #[test]
+    fn task_poll_fast_path_polls_the_operation_not_the_tool() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream
+                .write_all(b"{\"ok\":true,\"status\":\"completed\",\"request_id\":\"r1\",\"result\":{\"handles\":[\"2A\"]},\"state\":{\"document_id\":1,\"revision\":2}}\n")
+                .unwrap();
+            line
+        });
+        let mut clients = HashMap::new();
+        clients.insert(
+            "s1".to_string(),
+            GuiClient {
+                descriptor: Descriptor {
+                    session_id: "s1".into(),
+                    port,
+                    token: "t".into(),
+                    pid: None,
+                },
+                state: json!({"document_id": 1, "revision": 1}),
+                client_id: "test".into(),
+                batches: VecDeque::new(),
+                inflight: HashMap::new(),
+                dismissed: VecDeque::new(),
+            },
+        );
+        let mut task = stub_task("t-fast");
+        task.name = "ocs_execute".into();
+        task.arguments = json!({
+            "ocs_session_id": "s1",
+            "wait_seconds": 30,
+            "request": {"op": "run", "request_id": "r1", "document_id": 1, "cmd": "LINE 0,0 1,1"},
+        });
+        let polled = poll_task(
+            "stdio",
+            &mut task,
+            &mut clients,
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        );
+        assert_eq!(polled["status"], "completed");
+        assert_eq!(
+            task.result.as_ref().unwrap()["structuredContent"]["result"]["handles"],
+            json!(["2A"])
+        );
+        let sent: Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        assert_eq!(sent["op"], "operation", "poll must not re-issue the run");
+        assert_eq!(sent["request_id"], "r1");
+        assert_eq!(sent["document_id"], 1);
+    }
+
+    #[test]
+    fn guides_are_prompts_with_completion() {
+        let initialized = handle_message(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(
+            initialized["result"]["capabilities"]["prompts"]["listChanged"],
+            false
+        );
+
+        let listed = handle_message(
+            json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        let prompts = listed["result"]["prompts"].as_array().unwrap();
+        assert_eq!(prompts.len(), GUIDES.len());
+        assert!(prompts.iter().any(|p| p["name"] == "workflow"));
+        assert_eq!(
+            prompts[0]["arguments"][0]["name"], "focus",
+            "every guide prompt takes the optional focus argument"
+        );
+
+        let got = handle_message(
+            json!({"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "workflow", "arguments": {"focus": "floor plan"}}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(text.ends_with("\n\nFocus: floor plan"), "{text:.80}…");
+        assert_eq!(got["result"]["messages"][0]["role"], "user");
+
+        let unknown = handle_message(
+            json!({"jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": {"name": "nope"}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(unknown["error"]["code"], -32602);
+
+        let missing = handle_message(
+            json!({"jsonrpc": "2.0", "id": 5, "method": "prompts/get", "params": {}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(missing["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn completion_offers_resource_uris_and_prompt_names() {
+        let complete = |params: Value| {
+            handle_message(
+                json!({"jsonrpc": "2.0", "id": 1, "method": "completion/complete", "params": params}),
+                &mut HashMap::new(),
+                &mut TaskStore::default(),
+                &mut ResourceStore::default(),
+                &mut detached_pump(),
+            )
+            .unwrap()
+        };
+        let guides = complete(json!({
+            "ref": {"type": "ref/resource", "uri": "cad://guides/"},
+            "argument": {"name": "uri", "value": "cad://guides/wor"},
+        }));
+        assert_eq!(
+            guides["result"]["completion"]["values"],
+            json!(["cad://guides/workflow"])
+        );
+        assert_eq!(guides["result"]["completion"]["total"], 1);
+        assert_eq!(guides["result"]["completion"]["hasMore"], false);
+
+        let names = complete(json!({
+            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "name"},
+            "argument": {"name": "name", "value": "arch"},
+        }));
+        assert_eq!(
+            names["result"]["completion"]["values"],
+            json!(["architecture"])
+        );
+
+        let free_text = complete(json!({
+            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "focus"},
+            "argument": {"name": "focus", "value": ""},
+        }));
+        assert_eq!(free_text["result"]["completion"]["total"], 0);
+
+        let bogus = complete(json!({
+            "ref": {"type": "ref/bogus"},
+            "argument": {"name": "x", "value": ""},
+        }));
+        assert_eq!(bogus["error"]["code"], -32602);
     }
 
     #[test]
@@ -1157,7 +1527,7 @@ mod tests {
                 }
             }
         });
-        let res_res = tool_result(res_value);
+        let res_res = tool_result_era(res_value, false);
         assert_eq!(res_res["isError"], false);
         assert_eq!(res_res["structuredContent"]["_spatial"]["crs"], "CAD_WCS");
         assert_eq!(
@@ -1195,7 +1565,7 @@ mod tests {
             },
             "metadata": {"width": 800}
         });
-        let both_res = tool_result(both_value);
+        let both_res = tool_result_era(both_value, false);
         let both_content = both_res["content"].as_array().unwrap();
         assert!(both_content.iter().any(|c| c["type"] == "resource_link"));
         assert!(both_content.iter().any(|c| c["type"] == "image"));
@@ -1378,10 +1748,10 @@ mod tests {
             json!({"hash":"hash-1","uri":"cad://session/s/snapshot/hash-1.png"}),
             json!({"hash":"hash-2","uri":"cad://session/s/snapshot/hash-2.png","revision":12}),
         ] {
-            let result = tool_result(json!({
+            let result = tool_result_era(json!({
                 "$image":"capture-png",
                 "metadata":metadata
-            }));
+            }), false);
             assert_eq!(result["isError"], false);
             assert_eq!(result["structuredContent"], metadata);
             assert!(
@@ -1512,7 +1882,7 @@ mod tests {
                 }
             }
         });
-        let structured = tool_result(tile_tool_output);
+        let structured = tool_result_era(tile_tool_output, false);
         assert_eq!(structured["isError"], false);
         assert_eq!(structured["structuredContent"]["pyramid"]["level"], 1);
         assert_eq!(structured["structuredContent"]["pyramid"]["x"], 0);
@@ -1566,6 +1936,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         };
         let value = task_value(&task, "working");
         assert_eq!(value["resultType"], "complete");
@@ -1584,6 +1956,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         };
         let t0 = Instant::now();
         let mut store = TaskStore::default();
@@ -1641,12 +2015,12 @@ mod tests {
 
     #[test]
     fn gui_failures_are_mcp_errors() {
-        let result = tool_result(json!({
+        let result = tool_result_era(json!({
             "ok":false,
             "status":"failed",
             "code":"stale_state",
             "error":"Refresh state before editing"
-        }));
+        }), false);
         assert_eq!(result["isError"], true);
         assert!(result.get("structuredContent").is_none());
         assert!(
@@ -2173,7 +2547,7 @@ mod tests {
             }),
             "s1",
         );
-        assert!(tool_result(early)["structuredContent"]["state"].is_object());
+        assert!(tool_result_era(early, false)["structuredContent"]["state"].is_object());
 
         for status in ["failed", "cancelled", "waiting_input"] {
             let step = json!({"step":1,"op":"run","status":status,
@@ -2879,6 +3253,8 @@ mod isolation_tests {
                 result: None,
                 error: None,
                 cancelled: false,
+                progress_token: None,
+                polls: 0,
             },
         );
         assert!(tasks.get_mut_for("client-a", "t-1").is_some());
@@ -2921,7 +3297,7 @@ mod dispatcher_tests {
     #[test]
     fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut pump = CancelPump { rx, backlog: VecDeque::new() };
+        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new() };
         let (reply, answered) = std::sync::mpsc::channel();
         tx.send(Ok(Inbound {
             line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),

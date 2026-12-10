@@ -153,6 +153,9 @@ pub struct MTextEditorState {
     /// The width was set by the MTEXT command's box (or its Width option):
     /// the editor keeps it instead of fitting its own size.
     pub keep_width: bool,
+    /// A multileader's label: without a width it is edited unwrapped, as the
+    /// drawing shows it, and the frame hugs the text.
+    pub hug_text: bool,
     /// The box width as typed in the status bar while it is not a valid
     /// width yet; `None` shows `rect_width` itself.
     pub rect_width_draft: Option<String>,
@@ -322,6 +325,7 @@ impl MTextEditorState {
             // own width when editing an existing MText.
             rect_width: (height * 20.0).max(1.0),
             keep_width: false,
+            hug_text: false,
             joins_run: None,
             rect_width_draft: None,
             box_dragging: false,
@@ -426,7 +430,11 @@ impl MTextEditorState {
         mt.value = self.content.text();
         mt.insertion_point = Vector3::new(self.pos.x, self.pos.y, self.pos.z);
         mt.height = self.height_value();
-        mt.rectangle_width = self.rect_width;
+        mt.rectangle_width = if self.hug_text && !self.keep_width {
+            0.0
+        } else {
+            self.rect_width
+        };
         mt.attachment_point = self.attachment;
         mt.line_spacing_factor = self.line_spacing;
         mt.line_spacing_style = self.line_spacing_style;
@@ -859,6 +867,7 @@ impl super::OpenCADStudio {
                     state.line_spacing_style = ml.context.line_spacing_style;
                     // A multileader without a width keeps none until one is set.
                     state.keep_width = ml.context.text_width > 0.0;
+                    state.hug_text = true;
                     if state.keep_width {
                         state.rect_width = ml.context.text_width;
                     }

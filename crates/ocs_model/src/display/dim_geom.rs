@@ -12,6 +12,9 @@ pub struct DimGeom {
     /// dimension line's dashes.
     pub arrow_lines: Vec<[f32; 3]>,
     pub arrow_fill: Vec<[f32; 3]>,
+    /// Each closed arrowhead's tip and base, so the line it sits on can end
+    /// at its base (see [`trim_lines_at_arrow_bases`]).
+    pub arrow_bases: Vec<(Vec3, Vec3)>,
     /// World-space point that `ext_lines` / `dim_lines` / `arrow_lines` /
     /// `arrow_fill` were built relative to. Dimension tessellation shifts the
     /// definition data to a nearby origin so its f32 geometry keeps
@@ -76,6 +79,71 @@ pub fn add_polyline(points: &mut Vec<[f32; 3]>, polyline: &[Vec3]) {
     points.extend(polyline.iter().map(|p| [p.x, p.y, p.z]));
 }
 
+/// Ends a line where a closed arrowhead begins: a line run that starts or
+/// ends at an arrow's tip and goes back through the arrow's body is cut at
+/// the arrow's base, so it does not show through the arrowhead (a selected
+/// arrow's fill is see-through). A run shorter than the arrow is kept.
+pub fn trim_lines_at_arrow_bases(points: &mut [[f32; 3]], bases: &[(Vec3, Vec3)]) {
+    if bases.is_empty() || LINES_TO_TIP.with(|keep| keep.get()) {
+        return;
+    }
+    let n = points.len();
+    let mut i = 0;
+    while i < n {
+        if points[i][0].is_nan() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < n && !points[i][0].is_nan() {
+            i += 1;
+        }
+        let end = i - 1;
+        if end > start {
+            trim_run_end(points, start, start + 1, bases);
+            trim_run_end(points, end, end - 1, bases);
+        }
+    }
+}
+
+thread_local! {
+    static LINES_TO_TIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with leader lines drawn all the way to their arrow tips, as the
+/// object stores them: explode turns the drawn lines into entities, and an
+/// exploded leader keeps its full length.
+pub fn with_lines_to_tip<R>(f: impl FnOnce() -> R) -> R {
+    let before = LINES_TO_TIP.with(|keep| keep.replace(true));
+    let out = f();
+    LINES_TO_TIP.with(|keep| keep.set(before));
+    out
+}
+
+/// Whether lines are being kept to their arrow tips (see [`with_lines_to_tip`]).
+pub fn keeps_lines_to_tip() -> bool {
+    LINES_TO_TIP.with(|keep| keep.get())
+}
+
+fn trim_run_end(points: &mut [[f32; 3]], at: usize, next: usize, bases: &[(Vec3, Vec3)]) {
+    let p = Vec3::from(points[at]);
+    let q = Vec3::from(points[next]);
+    for &(tip, base) in bases {
+        let body = base - tip;
+        let len = body.length();
+        if len <= 1e-9 || (p - tip).length() > len * 1e-3 {
+            continue;
+        }
+        let run = q - p;
+        let run_len = run.length();
+        if run_len <= len || run.dot(body) < 0.999 * run_len * len {
+            continue;
+        }
+        points[at] = base.to_array();
+        return;
+    }
+}
+
 pub fn add_segment(points: &mut Vec<[f32; 3]>, a: Vec3, b: Vec3) {
     if !points.is_empty() {
         points.push([f32::NAN, f32::NAN, f32::NAN]);
@@ -107,6 +175,7 @@ pub fn append_arrow(g: &mut DimGeom, tip: Vec3, dir: Vec3, arrow: &ArrowKind) {
             if *filled {
                 push_tri(&mut g.arrow_fill, tip, left, right);
             }
+            g.arrow_bases.push((tip, base));
         }
         ArrowKind::Tick { size, width } => {
             // 45° oblique tick crossing the dim line at the tip; `size` is
@@ -358,6 +427,7 @@ impl DimGeom {
             dim_lines: Vec::new(),
             arrow_lines: Vec::new(),
             arrow_fill: Vec::new(),
+            arrow_bases: Vec::new(),
             origin: document::types::Vector3::ZERO,
         }
     }

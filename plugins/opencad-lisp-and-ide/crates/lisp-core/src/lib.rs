@@ -593,6 +593,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// vl-file-copy with append fails (nil) when the source and the destination
+    /// are the same file, as the reference does, instead of appending the file to itself.
+    #[test]
+    fn vl_file_copy_does_not_append_a_file_to_itself() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        let dir = std::env::temp_dir().join(format!("ocs-lisp-copy-self-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+        let d = dir.to_string_lossy().replace('\\', "/");
+        eval(&format!(
+            "(setq a \"{d}/a.txt\" a2 \"{d}/sub/../a.txt\" b \"{d}/b.txt\" c \"{d}/c.txt\")"
+        ));
+        for (code, want) in [
+            ("(vl-file-copy a a T)", "nil"),
+            // The same file under another spelling.
+            ("(vl-file-copy a a2 T)", "nil"),
+            // The file is left as it was.
+            ("(vl-file-size a)", "2"),
+            // Appending to another file, existing or not, works as before.
+            ("(vl-file-copy a b T)", "2"),
+            ("(vl-file-size b)", "4"),
+            ("(vl-file-copy a c T)", "2"),
+            ("(vl-file-size c)", "2"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn test_geometry_math() {
         let mut env = create_default_env();

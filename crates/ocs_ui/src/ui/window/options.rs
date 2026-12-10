@@ -81,6 +81,8 @@ pub struct AppPrefs {
     pub cliprompt_lines: i32,
     /// COMMANDLINEFADETIME: how long overlay history lines stay visible, in ms.
     pub commandline_fade_ms: i32,
+    /// AUTOCOMPLETEMODE: typing lists the matching command names.
+    pub autocomplete: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
     pub command_line_opacity: u8,
     /// Command line font family ("" = interface font) and size in pixels.
@@ -999,6 +1001,15 @@ pub fn view_window<'a>(
                     .var("CLIPROMPTLINES")
                     .desc(crate::t!(
                         "Temporary prompt lines shown above the command window (CLIPROMPTLINES)."
+                    )),
+                    Setting::new(
+                        crate::t!("Suggest commands while typing"),
+                        switch(prefs.autocomplete)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::AutocompleteChanged(v0))),
+                    )
+                    .var("AUTOCOMPLETEMODE")
+                    .desc(crate::t!(
+                        "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)."
                     )),
                     Setting::new(
                         crate::t!("History fade time"),
@@ -2461,6 +2472,8 @@ pub enum OptionsMsg {
     DoubleClickBlockRefeditChanged(bool),
     /// Choose whether double-clicking a block with attributes starts ATTEDIT.
     DoubleClickBlockAtteditChanged(bool),
+    /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
+    AutocompleteChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.

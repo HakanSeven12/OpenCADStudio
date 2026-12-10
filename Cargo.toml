@@ -760,6 +760,10 @@ harness = false
 name = "hover_exclusion_set"
 harness = false
 
+[[bench]]
+name = "grip_overlay_capacity"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

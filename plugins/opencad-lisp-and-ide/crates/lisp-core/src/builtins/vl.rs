@@ -880,6 +880,12 @@ pub fn register(env: &mut Env) {
         let append = args.get(2).is_some_and(|v| v.is_truthy());
         if append {
             use std::io::Write;
+            // Standard CAD LISP: copying a file onto itself fails instead of appending it to itself
+            if let (Ok(s), Ok(d)) = (std::fs::canonicalize(src), std::fs::canonicalize(dst)) {
+                if s == d {
+                    return Ok(Value::Nil);
+                }
+            }
             let Ok(bytes) = std::fs::read(src) else {
                 return Ok(Value::Nil);
             };

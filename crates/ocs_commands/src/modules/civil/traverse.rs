@@ -402,8 +402,10 @@ pub fn dms_text(degrees: f64) -> String {
     format!("{sign}{}°{:02}'{:02}\"", total / 3600, total / 60 % 60, total % 60)
 }
 
+/// A distance, radius or arc length cell: a length in the drawing's unit
+/// (`2.5m`, `=10/4`).
 pub fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+    crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite())
 }
 
 fn at(p: [f64; 2], dir: f64, d: f64) -> [f64; 2] {

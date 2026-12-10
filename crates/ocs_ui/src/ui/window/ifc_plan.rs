@@ -126,7 +126,8 @@ impl IfcPlanDialog {
     pub fn elevations(&self) -> Option<(f64, f64)> {
         let model = self.model.as_ref()?;
         let offset = self.cut_offset()?;
-        let depth: f64 = self.depth.replace(',', ".").parse().ok()?;
+        // The cut depth and height are lengths in the drawing's unit.
+        let depth = crate::entities::common::parse_typed_length(&self.depth)?;
         let choice = self.selected.as_ref()?;
         let base = if model.storeys.is_empty() {
             0.0
@@ -138,7 +139,7 @@ impl IfcPlanDialog {
     }
 
     pub fn cut_offset(&self) -> Option<f64> {
-        self.height.replace(',', ".").parse().ok()
+        crate::entities::common::parse_typed_length(&self.height)
     }
 }
 
@@ -161,14 +162,22 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     } else {
         storeys
     };
-    let height = text_input("1.2", &state.height)
-        .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Height(s))))
-        .style(field_style)
-        .padding([6, 8]);
-    let depth = text_input("1.5", &state.depth)
-        .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Depth(s))))
-        .style(field_style)
-        .padding([6, 8]);
+    let height = crate::ui::style::panel_look::number_checked(
+        text_input("1.2", &state.height)
+            .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Height(s))))
+            .padding([6, 8]),
+        &state.height,
+        crate::entities::entry::LENGTH,
+        field_style,
+    );
+    let depth = crate::ui::style::panel_look::number_checked(
+        text_input("1.5", &state.depth)
+            .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Depth(s))))
+            .padding([6, 8]),
+        &state.depth,
+        crate::entities::entry::LENGTH,
+        field_style,
+    );
 
     // A detached window is sized before the IFC load completes.
     let mut controls = column![

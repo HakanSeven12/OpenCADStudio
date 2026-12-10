@@ -173,7 +173,7 @@ fn family_names(db: &fontdb::Database) -> Vec<String> {
         .faces()
         .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
         .collect();
-    families.sort_by_key(|n| n.to_lowercase());
+    families.sort_by_cached_key(|n| n.to_lowercase());
     families.dedup();
     families
 }
@@ -262,7 +262,7 @@ fn merge_web_aliases(families: &mut Vec<String>) {
             .chain(SERIF_ALIASES.iter())
             .map(|name| name.to_string()),
     );
-    families.sort_by_key(|n| n.to_lowercase());
+    families.sort_by_cached_key(|n| n.to_lowercase());
     families.dedup();
 }
 

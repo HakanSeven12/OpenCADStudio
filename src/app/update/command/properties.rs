@@ -2922,19 +2922,15 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
     }
     // A zero height is ignored, as the reference does; the window refuses a
     // negative one, an unreadable one, and the out-of-range factors.
-    if let Ok(h) = row
-        .height
-        .trim()
-        .parse::<f64>()
-        .map_err(|_| ())
-        .and_then(|h| if h > 0.0 { Ok(h) } else { Err(()) })
-    {
+    use crate::app::attr_editor::read_field;
+    use crate::ui::window::attribute_editor::AttrField;
+    if let Some(h) = read_field(AttrField::Height, &row.height).filter(|h| *h > 0.0) {
         if a.height != h {
             a.height = h;
             ch = true;
         }
     }
-    if let Ok(deg) = row.rotation.trim().parse::<f64>() {
+    if let Some(deg) = read_field(AttrField::Rotation, &row.rotation) {
         // 400 is kept as 40.
         let rad = deg.rem_euclid(360.0).to_radians();
         if (a.rotation - rad).abs() > 1e-12 {
@@ -2942,11 +2938,7 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
             ch = true;
         }
     }
-    if let Some(w) = row
-        .width_factor
-        .trim()
-        .parse::<f64>()
-        .ok()
+    if let Some(w) = read_field(AttrField::Width, &row.width_factor)
         .filter(|w| (0.01..=100.0).contains(w) && !row.multiline)
     {
         if a.width_factor != w {
@@ -2954,12 +2946,8 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
             ch = true;
         }
     }
-    if let Some(deg) = row
-        .oblique
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|d| d.abs() <= 85.0 && !row.multiline)
+    if let Some(deg) =
+        read_field(AttrField::Oblique, &row.oblique).filter(|d| d.abs() <= 85.0 && !row.multiline)
     {
         let rad = deg.to_radians();
         if (a.oblique_angle - rad).abs() > 1e-12 {
@@ -3005,12 +2993,7 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
     }
     // A multi-line attribute draws from its embedded text: it follows.
     if let Some(m) = a.embedded_mtext.as_mut() {
-        if let Some(w) = row
-            .boundary_width
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|w| *w >= 0.0)
+        if let Some(w) = read_field(AttrField::Boundary, &row.boundary_width).filter(|w| *w >= 0.0)
         {
             if m.rectangle_width != w {
                 m.rectangle_width = w;

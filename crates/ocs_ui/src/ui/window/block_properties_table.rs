@@ -39,6 +39,27 @@ pub struct State {
     pub confirm_close: bool,
 }
 
+/// How a cell of `column` reads: a distance or a position is a length in
+/// the drawing's unit; the angle is held and shown in radians, so it reads
+/// a plain number with arithmetic; a flip state is a whole number.
+pub fn column_kind(column: &Column) -> crate::entities::entry::EntryKind {
+    match column.connection_name.to_ascii_lowercase().as_str() {
+        "updateddistance" | "updatedx" | "updatedy" | "updatedbase" | "updatedbasex"
+        | "updatedbasey" | "updatedend" | "updatedendx" | "updatedendy" => {
+            crate::entities::entry::LENGTH
+        }
+        "updatedflip" => crate::entities::entry::EntryKind::Count,
+        _ => crate::entities::entry::EntryKind::Scalar,
+    }
+}
+
+/// A typed cell of `column`, read as [`column_kind`] says.
+pub fn read_cell(column: &Column, text: &str) -> Option<f64> {
+    crate::entities::entry::parse_entry(text, column_kind(column))
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
 impl State {
     pub fn edit(&mut self, action: Action) {
         self.error = None;
@@ -115,12 +136,21 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     for (row_index, row_values) in state.rows.iter().enumerate() {
         let mut cells = row![text((row_index + 1).to_string()).width(28)].spacing(6);
         for col_index in 0..cols {
-            cells = cells.push(
-                text_input("", row_values.get(col_index).map_or("", String::as_str))
-                    .on_input(move |v| send(Action::Cell(row_index, col_index, v)))
-                    .width(160)
-                    .style(crate::ui::style::form::field_style),
-            );
+            let value = row_values.get(col_index).map_or("", String::as_str);
+            let input = text_input("", value)
+                .on_input(move |v| send(Action::Cell(row_index, col_index, v)))
+                .width(160);
+            // Each cell shows the check of the shared number field, read
+            // as its column's kind.
+            cells = cells.push(match state.columns.get(col_index) {
+                Some(column) => crate::ui::style::panel_look::number_checked(
+                    input,
+                    value,
+                    column_kind(column),
+                    crate::ui::style::form::field_style,
+                ),
+                None => input.style(crate::ui::style::form::field_style).into(),
+            });
         }
         cells = cells.push(
             button(text(crate::t!("Delete").into_owned()))
@@ -201,4 +231,40 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         Message::BlockWindows(BlockWindowsMsg::PropertiesTable(Action::DiscardClose)),
         Message::BlockWindows(BlockWindowsMsg::PropertiesTable(Action::KeepEditing)),
     )
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::read_cell;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::scene::block_properties_table::Column;
+
+    fn column(name: &str) -> Column {
+        Column {
+            handle: document::Handle::NULL,
+            node_id: 1,
+            connection_name: name.into(),
+            display_name: name.into(),
+            type_code: 0,
+        }
+    }
+
+    #[test]
+    fn a_cell_reads_as_its_column() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let distance = read_cell(&column("UpdatedDistance"), "2cm");
+        let angle = read_cell(&column("UpdatedAngle"), "=1/2");
+        let angle_unit = read_cell(&column("UpdatedAngle"), "2cm");
+        let flip = read_cell(&column("UpdatedFlip"), "0.5");
+        set_unit_context(saved);
+        assert_eq!(distance, Some(20.0));
+        // The angle is held in radians: a plain number stays radians.
+        assert_eq!(angle, Some(0.5));
+        assert_eq!(angle_unit, None);
+        assert_eq!(flip, None, "a flip state is 0 or 1");
+    }
 }

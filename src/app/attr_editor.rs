@@ -83,6 +83,26 @@ pub(crate) fn alignment_of(p: AttachmentPoint) -> (HorizontalAlignment, Vertical
     }
 }
 
+/// The typed number of an attribute row's `field`: the height and the
+/// boundary width are lengths in the drawing's unit, the rotation and the
+/// oblique angle are shown in degrees (a plain number stays degrees, an angle
+/// unit name converts), and the width factor is a factor.
+pub(crate) fn read_field(field: AttrField, text: &str) -> Option<f64> {
+    match field {
+        AttrField::Height | AttrField::Boundary => {
+            crate::entities::common::parse_typed_length(text)
+        }
+        AttrField::Rotation | AttrField::Oblique => {
+            crate::entities::common::parse_typed_degrees(text)
+        }
+        AttrField::Width => {
+            crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+                .ok()
+        }
+    }
+    .filter(|value| value.is_finite())
+}
+
 /// The message the reference shows when the cursor leaves a field holding a
 /// value it cannot keep. A zero height is not an error: it is ignored.
 pub(crate) fn field_error(r: &AttrRow, field: AttrField) -> Option<&'static str> {
@@ -96,7 +116,7 @@ pub(crate) fn field_error(r: &AttrRow, field: AttrField) -> Option<&'static str>
         AttrField::Oblique => &r.oblique,
         AttrField::Boundary => &r.boundary_width,
     };
-    let num = value.trim().parse::<f64>().ok();
+    let num = read_field(field, value);
     match (field, num) {
         (AttrField::Rotation | AttrField::Oblique, None) => Some(ANGLE),
         (_, None) => Some(NUMERIC),
@@ -629,7 +649,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let initial = row.value.clone();
-                let height = row.height.trim().parse::<f64>().ok().filter(|h| *h > 0.0).unwrap_or(2.5);
+                let height = read_field(AttrField::Height, &row.height).filter(|h| *h > 0.0).unwrap_or(2.5);
                 let pos = self
                     .attribute_editor.attr_editor_handle
                     .and_then(|h| match self.tabs[i].scene.session.document.get_entity(h) {
@@ -750,5 +770,57 @@ impl OpenCADStudio {
                 ]))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{field_error, read_field};
+    use crate::app::update::command::{apply_attr_row, attr_row_from_entity};
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::ui::window::attribute_editor::AttrField;
+    use document::entities::AttributeEntity;
+
+    /// Runs `f` in a millimetre drawing that shows grads.
+    fn in_millimetres_and_grads<T>(f: impl FnOnce() -> T) -> T {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            aunits: 2,
+            ..saved
+        });
+        let out = f();
+        set_unit_context(saved);
+        out
+    }
+
+    #[test]
+    fn a_field_reads_a_length_degrees_or_a_factor() {
+        in_millimetres_and_grads(|| {
+            assert_eq!(read_field(AttrField::Height, "2cm"), Some(20.0));
+            assert_eq!(read_field(AttrField::Boundary, "=5*2"), Some(10.0));
+            // Shown in degrees: a plain number stays degrees.
+            assert_eq!(read_field(AttrField::Rotation, "=60/2"), Some(30.0));
+            let oblique = read_field(AttrField::Oblique, "10g").expect("10g reads");
+            assert!((oblique - 9.0).abs() < 1e-9);
+            assert_eq!(read_field(AttrField::Width, "=3/2"), Some(1.5));
+            assert_eq!(read_field(AttrField::Width, "2cm"), None);
+        });
+    }
+
+    #[test]
+    fn a_row_writes_what_its_fields_read() {
+        in_millimetres_and_grads(|| {
+            let mut attribute = AttributeEntity::new("TAG".into(), "value".into());
+            let mut row = attr_row_from_entity(&attribute, &Default::default());
+            row.height = "2cm".into();
+            row.rotation = "50g".into();
+            row.width_factor = "=3/2".into();
+            assert_eq!(field_error(&row, AttrField::Height), None);
+            assert!(apply_attr_row(&mut attribute, &row));
+            assert!((attribute.height - 20.0).abs() < 1e-9);
+            assert!((attribute.rotation.to_degrees() - 45.0).abs() < 1e-9);
+            assert!((attribute.width_factor - 1.5).abs() < 1e-9);
+        });
     }
 }

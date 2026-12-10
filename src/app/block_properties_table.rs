@@ -84,9 +84,10 @@ impl OpenCADStudio {
         let mut cells = Vec::with_capacity(state.rows.len());
         for row in &state.rows {
             let mut parsed = Vec::with_capacity(row.len());
-            for value in row {
-                match value.trim().parse::<f64>() {
-                    Ok(value) if value.is_finite() => parsed.push(value),
+            for (column, value) in state.columns.iter().zip(row) {
+                // A cell reads as its column's kind (a length, radians, a flip).
+                match crate::ui::window::block_properties_table::read_cell(column, value) {
+                    Some(value) => parsed.push(value),
                     _ => {
                         let state = self.block_dialogs.block_properties_table.as_mut().unwrap();
                         state.error =

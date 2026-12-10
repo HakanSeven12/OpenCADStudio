@@ -63,6 +63,7 @@ automation:run LINETYPE
 
 # Style managers and their windows.
 CloseModal
+DimStyleDlg(Ok)
 Linetype(Copy)
 Linetype(Delete)
 Linetype(New)

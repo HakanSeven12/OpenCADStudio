@@ -598,6 +598,21 @@ pub fn named_var(name: &str) -> Option<(i16, VarKind)> {
         .map(|&(_, code, kind)| (code, kind))
 }
 
+/// How a typed value of the real dimension variable `name` reads: a size
+/// in the drawing's unit (unit names convert), or a factor (arithmetic, no
+/// unit name). DIMJOGANG is held in radians, so a plain number stays radians.
+/// `None` for a variable that is not a real number.
+pub fn real_var_kind(name: &str) -> Option<super::entry::EntryKind> {
+    use super::entry::{EntryKind, LENGTH};
+    match name.trim().to_ascii_uppercase().as_str() {
+        "DIMASZ" | "DIMCEN" | "DIMDLE" | "DIMDLI" | "DIMEXE" | "DIMEXO" | "DIMFXL" | "DIMGAP"
+        | "DIMRND" | "DIMTM" | "DIMTP" | "DIMTSZ" | "DIMTXT" => Some(LENGTH),
+        "DIMALTF" | "DIMALTMZF" | "DIMALTRND" | "DIMJOGANG" | "DIMLFAC" | "DIMMZF" | "DIMSCALE"
+        | "DIMTFAC" | "DIMTVP" => Some(EntryKind::Scalar),
+        _ => None,
+    }
+}
+
 /// Parse a typed value for a variable of `kind` into its record value. ON/OFF
 /// are read as 1/0 so switch variables can be typed either way.
 pub fn parse_var_value(kind: VarKind, text: &str) -> Option<XDataValue> {

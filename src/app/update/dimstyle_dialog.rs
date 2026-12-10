@@ -1573,7 +1573,7 @@ impl OpenCADStudio {
 
 fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Handle)>) {
     let value: i16 = code.parse().unwrap_or(0);
-    let typed = |key: &str| e.text(key).trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    let typed = |key: &str| e.number(key);
     let center_size = typed("dimcen").map(f64::abs).unwrap_or(2.5);
     let tp = typed("dimtp").unwrap_or(0.0);
     let overall = typed("dimscale").filter(|v| *v > 0.0).unwrap_or(1.0);
@@ -1692,14 +1692,7 @@ fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Han
 /// typed negative are not refused but left as they were (see
 /// `ds_commit_draft`).
 fn ds_validate(e: &Edit) -> Result<(), &'static str> {
-    let num = |field: &'static str| -> Result<f64, &'static str> {
-        e.text(field)
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or(field)
-    };
+    let num = |field: &'static str| -> Result<f64, &'static str> { e.number(field).ok_or(field) };
     let non_negative = |field: &'static str| -> Result<f64, &'static str> {
         num(field).and_then(|v| if v < 0.0 { Err(field) } else { Ok(v) })
     };
@@ -1759,14 +1752,7 @@ fn draws_ticks_hint(d: &DimStyle) -> bool {
 /// The style and extras OK writes: the draft with the typed values.
 fn ds_commit_draft(e: &Edit) -> (DimStyle, DimStyleExtras) {
     let mut d = e.draft.clone();
-    let typed = |field: &str, fallback: f64| -> f64 {
-        e.text(field)
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .unwrap_or(fallback)
-    };
+    let typed = |field: &str, fallback: f64| -> f64 { e.number(field).unwrap_or(fallback) };
     d.dimdle = typed("dimdle", d.dimdle);
     // A negative distance here is not refused; the value stays as it was.
     let kept = |field: &str, old: f64| Some(typed(field, old)).filter(|v| *v >= 0.0).unwrap_or(old);
@@ -1827,4 +1813,81 @@ fn ds_commit_draft(e: &Edit) -> (DimStyle, DimStyleExtras) {
         dimtaln: e.dimtaln,
     };
     (d, extras)
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use crate::app::{Message, OpenCADStudio};
+    use crate::ui::style::dimstyle::DsMsg;
+
+    /// A millimetre drawing that shows grads, with the Modify face of its
+    /// current dimension style open.
+    fn modify_face() -> (OpenCADStudio, String) {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let header = &mut app.tabs[i].scene.session.document.header;
+        header.insertion_units = 4;
+        header.angular_unit_format = 2;
+        let name = header.current_dimstyle_name.clone();
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Open));
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Select(name.clone())));
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Modify));
+        assert!(
+            app.style_dialogs.dsd.edit.is_some(),
+            "the Modify face opens"
+        );
+        (app, name)
+    }
+
+    fn typed(app: &mut OpenCADStudio, field: &'static str, value: &str) {
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Text(field, value.into())));
+    }
+
+    fn style(app: &OpenCADStudio, name: &str) -> document::tables::DimStyle {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .dim_styles
+            .iter()
+            .find(|style| style.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .expect("the style")
+    }
+
+    #[test]
+    fn a_box_reads_its_value_as_a_size_a_factor_or_degrees() {
+        let (mut app, name) = modify_face();
+        typed(&mut app, "dimasz", "2cm");
+        typed(&mut app, "dimtxt", "=5/2");
+        typed(&mut app, "dimscale", "=3/2");
+        // The jog angle box is in degrees: a plain number stays degrees, a
+        // unit name converts.
+        typed(&mut app, "dimjogang", "50g");
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+        let ds = style(&app, &name);
+        assert!((ds.dimasz - 20.0).abs() < 1e-9, "{}", ds.dimasz);
+        assert!((ds.dimtxt - 2.5).abs() < 1e-9, "{}", ds.dimtxt);
+        assert!((ds.dimscale - 1.5).abs() < 1e-9, "{}", ds.dimscale);
+        assert!((ds.dimjogang.to_degrees() - 45.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_factor_box_refuses_a_unit_name() {
+        let (mut app, name) = modify_face();
+        let before = style(&app, &name).dimlfac;
+        typed(&mut app, "dimlfac", "2m");
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+        assert!(app.style_dialogs.dsd.edit.is_some(), "OK refuses the face");
+        assert_eq!(style(&app, &name).dimlfac, before);
+        let jog = style(&app, &name).dimjogang;
+        typed(&mut app, "dimlfac", "=1/2");
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+        let ds = style(&app, &name);
+        assert!((ds.dimlfac - 0.5).abs() < 1e-9);
+        // The jog angle shown in degrees reads back as degrees in a drawing
+        // that shows grads.
+        assert!((ds.dimjogang - jog).abs() < 1e-9, "{} {jog}", ds.dimjogang);
+    }
 }

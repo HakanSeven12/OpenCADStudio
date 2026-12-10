@@ -143,12 +143,46 @@ impl Edit {
             .unwrap_or("")
     }
 
+    /// The typed number of `field`, read as its kind ([`read_number`]).
+    pub fn number(&self, field: &str) -> Option<f64> {
+        read_number(field, self.text(field))
+    }
+
     pub fn set_text(&mut self, field: &'static str, value: String) {
         match self.texts.iter_mut().find(|(key, _)| *key == field) {
             Some((_, slot)) => *slot = value,
             None => self.texts.push((field, value)),
         }
     }
+}
+
+/// How the typed number of `field` reads, for its check; `None` for a text
+/// field (a prefix, a suffix).
+pub fn field_kind(field: &str) -> Option<crate::entities::entry::EntryKind> {
+    use crate::entities::entry::{EntryKind, LENGTH};
+    match field {
+        "dimbreak" => Some(LENGTH),
+        // The jog height is a factor of the text height.
+        "dimjag" => Some(EntryKind::Scalar),
+        "dimjogang" => Some(EntryKind::Angle),
+        _ => crate::entities::dim_override::real_var_kind(field),
+    }
+}
+
+/// The typed number of `field`: sizes in the drawing's unit, factors with
+/// arithmetic only. The jog angle box is labelled in degrees, so a plain
+/// number stays degrees whatever the drawing's angle unit; a unit name
+/// converts (`100g`).
+pub fn read_number(field: &str, text: &str) -> Option<f64> {
+    use crate::entities::entry::{parse_entry, EntryKind};
+    let value = if field == "dimjogang" {
+        parse_entry(text, EntryKind::Scalar)
+            .ok()
+            .or_else(|| crate::entities::common::parse_typed_angle(text).map(f64::to_degrees))
+    } else {
+        parse_entry(text, field_kind(field)?).ok()
+    };
+    value.filter(|v| v.is_finite())
 }
 
 #[derive(Debug, Clone)]
@@ -1177,16 +1211,21 @@ fn field_row<'a>(
 }
 
 fn input<'a>(e: &'a Edit, field: &'static str, enabled: bool) -> Element<'a, Message> {
-    let mut i = text_input("", e.text(field))
+    let i = text_input("", e.text(field))
         .id(field_id(field))
         .size(11)
         .padding([4, 8])
-        .width(Fill)
-        .style(input_style);
-    if enabled {
-        i = i.on_input(move |value| msg(DsMsg::Text(field, value)));
+        .width(Fill);
+    if !enabled {
+        return i.style(input_style).into();
     }
-    i.into()
+    let i = i.on_input(move |value| msg(DsMsg::Text(field, value)));
+    match field_kind(field) {
+        Some(kind) => {
+            crate::ui::style::panel_look::number_checked(i, e.text(field), kind, input_style)
+        }
+        None => i.style(input_style).into(),
+    }
 }
 
 fn number<'a>(
@@ -2720,7 +2759,7 @@ impl Dialog {
                     if field == "dimtp" && tolerance_method(&e.draft) == 1 {
                         e.set_text("dimtm", value.clone());
                     }
-                    if let Some(v) = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
+                    if let Some(v) = read_number(field, &value) {
                         ds_live_value(e, field, v);
                     }
                     e.set_text(field, value);

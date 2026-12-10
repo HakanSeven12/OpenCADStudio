@@ -290,10 +290,13 @@ pub(crate) fn dump(style: &DimStyle) -> Vec<String> {
     rows
 }
 
-/// Parse a float for write, returning a reason on failure.
-fn parse_float(raw: &str) -> Result<f64, String> {
-    raw.trim()
-        .parse::<f64>()
+/// Parse the real variable `name` for write, returning a reason on failure:
+/// a size reads in the drawing's unit with unit names, a factor with
+/// arithmetic only.
+fn parse_float(name: &str, raw: &str) -> Result<f64, String> {
+    let kind = crate::entities::dim_override::real_var_kind(name)
+        .unwrap_or(crate::entities::entry::EntryKind::Scalar);
+    crate::entities::entry::parse_entry(raw, kind)
         .ok()
         .filter(|value| value.is_finite())
         .ok_or_else(|| format!("\"{raw}\" is not a number"))
@@ -379,7 +382,7 @@ pub(crate) fn set(
     let upper = variable.name;
     match variable.kind {
         Kind::Float | Kind::Positive | Kind::NonNegative | Kind::NonZero => {
-            let value = parse_float(raw)?;
+            let value = parse_float(upper, raw)?;
             match variable.kind {
                 Kind::Positive if value <= 0.0 => {
                     return Err(format!("{value} must be greater than 0 for {upper}"))
@@ -681,5 +684,33 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::set;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn a_size_takes_unit_names_and_a_factor_takes_arithmetic() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let none = |_: &str| None;
+        let mut style = document::tables::DimStyle::new("ISO-25");
+        let mut write = |name: &str, raw: &str| set(&mut style, name, raw, &none, &none);
+        assert!(write("DIMASZ", "2cm").is_ok());
+        assert!(write("DIMSCALE", "=3/2").is_ok());
+        let refused = write("DIMLFAC", "2m");
+        // DIMJOGANG is held in radians: a plain number stays radians.
+        assert!(write("DIMJOGANG", "=1/2").is_ok());
+        set_unit_context(saved);
+        assert!(refused.is_err(), "a factor refuses a unit name");
+        assert!((style.dimasz - 20.0).abs() < 1e-9, "{}", style.dimasz);
+        assert!((style.dimscale - 1.5).abs() < 1e-9);
+        assert!((style.dimjogang - 0.5).abs() < 1e-9);
     }
 }

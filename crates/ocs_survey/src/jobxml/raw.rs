@@ -105,7 +105,8 @@ pub fn read_observations(text: &str) -> Result<Observations, ReadError> {
                         ));
                     }
                 }
-                let measurement = if let Some(c) = child(r, "Circle") {
+                let mean = child(r, "MTA");
+                let measurement = if let Some(c) = child(r, "Circle").or(mean) {
                     let (Some(horizontal_circle), Some(vertical_circle)) =
                         (number(c, "HorizontalCircle"), number(c, "VerticalCircle"))
                     else {
@@ -122,6 +123,14 @@ pub fn read_observations(text: &str) -> Result<Observations, ReadError> {
                         station_id: text_of(r, "StationID"),
                         orientation_id: text_of(r, "BackBearingID"),
                         target_id: text_of(r, "TargetID"),
+                        mean_of: mean.map(|m| {
+                            [
+                                "NumberOfHorizontalAngles",
+                                "NumberOfVerticalAngles",
+                                "NumberOfDistances",
+                            ]
+                            .map(|t| number(m, t).map_or(0, |n| n as u32))
+                        }),
                     })
                 } else if let Some(d) = child(r, "ECEFDeltas") {
                     let (Some(dx), Some(dy), Some(dz)) = (

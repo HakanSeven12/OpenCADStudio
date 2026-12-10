@@ -2,6 +2,9 @@
 <!-- Synthetic JobXML with raw observations, written by hand to the
      published JobXML layout, for the ocs_survey reduction tests. Made-up
      points in MGA2020 zone 56: no real job or site.
+     BS1 is shot on both faces after the side shots and then meaned by the
+     controller (MeanTurnedAngle: the angle turned from the backsight);
+     T3 is a face 1 and face 2 pair with no mean record.
      The ComputedGrid values were computed with an independent Python
      reduction (not this crate's code) from the raw values below. -->
 <JOBFile jobName="SYNTHETIC RAW" version="6.28" product="Trimble Access" productVersion="23.10">
@@ -244,6 +247,96 @@
         <North>6969540.881959741</North>
         <East>501268.6303661283</East>
         <Elevation>12.741182616040465</Elevation>
+      </ComputedGrid>
+    </PointRecord>
+    <PointRecord ID="0000002A" TimeStamp="2026-12-01T08:00:30">
+      <Name>BS1</Name>
+      <Code>STN</Code>
+      <Method>DirectReading</Method>
+      <SurveyMethod>Fix</SurveyMethod>
+      <Classification>BackSight</Classification>
+      <Deleted>false</Deleted>
+      <Circle>
+        <HorizontalCircle>192.3466</HorizontalCircle>
+        <VerticalCircle>270.5</VerticalCircle>
+        <EDMDistance>111.8</EDMDistance>
+        <Face>Face2</Face>
+      </Circle>
+      <StationID>00000024</StationID>
+      <BackBearingID>00000026</BackBearingID>
+      <TargetID>00000025</TargetID>
+      <ComputedGrid>
+        <North>6969599.921541842</North>
+        <East>501249.9607709209</East>
+        <Elevation>10.92616787766561</Elevation>
+      </ComputedGrid>
+    </PointRecord>
+    <PointRecord ID="0000002B" TimeStamp="2026-12-01T08:01:30">
+      <Name>BS1</Name>
+      <Code>STN</Code>
+      <Method>MeanTurnedAngle</Method>
+      <SurveyMethod>Fix</SurveyMethod>
+      <Classification>MTA</Classification>
+      <Deleted>false</Deleted>
+      <MTA>
+        <HorizontalCircle>0</HorizontalCircle>
+        <VerticalCircle>89.5</VerticalCircle>
+        <EDMDistance>111.8</EDMDistance>
+        <NumberOfHorizontalAngles>1</NumberOfHorizontalAngles>
+        <NumberOfVerticalAngles>1</NumberOfVerticalAngles>
+        <NumberOfDistances>2</NumberOfDistances>
+      </MTA>
+      <StationID>00000024</StationID>
+      <BackBearingID>00000026</BackBearingID>
+      <TargetID>00000025</TargetID>
+      <ComputedGrid>
+        <North>6969599.921541842</North>
+        <East>501249.9607709209</East>
+        <Elevation>10.926167877665588</Elevation>
+      </ComputedGrid>
+    </PointRecord>
+    <PointRecord ID="0000002C" TimeStamp="2026-12-01T08:02:30">
+      <Name>T3</Name>
+      <Code>TK02</Code>
+      <Method>DirectReading</Method>
+      <SurveyMethod>Fix</SurveyMethod>
+      <Classification>Normal</Classification>
+      <Deleted>false</Deleted>
+      <Circle>
+        <HorizontalCircle>300.0</HorizontalCircle>
+        <VerticalCircle>91.0</VerticalCircle>
+        <EDMDistance>60.0</EDMDistance>
+        <Face>Face1</Face>
+      </Circle>
+      <StationID>00000024</StationID>
+      <BackBearingID>00000026</BackBearingID>
+      <TargetID>00000025</TargetID>
+      <ComputedGrid>
+        <North>6969541.796874359</North>
+        <East>501157.0485148577</East>
+        <Elevation>8.903703470821856</Elevation>
+      </ComputedGrid>
+    </PointRecord>
+    <PointRecord ID="0000002D" TimeStamp="2026-12-01T08:03:30">
+      <Name>T3</Name>
+      <Code>TK02</Code>
+      <Method>DirectReading</Method>
+      <SurveyMethod>Fix</SurveyMethod>
+      <Classification>Normal</Classification>
+      <Deleted>false</Deleted>
+      <Circle>
+        <HorizontalCircle>120.0005</HorizontalCircle>
+        <VerticalCircle>269.0</VerticalCircle>
+        <EDMDistance>60.001</EDMDistance>
+        <Face>Face2</Face>
+      </Circle>
+      <StationID>00000024</StationID>
+      <BackBearingID>00000026</BackBearingID>
+      <TargetID>00000025</TargetID>
+      <ComputedGrid>
+        <North>6969541.79719655</North>
+        <East>501157.04743383074</East>
+        <Elevation>8.903686026408119</Elevation>
       </ComputedGrid>
     </PointRecord>
   </FieldBook>

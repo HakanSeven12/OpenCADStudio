@@ -80,6 +80,24 @@ pub struct Orientation {
 }
 
 impl Orientation {
+    /// The backsight's circle reading, the mean of its faces in face 1
+    /// terms.
+    pub fn mean_reading(&self) -> Option<f64> {
+        let wrap = |a: f64| (a + 180.0).rem_euclid(360.0) - 180.0;
+        match (self.face1_reading, self.face2_reading) {
+            (Some(a), Some(b)) => Some(a + wrap(b - 180.0 - a) / 2.0),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b - 180.0),
+            (None, None) => None,
+        }
+    }
+
+    /// The grid azimuth (degrees) of an angle turned clockwise from the
+    /// backsight (a controller mean of turned angles).
+    pub fn azimuth_of_turned(&self, turned: f64) -> f64 {
+        (self.mean_reading().unwrap_or(0.0) + turned + self.correction).rem_euclid(360.0)
+    }
+
     /// The grid azimuth (degrees) of a horizontal circle reading taken on
     /// face 2 when `face2`.
     pub fn azimuth(&self, circle: f64, face2: bool) -> f64 {
@@ -125,6 +143,10 @@ pub struct TotalStationShot {
     pub station_id: Option<String>,
     pub orientation_id: Option<String>,
     pub target_id: Option<String>,
+    /// A mean of several readings made by the controller (a `MeanTurnedAngle`
+    /// record): how many horizontal angles, vertical angles and distances
+    /// it averages. The circle readings are then in face 1 terms.
+    pub mean_of: Option<[u32; 3]>,
 }
 
 /// The attitude of a tilt-compensated GNSS pole (degrees).

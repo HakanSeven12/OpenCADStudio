@@ -76,6 +76,18 @@ pub fn reduce_shot(
     station: Known,
     model: &GridModel,
 ) -> Option<Grid> {
+    reduce_shot_with(obs, shot, station, model, None)
+}
+
+/// [`reduce_shot`] with the target height `target_height` in place of the
+/// shot's own.
+fn reduce_shot_with(
+    obs: &Observations,
+    shot: &TotalStationShot,
+    station: Known,
+    model: &GridModel,
+    height_override: Option<f64>,
+) -> Option<Grid> {
     let setup = obs.stations.get(shot.station_id.as_deref()?)?;
     let orientation = obs.orientations.get(shot.orientation_id.as_deref()?)?;
     let (target_height, prism_constant) = shot
@@ -83,6 +95,7 @@ pub fn reduce_shot(
         .as_deref()
         .and_then(|t| obs.targets.get(t))
         .map_or((0.0, 0.0), |t| (t.height, t.prism_constant));
+    let target_height = height_override.unwrap_or(target_height);
     let atmosphere = setup
         .atmosphere_id
         .as_deref()
@@ -128,9 +141,13 @@ pub fn reduce_shot(
         }
         _ => level,
     };
-    let azimuth = orientation
-        .azimuth(shot.horizontal_circle, face2)
-        .to_radians();
+    // A controller mean holds the angle turned from the backsight.
+    let azimuth = if shot.mean_of.is_some() {
+        orientation.azimuth_of_turned(shot.horizontal_circle)
+    } else {
+        orientation.azimuth(shot.horizontal_circle, face2)
+    }
+    .to_radians();
     let Some((_, grid, lat, lon)) = mercator else {
         let GridModel::ScaleOnly(scale) = model else {
             unreachable!()
@@ -264,6 +281,82 @@ impl Check {
 /// Every observation of `obs` recomputed from its raw values and compared
 /// with the coordinates the controller stored for it. Stations come from
 /// the job's reduced points (`job`).
+/// The setup point of a shot as known in the job: its reduced position and
+/// the geoid separation there (`typical` when the point has no
+/// ellipsoidal height).
+fn station_of(
+    job: &SurveyJob,
+    obs: &Observations,
+    shot: &TotalStationShot,
+    typical: f64,
+) -> Option<Known> {
+    let name = &obs.stations.get(shot.station_id.as_deref()?)?.name;
+    let station = job.points.iter().find(|p| &p.name == name)?;
+    Some(Known {
+        east: station.east,
+        north: station.north,
+        elevation: station.elevation,
+        separation: station
+            .geodetic
+            .and_then(|g| Some(g.height? - station.elevation?))
+            .unwrap_or(typical),
+    })
+}
+
+/// The mean geoid separation of the job's points that have both an
+/// elevation and an ellipsoidal height (0 when none has).
+fn typical_separation(job: &SurveyJob) -> f64 {
+    let separations: Vec<f64> = job
+        .points
+        .iter()
+        .filter_map(|p| Some(p.geodetic?.height? - p.elevation?))
+        .collect();
+    if separations.is_empty() {
+        0.0
+    } else {
+        separations.iter().sum::<f64>() / separations.len() as f64
+    }
+}
+
+/// The coordinates total station record `record_id` gets with the target
+/// height `height`: the controller's own coordinates moved by the change
+/// the new height makes. Where the job's grid cannot be recomputed (a site
+/// calibration) the elevation alone moves, by the change of height.
+pub fn with_target_height(
+    job: &SurveyJob,
+    obs: &Observations,
+    record_id: &str,
+    height: f64,
+) -> Option<Grid> {
+    let o = obs.observations.iter().find(|o| o.record_id == record_id)?;
+    let Measurement::TotalStation(shot) = &o.measurement else {
+        return None;
+    };
+    let computed = o.computed?;
+    let old = shot
+        .target_id
+        .as_deref()
+        .and_then(|t| obs.targets.get(t))
+        .map_or(0.0, |t| t.height);
+    let moved = GridModel::of(&obs.coordinate_system).and_then(|model| {
+        let station = station_of(job, obs, shot, typical_separation(job))?;
+        let before = reduce_shot_with(obs, shot, station, &model, Some(old))?;
+        let after = reduce_shot_with(obs, shot, station, &model, Some(height))?;
+        Some(Grid {
+            east: computed.east + after.east - before.east,
+            north: computed.north + after.north - before.north,
+            elevation: computed
+                .elevation
+                .zip(after.elevation.zip(before.elevation))
+                .map(|(z, (a, b))| z + a - b),
+        })
+    });
+    Some(moved.unwrap_or(Grid {
+        elevation: computed.elevation.map(|z| z + old - height),
+        ..computed
+    }))
+}
+
 pub fn check(job: &SurveyJob, obs: &Observations) -> Check {
     let mut out = Check::default();
     let cs = &obs.coordinate_system;
@@ -278,17 +371,8 @@ pub fn check(job: &SurveyJob, obs: &Observations) -> Check {
     };
     let points: HashMap<&str, &crate::model::SurveyPoint> =
         job.points.iter().map(|p| (p.name.as_str(), p)).collect();
-    // Separations at points with both heights, for stations without one.
-    let separations: Vec<f64> = job
-        .points
-        .iter()
-        .filter_map(|p| Some(p.geodetic?.height? - p.elevation?))
-        .collect();
-    let typical = if separations.is_empty() {
-        0.0
-    } else {
-        separations.iter().sum::<f64>() / separations.len() as f64
-    };
+    // The separation for stations without an ellipsoidal height.
+    let typical = typical_separation(job);
     for o in &obs.observations {
         let Some(computed) = o.computed else {
             out.not_checked
@@ -297,24 +381,10 @@ pub fn check(job: &SurveyJob, obs: &Observations) -> Check {
         };
         match &o.measurement {
             Measurement::TotalStation(shot) => {
-                let Some(station) = shot
-                    .station_id
-                    .as_deref()
-                    .and_then(|s| obs.stations.get(s))
-                    .and_then(|s| points.get(s.name.as_str()))
-                else {
+                let Some(known) = station_of(job, obs, shot, typical) else {
                     out.not_checked
                         .push((o.record_id.clone(), "its station is not a reduced point"));
                     continue;
-                };
-                let known = Known {
-                    east: station.east,
-                    north: station.north,
-                    elevation: station.elevation,
-                    separation: station
-                        .geodetic
-                        .and_then(|g| Some(g.height? - station.elevation?))
-                        .unwrap_or(typical),
                 };
                 match reduce_shot(obs, shot, known, &model) {
                     Some(g) => out.residuals.push(Residual {

@@ -44,7 +44,7 @@ fn raw_records_are_read() {
     assert_eq!(obs.instruments["00000022"].edm_precision, Some(0.002));
     assert_eq!(obs.geodetic_points.len(), 1, "the keyed-in base");
 
-    assert_eq!(obs.observations.len(), 4);
+    assert_eq!(obs.observations.len(), 8);
     let Measurement::Gnss(v) = &obs.observations[0].measurement else {
         panic!("a GNSS vector first")
     };
@@ -73,6 +73,11 @@ fn raw_records_are_read() {
         (v.quality.satellites, v.quality.pdop),
         (Some(28), Some(1.4))
     );
+    let Measurement::TotalStation(m) = &obs.observations[5].measurement else {
+        panic!("the controller's mean")
+    };
+    assert_eq!(m.mean_of, Some([1, 1, 2]));
+    assert_eq!((m.horizontal_circle, m.vertical_circle), (0.0, 89.5));
     let Measurement::TotalStation(s) = &obs.observations[3].measurement else {
         panic!("a shot last")
     };
@@ -89,7 +94,7 @@ fn every_observation_reduces_to_the_controller_coordinates() {
     let obs = read_observations(TEXT).unwrap();
     let c = check(&job, &obs);
     assert!(c.not_checked.is_empty(), "{:?}", c.not_checked);
-    assert_eq!(c.residuals.len(), 4);
+    assert_eq!(c.residuals.len(), 8);
     for r in &c.residuals {
         // The reference uses a shorter projection series (about 0.04 mm).
         assert!(r.horizontal() < 2e-4, "{r:?}");
@@ -136,5 +141,34 @@ fn site_calibrations_are_reported_not_reduced() {
     );
     let c = check(&read(&text).unwrap(), &read_observations(&text).unwrap());
     assert!(c.residuals.is_empty());
-    assert_eq!(c.not_checked.len(), 4);
+    assert_eq!(c.not_checked.len(), 8);
+}
+
+#[test]
+fn a_new_target_height_moves_the_shot_down_by_the_change() {
+    use ocs_survey::reduce::with_target_height;
+    let job = read(TEXT).unwrap();
+    let obs = read_observations(TEXT).unwrap();
+    // T1 was shot with a 1.600 target: 1.800 puts it 0.200 lower, and
+    // moves it across by a few micrometres (the line is 0.1 m lower on
+    // average, so its sea-level distance is a little longer).
+    let g = with_target_height(&job, &obs, "00000028", 1.8).unwrap();
+    assert!((g.elevation.unwrap() - (14.155165684604496 - 0.2)).abs() < 1e-6);
+    assert!((g.east - 501303.39075964986).abs() < 1e-5);
+    assert!((g.north - 6969561.585699232).abs() < 1e-5);
+    // The same height again gives the controller's own coordinates.
+    let same = with_target_height(&job, &obs, "00000028", 1.6).unwrap();
+    assert_eq!(same.elevation, Some(14.155165684604496));
+    // A GNSS record has no target.
+    assert!(with_target_height(&job, &obs, "00000015", 1.8).is_none());
+
+    // With a site calibration only the elevation moves.
+    let text = TEXT.replace(
+        "<HorizontalAdjustment><Type>NoAdjustment</Type>",
+        "<HorizontalAdjustment><Type>PlaneAdjustment</Type>",
+    );
+    let (job, obs) = (read(&text).unwrap(), read_observations(&text).unwrap());
+    let g = with_target_height(&job, &obs, "00000028", 1.8).unwrap();
+    assert!((g.elevation.unwrap() - (14.155165684604496 - 0.2)).abs() < 1e-9);
+    assert_eq!((g.east, g.north), (501303.39075964986, 6969561.585699232));
 }

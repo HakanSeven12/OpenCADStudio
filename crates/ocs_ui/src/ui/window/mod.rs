@@ -5,6 +5,7 @@ pub mod surface_detail;
 pub mod surface_list;
 pub mod surface_dialogs;
 pub mod parcel_dialogs;
+pub mod parcel_preview;
 pub mod point_group;
 pub mod point_settings;
 pub mod point_tools;

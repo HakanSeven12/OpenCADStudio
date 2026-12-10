@@ -4163,6 +4163,14 @@ impl OpenCADStudio {
                         "template_text" => D::StyleTemplateText(value.into()),
                         "template_field" => D::StyleTemplateField(value.parse().map_err(|_| bad())?),
                         "template_insert" => D::StyleTemplateInsert,
+                        "template_add" => D::StyleTemplateAdd(value.parse().map_err(|_| bad())?),
+                        "summary_group" => {
+                            // "<group>:on|off" (on opens it)
+                            let (g, o) = value.split_once(':').ok_or_else(bad)?;
+                            D::StyleSummaryGroup(g.parse().map_err(|_| bad())?, o == "on")
+                        }
+                        "summary_all" => D::StyleSummaryAll(on),
+                        "summary_row" => D::StyleSummaryRow(value.parse().map_err(|_| bad())?),
                         "template_ok" => D::StyleTemplateOk,
                         "template_cancel" => D::StyleTemplateCancel,
                         "detail_style" => D::DetailStyle(value.into()),

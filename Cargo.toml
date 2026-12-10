@@ -616,6 +616,10 @@ harness = false
 name = "sysfont_family_sort"
 harness = false
 
+[[bench]]
+name = "i18n_marker_replace_guard"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -52,7 +52,7 @@ At the command line and in the dynamic input fields a space ends the entry, so t
 
 Values typed on one line after a command name read the same way: `TEXTMASK OFFSET 1cm`, `ZOOM SCALE =1/50X`, `TEXTFIT 2m`.
 
-The number boxes of dialogs take unit names in later releases.
+The number boxes of dialogs and the number rows of the Properties panel read the same way. While the text in one does not read, it has a red edge; rest the pointer on it to see why.
 
 ### Typed number preferences
 

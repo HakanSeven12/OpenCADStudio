@@ -9,7 +9,7 @@ Run `PROPERTIES` to open the Properties palette. Run it again to close it.
 ## Notes
 - If the palette is open but tucked away (for example on an auto-hiding edge, or behind another palette in the same group), the command brings it into view instead of closing it.
 - Select objects to see and edit their properties in the palette.
-- A value typed in an object's row is read with the row's kind. A length or coordinate takes unit names and is in the drawing's unit (`1cm`). An angle is in the drawing's angle unit unless the text names one (`100g`). A scale, ratio, width factor, area, axis direction or count takes arithmetic but no unit names (`=3/2`). A value of the wrong kind, such as `45d` in a radius, changes nothing. See [Typing numbers](Precision-Drawing#typing-numbers).
+- A value typed in an object's row is read with the row's kind. A length or coordinate takes unit names and is in the drawing's unit (`1cm`). An angle is in the drawing's angle unit unless the text names one (`100g`). A scale, ratio, width factor, area, axis direction or count takes arithmetic but no unit names (`=3/2`). A value of the wrong kind, such as `45d` in a radius, changes nothing. While you type such a value, the box has a red edge; rest the pointer on it to see why. If you press Enter, the text stays in the row and the command line says why. Press Esc or click elsewhere to drop it. See [Typing numbers](Precision-Drawing#typing-numbers).
 
 ## Link a size to a drawing parameter
 

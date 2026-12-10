@@ -3739,7 +3739,11 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                                 && (target != Target::MTextHeight
                                     || !crate::entities::annotative::is_annotative(doc, entity))
                         });
-                        if matches!(row.value, PropValue::EditText(_)) && linkable {
+                        if matches!(
+                            row.value,
+                            PropValue::EditText(_) | PropValue::EditNumber(..)
+                        ) && linkable
+                        {
                             panel.property_links.insert(row.field, None);
                         }
                     }
@@ -5178,6 +5182,7 @@ fn make_sections_read_only(
             PropValue::ReadOnly(value)
             | PropValue::ReadOnlyWithTooltip { value, .. }
             | PropValue::EditText(value)
+            | PropValue::EditNumber(value, _)
             | PropValue::PlainText(value)
             | PropValue::Hyperlink(value)
             | PropValue::LayerChoice(value)
@@ -5643,6 +5648,14 @@ fn merge_prop_value(
         (PropValue::EditText(_), PropValue::EditText(_)) => {
             PropValue::EditText(VARIES_LABEL.into())
         }
+        (PropValue::EditNumber(_, kind), PropValue::EditNumber(_, other)) if kind == other => {
+            PropValue::EditNumber(VARIES_LABEL.into(), *kind)
+        }
+        // The same field built as a checked and an unchecked number row.
+        (
+            PropValue::EditText(_) | PropValue::EditNumber(..),
+            PropValue::EditText(_) | PropValue::EditNumber(..),
+        ) => PropValue::EditText(VARIES_LABEL.into()),
         (PropValue::PlainText(_), PropValue::PlainText(_)) => {
             PropValue::PlainText(VARIES_LABEL.into())
         }
@@ -5901,8 +5914,9 @@ fn dynamic_dimension_sections(
                 match property.field {
                     "associative" => property.value = PropValue::ReadOnly("No".to_string()),
                     "text_override" => {
-                        if let PropValue::PlainText(text) | PropValue::EditText(text) =
-                            &property.value
+                        if let PropValue::PlainText(text)
+                        | PropValue::EditText(text)
+                        | PropValue::EditNumber(text, _) = &property.value
                         {
                             property.value = PropValue::ReadOnly(text.clone());
                         }
@@ -5981,6 +5995,7 @@ fn update_row_text(
         match &mut row.value {
             PropValue::ReadOnly(current)
             | PropValue::EditText(current)
+            | PropValue::EditNumber(current, _)
             | PropValue::PlainText(current)
             | PropValue::Hyperlink(current) => *current = value,
             PropValue::ReadOnlyWithTooltip { value: current, .. } => *current = value,

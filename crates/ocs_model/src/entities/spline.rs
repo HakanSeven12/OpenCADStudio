@@ -1696,7 +1696,7 @@ mod tests {
             .flat_map(|section| section.props)
             .find(|property| property.field == "fit_tolerance")
             .unwrap();
-        assert!(matches!(tolerance.value, PropValue::EditText(_)));
+        assert!(matches!(tolerance.value, PropValue::EditNumber(..)));
 
         apply_geom_prop(&mut spline, "fit_tolerance", "1.5");
         assert_eq!(spline.fit_tolerance, 1.5);
@@ -1719,7 +1719,10 @@ mod tests {
             .flat_map(|section| section.props)
             .find(|property| property.field == "start_tan_y")
             .unwrap();
-        assert_eq!(start_y.value, PropValue::EditText("0".into()));
+        assert_eq!(
+            start_y.value,
+            PropValue::EditNumber("0".into(), crate::entities::common::PropKind::Factor)
+        );
 
         apply_geom_prop(&mut spline, "start_tan_y", "2.5");
         assert_eq!(

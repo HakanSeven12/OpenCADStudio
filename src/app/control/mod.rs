@@ -7720,7 +7720,8 @@ mod tests {
             .flat_map(|section| &section.props)
             .find(|property| property.label == label)
             .map(|property| match &property.value {
-                crate::scene::model::object::PropValue::EditText(value) => value.clone(),
+                crate::scene::model::object::PropValue::EditText(value)
+                | crate::scene::model::object::PropValue::EditNumber(value, _) => value.clone(),
                 other => format!("{other:?}"),
             })
             .unwrap_or_else(|| panic!("no {label} row on the panel"))

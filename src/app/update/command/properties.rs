@@ -1822,6 +1822,26 @@ impl OpenCADStudio {
         self.refresh_properties();
     }
 
+    /// Puts refused text back in its row, which shows the reason, and keeps
+    /// the caret there; the command line says why as well.
+    fn keep_refused_row(
+        &mut self,
+        i: usize,
+        field: &'static str,
+        text: String,
+        kind: crate::entities::common::PropKind,
+    ) -> Task<Message> {
+        let reason = crate::ui::style::panel_look::number_error(&text, kind.entry_kind());
+        let key = crate::ui::properties::FieldKey::Geom(field);
+        let panel = &mut self.tabs[i].properties;
+        panel.edit_buf.insert(key.clone(), text);
+        panel.active_field = Some(key);
+        if let Some(reason) = reason {
+            self.command_line.push_error(&reason);
+        }
+        iced::widget::operation::focus(crate::ui::properties::prop_geom_field_id(field))
+    }
+
     pub(in crate::app) fn on_prop_geom_commit(&mut self, field: &'static str) -> Task<Message> {
         if field == "transparency" {
             let panel = &mut self.tabs[self.active_tab].properties;
@@ -1923,13 +1943,22 @@ impl OpenCADStudio {
             } else {
                 Vec::new()
             };
-            let evaluates_expression = self.tabs[i]
+            let row = self.tabs[i]
                 .properties
                 .sections
                 .iter()
                 .flat_map(|section| section.props.iter())
-                .find(|property| property.field == field)
-                .is_some_and(|property| matches!(property.value, PropValue::EditText(_)));
+                .find(|property| property.field == field);
+            let evaluates_expression = row.is_some_and(|property| {
+                matches!(
+                    property.value,
+                    PropValue::EditText(_) | PropValue::EditNumber(..)
+                )
+            });
+            let number_kind = row.and_then(|property| match property.value {
+                PropValue::EditNumber(_, kind) => Some(kind),
+                _ => None,
+            });
             if let Some(raw_val) = self.tabs[i]
                 .properties
                 .edit_buf
@@ -1981,6 +2010,15 @@ impl OpenCADStudio {
                             "Enter a valid size or an existing drawing parameter name.",
                         );
                         return Task::none();
+                    }
+                }
+                // A number row keeps text that does not read with its kind and
+                // shows why: nothing changes and no undo step is made.
+                if let Some(kind) = number_kind.filter(|_| binding.is_none()) {
+                    if !val.trim().is_empty()
+                        && crate::entities::common::parse_prop(&val, kind).is_none()
+                    {
+                        return self.keep_refused_row(i, field, raw_val, kind);
                     }
                 }
                 // Underlay rows: reject what the reference rejects, and

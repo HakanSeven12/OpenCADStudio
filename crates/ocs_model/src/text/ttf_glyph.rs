@@ -322,6 +322,45 @@ fn outline_glyph_into(
 
 type GlyphCache = HashMap<(String, char), Option<Arc<Glyph>>>;
 
+/// Borrowed `(family, char)` lookup key for the glyph caches below, so a
+/// cache hit does not allocate the key `String` (the `ShapeKeyLookup`
+/// pattern proven in this file for `(String, String)` keys).
+trait GlyphKeyLookup {
+    fn as_pair(&self) -> (&str, char);
+}
+
+impl GlyphKeyLookup for (String, char) {
+    fn as_pair(&self) -> (&str, char) {
+        (self.0.as_str(), self.1)
+    }
+}
+
+impl GlyphKeyLookup for (&str, char) {
+    fn as_pair(&self) -> (&str, char) {
+        *self
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn GlyphKeyLookup + 'a> for (String, char) {
+    fn borrow(&self) -> &(dyn GlyphKeyLookup + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn GlyphKeyLookup + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_pair() == other.as_pair()
+    }
+}
+
+impl Eq for dyn GlyphKeyLookup + '_ {}
+
+impl std::hash::Hash for dyn GlyphKeyLookup + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_pair().hash(state);
+    }
+}
+
 fn cache() -> &'static Mutex<GlyphCache> {
     static CACHE: OnceLock<Mutex<GlyphCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::default()))
@@ -331,8 +370,8 @@ fn cache() -> &'static Mutex<GlyphCache> {
 /// `None` if the family is not installed or the glyph is missing. Result is
 /// cached per `(family, char)`.
 pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
-    let key = (family.to_string(), ch);
-    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    let lookup: &dyn GlyphKeyLookup = &(family, ch);
+    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(lookup) {
         return hit.clone();
     }
 
@@ -359,7 +398,7 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+        .insert((family.to_string(), ch), built.clone());
     built
 }
 
@@ -793,8 +832,8 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
     type SourceCache = HashMap<(String, char), Option<GlyphSource>>;
     static CACHE: OnceLock<Mutex<SourceCache>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::default()));
-    let key = (family.to_string(), ch);
-    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    let lookup: &dyn GlyphKeyLookup = &(family, ch);
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(lookup) {
         return hit.clone();
     }
     let built = sysfont::with_face_data(family, |data, index| {
@@ -806,7 +845,7 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+        .insert((family.to_string(), ch), built.clone());
     built
 }
 
@@ -1469,11 +1508,11 @@ pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     if k == 1.0 {
         return fallback_glyph(ch);
     }
-    let key = (family.to_string(), ch);
+    let lookup: &dyn GlyphKeyLookup = &(family, ch);
     if let Some(hit) = ttf_fallback_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
+        .get(lookup)
     {
         return hit.clone();
     }
@@ -1492,7 +1531,7 @@ pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     ttf_fallback_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+        .insert((family.to_string(), ch), built.clone());
     built
 }
 

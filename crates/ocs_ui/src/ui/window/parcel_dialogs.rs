@@ -123,6 +123,9 @@ pub struct StyleDesign {
     pub view: usize,
     pub rows: Vec<Vec<StyleRow>>,
     pub hatch: Vec<Vec<StyleHatchRow>>,
+    /// The Pattern cell's choices: "user single" first, then the pattern
+    /// catalog.
+    pub patterns: Vec<String>,
     /// A marker style's Marker page (`None` for a parcel style).
     pub shape: Option<MarkerDesign>,
     pub layers: Vec<String>,
@@ -157,6 +160,8 @@ pub struct MarkerDesign {
     pub rotation: String,
     /// 1 world coordinates, 2 the view.
     pub orientation: u8,
+    /// The Summary page's "Leader stops at marker".
+    pub leader_stops: bool,
     /// The drawing's length unit ("m" in a meter drawing), shown over the
     /// size in absolute units; a drawing scale size shows "mm" there.
     pub unit: &'static str,
@@ -175,6 +180,7 @@ pub enum MarkerEdit {
     Fixed(usize, String),
     Rotation(String),
     Orientation(u8),
+    LeaderStops(bool),
 }
 
 /// The size options of a marker style, by their stored number.
@@ -202,6 +208,14 @@ pub struct StyleHatchRow {
     pub pattern: String,
     pub angle: String,
     pub scale: String,
+}
+
+/// An editable cell of a hatch row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HatchField {
+    Pattern,
+    Angle,
+    Scale,
 }
 
 /// A field of a component row.
@@ -583,8 +597,9 @@ pub enum ParcelDialogMsg {
     MarkerPage(MarkerEdit),
     StyleVisible(usize, bool),
     StyleRowField(usize, StyleField, String),
-    /// A hatch row's Scale (the line spacing of a user-defined hatch).
-    StyleHatchScale(usize, String),
+    /// A hatch row's Pattern, Angle or Scale (the Scale of a user-defined
+    /// hatch is its line spacing).
+    StyleHatch(usize, HatchField, String),
     StyleEditDescription(String),
     StyleEditDescriptionEdit(iced::widget::text_editor::Action),
     StyleEditOk,
@@ -1017,17 +1032,24 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                     }
                     r.into()
                 };
+                let hatch_edit = |l: &'static str, f: HatchField, v: &dyn Fn(&'a StyleHatchRow) -> &'a String| -> Element<'a, Message> {
+                    let mut r = row![label(l)].spacing(6).align_y(iced::Center);
+                    for (k, h) in hatch.iter().enumerate() {
+                        r = r.push(cell(text_input("", v(h)).size(10).padding([2, 4]).width(Length::Fixed(CELL)).style(field_style).on_input(move |s| msg(ParcelDialogMsg::StyleHatch(k, f, s))).into()));
+                    }
+                    r.into()
+                };
                 let h = column![
                     hatch_line("Component Type", &|h| t!(h.component.as_str()).into_owned()),
-                    hatch_line("Pattern", &|h| h.pattern.clone()),
-                    hatch_line("Angle", &|h| h.angle.clone()),
                     {
-                        let mut r = row![label("Scale")].spacing(6).align_y(iced::Center);
+                        let mut r = row![label("Pattern")].spacing(6).align_y(iced::Center);
                         for (k, h) in hatch.iter().enumerate() {
-                            r = r.push(cell(text_input("", &h.scale).size(10).padding([2, 4]).width(Length::Fixed(CELL)).style(field_style).on_input(move |s| msg(ParcelDialogMsg::StyleHatchScale(k, s))).into()));
+                            r = r.push(cell(pick_list(Some(h.pattern.clone()), d.patterns.clone(), |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::StyleHatch(k, HatchField::Pattern, s))).text_size(10).padding([2, 4]).width(Length::Fixed(CELL)).into()));
                         }
                         Element::<'a, Message>::from(r)
                     },
+                    hatch_edit("Angle", HatchField::Angle, &|h| &h.angle),
+                    hatch_edit("Scale", HatchField::Scale, &|h| &h.scale),
                 ]
                 .spacing(4);
                 body = body.push(card(t!("Component hatch display").into_owned(), h));
@@ -1052,7 +1074,16 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                     card(
                         t!("Marker").into_owned(),
                         column![
-                            pair("Leader stops at marker", t!("No").into_owned()),
+                            {
+                                let options = vec![t!("No").into_owned(), t!("Yes").into_owned()];
+                                let yes_text = options[1].clone();
+                                Element::<'a, Message>::from(row![
+                                    small(t!("Leader stops at marker").into_owned()).width(Fill),
+                                    container(pick_list(Some(options[usize::from(m.leader_stops)].clone()), options, |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::LeaderStops(s == yes_text)))).text_size(11).padding([2, 6])).width(Fill),
+                                ]
+                                .spacing(8)
+                                .align_y(iced::Center))
+                            },
                             pair("Marker Rotation angle", m.rotation.clone()),
                             pair("Marker PDMode", pdmode.to_string()),
                             pair("Marker Size", size),

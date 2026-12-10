@@ -9212,6 +9212,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Lot lines are drawn at the offset to both sides of the site's alignments through the selected parcels, with their ends cleaned up at the parcel boundaries." => Some(("parcel-cmd", "parcel-lot-lines-are-drawn-at-the-offset-to-both-sides")),
         "Layer name cannot be empty." => Some(("parcel-cmd", "parcel-layer-name-cannot-be-empty")),
         "Enter a number." => Some(("parcel-cmd", "parcel-enter-a-number")),
+        "Enter an angle." => Some(("parcel-cmd", "parcel-enter-an-angle")),
         "The offset must be positive and the radii not negative." => Some(("parcel-cmd", "parcel-the-offset-must-be-positive-and-the-radii-not-ne")),
         "{}: not yet implemented." => Some(("parcel-cmd", "parcel-not-yet-implemented")),
         "Parameter" => Some(("parcel-cmd", "parcel-parameter")),

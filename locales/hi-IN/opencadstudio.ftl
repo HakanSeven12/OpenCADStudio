@@ -12269,6 +12269,7 @@ parcel-cmd =
     .parcel-lot-lines-are-drawn-at-the-offset-to-both-sides = Lot lines are drawn at the offset to both sides of the site's alignments through the selected parcels, with their ends cleaned up at the parcel boundaries.
     .parcel-layer-name-cannot-be-empty = Layer name cannot be empty.
     .parcel-enter-a-number = Enter a number.
+    .parcel-enter-an-angle = Enter an angle.
     .parcel-the-offset-must-be-positive-and-the-radii-not-ne = The offset must be positive and the radii not negative.
     .parcel-not-yet-implemented = __ocs_fmt_0__: not yet implemented.
     .parcel-parameter = Parameter

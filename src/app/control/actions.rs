@@ -4084,7 +4084,7 @@ impl OpenCADStudio {
                         "style_view" => D::StyleView(value.parse().map_err(|_| bad())?),
                         "detail_tab" => D::DetailTab(value.parse().map_err(|_| bad())?),
                         "marker_page" => {
-                            // "<type|custom|circle|square|block|size_type|size|fixed|rotation|orientation>:<value>"
+                            // "<type|custom|circle|square|block|size_type|size|fixed|rotation|orientation|leader_stops>:<value>"
                             // ("fixed:<0-2>:<value>")
                             use crate::ui::window::parcel_dialogs::MarkerEdit as E;
                             let (f, v) = value.split_once(':').ok_or_else(bad)?;
@@ -4103,6 +4103,7 @@ impl OpenCADStudio {
                                 }
                                 "rotation" => E::Rotation(v.into()),
                                 "orientation" => E::Orientation(n(v)?),
+                                "leader_stops" => E::LeaderStops(v == "on"),
                                 _ => return Err(bad()),
                             })
                         }
@@ -4110,10 +4111,15 @@ impl OpenCADStudio {
                             let (k, b) = value.split_once(':').ok_or_else(bad)?;
                             D::StyleVisible(k.parse().map_err(|_| bad())?, b == "on")
                         }
-                        "style_hatch_scale" => {
+                        "style_hatch_scale" | "style_hatch_angle" | "style_hatch_pattern" => {
                             // "<row>:<value>"
                             let (k, v) = value.split_once(':').ok_or_else(bad)?;
-                            D::StyleHatchScale(k.parse().map_err(|_| bad())?, v.into())
+                            let f = match key {
+                                "style_hatch_scale" => crate::ui::window::parcel_dialogs::HatchField::Scale,
+                                "style_hatch_angle" => crate::ui::window::parcel_dialogs::HatchField::Angle,
+                                _ => crate::ui::window::parcel_dialogs::HatchField::Pattern,
+                            };
+                            D::StyleHatch(k.parse().map_err(|_| bad())?, f, v.into())
                         }
                         "style_row" => {
                             // "<row>:<layer|color|linetype|scale|lineweight>:<value>"

@@ -12316,6 +12316,7 @@ parcel-cmd =
     .parcel-lot-lines-are-drawn-at-the-offset-to-both-sides = 宗地線會沿著所選地塊內基地路線的兩側以偏移量繪製，且其端點會在塊邊界處整理。
     .parcel-layer-name-cannot-be-empty = 圖層名稱不可為空白。
     .parcel-enter-a-number = 輸入數值。
+    .parcel-enter-an-angle = Enter an angle.
     .parcel-the-offset-must-be-positive-and-the-radii-not-ne = 偏移量必須為正值，且半徑不可為負值。
     .parcel-not-yet-implemented = __ocs_fmt_0__：尚未實作。
     .parcel-parameter = 參數

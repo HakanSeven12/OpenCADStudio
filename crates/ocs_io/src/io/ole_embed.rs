@@ -806,6 +806,40 @@ mod tests {
         }
     }
 
+    /// Other programs draw an embedded object of no class they know from
+    /// its presentation, and an empty frame without one (#4641): a picture
+    /// carries itself as a CF_DIB of its own size there, besides the raster
+    /// this program reads back.
+    #[test]
+    fn an_embedded_picture_carries_a_presentation_other_programs_draw() {
+        let image = EmbeddedImage {
+            bytes: png_bytes(4, 3),
+            pixel_width: 4,
+            pixel_height: 3,
+            name: "t.png".into(),
+            source: None,
+        };
+        let ole = build_embedded_ole(
+            &image,
+            Vector3::new(0.0, 3.0, 0.0),
+            Vector3::new(4.0, 0.0, 0.0),
+        );
+        let root = &ole.storage.compound_file.as_ref().unwrap().root;
+        let presentation = find_stream(root, OLE_PRES)
+            .expect("a presentation stream")
+            .content
+            .encode();
+        let u32_at = |at: usize| u32::from_le_bytes(presentation[at..at + 4].try_into().unwrap());
+        assert_eq!(u32_at(4), 8, "CF_DIB");
+        // The DIB after the 40-byte header: 4 x 3 pixels, 24 bits, bottom
+        // row first, each pixel blue, green, red.
+        let dib = &presentation[40..];
+        let i32_at = |at: usize| i32::from_le_bytes(dib[at..at + 4].try_into().unwrap());
+        assert_eq!((i32_at(4), i32_at(8)), (4, 3));
+        assert_eq!(u16::from_le_bytes([dib[14], dib[15]]), 24);
+        assert_eq!(&dib[40..43], &[30, 20, 10]);
+    }
+
     #[test]
     fn dwg_roundtrip_preserves_the_embedded_picture() {
         let png = png_bytes(4, 3);

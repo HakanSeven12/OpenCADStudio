@@ -352,3 +352,7 @@ impl crate::entities::traits::FallbackTess for Ole2Frame {
         (pts, vec![], vec![], vec![[x0, y0, z], [x1, y1, z]])
     }
 }
+
+#[cfg(test)]
+#[path = "ole2frame_tests.rs"]
+mod tests;

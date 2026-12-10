@@ -25,7 +25,9 @@ struct FileFace {
 struct SysFonts {
     db: Mutex<fontdb::Database>,
     /// Sorted, de-duplicated family names for the picker and name resolution.
-    families: Mutex<Vec<String>>,
+    /// `Arc`-shared so per-miss resolution snapshots bump a refcount instead
+    /// of cloning every family String; replaced wholesale on font loads.
+    families: Mutex<std::sync::Arc<Vec<String>>>,
     /// Installed face file name (lower-case) → its exact face and family.
     /// A drawing references a TrueType style by *file* name, so this is what
     /// makes such a style resolve — see [`family_for_reference`]. Files a host
@@ -116,7 +118,7 @@ fn fonts() -> &'static SysFonts {
         let families = family_names(&db);
         SysFonts {
             db: Mutex::new(db),
-            families: Mutex::new(families),
+            families: Mutex::new(std::sync::Arc::new(families)),
             by_file: Mutex::new(by_file),
             #[cfg(not(target_arch = "wasm32"))]
             by_path: Mutex::new(HashMap::new()),
@@ -181,11 +183,19 @@ fn family_names(db: &fontdb::Database) -> Vec<String> {
 /// All known system font families, sorted case-insensitively, de-duped. On the
 /// web this is the fetched Noto set, so it grows as fetches complete.
 pub fn families() -> Vec<String> {
-    fonts()
+    (**fonts()
         .families
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+        .unwrap_or_else(|e| e.into_inner()))
+    .clone()
+}
+
+/// Refcounted snapshot of [`families`] for callers that only read (length
+/// checks, coverage scans): no per-family `String` clones on the hit path.
+pub(crate) fn families_snapshot() -> std::sync::Arc<Vec<String>> {
+    std::sync::Arc::clone(
+        &fonts().families.lock().unwrap_or_else(|e| e.into_inner()),
+    )
 }
 
 /// Sans families aliased to the Noto stand-in on the web.
@@ -868,7 +878,7 @@ pub fn register_web_font(bytes: &[u8]) {
         // db lock released before the families lock is taken — the resolution
         // path takes them in the opposite order.
     };
-    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     invalidate_fontdb_snapshot(sys);
     canonical_cache()
         .lock()
@@ -915,7 +925,7 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
                 family: family.clone(),
             },
         );
-    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     invalidate_fontdb_snapshot(sys);
     canonical_cache()
         .lock()
@@ -1023,7 +1033,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(path, face);
         }
-        *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = names;
+        *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     }
     invalidate_fontdb_snapshot(sys);
     canonical_cache()

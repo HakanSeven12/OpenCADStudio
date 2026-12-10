@@ -1861,13 +1861,15 @@ fn family_coverage() -> &'static Mutex<Option<Arc<FamilyCoverage>>> {
 /// search and the caller still checks the outline.
 #[cfg(not(target_arch = "wasm32"))]
 fn families_listing(ch: char) -> Vec<String> {
-    let families = sysfont::families();
+    // Arc snapshot: the hit path needs only the length to validate the
+    // cached coverage; the Vec clone happens only on a rebuild.
+    let families = sysfont::families_snapshot();
     let coverage = {
         let mut slot = family_coverage().lock().unwrap_or_else(|e| e.into_inner());
         match slot.as_ref() {
             // Fonts registered since (a drawing's own) rebuild it.
             Some(known) if known.len() == families.len() => Arc::clone(known),
-            _ => Arc::clone(slot.insert(Arc::new(read_family_coverage(families)))),
+            _ => Arc::clone(slot.insert(Arc::new(read_family_coverage((*families).clone())))),
         }
     };
     let code = u32::from(ch);

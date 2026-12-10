@@ -404,11 +404,17 @@ pub fn view_window<'a>(
             .width(iced::Length::Fill),
             // ── Screening ────────────────────────────────────────────────────
             lbl(t!("Screening (0-100):")),
-            text_input("100", screen_buf)
-                .on_input(|v0| Message::Plot(PlotMsg::StylePanelScreenBuf(v0)))
-                .style(field_style)
-                .size(11)
-                .padding([4, 8]),
+            // A whole number of percent: the box shows the check of the
+            // shared number field.
+            crate::ui::style::panel_look::number_checked(
+                text_input("100", screen_buf)
+                    .on_input(|v0| Message::Plot(PlotMsg::StylePanelScreenBuf(v0)))
+                    .size(11)
+                    .padding([4, 8]),
+                screen_buf,
+                crate::entities::entry::EntryKind::Count,
+                field_style,
+            ),
             Space::new().height(8),
             // ── Current values ───────────────────────────────────────────────
             text(t!("Current values:")).size(10).style(muted_style),

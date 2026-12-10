@@ -596,6 +596,10 @@ harness = false
 name = "same_file_name_scan"
 harness = false
 
+[[bench]]
+name = "hatch_spans_sort"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

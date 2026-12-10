@@ -348,6 +348,110 @@ pub(crate) fn find_kind(id: &str) -> Option<&'static CivilKind> {
     KINDS.iter().find(|kind| kind.id == id)
 }
 
+/// The host's field catalog as the recipe's registration and its executor
+/// read it (API v54, stage S04): what one (kind, path) answers with — the
+/// catalog's own flags for the field, and the listed child-row collection a
+/// where path walks rows under, the longest one its form carries. The same
+/// source `entity.describe@1` and the reads answer from, so a recipe that
+/// registers and the run that follows sit on one truth.
+pub(crate) fn recipe_field_fact(
+    kind_id: &str,
+    path: &str,
+) -> ocs_plugin_api::recipe::RecipeFieldFact {
+    use ocs_plugin_api::recipe::RecipeFieldFact;
+    let Some(kind) = find_kind(kind_id) else {
+        return RecipeFieldFact::UNLISTED;
+    };
+    let host_assigned = crate::plugin::writes::is_host_assigned_path(path);
+    // The /civil parameters first: a listed field, or a listed collection
+    // the path walks rows under (the where path's full form:
+    // "/gradient_points/station" under "/gradient_points").
+    for param in kind.civil {
+        if path == param.path {
+            return RecipeFieldFact {
+                known: true,
+                writable: param.writable,
+                sequence: param.sequence,
+                host_assigned: host_assigned,
+                // A collection's own path is its row source: the rows are
+                // matched at the empty pointer.
+                row_source: param.sequence.then(|| param.path.to_owned()),
+            };
+        }
+        if param.sequence && path.starts_with(&format!("{}/", param.path)) {
+            return RecipeFieldFact {
+                // The where's whole path is not a listed field; the rows it
+                // walks are.
+                known: false,
+                writable: param.writable,
+                sequence: true,
+                host_assigned: false,
+                row_source: Some(param.path.to_owned()),
+            };
+        }
+    }
+    // The record part: the same walk the describe catalog serves, with the
+    // sequence fields as the collections the where walks too.
+    let mut walked = Vec::new();
+    for (prefix, type_name) in kind.record_roots {
+        crate::app::record_api::append_field_descriptions(
+            type_name,
+            prefix,
+            Some(kind.collection),
+            0,
+            &mut Vec::new(),
+            &mut walked,
+        );
+    }
+    let mut row_source: Option<String> = None;
+    for field in &walked {
+        let Some(field_path) = field["path"].as_str() else {
+            continue;
+        };
+        if field_path.contains('{') {
+            continue;
+        }
+        if field_path == path {
+            let writable = field["writable"].as_bool() == Some(true);
+            return RecipeFieldFact {
+                known: true,
+                writable,
+                sequence: field["sequence"].as_bool() == Some(true),
+                host_assigned,
+                row_source: (field["sequence"].as_bool() == Some(true))
+                    .then(|| field_path.to_owned()),
+            };
+        }
+        if field["sequence"].as_bool() == Some(true)
+            && path.starts_with(&format!("{field_path}/"))
+            && row_source
+                .as_deref()
+                .map_or(true, |listed| field_path.len() > listed.len())
+        {
+            row_source = Some(field_path.to_owned());
+        }
+    }
+    if let Some(source) = row_source {
+        // The where's whole path is not a listed field; the rows it walks
+        // are. The collection's own writable flag decides what the step's
+        // rows may write.
+        let collection = walked
+            .iter()
+            .find(|field| field["path"].as_str() == Some(source.as_str()));
+        let writable = collection
+            .and_then(|field| field["writable"].as_bool())
+            .unwrap_or(false);
+        return RecipeFieldFact {
+            known: false,
+            writable,
+            sequence: true,
+            host_assigned: false,
+            row_source: Some(source.to_owned()),
+        };
+    }
+    RecipeFieldFact::UNLISTED
+}
+
 /// The registered kind ids, for reasons that name what is known.
 pub(crate) fn kind_ids() -> Vec<&'static str> {
     KINDS.iter().map(|kind| kind.id).collect()
@@ -765,6 +869,7 @@ mod tests {
     use ocs_plugin_api::ops::{
         OpApply, OpItem, OpUndo, OpUndoMode, MAX_OP_JSON_BYTES, OP_DESCRIBE,
     };
+    use serde_json::json;
 
     fn item(item_id: u32, args_json: &str) -> OpItem {
         OpItem {
@@ -1176,5 +1281,241 @@ mod tests {
             .iter()
             .any(|path| path.contains("override")));
         assert!(paths("profile").is_empty());
+    }
+
+    // ------------------------------------------------- recipe registration
+    // (API v54, stage S04): the checks the declared-commands parse carries
+    // beside the host's field catalog, and the catalog's own answers.
+
+    /// One plugin's declarations, as the recipe's tests carry them.
+    fn recipe_declared_commands(commands: serde_json::Value) -> String {
+        serde_json::json!({
+            "capabilities": [
+                "ui.ribbon@1",
+                "entity.write.cogo_point@1",
+                "entity.write.point_group@1",
+                "entity.write.tin_surface@1",
+                "entity.write.alignment@1",
+            ],
+            "commands": commands,
+        })
+        .to_string()
+    }
+
+    /// One recipe command's declaration, as plugins spell one.
+    fn recipe_command(
+        id: &str,
+        steps: serde_json::Value,
+        schema: serde_json::Value,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "title": "The recipe",
+            "kind": "Recipe",
+            "input_schema": schema,
+            "undo_label": "Recipe",
+            "recipe": { "dialect": "recipe@1", "steps": steps },
+        })
+    }
+
+    /// The argument schema the tests' recipes take their names from.
+    fn points_schema() -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "point_a": { "type": "string" },
+                "group": { "type": "string" },
+                "point_a_rev": { "type": "integer" },
+                "group_rev": { "type": "integer" },
+                "from": { "type": "number" },
+                "to": { "type": "number" },
+                "grade": { "type": "number" },
+                "text": { "type": "string" },
+            },
+        })
+    }
+
+    /// The whole-field set recipe the fine run drives: two Set steps, each
+    /// naming its own point and pre-recipe revision.
+    fn two_set_steps() -> serde_json::Value {
+        serde_json::json!([
+            { "op": "Set", "kind": "cogo_point", "ref": "$args.point_a",
+              "expected_rev": "$args.point_a_rev", "path": "/civil/description",
+              "value": "$args.text" },
+            { "op": "Set", "kind": "cogo_point", "ref": "$args.point_a",
+              "expected_rev": "$args.point_a_rev", "path": "/civil/description",
+              "value": "$args.text" } ])
+    }
+
+    /// The load's own parse, beside the host's kind registry and field
+    /// catalog - the checks the spawn carries for a recipe command.
+    fn recipe_registration(
+        declarations: &str,
+    ) -> (Vec<ocs_plugin_api::ops::DeclaredCommand>, Vec<String>) {
+        let json =
+            serde_json::from_str::<serde_json::Value>(declarations).expect("declarations JSON");
+        ocs_plugin_api::ops::parse_declared_commands(
+            &json,
+            &ocs_plugin_api::ops::DeclaredCommandGate::host(
+                ocs_plugin_api::manifest::API_VERSION,
+                &crate::plugin::external::plugin_kind_check,
+                &recipe_field_fact,
+            ),
+        )
+    }
+
+    /// The field catalog's own answers for one kind and path: the facts the
+    /// recipe's own checks read.
+    #[test]
+    fn the_field_catalog_answers_the_facts_the_recipe_checks_read() {
+        // A listed writable field.
+        let fact = recipe_field_fact("cogo_point", "/civil/description");
+        assert!(fact.known && fact.writable && !fact.sequence);
+        // The point group's own member list: a collection, writable.
+        let fact = recipe_field_fact("point_group", "/civil/point_numbers");
+        assert!(fact.known && fact.sequence && fact.writable);
+        // A where field walks rows under the collection it extends.
+        let fact = recipe_field_fact("point_group", "/civil/point_numbers/3");
+        assert_eq!(fact.row_source.as_deref(), Some("/civil/point_numbers"));
+        // A host-assigned path.
+        let fact = recipe_field_fact("point_group", "/handle");
+        assert!(fact.host_assigned);
+        // An unknown path.
+        assert!(!recipe_field_fact("cogo_point", "/civil/not_served").known);
+    }
+
+    /// P13: a recipe that targets a host-assigned field, an unknown path, or
+    /// an over-cap step count is refused at registration; so is a kind the
+    /// registry does not serve, a kind whose writes the declarations do not
+    /// grant, an out-of-scope address and an undeclared argument.
+    #[test]
+    fn p13_registration_refuses_out_of_scope_and_unsafe_recipes() {
+        let schema = points_schema();
+        let one_set = |path: &str, ref_text: &str| {
+            json!([
+                { "op": "Set", "kind": "cogo_point", "ref": ref_text,
+                  "expected_rev": "$args.point_a_rev", "path": path,
+                  "value": "revised" } ])
+        };
+        // An over-cap step count.
+        let steps: Vec<serde_json::Value> = (0..257)
+            .map(|index| {
+                json!({ "op": "Set", "kind": "cogo_point",
+                        "ref": "$args.point_a",
+                        "expected_rev": "$args.point_a_rev",
+                        "path": "/civil/description", "value": index })
+            })
+            .collect();
+        let command = recipe_command("test.over", serde_json::Value::from(steps), schema.clone());
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(problems[0].contains("256"), "{problems:?}");
+
+        // A host-assigned field as a Set target: the point group's own
+        // handle, a field the catalog lists and the host assigns.
+        let command = recipe_command(
+            "test.handle",
+            json!([{ "op": "Set", "kind": "point_group", "ref": "$args.group",
+                     "expected_rev": "$args.group_rev", "path": "/handle",
+                     "value": 4 }]),
+            schema.clone(),
+        );
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(problems[0].contains("host assigns"), "{problems:?}");
+
+        // An unknown path.
+        let command = recipe_command(
+            "test.unknown",
+            one_set("/civil/not_served", "$args.point_a"),
+            schema.clone(),
+        );
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(problems[0].contains("unknown path"), "{problems:?}");
+
+        // A kind the registry does not serve.
+        let command = recipe_command(
+            "test.unserved",
+            json!([{ "op": "Set", "kind": "gradient", "ref": "$args.point_a",
+                     "expected_rev": "$args.point_a_rev", "path": "/civil/name",
+                     "value": "revised" }]),
+            schema.clone(),
+        );
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(problems[0].contains("does not serve"), "{problems:?}");
+
+        // A kind whose writes the declarations do not grant.
+        let own_writes = serde_json::json!({
+            "capabilities": ["ui.ribbon@1", "entity.write.cogo_point@1"],
+            "commands": [recipe_command(
+                "test.grant",
+                json!([{ "op": "Set", "kind": "point_group", "ref": "$args.group",
+                         "expected_rev": "$args.group_rev", "path": "/civil/name",
+                         "value": "revised" }]),
+                schema.clone(),
+            )],
+        });
+        let (commands, problems) = recipe_registration(&own_writes.to_string());
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(
+            problems[0].contains("entity.write.point_group@1"),
+            "{problems:?}"
+        );
+
+        // An out-of-scope address: a step addresses its own literal.
+        let command = recipe_command(
+            "test.literal",
+            one_set("/civil/description", "DEADBEEF"),
+            schema.clone(),
+        );
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(
+            problems[0].contains("addresses an object of its own"),
+            "{problems:?}"
+        );
+
+        // An argument the schema does not declare (an unsafe reference).
+        let command = recipe_command(
+            "test.arg",
+            one_set("/civil/description", "$args.missing_arg"),
+            schema.clone(),
+        );
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(problems[0].contains("input schema"), "{problems:?}");
+
+        // The recipe in the plan's own spelling - the station range over
+        // gradient points - covers kinds and paths this version serves none
+        // of, so registration refuses through the catalog's own answer.
+        let command = recipe_command(
+            "test.grade",
+            json!([{ "op": "SetWhere", "kind": "alignment", "ref": "$args.group",
+                     "expected_rev": "$args.group_rev",
+                     "where": { "path": "/gradient_points/station",
+                                "gte": "$args.from", "lte": "$args.to" },
+                     "set": { "path": "grade", "value": "$args.grade" },
+                     "row_cap": 10000 }]),
+            schema.clone(),
+        );
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(commands.is_empty(), "{problems:?}");
+        assert!(problems[0].contains("collection"), "{problems:?}");
+
+        // A recipe inside this version's boundary stands at registration.
+        let command = recipe_command("test.fine", two_set_steps(), schema);
+        let (commands, problems) = recipe_registration(&recipe_declared_commands(json!([command])));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(commands.len(), 1);
+        assert_eq!(
+            commands[0].kind,
+            ocs_plugin_api::ops::DeclaredCommandKind::Recipe
+        );
+        assert!(commands[0]
+            .recipe
+            .as_ref()
+            .is_some_and(|recipe| recipe.len() == 2));
     }
 }

@@ -1746,7 +1746,7 @@ mod wrapping_tests {
             .flat_map(|s| s.props.iter())
             .find(|p| p.field == "att_h")
             .expect("att_h row");
-        assert!(matches!(row.value, PropValue::EditText(_)));
+        assert!(matches!(row.value, PropValue::EditNumber(..)));
     }
 }
 

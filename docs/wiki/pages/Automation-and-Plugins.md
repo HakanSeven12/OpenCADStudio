@@ -59,6 +59,8 @@ Plugins add commands, ribbon tabs, palettes, grips, object types and file format
 
 The marketplace list is curated in [`plugins/registry.json`](https://github.com/HakanSeven12/OpenCADStudio/blob/main/plugins/registry.json). Listing a plugin there is not a security review: a plugin runs its own native code, so install only plugins you trust.
 
+A number box in a plugin's dialog, panel or table takes arithmetic (`=3/2`), but not a unit name: the plugin's label names its unit.
+
 ### LISP
 
 The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in the open drawing. Its commands are also on the **OpenCAD LISP** ribbon tab. It comes with the Windows installer (`.msi`), the Linux AppImage and the macOS app; the single-file Windows portable `.exe` carries no plugins, so LISP needs the installer there.

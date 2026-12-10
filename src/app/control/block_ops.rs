@@ -783,7 +783,10 @@ impl OpenCADStudio {
                 | PropValue::ChoiceWithTooltip { selected, .. } => {
                     dyn_props.insert(prop.label, json!(selected));
                 }
-                PropValue::ReadOnly(val) | PropValue::PlainText(val) | PropValue::EditText(val) => {
+                PropValue::ReadOnly(val)
+                | PropValue::PlainText(val)
+                | PropValue::EditText(val)
+                | PropValue::EditNumber(val, _) => {
                     dyn_props.insert(prop.label, json!(val));
                 }
                 _ => {}

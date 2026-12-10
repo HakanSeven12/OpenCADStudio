@@ -9131,6 +9131,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Parcel Creation Tools" => Some(("parcel-cmd", "parcel-parcel-creation-tools")),
         "Create Parcel from Objects" => Some(("parcel-cmd", "parcel-create-parcel-from-objects")),
         "Create Right of Way" => Some(("parcel-cmd", "parcel-create-right-of-way")),
+        "Add Parcel Table" => Some(("parcel-cmd", "parcel-add-parcel-table")),
         "Parcel Layout Tools" => Some(("parcel-cmd", "parcel-parcel-layout-tools")),
         "Select lines, arcs, or polylines to convert into parcels or [Xref]:" => Some(("parcel-cmd", "parcel-select-lines-arcs-or-polylines-to-convert-into-p")),
         "Select parcels:" => Some(("parcel-cmd", "parcel-select-parcels")),

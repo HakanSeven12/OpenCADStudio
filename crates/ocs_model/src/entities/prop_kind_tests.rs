@@ -61,7 +61,7 @@ fn shown(entity: &EntityType, field: &str) -> String {
         .find(|row| row.field == field)
         .unwrap_or_else(|| panic!("no {field} row"));
     match row.value {
-        PropValue::EditText(text) => text,
+        PropValue::EditText(text) | PropValue::EditNumber(text, _) => text,
         _ => panic!("{field} is no text row"),
     }
 }
@@ -517,4 +517,106 @@ fn more_factor_rows_take_back_the_values_they_show() {
         }
     }
     assert!(misread.is_empty(), "{misread:#?}");
+}
+
+/// Objects with number rows of every kind, for the row kind check below.
+fn objects_with_number_rows() -> Vec<EntityType> {
+    use document::entities::*;
+    let mut line = Line::new();
+    line.end = Vector3::new(10.0, 0.0, 0.0);
+    let mut circle = Circle::new();
+    circle.radius = 5.0;
+    let mut arc = Arc::new();
+    arc.radius = 5.0;
+    arc.end_angle = 1.0;
+    let mut ellipse = Ellipse::new();
+    ellipse.major_axis = Vector3::new(10.0, 0.0, 0.0);
+    ellipse.minor_axis_ratio = 0.5;
+    let mut text = Text::new();
+    text.value = "A".into();
+    text.height = 2.5;
+    let mut lwpolyline = LwPolyline::new();
+    lwpolyline.add_point(document::types::Vector2::new(0.0, 0.0));
+    lwpolyline.add_point(document::types::Vector2::new(10.0, 0.0));
+    let mut hatch = Hatch::new();
+    hatch.is_solid = false;
+    vec![
+        EntityType::Line(line),
+        EntityType::Circle(circle),
+        EntityType::Arc(arc),
+        EntityType::Ellipse(ellipse),
+        EntityType::Text(text),
+        EntityType::LwPolyline(lwpolyline),
+        EntityType::Hatch(Box::new(hatch)),
+        EntityType::Insert(Insert::new("B", Vector3::ZERO)),
+        EntityType::Ray(Ray::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0))),
+        EntityType::Point(Point::new()),
+        EntityType::MText(Box::new(MText::new())),
+        EntityType::Spline(Spline::new()),
+        EntityType::XLine(XLine::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0))),
+        EntityType::Solid(Solid::new(
+            Vector3::ZERO,
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 1.0, 0.0),
+        )),
+        EntityType::Face3D(Face3D::new(
+            Vector3::ZERO,
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(1.0, 1.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+        )),
+        EntityType::Leader(Leader::new()),
+        EntityType::MultiLeader(Box::new(MultiLeader::new())),
+        EntityType::Tolerance(Tolerance::new()),
+        EntityType::Viewport(Box::new(Viewport::new())),
+        EntityType::AttributeDefinition(AttributeDefinition::new(
+            "TAG".into(),
+            "Prompt".into(),
+            String::new(),
+        )),
+        EntityType::Helix(Box::new(Helix::new())),
+        EntityType::MLine(MLine::new()),
+        EntityType::Shape(Shape::new()),
+        EntityType::Polyline2D(Polyline2D::new()),
+    ]
+}
+
+/// A number row checks typed text with the kind its object reads: text of
+/// another kind (an angle in a length row, a length in an angle or factor
+/// row) changes nothing, so the row's red edge never marks a value the
+/// object would take.
+#[test]
+fn a_number_row_checks_the_kind_its_object_reads() {
+    use super::common::PropKind;
+    let _units = units(4, 0);
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for entity in objects_with_number_rows() {
+        let rows: Vec<_> = entity
+            .geometry_properties(&[])
+            .into_iter()
+            .flat_map(|section| section.props)
+            .filter_map(|row| match row.value {
+                PropValue::EditNumber(_, kind) => Some((row.field, kind)),
+                _ => None,
+            })
+            .collect();
+        for (field, kind) in rows {
+            let others: &[&str] = match kind {
+                PropKind::Length => &["37d"],
+                PropKind::Angle => &["37mm"],
+                PropKind::Factor => &["37mm", "37d"],
+            };
+            checked += 1;
+            for other in others {
+                if set(entity.clone(), field, other) != entity {
+                    wrong.push(format!("{field} ({kind:?}) took {other}"));
+                }
+            }
+        }
+    }
+    // The objects above show about 150 number rows.
+    assert!(checked > 100, "only {checked} number rows checked");
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

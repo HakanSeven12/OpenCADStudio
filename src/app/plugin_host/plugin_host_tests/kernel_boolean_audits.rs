@@ -245,6 +245,7 @@ fn audit_python_solid3d_lifecycle_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -601,6 +602,7 @@ fn audit_python_body_transform_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -688,6 +690,7 @@ fn audit_python_region_lifecycle_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -967,6 +970,7 @@ fn audit_python_surface_lifecycle_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1360,6 +1364,7 @@ fn audit_python_boolean_lifecycle_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1685,6 +1690,7 @@ fn audit_python_boolean_kernel_refusal_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1817,6 +1823,7 @@ fn audit_python_section_symbol_references_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {

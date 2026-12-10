@@ -190,3 +190,24 @@ fn left_and_right_do_nothing_in_the_list() {
     key(&mut app, "ARROWLEFT");
     assert_eq!(app.plot_style_panel.plotstyle_panel_aci, 1);
 }
+
+/// Screening is a whole number of percent: arithmetic works, a fraction
+/// does not.
+#[test]
+fn screening_takes_a_whole_number_with_arithmetic() {
+    let mut app = app_with_test_table();
+    let screening = |app: &OpenCADStudio| {
+        app.plot_style_panel
+            .active_plot_style
+            .as_ref()
+            .unwrap()
+            .aci_entries[1]
+            .screening
+    };
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf(
+        "=100-30".into(),
+    )));
+    assert_eq!(screening(&app), 70);
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf("50.5".into())));
+    assert_eq!(screening(&app), 70, "a fraction of a percent is refused");
+}

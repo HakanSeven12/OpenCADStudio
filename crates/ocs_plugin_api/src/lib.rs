@@ -71,6 +71,12 @@ pub mod shm;
 #[cfg(feature = "host")]
 pub mod ops;
 
+/// The recipe dialect one declared command of kind `Recipe` carries — only
+/// built with the `host` feature (the declarations' parse that reads it and
+/// the op frames its run produces live there).
+#[cfg(feature = "host")]
+pub mod recipe;
+
 /// The plugin-side page cache (API v47, stage S03d): what a plugin keeps of
 /// its bounded reads between the host's document deltas, how it decides
 /// what still binds, and how it finds the changed fields of a changed

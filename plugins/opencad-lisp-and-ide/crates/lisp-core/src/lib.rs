@@ -228,6 +228,57 @@ mod tests {
     }
 
     #[test]
+    fn rem_takes_any_number_of_arguments() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        // The reference's documented examples, plus no argument and one argument.
+        for (code, want) in [
+            ("(rem 42 12)", "6"),
+            ("(rem 12.0 16)", "12.0"),
+            ("(rem 26 7 2)", "1"),
+            ("(rem 26 7 2.0)", "1.0"),
+            ("(rem)", "0"),
+            ("(rem 5)", "5"),
+            ("(rem 5.5)", "5.5"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        for code in ["(rem 26 7 0)", "(rem \"a\")", "(rem 26 7 \"a\")"] {
+            assert!(eval(code).starts_with("ERR"), "{code}");
+        }
+    }
+
+    #[test]
+    fn divide_takes_zero_or_more_numbers() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        // The reference's documented examples, plus no argument, as + - and * give it.
+        for (code, want) in [
+            ("(/ 100 2)", "50"),
+            ("(/ 100 2.0)", "50.0"),
+            ("(/ 100 20.0 2)", "2.5"),
+            ("(/ 100 20 2)", "2"),
+            ("(/ 4)", "4"),
+            ("(/)", "0"),
+            ("(apply '/ nil)", "0"),
+            ("(+)", "0"),
+            ("(-)", "0"),
+            ("(*)", "0"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        for code in ["(/ 1 0)", "(/ \"a\")", "(/ 4 \"a\")"] {
+            assert!(eval(code).starts_with("ERR"), "{code}");
+        }
+    }
+
+    #[test]
     fn reals_and_strings_print_like_the_reference() {
         let mut env = create_default_env();
         let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();

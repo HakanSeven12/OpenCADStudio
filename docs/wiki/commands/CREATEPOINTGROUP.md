@@ -16,4 +16,5 @@ related: CREATEPOINTS, CREATEPOINTSFROMCORRIDOR, CREATESURFACE
 - **Selection Set in Drawing >>** fills the number rule with the COGO points you pick.
 - **Modify query** turns the rules into Query Builder rows (AND, OR, NOT, parentheses).
 - The group keeps its rule, so points added later that match it belong to it too.
+- The override elevation is a length in the drawing unit (`1.5m`, `=3/2`).
 - Apply and OK are one undo step each.

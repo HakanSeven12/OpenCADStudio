@@ -112,8 +112,9 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("/", |args, _| {
+        // No argument gives 0, as for + - and *.
         if args.is_empty() {
-            return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 });
+            return Ok(Value::Int(0));
         }
         if args.len() == 1 {
             return match &args[0] {
@@ -216,20 +217,29 @@ pub fn register(env: &mut Env) {
         if is_real { Ok(Value::Real(min_val)) } else { Ok(Value::Int(min_val as i64)) }
     });
 
+    // (rem [number number ...]): no argument is 0, one is itself, and more
+    // take the remainder of each result by the next number, left to right.
     env.def_subr("REM", |args, _| {
-        if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        match (&args[0], &args[1]) {
-            (Value::Int(a), Value::Int(b)) => {
-                if *b == 0 { return Err(LispError::DivisionByZero); }
-                Ok(Value::Int(a.wrapping_rem(*b)))
-            }
-            (a, b) => {
-                let af = to_float(a)?;
-                let bf = to_float(b)?;
-                if bf == 0.0 { return Err(LispError::DivisionByZero); }
-                Ok(Value::Real(af % bf))
-            }
+        let Some(first) = args.first() else { return Ok(Value::Int(0)) };
+        let mut acc = match first {
+            n @ (Value::Int(_) | Value::Real(_)) => n.clone(),
+            other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+        };
+        for arg in &args[1..] {
+            acc = match (&acc, arg) {
+                (Value::Int(a), Value::Int(b)) => {
+                    if *b == 0 { return Err(LispError::DivisionByZero); }
+                    Value::Int(a.wrapping_rem(*b))
+                }
+                (a, b) => {
+                    let af = to_float(a)?;
+                    let bf = to_float(b)?;
+                    if bf == 0.0 { return Err(LispError::DivisionByZero); }
+                    Value::Real(af % bf)
+                }
+            };
         }
+        Ok(acc)
     });
 
     env.def_subr("SQRT", |args, _| {

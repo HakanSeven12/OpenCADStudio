@@ -7,7 +7,7 @@ ribbon: Insert tab › Block panel (Edit Attribute drop-down); Draw tab › Bloc
 ## Usage
 1. Select block with attributes, or select one block reference before you start the command.
 2. The attribute editor opens. Pick an attribute in the list and change its value.
-3. Use the **Text Options** and **Properties** pages to change the text style, height, justification, rotation, width factor, oblique angle, layer, color, linetype and lineweight of the attribute.
+3. Use the **Text Options** and **Properties** pages to change the text style, height, justification, rotation, width factor, oblique angle, layer, color, linetype and lineweight of the attribute. The height and the boundary width are lengths in the drawing unit (`2cm`); the rotation and the oblique angle are in degrees, whatever the angle unit of the drawing, and an angle unit name converts (`50g`); the width factor takes arithmetic (`=3/2`), but not a unit name.
 4. Click **Apply** to keep the changes.
 
 ## Command-line form

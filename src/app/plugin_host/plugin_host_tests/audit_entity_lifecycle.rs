@@ -859,6 +859,7 @@ fn audit_python_insert_creation_rules_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {

@@ -680,7 +680,7 @@ fn expected_revision(map: &serde_json::Map<String, Value>, revision: u64) -> Opt
 
 /// The bound filters of one `page` item: comparisons on one field of a row,
 /// all of which a row must satisfy.
-struct PageFilter {
+pub(crate) struct PageFilter {
     /// JSON pointer into a row (`""` names the row itself).
     field: String,
     eq: Option<Value>,
@@ -693,7 +693,7 @@ struct PageFilter {
 impl PageFilter {
     /// The filter of a `page` item; `None` when the item names none. An
     /// ill-formed filter is a per-item refusal.
-    fn parse(value: Option<&Value>) -> Result<Option<PageFilter>, OpItemOutcome> {
+    pub(crate) fn parse(value: Option<&Value>) -> Result<Option<PageFilter>, OpItemOutcome> {
         let Some(value) = value else {
             return Ok(None);
         };
@@ -750,7 +750,7 @@ impl PageFilter {
     }
 
     /// Whether `row` satisfies every comparison.
-    fn keeps(&self, row: &Value) -> bool {
+    pub(crate) fn keeps(&self, row: &Value) -> bool {
         let Some(actual) = row.pointer(&self.field) else {
             return false;
         };
@@ -1002,22 +1002,10 @@ fn page_item(
             }
         }
     };
-    let civil_row;
-    let record_row;
-    let rows_in_collection: &[Value] = if collection.starts_with("/civil/") {
-        let one_collection = vec![collection.to_owned()];
-        civil_row = crate::app::civil_values(document, handle, kind.id, &one_collection)
-            .into_iter()
-            .next()
-            .unwrap_or(Value::Null);
-        civil_row.as_array().map(Vec::as_slice).unwrap_or(&[])
-    } else {
-        record_row = record_properties(document, kind, handle).unwrap_or(Value::Null);
-        record_row
-            .pointer(collection)
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+    let rows_by_collection = row_collection(document, kind, handle, collection);
+    let rows_in_collection: &[Value] = match &rows_by_collection {
+        Some(rows) => rows.as_slice(),
+        None => &[],
     };
     let (page, next, examined) = match scan_page(PageScan {
         rows: rows_in_collection,
@@ -1047,6 +1035,34 @@ fn page_item(
             "cursor": cursor,
         }),
     )
+}
+
+/// The rows of one child-row collection of one object: the `/civil` part's
+/// collections decode through the civil values, the record part's through
+/// the record walk; a collection the object does not carry answers none.
+/// Shared with the recipe executor's selector resolution, so a recipe's rows
+/// are the rows the reads serve (S04).
+pub(crate) fn row_collection(
+    document: &document::Document,
+    kind: &crate::plugin::kinds::CivilKind,
+    handle: Handle,
+    collection: &str,
+) -> Option<Vec<Value>> {
+    if collection.starts_with("/civil/") {
+        let one_collection = vec![collection.to_owned()];
+        Some(
+            crate::app::civil_values(document, handle, kind.id, &one_collection)
+                .into_iter()
+                .next()
+                .unwrap_or(Value::Null)
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        )
+    } else {
+        record_properties(document, kind, handle)
+            .and_then(|record| record.pointer(collection).and_then(Value::as_array).cloned())
+    }
 }
 
 fn page_shape_refusal(message: &str) -> OpItemOutcome {

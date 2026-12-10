@@ -655,8 +655,8 @@ impl OpenCADStudio {
             let style = state.point_styles.get(state.point_style).map(|s| s.1);
             let label = state.label_styles.get(state.label_style).map(|s| s.1);
             let elevation = match state.override_elevation.0 {
-                true => match state.override_elevation.1.trim().parse::<f64>() {
-                    Ok(v) if v.is_finite() => Some(v),
+                true => match override_elevation(&state.override_elevation.1) {
+                    Some(v) => Some(v),
                     _ => {
                         self.point_group_refusal(Bad::Mismatch);
                         return false;
@@ -715,8 +715,8 @@ impl OpenCADStudio {
             }
         };
         let elevation = match state.override_elevation.0 {
-            true => match state.override_elevation.1.trim().parse::<f64>() {
-                Ok(v) if v.is_finite() => Some(v),
+            true => match override_elevation(&state.override_elevation.1) {
+                Some(v) => Some(v),
                 _ => {
                     self.point_group_refusal(Bad::Mismatch);
                     return false;
@@ -1681,8 +1681,9 @@ impl OpenCADStudio {
                 let Some(w) = self.point_ui.point_tools.duplicate.take() else { return Task::none() };
                 self.active_modal = None;
                 let value = match w.resolution {
-                    Resolution::AddOffset => w.offset.trim().parse::<u32>().unwrap_or(1),
-                    Resolution::SequenceFrom => w.sequence.trim().parse::<u32>().unwrap_or(100),
+                    // Whole numbers; arithmetic works (`=100+5`).
+                    Resolution::AddOffset => count(&w.offset).unwrap_or(1),
+                    Resolution::SequenceFrom => count(&w.sequence).unwrap_or(100),
                     _ => 0,
                 };
                 let item = self.point_ui.point_tools.legacy_job.as_mut().and_then(|j| j.queue.pop_front());
@@ -1706,5 +1707,46 @@ impl OpenCADStudio {
             PointToolMsg::Help(text) => self.command_line.push_info(crate::t!(text).as_ref()),
         }
         Task::none()
+    }
+}
+
+/// A typed override elevation: a length in the drawing's unit (`1.5m`,
+/// `=3/2`).
+fn override_elevation(text: &str) -> Option<f64> {
+    crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite())
+}
+
+/// A whole number typed in a point tool (an offset, a first number):
+/// arithmetic works (`=100+5`), a fraction does not.
+fn count(text: &str) -> Option<u32> {
+    crate::entities::common::parse_typed_count(text).and_then(|n| u32::try_from(n).ok())
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{count, override_elevation};
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn a_point_number_is_a_whole_number() {
+        assert_eq!(count("=100+5"), Some(105));
+        assert_eq!(count("7"), Some(7));
+        assert_eq!(count("2.5"), None);
+        assert_eq!(count("-1"), None);
+    }
+
+    #[test]
+    fn an_override_elevation_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let cm = override_elevation("150cm");
+        let angle = override_elevation("45d");
+        set_unit_context(saved);
+        assert!((cm.expect("150cm reads") - 1.5).abs() < 1e-12);
+        assert_eq!(angle, None);
     }
 }

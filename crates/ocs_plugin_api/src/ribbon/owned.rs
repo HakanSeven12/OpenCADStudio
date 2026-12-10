@@ -738,6 +738,7 @@ mod tests {
             applies_to: Vec::new(),
             ribbon: binding,
             quad: false,
+            recipe: None,
         };
         let binding = |group: &str, size: DeclaredButtonSize| DeclaredRibbonBinding {
             tab: "Civil".to_owned(),

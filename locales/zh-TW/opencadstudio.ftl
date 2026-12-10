@@ -12235,6 +12235,7 @@ parcel-cmd =
     .parcel-parcel-creation-tools = 地塊建立工具
     .parcel-create-parcel-from-objects = 從物件建立地塊
     .parcel-create-right-of-way = 建立通行權
+    .parcel-add-parcel-table = Add Parcel Table
     .parcel-parcel-layout-tools = 地塊配置工具
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = 選取線段、弧或聚合線以轉換為地塊，或 [外部參考(Xref)]：
     .parcel-select-parcels = 選取地塊：

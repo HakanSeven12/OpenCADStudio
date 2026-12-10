@@ -402,8 +402,10 @@ pub fn dms_text(degrees: f64) -> String {
     format!("{sign}{}°{:02}'{:02}\"", total / 3600, total / 60 % 60, total % 60)
 }
 
+/// A distance, radius or arc length cell: a length in the drawing's unit
+/// (`2.5m`, `=10/4`).
 pub fn number(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+    crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite())
 }
 
 fn at(p: [f64; 2], dir: f64, d: f64) -> [f64; 2] {
@@ -2002,4 +2004,27 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
     doc.with_pages(pages);
     let mut warnings = Vec::new();
     doc.save(&PdfSaveOptions::default(), &mut warnings)
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::number;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn a_distance_cell_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let cm = number("250cm");
+        let sum = number("=10/4");
+        let angle = number("45d");
+        set_unit_context(saved);
+        assert!((cm.expect("250cm reads") - 2.5).abs() < 1e-12);
+        assert_eq!(sum, Some(2.5));
+        assert_eq!(angle, None, "an angle is not a distance");
+    }
 }

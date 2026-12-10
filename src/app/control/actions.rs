@@ -57,7 +57,7 @@ pub(crate) fn property_json(p: &crate::scene::model::object::Property) -> Value 
         PropValue::ReadOnly(v) | PropValue::ReadOnlyWithTooltip { value: v, .. } => {
             ("readonly", json!(v), Value::Null)
         }
-        PropValue::EditText(v) => ("number", json!(v), Value::Null),
+        PropValue::EditText(v) | PropValue::EditNumber(v, _) => ("number", json!(v), Value::Null),
         PropValue::PlainText(v) => ("text", json!(v), Value::Null),
         PropValue::Hyperlink(v) => ("hyperlink", json!(v), Value::Null),
         PropValue::Choice { selected, options }
@@ -1870,6 +1870,7 @@ impl OpenCADStudio {
         }
         Ok(match p.value {
             PropValue::EditText(_)
+            | PropValue::EditNumber(..)
             | PropValue::PlainText(_)
             | PropValue::Hyperlink(_)
             | PropValue::EditChoice { .. } => {

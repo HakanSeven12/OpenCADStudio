@@ -1825,6 +1825,26 @@ impl OpenCADStudio {
         self.refresh_properties();
     }
 
+    /// Puts refused text back in its row, which shows the reason, and keeps
+    /// the caret there; the command line says why as well.
+    fn keep_refused_row(
+        &mut self,
+        i: usize,
+        field: &'static str,
+        text: String,
+        kind: crate::entities::common::PropKind,
+    ) -> Task<Message> {
+        let reason = crate::ui::style::panel_look::number_error(&text, kind.entry_kind());
+        let key = crate::ui::properties::FieldKey::Geom(field);
+        let panel = &mut self.tabs[i].properties;
+        panel.edit_buf.insert(key.clone(), text);
+        panel.active_field = Some(key);
+        if let Some(reason) = reason {
+            self.command_line.push_error(&reason);
+        }
+        iced::widget::operation::focus(crate::ui::properties::prop_geom_field_id(field))
+    }
+
     pub(in crate::app) fn on_prop_geom_commit(&mut self, field: &'static str) -> Task<Message> {
         if field == "transparency" {
             let panel = &mut self.tabs[self.active_tab].properties;
@@ -1937,13 +1957,22 @@ impl OpenCADStudio {
             } else {
                 Vec::new()
             };
-            let evaluates_expression = self.tabs[i]
+            let row = self.tabs[i]
                 .properties
                 .sections
                 .iter()
                 .flat_map(|section| section.props.iter())
-                .find(|property| property.field == field)
-                .is_some_and(|property| matches!(property.value, PropValue::EditText(_)));
+                .find(|property| property.field == field);
+            let evaluates_expression = row.is_some_and(|property| {
+                matches!(
+                    property.value,
+                    PropValue::EditText(_) | PropValue::EditNumber(..)
+                )
+            });
+            let number_kind = row.and_then(|property| match property.value {
+                PropValue::EditNumber(_, kind) => Some(kind),
+                _ => None,
+            });
             if let Some(raw_val) = self.tabs[i]
                 .properties
                 .edit_buf
@@ -1995,6 +2024,15 @@ impl OpenCADStudio {
                             "Enter a valid size or an existing drawing parameter name.",
                         );
                         return Task::none();
+                    }
+                }
+                // A number row keeps text that does not read with its kind and
+                // shows why: nothing changes and no undo step is made.
+                if let Some(kind) = number_kind.filter(|_| binding.is_none()) {
+                    if !val.trim().is_empty()
+                        && crate::entities::common::parse_prop(&val, kind).is_none()
+                    {
+                        return self.keep_refused_row(i, field, raw_val, kind);
                     }
                 }
                 // Underlay rows: reject what the reference rejects, and
@@ -2898,19 +2936,15 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
     }
     // A zero height is ignored, as the reference does; the window refuses a
     // negative one, an unreadable one, and the out-of-range factors.
-    if let Ok(h) = row
-        .height
-        .trim()
-        .parse::<f64>()
-        .map_err(|_| ())
-        .and_then(|h| if h > 0.0 { Ok(h) } else { Err(()) })
-    {
+    use crate::app::attr_editor::read_field;
+    use crate::ui::window::attribute_editor::AttrField;
+    if let Some(h) = read_field(AttrField::Height, &row.height).filter(|h| *h > 0.0) {
         if a.height != h {
             a.height = h;
             ch = true;
         }
     }
-    if let Ok(deg) = row.rotation.trim().parse::<f64>() {
+    if let Some(deg) = read_field(AttrField::Rotation, &row.rotation) {
         // 400 is kept as 40.
         let rad = deg.rem_euclid(360.0).to_radians();
         if (a.rotation - rad).abs() > 1e-12 {
@@ -2918,11 +2952,7 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
             ch = true;
         }
     }
-    if let Some(w) = row
-        .width_factor
-        .trim()
-        .parse::<f64>()
-        .ok()
+    if let Some(w) = read_field(AttrField::Width, &row.width_factor)
         .filter(|w| (0.01..=100.0).contains(w) && !row.multiline)
     {
         if a.width_factor != w {
@@ -2930,12 +2960,8 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
             ch = true;
         }
     }
-    if let Some(deg) = row
-        .oblique
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|d| d.abs() <= 85.0 && !row.multiline)
+    if let Some(deg) =
+        read_field(AttrField::Oblique, &row.oblique).filter(|d| d.abs() <= 85.0 && !row.multiline)
     {
         let rad = deg.to_radians();
         if (a.oblique_angle - rad).abs() > 1e-12 {
@@ -2981,12 +3007,7 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
     }
     // A multi-line attribute draws from its embedded text: it follows.
     if let Some(m) = a.embedded_mtext.as_mut() {
-        if let Some(w) = row
-            .boundary_width
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|w| *w >= 0.0)
+        if let Some(w) = read_field(AttrField::Boundary, &row.boundary_width).filter(|w| *w >= 0.0)
         {
             if m.rectangle_width != w {
                 m.rectangle_width = w;

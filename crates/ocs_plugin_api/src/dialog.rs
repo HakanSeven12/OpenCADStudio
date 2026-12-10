@@ -987,6 +987,16 @@ pub struct DialogDef {
     /// typing (API v60).
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub searchable: Vec<String>,
+    /// The relative width of each column of a table, by table id (API
+    /// v63): a column `2` is twice as wide as a column `1`; a column past
+    /// the list, like a table not listed, takes `1`.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub column_widths: HashMap<String, Vec<u16>>,
+    /// The ids of the tables whose rows the user sorts by a header click
+    /// (API v63). The sort is the host's, for display only: every row keeps
+    /// its index in the rows the plugin sent, in each event and value.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub sortable_tables: Vec<String>,
 }
 
 impl DialogDef {
@@ -1002,6 +1012,8 @@ impl DialogDef {
             placeholders: HashMap::new(),
             tooltips: HashMap::new(),
             searchable: Vec::new(),
+            column_widths: HashMap::new(),
+            sortable_tables: Vec::new(),
         }
     }
 
@@ -1056,6 +1068,19 @@ impl DialogDef {
     /// Lets the user filter the `Choice` control `id` by typing (API v60).
     pub fn searchable(mut self, id: impl Into<String>) -> Self {
         self.searchable.push(id.into());
+        self
+    }
+
+    /// Gives the columns of the table `id` these relative widths (API v63).
+    pub fn column_widths(mut self, id: impl Into<String>, widths: Vec<u16>) -> Self {
+        self.column_widths.insert(id.into(), widths);
+        self
+    }
+
+    /// Lets the user sort the rows of the table `id` by a header click, for
+    /// display only (API v63).
+    pub fn sortable_table(mut self, id: impl Into<String>) -> Self {
+        self.sortable_tables.push(id.into());
         self
     }
 }
@@ -1123,6 +1148,16 @@ pub struct PanelDef {
     /// typing (API v60).
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub searchable: Vec<String>,
+    /// The relative width of each column of a table, by table id (API
+    /// v63): a column `2` is twice as wide as a column `1`; a column past
+    /// the list, like a table not listed, takes `1`.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub column_widths: HashMap<String, Vec<u16>>,
+    /// The ids of the tables whose rows the user sorts by a header click
+    /// (API v63). The sort is the host's, for display only: every row keeps
+    /// its index in the rows the plugin sent, in each event and value.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub sortable_tables: Vec<String>,
 }
 
 impl PanelDef {
@@ -1138,6 +1173,8 @@ impl PanelDef {
             placeholders: HashMap::new(),
             tooltips: HashMap::new(),
             searchable: Vec::new(),
+            column_widths: HashMap::new(),
+            sortable_tables: Vec::new(),
         }
     }
 
@@ -1182,6 +1219,19 @@ impl PanelDef {
     /// Lets the user filter the `Choice` control `id` by typing (API v60).
     pub fn with_searchable(mut self, id: impl Into<String>) -> Self {
         self.searchable.push(id.into());
+        self
+    }
+
+    /// Gives the columns of the table `id` these relative widths (API v63).
+    pub fn with_column_widths(mut self, id: impl Into<String>, widths: Vec<u16>) -> Self {
+        self.column_widths.insert(id.into(), widths);
+        self
+    }
+
+    /// Lets the user sort the rows of the table `id` by a header click, for
+    /// display only (API v63).
+    pub fn with_sortable_table(mut self, id: impl Into<String>) -> Self {
+        self.sortable_tables.push(id.into());
         self
     }
 }
@@ -1685,6 +1735,24 @@ mod tests {
         assert_eq!(
             bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
             panel
+        );
+
+        // API v63: so do the table column widths and sortable tables.
+        let columns = DialogDef::new("Pipe")
+            .column_widths("pipes", vec![1, 3])
+            .sortable_table("pipes");
+        let bytes = bincode::serialize(&columns).expect("serialize table columns");
+        assert_eq!(
+            bincode::deserialize::<DialogDef>(&bytes).expect("decode"),
+            columns
+        );
+        let columns = PanelDef::new("pipe", "Pipe")
+            .with_column_widths("pipes", vec![1, 3])
+            .with_sortable_table("pipes");
+        let bytes = bincode::serialize(&columns).expect("serialize panel columns");
+        assert_eq!(
+            bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
+            columns
         );
 
         // API v60: so do the searchable dropdowns.

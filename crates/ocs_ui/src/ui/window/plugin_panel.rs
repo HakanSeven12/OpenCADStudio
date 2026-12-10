@@ -21,11 +21,11 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, TextAreas,
-    apply_control_value_updates, collect_svg_handles, current_cad_color, fill_table_column,
-    find_choice_option_in_controls, format_slider_value, host_color_field, host_name_field,
-    is_listbox_multi_select, search_field, styled_text, svg_image, text_area_field,
-    typed_table_cell,
+    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, TableSorts,
+    TextAreas, apply_control_value_updates, collect_svg_handles, column_width, current_cad_color,
+    display_order, fill_table_column, find_choice_option_in_controls, format_slider_value,
+    header_title, host_color_field, host_name_field, is_listbox_multi_select, search_field,
+    sort_message, sortable, styled_text, svg_image, text_area_field, typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -80,6 +80,8 @@ pub struct PluginPanelState {
     pub host_pickers: HostPickers,
     /// The editor of each text area (api v62).
     pub text_areas: TextAreas,
+    /// The display sort of each sorted table (api v63).
+    pub table_sorts: TableSorts,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -293,6 +295,7 @@ impl PluginPanelState {
             search_choices,
             host_pickers: HostPickers::default(),
             text_areas,
+            table_sorts: TableSorts::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -837,6 +840,9 @@ impl PluginPanelState {
                 search_choices: &self.search_choices,
                 host_pickers: &self.host_pickers,
                 text_areas: &self.text_areas,
+                table_sorts: &self.table_sorts,
+                column_widths: &self.def.column_widths,
+                sortable_tables: &self.def.sortable_tables,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1509,6 +1515,9 @@ impl PluginPanelState {
                 ..
             } => {
                 let kinds = control.table_column_kinds();
+                let sort = self.table_sorts.get(id);
+                let widths = self.def.column_widths.get(id);
+                let can_sort = self.def.sortable_tables.iter().any(|t| t == id);
                 let mut table_col = column![].spacing(km::TOOL_GAP).width(Fill);
 
                 if let Some(lbl) = label {
@@ -1526,26 +1535,28 @@ impl PluginPanelState {
                     .spacing(km::line())
                     .align_y(iced::Alignment::Center)
                     .width(Fill);
-                for h in headers {
-                    header_row = header_row.push(crate::ui::kit::tooltip(
-                        container(
-                            text(h)
-                                .size(ui_text::UI)
-                                .line_height(ui_text::line())
-                                .font(kit::SEMIBOLD)
-                                .wrapping(iced::widget::text::Wrapping::None),
-                        )
+                for (c_idx, h) in headers.iter().enumerate() {
+                    let title = text(h)
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .font(kit::SEMIBOLD)
+                        .wrapping(iced::widget::text::Wrapping::None);
+                    let header = container(header_title(title.into(), sort, c_idx))
                         .padding([0.0, km::CELL_PAD_X])
                         .height(Length::Fixed(km::ROW_H))
                         .align_y(iced::Alignment::Center)
-                        .width(Fill)
+                        .width(column_width(widths, c_idx))
                         .clip(true)
                         .style(|theme: &Theme| container::Style {
                             background: Some(iced::Background::Color(chrome::surface_raised(
                                 theme,
                             ))),
                             ..Default::default()
-                        }),
+                        });
+                    let on_sort =
+                        can_sort.then(|| sort_message(Some(panel_id.as_str()), id, c_idx));
+                    header_row = header_row.push(crate::ui::kit::tooltip(
+                        sortable(header.into(), on_sort),
                         h.as_str(),
                         crate::ui::kit::TipPosition::Bottom,
                     ));
@@ -1569,7 +1580,8 @@ impl PluginPanelState {
                 let mut rows_list = column![header_row].spacing(km::line()).width(Fill);
 
                 if let Some(rows) = current_rows {
-                    for (r_idx, row_cells) in rows.iter().enumerate() {
+                    for r_idx in display_order(rows, sort) {
+                        let row_cells = &rows[r_idx];
                         let mut r_widget = row![]
                             .spacing(km::line())
                             .align_y(iced::Alignment::Center)
@@ -1609,7 +1621,7 @@ impl PluginPanelState {
                                     c_idx,
                                 )),
                             );
-                            r_widget = r_widget.push(body_cell(cell, Fill));
+                            r_widget = r_widget.push(body_cell(cell, column_width(widths, c_idx)));
                         }
                         if *allow_delete {
                             let pid = panel_id.clone();
@@ -2111,6 +2123,9 @@ pub enum PluginPanelMsg {
     /// The user's typing, cursor move or selection in a panel's text area
     /// (api v62).
     TextAreaAction(String, String, iced::widget::text_editor::Action),
+    /// A header click sorting a panel table's rows on screen (api v63):
+    /// panel, table, column.
+    TableSort(String, String, usize),
     /// A press on a table row (API v58): panel, table, row index in the
     /// rows the plugin sent. The application tells a click from a double
     /// click.
@@ -2242,6 +2257,12 @@ pub fn edit_panels(
                 panel.choice_values.insert(control_id.clone(), index);
             }
             event(panel_id, control_id, "change", Some(DialogValue::Choice { index, text }))
+        }
+        PluginPanelMsg::TableSort(panel_id, table_id, column) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.table_sorts.toggle(&table_id, column);
+            }
+            Ok(None)
         }
         PluginPanelMsg::TextAreaAction(panel_id, control_id, action) => {
             let Some(panel) = panels.get_mut(&panel_id) else {

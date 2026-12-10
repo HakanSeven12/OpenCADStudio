@@ -1930,6 +1930,9 @@ pub struct MTextLayout {
     /// local frame. Unlike `v_offset - index * line_height`, these include
     /// paragraph spacing and exact line-spacing adjustments.
     pub line_baselines: Vec<f32>,
+    /// The character height of every sub-line: its tallest character, inline
+    /// `\H` included (a blank line takes the one above's).
+    pub line_caps: Vec<f32>,
     /// One world-space AABB per visible character — only populated when
     /// `MTextRenderOpts::want_glyph_boxes` is set.
     pub glyph_boxes: Vec<GlyphBox>,
@@ -2475,11 +2478,13 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
     // AutoCAD 2025 seats a bottom-attached "-3,45" in romand.shx 0.1905·h above
     // the point (the comma's depth), "Agp" 0.3333·h, and "ABC" on it. A
     // descender on an earlier line does not count.
-    let last_line_descent = line_y_offset
+    let last_line_index = line_y_offset
         .iter()
         .enumerate()
         .min_by(|a, b| a.1.total_cmp(b.1))
-        .and_then(|(index, _)| sub_lines.get(index))
+        .map(|(index, _)| index);
+    let last_line_descent = last_line_index
+        .and_then(|index| sub_lines.get(index))
         .map(|line| {
             line.atoms
                 .iter()
@@ -2507,8 +2512,13 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         // line's bottom.
         MTextVAnchor::Middle => (total_depth + last_line_descent - first_line_ascent) * 0.5,
         MTextVAnchor::Bottom => total_depth + last_line_descent,
-        MTextVAnchor::MiddleOfTopLine => -h * 0.5,
-        MTextVAnchor::MiddleOfBottomLine => total_depth - h * 0.5,
+        // The middle of the first / last line is half THAT line's character
+        // height, which an inline `\H` can make smaller or larger than the
+        // object's.
+        MTextVAnchor::MiddleOfTopLine => -metrics.first().map_or(h, |m| m.cap) * 0.5,
+        MTextVAnchor::MiddleOfBottomLine => {
+            total_depth - last_line_index.and_then(|i| metrics.get(i)).map_or(h, |m| m.cap) * 0.5
+        }
         MTextVAnchor::BottomOfTopLine => 0.0,
     };
     let attach_h_anchor = opts.attach_h_anchor;
@@ -3546,6 +3556,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         line_height: line_h,
         v_offset,
         line_baselines: line_y_offset.iter().map(|y| y + v_offset).collect(),
+        line_caps: metrics.iter().map(|m| m.cap).collect(),
         glyph_boxes,
         local_bounds,
     }
@@ -4271,6 +4282,80 @@ mod v_anchor_tests {
             let got = baselines_in_heights(r"AAA\P\H0.5x;BBB", 2.0, false, factor);
             assert!((got[1] - baseline).abs() < 0.02, "factor {factor}: {got:?}");
         }
+    }
+
+    /// Lay out `value` in an object of height 4 with the given anchor.
+    fn layout_anchored(value: &str, anchor: MTextVAnchor) -> MTextLayout {
+        let style = ResolvedTextStyle {
+            font_name: "txt".to_string(),
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+            is_backward: false,
+            is_upside_down: false,
+            is_vertical: false,
+        };
+        layout_mtext(&MTextRenderOpts {
+            layer_color: None,
+            columns: Default::default(),
+            value,
+            insertion: [0.0, 0.0, 0.0],
+            height: 4.0,
+            rect_w: 0.0,
+            rotation: 0.0,
+            style: &style,
+            attach_h_anchor: 0.0,
+            v_anchor: anchor,
+            line_spacing_factor: 1.0,
+            exact_line_spacing: false,
+            rectangle_height: 0.0,
+            vertical_text: false,
+            want_glyph_boxes: false,
+            break_long_words: false,
+        })
+    }
+
+    const ALL_H1: &str = r"{\H1;test}\P{\H1;123}";
+
+    /// Every character of both lines is sized by an inline `\H1;` inside an
+    /// object of height 4: with a top anchor the first line hangs one text
+    /// height (1) from the insertion point, not 4. The line pitch keeps the
+    /// measured rule (the line's height plus a third of its own and the
+    /// object's height), which the `\H0.5x` tests above pin.
+    #[test]
+    fn a_top_anchored_text_sized_by_inline_height_hangs_from_the_insertion() {
+        let layout = layout_anchored(ALL_H1, MTextVAnchor::Top);
+        assert_eq!(layout.line_caps, vec![1.0, 1.0]);
+        assert!((layout.line_baselines[0] + 1.0).abs() < 0.02, "{:?}", layout.line_baselines);
+        let pitch = layout.line_baselines[0] - layout.line_baselines[1];
+        assert!((pitch - (4.0 + 4.0) / 3.0).abs() < 0.02, "pitch {pitch}");
+        // Text without an inline height is laid out by the object's.
+        let plain = layout_anchored(r"test\P123", MTextVAnchor::Top);
+        assert_eq!(plain.line_caps, vec![4.0, 4.0]);
+        assert!((plain.line_baselines[0] + 4.0).abs() < 0.02, "{:?}", plain.line_baselines);
+        let pitch = plain.line_baselines[0] - plain.line_baselines[1];
+        assert!((pitch - 4.0 * 5.0 / 3.0).abs() < 0.02, "plain pitch {pitch}");
+    }
+
+    /// "Middle of top line" puts the middle of the FIRST LINE at the point,
+    /// that line's height (1), not the object's (4), deciding where it is.
+    #[test]
+    fn middle_of_top_line_uses_the_height_of_that_line() {
+        let layout = layout_anchored(ALL_H1, MTextVAnchor::MiddleOfTopLine);
+        assert!((layout.line_baselines[0] + 0.5).abs() < 0.02, "{:?}", layout.line_baselines);
+        // Plain text is unchanged: half the object height.
+        let plain = layout_anchored(r"test\P123", MTextVAnchor::MiddleOfTopLine);
+        assert!((plain.line_baselines[0] + 2.0).abs() < 0.02, "{:?}", plain.line_baselines);
+    }
+
+    /// "Middle of bottom line" puts the middle of the LAST LINE at the point.
+    #[test]
+    fn middle_of_bottom_line_uses_the_height_of_that_line() {
+        let layout = layout_anchored(ALL_H1, MTextVAnchor::MiddleOfBottomLine);
+        assert!((layout.line_baselines[1] + 0.5).abs() < 0.02, "{:?}", layout.line_baselines);
+        let mixed = layout_anchored(r"{\H2;ab}\P{\H1;cd}", MTextVAnchor::MiddleOfBottomLine);
+        assert!((mixed.line_baselines[1] + 0.5).abs() < 0.02, "{:?}", mixed.line_baselines);
+        let plain = layout_anchored(r"test\P123", MTextVAnchor::MiddleOfBottomLine);
+        assert!((plain.line_baselines[1] + 2.0).abs() < 0.02, "{:?}", plain.line_baselines);
     }
 
     /// Exactly keeps the entity-height pitch even when every run is smaller.

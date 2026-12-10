@@ -499,7 +499,18 @@ impl Scene {
     pub fn prune_resident_wire_sets(&self, sets: &mut HashMap<u64, ResidentWireSet>, shown: usize) {
         let floor = self.tessellation.geometry_journal_floor.get();
         let cap = shown.max(4) + 2;
-        let protected = shown + 1;
+        // The shared base (the model without what the annotation scale
+        // reaches) is drawn beside the shown sets on every frame. Left out of
+        // the count, a drawing over budget evicted the Model set to keep the
+        // base and the base to keep the Model set, and every redraw rebuilt
+        // both (#4605).
+        let base_in_use = self
+            .tessellation
+            .base_reached
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, _, reached)| !reached.is_empty());
+        let protected = shown + 1 + usize::from(base_in_use);
         // A single active Model set is kept regardless of its estimate.
         // Skip the drawing-wide mesh, hatch and raster accounting on edits
         // when there are no idle sets to evict.

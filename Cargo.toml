@@ -744,6 +744,10 @@ harness = false
 name = "crowded_mid_skip"
 harness = false
 
+[[bench]]
+name = "pdf_vector_cache_budget"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

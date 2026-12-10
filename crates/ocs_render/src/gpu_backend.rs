@@ -98,7 +98,7 @@ impl BackendChoice {
             v.push(BackendChoice::Dx12);
             v.push(BackendChoice::Vulkan);
             v.push(BackendChoice::Gl);
-        } else if cfg!(target_os = "linux") {
+        } else if cfg!(any(target_os = "linux", target_os = "android")) {
             v.push(BackendChoice::Vulkan);
             v.push(BackendChoice::Gl);
         }
@@ -229,6 +229,22 @@ static ACTIVE: std::sync::OnceLock<ActiveGpu> = std::sync::OnceLock::new();
 
 fn record_active(active: ActiveGpu) {
     let _ = ACTIVE.set(active);
+}
+
+/// Android runs no probe children: the backend pinned in Options › Graphics
+/// is used as is, Vulkan when none is pinned. Returns the `WGPU_BACKEND` value.
+// ponytail: no crash sentinel here; a pinned backend that cannot start needs
+// the app's data cleared. Add the sentinel if that turns up in reports.
+pub fn resolve_android() -> String {
+    let backend = std::env::var("WGPU_BACKEND").ok().unwrap_or_else(|| {
+        load_prefs().backend.as_str().unwrap_or("vulkan").to_string()
+    });
+    record_active(ActiveGpu {
+        backend: Some(backend.clone()),
+        origin: "Graphics options".to_string(),
+        ..ActiveGpu::default()
+    });
+    backend
 }
 
 /// The backend decision for this run (default-empty before `resolve_gpu`).

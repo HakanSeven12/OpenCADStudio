@@ -17,11 +17,16 @@ fn android_main(app: iced::android::AndroidApp) {
         // SAFETY: set before any other thread starts.
         unsafe { std::env::set_var("HOME", &dir) };
     }
-    // One backend only: a GL surface and a Vulkan surface cannot share the window.
-    if std::env::var_os("WGPU_BACKEND").is_none() {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("WGPU_BACKEND", "vulkan") };
-    }
+    // One backend only: a GL surface and a Vulkan surface cannot share the
+    // window. Options › Graphics picks it; the compatibility renderer switch
+    // there applies too.
+    let backend = OpenCADStudio::gpu_backend::resolve_android();
+    // SAFETY: as above.
+    unsafe { std::env::set_var("WGPU_BACKEND", backend) };
+    let _ = OpenCADStudio::config::GUI_CONFIG.set(OpenCADStudio::config::GuiConfig {
+        compat_renderer: OpenCADStudio::gpu_backend::load_prefs().compat_renderer,
+        ..Default::default()
+    });
     // fontdb finds no fonts on Android, and cosmic-text names desktop
     // families; give iced's text the fonts and families Android ships.
     {

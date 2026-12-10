@@ -72,14 +72,14 @@ use super::*;
         let depth_map = rustc_hash::FxHashMap::default();
 
         let (tinted_circles, tinted_ellipses, _, _) =
-            Pipeline::classify_highlight_wires(&refs, Some(WireModel::HOVER), &depth_map);
-        assert_eq!(tinted_circles[0].color, WireModel::HOVER);
-        assert_eq!(tinted_ellipses[0].color, WireModel::HOVER);
+            Pipeline::classify_highlight_wires(&refs, Some(WireModel::hover()), &depth_map);
+        assert_eq!(tinted_circles[0].color, WireModel::hover());
+        assert_eq!(tinted_ellipses[0].color, WireModel::hover());
 
         let (plain_circles, _, _, _) = Pipeline::classify_highlight_wires(&refs, None, &depth_map);
         assert_ne!(
             plain_circles[0].color,
-            WireModel::HOVER,
+            WireModel::hover(),
             "without a tint the extractor's own colour stands",
         );
     }

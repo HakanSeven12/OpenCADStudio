@@ -1118,8 +1118,29 @@ impl WireModel {
     pub const WHITE: [f32; 4] = [1.00, 1.00, 1.00, 1.0];
     pub const CYAN: [f32; 4] = [0.25, 0.85, 1.00, 1.0];
     pub const SELECTED: [f32; 4] = [0.15, 0.55, 1.00, 1.0];
-    /// Rollover (hover) highlight — orange, distinct from the blue selection.
+    /// Default rollover (hover) highlight — orange, distinct from the blue
+    /// selection. The colour in use is [`WireModel::hover`].
     pub const HOVER: [f32; 4] = [0.95, 0.55, 0.10, 1.0];
+
+    /// The rollover (hover) highlight colour in use: the Options "Hover
+    /// highlight color" ([`WireModel::set_hover`]), else [`WireModel::HOVER`].
+    pub fn hover() -> [f32; 4] {
+        match HOVER_RGB.load(std::sync::atomic::Ordering::Relaxed) {
+            u32::MAX => Self::HOVER,
+            rgb => [
+                ((rgb >> 16) & 0xff) as f32 / 255.0,
+                ((rgb >> 8) & 0xff) as f32 / 255.0,
+                (rgb & 0xff) as f32 / 255.0,
+                1.0,
+            ],
+        }
+    }
+
+    /// Set the hover highlight colour (`None`: back to [`WireModel::HOVER`]).
+    pub fn set_hover(rgb: Option<(u8, u8, u8)>) {
+        let packed = rgb.map_or(u32::MAX, |(r, g, b)| (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b));
+        HOVER_RGB.store(packed, std::sync::atomic::Ordering::Relaxed);
+    }
     /// What a command is about to remove (TRIM, EXTEND, EXTRIM): a red halo.
     pub const REMOVE: [f32; 4] = [1.00, 0.18, 0.15, 1.0];
 
@@ -1901,6 +1922,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_hover_colour_follows_the_setting_and_falls_back_to_orange() {
+        assert_eq!(WireModel::hover(), WireModel::HOVER);
+        WireModel::set_hover(Some((255, 0, 51)));
+        assert_eq!(WireModel::hover(), [1.0, 0.0, 0.2, 1.0]);
+        WireModel::set_hover(None);
+        assert_eq!(WireModel::hover(), WireModel::HOVER);
+    }
+
+    #[test]
     fn preview_transformations_preserve_and_update_tangent_geoms() {
         let mut wire = WireModel::default();
         wire.tangent_geoms.push(TangentGeom::PlanarCircle {
@@ -2128,3 +2158,6 @@ mod tests {
         assert_eq!(clean_searchable_text(""), "");
     }
 }
+
+/// Packed 0xRRGGBB of the hover highlight colour; `u32::MAX` = the default.
+static HOVER_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);

@@ -5617,7 +5617,7 @@ impl Scene {
             let tint = if selected {
                 opaque(self.display_settings.selection_color)
             } else {
-                WireModel::HOVER
+                WireModel::hover()
             };
             if let Some(points) = selected
                 .then(|| self.picked_segment_points(handle).or_else(|| self.picked_part_points(handle)))

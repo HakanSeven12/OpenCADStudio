@@ -5969,7 +5969,7 @@ impl Scene {
             let mut wire = WireModel::solid_f64(
                 format!("cv-net:{}:{k}", handle.value()),
                 points,
-                WireModel::HOVER,
+                WireModel::hover(),
                 false,
             );
             wire.set_fixed_screen_width(1.5);
@@ -6604,7 +6604,7 @@ impl Scene {
             let mut wire = WireModel::solid_f64(
                 format!("{}constraint-segment:{}:{segment}", WireModel::HALO_PREFIX, reference.entity.value()),
                 curve.tessellate(8.0),
-                WireModel::HOVER,
+                WireModel::hover(),
                 false,
             );
             wire.set_fixed_screen_width(2.0);
@@ -13274,7 +13274,7 @@ impl Scene {
     /// a Ctrl+click there would pick; `None` clears it.
     pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {
         let wires = at.map_or(Vec::new(), |(handle, point)| {
-            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::HOVER)
+            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::hover())
         });
         let key = at.map(|(handle, _)| {
             use std::hash::{Hash, Hasher};
@@ -13322,7 +13322,7 @@ impl Scene {
                             let mut wire = WireModel::solid_f64(
                                 format!("{}ducs-face:{}", WireModel::HALO_PREFIX, handle.value()),
                                 points,
-                                WireModel::HOVER,
+                                WireModel::hover(),
                                 false,
                             );
                             wire.set_fixed_screen_width(2.0);

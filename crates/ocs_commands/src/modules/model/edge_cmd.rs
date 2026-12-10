@@ -247,7 +247,7 @@ impl SolidEdgeCommand {
         crate::scene::model::solid_model::face_outline(body, face)
             .into_iter()
             .map(|points| {
-                WireModel::halo(&format!("{}-CHAMFER-BASE", handle.value()), points, WireModel::HOVER)
+                WireModel::halo(&format!("{}-CHAMFER-BASE", handle.value()), points, WireModel::hover())
             })
             .collect()
     }
@@ -815,7 +815,7 @@ impl crate::command::HoverEntity for SolidEdgeCommand {
             if let Some(points) = crate::scene::model::solid_model::nearest_edge(body, point.to_array())
                 .and_then(|edge| ocs_solid::model::edge_points(body, edge, 48))
             {
-                wires.push(WireModel::halo("edge-hover", points, WireModel::HOVER));
+                wires.push(WireModel::halo("edge-hover", points, WireModel::hover()));
             }
         }
         wires

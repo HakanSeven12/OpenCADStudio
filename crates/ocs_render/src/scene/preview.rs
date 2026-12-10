@@ -577,7 +577,7 @@ impl Scene {
                 .collect(),
             _ => Vec::new(),
         };
-        wires.into_iter().map(|wire| wire.into_halo(WireModel::HOVER)).collect()
+        wires.into_iter().map(|wire| wire.into_halo(WireModel::hover())).collect()
     }
 
     /// Highlight a MATCHPROP source while the command gathers its first target.
@@ -594,7 +594,7 @@ impl Scene {
 
     /// The hover halo around a MATCHPROP target's property preview.
     pub fn matchprop_target_glow_wires(&self, wires: &[WireModel]) -> Vec<WireModel> {
-        Self::halo_copies(wires, WireModel::HOVER)
+        Self::halo_copies(wires, WireModel::hover())
     }
 
     /// Halo copies of `wires` in `color`: the objects keep their own look.

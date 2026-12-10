@@ -69,16 +69,18 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 // pixel the nearest masked pixel along its row, and `fs_halo_bake` takes the
 // nearest of those over the column into the halo texture. Every frame,
 // `fs_glow` reads one mask pixel and one filtered halo sample.
+// The halo texture holds the distance, not the fade: filtered, the distance
+// follows the full-resolution pixels, so each pixel of reach counts.
 // Reach follows the selection highlight extra width, strength the
 // selection highlight opacity (both set in Options > Selection).
 fn glow_radius() -> i32 {
     return clamp(i32(u_blit.glow.y), 1, 14);
 }
 
-// The search radius in half-resolution pixels. A tap one further out lies
-// at least `glow_radius() + 1` full pixels away, where the fade is zero.
+// The search radius in half-resolution pixels. A pixel with nothing masked
+// that near, and the pixels beside it, lie where the fade is zero.
 fn half_radius() -> i32 {
-    return glow_radius() / 2;
+    return (glow_radius() + 3) / 2;
 }
 
 // Highlight colours peak at about 1 in their brightest channel; gaps of
@@ -152,9 +154,9 @@ fn fs_halo_rows(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
 }
 
-// The halo at half resolution, before its strength: premultiplied tint and
-// fade. A pixel that holds part of an object takes the full fade, so the
-// filtered composite does not weaken the halo next to a thin line.
+// The halo at half resolution: the tint of the nearest masked pixel, and in
+// alpha its distance in half pixels over `half_radius() + 1` (1 when none is
+// in reach). A pixel that holds part of an object is at distance 0.
 @fragment
 fn fs_halo_bake(in: VertexOutput) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(t_resolved));
@@ -179,10 +181,10 @@ fn fs_halo_bake(in: VertexOutput) -> @location(0) vec4<f32> {
             tint = row.rgb;
         }
     }
-    // Back to full-resolution pixels for the fade over the reach.
-    let distance = 2.0 * sqrt(best);
-    let fade = clamp(1.0 - (distance - 1.0) / f32(glow_radius()), 0.0, 1.0);
-    return vec4<f32>(tint * fade, fade);
+    if best > 1e8 {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    return vec4<f32>(tint, clamp(sqrt(best) / reach, 0.0, 1.0));
 }
 
 // The full-resolution highlight mask, read by the composite.
@@ -207,5 +209,9 @@ fn fs_glow(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     // Explicit level: this sample follows a non-uniform branch.
     let halo = textureSampleLevel(t_resolved, s_resolved, uv, 0.0);
-    return halo * clamp(u_blit.glow.x, 0.0, 1.0);
+    // Back to full-resolution pixels. Half pixels are measured from their
+    // centres, half a full pixel inside the masked pixel nearest this one.
+    let distance = 2.0 * halo.a * f32(half_radius() + 1) + 0.5;
+    let fade = clamp(1.0 - (distance - 1.0) / f32(glow_radius()), 0.0, 1.0);
+    return vec4<f32>(halo.rgb * fade, fade) * clamp(u_blit.glow.x, 0.0, 1.0);
 }

@@ -145,17 +145,23 @@ fn the_selection_halo_reaches_as_far_as_its_width() {
         }))
         .expect("GPU device");
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let default = halo_reach(&device, &queue, 8.0, 0.0);
-        let thin = halo_reach(&device, &queue, 2.0, 0.0);
+        // Each width in Options lights its own number of rows, give or take
+        // one, and each step widens the halo.
+        let reach: Vec<u32> = (1..=14)
+            .map(|width| halo_reach(&device, &queue, width as f32, 0.0))
+            .collect();
+        for (width, &rows) in (1..=14u32).zip(&reach) {
+            assert!(
+                (width.saturating_sub(1)..=width + 1).contains(&rows),
+                "a {width} px halo lights {rows} rows, packed={packed}: {reach:?}"
+            );
+        }
+        assert!(
+            reach.windows(2).all(|pair| pair[1] > pair[0]),
+            "each step of the halo width widens it, packed={packed}: {reach:?}"
+        );
+        let default = reach[7];
         let wide = halo_reach(&device, &queue, 8.0, 4.0);
-        assert!(
-            (7..=9).contains(&default),
-            "the default halo lights {default} rows, packed={packed}"
-        );
-        assert!(
-            (1..=3).contains(&thin),
-            "a 2 px halo lights {thin} rows, packed={packed}"
-        );
         assert!(
             wide > default + 3,
             "the extra width still widens the halo: {wide} rows against {default}, packed={packed}"

@@ -1162,14 +1162,16 @@ impl<'a> EdgeQuery<'a> {
         if self.cuts.is_empty() {
             return Vec::new();
         }
-        self.cuts.sort_by(f64::total_cmp);
+        // total_cmp is a total order (equal keys are bit-identical), so the
+        // sorted sequence is unique and stability is unobservable.
+        self.cuts.sort_unstable_by(f64::total_cmp);
         // The direction is unit, so a parameter is a distance and the merge
         // window is the tolerance itself — the same conversion the kernel
         // makes by dividing by the curve's speed.
         let merge = tolerance.linear();
         self.cuts.dedup_by(|a, b| (*a - *b).abs() <= merge);
 
-        let mut spans: Vec<[f64; 2]> = Vec::new();
+        let mut spans: Vec<[f64; 2]> = Vec::with_capacity(self.cuts.len().saturating_sub(1));
         // By index rather than windows(2): the containment test below needs
         // &mut self, and a windows borrow would hold the cuts slice across it.
         for window in 0..self.cuts.len().saturating_sub(1) {

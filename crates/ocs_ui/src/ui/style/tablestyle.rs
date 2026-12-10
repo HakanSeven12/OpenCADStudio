@@ -105,6 +105,36 @@ pub struct TableStyleView<'a> {
     pub manage_in_use: bool,
 }
 
+/// The previews' own sample table, a short parts list: its title.
+pub fn sample_title() -> String {
+    tr!("table-style-cells", "preview-title")
+}
+
+/// The sample's column heading; columns past the third stay empty.
+pub fn sample_header(column: usize) -> String {
+    match column {
+        0 => tr!("table-style-cells", "preview-mark"),
+        1 => tr!("table-style-cells", "preview-item"),
+        2 => tr!("table-style-cells", "preview-qty"),
+        _ => String::new(),
+    }
+}
+
+/// The sample's data row `row` (from 0), column `column`.
+pub fn sample_data(row: usize, column: usize) -> String {
+    const QUANTITIES: [&str; 3] = ["12", "24", "8"];
+    match column {
+        0 => format!("P-{}", row + 1),
+        1 => match row % 3 {
+            0 => tr!("table-style-cells", "preview-item-1"),
+            1 => tr!("table-style-cells", "preview-item-2"),
+            _ => tr!("table-style-cells", "preview-item-3"),
+        },
+        2 => QUANTITIES[row % 3].to_string(),
+        _ => String::new(),
+    }
+}
+
 /// The name a cell style shows: the three row styles by their role.
 pub fn cell_style_label(name: &str) -> Cow<'static, str> {
     match name {
@@ -436,8 +466,8 @@ impl canvas::Program<Message> for TablePreviewCanvas {
     }
 }
 
-/// The general page's preview: the starting table, or a title, a header and
-/// three data rows.
+/// The general page's preview: the starting table, or the sample parts list
+/// (a title, a header and three data rows).
 fn table_preview(v: &TableStyleView<'_>, style: &TableStyle) -> PreviewLayout {
     let by_id = |id: i32, fallback: &str| {
         style
@@ -495,13 +525,13 @@ fn table_preview(v: &TableStyleView<'_>, style: &TableStyle) -> PreviewLayout {
     let mut rows = vec![preview(title), preview(header)];
     let mut heights = vec![height(title), height(header)];
     let mut texts = vec![
-        vec![t!("Title").into_owned(), String::new(), String::new()],
-        vec![t!("Header").into_owned(); 3],
+        vec![sample_title(), String::new(), String::new()],
+        (0..3).map(sample_header).collect(),
     ];
-    for _ in 0..3 {
+    for row in 0..3 {
         rows.push(preview(data));
         heights.push(height(data));
-        texts.push(vec![t!("Data").into_owned(); 3]);
+        texts.push((0..3).map(|column| sample_data(row, column)).collect());
     }
     let column = (heights[2] * 4.0).max(1.0);
     PreviewLayout::Table {
@@ -1727,8 +1757,8 @@ fn manage_card<'a>(manage: &ManageCells, style: &TableStyle, in_use: bool) -> El
     crate::ui::style::mleaderstyle::panel(body.into(), 780.0)
 }
 
-/// The Manage Cell Styles preview: the title and header rows, then two
-/// rows of the selected cell style named after it.
+/// The Manage Cell Styles preview: the sample's title and header rows, then
+/// two rows of the selected cell style, its name in the first column.
 fn rows_preview(
     style: &TableStyle,
     selected: Option<&NamedTableCellStyle>,
@@ -1760,10 +1790,10 @@ fn rows_preview(
             preview(selected),
         ],
         texts: vec![
-            vec![t!("Title").into_owned(), String::new(), String::new()],
-            vec![t!("Header").into_owned(); 3],
-            vec![label.to_string(); 3],
-            vec![label.to_string(); 3],
+            vec![sample_title(), String::new(), String::new()],
+            (0..3).map(sample_header).collect(),
+            vec![label.to_string(), sample_data(0, 1), sample_data(0, 2)],
+            vec![label.to_string(), sample_data(1, 1), sample_data(1, 2)],
         ],
         merged: vec![(0, 0, 0, 2)],
         flow_up: false,

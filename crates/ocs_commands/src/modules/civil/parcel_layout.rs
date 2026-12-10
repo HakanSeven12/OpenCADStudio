@@ -112,6 +112,9 @@ pub struct Picks {
     pub end: Option<DVec3>,
     /// The free form line's attachment point, or the PI to split.
     pub at: Option<DVec3>,
+    /// Where the pointer was when the frontage's end was given (it shows
+    /// which way round the boundary the frontage runs).
+    pub toward: Option<DVec3>,
 }
 
 impl Tool {
@@ -220,6 +223,8 @@ pub struct ParcelLayoutCommand {
     world_per_pixel: f64,
     /// Hidden while the solution shows (the parcel solved and its label).
     hidden: Vec<document::Handle>,
+    /// The pointer's last place in the drawing.
+    pointer: Option<DVec3>,
 }
 
 /// A measure the solution preview shows (measured: the frontage's ends,
@@ -244,7 +249,7 @@ pub enum LayoutMark {
 
 impl ParcelLayoutCommand {
     pub fn new(tool: Tool, last_radius: f64) -> Self {
-        ParcelLayoutCommand { tool, points: Vec::new(), radius: Radius::Asking, last_radius, step: tool.first_step(), picks: Picks::default(), quadrant: 1, preview: Vec::new(), marks: Vec::new(), world_per_pixel: 0.0, hidden: Vec::new() }
+        ParcelLayoutCommand { tool, points: Vec::new(), radius: Radius::Asking, last_radius, step: tool.first_step(), picks: Picks::default(), quadrant: 1, preview: Vec::new(), marks: Vec::new(), world_per_pixel: 0.0, hidden: Vec::new(), pointer: None }
     }
 
     /// The tool at `step` with what it has taken (the application hands a
@@ -270,7 +275,8 @@ impl ParcelLayoutCommand {
         let p = &self.picks;
         let (parcel, at) = p.parcel.unwrap_or((0, DVec3::ZERO));
         let (a, b) = (p.start.unwrap_or_default(), p.end.unwrap_or_default());
-        CmdResult::Dispatch(format!("{LAYOUT_SOLVE} {} {parcel:X} {} {} {:X} {} {} {} {} {how}", self.tool.keyword(), at.x, at.y, p.line, a.x, a.y, b.x, b.y))
+        let t = p.toward.unwrap_or(DVec3::NAN);
+        CmdResult::Dispatch(format!("{LAYOUT_SOLVE} {} {parcel:X} {} {} {:X} {} {} {} {} {} {} {how}", self.tool.keyword(), at.x, at.y, p.line, a.x, a.y, b.x, b.y, t.x, t.y))
     }
 
     fn step_prompt(&self) -> String {
@@ -458,9 +464,14 @@ impl ParcelLayoutCommand {
                 self.picks.start = Some(pt);
                 self.step = Step::FrontEnd;
             }
+            // The application checks the frontage's length (measured:
+            // "The distance selected is less than the minimum frontage of
+            // 100.000m." and the start point asked again) before the
+            // angle or swing point.
             Step::FrontEnd => {
                 self.picks.end = Some(pt);
-                self.step = self.after_frontage();
+                self.picks.toward = self.pointer;
+                return self.solve("F".into());
             }
             // A point gives the angle of the line toward it from the
             // frontage's start.
@@ -638,6 +649,11 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
 impl CadCommand for ParcelLayoutCommand {
     fn name(&self) -> &'static str {
         "CREATEPARCELBYLAYOUT"
+    }
+
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<crate::scene::model::wire_model::WireModel> {
+        self.pointer = Some(pt);
+        None
     }
 
     fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {

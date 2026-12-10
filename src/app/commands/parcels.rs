@@ -1000,6 +1000,12 @@ impl OpenCADStudio {
     }
 
     /// The tool `tool` again at `step` with what it has taken.
+    /// A layout tool's message (measured: a warning box with OK).
+    fn parcel_layout_notice(&mut self, message: &str) {
+        self.palettes.traverse_notice = Some(("Parcel Layout Tools", message.to_string(), 1));
+        self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
+    }
+
     fn start_parcel_layout_at(&mut self, tool: Tool, step: Step, picks: Picks) {
         let i = self.active_tab;
         self.palettes.parcel_layout.current = Some(tool.keyword());
@@ -1454,9 +1460,11 @@ impl OpenCADStudio {
         let at = DVec2::new(num(parts.next()), num(parts.next()));
         let line = hex(parts.next());
         let (a, b) = (DVec2::new(num(parts.next()), num(parts.next())), DVec2::new(num(parts.next()), num(parts.next())));
+        let toward = DVec2::new(num(parts.next()), num(parts.next()));
+        let toward = toward.is_finite().then_some(toward);
         let how = parts.next().unwrap_or("A").to_string();
         let (x, y) = (num(parts.next()), num(parts.next()));
-        let picks = Picks { parcel: Some((parcel_pick, glam::DVec3::new(at.x, at.y, 0.0))), line, start: Some(a.extend(0.0)), end: Some(b.extend(0.0)), at: None };
+        let picks = Picks { parcel: Some((parcel_pick, glam::DVec3::new(at.x, at.y, 0.0))), line, start: Some(a.extend(0.0)), end: Some(b.extend(0.0)), at: None, toward: toward.map(|t| t.extend(0.0)) };
         let none = |app: &mut Self| {
             app.command_line.push_info(&crate::t!("No solution found."));
             app.start_parcel_layout_at(tool, Step::NoSolution, picks);
@@ -1472,36 +1480,49 @@ impl OpenCADStudio {
             None => self.layout_parcel(parcel_pick, at).and_then(|p| self.parcel_ring(p).map(|r| (p, r))),
         };
         let Some((parcel, ring)) = found else { return none(self) };
-        // The frontage's ends on the parcel's boundary.
-        let (Some((fa, _)), Some((fb, _))) = (solve::nearest_on(&ring, a), solve::nearest_on(&ring, b)) else { return none(self) };
-        if fa.distance(fb) < 1e-9 {
-            return none(self);
-        }
-        let f = Frontage { start: fa, end: fb };
+        // The frontage: the parcel's boundary between its ends, the way
+        // round the pointer showed.
+        let Some(f) = Frontage::along(&ring, a, b, toward) else { return none(self) };
         let sizing = self.layout_sizing();
-        let dir = (fb - fa).normalize();
+        if how == "F" {
+            // Measured (also with the minimum frontage not used at the
+            // offset): a frontage shorter than the minimum frontage, along
+            // the boundary, is told and its start asked again.
+            if f.len() + 1e-9 < sizing.min_frontage {
+                let shown = self.palettes.parcel_layout.parameters.get(1).cloned().unwrap_or_default();
+                let message = crate::tf!("The distance selected is less than the minimum frontage of {}.", shown).into_owned();
+                self.start_parcel_layout_at(tool, Step::FrontStart, Picks { start: None, end: None, toward: None, ..picks });
+                self.parcel_layout_notice(&message);
+                return;
+            }
+            let next = if matches!(tool, Tool::SwingCreate | Tool::SwingEdit) { Step::Swing } else { Step::Angle };
+            return self.start_parcel_layout_at(tool, next, picks);
+        }
         let (lines, angle) = match how.as_str() {
             "S" => {
                 let swing = DVec2::new(x, y);
-                let l: Vec<(DVec2, DVec2)> = solve::swing_line(&ring, &f, swing, &sizing).into_iter().collect();
-                let angle = l.first().map_or(0.0, |(p, q)| std::f64::consts::FRAC_PI_2 - dir.angle_to(*q - *p));
+                let l: Vec<(DVec2, DVec2)> = solve::swing_line(&f, swing, &sizing).into_iter().collect();
+                let angle = l.first().map_or(0.0, |(p, q)| std::f64::consts::FRAC_PI_2 - f.dir(f.arc_of(*p)).angle_to(*q - *p));
                 (l, angle)
             }
             _ => {
-                // An angle is turned from the frontage; a bearing or azimuth
-                // (D) and a point give the direction itself.
+                // An angle is turned from the frontage where the line
+                // starts; a bearing or azimuth (D) and a point give the
+                // direction itself (against the frontage's first stretch).
+                let dir = f.dir(0.0);
                 let rel = match how.as_str() {
-                    "P" => dir.angle_to(DVec2::new(x, y) - fa),
+                    "P" => dir.angle_to(DVec2::new(x, y) - f.start()),
                     "D" => dir.angle_to(DVec2::from_angle(x)),
                     _ => x.to_radians(),
                 };
-                (solve::slide_lines(&ring, &f, rel, &sizing), std::f64::consts::FRAC_PI_2 - rel)
+                let lines = if how == "D" { solve::slide_lines_along(&f, DVec2::from_angle(x), &sizing) } else { solve::slide_lines(&f, rel, &sizing) };
+                (lines, std::f64::consts::FRAC_PI_2 - rel)
             }
         };
         if lines.is_empty() {
             return none(self);
         }
-        self.dialogs.parcel_dialogs.pending_marks = layout_marks(&ring, &f, &lines, &sizing);
+        self.dialogs.parcel_dialogs.pending_marks = layout_marks(&f, &lines, &sizing);
         self.dialogs.parcel_dialogs.pending = Some((tool, picks, parcel, lines, angle));
         self.start_parcel_layout_at(tool, Step::Accept, picks);
     }
@@ -1844,50 +1865,37 @@ fn site_field(p: &mut SitePropsWindow, message: &M) {
 /// (a line between arrowheads at its sides, the far one with the green box
 /// of the width that binds) and an arrowhead at the minimum frontage from
 /// its near side, when the minimum frontage is used at the offset; and an
-/// arrow of the minimum depth from the middle of its frontage.
-fn layout_marks(ring: &[DVec2], f: &Frontage, lines: &[(DVec2, DVec2)], s: &Sizing) -> Vec<LayoutMark> {
+/// arrow of the minimum depth from the middle of its frontage. Each
+/// parcel's measures run along the frontage where its own begins.
+fn layout_marks(f: &Frontage, lines: &[(DVec2, DVec2)], s: &Sizing) -> Vec<LayoutMark> {
     let v = |p: DVec2| p.extend(0.0);
-    let len = f.start.distance(f.end);
-    let dir = (f.end - f.start) / len;
-    let centre = ring.iter().copied().sum::<DVec2>() / ring.len().max(1) as f64;
-    let n = if dir.perp().dot(centre - f.start) >= 0.0 { dir.perp() } else { -dir.perp() };
+    let path = f.path();
+    let end_dir = path.windows(2).rev().map(|w| w[1] - w[0]).find(|d| d.length() > 1e-12).map_or(DVec2::X, |d| d.normalize());
+    let mut marks = vec![LayoutMark::Start(v(f.start())), LayoutMark::End(v(f.at(f.len())), v(end_dir))];
     let offset = if s.frontage_at_offset { s.frontage_offset } else { 0.0 };
-    let origin = f.start + n * offset;
-    // Where a line through `p` along `d` crosses the offset line, as a
-    // distance along the frontage.
-    let cross = |p: DVec2, d: DVec2| {
-        let den = dir.perp_dot(d);
-        (den.abs() > 1e-12).then(|| d.perp_dot(origin - p) / den)
-    };
-    // The cut lines' feet on the frontage and where they cross the offset.
-    let mut cuts: Vec<(f64, f64)> = lines
-        .iter()
-        .filter_map(|(a, b)| {
-            let (near, far) = if (*a - f.start).dot(n).abs() <= (*b - f.start).dot(n).abs() { (*a, *b) } else { (*b, *a) };
-            Some(((near - f.start).dot(dir), cross(near, far - near)?))
-        })
-        .collect();
-    cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
-    // The parcel's own sides at the offset.
-    let mut sides: Vec<f64> = (0..ring.len()).filter_map(|k| {
-        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
-        let t = cross(a, b - a)?;
-        let at = origin + dir * t;
-        let u = (at - a).dot(b - a) / (b - a).length_squared();
-        (-1e-9..=1.0 + 1e-9).contains(&u).then_some(t)
-    }).collect();
-    sides.sort_by(f64::total_cmp);
-    let (Some(&first), Some(&last)) = (sides.first(), sides.last()) else { return Vec::new() };
-    let mut feet = vec![(0.0, first)];
-    feet.extend(cuts);
-    feet.push((len, last));
-    let at = |t: f64| v(origin + dir * t);
-    let mut marks = vec![LayoutMark::Start(v(f.start)), LayoutMark::End(v(f.end), v(dir))];
-    for w in feet.windows(2) {
-        let ((f0, o0), (f1, o1)) = (w[0], w[1]);
+    for (s0, s1, piece) in solve::pieces(f, lines) {
+        let dir = f.dir(s0);
+        let n = f.inward(dir);
+        let origin = f.at(s0) + n * offset;
+        // The parcel's sides at the offset, as distances along it.
+        let mut cross: Vec<f64> = (0..piece.len())
+            .filter_map(|k| {
+                let (a, b) = (piece[k], piece[(k + 1) % piece.len()]);
+                let e = b - a;
+                let den = dir.perp_dot(e);
+                if den.abs() < 1e-12 {
+                    return None;
+                }
+                let w = (a - origin).perp_dot(dir) / den;
+                (-1e-9..=1.0 + 1e-9).contains(&w).then(|| (a - origin).perp_dot(e) / den)
+            })
+            .collect();
+        cross.sort_by(f64::total_cmp);
+        let (Some(&o0), Some(&o1)) = (cross.first(), cross.last()) else { continue };
         if o1 - o0 <= 1e-9 {
             continue;
         }
+        let at = |t: f64| v(origin + dir * t);
         if s.frontage_at_offset {
             marks.push(LayoutMark::Line(at(o0), at(o1)));
             marks.push(LayoutMark::Arrow(at(o0), v(-dir)));
@@ -1899,7 +1907,7 @@ fn layout_marks(ring: &[DVec2], f: &Frontage, lines: &[(DVec2, DVec2)], s: &Sizi
         }
         // The minimum depth, from the middle of the parcel's frontage.
         if s.min_depth > 0.0 {
-            let mid = f.start + dir * ((f0 + f1) / 2.0);
+            let mid = f.at((s0 + s1) / 2.0);
             marks.push(LayoutMark::Shaft(v(mid), v(mid + n * s.min_depth)));
             marks.push(LayoutMark::Arrow(v(mid + n * s.min_depth), v(n)));
         }

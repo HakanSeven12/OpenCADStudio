@@ -12461,6 +12461,7 @@ parcel-cmd =
     .parcel-expects-point-last-pick = Expects a point or Last/Pick]:
     .parcel-expects-point-last-filter = Expects a point or Last/FIlter
     .parcel-no-solution-found = No solution found.
+    .parcel-frontage-too-short = The distance selected is less than the minimum frontage of __ocs_fmt_0__.
     .parcel-unable-to-delete-pi = Unable to delete PI.
     .parcel-parcel-has-no-site = The parcel has no site.
 

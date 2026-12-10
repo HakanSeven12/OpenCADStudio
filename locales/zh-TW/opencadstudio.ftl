@@ -12518,5 +12518,6 @@ parcel-cmd =
     .parcel-expects-point-last-pick = 需要點或 Last/Pick]:
     .parcel-expects-point-last-filter = 需要點或 Last/FIlter
     .parcel-no-solution-found = 找不到解答。
+    .parcel-frontage-too-short = The distance selected is less than the minimum frontage of __ocs_fmt_0__.
     .parcel-unable-to-delete-pi = 無法刪除 PI。
     .parcel-parcel-has-no-site = 此宗地沒有工址。

@@ -611,8 +611,12 @@ fn format_values(template: &str, rendered: &str) -> Option<Vec<String>> {
     let mut values = Vec::with_capacity(literals.len().saturating_sub(1));
     for index in 1..literals.len() {
         let separator = &literals[index];
-        if index + 1 == literals.len() && separator.is_empty() {
-            values.push(rendered[cursor..].to_string());
+        if index + 1 == literals.len() {
+            // The text after the last value ends the line: a value that
+            // holds it (a distance "100.000m" before a closing ".") is not
+            // cut at its first occurrence.
+            let end = rendered.len().checked_sub(separator.len()).filter(|end| *end >= cursor && rendered.ends_with(separator.as_str()))?;
+            values.push(rendered[cursor..end].to_string());
             cursor = rendered.len();
         } else {
             let offset = rendered[cursor..].find(separator)?;

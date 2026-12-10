@@ -146,15 +146,16 @@ impl GradientEditorState {
         }
     }
 
-    pub fn angle_radians(&self) -> f64 {
-        self.angle
-            .trim()
-            .trim_end_matches('°')
-            .replace(',', ".")
-            .parse::<f64>()
-            .unwrap_or(0.0)
-            .rem_euclid(360.0)
-            .to_radians()
+    /// The typed angle in radians, `None` while the text does not read.
+    /// The box shows degrees (`30.0°`), so a plain number stays degrees; an
+    /// angle unit name converts. An empty box is 0, as its placeholder says.
+    pub fn angle_radians(&self) -> Option<f64> {
+        let degrees = if self.angle.trim().is_empty() {
+            0.0
+        } else {
+            crate::entities::common::parse_typed_degrees(&self.angle)?
+        };
+        Some(degrees.rem_euclid(360.0).to_radians())
     }
 }
 
@@ -191,7 +192,7 @@ fn preview_sized(
     } else {
         rgb(&state.color_2)
     };
-    let angle = state.angle_radians();
+    let angle = state.angle_radians().unwrap_or(0.0);
     let frame = ocs_geom::geom2d::gradient_frame(
         &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         angle,
@@ -463,13 +464,17 @@ pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
     };
     let angle = row![
         label(crate::t!("Angle")),
-        text_input("0.0°", &state.angle)
-            .on_input(|value| msg(GradientMsg::Angle(value)))
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .padding(kit::BOX_PAD)
-            .style(kit::combo_style)
-            .width(ANGLE_W),
+        crate::ui::style::panel_look::number_checked(
+            text_input("0.0°", &state.angle)
+                .on_input(|value| msg(GradientMsg::Angle(value)))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .padding(kit::BOX_PAD)
+                .width(ANGLE_W),
+            &state.angle,
+            crate::entities::entry::EntryKind::Angle,
+            kit::combo_style,
+        ),
         kit::tool_button(
             crate::ui::icons::themed_undo(km::BAR_ICON, true),
             crate::t!("Reset angle"),

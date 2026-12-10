@@ -165,7 +165,11 @@ impl OpenCADStudio {
         else {
             return Task::none();
         };
-        let number = |typed: &str| typed.trim().replace(',', ".").parse::<f64>().ok();
+        // Each box reads as its kind: arithmetic everywhere, unit names
+        // where the value has a unit.
+        let length = |typed: &str| {
+            crate::entities::common::parse_typed_length(typed).filter(|value| value.is_finite())
+        };
         match msg {
             M::Accept => {
                 let edit = self.tabs[i]
@@ -257,13 +261,17 @@ impl OpenCADStudio {
                 }
             }
             M::Angle(typed) => {
-                if let Some(value) = number(&typed).filter(|value| value.is_finite()) {
+                if let Some(value) = crate::entities::common::parse_typed_degrees(&typed) {
                     settings.angle_deg = value;
                 }
                 self.hatch_ui.hatch_drafts.angle = Some(typed);
             }
             M::Scale(typed) => {
-                if let Some(value) = number(&typed).filter(|value| *value > 0.0) {
+                let factor = crate::entities::entry::parse_entry(
+                    &typed,
+                    crate::entities::entry::EntryKind::Scalar,
+                );
+                if let Some(value) = factor.ok().filter(|value| *value > 0.0) {
                     settings.scale = value;
                 }
                 self.hatch_ui.hatch_drafts.scale = Some(typed);
@@ -273,7 +281,7 @@ impl OpenCADStudio {
                     Some(value),
                     crate::modules::draw::draw::hatch::HatchFill::User { spacing, .. },
                 ) = (
-                    number(&typed).filter(|value| *value > 0.0),
+                    length(&typed).filter(|value| *value > 0.0),
                     &mut settings.fill,
                 ) {
                     *spacing = value;
@@ -288,19 +296,19 @@ impl OpenCADStudio {
                 }
             }
             M::OriginX(typed) => {
-                if let Some(value) = number(&typed).filter(|value| value.is_finite()) {
+                if let Some(value) = length(&typed) {
                     settings.origin[0] = value;
                 }
                 self.hatch_ui.hatch_drafts.origin_x = Some(typed);
             }
             M::OriginY(typed) => {
-                if let Some(value) = number(&typed).filter(|value| value.is_finite()) {
+                if let Some(value) = length(&typed) {
                     settings.origin[1] = value;
                 }
                 self.hatch_ui.hatch_drafts.origin_y = Some(typed);
             }
             M::Gap(typed) => {
-                if let Some(value) = number(&typed).filter(|value| *value >= 0.0) {
+                if let Some(value) = length(&typed).filter(|value| *value >= 0.0) {
                     settings.gap_tolerance = value;
                 }
                 self.hatch_ui.hatch_drafts.gap = Some(typed);
@@ -344,8 +352,12 @@ impl OpenCADStudio {
                 match typed.trim() {
                     "" => settings.transparency = None,
                     text => {
-                        if let Some(value) = text.parse::<u8>().ok().filter(|v| *v <= 90) {
-                            settings.transparency = Some(value);
+                        let count = crate::entities::entry::parse_entry(
+                            text,
+                            crate::entities::entry::EntryKind::Count,
+                        );
+                        if let Some(value) = count.ok().filter(|v| (0.0..=90.0).contains(v)) {
+                            settings.transparency = Some(value as u8);
                         }
                     }
                 }

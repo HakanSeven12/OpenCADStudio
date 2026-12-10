@@ -3,6 +3,7 @@
 //! and the properties the hatch takes — floating over the drawing so
 //! boundaries can still be picked.
 
+use crate::entities::entry::{EntryKind, LENGTH};
 use crate::ui::message::Message;
 use crate::modules::draw::draw::hatch::{HatchFill, HatchSettings};
 use crate::scene::model::hatch_model::GradientKind;
@@ -136,19 +137,20 @@ fn number(value: f64) -> String {
 
 fn field<'a>(
     label: String,
+    kind: EntryKind,
     value: String,
     on_input: fn(String) -> HatchPanelMsg,
 ) -> Element<'a, Message> {
+    let input = text_input("", &value)
+        .on_input(move |typed| Message::HatchPanel(on_input(typed)))
+        .size(12)
+        .width(Length::Fill);
     row![
         text(label)
             .size(11)
             .style(crate::ui::style::common::muted_style)
             .width(LABEL_WIDTH),
-        text_input("", &value)
-            .on_input(move |typed| Message::HatchPanel(on_input(typed)))
-            .style(form::field_style)
-            .size(12)
-            .width(Length::Fill),
+        crate::ui::style::panel_look::number_checked(input, &value, kind, form::field_style),
     ]
     .spacing(8)
     .align_y(iced::Center)
@@ -312,6 +314,8 @@ pub fn view<'a>(
     }
     fill = fill.push(field(
         tr("angle"),
+        // The box shows degrees: `common::parse_typed_degrees` reads it.
+        EntryKind::Angle,
         drafts
             .angle
             .clone()
@@ -322,6 +326,7 @@ pub fn view<'a>(
         HatchFill::Pattern(_) => {
             fill = fill.push(field(
                 tr("scale"),
+                EntryKind::Scalar,
                 drafts
                     .scale
                     .clone()
@@ -333,6 +338,7 @@ pub fn view<'a>(
             fill = fill
                 .push(field(
                     tr("spacing"),
+                    LENGTH,
                     drafts.spacing.clone().unwrap_or_else(|| number(spacing)),
                     HatchPanelMsg::Spacing,
                 ))
@@ -353,6 +359,7 @@ pub fn view<'a>(
         fill = fill
             .push(field(
                 tr("origin-x"),
+                LENGTH,
                 drafts
                     .origin_x
                     .clone()
@@ -361,6 +368,7 @@ pub fn view<'a>(
             ))
             .push(field(
                 tr("origin-y"),
+                LENGTH,
                 drafts
                     .origin_y
                     .clone()
@@ -403,6 +411,7 @@ pub fn view<'a>(
     };
     let gap = field(
         tr("gap-tolerance"),
+        LENGTH,
         drafts
             .gap
             .clone()
@@ -433,6 +442,7 @@ pub fn view<'a>(
     );
     let transparency = field(
         tr("transparency"),
+        EntryKind::Count,
         drafts.transparency.clone().unwrap_or_else(|| {
             settings
                 .transparency

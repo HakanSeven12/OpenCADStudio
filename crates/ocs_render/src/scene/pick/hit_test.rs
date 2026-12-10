@@ -10,7 +10,7 @@ use document::Handle;
 use glam::Mat4;
 use iced::{Point, Rectangle};
 
-use crate::scene::model::hatch_model::HatchModel;
+use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::mesh_model::MeshModel;
 use crate::scene::model::wire_model::WireModel;
 use crate::snap::wire_source::{SegmentRef, WireSource};
@@ -3105,23 +3105,60 @@ fn hatch_box_hit(
         Point::new(min_x, max_y),
     ];
     screen.iter().copied().any(inside)
-        || screen
-            .windows(2)
-            .filter(|edge| {
-                edge[0].x.is_finite()
-                    && edge[0].y.is_finite()
-                    && edge[1].x.is_finite()
-                    && edge[1].y.is_finite()
+        || boundary_edges(&screen).into_iter().any(|(start, end)| {
+            (0..4).any(|side| {
+                segments_intersect(start, end, corners[side], corners[(side + 1) % 4])
             })
-            .any(|edge| {
-                (0..4).any(|side| {
-                    segments_intersect(edge[0], edge[1], corners[side], corners[(side + 1) % 4])
-                })
-            })
-        || corners
+        })
+        || (corners
             .iter()
             .copied()
             .any(|corner| point_in_polygon(corner, &screen))
+            && hatch_shows_stroke_in(hatch, &corners, view_rot, eye, bounds))
+}
+
+/// The edges of a fill's projected boundary. Each NaN-separated ring of three or
+/// more vertices is closed back to its first vertex, as `point_in_polygon`
+/// reads it; a two-vertex run is an explicit edge and stays as it is.
+fn boundary_edges(screen: &[Point]) -> Vec<(Point, Point)> {
+    let mut edges = Vec::with_capacity(screen.len() + 1);
+    for ring in screen.split(|point| !point.x.is_finite() || !point.y.is_finite()) {
+        edges.extend(ring.windows(2).map(|edge| (edge[0], edge[1])));
+        if let [first, .., last] = ring {
+            if ring.len() >= 3 && first != last {
+                edges.push((*last, *first));
+            }
+        }
+    }
+    edges
+}
+
+/// Whether the fill draws something inside the screen polygon `region`, which
+/// lies wholly inside the fill's boundary (no boundary vertex or edge reaches
+/// it). A pattern draws only its lines, so a region between two of them holds
+/// nothing of the fill, as for a click there. A solid or gradient fill, a
+/// sloped one, or a pattern with no line to measure fills the whole region.
+fn hatch_shows_stroke_in(
+    hatch: &HatchModel,
+    region: &[Point],
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+) -> bool {
+    if !matches!(hatch.pattern, HatchPattern::Pattern(_)) || !hatch.lies_level() {
+        return true;
+    }
+    let mut world = Vec::with_capacity(region.len());
+    for &corner in region {
+        let Some((point, _)) = ground_point_under(hatch, corner, view_rot, eye, bounds) else {
+            return true;
+        };
+        world.push(point);
+    }
+    if world.len() < 3 || hatch.pattern_distance(world[0]).is_none() {
+        return true;
+    }
+    hatch.pattern_strokes_within(&world)
 }
 
 pub fn box_hit_hatch(
@@ -3229,19 +3266,14 @@ fn hatch_polygon_hit(
             .iter()
             .copied()
             .any(|point| point_in_polygon(point, poly))
-            || screen
-                .windows(2)
-                .filter(|edge| {
-                    edge[0].x.is_finite()
-                        && edge[0].y.is_finite()
-                        && edge[1].x.is_finite()
-                        && edge[1].y.is_finite()
-                })
-                .any(|edge| segment_crosses_polygon(edge[0], edge[1], poly))
-            || poly
+            || boundary_edges(&screen)
+                .into_iter()
+                .any(|(start, end)| segment_crosses_polygon(start, end, poly))
+            || (poly
                 .iter()
                 .copied()
                 .any(|point| point_in_polygon(point, &screen))
+                && hatch_shows_stroke_in(hatch, poly, view_rot, eye, bounds))
     } else {
         screen
             .iter()

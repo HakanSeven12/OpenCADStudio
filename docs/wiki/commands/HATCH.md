@@ -45,6 +45,12 @@ After **Draw**, the prompt is "Specify start point or [picK internal point/Selec
 - **Islands**: Normal, Outer or Ignore.
 - **Associative**, **Annotative**, **Create separate hatches**, **Gap tolerance** and **Draw order**.
 
+### Typed values
+- **Spacing**, **Origin X**, **Origin Y** and **Gap tolerance** are in the drawing unit. A unit name converts (`2cm`), and arithmetic works (`=5/2`).
+- **Scale** takes arithmetic (`=3/2`), but not a unit name. **Transparency** is a whole number from 0 to 90.
+- **Angle** is in degrees, whatever the angle unit of the drawing. A unit name converts (`50g`).
+- When the text in a box does not read, the box shows a red edge, and the hatch keeps its last good value. Put the pointer on the box to see the reason.
+
 ## Notes
 - If objects are selected when you start, the command starts in Select objects mode. If one of them is a hatch, the new hatch takes its settings.
 - The command remembers the boundary method and draw mode you used last.

@@ -691,7 +691,6 @@ impl OpenCADStudio {
             if let EntityType::Hatch(hatch) = &mut entity {
                 let gradient = &mut hatch.gradient_color;
                 gradient.name = state.kind.dxf_name(state.inverted).into();
-                gradient.angle = angle;
                 gradient.shift = if state.centered { 0.0 } else { 1.0 };
                 gradient.is_single_color = state.color_mode == GradientColorMode::One;
                 gradient.color_tint = state.shade_tint as f64;
@@ -707,7 +706,12 @@ impl OpenCADStudio {
                         ..Default::default()
                     },
                 ];
-                hatch.pattern_angle = angle;
+                // An angle that does not read keeps the hatch's own; the box
+                // shows red until it reads.
+                if let Some(angle) = angle {
+                    hatch.gradient_color.angle = angle;
+                    hatch.pattern_angle = angle;
+                }
             }
             self.tabs[i].scene.update_entity(entity);
         }

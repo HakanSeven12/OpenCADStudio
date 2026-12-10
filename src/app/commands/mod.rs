@@ -17,6 +17,8 @@ mod celweight_tests;
 pub(crate) mod center_vars;
 pub(crate) mod purge;
 #[cfg(test)]
+mod hatch_panel_typed_tests;
+#[cfg(test)]
 mod linetype_cmd_tests;
 #[cfg(test)]
 mod typed_args_tests;

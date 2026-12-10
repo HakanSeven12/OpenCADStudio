@@ -1,20 +1,55 @@
 //! Pure comparison of two cached captures: decoded PNG pixels in,
 //! changed-region bounding boxes (and optionally a diff PNG) out. Nothing
 //! here touches a session, so it stays trivially unit-testable.
+//!
+//! Decoded images are cached by content hash: threshold sweeps and
+//! repeated comparisons of the same pair would otherwise re-decode both
+//! PNGs on every call. The cache is bounded oldest-first; a hash is a
+//! content hash, so a hit is the same picture by construction.
 
 use crate::resources::CachedSnapshot;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
-pub(crate) fn decode_cached_rgba(snap: &CachedSnapshot) -> Result<image::RgbaImage, String> {
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// How many decoded captures the cache holds.
+const MAX_DECODED_CACHE: usize = 16;
+
+type DecodedCache = (VecDeque<String>, HashMap<String, Arc<image::RgbaImage>>);
+
+fn decoded_cache() -> &'static Mutex<DecodedCache> {
+    static CACHE: OnceLock<Mutex<DecodedCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((VecDeque::new(), HashMap::new())))
+}
+
+pub(crate) fn decode_cached_rgba(snap: &CachedSnapshot) -> Result<Arc<image::RgbaImage>, String> {
+    if !snap.hash.is_empty() {
+        let cache = decoded_cache().lock().unwrap();
+        if let Some(image) = cache.1.get(&snap.hash) {
+            return Ok(Arc::clone(image));
+        }
+    }
     let bytes = BASE64
         .decode(snap.data_base64.as_bytes())
         .map_err(|e| format!("Failed to decode cached capture '{}': {e}", snap.hash))?;
     let dyn_img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
         .or_else(|_| image::load_from_memory(&bytes))
         .map_err(|e| format!("Failed to parse PNG for capture '{}': {e}", snap.hash))?;
-    Ok(dyn_img.to_rgba8())
+    let image = Arc::new(dyn_img.to_rgba8());
+    if !snap.hash.is_empty() {
+        let mut cache = decoded_cache().lock().unwrap();
+        cache.0.push_back(snap.hash.clone());
+        cache.1.insert(snap.hash.clone(), Arc::clone(&image));
+        while cache.0.len() > MAX_DECODED_CACHE {
+            let Some(oldest) = cache.0.pop_front() else {
+                break;
+            };
+            cache.1.remove(&oldest);
+        }
+    }
+    Ok(image)
 }
 
 pub(crate) struct CompareCapturesOptions {

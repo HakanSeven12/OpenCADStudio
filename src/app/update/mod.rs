@@ -2097,3 +2097,5 @@ mod shortcut_suggestion_tests;
 
 #[cfg(test)]
 mod typed_numbers_tests;
+#[cfg(test)]
+mod typed_row_reads_tests;

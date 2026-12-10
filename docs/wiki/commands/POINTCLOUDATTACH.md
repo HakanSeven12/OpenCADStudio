@@ -11,8 +11,8 @@ web: Point cloud files cannot be attached in the web app.
 3. Click **Attach**.
 4. For each placement value left on **On screen**, answer the command-line prompt:
    - `Specify insertion point <0,0>:` pick or type a point. Enter uses the origin of the current UCS.
-   - `Specify scale factor <1>:` type a positive number. Enter uses 1.
-   - `Specify rotation angle <0>:` type an angle, or pick a second point to give the angle from the insertion point. Enter uses 0.
+   - `Specify scale factor <1>:` type a positive factor. Arithmetic works (`=1/2`); a unit name does not. Enter uses 1.
+   - `Specify rotation angle <0>:` type an angle in the drawing's angle unit, or name a unit (`100g`). You can also pick a second point to give the angle from the insertion point. Enter uses 0.
 
 The command line reports `1 point cloud attached`.
 

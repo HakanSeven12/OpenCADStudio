@@ -405,7 +405,7 @@ impl PdfAttachCommand {
             self.step = Step::Unit;
             return CmdResult::NeedPoint;
         }
-        match crate::entities::common::parse_f64(text) {
+        match super::typed_attach_scale(text) {
             Some(v) if v > 0.0 => {
                 self.scale = v;
                 self.after_scale()
@@ -437,7 +437,7 @@ impl PdfAttachCommand {
         let degrees = if text.is_empty() {
             last_rotation()
         } else {
-            match crate::entities::common::parse_f64(text) {
+            match super::typed_attach_rotation(text) {
                 Some(v) => v,
                 None => {
                     return CmdResult::ReportError(

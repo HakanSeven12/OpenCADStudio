@@ -343,7 +343,11 @@ fn properties(leader: &Leader) -> Vec<PropSection> {
 }
 
 fn apply_geom_prop(leader: &mut Leader, field: &str, value: &str) {
-    let f64 = |s: &str| -> Option<f64> { s.trim().parse().ok() };
+    use crate::entities::common::{parse_prop, PropKind};
+    // Sizes, offsets and vertices are lengths; the normal and the
+    // horizontal direction are unit vectors, so their parts are factors.
+    let length = |s: &str| parse_prop(s, PropKind::Length);
+    let factor = |s: &str| parse_prop(s, PropKind::Factor);
     // Vertex X/Y/Z edit whichever vertex the Current Vertex navigator focuses.
     let vi = if leader.vertices.is_empty() {
         0
@@ -398,87 +402,87 @@ fn apply_geom_prop(leader: &mut Leader, field: &str, value: &str) {
             };
         }
         "text_height" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.text_height = v;
             }
         }
         "text_width" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.text_width = v;
             }
         }
         "normal_x" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = factor(value) {
                 leader.normal.x = v;
             }
         }
         "normal_y" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = factor(value) {
                 leader.normal.y = v;
             }
         }
         "normal_z" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = factor(value) {
                 leader.normal.z = v;
             }
         }
         "h_dir_x" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = factor(value) {
                 leader.horizontal_direction.x = v;
             }
         }
         "h_dir_y" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = factor(value) {
                 leader.horizontal_direction.y = v;
             }
         }
         "h_dir_z" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = factor(value) {
                 leader.horizontal_direction.z = v;
             }
         }
         "block_offset_x" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.block_offset.x = v;
             }
         }
         "block_offset_y" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.block_offset.y = v;
             }
         }
         "block_offset_z" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.block_offset.z = v;
             }
         }
         "ann_offset_x" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.annotation_offset.x = v;
             }
         }
         "ann_offset_y" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.annotation_offset.y = v;
             }
         }
         "ann_offset_z" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = length(value) {
                 leader.annotation_offset.z = v;
             }
         }
         "vertex_x" => {
-            if let (Some(v), Some(vert)) = (f64(value), leader.vertices.get_mut(vi)) {
+            if let (Some(v), Some(vert)) = (length(value), leader.vertices.get_mut(vi)) {
                 vert.x = v;
             }
         }
         "vertex_y" => {
-            if let (Some(v), Some(vert)) = (f64(value), leader.vertices.get_mut(vi)) {
+            if let (Some(v), Some(vert)) = (length(value), leader.vertices.get_mut(vi)) {
                 vert.y = v;
             }
         }
         "vertex_z" => {
-            if let (Some(v), Some(vert)) = (f64(value), leader.vertices.get_mut(vi)) {
+            if let (Some(v), Some(vert)) = (length(value), leader.vertices.get_mut(vi)) {
                 vert.z = v;
             }
         }

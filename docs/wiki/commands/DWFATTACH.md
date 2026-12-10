@@ -18,8 +18,8 @@ ribbon: Insert tab › Reference panel
 1. **Path to DWF file to attach**: type the file path. `.dwf` is added when the name has no extension.
 2. **Enter name of sheet or [?]**: type a sheet name, or press Enter for the first one. Type `?` to list the sheets (wildcards allowed).
 3. **Specify insertion point**.
-4. **Specify scale factor or [Unit]**: type a scale, or `U` to choose the unit the sheet is measured in (MM, Centimeter, Meter, Kilometer, Inch, Foot, Yard, MILe, Unitless). The base size is shown after you choose a unit.
-5. **Specify rotation**: the last rotation you used is the default.
+4. **Specify scale factor or [Unit]**: type a scale factor (`=1/50`; a unit name does not work), or `U` to choose the unit the sheet is measured in (MM, Centimeter, Meter, Kilometer, Inch, Foot, Yard, MILe, Unitless). The base size is shown after you choose a unit.
+5. **Specify rotation**: an angle in the drawing's angle unit, or name a unit (`100g`). The last rotation you used is the default.
 
 ## Notes
 - When [`FILEDIA`](FILEDIA-System-Variable) is 0, `DWFATTACH` uses the command-line form.

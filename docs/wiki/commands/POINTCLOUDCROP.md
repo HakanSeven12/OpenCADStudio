@@ -9,7 +9,7 @@ related: POINTCLOUDUNCROP, POINTCLOUDMANAGER, POINTCLOUDATTACH
 3. `Specify other corner point:` pick the opposite corner.
 4. `Keep points inside or outside? [Inside/Outside] <Inside>:` type `I` or `O`, or press Enter for the default.
 
-For a polygon, pick the first point, then the next points, and press Enter to close it (at least three points). For a circle, pick the center, then pick a point or type the radius.
+For a polygon, pick the first point, then the next points, and press Enter to close it (at least three points). For a circle, pick the center, then pick a point or type the radius. The radius is a length: a unit name converts (`1cm`), and arithmetic works (`=5*2`).
 
 ## Options
 | Option | What it does |

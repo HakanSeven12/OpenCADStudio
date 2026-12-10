@@ -420,6 +420,24 @@ pub fn property_real_code(field: &str) -> Option<i16> {
     })
 }
 
+/// How a typed value of a real `dim_*` row reads: the sizes as lengths in
+/// the drawing unit, the scales and the tolerance height as factors, as
+/// [`real_var_kind`] reads their variables. The rows show a plain decimal,
+/// which reads back the same with either kind.
+fn property_real_kind(field: &str) -> crate::entities::common::PropKind {
+    use crate::entities::common::PropKind;
+    match field {
+        "dim_scale_overall"
+        | "dim_scale_linear"
+        | "dim_alt_scale_factor"
+        | "dim_alt_sub_units_scale"
+        | "dim_alt_roundoff"
+        | "dim_sub_units_scale"
+        | "dim_tolerance_text_height" => PropKind::Factor,
+        _ => PropKind::Length,
+    }
+}
+
 pub fn property_int_code(field: &str) -> Option<i16> {
     Some(match field {
         "dim_line_lineweight" => DIMLWD,
@@ -793,7 +811,9 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
         return true;
     }
     if field == "dim_center_size" {
-        let Ok(size) = trimmed.parse::<f64>() else {
+        let Some(size) =
+            crate::entities::common::parse_prop(trimmed, crate::entities::common::PropKind::Length)
+        else {
             return false;
         };
         if !size.is_finite() || size < 0.0 {
@@ -1001,7 +1021,10 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
     if let Some(code) = property_real_code(field) {
         if trimmed.is_empty() {
             set(doc, handle, code, None);
-        } else if let Ok(number) = trimmed.parse::<f64>() {
+        } else if let Some(number) =
+            crate::entities::common::parse_prop(trimmed, property_real_kind(field))
+                .filter(|number| number.is_finite())
+        {
             let number = if field == "dim_text_offset" && inherited_real(doc, handle, DIMGAP) < 0.0
             {
                 -number.abs()

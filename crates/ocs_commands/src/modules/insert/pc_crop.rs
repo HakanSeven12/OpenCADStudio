@@ -362,14 +362,18 @@ impl CadCommand for PointCloudCropCommand {
                 _ => CmdResult::ReportError(REQUIRED.to_string()),
             },
             // A radius typed: a point that far along the X axis.
-            Step::Radius => match crate::entities::common::parse_f64(text).filter(|r| *r > 0.0) {
-                Some(radius) => {
-                    let center = self.points[0];
-                    self.points.push(center + self.view.0 * radius);
-                    self.to_keep()
+            // A length; a top-level comma is refused, as this step also takes a
+            // typed point.
+            Step::Radius => {
+                match crate::entities::common::parse_length(text).filter(|r| *r > 0.0) {
+                    Some(radius) => {
+                        let center = self.points[0];
+                        self.points.push(center + self.view.0 * radius);
+                        self.to_keep()
+                    }
+                    None => CmdResult::ReportError(REQUIRED.to_string()),
                 }
-                None => CmdResult::ReportError(REQUIRED.to_string()),
-            },
+            }
             Step::Keep => self.keep(text),
             _ => return None,
         })
@@ -478,3 +482,28 @@ impl crate::command::ScenePlacement for PointCloudCropCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["POINTCLOUDCROP", "POINTCLOUDUNCROP"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::command::CadCommand;
+
+    /// A typed radius is a length in the drawing's unit; a comma is refused,
+    /// as the step also takes a typed point.
+    #[test]
+    fn a_crop_radius_is_a_length() {
+        let radius = |text: &str| {
+            crate::modules::draw::draw::typed_units_tests::in_units(4, || {
+                let mut command = PointCloudCropCommand::new();
+                command.step = Step::Radius;
+                command.points = vec![DVec3::ZERO];
+                let _ = command.on_text_input(text);
+                command.points.get(1).map(|point| point.x)
+            })
+        };
+        assert_eq!(radius("1cm"), Some(10.0));
+        assert_eq!(radius("=2*5"), Some(10.0));
+        assert_eq!(radius("1,5"), None);
+        assert_eq!(radius("45d"), None, "an angle is no radius");
+    }
+}

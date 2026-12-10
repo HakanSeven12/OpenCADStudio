@@ -131,7 +131,7 @@ impl PointCloudAttachCommand {
         let scale = if text.trim().is_empty() {
             1.0
         } else {
-            match crate::entities::common::parse_f64(text) {
+            match super::typed_attach_scale(text) {
                 Some(scale) => scale,
                 None => {
                     return CmdResult::ReportError(
@@ -216,7 +216,7 @@ impl CadCommand for PointCloudAttachCommand {
             Step::Path => self.accept_path(text),
             Step::Insertion => CmdResult::ReportError("Invalid point.".to_string()),
             Step::Scale => self.accept_scale(text),
-            Step::Rotation => match crate::entities::common::parse_f64(text) {
+            Step::Rotation => match super::typed_attach_rotation(text) {
                 Some(degrees) => self.accept_rotation(degrees),
                 None => CmdResult::ReportError(
                     "Requires valid numeric angle or second point.".to_string(),
@@ -238,3 +238,21 @@ impl CadCommand for PointCloudAttachCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["POINTCLOUDATTACH", "-POINTCLOUDATTACH"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// The scale prompt reads a factor: arithmetic works, a length does not.
+    #[test]
+    fn the_scale_prompt_reads_a_factor() {
+        let scale = |text: &str| {
+            let mut command = PointCloudAttachCommand::new();
+            command.step = Step::Scale;
+            let _ = command.on_text_input(text);
+            (command.step == Step::Rotation).then_some(command.scale)
+        };
+        assert_eq!(scale("=3/2"), Some(1.5));
+        assert_eq!(scale("2m"), None);
+    }
+}

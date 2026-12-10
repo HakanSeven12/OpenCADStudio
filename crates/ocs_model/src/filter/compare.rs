@@ -7,7 +7,7 @@
 //! counts, so a colour shown as `255,0,0` still equals `255,0,0`.
 
 use super::Op;
-use crate::entities::common::parse_f64;
+use crate::entities::common::parse_shown_number;
 
 /// Two numbers are the same when they differ only by rounding: a typed `10`
 /// matches a length shown as `10.0000`.
@@ -18,7 +18,7 @@ pub fn numbers_equal(a: f64, b: f64) -> bool {
 /// `=` without patterns: numbers as numbers, anything else as text ignoring
 /// case.
 pub fn values_equal(actual: &str, wanted: &str) -> bool {
-    match (parse_f64(actual), parse_f64(wanted)) {
+    match (parse_shown_number(actual), parse_shown_number(wanted)) {
         (Some(a), Some(b)) => numbers_equal(a, b),
         _ => actual.eq_ignore_ascii_case(wanted),
     }
@@ -26,7 +26,7 @@ pub fn values_equal(actual: &str, wanted: &str) -> bool {
 
 /// Whether `wanted` is a pattern rather than a plain value.
 pub fn is_pattern(wanted: &str) -> bool {
-    parse_f64(wanted).is_none()
+    parse_shown_number(wanted).is_none()
         && (wanted.starts_with('~') || wanted.contains(['*', '?', '#', ',']))
 }
 
@@ -55,10 +55,12 @@ pub fn matches_value(actual: &str, wanted: &str) -> bool {
 
 /// The operator's test on a property value that exists.
 pub fn test(op: Op, actual: &str, wanted: &str) -> bool {
-    let ordered = |test: fn(f64, f64) -> bool| match (parse_f64(actual), parse_f64(wanted)) {
-        (Some(a), Some(b)) => test(a, b),
-        _ => false,
-    };
+    let ordered =
+        |test: fn(f64, f64) -> bool| match (parse_shown_number(actual), parse_shown_number(wanted))
+        {
+            (Some(a), Some(b)) => test(a, b),
+            _ => false,
+        };
     match op {
         Op::Any => true,
         Op::Eq => matches_value(actual, wanted),

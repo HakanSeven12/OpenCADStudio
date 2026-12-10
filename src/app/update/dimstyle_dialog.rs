@@ -1573,7 +1573,7 @@ impl OpenCADStudio {
 
 fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Handle)>) {
     let value: i16 = code.parse().unwrap_or(0);
-    let typed = |key: &str| e.text(key).trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    let typed = |key: &str| e.number(key);
     let center_size = typed("dimcen").map(f64::abs).unwrap_or(2.5);
     let tp = typed("dimtp").unwrap_or(0.0);
     let overall = typed("dimscale").filter(|v| *v > 0.0).unwrap_or(1.0);
@@ -1692,14 +1692,7 @@ fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Han
 /// typed negative are not refused but left as they were (see
 /// `ds_commit_draft`).
 fn ds_validate(e: &Edit) -> Result<(), &'static str> {
-    let num = |field: &'static str| -> Result<f64, &'static str> {
-        e.text(field)
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or(field)
-    };
+    let num = |field: &'static str| -> Result<f64, &'static str> { e.number(field).ok_or(field) };
     let non_negative = |field: &'static str| -> Result<f64, &'static str> {
         num(field).and_then(|v| if v < 0.0 { Err(field) } else { Ok(v) })
     };
@@ -1759,14 +1752,7 @@ fn draws_ticks_hint(d: &DimStyle) -> bool {
 /// The style and extras OK writes: the draft with the typed values.
 fn ds_commit_draft(e: &Edit) -> (DimStyle, DimStyleExtras) {
     let mut d = e.draft.clone();
-    let typed = |field: &str, fallback: f64| -> f64 {
-        e.text(field)
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .unwrap_or(fallback)
-    };
+    let typed = |field: &str, fallback: f64| -> f64 { e.number(field).unwrap_or(fallback) };
     d.dimdle = typed("dimdle", d.dimdle);
     // A negative distance here is not refused; the value stays as it was.
     let kept = |field: &str, old: f64| Some(typed(field, old)).filter(|v| *v >= 0.0).unwrap_or(old);

@@ -290,10 +290,13 @@ pub(crate) fn dump(style: &DimStyle) -> Vec<String> {
     rows
 }
 
-/// Parse a float for write, returning a reason on failure.
-fn parse_float(raw: &str) -> Result<f64, String> {
-    raw.trim()
-        .parse::<f64>()
+/// Parse the real variable `name` for write, returning a reason on failure:
+/// a size reads in the drawing's unit with unit names, a factor with
+/// arithmetic only.
+fn parse_float(name: &str, raw: &str) -> Result<f64, String> {
+    let kind = crate::entities::dim_override::real_var_kind(name)
+        .unwrap_or(crate::entities::entry::EntryKind::Scalar);
+    crate::entities::entry::parse_entry(raw, kind)
         .ok()
         .filter(|value| value.is_finite())
         .ok_or_else(|| format!("\"{raw}\" is not a number"))
@@ -379,7 +382,7 @@ pub(crate) fn set(
     let upper = variable.name;
     match variable.kind {
         Kind::Float | Kind::Positive | Kind::NonNegative | Kind::NonZero => {
-            let value = parse_float(raw)?;
+            let value = parse_float(upper, raw)?;
             match variable.kind {
                 Kind::Positive if value <= 0.0 => {
                     return Err(format!("{value} must be greater than 0 for {upper}"))

@@ -632,6 +632,10 @@ harness = false
 name = "highlight_classify_capacity"
 harness = false
 
+[[bench]]
+name = "finalize_wirename"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

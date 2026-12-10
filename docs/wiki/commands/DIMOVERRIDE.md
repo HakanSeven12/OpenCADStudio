@@ -19,4 +19,5 @@ ribbon: Annotate tab › Dimensions panel
 - The dimension style itself does not change; only the selected dimensions get the new values.
 - For arrowhead variables such as `DIMBLK`, type a block name; for `DIMTXSTY`, type a text style name.
 - Values are checked: an unknown variable name, a text style or block that does not exist, or a value that does not fit the variable is rejected.
+- A size (`DIMASZ`, `DIMTXT`, `DIMGAP` and the like) is a length in the drawing's unit: a unit name converts (`2cm`), and arithmetic works. A factor (`DIMSCALE`, `DIMLFAC`) takes arithmetic (`=3/2`), but not a unit name. A whole-number variable takes arithmetic too (`=1+1`).
 - Dimensions on locked layers are not changed.

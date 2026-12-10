@@ -608,6 +608,10 @@ harness = false
 name = "selected_handles_in_order"
 harness = false
 
+[[bench]]
+name = "dependency_signature_normalize"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

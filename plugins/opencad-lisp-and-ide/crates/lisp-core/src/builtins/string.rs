@@ -18,12 +18,13 @@ pub fn register(env: &mut Env) {
         Ok(Value::Str(s))
     });
 
-    // The reference adds up the lengths of all the strings it gets; no string gives 0.
+    // The reference adds up the lengths of all the strings it gets, in
+    // characters as substr counts them; no string gives 0.
     env.def_subr("STRLEN", |args, _| {
         let mut total = 0i64;
         for arg in args {
             match arg {
-                Value::Str(s) => total += s.len() as i64,
+                Value::Str(s) => total += s.chars().count() as i64,
                 other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
             }
         }

@@ -764,6 +764,29 @@ mod tests {
         }
     }
 
+    /// strlen counts characters, the same units substr and vl-string-search
+    /// take, so a name with an accented letter keeps its last characters.
+    #[test]
+    fn strlen_counts_characters_not_bytes() {
+        let mut env = create_default_env();
+        for (call, want) in [
+            ("(strlen (chr 233))", "1"),
+            (r#"(strlen "\U+20AC")"#, "1"),
+            (r#"(strlen "Kat-ş.dwg" "é")"#, "10"),
+            (
+                r#"(substr "Kat-ş.dwg" 1 (- (strlen "Kat-ş.dwg") 4))"#,
+                r#""Kat-ş""#,
+            ),
+            (r#"(substr "Kat-ş" (strlen "Kat-ş"))"#, r#""ş""#),
+        ] {
+            assert_eq!(
+                eval_str(call, &mut env).unwrap().to_string(),
+                want,
+                "{call}"
+            );
+        }
+    }
+
     /// atoms-family, setcfg/getcfg, vl-propagate, vlax-ldata-test and the compiled-application
     /// queries answer as in the reference.
     #[test]

@@ -406,6 +406,8 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Geographic Location...", "GEOGRAPHICLOCATION", ""),
             Sep,
             Cmd("Drafting Settings...", "DSETTINGS", ""),
+            Cmd("Group", "GROUP", ""),
+            Cmd("Ungroup", "UNGROUP", ""),
             Sub(
                 "Customize",
                 &[

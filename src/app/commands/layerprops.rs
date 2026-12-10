@@ -915,7 +915,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// TABLESTYLE — Table Style Manager.
 fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    use document::objects::{ObjectType, TableStyle};
+    use document::objects::ObjectType;
     let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
     let parts: Vec<&str> = raw_rest.split_whitespace().collect();
     let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
@@ -970,17 +970,8 @@ fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
                     );
                 } else {
                     app.push_undo_snapshot(i, "TABLESTYLE NEW");
-                    let mut style = TableStyle::standard();
-                    style.name = name.clone();
-                    let nh = document::Handle::new(
-                        app.tabs[i].scene.session.document.next_handle(),
-                    );
-                    style.handle = nh;
-                    app.tabs[i]
-                        .scene
-                        .session.document
-                        .objects
-                        .insert(nh, ObjectType::TableStyle(Box::new(style)));
+                    let handle = app.tabs[i].scene.session.document.allocate_handle();
+                    app.insert_default_style(crate::app::StyleKind::Table, &name, handle);
                     app.tabs[i].dirty = true;
                     app.command_line.push_output(
                         crate::tf!("TABLESTYLE: '{}' created.", name).as_ref(),
@@ -1175,7 +1166,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// MLSTYLE DEL <name>     — delete a style (not Standard)
 fn start_mlstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    use document::objects::{MLineStyle, ObjectType};
+    use document::objects::ObjectType;
     let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
     let parts: Vec<&str> = raw_rest.split_whitespace().collect();
     let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
@@ -1226,17 +1217,8 @@ fn start_mlstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
                     );
                 } else {
                     app.push_undo_snapshot(i, "MLSTYLE NEW");
-                    let mut style = MLineStyle::standard();
-                    style.name = name.clone();
-                    let nh = document::Handle::new(
-                        app.tabs[i].scene.session.document.next_handle(),
-                    );
-                    style.handle = nh;
-                    app.tabs[i]
-                        .scene
-                        .session.document
-                        .objects
-                        .insert(nh, ObjectType::MLineStyle(style));
+                    let handle = app.tabs[i].scene.session.document.allocate_handle();
+                    app.insert_default_style(crate::app::StyleKind::MLine, &name, handle);
                     app.tabs[i].dirty = true;
                     app.command_line.push_output(
                         crate::tf!("MLSTYLE: '{}' created.", name).as_ref(),

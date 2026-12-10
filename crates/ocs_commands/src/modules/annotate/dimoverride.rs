@@ -219,3 +219,31 @@ pub fn parse_spec(spec: &str) -> Result<Vec<(i16, document::xdata::XDataValue)>,
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMOVERRIDE"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::parse_spec;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::entities::dim_override as ov;
+    use document::xdata::XDataValue;
+
+    #[test]
+    fn an_override_list_reads_sizes_with_unit_names_and_factors_with_arithmetic() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let pairs = parse_spec("DIMASZ=2cm;DIMSCALE==3/2");
+        let refused = parse_spec("DIMSCALE=2m");
+        set_unit_context(saved);
+        assert_eq!(
+            pairs,
+            Ok(vec![
+                (ov::DIMASZ, XDataValue::Real(20.0)),
+                (ov::DIMSCALE, XDataValue::Real(1.5)),
+            ])
+        );
+        assert_eq!(refused, Err("DIMSCALE=2m".to_string()));
+    }
+}

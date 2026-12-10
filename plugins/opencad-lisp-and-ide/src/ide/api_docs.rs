@@ -1075,7 +1075,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "open",
         signature: "(open filename-str mode-str) -> file-desc | nil",
-        description: "Opens a file for reading (\"r\"), writing (\"w\"), or appending (\"a\").",
+        description: "Opens a file for reading (\"r\"), writing (\"w\"), or appending (\"a\"). Returns nil if the file cannot be opened.",
         snippet: "(setq f (open \"data.txt\" \"w\"))\n(write-line \"Point,10,20\" f)\n(close f)\n",
         category: "Console & Files",
         dxf_summary: None,

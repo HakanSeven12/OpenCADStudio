@@ -232,9 +232,7 @@ fn run_v4(
                     }
                 }
                 let panel_id_owned = panel_id.clone();
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    plugin.on_notification(command_id, notification)
-                }));
+                deliver_notification(plugin, &client, interactive, api_version, command_id, notification);
                 if api_version >= 7 {
                     let mut registry = interactive.borrow_mut();
                     let mut target_ids: Vec<u64> = if let Some(cid) = command_id {
@@ -308,9 +306,7 @@ fn run_v4(
                     continue;
                 }
             }
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                plugin.on_notification(command_id, notification)
-            }));
+            deliver_notification(plugin, &client, interactive, api_version, command_id, notification);
         }
 
         match client.recv_runner_frame_timeout(std::time::Duration::from_millis(50)) {
@@ -341,6 +337,29 @@ fn run_v4(
         }
     }
     Ok(())
+}
+
+/// Hand a notification to the plugin. A plugin of API v65 or newer receives
+/// it with a request path of the drawing it names; an older plugin without
+/// one. Either callback's panic is contained.
+fn deliver_notification(
+    plugin: &mut dyn BuiltinPlugin,
+    client: &V4Client,
+    interactive: &InteractiveRegistry,
+    api_version: u32,
+    command_id: Option<u64>,
+    notification: HostNotification,
+) {
+    if api_version >= 65 {
+        let mut proxy = client.plugin_host_api_for_tab(notification.tab(), interactive.clone());
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            plugin.on_notification_with_host(&mut proxy, command_id, notification)
+        }));
+    } else {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            plugin.on_notification(command_id, notification)
+        }));
+    }
 }
 
 /// The API version that added a notification variant. A cdylib built against

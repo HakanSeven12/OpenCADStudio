@@ -198,6 +198,20 @@ impl V4Client {
             interactive,
         )
     }
+
+    /// Create a `HostApi` proxy whose requests name the drawing of tab
+    /// `tab_id` (API v65): the host serves them there, though another drawing
+    /// is in front. `None` names none: the requests are served in the
+    /// drawing in front.
+    pub fn plugin_host_api_for_tab(
+        &self,
+        tab_id: Option<u64>,
+        interactive: Rc<RefCell<HashMap<u64, Box<dyn InteractiveCommand>>>>,
+    ) -> V4PluginHostApi {
+        let proxy = self.plugin_host_api(0, interactive);
+        proxy.tab_id_cache.set(tab_id);
+        proxy
+    }
 }
 
 fn notify_queue_size() -> usize {

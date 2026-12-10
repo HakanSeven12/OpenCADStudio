@@ -367,7 +367,17 @@
 /// the host draws from the list alone, at the control wire tail (tag 29),
 /// and its `Sketch` update at the value tail (tag 13). A plugin that sends
 /// them declares v64.
-pub const API_VERSION: u32 = 64;
+///
+/// v65 appends `BuiltinPlugin::on_notification_with_host`: a notification
+/// delivered together with a `HostApi` whose requests name the drawing the
+/// notification is about (`HostNotification::tab`), whichever drawing is in
+/// front. It adds no wire frame: the runner builds the request path from the
+/// connection, as it does for a dispatch. The runner calls it for a plugin
+/// that reports v65 or newer, and then no longer calls `on_notification`; a
+/// plugin that makes requests from a notification declares v65, and one
+/// that does not needs no change.
+pub const API_VERSION: u32 = 65;
+///
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

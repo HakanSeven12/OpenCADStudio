@@ -4070,6 +4070,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "MiddleOfTopLine" => Some(("styles", "middleoftopline")),
         "MiddleRight" => Some(("common", "middleright")),
         "Mid Between 2 Points (M2P)" => Some(("common", "mid-between-2-points-m2p")),
+        "Temporary track point (TT)" => Some(("common", "temporary-track-point-tt")),
+        "Tracking (TK)" => Some(("common", "tracking-tk")),
         "Midpoint" => Some(("common", "midpoint")),
         "Miles" => Some(("common", "miles")),
         "Millimeters" => Some(("common", "millimeters")),

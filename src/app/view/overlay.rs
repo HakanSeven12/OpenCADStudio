@@ -2631,6 +2631,16 @@ pub(super) fn snap_override_overlay(pos: iced::Point) -> Element<'static, Messag
         format!("{} (F)", t!("From")),
         Message::Snap(SnapMsg::OverrideFrom),
     ));
+    cells.push(cell_icon(
+        crate::ui::icons::ST_OTRACK,
+        t!("Temporary track point (TT)").into_owned(),
+        Message::Snap(SnapMsg::OverrideTemporaryTracking),
+    ));
+    cells.push(cell_icon(
+        crate::ui::icons::tracking_icon(),
+        t!("Tracking (TK)").into_owned(),
+        Message::Snap(SnapMsg::OverrideTracking),
+    ));
     let mut grid = column![].spacing(2);
     while !cells.is_empty() {
         let n = cells.len().min(COLS);

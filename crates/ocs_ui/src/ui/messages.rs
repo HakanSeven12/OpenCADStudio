@@ -1437,6 +1437,10 @@ pub enum SnapMsg {
     /// the active point prompt.
     OverrideMtp,
     OverrideFrom,
+    /// Tracking (TK) from the snap menu: a chain of tracked points.
+    OverrideTracking,
+    /// Temporary track point (TT) from the snap menu.
+    OverrideTemporaryTracking,
     /// Snap Overrides ▸ None: the next pick ignores object snaps.
     OverrideNone,
     /// Close the one-shot snap override menu without picking.

@@ -1390,6 +1390,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QPMODE",
         "QPLOCATION",
         "ZOOMWHEEL",
+        "MBUTTONPAN",
         "ZOOMFACTOR",
         "SHORTCUTMENU",
         "SHORTCUTMENUDURATION",

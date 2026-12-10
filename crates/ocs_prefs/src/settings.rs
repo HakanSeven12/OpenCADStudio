@@ -271,6 +271,9 @@ pub struct UserSettings {
     pub polar: bool,
     pub polar_increment_deg: f32,
     pub zoom_wheel_reversed: bool,
+    /// MBUTTONPAN: the middle button pans (on) or a middle click opens the
+    /// snap override menu at the cursor (off).
+    pub mbutton_pan: bool,
     pub navigation_style: NavigationStyle,
     /// UCSDETECT: a command's first point on a planar solid face sets the
     /// UCS to that face until the command ends.
@@ -981,6 +984,7 @@ impl Default for UserSettings {
             polar: false,
             polar_increment_deg: 45.0,
             zoom_wheel_reversed: false,
+            mbutton_pan: true,
             navigation_style: NavigationStyle::Cad,
             dynamic_ucs: true,
             // A Mac's built-in trackpad is the common case there.

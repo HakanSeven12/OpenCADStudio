@@ -410,6 +410,11 @@ impl OpenCADStudio {
 
             Message::Viewport(ViewportMsg::MiddlePress) => {
                 self.palettes.graphic_attributes.open_menu = None;
+                // MBUTTONPAN 0: the middle button opens the snap override
+                // menu at the cursor instead of panning.
+                if !self.prefs.mbutton_pan {
+                    return self.run_action("SNAPMENU");
+                }
                 let i = self.active_tab;
                 self.nav_resync_held();
                 self.nav_input.nav_held.middle = true;
@@ -763,6 +768,19 @@ impl OpenCADStudio {
             }
             SnapMsg::OverrideNone => {
                 self.apply_snap_override(crate::snap::SnapOverrideKind::None);
+                Task::none()
+            }
+            SnapMsg::OverrideTracking | SnapMsg::OverrideTemporaryTracking => {
+                self.snap_ui.snap_override_popup = None;
+                let i = self.active_tab;
+                self.tabs[i].scene.selection.borrow_mut().menu.close();
+                if self.point_modifier_step(i) {
+                    if matches!(msg, SnapMsg::OverrideTracking) {
+                        self.start_tracking_modifier(i);
+                    } else {
+                        self.start_temporary_tracking_modifier(i);
+                    }
+                }
                 Task::none()
             }
             SnapMsg::OverrideMtp | SnapMsg::OverrideFrom => {

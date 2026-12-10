@@ -1,6 +1,6 @@
 # IFC projection V4: candidate qualification
 
-Status: focused adapter and host checks qualified; application and desktop qualification pending.
+Status: focused adapter, host and actual application IFC checks qualified; desktop executable/runtime pending.
 No OCS PR publication or completed desktop acceptance is claimed here.
 
 ## Source and behavior
@@ -27,7 +27,7 @@ warnings remain distinct from projection failure.
 | `cargo test -p ocs_ifc --locked` | 47 passed, 1 ignored |
 | Host IFC controls before the final replacement guard | 33 passed, expected V1 Partial regression failed, 2 ignored |
 | Final focused host controls after the guard | 35 passed, 2 ignored |
-| Joint application/IO IFC gate |Pending |
+| Joint application/IO IFC gate | 33 app + 35 IO passed, 2 IO ignored |
 | Native desktop build and runtime review |Pending |
 | New-head web runtime |Not executed |
 
@@ -35,14 +35,15 @@ The host controls already passed actual saved-V3 -> 4 DWG/DXF reload, repeated
 reload, unchanged source-key/anchor semantics, translations/box extensions,
 orientation, old V2 method choice, tracked Partial preservation and undo/source
 guards. The single failing behavioral RED reproduced explicit V1 replacement
-with topology-partial output. The subsequent central apply guard is awaiting
-its green run.
+with topology-partial output. The subsequent central apply guard passed its green run, including the first-attach Partial control (74 seconds compilation, 4.58 seconds tests).
 
 The captured synthetic V3 DXF has SHA-256
 `c2632d7ed383f8ba22f4caf46eee9b66c457236b8d51d172f17bb9daf19c72ca`.
 Its exact source has SHA-256
 `146553adbae57f732d3997bee81a963d409020693fc71c74e1544116cfac6152`.
 No old generator was reconstructed to create this baseline.
+
+The joint app/IO check ran on commit `aba207c1afa800bc050e87d500311a71d2fe54fc`. It passed actual application dispatch for method selection/upgrade, native reopen with changed IFC, end/midpoint and text updates, unsafe binding freeze/repair, selected-row details, and undo. Cargo took 30m 36s; tests took 4.33s + 0.27s. The aggregate Job peaked at 8.60 GiB commit and 5.40 GiB working set. Its timing/log/exit0 and confirmed drain are preserved in the task evidence. These are focused IFC checks, not all upstream tests.
 
 ## Build route and cache context
 
@@ -61,7 +62,7 @@ Its subsequent corrected host RED compiled in 53.54s and ran in 0.48s.
 These are coordinated low-priority wall times, not an exclusive benchmark or a
 per-crate memory measurement. The next app/IO gate uses the full app feature
 context; its targeted Cargo-tree preflight matches the intended desktop context.
-Headless IFC tests remain separate. Existing cache paths/profile/flags are retained.
+The executed joint gate reported Solidcore-kernel as Fresh. Headless IFC tests remain separate. Existing cache paths/profile/flags are retained.
 
 ## Manual acceptance
 

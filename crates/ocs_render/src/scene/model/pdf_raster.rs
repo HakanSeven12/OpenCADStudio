@@ -9,7 +9,7 @@ use hayro::vello_cpu::color::palette::css::{TRANSPARENT, WHITE};
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 pub use crate::media::pdf_source::{page_size_inches, register_source, PageAdjust, PdfPage};
 pub use crate::media::pdf_source::{
-    adjusted_cache, page_cache, source_bytes, source_cache, AdjustKey, BudgetedRasterCache, PageKey,
+    adjusted_cache, page_cache, source_bytes, AdjustKey, BudgetedRasterCache, PageKey,
 };
 pub use crate::media::pdf_source::registered_source_bytes;
 

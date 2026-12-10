@@ -1235,18 +1235,20 @@ impl OpenCADStudio {
             }
             let mut rebuilt_arcs = rustc_hash::FxHashSet::default();
             for (handle, edits) in arc_grip_edits {
+                // Borrow the drag-start original: the refit only reads it,
+                // so cloning it per handle per move was pure waste.
                 let original = self
                     .grip_edit.grip_originals
                     .iter()
                     .find(|(original_handle, _)| *original_handle == handle)
-                    .map(|(_, entity)| entity.clone());
+                    .map(|(_, entity)| entity);
                 let Some(original) = original else {
                     continue;
                 };
                 let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) else {
                     continue;
                 };
-                if crate::scene::view::dispatch::refit_arc_grips(current, &original, &edits)
+                if crate::scene::view::dispatch::refit_arc_grips(current, original, &edits)
                     .is_some()
                 {
                     rebuilt_arcs.insert(handle);

@@ -2005,3 +2005,26 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
     let mut warnings = Vec::new();
     doc.save(&PdfSaveOptions::default(), &mut warnings)
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::number;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn a_distance_cell_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let cm = number("250cm");
+        let sum = number("=10/4");
+        let angle = number("45d");
+        set_unit_context(saved);
+        assert!((cm.expect("250cm reads") - 2.5).abs() < 1e-12);
+        assert_eq!(sum, Some(2.5));
+        assert_eq!(angle, None, "an angle is not a distance");
+    }
+}

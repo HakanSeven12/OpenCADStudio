@@ -328,3 +328,27 @@ mod tests {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod ifc_warning_ui_tests;
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::IfcPlanDialog;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn the_cut_height_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let mut state = IfcPlanDialog::new("two-walls.ifc".into());
+        state.height = "120cm".into();
+        let cm = state.cut_offset();
+        state.height = "45d".into();
+        let angle = state.cut_offset();
+        set_unit_context(saved);
+        assert!((cm.expect("120cm reads") - 1.2).abs() < 1e-12);
+        assert_eq!(angle, None);
+    }
+}

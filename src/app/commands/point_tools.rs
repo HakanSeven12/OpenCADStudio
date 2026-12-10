@@ -1721,3 +1721,32 @@ fn override_elevation(text: &str) -> Option<f64> {
 fn count(text: &str) -> Option<u32> {
     crate::entities::common::parse_typed_count(text).and_then(|n| u32::try_from(n).ok())
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{count, override_elevation};
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn a_point_number_is_a_whole_number() {
+        assert_eq!(count("=100+5"), Some(105));
+        assert_eq!(count("7"), Some(7));
+        assert_eq!(count("2.5"), None);
+        assert_eq!(count("-1"), None);
+    }
+
+    #[test]
+    fn an_override_elevation_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let cm = override_elevation("150cm");
+        let angle = override_elevation("45d");
+        set_unit_context(saved);
+        assert!((cm.expect("150cm reads") - 1.5).abs() < 1e-12);
+        assert_eq!(angle, None);
+    }
+}

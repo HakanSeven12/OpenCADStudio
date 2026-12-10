@@ -48,3 +48,29 @@ fn control_characters_print_escaped() {
         ),
     ]);
 }
+
+#[test]
+fn string_lists_use_character_codes() {
+    // vl-string->list and vl-list->string use the codes ascii, chr and
+    // vl-string-elt use: one code per character, not per UTF-8 byte.
+    run_all(&[
+        (r#"(vl-string->list "\U+00E9")"#, "(233)"),
+        (r#"(vl-string->list "Kat-ş")"#, "(75 97 116 45 351)"),
+        (
+            r#"(equal (vl-string->list "ş€") (list (ascii "ş") (ascii "€")))"#,
+            "T",
+        ),
+        (r#"(vl-string->list "")"#, "nil"),
+        ("(= (vl-list->string '(233)) (chr 233))", "T"),
+        ("(vl-list->string '(75 97 116 45 351))", r#""Kat-ş""#),
+        ("(vl-list->string (list (ascii \"€\") 0 65))", r#""€A""#),
+        (
+            r#"(vl-list->string (reverse (vl-string->list "şé")))"#,
+            r#""éş""#,
+        ),
+        (
+            r#"(vl-list->string (vl-string->list "Kat-ş.dwg"))"#,
+            r#""Kat-ş.dwg""#,
+        ),
+    ]);
+}

@@ -463,7 +463,8 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(s) => {
-                let list: Vec<Value> = s.bytes().map(|b| Value::Int(b as i64)).collect();
+                // One code per character, as ascii and vl-string-elt give it.
+                let list: Vec<Value> = s.chars().map(|c| Value::Int(c as i64)).collect();
                 Ok(Value::from_slice(&list))
             }
             other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
@@ -473,16 +474,17 @@ pub fn register(env: &mut Env) {
     env.def_subr("VL-LIST->STRING", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         if let Some(items) = args[0].to_vec() {
-            let mut bytes = Vec::new();
+            let mut text = String::new();
             for item in items {
                 match item {
                     // The reference drops a 0 code.
                     Value::Int(0) => {}
-                    Value::Int(n) => bytes.push(n as u8),
+                    // Each code gives the character chr gives for it.
+                    Value::Int(n) => text.push(char::from_u32(n as u32).unwrap_or('\0')),
                     other => return Err(LispError::TypeError { expected: "integer ASCII code", actual: other.to_string() }),
                 }
             }
-            Ok(Value::Str(String::from_utf8_lossy(&bytes).into_owned()))
+            Ok(Value::Str(text))
         } else if args[0].is_nil() {
             Ok(Value::Str(String::new()))
         } else {

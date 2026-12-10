@@ -10,12 +10,31 @@ use crate::ui::message::Message;
 use crate::ui::window::parcel_dialogs::{MarkerDesign, StyleDesign, StyleRow, STYLE_COLORS};
 
 /// How a lot's area is filled.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FillKind {
     Solid,
-    /// Parallel lines at an angle (radians).
-    Lines(f32),
+    /// The pattern's line families, in drawing units.
+    Families(Vec<Family>),
 }
+
+/// One family of parallel hatch lines (a pattern line), in drawing units.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Family {
+    /// Radians, counter-clockwise.
+    pub angle: f32,
+    /// A point the first line passes through.
+    pub origin: (f32, f32),
+    /// The step to the next line: along the line and across it.
+    pub shift: f32,
+    pub spacing: f32,
+    /// Dashes (positive), gaps (negative) and dots (zero); empty is a
+    /// continuous line.
+    pub dashes: Vec<f32>,
+}
+
+/// The drawing units the preview spans across its shorter side: a hatch's
+/// spacing and the fill distance are drawn in proportion to it.
+const PREVIEW_UNITS: f32 = 50.0;
 
 /// A parcel style as the lots preview draws it.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,8 +43,9 @@ pub struct ParcelLook {
     pub segments: Option<Option<Color>>,
     /// The area fill's colour and kind, `None` while it is hidden.
     pub fill: Option<(Option<Color>, FillKind)>,
-    /// Only a band along the boundary is filled (Observe fill distance).
-    pub band: bool,
+    /// Only a band this wide (drawing units) along the boundary is filled
+    /// (Observe fill distance).
+    pub band: Option<f32>,
 }
 
 /// A marker style as the previews draw its marker.
@@ -67,8 +87,11 @@ fn row_color(d: &StyleDesign, r: &StyleRow) -> Option<Color> {
 
 /// An angle as the hatch rows show it (degrees, d'" , grads, radians),
 /// in radians.
-// ponytail: surveyor's bearings read as 0; add when a drawing uses them for hatch angles.
 fn angle_radians(s: &str) -> f32 {
+    // Bearings and the drawing's own convention read as typed entries do.
+    if let Some(v) = crate::entities::common::parse_angle(s) {
+        return v as f32;
+    }
     let s = s.trim();
     let num = |v: &str| v.trim().parse::<f32>().ok();
     if let Some(v) = s.strip_suffix('r').and_then(num) {
@@ -90,17 +113,68 @@ fn angle_radians(s: &str) -> f32 {
 pub fn parcel_look(d: &StyleDesign) -> ParcelLook {
     let plan = d.rows.first().map(Vec::as_slice).unwrap_or(&[]);
     let segments = plan.first().filter(|r| r.visible).map(|r| row_color(d, r));
-    let fill = plan.get(1).filter(|r| r.visible).map(|r| {
-        let kind = match d.hatch.first().and_then(|h| h.first()) {
-            Some(h) if h.pattern.eq_ignore_ascii_case("SOLID") => FillKind::Solid,
-            Some(h) if h.pattern == crate::t!("user single") => FillKind::Lines(angle_radians(&h.angle)),
-            // ponytail: a pattern draws as one family of lines turned 45° (the ANSI line patterns); real pattern shapes if previews must tell them apart.
-            Some(h) => FillKind::Lines(angle_radians(&h.angle) + std::f32::consts::FRAC_PI_4),
-            None => FillKind::Lines(std::f32::consts::FRAC_PI_4),
-        };
-        (row_color(d, r), kind)
-    });
-    ParcelLook { segments, fill, band: d.observe_fill }
+    let fill = plan.get(1).filter(|r| r.visible).map(|r| (row_color(d, r), fill_kind(d.hatch.first().and_then(|h| h.first()))));
+    let number = |v: &str| v.trim().trim_end_matches(['m', '\'']).trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0);
+    let band = if d.observe_fill { Some(number(&d.fill_distance).unwrap_or(0.0)) } else { None };
+    ParcelLook { segments, fill, band }
+}
+
+/// A hatch row's fill: solid, the catalog pattern's line families turned
+/// by the row's angle and scaled by its scale, or the user-defined single
+/// lines at the row's spacing.
+fn fill_kind(h: Option<&crate::ui::window::parcel_dialogs::StyleHatchRow>) -> FillKind {
+    let Some(h) = h else {
+        return FillKind::Families(vec![Family { angle: std::f32::consts::FRAC_PI_4, origin: (0.0, 0.0), shift: 0.0, spacing: 3.0, dashes: Vec::new() }]);
+    };
+    let angle = angle_radians(&h.angle);
+    let scale = h.scale.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
+    if h.pattern == crate::t!("user single") {
+        return FillKind::Families(vec![Family { angle, origin: (0.0, 0.0), shift: 0.0, spacing: scale, dashes: Vec::new() }]);
+    }
+    let Some(entry) = crate::scene::model::hatch_patterns::find(&h.pattern) else {
+        return FillKind::Families(vec![Family { angle, origin: (0.0, 0.0), shift: 0.0, spacing: scale, dashes: Vec::new() }]);
+    };
+    if entry.pat_lines.is_empty() {
+        return FillKind::Solid;
+    }
+    let (sin, cos) = angle.sin_cos();
+    FillKind::Families(
+        entry
+            .pat_lines
+            .iter()
+            .map(|l| Family {
+                angle: l.angle_deg.to_radians() + angle,
+                origin: ((l.x0 * cos - l.y0 * sin) * scale, (l.x0 * sin + l.y0 * cos) * scale),
+                shift: l.dx * scale,
+                spacing: l.dy * scale,
+                dashes: l.dashes.iter().map(|v| v * scale).collect(),
+            })
+            .collect(),
+    )
+}
+
+/// The pieces of the line from `t0` to `t1` (pixels along it, from the
+/// line's own start) that a dash pattern (pixels) draws.
+fn dash_pieces(t0: f32, t1: f32, dashes: &[f32]) -> Vec<(f32, f32)> {
+    let period: f32 = dashes.iter().map(|d| d.abs()).sum();
+    if dashes.is_empty() || period < 0.5 {
+        return vec![(t0, t1)];
+    }
+    let mut out = Vec::new();
+    // The period the run starts in.
+    let mut start = (t0 / period).floor() * period;
+    while start < t1 && out.len() < 2000 {
+        let mut at = start;
+        for d in dashes {
+            let (a, b) = (at, at + d.abs().max(if *d == 0.0 { 1.0 } else { 0.0 }));
+            if *d >= 0.0 && b > t0 && a < t1 {
+                out.push((a.max(t0), b.min(t1)));
+            }
+            at += d.abs();
+        }
+        start += period;
+    }
+    out
 }
 
 /// A marker style's look (its plan marker component).
@@ -234,11 +308,13 @@ impl canvas::Program<Message> for ParcelPreview {
             [at(0.64, 0.22), at(0.94, 0.34), at(0.90, 0.88), at(0.64, 0.88)],
         ];
         let unit = w.min(h);
-        if let Some((color, kind)) = self.0.fill {
-            let c = ink(theme, color);
-            let band = (unit * 0.09).max(4.0);
+        // Pixels per drawing unit: the preview spans PREVIEW_UNITS.
+        let k = unit / PREVIEW_UNITS;
+        if let Some((color, kind)) = &self.0.fill {
+            let c = ink(theme, *color);
+            let band = self.0.band.map(|d| (d * k).clamp(1.5, unit * 0.2));
             for lot in &lots {
-                let inner = self.0.band.then(|| inset(lot, band));
+                let inner = band.map(|b| inset(lot, b));
                 match kind {
                     FillKind::Solid => {
                         let path = Path::new(|b| {
@@ -252,26 +328,40 @@ impl canvas::Program<Message> for ParcelPreview {
                         });
                         frame.fill(&path, canvas::Fill { style: canvas::Style::Solid(c.scale_alpha(0.35)), rule: canvas::fill::Rule::EvenOdd });
                     }
-                    FillKind::Lines(angle) => {
-                        // Screen y points down: the angle turns counter-clockwise as drawn.
-                        let dir = Vector::new(angle.cos(), -angle.sin());
-                        let normal = Vector::new(-dir.y, dir.x);
-                        let step = (unit * 0.06).max(4.0);
-                        let reach = w + h;
-                        let mut k = -reach;
-                        while k < reach {
-                            let p = Point::new(w / 2.0 + normal.x * k, h / 2.0 + normal.y * k);
-                            if let Some((a, b)) = clip(lot, p, dir) {
-                                let mut pieces = vec![(a, b)];
+                    FillKind::Families(families) => {
+                        // Too dense a pattern draws larger, its lines at
+                        // least 3 px apart.
+                        let tightest = families.iter().map(|f| f.spacing.abs()).filter(|s| *s > 1e-6).fold(f32::INFINITY, f32::min);
+                        let kh = if tightest.is_finite() { k.max(3.0 / tightest) } else { k };
+                        let centre = Point::new(w / 2.0, h / 2.0);
+                        let stroke = Stroke::default().with_color(c.scale_alpha(0.8)).with_width(1.0);
+                        for f in families {
+                            if f.spacing.abs() < 1e-6 {
+                                continue;
+                            }
+                            // Screen y points down: angles turn counter-clockwise as drawn.
+                            let dir = Vector::new(f.angle.cos(), -f.angle.sin());
+                            let across = Vector::new(-f.angle.sin(), -f.angle.cos());
+                            let origin = centre + Vector::new(f.origin.0 * kh, -f.origin.1 * kh);
+                            let step = dir * (f.shift * kh) + across * (f.spacing * kh);
+                            let dashes: Vec<f32> = f.dashes.iter().map(|d| d * kh).collect();
+                            // The lines that can cross the lot.
+                            let dist = |p: &Point| ((p.x - origin.x) * across.x + (p.y - origin.y) * across.y) / (f.spacing * kh);
+                            let (lo, hi) = lot.iter().map(dist).fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                            let (lo, hi) = (lo.min(hi).floor() as i32, lo.max(hi).ceil() as i32);
+                            for n in lo..=hi.min(lo + 400) {
+                                let p = origin + step * n as f32;
+                                let Some((a, b)) = clip(lot, p, dir) else { continue };
+                                let mut runs = vec![(a, b)];
                                 if let Some((ia, ib)) = inner.as_deref().and_then(|i| clip(i, p, dir)) {
-                                    pieces = vec![(a, ia), (ib, b)];
+                                    runs = vec![(a, ia), (ib, b)];
                                 }
-                                for (a, b) in pieces.into_iter().filter(|(a, b)| b > a) {
-                                    let line = Path::line(p + dir * a, p + dir * b);
-                                    frame.stroke(&line, Stroke::default().with_color(c.scale_alpha(0.8)).with_width(1.0));
+                                for (a, b) in runs.into_iter().filter(|(a, b)| b > a) {
+                                    for (a, b) in dash_pieces(a, b, &dashes) {
+                                        frame.stroke(&Path::line(p + dir * a, p + dir * b.max(a + 0.8)), stroke);
+                                    }
                                 }
                             }
-                            k += step;
                         }
                     }
                 }
@@ -429,5 +519,7 @@ mod tests {
         let i = inset(&sq, 2.0);
         assert!((i[0].x - 2.0).abs() < 1e-4 && (i[0].y - 2.0).abs() < 1e-4);
         assert_eq!(clip(&sq, Point::new(-5.0, 5.0), Vector::new(1.0, 0.0)), Some((5.0, 15.0)));
+        assert_eq!(dash_pieces(0.0, 10.0, &[3.0, -2.0]), vec![(0.0, 3.0), (5.0, 8.0)]);
+        assert_eq!(dash_pieces(1.0, 4.0, &[]), vec![(1.0, 4.0)]);
     }
 }

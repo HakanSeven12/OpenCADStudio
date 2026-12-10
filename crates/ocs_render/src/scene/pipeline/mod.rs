@@ -1031,10 +1031,23 @@ impl Pipeline {
             })
             .collect();
 
-        let mut circles: Vec<CircleInstance> = Vec::new();
-        let mut ellipses: Vec<EllipseInstance> = Vec::new();
-        let mut regular: Vec<&'a WireModel> = Vec::new();
-        let mut blocks: Vec<wire_gpu::BlockRef<'a>> = Vec::new();
+        // The per-wire classification is already materialized, so the output
+        // sizes are known exactly: pre-size instead of growing (realloc
+        // copies of 128-144 B instances dominated this on SELECT ALL).
+        // `blocks` may still grow: one wire can emit several block refs.
+        let (circle_total, ellipse_total, regular_total, block_total) =
+            per.iter().fold((0usize, 0usize, 0usize, 0usize), |(c, e, r, b), (wc, we, is_block)| {
+                (
+                    c + wc.as_ref().map_or(0, Vec::len),
+                    e + we.as_ref().map_or(0, Vec::len),
+                    r + usize::from(!*is_block && wc.is_none() && we.is_none()),
+                    b + usize::from(*is_block),
+                )
+            });
+        let mut circles: Vec<CircleInstance> = Vec::with_capacity(circle_total);
+        let mut ellipses: Vec<EllipseInstance> = Vec::with_capacity(ellipse_total);
+        let mut regular: Vec<&'a WireModel> = Vec::with_capacity(regular_total);
+        let mut blocks: Vec<wire_gpu::BlockRef<'a>> = Vec::with_capacity(block_total);
         for (&wire, (wire_circles, wire_ellipses, is_block)) in wires.iter().zip(per) {
             if is_block {
                 wire_gpu::push_block_refs(wire, &mut blocks);

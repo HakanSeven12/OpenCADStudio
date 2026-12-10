@@ -103,7 +103,7 @@ pub fn prepare(doc: &Document, block: Handle, base: &Path) -> Result<MethodRevie
         // Explicit fresh regeneration, never historical V1 feature recovery.
         let token = super::fresh_token()?;
         let target = view.tracked(
-            bim_drawing::input::ProjectionProfile::ObjectScopedV3,
+            bim_drawing::input::ProjectionProfile::Current,
             &token,
         )?;
         runtime::initial(model, &path, &target).map(|(out, mut pending)| {

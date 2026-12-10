@@ -140,7 +140,11 @@ fn record_diagnostics(
     extra: Option<&str>,
 ) {
     packet.diagnostics = Some(accepted_diagnostics(model, cad, packet, extra));
-    packet.schema = 3;
+    packet.schema = if packet.view.snapshot_contract_version == 2 {
+        4
+    } else {
+        3
+    };
 }
 
 pub fn initial(
@@ -176,7 +180,7 @@ pub fn initial(
         PendingReload {
             packet: staged.packet,
             baseline: None,
-            view: view.clone(),
+            view: view.tracked(view.profile, token)?,
             bootstrap: false,
             guard: None,
         },
@@ -196,9 +200,10 @@ pub fn prepare(
     if let Some(token) = &view.token {
         let previous = saved.ok_or("Tracked IFC view has no saved comparison snapshot")?;
         let semantics = &previous.view.context.generation.semantics;
-        let expected = match view.profile {
-            ProjectionProfile::SharedV2 => "2",
-            ProjectionProfile::ObjectScopedV3 => "3",
+        let expected = match (view.profile, view.accepted_generation) {
+            (ProjectionProfile::SharedV2, Some(2)) => "2",
+            (ProjectionProfile::Current, Some(3)) => "3",
+            (ProjectionProfile::Current, Some(4)) => "4",
             _ => return Err("Unsupported tracked generation".into()),
         };
         if previous.token != *token
@@ -213,7 +218,7 @@ pub fn prepare(
             &file,
             view.elevation(model)?,
             view.depth,
-            ProjectionProfile::ObjectScopedV3,
+            ProjectionProfile::Current,
             token,
         )?;
         let mut next =
@@ -224,7 +229,7 @@ pub fn prepare(
             &mut next.packet,
             next.reuse_refusal.as_deref(),
         );
-        let target = view.tracked(ProjectionProfile::ObjectScopedV3, token)?;
+        let target = view.tracked(ProjectionProfile::Current, token)?;
         let mut warnings = model.preparation_warnings.clone();
         if let Some(refusal) = next.reuse_refusal {
             warnings.push(format!("IFC line bindings were not reused: {refusal}"));
@@ -264,7 +269,7 @@ pub fn prepare(
             &mut upgrade.next.packet,
             upgrade.next.reuse_refusal.as_deref(),
         );
-        let target = view.tracked(ProjectionProfile::ObjectScopedV3, &token)?;
+        let target = view.tracked(ProjectionProfile::Current, &token)?;
         let out = source_document(
             upgrade.next.cad,
             &upgrade.next.packet,
@@ -557,6 +562,17 @@ pub fn apply(
         .ifc_reload
         .as_ref()
         .ok_or("Missing staged IFC reload")?;
+    // Initial staging is also used for an explicit frozen-V1 upgrade. Unlike
+    // a first attach, a reviewed/reloaded target already has accepted state.
+    // Never retire that state or its anchors using topology-partial output.
+    if pending.packet.view.completion != bim_drawing::output::Completion::Complete
+        && (pending.guard.is_some()
+            || pending.baseline.is_some()
+            || storage::read_snapshot(doc, block)?.is_some()
+            || super::super::source_keys(doc, block).is_some_and(|keys| !keys.is_empty()))
+    {
+        return Err("Cannot replace an accepted IFC XREF with an incomplete projection".into());
+    }
     let out = read
         .outcome
         .as_ref()

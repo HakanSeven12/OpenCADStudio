@@ -239,6 +239,7 @@ fn jkind(k: DerivationKind) -> &'static str {
         DerivationKind::CutIntersection => "cut",
         DerivationKind::BoundaryEdge => "boundary",
         DerivationKind::CreaseEdge => "crease",
+        DerivationKind::SilhouetteEdge => "silhouette",
         DerivationKind::LegacyFeatureEdge => "legacy",
     }
 }
@@ -247,6 +248,7 @@ fn kind(v: &Value) -> Result<DerivationKind, String> {
         Some("cut") => Ok(DerivationKind::CutIntersection),
         Some("boundary") => Ok(DerivationKind::BoundaryEdge),
         Some("crease") => Ok(DerivationKind::CreaseEdge),
+        Some("silhouette") => Ok(DerivationKind::SilhouetteEdge),
         Some("legacy") => Ok(DerivationKind::LegacyFeatureEdge),
         _ => Err("Unknown snapshot derivation kind".into()),
     }
@@ -496,7 +498,7 @@ fn features(v: &Value) -> Result<FeatureEvidenceSet, String> {
 }
 
 fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
-    if ![1, 2, 3].contains(&p.schema)
+    if ![1, 2, 3, 4].contains(&p.schema)
         || (p.schema == 1 && p.features.is_some())
         || (p.schema < 3 && p.diagnostics.is_some())
     {
@@ -539,7 +541,15 @@ fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
     let semantic = &p.view.context.generation.semantics;
     if semantic.identity.scheme != "bim-drawing"
         || semantic.identity.value != "downward-plan"
-        || !["2", "3"].contains(&semantic.revision.as_str())
+        || !matches!(
+            (
+                p.schema,
+                semantic.revision.as_str(),
+                p.view.snapshot_contract_version,
+                p.view.context.generation.output_contract_version
+            ),
+            (1..=3, "2" | "3", 1, 1) | (4, "4", 2, 2)
+        )
     {
         return Err("Unsupported saved IFC generation semantics".into());
     }
@@ -575,7 +585,7 @@ pub fn encode_packet(p: &SavedIfcXrefSnapshotV1) -> Result<Vec<u8>, String> {
     if p.schema >= 2 {
         payload["features"] = p.features.as_ref().map(jfeatures).unwrap_or(Value::Null);
     }
-    if p.schema == 3 {
+    if p.schema >= 3 {
         payload["diagnostics"] = p
             .diagnostics
             .as_ref()
@@ -603,9 +613,9 @@ pub fn decode_packet(bytes: &[u8]) -> Result<SavedIfcXrefSnapshotV1, String> {
         "source_digest",
         "policy",
     ];
-    if schema == 2 || schema == 3 {
+    if (2..=4).contains(&schema) {
         names.push("features");
-        if schema == 3 {
+        if schema >= 3 {
             names.push("diagnostics");
         }
     } else if schema != 1 {
@@ -625,7 +635,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<SavedIfcXrefSnapshotV1, String> {
         return Err("Duplicate reserved IFC handle".into());
     }
     let p = SavedIfcXrefSnapshotV1 {
-        diagnostics: if schema == 3 {
+        diagnostics: if schema >= 3 {
             option(get(&v, "diagnostics")?, diagnostics)?
         } else {
             None

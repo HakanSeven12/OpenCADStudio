@@ -69,7 +69,7 @@ pub fn generate(
     let domain = match view.profile {
         ProjectionProfile::OcsLegacyV1 => b"ocs-ifc-slice-v1\0".as_slice(),
         ProjectionProfile::SharedV2 => b"ocs-ifc-slice-shared-v2\0".as_slice(),
-        ProjectionProfile::ObjectScopedV3 => {
+        ProjectionProfile::Current => {
             return Err("The frozen IFC key recipe supports only v1/v2".into())
         }
     };

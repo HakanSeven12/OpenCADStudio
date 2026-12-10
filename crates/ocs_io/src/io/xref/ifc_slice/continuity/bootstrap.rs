@@ -175,7 +175,7 @@ pub fn stage_v2_upgrade(
         &label,
         recipe.absolute_cut,
         recipe.depth,
-        ProjectionProfile::ObjectScopedV3,
+        ProjectionProfile::Current,
         token,
     )?;
     let next = reconcile::stage_reload(&baseline, &next, input.digest(), occupied)?;

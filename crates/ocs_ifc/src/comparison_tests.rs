@@ -152,7 +152,7 @@ fn new_ifc2plan_calls_use_object_scoped_v3_but_explicit_v2_stays_frozen() {
         "house.ifc",
         4.,
         5.,
-        bim_drawing::input::ProjectionProfile::ObjectScopedV3,
+        bim_drawing::input::ProjectionProfile::Current,
     )
     .unwrap();
     let old = crate::cad_plan_with_profile(

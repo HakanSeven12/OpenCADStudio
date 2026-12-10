@@ -14,8 +14,8 @@ test-hooks = []
 workspace = true
 
 [dependencies]
-bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "fe5e12bdb50207835126463fd2459e51c337f3f0" }
-bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "fe5e12bdb50207835126463fd2459e51c337f3f0" }
+bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "7ef39f6da9a2d0b1cd3e31373306b756f226474a" }
+bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "7ef39f6da9a2d0b1cd3e31373306b756f226474a" }
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "def3ebf3ee8da55578233f18ef2c4e818d7124f6", features = ["serde", "mline-pilot"] }
 log = "0.4"
 sha2 = "0.11"

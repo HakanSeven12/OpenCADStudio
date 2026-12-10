@@ -1626,14 +1626,6 @@ fn empty_host_table_view() -> &'static HostTableViewState {
     EMPTY.get_or_init(HostTableViewState::default)
 }
 
-/// A host-paged table (api v51, S08): the header row, the host-served rows
-/// of the bounded window, and the fetch status. The host writes the
-/// projection; this view only reads it. The key column renders as the row's
-/// activation affordance (a double click activates the row); every other
-/// cell is a field whose Enter commits — a directly bound column is written
-/// by the host, another column reaches the panel's owner as a `table_edit`
-/// action. A draft never commits by itself: leaving the cell drops it.
-/// Shared by the palette-style panel view and the form-style renderer.
 /// What a value cell of a host-paged table shows: the text typed in the
 /// cell while there is one, else the value the host served for it. A commit
 /// reads the typed text only, so an untouched cell commits nothing.
@@ -1644,6 +1636,14 @@ fn cell_shown(drafts: &HashMap<String, String>, draft_key: &str, served: &str) -
         .unwrap_or_else(|| served.to_owned())
 }
 
+/// A host-paged table (api v51, S08): the header row, the host-served rows
+/// of the bounded window, and the fetch status. The host writes the
+/// projection; this view only reads it. The key column renders as the row's
+/// activation affordance (a double click activates the row); every other
+/// cell is a field whose Enter commits — a directly bound column is written
+/// by the host, another column reaches the panel's owner as a `table_edit`
+/// action. A draft never commits by itself: leaving the cell drops it.
+/// Shared by the palette-style panel view and the form-style renderer.
 pub(crate) fn host_paged_table_body<'a>(
     panel_id: &str,
     id: &str,

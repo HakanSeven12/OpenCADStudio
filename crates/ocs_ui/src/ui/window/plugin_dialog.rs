@@ -1090,7 +1090,8 @@ impl<'a> FormControlView<'a> {
 
                 let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
                     .padding([3, 6])
-                    .text_size(12);
+                    .text_size(12)
+                    .width(Fill);
                 if !is_disabled {
                     picker = picker.on_select(move |opt| {
                         if let Some(p) = pid.clone() {

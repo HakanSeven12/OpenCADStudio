@@ -83,6 +83,26 @@ pub(crate) fn alignment_of(p: AttachmentPoint) -> (HorizontalAlignment, Vertical
     }
 }
 
+/// The typed number of an attribute row's `field`: the height and the
+/// boundary width are lengths in the drawing's unit, the rotation and the
+/// oblique angle are shown in degrees (a plain number stays degrees, an angle
+/// unit name converts), and the width factor is a factor.
+pub(crate) fn read_field(field: AttrField, text: &str) -> Option<f64> {
+    match field {
+        AttrField::Height | AttrField::Boundary => {
+            crate::entities::common::parse_typed_length(text)
+        }
+        AttrField::Rotation | AttrField::Oblique => {
+            crate::entities::common::parse_typed_degrees(text)
+        }
+        AttrField::Width => {
+            crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+                .ok()
+        }
+    }
+    .filter(|value| value.is_finite())
+}
+
 /// The message the reference shows when the cursor leaves a field holding a
 /// value it cannot keep. A zero height is not an error: it is ignored.
 pub(crate) fn field_error(r: &AttrRow, field: AttrField) -> Option<&'static str> {
@@ -96,7 +116,7 @@ pub(crate) fn field_error(r: &AttrRow, field: AttrField) -> Option<&'static str>
         AttrField::Oblique => &r.oblique,
         AttrField::Boundary => &r.boundary_width,
     };
-    let num = value.trim().parse::<f64>().ok();
+    let num = read_field(field, value);
     match (field, num) {
         (AttrField::Rotation | AttrField::Oblique, None) => Some(ANGLE),
         (_, None) => Some(NUMERIC),
@@ -629,7 +649,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let initial = row.value.clone();
-                let height = row.height.trim().parse::<f64>().ok().filter(|h| *h > 0.0).unwrap_or(2.5);
+                let height = read_field(AttrField::Height, &row.height).filter(|h| *h > 0.0).unwrap_or(2.5);
                 let pos = self
                     .attribute_editor.attr_editor_handle
                     .and_then(|h| match self.tabs[i].scene.session.document.get_entity(h) {

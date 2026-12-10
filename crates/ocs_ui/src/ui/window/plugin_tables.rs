@@ -75,9 +75,9 @@ impl TableUiState {
         let draft = self.drafts.remove(&(row, column)).ok_or(())?;
         let text = draft.trim().to_owned();
         match stored {
-            Some(CellValue::Number(_)) => text
-                .parse::<f64>()
-                .map(|n| CellValue::Number(n))
+            Some(CellValue::Number(_)) => crate::ui::window::plugin_dialog::plugin_number(&text)
+                .map(CellValue::Number)
+                .ok_or(())
                 .map_err(|_| {
                     self.drafts.insert((row, column), draft);
                 }),
@@ -179,7 +179,9 @@ pub fn typed_commit(
     let stored = cells.get(index);
     let trimmed = draft.trim().to_owned();
     match stored {
-        Some(CellValue::Number(_)) => trimmed.parse::<f64>().ok().map(CellValue::Number),
+        Some(CellValue::Number(_)) => {
+            crate::ui::window::plugin_dialog::plugin_number(&trimmed).map(CellValue::Number)
+        }
         Some(CellValue::Bool(_)) => match trimmed.as_str() {
             "true" => Some(CellValue::Bool(true)),
             "false" => Some(CellValue::Bool(false)),

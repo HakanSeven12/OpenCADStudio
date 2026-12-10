@@ -540,7 +540,7 @@ impl PluginDialogState {
                 let parsed = self
                     .text_values
                     .get(id)
-                    .and_then(|s| s.trim().parse::<f64>().ok())
+                    .and_then(|s| plugin_number(s))
                     .unwrap_or(*default);
                 let clamped = match (*min, *max) {
                     (Some(lo), Some(hi)) => parsed.clamp(lo, hi),
@@ -2313,6 +2313,15 @@ pub enum PluginDialogMsg {
     Cancel,
     ButtonClick(String, Option<String>),
     ControlEvent(String, String, Option<ocs_plugin_api::dialog::DialogValue>),
+}
+
+/// A number typed into a plugin's number box: a plain number with
+/// arithmetic (`=3/2`). The control carries no unit, so a unit name is
+/// refused; a plugin's label names its own unit.
+pub(crate) fn plugin_number(text: &str) -> Option<f64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+        .ok()
+        .filter(|value| value.is_finite())
 }
 
 #[cfg(test)]

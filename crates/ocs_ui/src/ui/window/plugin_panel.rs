@@ -400,8 +400,8 @@ impl PluginPanelState {
                         declare_control(id, Some(SnapshotValueKind::Number), ids, expected, errors);
                         if let Some(raw) = state.text_values.get(id) {
                             raw_text.insert(id.clone(), capped_text(raw, id, errors));
-                            match raw.trim().parse::<f64>() {
-                                Ok(number) if number.is_finite() => {
+                            match crate::ui::window::plugin_dialog::plugin_number(raw) {
+                                Some(number) => {
                                     values.insert(id.clone(), DialogValue::Number(number));
                                 }
                                 _ => errors.push(format!(

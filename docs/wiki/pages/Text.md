@@ -27,6 +27,8 @@ Start `MTEXT` and drag a box for the text width. The text editor opens in place,
 
 **Find and replace** works inside the text being edited. **Clear formatting** removes the formatting of the selection and keeps the text.
 
+The editor's number boxes take unit names and arithmetic: a height of `25cm` in a metre drawing is 0.25, and a width factor of `=3/2` is 1.5. The oblique angle and the rotation are in degrees. A box whose text does not read shows a red edge.
+
 Click outside the editor to finish.
 
 ## Editing text

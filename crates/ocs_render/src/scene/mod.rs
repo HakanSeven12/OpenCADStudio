@@ -1129,6 +1129,9 @@ enum RenderHandles<'a> {
     /// outer references that draw that block. `None` when the definition has
     /// no root users yet.
     Block(Option<&'a HashSet<Handle>>),
+    /// The entity lives in the block open in the block editor: the editor
+    /// draws it by itself, and the references to that block draw it too.
+    EditedBlock(Handle, Option<&'a HashSet<Handle>>),
 }
 
 impl RenderHandles<'_> {
@@ -1146,6 +1149,10 @@ impl RenderHandles<'_> {
                     target.extend_renders(roots.iter().copied());
                     target.block_users.extend(roots.iter().copied());
                 }
+            }
+            RenderHandles::EditedBlock(handle, roots) => {
+                RenderHandles::SelfOnly(*handle).extend_into(target, source);
+                RenderHandles::Block(*roots).extend_into(target, source);
             }
         }
     }
@@ -14932,6 +14939,10 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .map(|lt| (lt.handle, lt.name.clone()))
             .collect();
 
+        // The block editor draws the objects of the block it has open by
+        // themselves, as a layout draws its own. They are drawn through the
+        // references to that block as well, which keep its definition.
+        let edited_block = self.block_edit.block_edit_block;
         let mut roots: HashMap<String, HashSet<Handle>> = HashMap::default();
         let mut parents: HashMap<String, HashSet<String>> = HashMap::default();
         let mut block_uses_of: HashMap<Handle, Vec<render_graph::BlockUse>> = HashMap::default();
@@ -14953,7 +14964,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 }
                 if owner.is_null() || layout_blocks.contains(&owner) {
                     roots.entry(target).or_default().insert(common.handle);
-                } else if let Some(parent) = block_names.get(&owner) {
+                    continue;
+                }
+                if edited_block == Some(owner) {
+                    roots.entry(target.clone()).or_default().insert(common.handle);
+                }
+                if let Some(parent) = block_names.get(&owner) {
                     parents.entry(target).or_default().insert(parent.clone());
                 }
             }
@@ -14995,7 +15011,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             };
             let inside_block = !owner.is_null() && !layout_blocks.contains(&owner);
             let render_handles = if inside_block {
-                RenderHandles::Block(block_names.get(&owner).and_then(|name| roots.get(name)))
+                let block_roots = block_names.get(&owner).and_then(|name| roots.get(name));
+                if edited_block == Some(owner) {
+                    RenderHandles::EditedBlock(common.handle, block_roots)
+                } else {
+                    RenderHandles::Block(block_roots)
+                }
             } else {
                 RenderHandles::SelfOnly(common.handle)
             };
@@ -15008,6 +15029,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                         index.wipeout_hosts.extend(roots.iter().copied());
                     }
                     RenderHandles::Block(None) => {}
+                    RenderHandles::EditedBlock(handle, roots) => {
+                        index.wipeout_hosts.insert(*handle);
+                        index
+                            .wipeout_hosts
+                            .extend(roots.iter().flat_map(|roots| roots.iter().copied()));
+                    }
                 }
             }
             let block_uses = block_uses_of
@@ -15133,7 +15160,9 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                         if !attribute.common.layer.eq_ignore_ascii_case(&common.layer) {
                             // Turning off the attribute layer can leave the
                             // INSERT itself visible with new wire geometry.
-                            if let RenderHandles::SelfOnly(handle) = render_handles {
+                            if let RenderHandles::SelfOnly(handle)
+                            | RenderHandles::EditedBlock(handle, _) = render_handles
+                            {
                                 target.block_users.insert(handle);
                             }
                         }

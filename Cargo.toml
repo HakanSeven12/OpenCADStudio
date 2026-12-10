@@ -664,6 +664,10 @@ harness = false
 name = "named_selections_key_hash"
 harness = false
 
+[[bench]]
+name = "constraint_fingerprint_fold"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -736,6 +736,10 @@ harness = false
 name = "dwf_dgn_cache_budget"
 harness = false
 
+[[bench]]
+name = "framed_spline_grips"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

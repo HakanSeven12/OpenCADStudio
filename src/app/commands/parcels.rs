@@ -303,19 +303,20 @@ impl OpenCADStudio {
     }
 
     /// The style windows over Create Parcels list their pages on the left
-    /// and need more room than Create Parcels: its window grows to them.
+    /// and need more room than Create Parcels: its window grows to them and
+    /// goes back to its own size when Create Parcels shows again.
     pub(in crate::app) fn fit_parcel_window(&mut self) -> Task<Message> {
         let Some(w) = self.dialogs.parcel_dialogs.create.as_ref() else { return Task::none() };
-        let (cw, ch) = if w.site_props.is_some() || w.layer_pick.is_some() {
-            return Task::none();
+        let page = if w.site_props.is_some() || w.layer_pick.is_some() {
+            None
         } else if w.style_detail.is_some() {
-            (800.0, 520.0)
+            Some(iced::Size::new(800.0, 520.0))
         } else if w.marker_edit.is_some() || w.style_edit.is_some() {
-            (880.0, 600.0)
+            Some(iced::Size::new(880.0, 600.0))
         } else {
-            return Task::none();
+            None
         };
-        self.grow_tool_window(crate::app::ModalKind::ParcelCreate, cw, ch)
+        self.fit_tool_window_page(crate::app::ModalKind::ParcelCreate, page)
     }
 
     pub(in crate::app) fn on_parcel_dialog(&mut self, message: M) -> Task<Message> {

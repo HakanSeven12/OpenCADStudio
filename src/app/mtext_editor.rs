@@ -1433,6 +1433,8 @@ mod options_tests;
 mod rotation_tests;
 #[cfg(test)]
 mod stack_tests;
+#[cfg(test)]
+mod typed_units_tests;
 
 #[cfg(test)]
 mod cell_tests {

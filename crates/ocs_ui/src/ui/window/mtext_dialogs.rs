@@ -801,3 +801,44 @@ pub fn view_find<'a>(
     .width(sizing.width)
     .into()
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::ui::window::mtext_tool_dialogs::{HighlightDraft, StackDraft};
+
+    #[test]
+    fn the_column_total_reads_the_count_and_the_sizes_as_typed() {
+        let draft = ColumnsDraft {
+            kind: ColumnKind::Static,
+            number: "=1+1".into(),
+            height: String::new(),
+            width: "=3/2".into(),
+            gutter: "=1/2".into(),
+        };
+        assert_eq!(draft.total(), crate::entities::common::format_length(3.5));
+    }
+
+    #[test]
+    fn the_stack_size_and_the_highlight_colour_take_arithmetic() {
+        let stack = |size: &str| StackDraft {
+            upper: "1".into(),
+            lower: "2".into(),
+            style: Default::default(),
+            position: Default::default(),
+            size: size.into(),
+            range: (0, 0),
+        };
+        assert_eq!(stack("=150/2%").percent(), Some(75));
+        assert_eq!(stack("75").percent(), Some(75));
+        assert_eq!(stack("2m").percent(), None, "a percentage has no unit");
+        let colour = |r: &str| HighlightDraft {
+            r: r.into(),
+            g: "0".into(),
+            b: "=2*64".into(),
+        };
+        assert_eq!(colour("=200+55").rgb(), Some([255, 0, 128]));
+        assert_eq!(colour("=256").rgb(), None, "a channel is 0 to 255");
+        assert_eq!(colour("2.5").rgb(), None, "a channel is a whole number");
+    }
+}

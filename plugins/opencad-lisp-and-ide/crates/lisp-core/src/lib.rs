@@ -505,6 +505,36 @@ mod tests {
     }
 
     #[test]
+    fn open_gives_nil_when_the_file_cannot_be_opened() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        let existing = std::env::temp_dir().join(format!("ocs-lisp-open-nil-{}.txt", std::process::id()));
+        std::fs::write(&existing, "x\n").unwrap();
+        let missing_dir = std::env::temp_dir().join(format!("ocs-lisp-open-nil-{}-missing", std::process::id()));
+        let existing = existing.to_string_lossy().replace('\\', "/");
+        let missing_dir = missing_dir.to_string_lossy().replace('\\', "/");
+        eval(&format!("(setq ok \"{existing}\" no-file \"{missing_dir}/a.txt\")"));
+        for (code, want) in [
+            ("(open no-file \"r\")", "nil"),
+            ("(open no-file \"w\")", "nil"),
+            ("(open no-file \"a\")", "nil"),
+            ("(if (setq f (open no-file \"r\")) (progn (close f) 'found) 'missing)", "MISSING"),
+            ("(type (setq f (open ok \"r\")))", "FILE"),
+            ("(read-line f)", "\"x\""),
+            ("(close f)", "nil"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        // A bad mode or a non-string name is still an error.
+        assert!(eval("(open ok \"x\")").starts_with("ERR"));
+        assert!(eval("(open 5 \"r\")").starts_with("ERR"));
+        let _ = std::fs::remove_file(&existing);
+    }
+
+    #[test]
     fn test_geometry_math() {
         let mut env = create_default_env();
         let code = r#"

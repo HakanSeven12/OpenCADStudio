@@ -221,20 +221,15 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "mode string (\"r\", \"w\", \"a\")", actual: other.to_string() }),
         };
 
-        let stream = match mode.as_str() {
-            "r" => {
-                let file = File::open(filename).map_err(|e| LispError::Io(format!("Failed to open '{}' for reading: {}", filename, e)))?;
-                FileStream::Reader(BufReader::new(file))
-            }
-            "w" => {
-                let file = File::create(filename).map_err(|e| LispError::Io(format!("Failed to create '{}' for writing: {}", filename, e)))?;
-                FileStream::Writer(file)
-            }
-            "a" => {
-                let file = OpenOptions::new().create(true).append(true).open(filename).map_err(|e| LispError::Io(format!("Failed to open '{}' for append: {}", filename, e)))?;
-                FileStream::Writer(file)
-            }
+        let opened = match mode.as_str() {
+            "r" => File::open(filename).map(|file| FileStream::Reader(BufReader::new(file))),
+            "w" => File::create(filename).map(FileStream::Writer),
+            "a" => OpenOptions::new().create(true).append(true).open(filename).map(FileStream::Writer),
             other => return Err(LispError::Eval(format!("Unknown open mode: '{}' (must be \"r\", \"w\", or \"a\")", other))),
+        };
+        // A file that cannot be opened (missing, missing folder, no access) gives nil.
+        let Ok(stream) = opened else {
+            return Ok(Value::Nil);
         };
 
         let fd = NEXT_FD.fetch_add(1, Ordering::SeqCst);

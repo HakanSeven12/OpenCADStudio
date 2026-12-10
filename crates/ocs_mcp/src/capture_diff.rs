@@ -4,8 +4,9 @@
 //!
 //! Decoded images are cached by content hash: threshold sweeps and
 //! repeated comparisons of the same pair would otherwise re-decode both
-//! PNGs on every call. The cache is bounded oldest-first; a hash is a
-//! content hash, so a hit is the same picture by construction.
+//! PNGs on every call. The cache is bounded oldest-first by entry count
+//! and by decoded bytes (16 full-size captures are ~1 GiB of pixels);
+//! a hash is a content hash, so a hit is the same picture by construction.
 
 use crate::resources::CachedSnapshot;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -17,17 +18,36 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// How many decoded captures the cache holds.
 const MAX_DECODED_CACHE: usize = 16;
 
-type DecodedCache = (VecDeque<String>, HashMap<String, Arc<image::RgbaImage>>);
+/// Decoded-byte budget for the cache (256 MiB of RGBA pixels). The
+/// count cap alone would retain 16 × 4096×4096 captures ≈ 1 GiB even
+/// when the source PNGs are small.
+const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// (eviction order, hash → (image, decoded bytes), total decoded bytes)
+type DecodedCache = (VecDeque<String>, HashMap<String, (Arc<image::RgbaImage>, u64)>, u64);
 
 fn decoded_cache() -> &'static Mutex<DecodedCache> {
     static CACHE: OnceLock<Mutex<DecodedCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((VecDeque::new(), HashMap::new())))
+    CACHE.get_or_init(|| Mutex::new((VecDeque::new(), HashMap::new(), 0)))
+}
+
+/// Evict oldest-first until both the entry count and the byte total fit.
+fn evict_decoded(cache: &mut DecodedCache, max_entries: usize, max_bytes: u64) {
+    let (order, entries, total) = cache;
+    while entries.len() > max_entries || *total > max_bytes {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        if let Some((_, bytes)) = entries.remove(&oldest) {
+            *total = total.saturating_sub(bytes);
+        }
+    }
 }
 
 pub(crate) fn decode_cached_rgba(snap: &CachedSnapshot) -> Result<Arc<image::RgbaImage>, String> {
     if !snap.hash.is_empty() {
         let cache = decoded_cache().lock().unwrap();
-        if let Some(image) = cache.1.get(&snap.hash) {
+        if let Some((image, _)) = cache.1.get(&snap.hash) {
             return Ok(Arc::clone(image));
         }
     }
@@ -37,17 +57,14 @@ pub(crate) fn decode_cached_rgba(snap: &CachedSnapshot) -> Result<Arc<image::Rgb
     let dyn_img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
         .or_else(|_| image::load_from_memory(&bytes))
         .map_err(|e| format!("Failed to parse PNG for capture '{}': {e}", snap.hash))?;
+    let decoded_bytes = u64::from(dyn_img.width()) * u64::from(dyn_img.height()) * 4;
     let image = Arc::new(dyn_img.to_rgba8());
     if !snap.hash.is_empty() {
         let mut cache = decoded_cache().lock().unwrap();
         cache.0.push_back(snap.hash.clone());
-        cache.1.insert(snap.hash.clone(), Arc::clone(&image));
-        while cache.0.len() > MAX_DECODED_CACHE {
-            let Some(oldest) = cache.0.pop_front() else {
-                break;
-            };
-            cache.1.remove(&oldest);
-        }
+        cache.1.insert(snap.hash.clone(), (Arc::clone(&image), decoded_bytes));
+        cache.2 += decoded_bytes;
+        evict_decoded(&mut cache, MAX_DECODED_CACHE, MAX_DECODED_BYTES);
     }
     Ok(image)
 }
@@ -336,6 +353,42 @@ pub(crate) fn compare_cached_captures(
         }),
         diff_png,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(bytes: u64) -> (Arc<image::RgbaImage>, u64) {
+        (Arc::new(image::RgbaImage::new(1, 1)), bytes)
+    }
+
+    #[test]
+    fn eviction_respects_the_byte_budget_oldest_first() {
+        let mut cache: DecodedCache = (
+            VecDeque::from(["a".to_string(), "b".to_string(), "c".to_string()]),
+            HashMap::from([
+                ("a".to_string(), entry(100)),
+                ("b".to_string(), entry(100)),
+                ("c".to_string(), entry(100)),
+            ]),
+            300,
+        );
+        // Byte budget: 300 -> 200 drops only the oldest.
+        evict_decoded(&mut cache, 16, 250);
+        assert!(!cache.1.contains_key("a"));
+        assert_eq!(cache.2, 200);
+        // Entry budget then trims to the newest one.
+        evict_decoded(&mut cache, 1, u64::MAX);
+        assert_eq!(cache.1.len(), 1);
+        assert!(cache.1.contains_key("c"));
+        assert_eq!(cache.2, 100);
+        // An over-budget single entry evicts itself (callers hold their
+        // own Arc, so the just-decoded image stays usable).
+        evict_decoded(&mut cache, 16, 50);
+        assert!(cache.1.is_empty());
+        assert_eq!(cache.2, 0);
+    }
 }
 
 

@@ -18,6 +18,8 @@
 | **Plot options** | Plot in background, object lineweights, plot transparency, plot with plot styles, paper space last, hide paper space objects, merge overlapping lines, plot stamp. |
 | **Orientation** | Portrait or landscape, and **Plot upside-down**. |
 
+The plot offset and the sizes of a custom paper are in the paper unit of the page setup: `1in` converts, and `=10/4` is 2.5. A box whose text does not read shows a red edge. The scale of `MULTIPLOT` reads `1:100` or one factor, and each number takes arithmetic (`1:=2*50`).
+
 **Preview** shows the result on the sheet before you print. **Save changes to layout** keeps the settings with the layout.
 
 When **What to plot** is **Layout**, Studio applies any saved X and Y plot

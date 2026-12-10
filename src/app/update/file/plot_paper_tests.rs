@@ -5,6 +5,7 @@ use crate::ui::window::plot::PlotDlgMsg;
 use crate::ui::messages::LayoutMsg;
 
 mod geopdf;
+mod typed_units;
 
 /// A Model plot resolves top-level fills against the white sheet, not the
 /// dark screen: colour 7 and ByBlock fills used to plot white, and a

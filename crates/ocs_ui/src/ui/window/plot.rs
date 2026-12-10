@@ -492,7 +492,8 @@ impl CustomPaperDraft {
 
     /// The sheet the fields describe, or the reason they do not describe one.
     pub fn build(&self) -> Result<CustomPaper, CustomPaperError> {
-        let number = |text: &str| text.trim().replace(',', ".").parse::<f64>().ok();
+        // A plain number is in the sheet's unit; a unit name converts.
+        let number = |text: &str| self.units().read(text);
         let (Some(width), Some(height)) = (number(&self.width), number(&self.height)) else {
             return Err(CustomPaperError::Size);
         };
@@ -949,31 +950,19 @@ fn drop_row_enabled<'a>(
     )
 }
 
-/// A `label : text field` row.
-fn field_row<'a>(
+/// A `label : number field` row whose text reads as `kind`.
+fn number_row<'a>(
     label: Cow<'static, str>,
     value: &'a str,
-    ctor: fn(String) -> PlotDlgMsg,
-    width: u16,
-) -> Element<'a, Message> {
-    form::labeled_field(
-        label,
-        value,
-        move |s| Message::Plot(PlotMsg::Dlg(ctor(s))),
-        width as f32,
-    )
-}
-
-fn field_row_enabled<'a>(
-    label: Cow<'static, str>,
-    value: &'a str,
+    kind: crate::entities::entry::EntryKind,
     ctor: fn(String) -> PlotDlgMsg,
     width: u16,
     enabled: bool,
 ) -> Element<'a, Message> {
-    form::labeled_field_enabled(
+    form::labeled_number_field_enabled(
         label,
         value,
+        kind,
         move |s| Message::Plot(PlotMsg::Dlg(ctor(s))),
         width as f32,
         enabled,
@@ -1063,12 +1052,18 @@ fn page_setup_import_chooser<'a>(
 /// The custom-scale row: `Custom: [paper] mm = [drawing] units`. Editing
 /// either side replaces the picked scale with the typed ratio.
 fn custom_scale_row<'a>(s: &'a PlotDialogState, enabled: bool) -> Element<'a, Message> {
-    let field = |value: &'a str, ctor: fn(String) -> PlotDlgMsg| {
-        let mut input = text_input("", value).size(11).padding([3, 6]).width(58);
-        if enabled {
-            input = input.on_input(move |v| Message::Plot(PlotMsg::Dlg(ctor(v))));
+    // Each side of the ratio is a factor: arithmetic (`=1/4`), no unit name.
+    let field = |value: &'a str, ctor: fn(String) -> PlotDlgMsg| -> Element<'a, Message> {
+        let input = text_input("", value).size(11).padding([3, 6]).width(58);
+        if !enabled {
+            return input.into();
         }
-        input
+        crate::ui::style::panel_look::number_checked(
+            input.on_input(move |v| Message::Plot(PlotMsg::Dlg(ctor(v)))),
+            value,
+            crate::entities::entry::EntryKind::Scalar,
+            text_input::default,
+        )
     };
     let unit = match s.paper_units {
         PaperUnits::Inches => t!("Inches"),
@@ -1227,14 +1222,23 @@ fn custom_paper_editor<'a>(draft: &'a CustomPaperDraft, width: Length) -> Elemen
     }));
     const SIDE_LABEL: f32 = 52.0;
     const NUMBER: f32 = 64.0;
+    let kind = draft.units().entry_kind();
     let dimension =
         |label: Cow<'static, str>, value: &'a str, ctor: fn(String) -> CustomPaperMsg| {
-            form::labeled_field_compact(label, value, move |v| msg(ctor(v)), SIDE_LABEL, NUMBER)
+            form::labeled_number_compact(
+                label,
+                value,
+                kind,
+                move |v| msg(ctor(v)),
+                SIDE_LABEL,
+                NUMBER,
+            )
         };
     let margin = |label: Cow<'static, str>, side: MarginSide, index: usize| {
-        form::labeled_field_compact(
+        form::labeled_number_compact(
             label,
             &draft.margins[index],
+            kind,
             move |v| msg(CustomPaperMsg::Margin(side, v)),
             SIDE_LABEL,
             NUMBER,
@@ -1656,7 +1660,14 @@ pub fn view_window(
         }
     } else {
         row![
-            field_row(t!("Copies"), &s.copies, PlotDlgMsg::Copies, 60),
+            number_row(
+                t!("Copies"),
+                &s.copies,
+                crate::entities::entry::EntryKind::Count,
+                PlotDlgMsg::Copies,
+                60,
+                true
+            ),
             Space::new().width(Length::Fill),
             button(text(t!("Properties…")).size(11))
                 .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterProperties)))
@@ -1783,16 +1794,18 @@ pub fn view_window(
             area_row,
             section_label(t!("Plot offset")),
             column![
-                field_row_enabled(
+                number_row(
                     offset_x_label,
                     &s.offset_x,
+                    s.paper_units.entry_kind(),
                     PlotDlgMsg::OffsetX,
                     70,
                     common_area && !s.center
                 ),
-                field_row_enabled(
+                number_row(
                     offset_y_label,
                     &s.offset_y,
+                    s.paper_units.entry_kind(),
                     PlotDlgMsg::OffsetY,
                     70,
                     common_area && !s.center
@@ -2339,5 +2352,38 @@ impl PageSetupImportDraft {
         for entry in &mut self.setups {
             entry.2 = on;
         }
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    fn draft(inches: bool, width: &str, margin: &str) -> CustomPaperDraft {
+        CustomPaperDraft {
+            name: "Sheet".into(),
+            width: width.into(),
+            height: "=2*100".into(),
+            inches,
+            margins: [margin.into(), "0".into(), "0".into(), "0".into()],
+            error: None,
+        }
+    }
+
+    #[test]
+    fn a_custom_sheet_reads_its_sizes_in_its_own_unit() {
+        let paper = draft(false, "1in", "=3/2").build().expect("a sheet");
+        assert!((paper.width - 25.4).abs() < 1e-9, "{}", paper.width);
+        assert!((paper.height - 200.0).abs() < 1e-9);
+        assert!((paper.margins.left - 1.5).abs() < 1e-9);
+        // In an inch sheet a plain number is inches and a unit name converts.
+        let paper = draft(true, "11", "12.7mm").build().expect("a sheet");
+        assert!((paper.width - 11.0).abs() < 1e-9);
+        assert!((paper.margins.left - 0.5).abs() < 1e-9);
+        // An angle is not a size.
+        assert_eq!(
+            draft(false, "45d", "0").build().err(),
+            Some(CustomPaperError::Size)
+        );
     }
 }

@@ -838,26 +838,19 @@ impl OpenCADStudio {
     }
 }
 
+/// A scale typed as `paper:drawing` (`1:100`) or as one factor (`0.01`).
+/// Each number is a factor: arithmetic works (`1:=12*4`), a unit name does
+/// not.
 fn parse_scale_ratio(text: &str) -> Option<f64> {
-    let trimmed = text.trim().replace(',', ".");
-    if trimmed.is_empty() {
-        return None;
-    }
-    let ratio = if let Some((left, right)) = trimmed.split_once(':') {
-        let num: f64 = left.trim().parse().ok()?;
-        let den: f64 = right.trim().parse().ok()?;
-        if !num.is_finite() || !den.is_finite() || num <= 0.0 || den <= 0.0 {
-            return None;
-        }
-        num / den
-    } else {
-        let v: f64 = trimmed.parse().ok()?;
-        if !v.is_finite() || v <= 0.0 {
-            return None;
-        }
-        v
+    let factor = |text: &str| {
+        crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+            .ok()
+            .filter(|value| value.is_finite() && *value > 0.0)
     };
-    Some(ratio)
+    match text.split_once(':') {
+        Some((left, right)) => Some(factor(left)? / factor(right)?),
+        None => factor(text),
+    }
 }
 
 fn aabb_overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
@@ -1223,5 +1216,20 @@ mod tests {
         assert_eq!(app.active_modal, Some(ModalKind::MultiPlot));
         assert_eq!(app.multiplot.frames.len(), 2);
         assert_eq!(app.multiplot.sort_order, FrameSortOrder::Manual);
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::parse_scale_ratio;
+
+    #[test]
+    fn a_batch_plot_scale_reads_each_side_as_a_factor() {
+        assert_eq!(parse_scale_ratio("1:100"), Some(0.01));
+        assert_eq!(parse_scale_ratio("1:=2*50"), Some(0.01));
+        assert_eq!(parse_scale_ratio("=1/4"), Some(0.25));
+        assert_eq!(parse_scale_ratio("1:2m"), None);
+        assert_eq!(parse_scale_ratio("0:100"), None);
+        assert_eq!(parse_scale_ratio(""), None);
     }
 }

@@ -640,6 +640,10 @@ harness = false
 name = "clean_searchable_text"
 harness = false
 
+[[bench]]
+name = "layer_counts_hash"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

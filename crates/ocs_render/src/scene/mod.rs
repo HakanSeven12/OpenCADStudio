@@ -14759,12 +14759,34 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         block_uses: &[render_graph::BlockUse],
         normalized_layer: &str,
     ) -> u64 {
+        // Streaming twin of `normalize_name(name).hash(hasher)`: same
+        // upper-case rule as the document crate's `normalize_name`, written
+        // char-by-char so no String is allocated per name (linetypes,
+        // styles and block names were allocated per entity per rebuild).
+        // Signature values differ from the allocating form; signatures are
+        // only equality-compared in-session and every producer switches
+        // together, so the partition is unchanged.
+        fn hash_normalized(hasher: &mut rustc_hash::FxHasher, name: &str) {
+            use std::hash::Hasher as _;
+            fn upper_case(c: char) -> char {
+                let mut upper = c.to_uppercase();
+                match (upper.next(), upper.next()) {
+                    (Some(u), None) if c.is_ascii() || !u.is_ascii() => u,
+                    _ => c,
+                }
+            }
+            let mut buf = [0u8; 4];
+            for ch in name.chars() {
+                hasher.write(upper_case(ch).encode_utf8(&mut buf).as_bytes());
+            }
+            hasher.write_u8(0xff);
+        }
         let mut hasher = rustc_hash::FxHasher::default();
         let common = entity.common();
         common.handle.hash(&mut hasher);
         common.owner_handle.hash(&mut hasher);
         normalized_layer.hash(&mut hasher);
-        normalize_name(&common.linetype).hash(&mut hasher);
+        hash_normalized(&mut hasher, &common.linetype);
 
         let category = match entity {
             EntityType::Point(_) => 1_u8,
@@ -14788,33 +14810,33 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
 
         for block_use in block_uses {
             block_use.block.hash(&mut hasher);
-            normalize_name(&block_use.insert.block_name).hash(&mut hasher);
+            hash_normalized(&mut hasher, &block_use.insert.block_name);
             block_use.role.hash(&mut hasher);
             block_use.scale_policy.hash(&mut hasher);
             block_use.active.hash(&mut hasher);
         }
 
         match entity {
-            EntityType::Text(text) => normalize_name(&text.style).hash(&mut hasher),
-            EntityType::MText(text) => normalize_name(&text.style).hash(&mut hasher),
+            EntityType::Text(text) => hash_normalized(&mut hasher, &text.style),
+            EntityType::MText(text) => hash_normalized(&mut hasher, &text.style),
             EntityType::AttributeDefinition(attribute) => {
-                normalize_name(&attribute.text_style).hash(&mut hasher)
+                hash_normalized(&mut hasher, &attribute.text_style)
             }
             EntityType::AttributeEntity(attribute) => {
-                normalize_name(&attribute.text_style).hash(&mut hasher)
+                hash_normalized(&mut hasher, &attribute.text_style)
             }
             EntityType::Insert(insert) => {
                 for attribute in &insert.attributes {
-                    normalize_name(&attribute.common.layer).hash(&mut hasher);
-                    normalize_name(&attribute.text_style).hash(&mut hasher);
+                    hash_normalized(&mut hasher, &attribute.common.layer);
+                    hash_normalized(&mut hasher, &attribute.text_style);
                 }
             }
             EntityType::Dimension(dimension) => {
-                normalize_name(&dimension.base().style_name).hash(&mut hasher)
+                hash_normalized(&mut hasher, &dimension.base().style_name)
             }
-            EntityType::Leader(leader) => normalize_name(&leader.dimension_style).hash(&mut hasher),
+            EntityType::Leader(leader) => hash_normalized(&mut hasher, &leader.dimension_style),
             EntityType::Tolerance(tolerance) => {
-                normalize_name(&tolerance.dimension_style_name).hash(&mut hasher)
+                hash_normalized(&mut hasher, &tolerance.dimension_style_name)
             }
             EntityType::Table(table) => {
                 table.table_style_handle.hash(&mut hasher);

@@ -563,6 +563,36 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// vl-file-rename fails (nil) when the target file already exists, as the
+    /// reference does, instead of replacing the target.
+    #[test]
+    fn vl_file_rename_does_not_replace_an_existing_file() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        let dir = std::env::temp_dir().join(format!("ocs-lisp-rename-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+        let d = dir.to_string_lossy().replace('\\', "/");
+        eval(&format!("(setq a \"{d}/a.txt\" b \"{d}/b.txt\" c \"{d}/c.txt\")"));
+        for (code, want) in [
+            ("(vl-file-rename a b)", "nil"),
+            ("(vl-file-rename a a)", "nil"),
+            // Both files are left as they were.
+            ("(vl-file-size a)", "2"),
+            ("(progn (setq f (open b \"r\") l (read-line f)) (close f) l)", "\"b\""),
+            // A target that does not exist is still renamed to.
+            ("(vl-file-rename a c)", "T"),
+            ("(list (vl-file-size a) (vl-file-size c))", "(nil 2)"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn test_geometry_math() {
         let mut env = create_default_env();

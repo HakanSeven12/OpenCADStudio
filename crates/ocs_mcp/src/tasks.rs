@@ -2,8 +2,9 @@
 //! in-memory store. Tasks are scoped to the MCP client that created them
 //! and expire after [`TASK_TTL_MS`].
 //!
-//! Known seam: `protocol::poll_task` currently re-issues the retained tool
-//! call with a zero wait to learn the outcome. When the bridge gains a
+//! `protocol::poll_task` polls single-op execute tasks directly by
+//! request id (`task_operation_request`); batch/capture/read tasks still
+//! re-issue the retained call with a zero wait. When the bridge gains a
 //! completion-progress report (see the `bridge` module's transport trait),
 //! this store is where completion lands instead; the store itself does not
 //! need to change.

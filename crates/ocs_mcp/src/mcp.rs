@@ -88,7 +88,7 @@ pub(crate) use crate::protocol::{
     CACHE_TTL_MS, MODERN_PROTOCOL_VERSION, PROTOCOL_VERSION, RESOURCE_TTL_MS,
     answer_without_state, bridge_identity, error_result, handle_message_for, modern_request,
     poll_task, protocol_result, response, rpc_error, server_info, supports_tasks,
-    task_arguments, task_value, tool_result, unsupported_protocol, with_bridge_identity,
+    task_arguments, task_operation_request, task_value, tool_result, unsupported_protocol, with_bridge_identity,
 };
 #[cfg(test)]
 pub(crate) use crate::protocol::handle_message;
@@ -908,6 +908,108 @@ mod tests {
         let own = resources.of_client("stdio").unwrap();
         assert!(!own.tiles.contains_key(&first));
         assert!(own.tiles.contains_key(&second));
+    }
+
+    #[test]
+    fn task_operation_request_selects_only_pollable_execute_tasks() {
+        let task = |name: &str, arguments: Value| McpTask {
+            id: "t".into(),
+            name: name.into(),
+            arguments,
+            created_at: String::new(),
+            last_updated_at: String::new(),
+            result: None,
+            error: None,
+            cancelled: false,
+        };
+        // Facade execute: pollable by its envelope request_id.
+        assert_eq!(
+            task_operation_request(&task(
+                "ocs_execute",
+                json!({"request": {"op": "run", "request_id": "r1", "document_id": 3}}),
+            )),
+            Some(("r1".to_string(), Some(json!(3))))
+        );
+        // Facade batch: the bridge drives the steps, so polls re-issue.
+        assert_eq!(
+            task_operation_request(&task(
+                "ocs_execute",
+                json!({"request": {"op": "batch", "request_id": "r1"}}),
+            )),
+            None
+        );
+        // Execute intent with the retained (possibly generated) id.
+        assert_eq!(
+            task_operation_request(&task("ocs_run", json!({"request_id": "r2"}))),
+            Some(("r2".to_string(), None))
+        );
+        // Capture/read intents and id-less execute intents fall back.
+        assert_eq!(task_operation_request(&task("ocs_render", json!({}))), None);
+        assert_eq!(
+            task_operation_request(&task("ocs_read", json!({"request_id": "r3"}))),
+            None
+        );
+        assert_eq!(
+            task_operation_request(&task("ocs_run", json!({"command": "LINE"}))),
+            None
+        );
+    }
+
+    #[test]
+    fn task_poll_fast_path_polls_the_operation_not_the_tool() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream
+                .write_all(b"{\"ok\":true,\"status\":\"completed\",\"request_id\":\"r1\",\"result\":{\"handles\":[\"2A\"]},\"state\":{\"document_id\":1,\"revision\":2}}\n")
+                .unwrap();
+            line
+        });
+        let mut clients = HashMap::new();
+        clients.insert(
+            "s1".to_string(),
+            GuiClient {
+                descriptor: Descriptor {
+                    session_id: "s1".into(),
+                    port,
+                    token: "t".into(),
+                    pid: None,
+                },
+                state: json!({"document_id": 1, "revision": 1}),
+                client_id: "test".into(),
+                batches: VecDeque::new(),
+                inflight: HashMap::new(),
+                dismissed: VecDeque::new(),
+            },
+        );
+        let mut task = stub_task("t-fast");
+        task.name = "ocs_execute".into();
+        task.arguments = json!({
+            "ocs_session_id": "s1",
+            "wait_seconds": 30,
+            "request": {"op": "run", "request_id": "r1", "document_id": 1, "cmd": "LINE 0,0 1,1"},
+        });
+        let polled = poll_task(
+            "stdio",
+            &mut task,
+            &mut clients,
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        );
+        assert_eq!(polled["status"], "completed");
+        assert_eq!(
+            task.result.as_ref().unwrap()["structuredContent"]["result"]["handles"],
+            json!(["2A"])
+        );
+        let sent: Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        assert_eq!(sent["op"], "operation", "poll must not re-issue the run");
+        assert_eq!(sent["request_id"], "r1");
+        assert_eq!(sent["document_id"], 1);
     }
 
     #[test]

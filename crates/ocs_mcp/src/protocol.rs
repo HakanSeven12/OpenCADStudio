@@ -4,12 +4,15 @@
 //! owns no session state; `server.rs` holds the state and feeds messages
 //! here, and transports never see protocol shapes.
 //!
-//! The task poll path re-issues the retained call with a zero wait (see
-//! `tasks.rs` module note); a bridge completion report can replace that
-//! without changing this layer's shapes.
+//! Task polls take an operation fast path for single-op execute tasks
+//! (one editor `operation` poll by request id, no re-validation or
+//! re-dispatch); batch and capture tasks fall back to re-issuing the
+//! retained call with a zero wait. A bridge completion report can replace
+//! both without changing this layer's shapes.
 
 use crate::catalog::{INSTRUCTIONS, available_tool_names, tool_definitions_cached, tool_schema_digest};
 use crate::error::CallError;
+use crate::bridge::{client, resolve_intent_session};
 use crate::guides::guide_resources;
 use crate::mcp::{GuiClient, call_tool_for, descriptors, normalize_intent_arguments, read_resource};
 use crate::pump::CancelPump;
@@ -168,6 +171,32 @@ pub(crate) fn task_value(task: &McpTask, status: &str) -> Value {
     value
 }
 
+/// The editor operation a task can poll directly, when the retained
+/// arguments carry one: facade `ocs_execute` calls (except `batch`, whose
+/// steps the bridge drives) and execute intent tools. Capture tools have
+/// no pollable operation id and read tools may not be running at all, so
+/// those return `None` and the poll re-issues the call instead.
+pub(crate) fn task_operation_request(task: &McpTask) -> Option<(String, Option<Value>)> {
+    if task.name == "ocs_execute" {
+        let request = &task.arguments["request"];
+        if request["op"].as_str() == Some("batch") {
+            return None;
+        }
+        let request_id = request["request_id"].as_str()?;
+        return Some((request_id.to_string(), request.get("document_id").cloned()));
+    }
+    if crate::mcp_intent::find_descriptor(&task.name)
+        .is_some_and(|descriptor| descriptor.kind == crate::mcp_intent::IntentKind::Execute)
+    {
+        let request_id = task.arguments["request_id"].as_str()?;
+        return Some((
+            request_id.to_string(),
+            task.arguments.get("document_id").cloned(),
+        ));
+    }
+    None
+}
+
 pub(crate) fn poll_task(
     client_id: &str,
     task: &mut McpTask,
@@ -192,11 +221,35 @@ pub(crate) fn poll_task(
         return task_value(task, "failed");
     }
     task.last_updated_at = iso8601_now();
-    let mut arguments = task.arguments.clone();
-    arguments["wait_seconds"] = Value::from(0);
-    // Task re-issues are server-driven with no client wait: no MCP id to
-    // match cancels against, and a cancel here only means "stop polling".
-    match call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None) {
+    // Fast path: poll the editor operation directly by request id. This
+    // skips re-validation and managed-mode re-guarding per poll; the
+    // operation lookup is read-only and names no file. Batch/capture/read
+    // tasks keep the re-issue path below, server-driven with no client
+    // wait: no MCP id to match cancels against, and a cancel here only
+    // means "stop polling".
+    let polled: Result<Value, CallError> = match task_operation_request(task) {
+        Some((request_id, document_id)) => {
+            match resolve_intent_session(&task.arguments, clients) {
+                Ok(session_id) => {
+                    let mut request = json!({"op": "operation", "request_id": request_id});
+                    if let Some(document_id) = document_id {
+                        request["document_id"] = document_id;
+                    }
+                    match client(clients, &session_id) {
+                        Ok(gui) => gui.request(request, 0.0, pump, None),
+                        Err(error) => Err(error),
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        None => {
+            let mut arguments = task.arguments.clone();
+            arguments["wait_seconds"] = Value::from(0);
+            call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None)
+        }
+    };
+    match polled {
         Ok(value) if matches!(value["status"].as_str(), Some("accepted" | "running")) => {
             task_value(task, "working")
         }
@@ -205,12 +258,12 @@ pub(crate) fn poll_task(
             task_value(task, "completed")
         }
         // Don't cache a cancel as failure: the client moved on, and the
-        // next poll simply re-issues.
+        // next poll simply re-issues (or re-polls the operation).
         Err(CallError::Cancelled) => task_value(task, "working"),
         Err(error) => {
             // Public code: the legacy -32000 range is grandfathered, and
             // new emissions stay out of it.
-            task.error = Some(json!({"code":-32603,"message":error.message()}));
+            task.error = Some(json!({"code": -32603, "message": error.message()}));
             task_value(task, "failed")
         }
     }

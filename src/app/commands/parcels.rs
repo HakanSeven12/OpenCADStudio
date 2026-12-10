@@ -999,13 +999,13 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = Some(Box::new(c));
     }
 
-    /// The tool `tool` again at `step` with what it has taken.
     /// A layout tool's message (measured: a warning box with OK).
     fn parcel_layout_notice(&mut self, message: &str) {
         self.palettes.traverse_notice = Some(("Parcel Layout Tools", message.to_string(), 1));
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
     }
 
+    /// The tool `tool` again at `step` with what it has taken.
     fn start_parcel_layout_at(&mut self, tool: Tool, step: Step, picks: Picks) {
         let i = self.active_tab;
         self.palettes.parcel_layout.current = Some(tool.keyword());

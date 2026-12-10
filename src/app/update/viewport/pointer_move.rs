@@ -1170,21 +1170,23 @@ impl OpenCADStudio {
                     .collect()
             };
             if let Some(action) = menu_action {
+                // Borrow the original for the read-only value probes; the
+                // single clone below is the candidate that gets edited.
                 let original = self
                     .grip_edit.grip_originals
                     .iter()
                     .find(|(handle, _)| *handle == grip.handle)
-                    .map(|(_, entity)| entity.clone());
+                    .map(|(_, entity)| entity);
                 if let Some(original) = original {
                     let value = crate::scene::view::dispatch::grip_menu_point_value(
-                        &original,
+                        original,
                         grip.grip_id,
                         action,
                         snapped,
                     );
                     if let Some(value) = value {
                         let origin_value = crate::scene::view::dispatch::grip_menu_point_value(
-                            &original,
+                            original,
                             grip.grip_id,
                             action,
                             grip.origin_world,
@@ -1209,7 +1211,7 @@ impl OpenCADStudio {
                             // flashing back to the drag-start geometry. The
                             // exact origin remains reachable when the cursor
                             // moves back there.
-                            if candidate != original || returns_to_origin {
+                            if candidate != *original || returns_to_origin {
                                 *current = candidate;
                             }
                         }

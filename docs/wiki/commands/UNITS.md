@@ -14,7 +14,7 @@ related: DDUNITS, DWGUNITS, UN
 | **Length › Precision** | 0 to 8 decimal places. For Architectural and Fractional it is the smallest fraction (1/2 to 1/256). Sets [`LUPREC`](LUPREC-System-Variable). |
 | **Angle › Type** | Decimal Degrees, Deg/Min/Sec, Grads, Radians or Surveyor's Units. Sets [`AUNITS`](AUNITS-System-Variable). |
 | **Angle › Precision** | 0 to 8 places. Sets [`AUPREC`](AUPREC-System-Variable). |
-| **Zero at … degrees** | The direction of angle zero. Sets [`ANGBASE`](ANGBASE-System-Variable). |
+| **Zero at … degrees** | The direction of angle zero. Sets [`ANGBASE`](ANGBASE-System-Variable). A plain number is degrees, whatever the angle unit; an angle unit name converts (`50g`), and arithmetic works (`=90/2`). |
 | **Positive angles run clockwise** | Measures angles clockwise instead of counterclockwise. Sets [`ANGDIR`](ANGDIR-System-Variable). |
 | **Insertion scale › Unit** | What one drawing unit measures (for example Millimeters). Blocks and drawings inserted from elsewhere are scaled by it; Unitless inserts them unscaled. Sets [`INSUNITS`](INSUNITS-System-Variable). |
 

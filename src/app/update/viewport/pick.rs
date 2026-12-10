@@ -363,11 +363,11 @@ impl OpenCADStudio {
 
     /// Parse and validate the dialog's magnitude without changing the drawing.
     pub(in crate::app) fn validate_point_size_input(&mut self) -> bool {
-        let valid = self
-            .point_ui.point_size_buf
-            .trim()
-            .parse::<f64>()
-            .is_ok_and(f64::is_finite);
+        let valid = crate::ui::style::point_style::read_size(
+            &self.point_ui.point_size_buf,
+            self.point_ui.point_size_relative,
+        )
+        .is_some();
         if !valid {
             self.command_line
                 .push_error(crate::t!("Point size must be a valid finite number.").as_ref());
@@ -378,14 +378,12 @@ impl OpenCADStudio {
     /// Commit the staged glyph and size together as one drawing undo step.
     /// Returns false on invalid text so OK can leave the dialog open for repair.
     pub(in crate::app) fn commit_point_style_dialog(&mut self) -> bool {
-        let Some(magnitude) = self
-            .point_ui.point_size_buf
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .map(f64::abs)
-        else {
+        // A percent of the screen when relative, else a length.
+        let Some(magnitude) = crate::ui::style::point_style::read_size(
+            &self.point_ui.point_size_buf,
+            self.point_ui.point_size_relative,
+        )
+        .map(f64::abs) else {
             self.command_line
                 .push_error(crate::t!("Point size must be a valid finite number.").as_ref());
             return false;

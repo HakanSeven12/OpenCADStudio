@@ -27,6 +27,27 @@ const SHAPES: [i16; 5] = [0, 1, 2, 3, 4];
 pub const GRID_COLUMNS: usize = SHAPES.len();
 pub const GRID_CELLS: usize = ENCLOSURES.len() * SHAPES.len();
 
+/// How the point size reads: a percent of the screen height (a factor)
+/// when relative, else a length in the drawing's unit.
+pub fn size_kind(relative: bool) -> crate::entities::entry::EntryKind {
+    if relative {
+        crate::entities::entry::EntryKind::Scalar
+    } else {
+        crate::entities::entry::LENGTH
+    }
+}
+
+/// The typed point size, read as [`size_kind`] says.
+pub fn read_size(text: &str, relative: bool) -> Option<f64> {
+    crate::entities::entry::parse_entry(text, size_kind(relative))
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
+fn size_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    field_style_with_radius(theme, status, 4.0)
+}
+
 /// The grid cell of `pdmode`; `None` for a value the grid does not show.
 pub fn grid_index(pdmode: i16) -> Option<usize> {
     let row = ENCLOSURES
@@ -158,12 +179,16 @@ pub fn view_window<'a>(
     let size_row = row![
         text(t!("Point Size:")).size(13),
         Space::new().width(10),
-        text_input("0", size_buf)
-            .on_input(|v0| Message::PointStyle(PointStyleMsg::SizeInput(v0)))
-            .on_submit(Message::PointStyle(PointStyleMsg::ApplySize))
-            .style(|theme, status| field_style_with_radius(theme, status, 4.0))
-            .size(13)
-            .width(110),
+        crate::ui::style::panel_look::number_checked(
+            text_input("0", size_buf)
+                .on_input(|v0| Message::PointStyle(PointStyleMsg::SizeInput(v0)))
+                .on_submit(Message::PointStyle(PointStyleMsg::ApplySize))
+                .size(13)
+                .width(110),
+            size_buf,
+            size_kind(relative),
+            size_field_style,
+        ),
         Space::new().width(6),
         text(if relative {
             Cow::Borrowed("%")

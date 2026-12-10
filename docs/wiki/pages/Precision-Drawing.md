@@ -111,7 +111,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 <img src="images/icons/status/ortho.svg" width="20" alt=""> **Ortho** (**F8**) keeps the cursor horizontal or vertical relative to the last point.
 
-<img src="images/icons/status/polar.svg" width="20" alt=""> **Polar tracking** (**F10**) shows alignment paths at set angle steps (every 15°, 30°, 45° and so on) and snaps the cursor to them. Set the step with `POLARANG` or on the **Polar Tracking** tab of `DSETTINGS`. Ortho and polar tracking turn each other off.
+<img src="images/icons/status/polar.svg" width="20" alt=""> **Polar tracking** (**F10**) shows alignment paths at set angle steps (every 15°, 30°, 45° and so on) and snaps the cursor to them. Set the step with `POLARANG` or on the **Polar Tracking** tab of `DSETTINGS`. Ortho and polar tracking turn each other off. A custom step typed in the status bar menu is in degrees, whatever the angle unit of the drawing; an angle unit name converts (`25g`).
 
 ## Grid and snap
 

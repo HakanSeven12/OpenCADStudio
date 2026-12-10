@@ -1470,9 +1470,14 @@ pub fn view_window<'a>(
                             ).style(crate::ui::style::panel_look::slider_style)
                             .step(1)
                             .width(120),
-                            text_input("60", zoom_factor_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
-                                .on_input(|v0| Message::Options(OptionsMsg::ZoomFactorInputChanged(v0)))
-                                .width(52),
+                            crate::ui::style::panel_look::number_checked(
+                                text_input("60", zoom_factor_input).size(13).padding([6, 10])
+                                    .on_input(|v0| Message::Options(OptionsMsg::ZoomFactorInputChanged(v0)))
+                                    .width(52),
+                                zoom_factor_input,
+                                crate::entities::entry::EntryKind::Count,
+                                crate::ui::style::panel_look::input_style,
+                            ),
                             ss::value_text(crate::tf!(
                                 "{:.1}% a notch",
                                 crate::ui::prefs::zoom_notch_percent(prefs.zoom_factor)
@@ -1790,9 +1795,14 @@ pub fn view_window<'a>(
                     Setting::new(
                         crate::t!("Drafting rotation"),
                         row![
-                            text_input("0", snap_angle_input).style(crate::ui::style::panel_look::input_style).size(13).padding([6, 10])
-                                .on_input(|v0| Message::Snap(SnapMsg::AngleInputChanged(v0)))
-                                .width(110),
+                            crate::ui::style::panel_look::number_checked(
+                                text_input("0", snap_angle_input).size(13).padding([6, 10])
+                                    .on_input(|v0| Message::Snap(SnapMsg::AngleInputChanged(v0)))
+                                    .width(110),
+                                snap_angle_input,
+                                crate::entities::entry::EntryKind::Angle,
+                                crate::ui::style::panel_look::input_style,
+                            ),
                             ss::value_text(crate::t!("degrees")),
                         ]
                         .spacing(8)

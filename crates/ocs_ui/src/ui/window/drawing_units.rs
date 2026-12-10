@@ -200,12 +200,19 @@ pub fn view_window<'a>(
             precision_row(state.angular_precision, false, Field::AngularPrecision),
             row![
                 text(t!("Zero at")).size(11).style(muted).width(78),
-                iced::widget::text_input("0", &state.base_angle)
-                    .style(pl::input_style)
-                    .on_input(|value| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::BaseAngle(value))))
-                    .size(12)
-                    .padding([3, 6])
-                    .width(Length::Fixed(80.0)),
+                // The base angle box is in degrees; an angle unit name converts.
+                pl::number_checked(
+                    iced::widget::text_input("0", &state.base_angle)
+                        .on_input(|value| Message::DrawingUnits(DrawingUnitsMsg::Field(
+                            Field::BaseAngle(value)
+                        )))
+                        .size(12)
+                        .padding([3, 6])
+                        .width(Length::Fixed(80.0)),
+                    &state.base_angle,
+                    crate::entities::entry::EntryKind::Angle,
+                    pl::input_style,
+                ),
                 text(t!("degrees")).size(11).style(muted),
             ]
             .spacing(8)
@@ -310,10 +317,7 @@ fn with_context(state: &State, body: impl FnOnce() -> String) -> String {
         luprec: state.linear_precision,
         aunits: state.angular_format,
         auprec: state.angular_precision,
-        angbase: state
-            .base_angle
-            .trim()
-            .parse::<f64>()
+        angbase: crate::entities::common::parse_typed_degrees(&state.base_angle)
             .unwrap_or(0.0)
             .to_radians(),
         angdir_cw: state.clockwise,

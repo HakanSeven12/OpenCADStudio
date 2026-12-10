@@ -231,16 +231,17 @@ impl PointSettingsWindow {
     /// not read names the error.
     pub fn settings(&self) -> Result<PointCreationSettings, String> {
         let mut s = self.settings.clone();
+        // A point number is a whole number (`=100+5`); the elevation is a
+        // length in the drawing's unit.
         let number = |e: Entry| -> Result<u32, String> {
-            self.text(e).trim().parse::<u32>().map_err(|_| t!("Requires an integer value.").into_owned())
+            crate::entities::common::parse_typed_count(self.text(e))
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| t!("Requires an integer value.").into_owned())
         };
-        s.default_elevation = self
-            .text(Entry::DefaultElevation)
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or_else(|| t!("Requires numeric value.").into_owned())?;
+        s.default_elevation =
+            crate::entities::common::parse_typed_length(self.text(Entry::DefaultElevation))
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| t!("Requires numeric value.").into_owned())?;
         s.default_description = self.text(Entry::DefaultDescription).to_string();
         s.point_group_name_template = self.text(Entry::GroupTemplate).to_string();
         s.point_name_template = self.text(Entry::PointTemplate).to_string();
@@ -299,7 +300,26 @@ fn choice<'a>(w: &'a PointSettingsWindow, c: Choice) -> Element<'a, Message> {
 }
 
 fn entry<'a>(w: &'a PointSettingsWindow, e: Entry) -> Element<'a, Message> {
-    text_input("", w.text(e)).size(12).padding([4, 8]).width(Fill).style(field_style).on_input(move |s| msg(PointSettingsMsg::Text(e, s))).into()
+    let input = text_input("", w.text(e))
+        .size(12)
+        .padding([4, 8])
+        .width(Fill)
+        .on_input(move |s| msg(PointSettingsMsg::Text(e, s)));
+    // The elevation is a length and the point numbers whole numbers: those
+    // boxes show the check of the shared number field.
+    let kind = match e {
+        Entry::DefaultElevation => Some(crate::entities::entry::LENGTH),
+        Entry::NextNumber | Entry::NumberOffset | Entry::StartNumber => {
+            Some(crate::entities::entry::EntryKind::Count)
+        }
+        _ => None,
+    };
+    match kind {
+        Some(kind) => {
+            crate::ui::style::panel_look::number_checked(input, w.text(e), kind, field_style)
+        }
+        None => input.style(field_style).into(),
+    }
 }
 
 fn read_only<'a>(value: &str) -> Element<'a, Message> {
@@ -409,4 +429,36 @@ pub fn view<'a>(w: &'a PointSettingsWindow, sizing: crate::ui::modal::ModalSizin
         .align_y(iced::Center),
     );
     body.padding([10, 12]).width(sizing.width).height(Fill).into()
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{Entry, PointSettingsWindow};
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use document::classes::civil::PointCreationSettings;
+
+    #[test]
+    fn the_elevation_is_a_length_and_a_point_number_a_whole_number() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let mut window = PointSettingsWindow::new(
+            PointCreationSettings::default(),
+            Vec::new(),
+            String::new(),
+            String::new(),
+        );
+        window.set_text(Entry::DefaultElevation, "1cm".into());
+        window.set_text(Entry::NextNumber, "=100+5".into());
+        let read = window.settings();
+        window.set_text(Entry::NextNumber, "2.5".into());
+        let refused = window.settings();
+        set_unit_context(saved);
+        let settings = read.expect("the settings read");
+        assert!((settings.default_elevation - 10.0).abs() < 1e-9);
+        assert_eq!(settings.next_point_number, 105);
+        assert!(refused.is_err(), "a fraction of a point number is refused");
+    }
 }

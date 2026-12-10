@@ -37,17 +37,23 @@
 //   target names, whatever the rows it changed (P15).
 //
 // The row forms write through the collection's own served write, the same
-// write a direct request's `set` op takes for the collection: a `SetWhere`
-// writes the collection as the walk resolved it with the matched rows'
-// values patched, an `InsertRows` as the walk resolved it with one row
-// appended, and a `RemoveRows` as the walk resolved it without the matched
-// rows. The op's own judge then checks the whole write the way it checks a
+// write a direct request's `set` op takes for the collection, and they
+// compose: the run keeps, per collection the recipe writes, the rows as the
+// steps applied so far left them and plans each later row step's change on
+// that state — the plan's own snapshot when no earlier step wrote the
+// collection — while every selector's membership stays the one the plan
+// resolved, so an earlier step's appended or removed row is not lost when a
+// later step writes the list again (P14). A `SetWhere` patches its matched
+// rows in place, an `InsertRows` appends its one row, and a `RemoveRows`
+// keeps the rows its selector did not match. The op's own judge then checks
+// the whole write the way it checks a
 // direct request's, so a row form serves exactly where the collection's
 // write route serves and refuses where it refuses (`UnsupportedOp`, for a
 // kind whose rows this version's change op does not serve yet).
 
 use document::Handle;
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 
 use ocs_plugin_api::ops::{
     OpItemOutcome, OpItemResult, OpRequest, OpResponse, OpUndo, OpUndoMode, OpUndoStep,
@@ -128,6 +134,47 @@ struct ResolvedRows {
 struct PlannedRows {
     index: usize,
     resolved: ResolvedRows,
+}
+
+/// The rows one collection the recipe writes carries as the recipe's steps
+/// so far left it: beside each row the identity the plan's walk gave the
+/// snapshot's rows (their slot in the walk) or a later insert took (one past
+/// every identity so far), the rows themselves. Every selector's membership
+/// is the one the plan resolved; this state only carries what the steps so
+/// far added, removed and patched, in memory, before anything writes (P14).
+struct ComposedRows {
+    slots: Vec<usize>,
+    rows: Vec<Value>,
+    next_slot: usize,
+}
+
+impl ComposedRows {
+    /// The collection as the plan's snapshot left it: the rows in the walk's
+    /// order, each identity its slot in the walk.
+    fn of_snapshot(rows: Vec<Value>) -> Self {
+        let count = rows.len();
+        ComposedRows {
+            slots: (0..count).collect(),
+            rows,
+            next_slot: count,
+        }
+    }
+
+    /// The collection of a step-created object: no rows yet.
+    fn empty() -> Self {
+        ComposedRows {
+            slots: Vec::new(),
+            rows: Vec::new(),
+            next_slot: 0,
+        }
+    }
+}
+
+/// The key one collection's composed rows sit under: the object the recipe
+/// addresses and the path the collection writes through, the two names the
+/// write's item carries.
+fn composed_key(reference: &Value, collection: &str) -> String {
+    format!("{reference}\u{0}{collection}")
 }
 
 /// Runs one `Recipe`-kind command's recipe. `Err` answers the frame-level
@@ -249,6 +296,9 @@ pub(crate) fn run_recipe(
     writes::op_group_opened(Some(context.plugin_id), context.session);
     let steps_before = context.session.undo_stack_len();
     let mut bindings: Vec<Option<CreateBinding>> = (0..step_count).map(|_| None).collect();
+    // The rows each written collection carries as the steps so far left it,
+    // composed in memory; the requests write the composed list (P14).
+    let mut composed: HashMap<String, ComposedRows> = HashMap::new();
     let mut applied = 0usize;
     let mut failure: Option<(usize, String, String)> = None;
     let mut landed_step: Option<OpUndoStep> = None;
@@ -262,6 +312,7 @@ pub(crate) fn run_recipe(
             &label,
             &planned,
             revision_now,
+            &mut composed,
         );
         let request = match request {
             Ok(request) => request,
@@ -504,6 +555,7 @@ fn step_request(
     label: &str,
     planned: &[PlannedRows],
     expected_rev: u64,
+    composed: &mut HashMap<String, ComposedRows>,
 ) -> Result<Option<OpRequest>, String> {
     let results = |number: usize, field: RecipeResultField| -> Option<Value> {
         bindings
@@ -581,14 +633,25 @@ fn step_request(
             } else {
                 format!("/{}", set.path)
             };
-            let mut in_place: Vec<Value> = Vec::with_capacity(resolved.rows.len());
-            for (slot, row) in resolved.rows.iter().enumerate() {
-                if !resolved.matched_slots.contains(&slot) {
+            // The collection as the recipe's steps so far left it — the
+            // plan's snapshot when none wrote it — with the matched rows
+            // patched in place; a row an earlier step removed is out of the
+            // state and patches nothing.
+            let reference = address_of(target)?;
+            let state = composed
+                .entry(composed_key(&reference, &resolved.collection))
+                .or_insert_with(|| ComposedRows::of_snapshot(resolved.rows.clone()));
+            let mut slots: Vec<usize> = Vec::with_capacity(state.rows.len());
+            let mut in_place: Vec<Value> = Vec::with_capacity(state.rows.len());
+            for (slot, row) in state.slots.iter().zip(state.rows.iter()) {
+                if !resolved.matched_slots.contains(slot) {
+                    slots.push(*slot);
                     in_place.push(row.clone());
                     continue;
                 }
                 let mut row = row.clone();
                 if pointer.is_empty() {
+                    slots.push(*slot);
                     in_place.push(value.clone());
                     continue;
                 }
@@ -601,12 +664,15 @@ fn step_request(
                         ))
                     }
                 }
+                slots.push(*slot);
                 in_place.push(row);
             }
+            state.slots = slots;
+            state.rows = in_place;
             let item = json!({
-                "ref": address_of(target)?,
+                "ref": reference,
                 "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": resolved.collection, "value": in_place }],
+                "writes": [{ "op": "set", "path": resolved.collection, "value": state.rows.clone() }],
             });
             Ok(Some(request(op_id(step.op()), item)))
         }
@@ -616,41 +682,60 @@ fn step_request(
             value,
             ..
         } => {
-            // The row appends into the collection as the walk resolved it;
-            // the collection's own write route takes the whole list.
-            let resolved_rows = planned
+            // The row appends into the collection as the recipe's earlier
+            // steps left it — the plan's snapshot when none wrote it (a
+            // step-created object carries none) — and the collection's own
+            // write route takes the whole list.
+            let snapshot = planned
                 .iter()
                 .find(|planned| planned.index == index)
-                .map(|planned| planned.resolved.rows.clone())
-                .unwrap_or_default();
-            let mut rows = resolved_rows;
-            rows.push(resolve(value)?);
+                .map(|planned| planned.resolved.rows.clone());
+            let reference = address_of(target)?;
+            let row = resolve(value)?;
+            let state = composed
+                .entry(composed_key(&reference, path))
+                .or_insert_with(|| {
+                    snapshot.map_or_else(ComposedRows::empty, ComposedRows::of_snapshot)
+                });
+            state.slots.push(state.next_slot);
+            state.next_slot += 1;
+            state.rows.push(row);
             let item = json!({
-                "ref": address_of(target)?,
+                "ref": reference,
                 "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": path, "value": rows }],
+                "writes": [{ "op": "set", "path": path, "value": state.rows.clone() }],
             });
             Ok(Some(request(op_id(step.op()), item)))
         }
         RecipeStep::RemoveRows { target, path, .. } => {
-            // The rows the selector did not match stay; the collection's own
-            // write route takes the whole list.
+            // The rows the selector did not match stay in the collection as
+            // the recipe's earlier steps left it, the membership the plan
+            // resolved; the collection's own write route takes the whole
+            // list.
             let resolved = planned
                 .iter()
                 .find(|planned| planned.index == index)
                 .map(|planned| &planned.resolved)
                 .ok_or_else(|| "the selector's plan carried no rows".to_owned())?;
-            let kept: Vec<Value> = resolved
-                .rows
-                .iter()
-                .enumerate()
-                .filter(|(slot, _)| !resolved.matched_slots.contains(slot))
-                .map(|(_, row)| row.clone())
-                .collect();
+            let reference = address_of(target)?;
+            let state = composed
+                .entry(composed_key(&reference, &resolved.collection))
+                .or_insert_with(|| ComposedRows::of_snapshot(resolved.rows.clone()));
+            let mut kept_slots: Vec<usize> = Vec::with_capacity(state.rows.len());
+            let mut kept: Vec<Value> = Vec::with_capacity(state.rows.len());
+            for (slot, row) in state.slots.iter().zip(state.rows.iter()) {
+                if resolved.matched_slots.contains(slot) {
+                    continue;
+                }
+                kept_slots.push(*slot);
+                kept.push(row.clone());
+            }
+            state.slots = kept_slots;
+            state.rows = kept;
             let item = json!({
-                "ref": address_of(target)?,
+                "ref": reference,
                 "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": path, "value": kept }],
+                "writes": [{ "op": "set", "path": path, "value": state.rows.clone() }],
             });
             Ok(Some(request(op_id(step.op()), item)))
         }
@@ -934,8 +1019,9 @@ mod tests {
         let members_with_insert = group_members(&mut app, tab, group);
         assert_eq!(
             members_with_insert,
-            vec![10],
-            "the removal's own set write is the plan's resolved membership with 12 out"
+            vec![10, 77],
+            "the removal composes on the rows the insert left: the row the plan \
+             matched out, the inserted row in"
         );
 
         // Without the insert, the same remove resolves to the same
@@ -959,7 +1045,172 @@ mod tests {
         assert_eq!(applied_summary(&response)["applied"], 1, "{response:?}");
         let members_without_insert = group_members(&mut app, tab, group);
         assert_eq!(members_without_insert, vec![10]);
-        assert_eq!(members_with_insert, members_without_insert);
+        // The insert's row is in the list the composed steps wrote, and out
+        // of the run that carried no insert: the two runs differ.
+        assert_ne!(members_with_insert, members_without_insert);
+    }
+
+    // ------------------------------------------------- composed row steps
+
+    /// The check's probe: a later row step composes on the rows the
+    /// collection carries after the recipe's earlier steps, so an
+    /// `InsertRows` that appends member 77 and the `RemoveRows` whose
+    /// membership the plan resolved before it leave `[10, 77]` — the match
+    /// out, the inserted row in — and the two steps apply; and a recipe one
+    /// of whose later steps refuses when it runs still rolls back whole,
+    /// writes nothing of its composed steps and lands no undo step.
+    #[test]
+    fn row_steps_compose_the_collection_the_earlier_steps_left() {
+        use document::classes::civil as c3d;
+        use document::types::Vector3;
+        let insert_step = serde_json::json!({
+            "op": "InsertRows", "kind": "point_group", "ref": "$args.group",
+            "expected_rev": "$args.group_rev", "path": "/civil/point_numbers",
+            "value": 77 });
+        let remove_step = serde_json::json!({
+            "op": "RemoveRows", "kind": "point_group", "ref": "$args.group",
+            "expected_rev": "$args.group_rev", "path": "/civil/point_numbers",
+            "where": { "path": "/civil/point_numbers", "eq": 12 } });
+        // The inserted member is a point the drawing carries (the member
+        // route resolves through the whole-list set, whose own judge checks
+        // every member exists).
+        let (mut app, _points, group) = document_with_points();
+        let tab = app.active_tab;
+        {
+            let doc = &mut app.tabs[tab].scene.session.document;
+            c3d::add_cogo_point(
+                doc,
+                Some(77),
+                Vector3::new(80.0, 0.0, 2.0),
+                None,
+                None,
+                None,
+            )
+            .expect("the probe's third point");
+        }
+        let args = serde_json::json!({
+            "group": handle_ref(group),
+            "group_rev": HostSession::new(&mut app, tab).revision(),
+        });
+        let response = run(
+            &mut app,
+            &declarations(serde_json::json!([recipe_command(
+                "test.compose",
+                serde_json::json!([insert_step, remove_step]),
+                points_schema(),
+            )])),
+            "test.compose",
+            &args,
+        );
+        assert_eq!(applied_summary(&response)["steps"], 2, "{response:?}");
+        assert_eq!(applied_summary(&response)["applied"], 2, "{response:?}");
+        assert_eq!(
+            group_members(&mut app, tab, group),
+            vec![10, 77],
+            "the removal composes on the rows the earlier insert left"
+        );
+
+        // The same two composed steps and then a set that refuses when it
+        // runs (the matched row carries no field at the set's row-relative
+        // path): the run rolls back whole.
+        let refusing_set = serde_json::json!({
+            "op": "SetWhere", "kind": "point_group", "ref": "$args.group",
+            "expected_rev": "$args.group_rev",
+            "where": { "path": "/civil/point_numbers", "eq": 10 },
+            "set": { "path": "depth", "value": 0 } });
+        let (mut app, _points, group) = document_with_points();
+        let tab = app.active_tab;
+        {
+            let doc = &mut app.tabs[tab].scene.session.document;
+            c3d::add_cogo_point(
+                doc,
+                Some(77),
+                Vector3::new(80.0, 0.0, 2.0),
+                None,
+                None,
+                None,
+            )
+            .expect("the probe's third point");
+        }
+        let stack_before = HostSession::new(&mut app, tab).undo_stack_len();
+        let args = serde_json::json!({
+            "group": handle_ref(group),
+            "group_rev": HostSession::new(&mut app, tab).revision(),
+        });
+        let response = run(
+            &mut app,
+            &declarations(serde_json::json!([recipe_command(
+                "test.compose",
+                serde_json::json!([insert_step, remove_step, refusing_set]),
+                points_schema(),
+            )])),
+            "test.compose",
+            &args,
+        );
+        assert_eq!(refused_code(&response), "RecipeRefused");
+        assert!(response.undo_step.is_none(), "a rolled-back run lands no undo step");
+        assert_eq!(
+            group_members(&mut app, tab, group),
+            vec![10, 12],
+            "the run's own rollback wrote nothing of the composed steps"
+        );
+        assert_eq!(
+            HostSession::new(&mut app, tab).undo_stack_len(),
+            stack_before,
+            "the undo stack holds no step of the rolled-back run"
+        );
+    }
+
+    /// A selector resolved before anything writes matches none of the rows a
+    /// recipe's earlier step inserted: the appended member 77 survives the
+    /// `RemoveRows` whose membership the plan resolved before the insert
+    /// carried it, and the insert itself stands.
+    #[test]
+    fn a_selector_does_not_match_the_row_an_earlier_step_inserted() {
+        use document::classes::civil as c3d;
+        use document::types::Vector3;
+        let insert_step = serde_json::json!({
+            "op": "InsertRows", "kind": "point_group", "ref": "$args.group",
+            "expected_rev": "$args.group_rev", "path": "/civil/point_numbers",
+            "value": 77 });
+        let remove_step = serde_json::json!({
+            "op": "RemoveRows", "kind": "point_group", "ref": "$args.group",
+            "expected_rev": "$args.group_rev", "path": "/civil/point_numbers",
+            "where": { "path": "/civil/point_numbers", "eq": 77 } });
+        let (mut app, _points, group) = document_with_points();
+        let tab = app.active_tab;
+        {
+            let doc = &mut app.tabs[tab].scene.session.document;
+            c3d::add_cogo_point(
+                doc,
+                Some(77),
+                Vector3::new(80.0, 0.0, 2.0),
+                None,
+                None,
+                None,
+            )
+            .expect("the probe's third point");
+        }
+        let args = serde_json::json!({
+            "group": handle_ref(group),
+            "group_rev": HostSession::new(&mut app, tab).revision(),
+        });
+        let response = run(
+            &mut app,
+            &declarations(serde_json::json!([recipe_command(
+                "test.insert_outside",
+                serde_json::json!([insert_step, remove_step]),
+                points_schema(),
+            )])),
+            "test.insert_outside",
+            &args,
+        );
+        assert_eq!(applied_summary(&response)["applied"], 2, "{response:?}");
+        assert_eq!(
+            group_members(&mut app, tab, group),
+            vec![10, 12, 77],
+            "the removal's membership was resolved before the insert carried the row in"
+        );
     }
 
     // ------------------------------------------------------------------ P15

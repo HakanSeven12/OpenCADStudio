@@ -21,6 +21,7 @@ pub(crate) mod bridge;
 pub(crate) mod capture;
 pub(crate) mod capture_diff;
 pub(crate) mod catalog;
+pub(crate) mod config;
 pub(crate) mod error;
 pub(crate) mod guides;
 pub(crate) mod platform;

@@ -13,6 +13,7 @@
 
 use crate::agent_sync::sync_agent_tool_schemas;
 use crate::bridge::GuiClient;
+use crate::config::McpConfig;
 use crate::protocol::{handle_message_for, rpc_error};
 use crate::pump::{CancelPump, Inbound, NotificationHub, write_stdout_line};
 use crate::resources::ResourceStore;
@@ -38,6 +39,7 @@ pub(crate) struct TransportPolicy {
 
 /// All mutable server state, owned by the loop thread.
 pub(crate) struct Server {
+    pub(crate) config: McpConfig,
     pub(crate) clients: HashMap<String, GuiClient>,
     pub(crate) tasks: TaskStore,
     pub(crate) resources: ResourceStore,
@@ -45,8 +47,13 @@ pub(crate) struct Server {
 }
 
 impl Server {
-    pub(crate) fn new(rx: Receiver<Result<Inbound, String>>, hub: NotificationHub) -> Server {
+    pub(crate) fn new(
+        rx: Receiver<Result<Inbound, String>>,
+        hub: NotificationHub,
+        config: McpConfig,
+    ) -> Server {
         Server {
+            config,
             clients: HashMap::new(),
             tasks: TaskStore::default(),
             resources: ResourceStore::default(),
@@ -67,6 +74,7 @@ impl Server {
             &mut self.clients,
             &mut self.tasks,
             &mut self.resources,
+            &self.config,
             &mut self.pump,
         )
     }
@@ -134,7 +142,7 @@ pub(crate) fn serve_messages(
     policy: TransportPolicy,
     hub: NotificationHub,
 ) {
-    let mut server = Server::new(rx, hub);
+    let mut server = Server::new(rx, hub, McpConfig::snapshot());
     if policy.schema_sync && schema_sync_enabled() && sync_agent_tool_schemas() {
         eprintln!("MCP agent schemas synchronized");
         if policy.exit_on_rebuild {

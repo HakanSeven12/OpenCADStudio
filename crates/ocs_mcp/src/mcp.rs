@@ -16,7 +16,7 @@
 #![allow(unused_imports)]
 
 pub use crate::agent_sync::sync_agent_tool_schemas;
-pub use crate::bridge::{set_headless, set_headless_read_only};
+pub use crate::config::{set_headless, set_headless_read_only};
 pub use crate::catalog::{INSTRUCTIONS, tool_definitions};
 pub use crate::server::run;
 
@@ -47,7 +47,7 @@ pub(crate) use crate::platform::pid_alive;
 #[cfg(test)]
 pub(crate) use crate::bridge::{
     BatchExecution, Descriptor, MAX_REQUEST, MAX_RESPONSE, adopt_refreshed_state,
-    batch_result, cached_batch_result, claim_pid_alive, exchange, headless,
+    batch_result, cached_batch_result, claim_pid_alive, exchange,
     hydrate_batch_steps_file, insert_default, launch_args, log_file, now_unix_secs,
     read_startup_lock_at, refresh_client_states, release_startup_lock,
     resolve_batch_step, resolve_intent_session, select_session_candidate, sessions,
@@ -62,6 +62,7 @@ pub(crate) use crate::capture::{
     spatial_world_bounds,
 };
 #[cfg(test)]
+pub(crate) use crate::config::McpConfig;
 pub(crate) use crate::capture_diff::{
     CompareCapturesOptions, compare_cached_captures, decode_cached_rgba,
 };
@@ -583,7 +584,7 @@ mod tests {
         clients.insert("session-1".into(), client("session-1"));
 
         let normalized =
-            normalize_intent_arguments("ocs_run", &json!({"command":"LINE"}), &clients).unwrap();
+            normalize_intent_arguments("ocs_run", &json!({"command":"LINE"}), &clients, &McpConfig::snapshot()).unwrap();
         assert_eq!(normalized["ocs_session_id"], "session-1");
         let request_id = normalized["request_id"].as_str().unwrap();
         let descriptor = crate::mcp_intent::find_descriptor("ocs_run").unwrap();
@@ -601,7 +602,7 @@ mod tests {
             &json!({"status":"running","request_id":request_id}),
         );
         clients.insert("session-2".into(), client("session-2"));
-        let mut poll = normalize_intent_arguments("ocs_run", &retained, &clients).unwrap();
+        let mut poll = normalize_intent_arguments("ocs_run", &retained, &clients, &McpConfig::snapshot()).unwrap();
         poll["wait_seconds"] = json!(0);
         let (_, polled) = crate::mcp_intent::facade_arguments(
             descriptor,
@@ -916,6 +917,7 @@ mod tests {
             &mut task,
             &mut clients,
             &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
             &mut pump,
         );
         assert_eq!(polled["status"], "working");
@@ -1044,6 +1046,7 @@ mod tests {
             &mut task,
             &mut HashMap::new(),
             &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
             &mut detached_pump(),
         );
         assert_eq!(failed["status"], "failed");
@@ -1161,6 +1164,7 @@ mod tests {
             &mut task,
             &mut clients,
             &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
             &mut detached_pump(),
         );
         assert_eq!(polled["status"], "completed");
@@ -2517,13 +2521,13 @@ mod tests {
             }]),
         };
         let failed = client
-            .execute_batch("stdio", request.clone(), 0.0, &mut detached_pump(), None)
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request.clone(), 0.0, &mut detached_pump(), None)
             .unwrap();
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["results"][1]["code"], "invalid_batch_binding");
         assert_eq!(
             client
-                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
+                .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             failed
         );
@@ -2690,7 +2694,7 @@ mod tests {
             clients
                 .get_mut("s1")
                 .unwrap()
-                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
+                .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             full
         );

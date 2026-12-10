@@ -11,6 +11,7 @@
 //! both without changing this layer's shapes.
 
 use crate::catalog::{INSTRUCTIONS, available_tool_names, tool_definitions_cached, tool_schema_digest};
+use crate::config::McpConfig;
 use crate::error::CallError;
 use crate::bridge::{client, resolve_intent_session};
 use crate::guides::{GUIDES, guide_prompt, guide_prompts, guide_resources};
@@ -217,6 +218,7 @@ pub(crate) fn poll_task(
     task: &mut McpTask,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
+    config: &McpConfig,
     pump: &mut CancelPump,
 ) -> Value {
     if task.cancelled {
@@ -244,7 +246,7 @@ pub(crate) fn poll_task(
     // means "stop polling".
     let polled: Result<Value, CallError> = match task_operation_request(task) {
         Some((request_id, document_id)) => {
-            match resolve_intent_session(&task.arguments, clients) {
+            match resolve_intent_session(&task.arguments, clients, config) {
                 Ok(session_id) => {
                     let mut request = json!({"op": "operation", "request_id": request_id});
                     if let Some(document_id) = document_id {
@@ -261,7 +263,7 @@ pub(crate) fn poll_task(
         None => {
             let mut arguments = task.arguments.clone();
             arguments["wait_seconds"] = Value::from(0);
-            call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None)
+            call_tool_for(client_id, &task.name, &arguments, clients, resources, config, pump, None)
         }
     };
     let value = match polled {
@@ -363,7 +365,15 @@ pub(crate) fn handle_message(
     resources: &mut ResourceStore,
     pump: &mut CancelPump,
 ) -> Option<Value> {
-    handle_message_for("stdio", message, clients, tasks, resources, pump)
+    handle_message_for(
+        "stdio",
+        message,
+        clients,
+        tasks,
+        resources,
+        &McpConfig::snapshot(),
+        pump,
+    )
 }
 
 /// Answers that need no session state: the handshake, the catalog and ping.
@@ -533,6 +543,7 @@ pub(crate) fn handle_message_for(
     clients: &mut HashMap<String, GuiClient>,
     tasks: &mut TaskStore,
     resources: &mut ResourceStore,
+    config: &McpConfig,
     pump: &mut CancelPump,
 ) -> Option<Value> {
     // Non-object input (batches included: the spec defines no batch
@@ -644,10 +655,10 @@ pub(crate) fn handle_message_for(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let called = match normalize_intent_arguments(name, &arguments, clients) {
+            let called = match normalize_intent_arguments(name, &arguments, clients, config) {
                 Ok(normalized) => {
                     arguments = normalized;
-                    call_tool_for(client_id, name, &arguments, clients, resources, pump, Some(&id))
+                    call_tool_for(client_id, name, &arguments, clients, resources, config, pump, Some(&id))
                 }
                 Err(error) => Err(error),
             };
@@ -712,7 +723,7 @@ pub(crate) fn handle_message_for(
             };
             response(
                 id,
-                protocol_result(poll_task(client_id, task, clients, resources, pump), true, None),
+                protocol_result(poll_task(client_id, task, clients, resources, config, pump), true, None),
             )
         }
         "tasks/update" if modern && supports_tasks(&params) => {

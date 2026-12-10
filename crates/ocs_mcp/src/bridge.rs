@@ -12,6 +12,8 @@
 //! `exchange` function.
 
 use crate::catalog::READ_OPS;
+use crate::config::McpConfig;
+use crate::mcp_managed::Mode;
 use crate::error::CallError;
 use crate::mcp_ops::{batch_bindings, validate_execute_request};
 use crate::protocol::with_bridge_identity;
@@ -372,26 +374,6 @@ pub(crate) fn release_startup_lock(directory: &Path) {
     let _ = std::fs::remove_file(startup_lock_path_for(directory));
 }
 
-static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static HEADLESS_READ_ONLY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// `--mcp --headless`: when no editor runs, start a session without a window.
-pub fn set_headless() {
-    HEADLESS.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// `--mcp --headless --read-only`: the session without a window that this
-/// server starts is read-only.
-pub fn set_headless_read_only() {
-    HEADLESS_READ_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub(crate) fn headless() -> bool {
-    HEADLESS.load(std::sync::atomic::Ordering::Relaxed)
-        || std::env::var("OCS_MCP_HEADLESS").is_ok_and(|v| v == "1")
-}
-
 /// The arguments that start a session: the desktop editor in a new process,
 /// or a session without a window, read-only when asked.
 pub(crate) fn launch_args(headless: bool, read_only: bool) -> &'static [&'static str] {
@@ -402,13 +384,12 @@ pub(crate) fn launch_args(headless: bool, read_only: bool) -> &'static [&'static
     }
 }
 
-pub(crate) fn start_gui() -> Result<Child, String> {
+pub(crate) fn start_gui(config: &McpConfig) -> Result<Child, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let log = log_file()?;
     let stderr = log.try_clone().map_err(|error| error.to_string())?;
-    let read_only = HEADLESS_READ_ONLY.load(std::sync::atomic::Ordering::Relaxed);
     Command::new(executable)
-        .args(launch_args(headless(), read_only))
+        .args(launch_args(config.headless, config.headless_read_only))
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(stderr))
@@ -422,7 +403,7 @@ pub(crate) fn automation_dir() -> Result<PathBuf, String> {
     Ok(base.join("automation"))
 }
 
-pub(crate) fn sessions(launch_if_none: bool) -> Result<Vec<Value>, String> {
+pub(crate) fn sessions(launch_if_none: bool, config: &McpConfig) -> Result<Vec<Value>, String> {
     let mut available = descriptors()?;
     if available.is_empty() && launch_if_none {
         let directory = automation_dir()?;
@@ -430,7 +411,7 @@ pub(crate) fn sessions(launch_if_none: bool) -> Result<Vec<Value>, String> {
         // descriptor instead of spawning another window.
         let claimed = try_claim_startup_lock(&directory, std::process::id() as u64);
         let mut child = if claimed {
-            let child = start_gui()?;
+            let child = start_gui(config)?;
             // The pre-spawn PID snapshot cannot contain the newborn GUI:
             // drop it so the next discovery pass enumerates fresh instead
             // of deleting the just-written descriptor as a corpse.
@@ -525,10 +506,10 @@ impl GuiClient {
     /// mode nothing changes.
     pub(crate) fn guard(
         &mut self,
+        mode: &Mode,
         request: &mut Map<String, Value>,
         pump: &mut CancelPump,
     ) -> Result<(), CallError> {
-        let mode = crate::mcp_managed::Mode::from_env();
         if !mode.managed() {
             return Ok(());
         }
@@ -545,7 +526,7 @@ impl GuiClient {
             }
             Ok(answer)
         };
-        crate::mcp_managed::guard(&mode, request, &client_id, &mut read)
+        crate::mcp_managed::guard(mode, request, &client_id, &mut read)
             .map_err(|error| CallError::Tool(format!("managed mode: {error}")))
     }
 
@@ -700,6 +681,7 @@ impl GuiClient {
 
     pub(crate) fn execute_batch(
         &mut self,
+        mode: &Mode,
         client: &str,
         request: Value,
         wait_seconds: f64,
@@ -847,7 +829,7 @@ impl GuiClient {
                     }
                     // Managed mode checks each step as it runs: a binding can
                     // only be known once its source step has answered.
-                    match self.guard(&mut step, pump) {
+                    match self.guard(mode, &mut step, pump) {
                         Ok(()) => self.request(
                             Value::Object(step),
                             deadline
@@ -1171,6 +1153,7 @@ pub(crate) fn select_session_candidate(
 pub(crate) fn resolve_intent_session(
     arguments: &Value,
     clients: &HashMap<String, GuiClient>,
+    config: &McpConfig,
 ) -> Result<String, CallError> {
     let explicit = arguments["ocs_session_id"].as_str();
     let connected: Vec<String> = clients.keys().cloned().collect();
@@ -1178,7 +1161,7 @@ pub(crate) fn resolve_intent_session(
         return select_session_candidate(explicit, &connected, &[])?
             .ok_or_else(|| CallError::Tool("No OpenCADStudio session is available".to_string()));
     }
-    let discovered = sessions(true).map_err(CallError::Infra)?;
+    let discovered = sessions(true, config).map_err(CallError::Infra)?;
     let discovered: Vec<String> = discovered
         .iter()
         .filter_map(|session| session["session_id"].as_str().map(str::to_string))
@@ -1191,12 +1174,13 @@ pub(crate) fn normalize_intent_arguments(
     name: &str,
     arguments: &Value,
     clients: &HashMap<String, GuiClient>,
+    config: &McpConfig,
 ) -> Result<Value, CallError> {
     let Some(descriptor) = crate::mcp_intent::find_descriptor(name) else {
         return Ok(arguments.clone());
     };
     let mut normalized = arguments.clone();
-    normalized["ocs_session_id"] = json!(resolve_intent_session(arguments, clients)?);
+    normalized["ocs_session_id"] = json!(resolve_intent_session(arguments, clients, config)?);
     if descriptor.kind == crate::mcp_intent::IntentKind::Execute
         && normalized.get("request_id").is_none()
     {

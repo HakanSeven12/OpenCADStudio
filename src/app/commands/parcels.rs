@@ -302,6 +302,22 @@ impl OpenCADStudio {
         self.active_modal = Some(ModalKind::ParcelRow);
     }
 
+    /// The style windows over Create Parcels list their pages on the left
+    /// and need more room than Create Parcels: its window grows to them.
+    pub(in crate::app) fn fit_parcel_window(&mut self) -> Task<Message> {
+        let Some(w) = self.dialogs.parcel_dialogs.create.as_ref() else { return Task::none() };
+        let (cw, ch) = if w.site_props.is_some() || w.layer_pick.is_some() {
+            return Task::none();
+        } else if w.style_detail.is_some() {
+            (800.0, 520.0)
+        } else if w.marker_edit.is_some() || w.style_edit.is_some() {
+            (880.0, 600.0)
+        } else {
+            return Task::none();
+        };
+        self.grow_tool_window(crate::app::ModalKind::ParcelCreate, cw, ch)
+    }
+
     pub(in crate::app) fn on_parcel_dialog(&mut self, message: M) -> Task<Message> {
         if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
             w.error = None;
@@ -467,7 +483,7 @@ impl OpenCADStudio {
                     return iced::widget::operation::focus(iced::widget::Id::new(crate::ui::window::parcel_dialogs::TEMPLATE_NAME_ID));
                 }
             }
-            M::StyleTemplateText(_) | M::StyleTemplateTextEdit(_) | M::StyleTemplateField(_) | M::StyleTemplateInsert | M::StyleTemplateOk | M::StyleTemplateCancel => {
+            M::StyleTemplateText(_) | M::StyleTemplateTextEdit(_) | M::StyleTemplateField(_) | M::StyleTemplateInsert | M::StyleTemplateAdd(_) | M::StyleTemplateOk | M::StyleTemplateCancel => {
                 if let Some(d) = self.parcel_style_design() {
                     match (&message, d.template_edit.as_mut()) {
                         (M::StyleTemplateText(v), Some(t)) => t.0 = Multiline::new(v),
@@ -475,6 +491,11 @@ impl OpenCADStudio {
                         (M::StyleTemplateTextEdit(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Enter)), Some(_)) => {}
                         (M::StyleTemplateTextEdit(a), Some(t)) => t.0.0.perform(a.clone()),
                         (M::StyleTemplateField(k), Some(t)) => t.1 = *k,
+                        (M::StyleTemplateAdd(k), Some(t)) => {
+                            t.1 = *k;
+                            let field = crate::ui::window::parcel_dialogs::TEMPLATE_FIELDS.get(t.1).copied().unwrap_or("Parcel Number");
+                            t.0.0.perform(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Paste(std::sync::Arc::new(format!("<[{field}]>")))));
+                        }
                         // Measured: Insert puts `<[field]>` at the cursor, in place
                         // of the selection.
                         (M::StyleTemplateInsert, Some(t)) => {
@@ -487,6 +508,20 @@ impl OpenCADStudio {
                             }
                         }
                         _ => d.template_edit = None,
+                    }
+                }
+            }
+            M::StyleSummaryGroup(..) | M::StyleSummaryAll(_) | M::StyleSummaryRow(_) => {
+                if let Some(d) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())).and_then(|e| e.design.as_mut()) {
+                    match message {
+                        M::StyleSummaryGroup(g, open) => {
+                            if let Some(c) = d.summary_closed.get_mut(g) {
+                                *c = !open;
+                            }
+                        }
+                        M::StyleSummaryAll(open) => d.summary_closed = [!open; 2],
+                        M::StyleSummaryRow(k) => d.summary_row = Some(k),
+                        _ => {}
                     }
                 }
             }
@@ -1993,6 +2028,11 @@ fn lineweight_text(w: i16) -> String {
     }
 }
 
+/// The drawing's layers and their colours (white where they have none).
+fn layer_colors(doc: &document::CadDocument) -> Vec<(String, (u8, u8, u8))> {
+    doc.layers.iter().map(|l| (l.name.clone(), l.color.rgb().or_else(|| l.color.index().and_then(|i| crate::ui::color_select::math::aci_rgb(i as u8))).unwrap_or((255, 255, 255)))).collect()
+}
+
 /// A parcel style's settings as Design, Section and Display show them.
 fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesign> {
     let st = c3d::parcel_style_settings(doc, style)?;
@@ -2043,9 +2083,11 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
     };
     let mut markers_shown: Vec<String> = vec![none];
     let mut marker_handles = vec![none_handle];
+    let mut marker_looks = vec![None];
     for m in markers {
         markers_shown.push(m.0);
         marker_handles.push(m.1);
+        marker_looks.push(marker_design(doc, Handle::new(m.1)).as_ref().and_then(crate::ui::window::parcel_preview::marker_look));
     }
     Some(StyleDesign {
         observe_fill: st.observe_fill,
@@ -2065,6 +2107,10 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         no_markers: no_markers.unwrap_or(0),
         marker_menu: false,
         template_edit: None,
+        layer_colors: layer_colors(doc),
+        marker_looks,
+        summary_closed: [false; 2],
+        summary_row: None,
     })
 }
 
@@ -2130,6 +2176,10 @@ fn marker_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesi
         no_markers: 0,
         marker_menu: false,
         template_edit: None,
+        layer_colors: layer_colors(doc),
+        marker_looks: Vec::new(),
+        summary_closed: [false; 2],
+        summary_row: None,
     })
 }
 
@@ -2550,20 +2600,13 @@ impl OpenCADStudio {
                 None => Default::default(),
             })
             .collect();
-        // A parcel style's preview: its plan segment color (a by-layer
-        // color from the layer) and whether its area fill shows.
+        // Each style's settings, for its preview.
         let previews = names
             .iter()
-            .map(|n| {
-                let st = c3d::parcel_style_settings(doc, Handle::new(n.1))?;
-                let plan = st.lists.first()?;
-                let (seg, _) = plan.first()?;
-                let color = match seg.color {
-                    Color::ByLayer | Color::ByBlock => doc.layers.iter().find(|l| l.handle == seg.layer).map_or(Color::from_index(7), |l| l.color),
-                    c => c,
-                };
-                let rgb = color.rgb().or_else(|| color.index().and_then(|i| crate::ui::color_select::math::aci_rgb(i as u8))).unwrap_or((255, 255, 255));
-                Some((rgb, plan.get(1).is_some_and(|f| f.0.visible)))
+            .map(|n| match list {
+                StyleList::Parcel => style_design(doc, Handle::new(n.1)),
+                StyleList::Marker => marker_design(doc, Handle::new(n.1)),
+                _ => None,
             })
             .collect();
         if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {

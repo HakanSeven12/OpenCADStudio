@@ -971,6 +971,26 @@ impl OpenCADStudio {
         }
     }
 
+    /// Grow tool `kind`'s window of its own to fit content `w` × `h`
+    /// (a page shown over the dialog that needs more room); a bigger
+    /// window keeps its size.
+    pub(crate) fn grow_tool_window(&mut self, kind: ModalKind, w: f32, h: f32) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let frame = window_frame(kind);
+            if let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.content == Detached::Tool(kind)) {
+                let (nw, nh) = (window.placement.w.max(w + frame), window.placement.h.max(h + frame));
+                if nw > window.placement.w + 0.5 || nh > window.placement.h + 0.5 {
+                    window.placement.w = nw;
+                    window.placement.h = nh;
+                    return iced::window::resize(window.id, Size::new(nw, nh));
+                }
+            }
+        }
+        let _ = (kind, w, h);
+        Task::none()
+    }
+
     pub(crate) fn os_window_resized(&mut self, id: iced::window::Id, w: f32, h: f32) {
         if let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.id == id) {
             // Folded down to its title bar, a pallet's window keeps its size:

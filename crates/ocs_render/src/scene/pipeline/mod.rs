@@ -920,14 +920,44 @@ impl Pipeline {
         let mut run_kind = WireKind::Regular;
         let mut flush = |run: &mut Vec<&WireModel>, kind| {
             if !run.is_empty() {
-                batches.extend(WireGpu::from_run_refs(
-                    device,
-                    queue,
-                    run,
-                    depth_map,
-                    kind == WireKind::MeshEdge,
-                    self.wire_const_bgl.as_ref(),
-                ));
+                // Native path over a contiguous run slice (the common case:
+                // no block wire interleaved) avoids re-collecting refs;
+                // from_run's native path is identical to from_run_refs'
+                // modulo the buffer label. Non-contiguous runs and the
+                // compat path keep the refs upload.
+                let contiguous = run.windows(2).all(|w| {
+                    w[1] as *const WireModel as usize - w[0] as *const WireModel as usize
+                        == std::mem::size_of::<WireModel>()
+                });
+                if self.wire_const_bgl.is_some() && contiguous {
+                    // SAFETY: `run` holds references to consecutive elements
+                    // of `wires` (verified by the contiguity check above:
+                    // each successive pointer differs by exactly one
+                    // WireModel stride), and `wires` outlives this flush
+                    // call, so the run forms a valid &[WireModel] slice.
+                    // It is consumed synchronously by from_run and never
+                    // stored.
+                    let slice: &[WireModel] = unsafe {
+                        std::slice::from_raw_parts(run[0], run.len())
+                    };
+                    batches.extend(WireGpu::from_run(
+                        device,
+                        queue,
+                        slice,
+                        depth_map,
+                        kind == WireKind::MeshEdge,
+                        self.wire_const_bgl.as_ref(),
+                    ));
+                } else {
+                    batches.extend(WireGpu::from_run_refs(
+                        device,
+                        queue,
+                        run,
+                        depth_map,
+                        kind == WireKind::MeshEdge,
+                        self.wire_const_bgl.as_ref(),
+                    ));
+                }
                 run.clear();
             }
         };

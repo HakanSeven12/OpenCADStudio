@@ -732,6 +732,10 @@ harness = false
 name = "shx_cache_bound"
 harness = false
 
+[[bench]]
+name = "dwf_dgn_cache_budget"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

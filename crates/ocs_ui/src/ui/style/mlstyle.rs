@@ -32,6 +32,42 @@ fn primary_style(theme: &Theme) -> iced::widget::text::Style {
     }
 }
 
+/// A typed element offset: a length in the drawing's unit (`2cm`).
+pub fn read_offset(text: &str) -> Option<f64> {
+    crate::entities::common::parse_typed_length(text)
+}
+
+/// A typed cap angle: degrees, whatever the drawing's angle unit (`50g`
+/// converts).
+pub fn read_angle(text: &str) -> Option<f64> {
+    crate::entities::common::parse_typed_degrees(text)
+}
+
+/// The kind the check of an input reads its text as, for a number input.
+fn field_kind(field: &str) -> Option<crate::entities::entry::EntryKind> {
+    use crate::entities::entry::{EntryKind, LENGTH};
+    match field {
+        "start_angle" | "end_angle" => Some(EntryKind::Angle),
+        "offset" => Some(LENGTH),
+        _ => None,
+    }
+}
+
+/// `input` with the check of the shared number field when `field` holds a
+/// number.
+fn checked<'a>(
+    input: text_input::TextInput<'a, Message>,
+    value: &str,
+    field: &str,
+) -> Element<'a, Message> {
+    match field_kind(field) {
+        Some(kind) => {
+            crate::ui::style::panel_look::number_checked(input, value, kind, text_input::default)
+        }
+        None => input.into(),
+    }
+}
+
 fn input_row<'a>(
     label: Cow<'static, str>,
     placeholder: &'static str,
@@ -40,10 +76,14 @@ fn input_row<'a>(
 ) -> Element<'a, Message> {
     row![
         text(label).size(11).style(muted_style).width(165),
-        text_input(placeholder, value)
-            .on_input(move |value| Message::Ml(MlMsg::StyleEdit { field, value }))
-            .size(11)
-            .width(190),
+        checked(
+            text_input(placeholder, value)
+                .on_input(move |value| Message::Ml(MlMsg::StyleEdit { field, value }))
+                .size(11)
+                .width(190),
+            value,
+            field,
+        ),
     ]
     .spacing(8)
     .align_y(iced::Center)
@@ -135,7 +175,7 @@ impl canvas::Program<Message> for MLinePreviewCanvas {
             .iter()
             .map(|element| {
                 (
-                    element[0].trim().parse::<f32>().unwrap_or(0.0),
+                    read_offset(&element[0]).unwrap_or(0.0) as f32,
                     element[1].clone(),
                     element[2].clone(),
                 )
@@ -195,18 +235,8 @@ impl canvas::Program<Message> for MLinePreviewCanvas {
             let start_bottom = bottom_points[0];
             let end_top = top_points[2];
             let end_bottom = bottom_points[2];
-            let start_angle = self
-                .start_angle
-                .trim()
-                .parse::<f32>()
-                .unwrap_or(90.0)
-                .to_radians();
-            let end_angle = self
-                .end_angle
-                .trim()
-                .parse::<f32>()
-                .unwrap_or(90.0)
-                .to_radians();
+            let start_angle = (read_angle(&self.start_angle).unwrap_or(90.0) as f32).to_radians();
+            let end_angle = (read_angle(&self.end_angle).unwrap_or(90.0) as f32).to_radians();
             let cap = |a: Point, b: Point, angle: f32| {
                 let middle = Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
                 let half = ((a.y - b.y).abs() * 0.5).max(2.0);
@@ -299,14 +329,18 @@ pub fn view_window<'a>(
             for (index, element) in v.elements.iter().enumerate() {
                 items = items.push(
                     row![
-                        text_input("0.0", &element[0])
-                            .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
-                                index,
-                                field: "offset",
-                                value
-                            }))
-                            .size(11)
-                            .width(110),
+                        checked(
+                            text_input("0.0", &element[0])
+                                .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
+                                    index,
+                                    field: "offset",
+                                    value
+                                }))
+                                .size(11)
+                                .width(110),
+                            &element[0],
+                            "offset",
+                        ),
                         text_input("256", &element[1])
                             .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
                                 index,

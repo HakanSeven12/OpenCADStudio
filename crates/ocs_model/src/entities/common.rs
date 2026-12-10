@@ -515,6 +515,16 @@ pub fn parse_typed_angle(text: &str) -> Option<f64> {
     super::entry::parse_entry(text, super::entry::EntryKind::Angle).ok()
 }
 
+/// Read an angle typed in a box labelled in degrees, in degrees: a plain
+/// number stays degrees whatever the drawing's angle unit, arithmetic works
+/// (`=90/2`), and an angle unit name converts (`50g`).
+pub fn parse_typed_degrees(text: &str) -> Option<f64> {
+    super::entry::parse_entry(text, super::entry::EntryKind::Scalar)
+        .ok()
+        .or_else(|| parse_typed_angle(text).map(f64::to_degrees))
+        .filter(|value| value.is_finite())
+}
+
 // ── Directions ─────────────────────────────────────────────────────────────
 //
 // A direction is not an angular size. Which way something points is measured

@@ -66,13 +66,10 @@ impl crate::command::TextEditing for MleaderStyleTextCommand {
     }
 }
 
-/// A typed value a field accepts: a number, not negative.
-fn non_negative(value: &str) -> Option<f64> {
-    value
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite() && *v >= 0.0)
+/// A typed value `field` accepts: a size or a factor as the field reads
+/// it, not negative.
+fn non_negative(field: &str, value: &str) -> Option<f64> {
+    crate::ui::style::mleaderstyle::read_number(field, value).filter(|v| *v >= 0.0)
 }
 
 fn attachment(value: &str) -> TextAttachmentType {
@@ -367,16 +364,17 @@ impl OpenCADStudio {
             return Ok(());
         };
         let annotative = self.mleaderstyle_ref(i).is_some_and(|s| s.is_annotative);
-        let number = |value: &str, field: &'static str| non_negative(value).ok_or(field);
+        let number = |value: &str, field: &'static str| non_negative(field, value).ok_or(field);
         let arrow = number(&self.mleader_style_dialog.mls_arrowhead_size, "arrowhead_size")?;
         let gap = number(&self.mleader_style_dialog.mls_break_gap, "break_gap")?;
         let max_points = if m.max_points_on {
             // A whole number; fewer than two points is two.
-            let points = self
-                .mleader_style_dialog.mls_max_points
-                .trim()
-                .parse::<i32>()
-                .map_err(|_| "max_points")?;
+            let points = crate::ui::style::mleaderstyle::read_number(
+                "max_points",
+                &self.mleader_style_dialog.mls_max_points,
+            )
+            .filter(|n| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(n))
+            .ok_or("max_points")? as i32;
             points.max(2)
         } else {
             0
@@ -751,9 +749,10 @@ impl OpenCADStudio {
             MlsMsg::DefaultText => {
                 // The window waits while the multi-line editor collects the text.
                 let initial = self.mleader_style_dialog.mls_default_text.clone();
-                let height = non_negative(&self.mleader_style_dialog.mls_text_height)
-                    .filter(|h| *h > 0.0)
-                    .unwrap_or(2.5);
+                let height =
+                    non_negative("text_height", &self.mleader_style_dialog.mls_text_height)
+                        .filter(|h| *h > 0.0)
+                        .unwrap_or(2.5);
                 self.mleader_style_dialog.mls_color_open = None;
                 self.active_modal = None;
                 if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {

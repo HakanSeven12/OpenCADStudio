@@ -831,13 +831,19 @@ fn fill_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
 
 /// The data format with its sample and Change…, and the cell margins.
 fn format_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
+    // A margin is a length in the drawing's unit.
     let margin = |field: &'static str, value: &'a str| -> Element<'a, Message> {
-        text_input("1.5", value)
-            .on_input(move |value| Message::TableStyle(TableStyleMsg::CellEdit { field, value }))
-            .style(crate::ui::style::form::field_style)
-            .size(11)
-            .width(80)
-            .into()
+        crate::ui::style::panel_look::number_checked(
+            text_input("1.5", value)
+                .on_input(move |value| {
+                    Message::TableStyle(TableStyleMsg::CellEdit { field, value })
+                })
+                .size(11)
+                .width(80),
+            value,
+            crate::entities::entry::LENGTH,
+            crate::ui::style::form::field_style,
+        )
     };
     crate::ui::window::pdf_dialogs::card(
         t!("Format").into_owned(),
@@ -874,12 +880,23 @@ fn text_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
         .iter()
         .map(|(name, handle)| choice(format!("{:X}", handle.value()), Cow::Owned(name.clone())))
         .collect();
-    let input = |field: &'static str, value: &'a str, placeholder: &'static str| {
-        text_input(placeholder, value)
-            .on_input(move |value| Message::TableStyle(TableStyleMsg::CellEdit { field, value }))
-            .style(crate::ui::style::form::field_style)
-            .size(11)
-            .width(Length::Fill)
+    // The text height is a length; the angle is in degrees.
+    let input = |field: &'static str,
+                 value: &'a str,
+                 placeholder: &'static str,
+                 kind: crate::entities::entry::EntryKind|
+     -> Element<'a, Message> {
+        crate::ui::style::panel_look::number_checked(
+            text_input(placeholder, value)
+                .on_input(move |value| {
+                    Message::TableStyle(TableStyleMsg::CellEdit { field, value })
+                })
+                .size(11)
+                .width(Length::Fill),
+            value,
+            kind,
+            crate::ui::style::form::field_style,
+        )
     };
     crate::ui::window::pdf_dialogs::card(
         t!("Text").into_owned(),
@@ -911,8 +928,24 @@ fn text_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
             .spacing(8)
             .width(Length::Fill),
             column![
-                grid_row(t!("Height"), input("height", v.cell_height, "4.5")),
-                grid_row(t!("Angle"), input("angle", v.cell_angle, "0")),
+                grid_row(
+                    t!("Height"),
+                    input(
+                        "height",
+                        v.cell_height,
+                        "4.5",
+                        crate::entities::entry::LENGTH
+                    )
+                ),
+                grid_row(
+                    t!("Angle"),
+                    input(
+                        "angle",
+                        v.cell_angle,
+                        "0",
+                        crate::entities::entry::EntryKind::Angle
+                    )
+                ),
             ]
             .spacing(8)
             .width(Length::Fill),

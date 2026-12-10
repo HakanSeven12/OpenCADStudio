@@ -20,5 +20,6 @@ You can also type a sub-option after the command name, which suits scripts:
 | **DEL** `<name>` | Deletes a style. The Standard style cannot be deleted. |
 
 ## Notes
+- An element offset is a length in the drawing unit (`1cm`, `=1/2`). The cap angles are in degrees, whatever the angle unit of the drawing; an angle unit name converts (`50g`). A box whose text does not read shows a red edge; put the pointer on it to see the reason.
 - New multilines drawn with [`MLINE`](MLINE-Command) use the current style.
 - The compare list shows how the selected style differs from another one.

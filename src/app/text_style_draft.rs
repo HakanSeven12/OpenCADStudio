@@ -9,21 +9,34 @@ use crate::entities::text_support::{TTF_FLAG_BOLD, TTF_FLAG_ITALIC};
 use document::tables::TextStyle;
 use std::borrow::Cow;
 
+/// What a number field's text is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reads {
+    /// A factor: arithmetic, no unit name.
+    Factor,
+    /// An angle in degrees; an angle unit name converts.
+    Degrees,
+    /// A length in the drawing's unit; a unit name converts.
+    Length,
+}
+
 /// A number field: the text shown when the style was loaded, the text in the
-/// field now, and the values it accepts.
+/// field now, what the text is and the values it accepts.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct NumberField {
     shown: String,
     pub(super) text: String,
+    reads: Reads,
     min: f64,
     max: f64,
 }
 
 impl NumberField {
-    fn new(shown: String, min: f64, max: f64) -> Self {
+    fn new(shown: String, reads: Reads, min: f64, max: f64) -> Self {
         Self {
             text: shown.clone(),
             shown,
+            reads,
             min,
             max,
         }
@@ -40,8 +53,17 @@ impl NumberField {
 
     /// The typed value, when the user changed the field to an accepted one.
     fn typed(&self) -> Option<f64> {
+        let text = self.text.as_str();
         self.is_modified()
-            .then(|| self.text.trim().parse::<f64>().ok())
+            .then(|| match self.reads {
+                Reads::Factor => crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Scalar,
+                )
+                .ok(),
+                Reads::Degrees => crate::entities::common::parse_typed_degrees(text),
+                Reads::Length => crate::entities::common::parse_typed_length(text),
+            })
             .flatten()
             .filter(|value| value.is_finite() && (self.min..=self.max).contains(value))
     }
@@ -127,13 +149,24 @@ impl TextStyleDraft {
     pub(super) fn load_with(style: &TextStyle, angle_places: usize, orientation: bool) -> Self {
         Self {
             style: style.clone(),
-            width: NumberField::new(format!("{:.4}", style.width_factor), 0.01, 100.0),
+            width: NumberField::new(
+                format!("{:.4}", style.width_factor),
+                Reads::Factor,
+                0.01,
+                100.0,
+            ),
             oblique: NumberField::new(
                 format!("{:.*}", angle_places, style.oblique_angle.to_degrees()),
+                Reads::Degrees,
                 -85.0,
                 85.0,
             ),
-            height: NumberField::new(format!("{:.4}", style.height), 0.0, f64::INFINITY),
+            height: NumberField::new(
+                format!("{:.4}", style.height),
+                Reads::Length,
+                0.0,
+                f64::INFINITY,
+            ),
             big_font_on: !style.big_font_file.trim().is_empty(),
             big_font_off: String::new(),
             turned_off: None,
@@ -272,7 +305,7 @@ mod tests {
     fn a_value_out_of_range_or_not_a_number_is_kept_but_not_written() {
         let mut draft = TextStyleDraft::load(&style());
         draft.width.text = "200".to_string();
-        draft.oblique.text = "1,5".to_string();
+        draft.oblique.text = "abc".to_string();
         draft.height.text = "-1".to_string();
         assert_eq!(draft.invalid_fields(), 3);
         assert!(draft
@@ -350,5 +383,39 @@ mod tests {
         draft.oblique.text = " 5.73 ".to_string();
         assert!(!draft.oblique.is_modified());
         assert_eq!(draft.resolved(), style());
+    }
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::TextStyleDraft;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use document::tables::TextStyle;
+
+    #[test]
+    fn a_field_reads_a_length_a_factor_or_degrees() {
+        let saved = unit_context();
+        // A millimetre drawing that shows grads.
+        set_unit_context(UnitContext {
+            insunits: 4,
+            aunits: 2,
+            ..saved
+        });
+        let mut draft = TextStyleDraft::load(&TextStyle::new("Standard"));
+        draft.height.text = "2cm".to_string();
+        draft.width.text = "=3/2".to_string();
+        draft.oblique.text = "50g".to_string();
+        let first = draft.resolved();
+        // A plain oblique angle stays degrees; a factor refuses a unit name.
+        draft.oblique.text = "=30/2".to_string();
+        draft.width.text = "2cm".to_string();
+        let second = draft.resolved();
+        let refused = draft.width.error().is_some();
+        set_unit_context(saved);
+        assert!((first.height - 20.0).abs() < 1e-9, "{}", first.height);
+        assert!((first.width_factor - 1.5).abs() < 1e-9);
+        assert!((first.oblique_angle.to_degrees() - 45.0).abs() < 1e-9);
+        assert!((second.oblique_angle.to_degrees() - 15.0).abs() < 1e-9);
+        assert!(refused, "a width factor of 2cm is refused");
     }
 }

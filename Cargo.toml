@@ -696,6 +696,10 @@ harness = false
 name = "source_registry_running_total"
 harness = false
 
+[[bench]]
+name = "hatch_panel_layer_sort"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -585,6 +585,11 @@ impl<'a> HostSession<'a> {
                         }
                     }
                 }
+                // A page set on a never-opened layout opens it, as PAGESETUP does.
+                let scene = &mut self.app.tabs[self.tab].scene;
+                if scene.layout_setup.unopened_layouts.remove(&name) {
+                    scene.initialize_layout_default_viewport(&name);
+                }
                 self.app.tabs[self.tab]
                     .scene
                     .invalidate_display_plot_style();
@@ -679,6 +684,11 @@ impl<'a> HostSession<'a> {
                     layout.min_extents = (0.0, 0.0, 0.0);
                     layout.max_extents = (x, y, 0.0);
                     break;
+                }
+                // A page set on a never-opened layout opens it, as PAGESETUP does.
+                let scene = &mut self.app.tabs[self.tab].scene;
+                if scene.layout_setup.unopened_layouts.remove(&name) {
+                    scene.initialize_layout_default_viewport(&name);
                 }
                 self.app.tabs[self.tab]
                     .scene

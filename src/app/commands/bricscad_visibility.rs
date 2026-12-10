@@ -267,20 +267,20 @@ fn start_visibility_states_panel_open(app: &mut OpenCADStudio, _command_text: &s
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VISIBILITYSTATESPANELOPEN"],
-    start: start_visibility_states_panel_open,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VISIBILITYSTATESPANELOPEN"],
+    start_visibility_states_panel_open
+));
 
 fn start_visibility_states_panel_close(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.set_bricscad_visibility_panel(false);
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VISIBILITYSTATESPANELCLOSE"],
-    start: start_visibility_states_panel_close,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VISIBILITYSTATESPANELCLOSE"],
+    start_visibility_states_panel_close
+));
 
 /// VISIBILITYSTATES: the states of the visibility parameters of the block
 /// the selection or the Block Editor names.
@@ -296,10 +296,10 @@ fn start_visibility_states(app: &mut OpenCADStudio, _command_text: &str, i: usiz
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VISIBILITYSTATES"],
-    start: start_visibility_states,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VISIBILITYSTATES"],
+    start_visibility_states
+));
 
 /// `_VISIBILITYSTATES<SEP>parameter<SEP>state<SEP>action[<SEP>PICKED]`: the
 /// states panel's actions; anything else is not this command's.

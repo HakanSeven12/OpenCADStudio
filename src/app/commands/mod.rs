@@ -158,10 +158,64 @@ use crate::ui::messages::FileOpenMsg;
 /// recording the command (`finish_dispatch`) unless it returns early.
 pub(crate) struct AppCommandStart {
     pub names: &'static [&'static str],
-    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+    pub start: AppStartFn,
+    /// A step that another command or a button sends, not a command that a
+    /// user types: it is not in [`command_names`].
+    pub internal: bool,
+}
+
+type AppStartFn = fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>;
+
+impl AppCommandStart {
+    /// A command that a user types.
+    pub(crate) const fn new(names: &'static [&'static str], start: AppStartFn) -> Self {
+        Self {
+            names,
+            start,
+            internal: false,
+        }
+    }
+
+    /// A step that another command or a button sends.
+    pub(crate) const fn internal(names: &'static [&'static str], start: AppStartFn) -> Self {
+        Self {
+            names,
+            start,
+            internal: true,
+        }
+    }
 }
 
 inventory::collect!(AppCommandStart);
+
+/// Every command name that a user can type, built in: the names of the
+/// start registrations ([`crate::command::CommandStart`], [`AppCommandStart`])
+/// that are not internal, and the names of [`crate::command::CommandRegistration`].
+/// A registration with more words (`ZOOM EXTENTS`) is a command and its
+/// option, so only its first word is a name. Autocomplete, HELP, the alias
+/// and shortcut checks and the `commands` automation request read this list,
+/// so a command that runs is offered without a second entry.
+pub(crate) fn command_names() -> &'static [&'static str] {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let commands = inventory::iter::<crate::command::CommandStart>
+            .into_iter()
+            .filter(|start| !start.internal)
+            .flat_map(|start| start.names.iter().copied());
+        let app_commands = inventory::iter::<AppCommandStart>
+            .into_iter()
+            .filter(|start| !start.internal)
+            .flat_map(|start| start.names.iter().copied());
+        let mut names: Vec<&'static str> = commands
+            .chain(app_commands)
+            .filter(|name| !name.contains(' '))
+            .chain(crate::command::all_registered_command_names())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    })
+}
 
 /// An application command written with its arguments on the line, such as
 /// `VSCURRENT FLAT` or `DRAWORDER FRONT`: registered by the text it starts
@@ -950,6 +1004,7 @@ impl OpenCADStudio {
         if allow_suggest {
             if let Some(top) = crate::ui::command_line::ranked_matches(
                 cmd,
+                self.command_line.command_names,
                 &self.command_line.dynamic_commands,
                 &self.command_line.command_aliases,
             )

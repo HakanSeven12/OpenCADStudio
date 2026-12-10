@@ -114,10 +114,10 @@ fn start_parcel_table(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ADDPARCELTABLE"],
-    start: start_parcel_table,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ADDPARCELTABLE"],
+    start_parcel_table
+));
 
 fn start_parcel_table_place(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest);

@@ -28,7 +28,7 @@ impl OpenCADStudio {
     /// What runs when `name` is typed, other than a command of the user's.
     pub(in crate::app) fn command_name_owner(&self, name: &str) -> Option<NameOwner> {
         let name = name.trim().to_uppercase();
-        if crate::ui::menu_bar::built_in(&name) {
+        if crate::app::commands::command_names().contains(&name.as_str()) {
             return Some(NameOwner::BuiltIn);
         }
         if crate::plugin::registry::advertises(self, &name)

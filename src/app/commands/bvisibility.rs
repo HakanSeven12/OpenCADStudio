@@ -780,10 +780,10 @@ fn start_bparameterset_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
     Some(app.dispatch_command(&format!("BPARAMETER {}", set.parameter)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BPARAMETERSET"],
-    start: start_bparameterset_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["BPARAMETERSET"],
+    start_bparameterset_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BPARAMETERSET ",
@@ -795,10 +795,10 @@ fn start_bactionbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize)
     Some(app.start_action_bar_command(cmd.strip_prefix("BACTIONBAR").unwrap().trim()))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BACTIONBAR"],
-    start: start_bactionbar_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BACTIONBAR"],
+    start_bactionbar_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BACTIONBAR ",
@@ -810,10 +810,10 @@ fn start_blookuptable_args(app: &mut OpenCADStudio, command_text: &str, _i: usiz
     Some(app.open_lookup_table(cmd.strip_prefix("BLOOKUPTABLE").unwrap().trim()))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BLOOKUPTABLE"],
-    start: start_blookuptable_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BLOOKUPTABLE"],
+    start_blookuptable_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BLOOKUPTABLE ",
@@ -947,10 +947,10 @@ fn start_bparameter_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BPARAMETER"],
-    start: start_bparameter_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BPARAMETER"],
+    start_bparameter_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BPARAMETER ",
@@ -962,10 +962,10 @@ fn start_resetblock(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> O
     Some(app.reset_selected_block_references(cmd == "RESETBLOCK APPLY"))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["RESETBLOCK", "RESETBLOCK APPLY"],
-    start: start_resetblock,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["RESETBLOCK", "RESETBLOCK APPLY"],
+    start_resetblock
+));
 
 fn start_bvstate_dialog(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     if let Some(context) = app.block_visibility_context() {
@@ -979,10 +979,10 @@ fn start_bvstate_dialog(app: &mut OpenCADStudio, _command_text: &str, _i: usize)
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BVSTATE DIALOG"],
-    start: start_bvstate_dialog,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BVSTATE DIALOG"],
+    start_bvstate_dialog
+));
 
 fn start_bvstate(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.bv_placement_refused(i) {
@@ -1009,10 +1009,10 @@ fn start_bvstate(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opti
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BVSTATE"],
-    start: start_bvstate,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BVSTATE"],
+    start_bvstate
+));
 
 fn start_bvhide_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1040,10 +1040,10 @@ fn start_bvhide_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BVHIDE", "BVSHOW"],
-    start: start_bvhide_2,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BVHIDE", "BVSHOW"],
+    start_bvhide_2
+));
 
 fn start_bvhide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1082,10 +1082,10 @@ fn start_bvhide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_BVHIDE", "_BVSHOW"],
-    start: start_bvhide,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_BVHIDE", "_BVSHOW"],
+    start_bvhide
+));
 
 fn start_bvstate_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1153,19 +1153,19 @@ fn start_bactionset(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
     Some(app.start_block_action_set())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BACTIONSET"],
-    start: start_bactionset,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BACTIONSET"],
+    start_bactionset
+));
 
 fn start_bassociate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(app.start_block_action_association())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BASSOCIATE"],
-    start: start_bassociate,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BASSOCIATE"],
+    start_bassociate
+));
 
 fn start_baction_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1178,10 +1178,10 @@ fn start_baction_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
     )
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BACTION", "BACTIONTOOL", "BARRAY"],
-    start: start_baction_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BACTION", "BACTIONTOOL", "BARRAY"],
+    start_baction_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BACTION ",
@@ -1202,10 +1202,10 @@ fn start_bpropertiestable_args(app: &mut OpenCADStudio, _command_text: &str, _i:
     Some(app.open_block_properties_table())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BTABLE", "BPROPERTIESTABLE"],
-    start: start_bpropertiestable_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BTABLE", "BPROPERTIESTABLE"],
+    start_bpropertiestable_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BPROPERTIESTABLE ",

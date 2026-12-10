@@ -720,12 +720,11 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["CONSTRUCTIONLINE", "XLINE"]
 }); // XLineCommand
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["RAY"],
-    start: || Box::new(RayCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["RAY"], || Box::new(
+    RayCommand::new()
+)));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["XLINE", "CONSTRUCTIONLINE"],
-    start: || Box::new(XLineCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["XLINE", "CONSTRUCTIONLINE"],
+    || Box::new(XLineCommand::new())
+));

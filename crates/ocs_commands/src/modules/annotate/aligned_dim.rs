@@ -335,10 +335,9 @@ impl crate::command::EntityPickOptions for AlignedDimensionCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMALIGNED"],
-    start: || Box::new(AlignedDimensionCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMALIGNED"], || {
+    Box::new(AlignedDimensionCommand::new())
+}));
 
 impl crate::command::DimensionInput for AlignedDimensionCommand {
     /// Points and object picks may come through a paper-space viewport;

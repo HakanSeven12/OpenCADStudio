@@ -523,12 +523,10 @@ mod tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["BREAK"],
-    start: || Box::new(BreakInteractiveCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["BREAK"], || Box::new(
+    BreakInteractiveCommand::new()
+)));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["BREAKATPOINT"],
-    start: || Box::new(BreakAtPointCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["BREAKATPOINT"], || {
+    Box::new(BreakAtPointCommand::new())
+}));

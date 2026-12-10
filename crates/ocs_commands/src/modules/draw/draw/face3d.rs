@@ -529,7 +529,6 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["3DFACE", "EDGE"]
 });
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["3DFACE"],
-    start: || Box::new(Face3dCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["3DFACE"], || Box::new(
+    Face3dCommand::new()
+)));

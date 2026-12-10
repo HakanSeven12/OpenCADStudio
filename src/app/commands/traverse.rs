@@ -2139,20 +2139,20 @@ fn start_traverse_editor(app: &mut OpenCADStudio, command_text: &str, _i: usize)
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["TRAVERSEEDITOR"],
-    start: start_traverse_editor,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["TRAVERSEEDITOR"],
+    start_traverse_editor
+));
 
 fn start_traverse_adjustment(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_traverse_adjustment(None);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["TRAVERSEADJUSTMENT"],
-    start: start_traverse_adjustment,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["TRAVERSEADJUSTMENT"],
+    start_traverse_adjustment
+));
 
 fn start_point_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.traverse_point_picked(command_text[POINT_PICKED.len()..].trim());

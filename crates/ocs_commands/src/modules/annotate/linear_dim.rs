@@ -444,10 +444,9 @@ impl crate::command::EntityPickOptions for LinearDimensionCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMLINEAR"],
-    start: || Box::new(LinearDimensionCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMLINEAR"], || {
+    Box::new(LinearDimensionCommand::new())
+}));
 
 impl crate::command::DimensionInput for LinearDimensionCommand {
     /// Points and object picks may come through a paper-space viewport;

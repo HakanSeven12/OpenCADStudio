@@ -207,7 +207,6 @@ impl CadCommand for TraceCommand {
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["TRACE"] }); // TraceCommand
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["TRACE"],
-    start: || Box::new(TraceCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["TRACE"], || Box::new(
+    TraceCommand::new()
+)));

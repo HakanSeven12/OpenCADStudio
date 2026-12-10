@@ -360,10 +360,10 @@ fn start_attdef_picked_args(app: &mut OpenCADStudio, command_text: &str, _i: usi
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_ATTDEF_PICKED"],
-    start: start_attdef_picked_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_ATTDEF_PICKED"],
+    start_attdef_picked_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_ATTDEF_PICKED ",
@@ -382,10 +382,10 @@ fn start_attdef_value(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_ATTDEF_VALUE"],
-    start: start_attdef_value,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_ATTDEF_VALUE"],
+    start_attdef_value
+));
 
 fn start_attdef_2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     // Placement measures the tag with its style's font.
@@ -394,10 +394,10 @@ fn start_attdef_2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opt
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTDEF"],
-    start: start_attdef_2,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTDEF"],
+    start_attdef_2
+));
 
 fn start_attdef(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     // Placement measures the tag with its style's font.
@@ -429,37 +429,37 @@ fn start_attdef(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["-ATTDEF"],
-    start: start_attdef,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-ATTDEF"],
+    start_attdef
+));
 
 fn start_attmode0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     super::draw::start_attdisp_args(app, "ATTDISP OFF", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTMODE0"],
-    start: start_attmode0,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTMODE0"],
+    start_attmode0
+));
 
 fn start_attmode1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     super::draw::start_attdisp_args(app, "ATTDISP NORMAL", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTMODE1"],
-    start: start_attmode1,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTMODE1"],
+    start_attmode1
+));
 
 fn start_attmode2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     super::draw::start_attdisp_args(app, "ATTDISP ON", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTMODE2"],
-    start: start_attmode2,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTMODE2"],
+    start_attmode2
+));
 
 inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 250,

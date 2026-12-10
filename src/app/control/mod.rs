@@ -868,8 +868,10 @@ impl OpenCADStudio {
             );
         }
         if op == "commands" {
-            let mut names = crate::command::all_registered_command_names();
-            let mut names: Vec<String> = names.drain(..).map(str::to_owned).collect();
+            let mut names: Vec<String> = crate::app::commands::command_names()
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect();
             names.extend(self.command_line.dynamic_commands.iter().cloned());
             names.sort_unstable();
             names.dedup();

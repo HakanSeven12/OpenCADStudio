@@ -55,10 +55,11 @@ pub fn command_input_id(idx: usize) -> iced::widget::Id {
 /// when the text already is the only command it could become.
 pub fn suggestions(
     typed: &str,
+    names: &[&str],
     dynamic: &[String],
     aliases: &rustc_hash::FxHashMap<String, String>,
 ) -> Vec<String> {
-    let found = crate::ui::command_line::ranked_matches(typed, dynamic, aliases);
+    let found = crate::ui::command_line::ranked_matches(typed, names, dynamic, aliases);
     match found.as_slice() {
         [only] if only.eq_ignore_ascii_case(typed.trim()) => Vec::new(),
         _ => found,

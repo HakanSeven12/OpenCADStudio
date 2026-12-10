@@ -761,19 +761,21 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["VS", "VSCURRENT", "SHADEMODE"],
-    start: || {
+inventory::submit!(crate::command::CommandStart::new(
+    &["VS", "VSCURRENT", "SHADEMODE"],
+    || {
         use crate::command::KeywordCommand;
         use crate::modules::view::visual_style;
-        Box::new(KeywordCommand::new(
-            "VSCURRENT",
-            visual_style::keyword_prompt(),
-            visual_style::keyword_choices(),
+        Box::new(
+            KeywordCommand::new(
+                "VSCURRENT",
+                visual_style::keyword_prompt(),
+                visual_style::keyword_choices(),
+            )
+            .with_aliases(visual_style::SHORT_KEYS),
         )
-        .with_aliases(visual_style::SHORT_KEYS))
-    },
-});
+    }
+));
 
 /// DXFOUT: Save As with the DXF format already chosen.
 fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -805,10 +807,10 @@ fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
     )
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DXFOUT"],
-    start: start_dxfout,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DXFOUT"],
+    start_dxfout
+));
 
 /// OOPS — restore the objects removed by the most recent ERASE,
 /// without undoing any work done since.
@@ -832,10 +834,10 @@ fn start_oops(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["OOPS"],
-    start: start_oops,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["OOPS"],
+    start_oops
+));
 
 /// Native ARCHIVE retains its sibling folder. ETRANSMIT writes a
 /// ZIP on native and web; both use the same dependency inventory.
@@ -853,10 +855,10 @@ fn start_archive(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ARCHIVE", "ETRANSMIT"],
-    start: start_archive,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ARCHIVE", "ETRANSMIT"],
+    start_archive
+));
 
 /// ── Frame-budget HUD (Phase 5.3) ───────────────────────────────
 /// Toggle the per-rebuild wire-tessellation readout overlay.
@@ -874,10 +876,10 @@ fn start_perf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PERF"],
-    start: start_perf,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PERF"],
+    start_perf
+));
 
 fn start_saveas_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1103,10 +1105,10 @@ fn start_open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["OPEN"],
-    start: start_open,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["OPEN"],
+    start_open
+));
 
 /// SAVEALL — write every open drawing that already has a file path.
 /// Tabs without a path (never saved) are skipped with a note.
@@ -1172,10 +1174,10 @@ fn start_saveall(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SAVEALL"],
-    start: start_saveall,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SAVEALL"],
+    start_saveall
+));
 
 fn start_saveas(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.file_prompts_on_command_line() {
@@ -1209,10 +1211,10 @@ fn start_saveas(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SAVEAS"],
-    start: start_saveas,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SAVEAS"],
+    start_saveas
+));
 
 /// MULTIPLE — repeat the next command until it is cancelled.
 fn start_multiple(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1225,10 +1227,10 @@ fn start_multiple(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opt
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MULTIPLE"],
-    start: start_multiple,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MULTIPLE"],
+    start_multiple
+));
 
 /// Visual-style commands. OCS renders either a wireframe or a shaded
 /// view; the named styles map onto the closest of the two and the
@@ -1246,10 +1248,10 @@ fn start_visualstyles(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VISUALSTYLES"],
-    start: start_visualstyles,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VISUALSTYLES"],
+    start_visualstyles
+));
 
 /// The close runs as its own message: this arm may be reached from
 /// inside the prompt's own command step, which still indexes the tab.
@@ -1258,10 +1260,10 @@ fn start_close_no(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opt
     Some(Task::done(Message::Tab(TabMsg::Close(app.tabs[i].id))))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CLOSE NO"],
-    start: start_close_no,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CLOSE NO"],
+    start_close_no
+));
 
 fn start_exit_no(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     if let Some(d) = app.first_unsaved_drawing() {
@@ -1270,10 +1272,10 @@ fn start_exit_no(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     Some(app.exit_from_command_line())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["EXIT NO"],
-    start: start_exit_no,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["EXIT NO"],
+    start_exit_no
+));
 
 fn start_exit_yes(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(match app.first_unsaved_drawing() {
@@ -1282,10 +1284,10 @@ fn start_exit_yes(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
     })
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["EXIT YES"],
-    start: start_exit_yes,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["EXIT YES"],
+    start_exit_yes
+));
 
 /// LAYERS opens the Layer Manager pallet (its close button or
 /// the toggle message close it).
@@ -1299,10 +1301,10 @@ fn start_layers(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYERS"],
-    start: start_layers,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYERS"],
+    start_layers
+));
 
 /// SCRIPT <path> — run a command script: each non-comment
 /// line is fed through the same command path the `--script` startup
@@ -1335,10 +1337,10 @@ fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SCRIPT", "SCR"],
-    start: start_script,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SCRIPT", "SCR"],
+    start_script
+));
 
 fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.start_page.start_templates = None;
@@ -1364,10 +1366,10 @@ fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<
     ))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["NEW"],
-    start: start_new,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["NEW"],
+    start_new
+));
 
 /// ── Background color ───────────────────────────────────────────
 /// Usage:  BACKGROUND <r> <g> <b>      (0–255 each)
@@ -1391,10 +1393,10 @@ fn start_background(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BACKGROUND"],
-    start: start_background,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BACKGROUND"],
+    start_background
+));
 
 fn start_close(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1416,10 +1418,10 @@ fn start_close(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     })
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CLOSE"],
-    start: start_close,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CLOSE"],
+    start_close
+));
 
 /// With FILEDIA 0 or in a script, each unsaved drawing is asked
 /// about on the command line, so a script can end the program.
@@ -1436,10 +1438,10 @@ fn start_exit(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option
     Some(app.exit_app())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["EXIT", "QUIT"],
-    start: start_exit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["EXIT", "QUIT"],
+    start_exit
+));
 
 /// QNEW starts from the default template (Options > Files); NEW
 /// asks which template to start from (#1635).
@@ -1447,46 +1449,46 @@ fn start_qnew(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
     Some(Task::done(Message::Tab(TabMsg::New)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["QNEW"],
-    start: start_qnew,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["QNEW"],
+    start_qnew
+));
 
 fn start_save(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::Save(SaveMsg::File)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SAVE", "QSAVE"],
-    start: start_save,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SAVE", "QSAVE"],
+    start_save
+));
 
 fn start_undo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::History(HistoryMsg::Undo)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["UNDO"],
-    start: start_undo,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["UNDO"],
+    start_undo
+));
 
 fn start_redo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::History(HistoryMsg::Redo)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REDO"],
-    start: start_redo,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["REDO"],
+    start_redo
+));
 
 fn start_clear(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CLEAR", "CLR"],
-    start: start_clear,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CLEAR", "CLR"],
+    start_clear
+));
 
 /// CLOSE — close the active drawing tab (with the unsaved-changes
 /// prompt the tab-close handler already runs).
@@ -1496,10 +1498,10 @@ fn start_close_yes(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
     Some(app.save_then(i, false))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CLOSE YES"],
-    start: start_close_yes,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CLOSE YES"],
+    start_close_yes
+));
 
 /// ORTHO toggles the orthogonal cursor constraint — the standard
 /// drafting aid, the same state the status-bar pill drives. Camera
@@ -1509,28 +1511,28 @@ fn start_ortho(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ORTHO"],
-    start: start_ortho,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ORTHO"],
+    start_ortho
+));
 
 fn start_parallel(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true))))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PARALLEL"],
-    start: start_parallel,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PARALLEL"],
+    start_parallel
+));
 
 fn start_persp(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false))))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PERSP"],
-    start: start_persp,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PERSP"],
+    start_persp
+));
 
 /// A style by name: `VSCURRENT FLAT`, and what the picker dispatches.
 fn start_vscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {

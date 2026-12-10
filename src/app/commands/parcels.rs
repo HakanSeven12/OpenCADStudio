@@ -498,7 +498,7 @@ impl OpenCADStudio {
                     e.name = v;
                 }
             }
-            M::StyleTab(_) | M::StyleObserve(_) | M::StyleFillDistance(_) | M::StyleTemplate(_) | M::StyleMarker(_) | M::StyleView(_) | M::StyleVisible(..) | M::StyleRowField(..) => {
+            M::StyleTab(_) | M::StyleObserve(_) | M::StyleFillDistance(_) | M::StyleTemplate(_) | M::StyleMarker(_) | M::StyleView(_) | M::StyleVisible(..) | M::StyleRowField(..) | M::StyleHatchScale(..) => {
                 if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     if let M::StyleTab(t) = message {
@@ -514,6 +514,11 @@ impl OpenCADStudio {
                             M::StyleVisible(k, b) => {
                                 if let Some(r) = d.rows[view].get_mut(k) {
                                     r.visible = b;
+                                }
+                            }
+                            M::StyleHatchScale(k, v) => {
+                                if let Some(h) = d.hatch.get_mut(view).and_then(|h| h.get_mut(k)) {
+                                    h.scale = v;
                                 }
                             }
                             M::StyleRowField(k, f, v) => {
@@ -2127,11 +2132,12 @@ fn marker_blocks(doc: &document::CadDocument) -> Vec<(String, Handle)> {
     b
 }
 
-/// A marker size as the Marker page shows it (measured: "2.54mm" for the
-/// drawing scale size 0.00254 in a meter drawing, "0.03" in absolute units).
+/// A marker size as the Marker page shows it (measured: "2.54mm" and
+/// "2.50mm" for the drawing scale sizes 0.00254 and 0.0025 in a meter
+/// drawing, "0.03" in absolute units).
 fn marker_size_text(doc: &document::CadDocument, size_type: u8, size: f64) -> String {
     match (size_type, doc.header.insertion_units) {
-        (0, 6) => format!("{}mm", trim_number(size * 1000.0)),
+        (0, 6) => format!("{:.2}mm", size * 1000.0),
         _ => trim_number(size),
     }
 }
@@ -2262,6 +2268,20 @@ fn apply_design(doc: &document::CadDocument, mut st: c3d::ParcelStyleSettings, d
                     2 => -3,
                     k => (STYLE_LINEWEIGHTS[k].trim_end_matches(" mm").parse::<f64>().unwrap_or(0.0) * 100.0).round() as i16,
                 };
+            }
+        }
+    }
+    // A predefined pattern's Scale column is its scale factor, a
+    // user-defined one's its line spacing (measured: ANSI37 at 2.5 shows
+    // 2.500; a user-defined hatch shows its spacing 3.250).
+    for (view, list) in [(0, 4), (1, 5)] {
+        let rows = d.hatch.get(view).map_or(&[][..], |r| r.as_slice());
+        for (r, h) in rows.iter().zip(st.lists[list].iter_mut().filter_map(|(_, h)| h.as_mut())) {
+            let v = r.scale.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
+            if h.kind == 0 {
+                h.spacing = v;
+            } else {
+                h.scale = v;
             }
         }
     }

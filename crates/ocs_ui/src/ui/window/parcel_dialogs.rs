@@ -583,6 +583,8 @@ pub enum ParcelDialogMsg {
     MarkerPage(MarkerEdit),
     StyleVisible(usize, bool),
     StyleRowField(usize, StyleField, String),
+    /// A hatch row's Scale (the line spacing of a user-defined hatch).
+    StyleHatchScale(usize, String),
     StyleEditDescription(String),
     StyleEditDescriptionEdit(iced::widget::text_editor::Action),
     StyleEditOk,
@@ -1019,7 +1021,13 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                     hatch_line("Component Type", &|h| t!(h.component.as_str()).into_owned()),
                     hatch_line("Pattern", &|h| h.pattern.clone()),
                     hatch_line("Angle", &|h| h.angle.clone()),
-                    hatch_line("Scale", &|h| h.scale.clone()),
+                    {
+                        let mut r = row![label("Scale")].spacing(6).align_y(iced::Center);
+                        for (k, h) in hatch.iter().enumerate() {
+                            r = r.push(cell(text_input("", &h.scale).size(10).padding([2, 4]).width(Length::Fixed(CELL)).style(field_style).on_input(move |s| msg(ParcelDialogMsg::StyleHatchScale(k, s))).into()));
+                        }
+                        Element::<'a, Message>::from(r)
+                    },
                 ]
                 .spacing(4);
                 body = body.push(card(t!("Component hatch display").into_owned(), h));
@@ -1034,7 +1042,12 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                 // custom marker in a circle at 0.03 absolute units).
                 Some(m) => {
                     let pdmode = u32::from(m.custom) | if m.circle { 32 } else { 0 } | if m.square { 64 } else { 0 };
-                    let size = m.size.trim().trim_end_matches("mm").trim().parse::<f64>().map_or_else(|_| m.size.clone(), |v| format!("{v:.3}"));
+                    // The stored size in drawing units, cut to three places
+                    // (measured: the drawing scale size 0.0025, shown 2.50mm on
+                    // the Marker page, reads 0.002 here; 0.03 reads 0.030).
+                    // ponytail: one sample tells cutting from half-even apart; recheck on a size like 0.0035.
+                    let mm = m.size.trim().ends_with("mm");
+                    let size = m.size.trim().trim_end_matches("mm").trim().parse::<f64>().map_or_else(|_| m.size.clone(), |v| format!("{:.3}", ((if mm { v / 1000.0 } else { v }) * 1000.0 + 1e-9).floor() / 1000.0));
                     let fixed = m.fixed.iter().map(|v| v.trim().parse::<f64>().map_or_else(|_| v.clone(), |v| format!("{v:.4}{}", m.unit))).collect::<Vec<_>>().join(",");
                     card(
                         t!("Marker").into_owned(),

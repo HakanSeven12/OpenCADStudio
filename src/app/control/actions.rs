@@ -4110,6 +4110,11 @@ impl OpenCADStudio {
                             let (k, b) = value.split_once(':').ok_or_else(bad)?;
                             D::StyleVisible(k.parse().map_err(|_| bad())?, b == "on")
                         }
+                        "style_hatch_scale" => {
+                            // "<row>:<value>"
+                            let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                            D::StyleHatchScale(k.parse().map_err(|_| bad())?, v.into())
+                        }
                         "style_row" => {
                             // "<row>:<layer|color|linetype|scale|lineweight>:<value>"
                             let mut p = value.splitn(3, ':');

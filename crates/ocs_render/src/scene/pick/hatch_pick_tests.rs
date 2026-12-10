@@ -1,7 +1,9 @@
 //! A pattern fill is picked on its lines, a solid one anywhere inside it, and
 //! of the fills hit at one point the one drawn on top is taken.
 
-use super::hit_test::{click_hit_hatch, click_hit_insert_hatch};
+use super::hit_test::{
+    box_hit_hatch, box_hit_insert_hatch, click_hit_hatch, click_hit_insert_hatch, poly_hit_hatch,
+};
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern, PatFamily};
 use crate::scene::view::camera::Camera;
 use document::Handle;
@@ -357,4 +359,148 @@ fn the_pattern_distance_is_the_distance_to_the_drawn_strokes() {
             "at {point:?}: {measured} from the pattern, {drawn} from the drawn strokes"
         );
     }
+}
+
+impl View {
+    /// What a crossing box from `a` to `b` (offsets from [`ORIGIN`]) takes.
+    fn crossing_box(&self, fills: &[(u64, HatchModel)], a: [f64; 2], b: [f64; 2]) -> Vec<u64> {
+        let hatches: FxHashMap<Handle, HatchModel> = fills
+            .iter()
+            .map(|(handle, fill)| (Handle::new(*handle), fill.clone()))
+            .collect();
+        box_hit_hatch(
+            self.pixel(a),
+            self.pixel(b),
+            true,
+            &hatches,
+            self.camera.view_proj_rte(self.bounds),
+            self.camera.eye(),
+            self.bounds,
+            None,
+        )
+        .into_iter()
+        .map(|handle| handle.value())
+        .collect()
+    }
+
+    /// What a crossing lasso through `points` (offsets from [`ORIGIN`]) takes.
+    fn crossing_lasso(&self, fills: &[(u64, HatchModel)], points: &[[f64; 2]]) -> Vec<u64> {
+        let hatches: FxHashMap<Handle, HatchModel> = fills
+            .iter()
+            .map(|(handle, fill)| (Handle::new(*handle), fill.clone()))
+            .collect();
+        let poly: Vec<Point> = points.iter().map(|&at| self.pixel(at)).collect();
+        poly_hit_hatch(
+            &poly,
+            true,
+            &hatches,
+            self.camera.view_proj_rte(self.bounds),
+            self.camera.eye(),
+            self.bounds,
+            None,
+        )
+        .into_iter()
+        .map(|handle| handle.value())
+        .collect()
+    }
+}
+
+/// A crossing box drawn inside a pattern fill, between two of its lines,
+/// leaves the fill out: nothing of it is drawn there, as for a click. A box
+/// that reaches a line, or the boundary, takes it.
+#[test]
+fn a_crossing_box_between_pattern_lines_leaves_the_fill_out() {
+    let view = View::plan();
+    // Lines at y = 0, 1, 2 …: 100 pixels apart.
+    let fills = [(1, fill([2.0, 1.0], 16.0, 8.0, horizontal(1.0)))];
+    assert_eq!(
+        view.crossing_box(&fills, [8.0, 5.2], [12.0, 5.8]),
+        Vec::<u64>::new(),
+        "between two lines"
+    );
+    assert_eq!(
+        view.crossing_box(&fills, [8.0, 5.2], [12.0, 6.1]),
+        vec![1],
+        "across a line"
+    );
+    assert_eq!(
+        view.crossing_box(&fills, [1.0, 5.2], [3.0, 5.8]),
+        vec![1],
+        "across the boundary"
+    );
+}
+
+/// A crossing box inside a solid or gradient fill takes it: the fill is drawn
+/// everywhere inside its boundary.
+#[test]
+fn a_crossing_box_inside_a_solid_fill_takes_it() {
+    let view = View::plan();
+    let gradient = HatchPattern::Gradient {
+        angle_deg: 0.0,
+        color2: [0.0, 0.0, 0.0, 1.0],
+        kind: crate::scene::model::hatch_model::GradientKind::Linear,
+        invert: false,
+        shift: 0.0,
+    };
+    for pattern in [HatchPattern::Solid, gradient] {
+        let fills = [(1, fill([2.0, 1.0], 16.0, 8.0, pattern))];
+        assert_eq!(view.crossing_box(&fills, [8.0, 5.2], [12.0, 5.8]), vec![1]);
+    }
+}
+
+/// A box in the gap of a dashed line takes nothing; a box on a dash does.
+#[test]
+fn a_crossing_box_in_a_dash_gap_leaves_the_fill_out() {
+    let view = View::plan();
+    // Horizontal lines 1 apart, dash 1 then gap 1, starting at x = 0.
+    let dashed = HatchPattern::Pattern(vec![family(0.0, 1.0, &[1.0, -1.0])]);
+    let fills = [(1, fill([2.0, 1.0], 16.0, 8.0, dashed))];
+    assert_eq!(
+        view.crossing_box(&fills, [9.2, 4.8], [9.8, 5.2]),
+        Vec::<u64>::new(),
+        "in a gap"
+    );
+    assert_eq!(
+        view.crossing_box(&fills, [8.2, 4.8], [8.8, 5.2]),
+        vec![1],
+        "on a dash"
+    );
+}
+
+/// A crossing lasso follows the same rule as the box.
+#[test]
+fn a_crossing_lasso_between_pattern_lines_leaves_the_fill_out() {
+    let view = View::plan();
+    let fills = [(1, fill([2.0, 1.0], 16.0, 8.0, horizontal(1.0)))];
+    let between = [[8.0, 5.2], [12.0, 5.2], [10.0, 5.8]];
+    assert_eq!(view.crossing_lasso(&fills, &between), Vec::<u64>::new());
+    let across = [[8.0, 5.2], [12.0, 5.2], [10.0, 6.3]];
+    assert_eq!(view.crossing_lasso(&fills, &across), vec![1]);
+}
+
+/// A block's pattern fill follows the same rule.
+#[test]
+fn a_crossing_box_between_a_blocks_pattern_lines_leaves_the_block_out() {
+    let view = View::plan();
+    let inserts: FxHashMap<Handle, Vec<HatchModel>> = [(
+        Handle::new(7),
+        vec![fill([2.0, 1.0], 16.0, 8.0, horizontal(1.0))],
+    )]
+    .into_iter()
+    .collect();
+    let hit = |a: [f64; 2], b: [f64; 2]| {
+        box_hit_insert_hatch(
+            view.pixel(a),
+            view.pixel(b),
+            true,
+            &inserts,
+            view.camera.view_proj_rte(view.bounds),
+            view.camera.eye(),
+            view.bounds,
+            None,
+        )
+        .len()
+    };
+    assert_eq!(hit([8.0, 5.2], [12.0, 5.8]), 0, "between two lines");
+    assert_eq!(hit([8.0, 5.2], [12.0, 6.1]), 1, "across a line");
 }

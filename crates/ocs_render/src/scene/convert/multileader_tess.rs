@@ -295,6 +295,7 @@ impl MultiLeaderFrameTess for MultiLeader {
         let mut snap_pts: Vec<(glam::DVec3, SnapHint)> = Vec::new();
         let mut tangents: Vec<TangentGeom> = Vec::new();
         let mut arrow_fill: Vec<[f32; 3]> = Vec::new();
+        let mut arrow_bases: Vec<(Vec3, Vec3)> = Vec::new();
         let mut first = true;
 
         // Which side the text grip sits on, recomputed every frame so the text
@@ -416,6 +417,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         points.extend(arrow_geom.dim_lines);
                     }
                     arrow_fill.extend(arrow_geom.arrow_fill);
+                    arrow_bases.extend(arrow_geom.arrow_bases);
                 }
             }
 
@@ -479,6 +481,8 @@ impl MultiLeaderFrameTess for MultiLeader {
             }
         }
 
+        // A leader ends at a closed arrowhead's base, not under it.
+        crate::display::dim_geom::trim_lines_at_arrow_bases(&mut points, &arrow_bases);
         // The leader/arrow/dogleg wire goes out as a single WireModel. Text, frame,
         // and background fill (each with their own color) are appended as separate
         // WireModels so the renderer respects per-piece coloring.
@@ -711,8 +715,12 @@ impl MultiLeaderFrameTess for MultiLeader {
             // spacing and exact line spacing; a nominal line-index calculation
             // leaves the rule off the leader on those labels.
             let attachment_up = underlined_line(vertical_attach, metrics.line_count)
-                .and_then(|li| metrics.line_baselines.get(li).copied())
-                .map(|baseline| baseline - height * MLEADER_UNDERLINE_GAP)
+                .and_then(|li| {
+                    let baseline = metrics.line_baselines.get(li).copied()?;
+                    // The gap follows the underlined line's own height.
+                    let cap = metrics.line_caps.get(li).copied().unwrap_or(height);
+                    Some(baseline - cap * MLEADER_UNDERLINE_GAP)
+                })
                 .unwrap_or(0.0);
 
             // Horizontal leaders attach at the connection point: the dogleg runs
@@ -1123,7 +1131,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                     .get(li)
                     .copied()
                     .unwrap_or(v_offset - li as f32 * line_h)
-                    - height * MLEADER_UNDERLINE_GAP;
+                    - layout.line_caps.get(li).copied().unwrap_or(height) * MLEADER_UNDERLINE_GAP;
                 // Build the joined rule around the leader endpoint itself.
                 // Reconstructing that endpoint from a large f32 insertion plus
                 // several local offsets leaves a visible gap at survey coords.

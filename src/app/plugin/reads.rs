@@ -1701,7 +1701,7 @@ fn list_item(
             }
         }
     };
-    let (found, examined) = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
+    let (found, _) = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
         Ok(found) => found,
         Err(examined) => return list_cap_refusal(examined),
     };
@@ -1725,10 +1725,18 @@ fn list_item(
             "o": end,
         }))
     });
+    // The page is charged the rows it serves, not the rows the walk that
+    // counts the list visited. The walk finds the true total of the kind: it
+    // is one pass over the drawing's entities or objects, bounded by the
+    // scan cap above, and costs the same whether the page serves one row or
+    // two hundred. Charging it made every page of a list cost the size of the
+    // drawing, so a grant was spent after some tens of pages in a drawing of
+    // a few thousand objects, and a table served again after each change of
+    // the drawing ran dry within minutes.
     applied_charged(
         budget,
         &grant_id,
-        examined,
+        objects.len() as u64,
         serde_json::json!({
             "rev": revision,
             "objects": objects,
@@ -1770,10 +1778,10 @@ fn list_resume_from(cursor: &Value, kind_id: &str, revision: u64) -> Result<usiz
 
 /// Every handle of one kind, in the document's natural order — the
 /// entities in their order, the objects in their map's order, the order
-/// the host's own scans answer — with the rows the walk examined (what the
-/// read grant is charged). The walk counts every entity or object it
-/// visits against `cap` and stops with `Err(rows)` and no partial list
-/// past it (P18). Pure read.
+/// the host's own scans answer — with the rows the walk examined, which
+/// bound the work of one list. The walk counts every entity or object it
+/// visits against `cap` and stops with `Err(rows)` and no partial list past
+/// it (P18). Pure read.
 fn scan_kind(
     document: &document::Document,
     kind: &crate::plugin::kinds::CivilKind,
@@ -3200,6 +3208,64 @@ mod tests {
         // The responses stay within the frame caps.
         assert_eq!(response.check_shape(), Ok(()));
         assert_eq!(response.undo_step, None);
+    }
+
+    /// A list page is charged the rows it serves: the walk that counts the
+    /// drawing for the list is not charged, so a drawing with many objects
+    /// of other kinds costs a list no more than a drawing with few. A page
+    /// the grant cannot cover is refused whole, and a refused list spends
+    /// nothing.
+    #[test]
+    fn a_list_page_is_charged_the_rows_it_serves() {
+        let mut document = drawing();
+        let _first = alignment(&mut document, "AL-PAY-1");
+        // Objects of other kinds make the walk longer, not the page.
+        profile(&mut document, _first, "PROF-PAY");
+        alignment(&mut document, "AL-PAY-2");
+        alignment(&mut document, "AL-PAY-3");
+        let entities = document.entities().count();
+        assert!(entities > 3, "the drawing holds more than the listed kind");
+        let mut grant = Granted::sized(3, u64::MAX);
+        let list = |grant: &mut Granted, range: &str| {
+            let item = grant.args(&format!(r#"{{"kind":"alignment","range":{{{range}}}}}"#));
+            entity_list(
+                &document,
+                0,
+                &mut grant.budget(),
+                &request(OP_LIST, &item),
+            )
+            .unwrap()
+            .results[0]
+            .outcome
+            .clone()
+        };
+        let OpItemOutcome::Applied { summary_json } = list(&mut grant, r#""limit":2"#) else {
+            panic!("the page of two is within the grant of three rows");
+        };
+        let summary: Value = serde_json::from_str(&summary_json).unwrap();
+        assert_eq!(summary["total"], 3);
+        assert_eq!(summary["objects"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            grant.used().0,
+            2,
+            "the page is charged its two rows, not the {entities} the walk examined"
+        );
+        let cursor = summary["cursor"].as_str().expect("a cursor").to_owned();
+        let outcome = list(&mut grant, &format!(r#""cursor":"{cursor}""#));
+        assert!(matches!(outcome, OpItemOutcome::Applied { .. }));
+        assert_eq!(grant.used().0, 3, "the last row spends the last row of the grant");
+        let (code, message, _) = rejection_of(&list(&mut grant, ""));
+        assert_eq!(code, "ReadBudgetExhausted", "{message}");
+        assert_eq!(grant.used().0, 3, "the refused list spent nothing");
+        // A page the grant cannot cover from the start is refused whole.
+        let mut small = Granted::sized(2, u64::MAX);
+        let (code, _, _) = rejection_of(&list(&mut small, ""));
+        assert_eq!(code, "ReadBudgetExhausted");
+        assert_eq!(small.used(), (0, 0));
+        assert!(matches!(
+            list(&mut small, r#""limit":2"#),
+            OpItemOutcome::Applied { .. }
+        ));
     }
 
     /// The kind scan counts every entity it visits against the scan cap

@@ -157,6 +157,9 @@ pub struct XrefManagerPanel {
     /// Reference-table column widths: Reference, Status, Size, Type, Date,
     /// Saved Path. Draggable via the header dividers (clamped).
     pub col_widths: [f32; 6],
+    /// List-mode sort: column index (as `col_widths`) and ascending. `None`
+    /// keeps the drawing's order. A header click sets or flips it.
+    pub sort: Option<(usize, bool)>,
     /// Reference-table area height. Draggable via the split divider above
     /// the Details/Preview pane (clamped).
     pub table_h: f32,
@@ -228,6 +231,7 @@ impl Default for XrefManagerPanel {
             source_tab_id: None,
             source_edit_revision: 0,
             col_widths: DEFAULT_COL_WIDTHS,
+            sort: None,
             table_h: TABLE_H,
             attach_open: false,
             refresh_open: false,
@@ -668,17 +672,29 @@ impl XrefManagerPanel {
             is_nested: false,
         };
         if !self.tree {
+            let mut order: Vec<usize> = (0..self.entries.len()).collect();
+            if let Some((col, asc)) = self.sort {
+                let e = &self.entries;
+                // Stable, so equal keys keep the drawing's order.
+                order.sort_by(|&a, &b| {
+                    let (a, b) = (&e[a], &e[b]);
+                    let o = match col {
+                        1 => status_text(a.status).cmp(&status_text(b.status)),
+                        2 => a.size_bytes.cmp(&b.size_bytes),
+                        3 => type_text(a).cmp(&type_text(b)),
+                        4 => a.modified.cmp(&b.modified),
+                        5 => a.saved_path.to_lowercase().cmp(&b.saved_path.to_lowercase()),
+                        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                    };
+                    if asc { o } else { o.reverse() }
+                });
+            }
             let mut rows = vec![host];
-            rows.extend(
-                self.entries
-                    .iter()
-                    .enumerate()
-                    .map(|(index, _)| DisplayRow {
-                        index,
-                        depth: 0,
-                        is_nested: self.nested.contains(&index),
-                    }),
-            );
+            rows.extend(order.into_iter().map(|index| DisplayRow {
+                index,
+                depth: 0,
+                is_nested: self.nested.contains(&index),
+            }));
             return rows;
         }
         fn append_tree(
@@ -975,11 +991,28 @@ impl XrefManagerPanel {
             crate::t!("Saved Path").into_owned(),
         ];
         for (i, label) in headers.into_iter().enumerate() {
+            // A header click sorts the list by that column, a second one
+            // flips the order (as the Layer manager's headers).
+            let mut cell = row![kit::one_line(text(label))
+                .size(ui_text::UI)
+                .line_height(crate::ui::style::text::line())
+                .font(kit::SEMIBOLD)]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center);
+            if let Some((_, asc)) = self.sort.filter(|(c, _)| *c == i && !self.tree) {
+                cell = cell.push(crate::ui::icons::themed_arrow_toggle(asc, km::CARET));
+            }
             header_row = header_row.push(
-                kit::one_line(text(label))
-                    .size(ui_text::UI)
-                    .line_height(crate::ui::style::text::line())
-                    .font(kit::SEMIBOLD)
+                button(container(cell).clip(true))
+                    .on_press(Message::Xref(XrefMsg::Sort(i)))
+                    .style(|theme: &Theme, status| button::Style {
+                        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                            .then(|| Background::Color(chrome::hover(theme))),
+                        text_color: chrome::text(theme),
+                        ..Default::default()
+                    })
+                    .padding(0)
+                    .height(Length::Fixed(ROW_H))
                     .width(Length::Fixed(col_widths[i])),
             );
             if i + 1 < self.col_widths.len() {
@@ -1613,7 +1646,10 @@ fn xref_row<'a>(
         .line_height(crate::ui::style::text::line())
         .width(Fill)
         .into();
-    name_cell = name_cell.push(name_text);
+    name_cell = name_cell
+        .push(container(crate::ui::icons::themed_secondary(kind_icon(entry.kind), km::ROW_ICON)).align_y(iced::Center))
+        .push(name_text)
+        .spacing(km::TOOL_GAP);
     let gutter = || iced::widget::Space::new().width(Length::Fixed(COL_GUTTER));
     let status_cell: Element<'_, Message> = row![
         container(status_icon(entry.status)).align_y(iced::Center),
@@ -1688,6 +1724,17 @@ fn xref_row<'a>(
     )
 }
 
+/// The reference's kind as an icon beside its name: a drawing, an image, an
+/// underlay (PDF, DGN, DWF) or a point cloud.
+fn kind_icon(kind: RefKind) -> &'static [u8] {
+    match kind {
+        RefKind::DwgXref => crate::ui::icons::DOC,
+        RefKind::Image => crate::ui::icons::IMAGE,
+        RefKind::Underlay => include_bytes!("../../../../../assets/icons/underlay_frames.svg"),
+        RefKind::PointCloud => include_bytes!("../../../../../assets/icons/pc_attach.svg"),
+    }
+}
+
 /// One tree-mode row: indent + optional expand arrow + file icon + name.
 /// Same selection highlight and right-click menu as table rows.
 fn tree_row(
@@ -1720,7 +1767,7 @@ fn tree_row(
     }
     cells = cells.push(
         container(crate::ui::icons::themed_secondary(
-            crate::ui::icons::DOC,
+            kind_icon(entry.kind),
             km::ROW_ICON,
         ))
         .align_y(iced::Center),
@@ -2035,6 +2082,8 @@ pub enum XrefMsg {
     RowRightClick(XrefRowId),
     /// Flip the palette's list/tree presentation.
     ManagerToggleTree,
+    /// Sort the list by a column (index as `col_widths`); again flips it.
+    Sort(usize),
     /// Start a reference-table column divider drag (column index).
     ColGrab(usize),
     /// Pointer moved (table header space) during a column drag.
@@ -2730,6 +2779,10 @@ impl XrefUi {
             }
             XrefMsg::ManagerToggleTree => {
                 self.xref_manager.toggle_tree();
+            }
+            XrefMsg::Sort(i) => {
+                let m = &mut self.xref_manager;
+                m.sort = Some((i, m.sort != Some((i, true))));
             }
             XrefMsg::ColGrab(i) => {
                 // Start a table-column divider drag; moves arrive via the

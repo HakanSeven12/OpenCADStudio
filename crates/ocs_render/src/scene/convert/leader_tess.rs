@@ -196,6 +196,11 @@ impl LeaderTess for Leader {
                     points.extend(arrow_geom.dim_lines.iter().map(&lift));
                 }
                 fill_tris.extend(arrow_geom.arrow_fill.iter().map(&lift));
+                // The leader ends at a closed arrowhead's base, not under it.
+                let trim = !crate::display::dim_geom::keeps_lines_to_tip();
+                if let Some((_, base)) = arrow_geom.arrow_bases.first().filter(|_| trim) {
+                    points[0] = lift(&base.to_array());
+                }
             }
         }
 

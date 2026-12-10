@@ -4,13 +4,16 @@
 //! owns no session state; `server.rs` holds the state and feeds messages
 //! here, and transports never see protocol shapes.
 //!
-//! The task poll path re-issues the retained call with a zero wait (see
-//! `tasks.rs` module note); a bridge completion report can replace that
-//! without changing this layer's shapes.
+//! Task polls take an operation fast path for single-op execute tasks
+//! (one editor `operation` poll by request id, no re-validation or
+//! re-dispatch); batch and capture tasks fall back to re-issuing the
+//! retained call with a zero wait. A bridge completion report can replace
+//! both without changing this layer's shapes.
 
 use crate::catalog::{INSTRUCTIONS, available_tool_names, tool_definitions_cached, tool_schema_digest};
 use crate::error::CallError;
-use crate::guides::guide_resources;
+use crate::bridge::{client, resolve_intent_session};
+use crate::guides::{GUIDES, guide_prompt, guide_prompts, guide_resources};
 use crate::mcp::{GuiClient, call_tool_for, descriptors, normalize_intent_arguments, read_resource};
 use crate::pump::CancelPump;
 use crate::resources::ResourceStore;
@@ -26,7 +29,12 @@ pub(crate) const CACHE_TTL_MS: u64 = 3_600_000;
 /// Freshness for resources/*, which vary as sessions open and snapshots
 /// land. Tools and discovery are static by comparison, so they keep the hour.
 pub(crate) const RESOURCE_TTL_MS: u64 = 60_000;
-pub(crate) fn tool_result(value: Value) -> Value {
+/// Era-aware rendering. On the modern protocol the structured content is
+/// first-class, so the text copy is truncated to a summary instead of
+/// sending every result twice on the wire (large reads are megabytes).
+/// Legacy clients, and error results (which carry no structured content
+/// to fall back on), always keep the full text.
+pub(crate) fn tool_result_era(value: Value, modern: bool) -> Value {
     if value.get("$resource").is_some() || value.get("$image").is_some() {
         let mut content = Vec::new();
         if let Some(res) = value.get("$resource") {
@@ -57,8 +65,18 @@ pub(crate) fn tool_result(value: Value) -> Value {
         });
     }
     let is_err = value["ok"].as_bool() == Some(false);
+    let text = if modern && !is_err {
+        let full = value.to_string();
+        if full.chars().count() <= 240 {
+            full
+        } else {
+            format!("{}…", full.chars().take(240).collect::<String>())
+        }
+    } else {
+        value.to_string()
+    };
     let mut result = json!({
-        "content":[{"type":"text","text":value.to_string()}],
+        "content":[{"type":"text","text":text}],
         "isError": is_err,
     });
     // Strict clients validate structuredContent against outputSchema, which
@@ -168,6 +186,32 @@ pub(crate) fn task_value(task: &McpTask, status: &str) -> Value {
     value
 }
 
+/// The editor operation a task can poll directly, when the retained
+/// arguments carry one: facade `ocs_execute` calls (except `batch`, whose
+/// steps the bridge drives) and execute intent tools. Capture tools have
+/// no pollable operation id and read tools may not be running at all, so
+/// those return `None` and the poll re-issues the call instead.
+pub(crate) fn task_operation_request(task: &McpTask) -> Option<(String, Option<Value>)> {
+    if task.name == "ocs_execute" {
+        let request = &task.arguments["request"];
+        if request["op"].as_str() == Some("batch") {
+            return None;
+        }
+        let request_id = request["request_id"].as_str()?;
+        return Some((request_id.to_string(), request.get("document_id").cloned()));
+    }
+    if crate::mcp_intent::find_descriptor(&task.name)
+        .is_some_and(|descriptor| descriptor.kind == crate::mcp_intent::IntentKind::Execute)
+    {
+        let request_id = task.arguments["request_id"].as_str()?;
+        return Some((
+            request_id.to_string(),
+            task.arguments.get("document_id").cloned(),
+        ));
+    }
+    None
+}
+
 pub(crate) fn poll_task(
     client_id: &str,
     task: &mut McpTask,
@@ -192,28 +236,70 @@ pub(crate) fn poll_task(
         return task_value(task, "failed");
     }
     task.last_updated_at = iso8601_now();
-    let mut arguments = task.arguments.clone();
-    arguments["wait_seconds"] = Value::from(0);
-    // Task re-issues are server-driven with no client wait: no MCP id to
-    // match cancels against, and a cancel here only means "stop polling".
-    match call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None) {
+    // Fast path: poll the editor operation directly by request id. This
+    // skips re-validation and managed-mode re-guarding per poll; the
+    // operation lookup is read-only and names no file. Batch/capture/read
+    // tasks keep the re-issue path below, server-driven with no client
+    // wait: no MCP id to match cancels against, and a cancel here only
+    // means "stop polling".
+    let polled: Result<Value, CallError> = match task_operation_request(task) {
+        Some((request_id, document_id)) => {
+            match resolve_intent_session(&task.arguments, clients) {
+                Ok(session_id) => {
+                    let mut request = json!({"op": "operation", "request_id": request_id});
+                    if let Some(document_id) = document_id {
+                        request["document_id"] = document_id;
+                    }
+                    match client(clients, &session_id) {
+                        Ok(gui) => gui.request(request, 0.0, pump, None),
+                        Err(error) => Err(error),
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
+        None => {
+            let mut arguments = task.arguments.clone();
+            arguments["wait_seconds"] = Value::from(0);
+            call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None)
+        }
+    };
+    let value = match polled {
         Ok(value) if matches!(value["status"].as_str(), Some("accepted" | "running")) => {
             task_value(task, "working")
         }
         Ok(value) => {
-            task.result = Some(tool_result(value));
+            task.result = Some(tool_result_era(value, true));
             task_value(task, "completed")
         }
         // Don't cache a cancel as failure: the client moved on, and the
-        // next poll simply re-issues.
+        // next poll simply re-issues (or re-polls the operation).
         Err(CallError::Cancelled) => task_value(task, "working"),
         Err(error) => {
             // Public code: the legacy -32000 range is grandfathered, and
             // new emissions stay out of it.
-            task.error = Some(json!({"code":-32603,"message":error.message()}));
+            task.error = Some(json!({"code": -32603, "message": error.message()}));
             task_value(task, "failed")
         }
+    };
+    if value["status"] == "working" {
+        task.polls += 1;
+        if let Some(token) = task.progress_token.clone() {
+            pump.notify(
+                client_id,
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "notifications/progress",
+                    "params": {
+                        "progressToken": token,
+                        "progress": task.polls,
+                        "message": "Operation still running."
+                    }
+                }),
+            );
+        }
     }
+    value
 }
 
 pub(crate) fn protocol_result(mut result: Value, modern: bool, ttl_ms: Option<u64>) -> Value {
@@ -239,6 +325,18 @@ pub(crate) fn protocol_result(mut result: Value, modern: bool, ttl_ms: Option<u6
         );
     }
     result
+}
+
+/// A `notifications/message` log line for the pump outbox. Lifecycle
+/// events the client otherwise never sees (stderr is invisible to a
+/// remote or stdio client): rebuild supersession, input errors, schema
+/// synchronization.
+pub(crate) fn log_notification(level: &str, message: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/message",
+        "params": {"level": level, "logger": "ocs-mcp", "data": message}
+    })
 }
 
 pub(crate) fn rpc_error(id: Value, code: i64, message: impl ToString) -> Value {
@@ -300,6 +398,8 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "protocolVersion":protocol,
                     "capabilities":{
                         "tools":{"listChanged":false},
+                        "prompts":{"listChanged":false},
+                        "logging":{},
                         "resources":{"subscribe":false,"listChanged":false},
                         "experimental":{"opencadstudio.build":bridge_identity()}
                     },
@@ -315,6 +415,8 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "supportedVersions":[MODERN_PROTOCOL_VERSION,PROTOCOL_VERSION],
                     "capabilities":{
                         "tools":{},
+                        "prompts":{},
+                        "logging":{},
                         "resources":{},
                         "extensions":{"io.modelcontextprotocol/tasks":{}}
                     },
@@ -360,9 +462,69 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                 Some(CACHE_TTL_MS),
             ),
         ),
+        "prompts/list" => response(
+            id,
+            protocol_result(
+                json!({"prompts":guide_prompts()}),
+                modern,
+                Some(CACHE_TTL_MS),
+            ),
+        ),
+        "prompts/get" => {
+            let Some(name) = params["name"].as_str() else {
+                return Some(Some(rpc_error(id, -32602, "Missing prompt name")));
+            };
+            match guide_prompt(name, params["arguments"]["focus"].as_str()) {
+                Ok(prompt) => response(id, protocol_result(prompt, modern, None)),
+                Err(error) => rpc_error(id, -32602, error),
+            }
+        }
         _ => return None,
     };
     Some(Some(reply))
+}
+
+/// The `resources/list` payload for one client: guides plus the client's
+/// cached captures/tiles across every session it can see, in stable order.
+fn listed_resources(
+    client_id: &str,
+    clients: &HashMap<String, GuiClient>,
+    resources: &ResourceStore,
+) -> Vec<Value> {
+    let mut session_ids = Vec::new();
+    if let Ok(available) = descriptors() {
+        for (desc, _) in available {
+            session_ids.push(desc.session_id);
+        }
+    }
+    for k in clients.keys() {
+        if !session_ids.contains(k) {
+            session_ids.push(k.clone());
+        }
+    }
+    if let Some(own) = resources.of_client(client_id) {
+        for k in own.latest.keys() {
+            if !session_ids.contains(k) {
+                session_ids.push(k.clone());
+            }
+        }
+        for k in own.pyramid_manifests.keys() {
+            if !session_ids.contains(k) {
+                session_ids.push(k.clone());
+            }
+        }
+        for (k, _) in own.layout_manifests.keys() {
+            if !session_ids.contains(k) {
+                session_ids.push(k.clone());
+            }
+        }
+    }
+    // Deterministic order: HashMap iteration is random, and stable
+    // ordering keeps client caches and prompt caches hitting.
+    session_ids.sort();
+    let mut list = guide_resources();
+    list.extend(resources.list_resources(client_id, &session_ids));
+    list
 }
 
 pub(crate) fn handle_message_for(
@@ -400,39 +562,7 @@ pub(crate) fn handle_message_for(
     let modern = modern_request(&params);
     Some(match method {
         "resources/list" => {
-            let mut session_ids = Vec::new();
-            if let Ok(available) = descriptors() {
-                for (desc, _) in available {
-                    session_ids.push(desc.session_id);
-                }
-            }
-            for k in clients.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
-                }
-            }
-            if let Some(own) = resources.of_client(client_id) {
-                for k in own.latest.keys() {
-                    if !session_ids.contains(k) {
-                        session_ids.push(k.clone());
-                    }
-                }
-                for k in own.pyramid_manifests.keys() {
-                    if !session_ids.contains(k) {
-                        session_ids.push(k.clone());
-                    }
-                }
-                for (k, _) in own.layout_manifests.keys() {
-                    if !session_ids.contains(k) {
-                        session_ids.push(k.clone());
-                    }
-                }
-            }
-            // Deterministic order: HashMap iteration is random, and stable
-            // ordering keeps client caches and prompt caches hitting.
-            session_ids.sort();
-            let mut list = guide_resources();
-            list.extend(resources.list_resources(client_id, &session_ids));
+            let list = listed_resources(client_id, clients, resources);
             response(
                 id,
                 protocol_result(json!({ "resources": list }), modern, Some(RESOURCE_TTL_MS)),
@@ -450,6 +580,48 @@ pub(crate) fn handle_message_for(
                 // 2026-07-28 says MUST NOT emit it, so modern gets -32602.
                 Err(err) => rpc_error(id, if modern { -32602 } else { -32002 }, err),
             }
+        }
+        "completion/complete" => {
+            let prefix = params["argument"]["value"].as_str().unwrap_or("");
+            let candidates: Vec<String> = match params["ref"]["type"].as_str() {
+                // Resource URIs this client can read (guides + its captures).
+                Some("ref/resource") => listed_resources(client_id, clients, resources)
+                    .iter()
+                    .filter_map(|entry| entry["uri"].as_str().map(str::to_string))
+                    .collect(),
+                // Prompt argument values: `focus` is free text; anything
+                // else completes guide (prompt) names.
+                Some("ref/prompt") => {
+                    if params["ref"]["argumentName"].as_str() == Some("focus") {
+                        Vec::new()
+                    } else {
+                        GUIDES.iter().map(|(name, _, _)| name.to_string()).collect()
+                    }
+                }
+                other => {
+                    return Some(rpc_error(
+                        id,
+                        -32602,
+                        format!("Unknown completion reference type: {other:?}"),
+                    ));
+                }
+            };
+            let mut values: Vec<String> = candidates
+                .into_iter()
+                .filter(|candidate| candidate.starts_with(prefix))
+                .collect();
+            values.sort();
+            values.dedup();
+            let total = values.len();
+            values.truncate(100);
+            response(
+                id,
+                protocol_result(
+                    json!({"completion": {"values": values, "total": total, "hasMore": total > 100}}),
+                    modern,
+                    None,
+                ),
+            )
         }
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
@@ -494,6 +666,11 @@ pub(crate) fn handle_message_for(
                             result: None,
                             error: None,
                             cancelled: false,
+                            progress_token: params
+                                .get("_meta")
+                                .and_then(|meta| meta.get("progressToken"))
+                                .cloned(),
+                            polls: 0,
                         });
                         return Some(response(
                             id,
@@ -519,7 +696,7 @@ pub(crate) fn handle_message_for(
             // infrastructure failures become -32603 (nothing to fix in-band);
             // a cancelled request gets no response at all (spec SHOULD).
             let result = match called {
-                Ok(value) => tool_result(value),
+                Ok(value) => tool_result_era(value, modern),
                 Err(CallError::Tool(message)) => error_result(message),
                 Err(CallError::Infra(message)) => return Some(rpc_error(id, -32603, message)),
                 Err(CallError::Cancelled) => return None,

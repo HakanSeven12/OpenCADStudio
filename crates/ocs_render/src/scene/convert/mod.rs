@@ -16,6 +16,8 @@ pub use crate::display::tess_util;
 pub mod tessellate;
 
 #[cfg(test)]
+mod arrow_trim_tests;
+#[cfg(test)]
 mod complex_lt_tests;
 #[cfg(test)]
 mod dash_layout_tests;

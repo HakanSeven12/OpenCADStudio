@@ -66,12 +66,18 @@ fn quad_row<'a>(
     on: bool,
     on_toggle: impl Fn(bool) -> Message + 'a,
 ) -> Element<'a, Message> {
-    row![
-        checkbox(on).on_toggle(on_toggle).size(14),
-        text(t!(label)).size(11),
-    ]
-    .spacing(6)
-    .align_y(iced::Center)
+    // Full width, like the snap rows: a row that shrinks to its content is
+    // centred by the menu, so rows of different lengths did not line up.
+    iced::widget::container(
+        row![
+            checkbox(on).on_toggle(on_toggle).size(14),
+            text(t!(label)).size(11),
+        ]
+        .spacing(6)
+        .align_y(iced::Center),
+    )
+    .width(iced::Fill)
+    .padding([3, 8])
     .into()
 }
 
@@ -92,7 +98,7 @@ fn divider() -> Element<'static, Message> {
 /// Column layout helper kept symmetric with `snap_popup.rs`'s drafting
 /// block: the entries stack inside one menu width.
 pub fn menu_width() -> f32 {
-    260.0
+    320.0
 }
 
 #[cfg(test)]
@@ -110,7 +116,7 @@ mod tests {
         };
         // Master + divider + the four display options.
         assert_eq!(menu_entries(flags).len(), 6);
-        assert_eq!(menu_width(), 260.0);
+        assert_eq!(menu_width(), 320.0);
     }
 
 }

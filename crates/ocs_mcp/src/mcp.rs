@@ -86,7 +86,8 @@ pub(crate) use crate::platform::stale_snapshot_may_delete;
 #[cfg(test)]
 pub(crate) use crate::protocol::{
     CACHE_TTL_MS, MODERN_PROTOCOL_VERSION, PROTOCOL_VERSION, RESOURCE_TTL_MS,
-    answer_without_state, bridge_identity, error_result, handle_message_for, modern_request,
+    answer_without_state, bridge_identity, error_result, handle_message_for, log_notification,
+    modern_request,
     poll_task, protocol_result, response, rpc_error, server_info, supports_tasks,
     task_arguments, task_operation_request, task_value, tool_result_era,
     unsupported_protocol, with_bridge_identity,
@@ -903,6 +904,50 @@ mod tests {
         assert_eq!(drained[0]["params"]["progressToken"], "tok-1");
         assert_eq!(drained[0]["params"]["progress"], 1);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn logging_is_advertised_and_input_errors_queue_a_log_line() {
+        let initialized = handle_message(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert!(initialized["result"]["capabilities"]["logging"].is_object());
+
+        let discovered = handle_message(
+            json!({"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert!(discovered["result"]["capabilities"]["logging"].is_object());
+
+        let shaped = log_notification("error", "boom");
+        assert_eq!(shaped["method"], "notifications/message");
+        assert_eq!(shaped["params"]["level"], "error");
+        assert_eq!(shaped["params"]["logger"], "ocs-mcp");
+        assert_eq!(shaped["params"]["data"], "boom");
+
+        // A reader error queues a stdio log notification as it ends next().
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump {
+            rx,
+            backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
+        };
+        tx.send(Err("boom".to_string())).unwrap();
+        assert!(pump.next().is_none());
+        let drained = pump.drain_outbox();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0]["method"], "notifications/message");
+        assert_eq!(drained[0]["params"]["level"], "error");
+        assert!(drained[0]["params"]["data"].as_str().unwrap().contains("boom"));
     }
 
     fn modern_params() -> Value {

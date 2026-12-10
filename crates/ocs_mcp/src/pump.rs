@@ -77,6 +77,13 @@ impl CancelPump {
             Ok(Ok(inbound)) => Some(inbound),
             Ok(Err(error)) => {
                 eprintln!("MCP input error: {error}");
+                self.notify(
+                    "stdio",
+                    crate::protocol::log_notification(
+                        "error",
+                        &format!("MCP input error: {error}"),
+                    ),
+                );
                 None
             }
             Err(_) => None,
@@ -125,11 +132,20 @@ impl CancelPump {
                         None => self.backlog.push_back(inbound),
                     }
                 }
-                // Reader gone, input broken, or the quantum elapsed: end
-                // the wait quietly; the main loop observes the closed
-                // channel right after (or simply polls the editor again).
-                Ok(Err(_))
-                | Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+                Ok(Err(error)) => {
+                    self.notify(
+                        "stdio",
+                        crate::protocol::log_notification(
+                            "error",
+                            &format!("MCP input error: {error}"),
+                        ),
+                    );
+                    return PumpEvent::Quiet;
+                }
+                // Reader gone, or the quantum elapsed: end the wait
+                // quietly; the main loop observes the closed channel
+                // right after (or simply polls the editor again).
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
                 | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     return PumpEvent::Quiet;
                 }

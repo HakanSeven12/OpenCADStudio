@@ -131,15 +131,21 @@ pub(crate) fn serve_messages(
     rx: Receiver<Result<Inbound, String>>,
     policy: TransportPolicy,
 ) {
+    let mut server = Server::new(rx);
     if policy.schema_sync && schema_sync_enabled() && sync_agent_tool_schemas() {
         eprintln!("MCP agent schemas synchronized");
+        if policy.exit_on_rebuild {
+            server.pump.notify(
+                "stdio",
+                crate::protocol::log_notification("info", "Agent tool schemas synchronized."),
+            );
+        }
     }
     let exe_stamp = if policy.exit_on_rebuild {
         exe_fingerprint()
     } else {
         None
     };
-    let mut server = Server::new(rx);
     loop {
         let Some(inbound) = server.pump.next() else {
             // Flush queued notifications before leaving (e.g. a log line
@@ -154,6 +160,15 @@ pub(crate) fn serve_messages(
         // ordering means a rebuild never fails a call that is already running.
         let superseded = policy.exit_on_rebuild && exe_superseded(&exe_stamp);
         let client = inbound.client.clone();
+        if superseded {
+            server.pump.notify(
+                &client,
+                crate::protocol::log_notification(
+                    "info",
+                    "MCP bridge superseded by rebuild; exiting for respawn.",
+                ),
+            );
+        }
         let line = inbound.line;
         let response = if line.trim().is_empty() {
             None

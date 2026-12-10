@@ -327,6 +327,18 @@ pub(crate) fn protocol_result(mut result: Value, modern: bool, ttl_ms: Option<u6
     result
 }
 
+/// A `notifications/message` log line for the pump outbox. Lifecycle
+/// events the client otherwise never sees (stderr is invisible to a
+/// remote or stdio client): rebuild supersession, input errors, schema
+/// synchronization.
+pub(crate) fn log_notification(level: &str, message: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/message",
+        "params": {"level": level, "logger": "ocs-mcp", "data": message}
+    })
+}
+
 pub(crate) fn rpc_error(id: Value, code: i64, message: impl ToString) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message.to_string()}})
 }
@@ -387,6 +399,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "capabilities":{
                         "tools":{"listChanged":false},
                         "prompts":{"listChanged":false},
+                        "logging":{},
                         "resources":{"subscribe":false,"listChanged":false},
                         "experimental":{"opencadstudio.build":bridge_identity()}
                     },
@@ -403,6 +416,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "capabilities":{
                         "tools":{},
                         "prompts":{},
+                        "logging":{},
                         "resources":{},
                         "extensions":{"io.modelcontextprotocol/tasks":{}}
                     },

@@ -279,6 +279,36 @@ mod tests {
     }
 
     #[test]
+    fn boundp_is_nil_for_a_symbol_set_to_nil() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        eval("(setq a 2 b nil) (setq x 5) (setq x nil) (set 'y nil)");
+        eval("(defun bp-local (/ loc) (boundp 'loc)) (defun bp-arg (p) (boundp 'p))");
+        // A symbol counts as bound only while its value is not nil.
+        for (code, want) in [
+            ("(boundp 'a)", "T"),
+            ("(boundp 'b)", "nil"),
+            ("(boundp 'x)", "nil"),
+            ("(boundp 'y)", "nil"),
+            ("(bp-local)", "nil"),
+            ("(bp-arg nil)", "nil"),
+            ("(bp-arg 1)", "T"),
+            ("(mapcar 'boundp '(a b))", "(T nil)"),
+            ("(boundp 't)", "T"),
+            ("(boundp 'pi)", "T"),
+            ("(boundp 'car)", "T"),
+            ("(boundp 'bp-no-such-symbol)", "nil"),
+            ("(boundp nil)", "nil"),
+            ("(boundp 1)", "nil"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+    }
+
+    #[test]
     fn reals_and_strings_print_like_the_reference() {
         let mut env = create_default_env();
         let mut eval = |code: &str| eval_str(code, &mut env).unwrap().to_string();

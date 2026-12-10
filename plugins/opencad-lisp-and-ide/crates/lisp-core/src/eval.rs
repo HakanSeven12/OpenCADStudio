@@ -702,12 +702,14 @@ fn eval_boundp_form(
     let target = eval_with_depth(&c.car, env, call_depth)?;
     let sym = match target {
         Value::Sym(s) => s,
+        // The symbol T, whose value is T.
+        Value::T => return Ok(Value::T),
         _ => return Ok(Value::Nil),
     };
-    if env.borrow().get(&sym).is_some() {
-        Ok(Value::T)
-    } else {
-        Ok(Value::Nil)
+    // A symbol set to nil is unbound, as in the reference.
+    match env.borrow().get(&sym) {
+        Some(value) if !value.is_nil() => Ok(Value::T),
+        _ => Ok(Value::Nil),
     }
 }
 

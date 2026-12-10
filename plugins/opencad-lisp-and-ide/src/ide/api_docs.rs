@@ -724,8 +724,8 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "rem",
-        signature: "(rem num1 num2) -> number",
-        description: "Returns remainder of num1 divided by num2 (modulo).",
+        signature: "(rem [num1 num2 ...]) -> number",
+        description: "Returns remainder of num1 divided by num2 (modulo); more numbers divide each remainder by the next one.",
         snippet: "(rem 10 3) ; => 1\n",
         category: "Math & Geometry",
         dxf_summary: None,

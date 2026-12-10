@@ -625,9 +625,15 @@ pub(crate) fn handle_message_for(
                     .filter_map(|entry| entry["uri"].as_str().map(str::to_string))
                     .collect(),
                 // Prompt argument values: `focus` is free text; anything
-                // else completes guide (prompt) names.
+                // else completes guide (prompt) names. The argument
+                // being completed is named by `argument.name` in a
+                // standard request; `ref.argumentName` is accepted as a
+                // fallback for clients that send it there instead.
                 Some("ref/prompt") => {
-                    if params["ref"]["argumentName"].as_str() == Some("focus") {
+                    let argument_name = params["argument"]["name"]
+                        .as_str()
+                        .or_else(|| params["ref"]["argumentName"].as_str());
+                    if argument_name == Some("focus") {
                         Vec::new()
                     } else {
                         GUIDES.iter().map(|(name, _, _)| name.to_string()).collect()

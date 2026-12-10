@@ -1438,7 +1438,7 @@ mod tests {
         assert_eq!(guides["result"]["completion"]["hasMore"], false);
 
         let names = complete(json!({
-            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "name"},
+            "ref": {"type": "ref/prompt", "name": "workflow"},
             "argument": {"name": "name", "value": "arch"},
         }));
         assert_eq!(
@@ -1446,8 +1446,10 @@ mod tests {
             json!(["architecture"])
         );
 
+        // Standard shape only (no ref.argumentName): the argument being
+        // completed is named by argument.name.
         let free_text = complete(json!({
-            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "focus"},
+            "ref": {"type": "ref/prompt", "name": "workflow"},
             "argument": {"name": "focus", "value": ""},
         }));
         assert_eq!(free_text["result"]["completion"]["total"], 0);

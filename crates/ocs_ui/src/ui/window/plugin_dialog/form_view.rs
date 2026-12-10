@@ -158,6 +158,8 @@ pub struct FormControlView<'a> {
     pub search_choices: &'a SearchChoices,
     /// The host pickers' name lists and open colour list (api v61).
     pub host_pickers: &'a HostPickers,
+    /// The editor of each text area (api v62).
+    pub text_areas: &'a TextAreas,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -513,6 +515,9 @@ impl<'a> FormControlView<'a> {
             DialogControl::CadColorPicker { id, label, default } => {
                 self.cad_color_picker(id, label, *default, is_disabled)
             }
+            DialogControl::TextArea {
+                id, label, lines, ..
+            } => self.text_area(id, label, *lines, is_disabled),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..

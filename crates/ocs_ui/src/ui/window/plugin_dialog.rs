@@ -21,6 +21,7 @@ mod form_view;
 mod host_pickers;
 mod search_choice;
 mod tabs;
+mod text_area;
 mod tooltips;
 
 pub(crate) use tabs::tab_style;
@@ -33,6 +34,8 @@ pub(crate) use host_pickers::{
 };
 pub use search_choice::SearchChoices;
 pub(crate) use search_choice::search_field;
+pub use text_area::TextAreas;
+pub(crate) use text_area::text_area_field;
 
 /// State backing an active declarative plugin modal dialog.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +60,8 @@ pub struct PluginDialogState {
     /// The drawing's names and the open colour list of the host pickers
     /// (api v61).
     pub host_pickers: HostPickers,
+    /// The editor of each text area (api v62).
+    pub text_areas: TextAreas,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -149,7 +154,8 @@ impl PluginDialogState {
                 DialogControl::Color { id, default, .. } => {
                     color_values.insert(id.clone(), *default);
                 }
-                DialogControl::HostPicker { id, default, .. } => {
+                DialogControl::HostPicker { id, default, .. }
+                | DialogControl::TextArea { id, default, .. } => {
                     text_values.insert(id.clone(), default.clone());
                 }
                 DialogControl::CadColorPicker { id, default, .. } => {
@@ -239,6 +245,8 @@ impl PluginDialogState {
             &def.searchable,
             &HashMap::new(),
         );
+        let text_areas =
+            TextAreas::build(def.rows.iter().map(|r| r.controls.as_slice()), &text_values);
 
         Self {
             def,
@@ -258,6 +266,7 @@ impl PluginDialogState {
             dynamic_choice_options: HashMap::new(),
             search_choices,
             host_pickers: HostPickers::default(),
+            text_areas,
             svg_handles,
             open_calendar: None,
         }
@@ -320,6 +329,7 @@ impl PluginDialogState {
             &self.def.searchable,
             &self.dynamic_choice_options,
         );
+        self.text_areas.sync(&self.text_values);
     }
 
     pub fn collect_response_map(&self) -> HashMap<String, DialogValue> {
@@ -459,7 +469,8 @@ impl PluginDialogState {
                 let val = self.color_values.get(id).copied().unwrap_or(*default);
                 Some((id.clone(), DialogValue::Color(val)))
             }
-            DialogControl::HostPicker { id, default, .. } => {
+            DialogControl::HostPicker { id, default, .. }
+            | DialogControl::TextArea { id, default, .. } => {
                 let val = self.text_values.get(id).unwrap_or(default).clone();
                 Some((id.clone(), DialogValue::Text(val)))
             }
@@ -704,6 +715,7 @@ impl PluginDialogState {
             dynamic_choice_options: &self.dynamic_choice_options,
             search_choices: &self.search_choices,
             host_pickers: &self.host_pickers,
+            text_areas: &self.text_areas,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -751,6 +763,8 @@ pub enum PluginDialogMsg {
     CadColorToggle(String),
     /// A drawing colour picked in a colour field (api v61).
     CadColorPick(String, ocs_plugin_api::dialog::CadColor),
+    /// The user's typing, cursor move or selection in a text area (api v62).
+    TextAreaAction(String, iced::widget::text_editor::Action),
     /// A press on a table row (API v58): table, row index in the rows the
     /// plugin sent. The application tells a click from a double click.
     TableRowClick(String, usize),
@@ -783,6 +797,8 @@ mod row_click_tests;
 mod search_choice_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tabs_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod text_area_tests;
 
 #[cfg(test)]
 mod tests;
@@ -820,6 +836,13 @@ impl PluginDialogState {
             PluginDialogMsg::ColorChange(id, rgb) => {
                 self.color_values.insert(id.clone(), rgb);
                 (id, "change", Some(DialogValue::Color(rgb)))
+            }
+            PluginDialogMsg::TextAreaAction(id, action) => {
+                let Some(text) = self.text_areas.perform(&id, action) else {
+                    return Ok(None);
+                };
+                self.text_values.insert(id.clone(), text.clone());
+                (id, "change", Some(DialogValue::Text(text)))
             }
             PluginDialogMsg::CadColorToggle(id) => {
                 self.host_pickers.toggle_color(&id);

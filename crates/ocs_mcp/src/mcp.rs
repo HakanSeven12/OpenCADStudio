@@ -126,6 +126,7 @@ mod tests {
         CancelPump {
             rx,
             backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
         }
     }
 
@@ -837,6 +838,73 @@ mod tests {
         assert!(modern_err.get("structuredContent").is_none());
     }
 
+    #[test]
+    fn outbox_drains_stdio_notifications_and_drops_http_ones() {
+        let mut pump = detached_pump();
+        pump.notify("stdio", json!({"n": 1}));
+        pump.notify("http-session", json!({"n": 2}));
+        pump.notify("stdio", json!({"n": 3}));
+        assert_eq!(pump.drain_outbox(), vec![json!({"n": 1}), json!({"n": 3})]);
+        assert!(pump.drain_outbox().is_empty());
+    }
+
+    #[test]
+    fn working_task_polls_emit_progress_notifications() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream
+                .write_all(b"{\"ok\":true,\"status\":\"running\",\"request_id\":\"r1\",\"state\":{\"document_id\":1,\"revision\":2}}\n")
+                .unwrap();
+            line
+        });
+        let mut clients = HashMap::new();
+        clients.insert(
+            "s1".to_string(),
+            GuiClient {
+                descriptor: Descriptor {
+                    session_id: "s1".into(),
+                    port,
+                    token: "t".into(),
+                    pid: None,
+                },
+                state: json!({"document_id": 1, "revision": 1}),
+                client_id: "test".into(),
+                batches: VecDeque::new(),
+                inflight: HashMap::new(),
+                dismissed: VecDeque::new(),
+            },
+        );
+        let mut task = stub_task("t-progress");
+        task.name = "ocs_execute".into();
+        task.arguments = json!({
+            "ocs_session_id": "s1",
+            "request": {"op": "run", "request_id": "r1", "document_id": 1, "cmd": "LINE 0,0 1,1"},
+        });
+        task.progress_token = Some(json!("tok-1"));
+        let mut pump = detached_pump();
+        let polled = poll_task(
+            "stdio",
+            &mut task,
+            &mut clients,
+            &mut ResourceStore::default(),
+            &mut pump,
+        );
+        assert_eq!(polled["status"], "working");
+        assert_eq!(task.polls, 1);
+        let drained = pump.drain_outbox();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0]["method"], "notifications/progress");
+        assert_eq!(drained[0]["params"]["progressToken"], "tok-1");
+        assert_eq!(drained[0]["params"]["progress"], 1);
+        server.join().unwrap();
+    }
+
     fn modern_params() -> Value {
         json!({"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}})
     }
@@ -851,6 +919,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         }
     }
 
@@ -943,6 +1013,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         };
         // Facade execute: pollable by its envelope request_id.
         assert_eq!(
@@ -1819,6 +1891,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         };
         let value = task_value(&task, "working");
         assert_eq!(value["resultType"], "complete");
@@ -1837,6 +1911,8 @@ mod tests {
             result: None,
             error: None,
             cancelled: false,
+            progress_token: None,
+            polls: 0,
         };
         let t0 = Instant::now();
         let mut store = TaskStore::default();
@@ -3132,6 +3208,8 @@ mod isolation_tests {
                 result: None,
                 error: None,
                 cancelled: false,
+                progress_token: None,
+                polls: 0,
             },
         );
         assert!(tasks.get_mut_for("client-a", "t-1").is_some());
@@ -3174,7 +3252,7 @@ mod dispatcher_tests {
     #[test]
     fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut pump = CancelPump { rx, backlog: VecDeque::new() };
+        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new() };
         let (reply, answered) = std::sync::mpsc::channel();
         tx.send(Ok(Inbound {
             line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),

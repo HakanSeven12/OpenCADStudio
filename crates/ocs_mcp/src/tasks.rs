@@ -25,6 +25,13 @@ pub(crate) struct McpTask {
     /// Cooperative cancel acknowledged: polls report `cancelled` and late
     /// completions are discarded (checked before result/error).
     pub(crate) cancelled: bool,
+    /// The client's `_meta.progressToken` from the creating call, when it
+    /// sent one: polls that still find the task working emit a
+    /// `notifications/progress` carrying it.
+    pub(crate) progress_token: Option<Value>,
+    /// How many polls have found this task still working (the progress
+    /// counter reported alongside `progress_token`).
+    pub(crate) polls: u64,
 }
 
 pub(crate) struct StoredTask {

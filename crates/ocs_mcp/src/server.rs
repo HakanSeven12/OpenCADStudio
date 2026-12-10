@@ -53,6 +53,7 @@ impl Server {
             pump: CancelPump {
                 rx,
                 backlog: VecDeque::new(),
+                outbox: VecDeque::new(),
             },
         }
     }
@@ -141,6 +142,11 @@ pub(crate) fn serve_messages(
     let mut server = Server::new(rx);
     loop {
         let Some(inbound) = server.pump.next() else {
+            // Flush queued notifications before leaving (e.g. a log line
+            // queued by the failing reader) — best effort on the way out.
+            for notification in server.pump.drain_outbox() {
+                let _ = write_stdout_line(&notification);
+            }
             break;
         };
         // Serve the in-flight request with the old schema first (it was made
@@ -176,6 +182,16 @@ pub(crate) fn serve_messages(
             if write_stdout_line(&response).is_err() {
                 break;
             }
+        }
+        // Server-initiated notifications queued while answering (task
+        // progress, log lines) go out after the response, same writer.
+        let drained = server
+            .pump
+            .drain_outbox()
+            .iter()
+            .all(|notification| write_stdout_line(notification).is_ok());
+        if !drained {
+            break;
         }
         if superseded {
             eprintln!("MCP bridge superseded by rebuild; exiting for respawn");

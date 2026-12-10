@@ -35,9 +35,16 @@ pub(crate) struct Inbound {
 /// waits, the wait loop) is the only consumer, so stdout stays
 /// single-writer. Non-cancel messages met during a wait are stowed in
 /// `backlog` and handled in order once the wait ends.
+///
+/// The pump also carries the outbound queue: server-initiated
+/// notifications queued with [`CancelPump::notify`], drained by the loop
+/// (and by waits) between responses. stdio notifications are written to
+/// stdout; HTTP-client notifications have no channel until the transport
+/// gains a server-to-client stream (SSE), so draining drops them.
 pub(crate) struct CancelPump {
     pub(crate) rx: Receiver<Result<Inbound, String>>,
     pub(crate) backlog: VecDeque<Inbound>,
+    pub(crate) outbox: VecDeque<(String, Value)>,
 }
 
 pub(crate) enum PumpEvent {
@@ -46,6 +53,22 @@ pub(crate) enum PumpEvent {
 }
 
 impl CancelPump {
+    /// Queue a server-initiated notification for `client` (an HTTP
+    /// session id, or `"stdio"`).
+    pub(crate) fn notify(&mut self, client: &str, notification: Value) {
+        self.outbox.push_back((client.to_string(), notification));
+    }
+
+    /// Take the queued stdio notifications, in order, dropping HTTP ones
+    /// (no server-to-client channel there yet — see the module note).
+    pub(crate) fn drain_outbox(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.outbox)
+            .into_iter()
+            .filter(|(client, _)| client == "stdio")
+            .map(|(_, notification)| notification)
+            .collect()
+    }
+
     pub(crate) fn next(&mut self) -> Option<Inbound> {
         if let Some(inbound) = self.backlog.pop_front() {
             return Some(inbound);
@@ -67,6 +90,11 @@ impl CancelPump {
     pub(crate) fn wait_line(&mut self, quantum: Duration, mkey: Option<&str>) -> PumpEvent {
         let deadline = Instant::now() + quantum;
         loop {
+            // Queued notifications go out before blocking again: the
+            // wait loop already writes stateless answers on this thread.
+            for notification in self.drain_outbox() {
+                let _ = write_stdout_line(&notification);
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(remaining) {
                 Ok(Ok(inbound)) => {

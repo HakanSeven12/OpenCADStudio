@@ -264,7 +264,7 @@ pub(crate) fn poll_task(
             call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None)
         }
     };
-    match polled {
+    let value = match polled {
         Ok(value) if matches!(value["status"].as_str(), Some("accepted" | "running")) => {
             task_value(task, "working")
         }
@@ -281,7 +281,25 @@ pub(crate) fn poll_task(
             task.error = Some(json!({"code": -32603, "message": error.message()}));
             task_value(task, "failed")
         }
+    };
+    if value["status"] == "working" {
+        task.polls += 1;
+        if let Some(token) = task.progress_token.clone() {
+            pump.notify(
+                client_id,
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "notifications/progress",
+                    "params": {
+                        "progressToken": token,
+                        "progress": task.polls,
+                        "message": "Operation still running."
+                    }
+                }),
+            );
+        }
     }
+    value
 }
 
 pub(crate) fn protocol_result(mut result: Value, modern: bool, ttl_ms: Option<u64>) -> Value {
@@ -634,6 +652,11 @@ pub(crate) fn handle_message_for(
                             result: None,
                             error: None,
                             cancelled: false,
+                            progress_token: params
+                                .get("_meta")
+                                .and_then(|meta| meta.get("progressToken"))
+                                .cloned(),
+                            polls: 0,
                         });
                         return Some(response(
                             id,

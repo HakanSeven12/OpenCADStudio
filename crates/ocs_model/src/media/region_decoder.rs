@@ -134,8 +134,7 @@ pub fn forget_all() {
 /// network reference, or an empty one.
 pub fn region_decoder(path: &str) -> Found {
     let path = path.trim();
-    let lower = path.to_ascii_lowercase();
-    if path.is_empty() || lower.starts_with("http://") || lower.starts_with("https://") {
+    if path.is_empty() || super::image_source::is_http_reference(path) {
         return None;
     }
     if let Some(found) = found()

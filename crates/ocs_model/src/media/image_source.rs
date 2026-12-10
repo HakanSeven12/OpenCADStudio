@@ -84,12 +84,26 @@ pub fn file_name_key(path: &str) -> String {
         .to_ascii_lowercase()
 }
 
+/// Trailing component of a path-style reference, borrowed (see
+/// [`file_name_key`] for the owned, lower-cased form).
+fn trailing_component(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
+/// Is this reference an `http://`/`https://` URL? ASCII-case-insensitive
+/// prefix test without lower-casing (allocating) the whole reference.
+pub(crate) fn is_http_reference(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    (bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://"))
+        || (bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://"))
+}
+
 /// Do two image references name the same file? Compares trailing components
 /// case-insensitively (the web has no path beyond the name at all, and Windows
 /// paths are case-insensitive where the drawing was authored).
 pub fn same_file_name(a: &str, b: &str) -> bool {
-    let (a, b) = (file_name_key(a), file_name_key(b));
-    !a.is_empty() && a == b
+    let a = trailing_component(a);
+    !a.is_empty() && a.eq_ignore_ascii_case(trailing_component(b))
 }
 
 /// Keep bytes selected through a file dialog or dropped onto the page, keyed
@@ -398,8 +412,7 @@ pub fn live_decode(path: &str) -> Option<DecodedImage> {
 /// one-shot background fetch on the web whose bytes register under the URL
 /// (so the exact URL and any same-name path both resolve afterwards).
 pub fn decode_reference(path: &str) -> Option<DecodedImage> {
-    let lower = path.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
+    if is_http_reference(path) {
         // The web fetch registers its bytes under the URL itself; a
         // re-resolve (after the poll re-populates) must read them instead of
         // spawning another fetch.

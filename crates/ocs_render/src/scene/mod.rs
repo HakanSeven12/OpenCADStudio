@@ -79,6 +79,8 @@ mod inline_bylayer_text_tests;
 #[cfg(test)]
 mod layer_visibility_block_cache_tests;
 #[cfg(test)]
+mod layer_visibility_block_editor_tests;
+#[cfg(test)]
 mod layout_plot_settings_cache_tests;
 #[cfg(test)]
 mod ole_resolution_tests;

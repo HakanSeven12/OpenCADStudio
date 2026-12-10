@@ -1,0 +1,306 @@
+//! Pure comparison of two cached captures: decoded PNG pixels in,
+//! changed-region bounding boxes (and optionally a diff PNG) out. Nothing
+//! here touches a session, so it stays trivially unit-testable.
+
+use crate::resources::CachedSnapshot;
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
+pub(crate) fn decode_cached_rgba(snap: &CachedSnapshot) -> Result<image::RgbaImage, String> {
+    let bytes = BASE64
+        .decode(snap.data_base64.as_bytes())
+        .map_err(|e| format!("Failed to decode cached capture '{}': {e}", snap.hash))?;
+    let dyn_img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .or_else(|_| image::load_from_memory(&bytes))
+        .map_err(|e| format!("Failed to parse PNG for capture '{}': {e}", snap.hash))?;
+    Ok(dyn_img.to_rgba8())
+}
+
+pub(crate) struct CompareCapturesOptions {
+    pub(crate) threshold: u8,
+    pub(crate) merge_distance: u32,
+    pub(crate) max_regions: usize,
+    pub(crate) include_diff_image: bool,
+}
+
+type DiffOverlayPng = (String, Vec<u8>);
+
+pub(crate) fn compare_cached_captures(
+    snap_a: &CachedSnapshot,
+    snap_b: &CachedSnapshot,
+    opts: CompareCapturesOptions,
+) -> Result<(Value, Option<DiffOverlayPng>), String> {
+    let CompareCapturesOptions {
+        threshold,
+        merge_distance,
+        max_regions,
+        include_diff_image,
+    } = opts;
+    let img_a = decode_cached_rgba(snap_a)?;
+    let (w_a, h_a) = img_a.dimensions();
+
+    if snap_a.hash == snap_b.hash {
+        let total = u64::from(w_a) * u64::from(h_a);
+        return Ok((
+            json!({
+                "ok": true,
+                "status": "completed",
+                "hash_a": snap_a.hash,
+                "hash_b": snap_b.hash,
+                "identical": true,
+                "dimension_mismatch": false,
+                "width": w_a,
+                "height": h_a,
+                "total_pixels": total,
+                "changed_pixels": 0,
+                "changed_ratio": 0.0,
+                "changed_bounds": Value::Null,
+                "changed_regions": []
+            }),
+            None,
+        ));
+    }
+
+    let img_b = decode_cached_rgba(snap_b)?;
+    let (w_b, h_b) = img_b.dimensions();
+    if (w_a, h_a) != (w_b, h_b) {
+        return Ok((
+            json!({
+                "ok": true,
+                "status": "completed",
+                "hash_a": snap_a.hash,
+                "hash_b": snap_b.hash,
+                "identical": false,
+                "dimension_mismatch": true,
+                "width_a": w_a,
+                "height_a": h_a,
+                "width_b": w_b,
+                "height_b": h_b,
+                "changed_pixels": 0,
+                "changed_ratio": 1.0,
+                "changed_bounds": Value::Null,
+                "changed_regions": []
+            }),
+            None,
+        ));
+    }
+
+    let cell = merge_distance.max(1);
+    let cols = w_a.div_ceil(cell) as usize;
+    let rows = h_a.div_ceil(cell) as usize;
+    #[derive(Clone, Copy)]
+    struct CellStats {
+        min_x: u32,
+        min_y: u32,
+        max_x: u32,
+        max_y: u32,
+        count: u64,
+    }
+    let mut grid: Vec<Option<CellStats>> = vec![None; cols * rows];
+
+    let raw_a = img_a.as_raw();
+    let raw_b = img_b.as_raw();
+    let mut changed_pixels: u64 = 0;
+    let mut g_min_x = u32::MAX;
+    let mut g_min_y = u32::MAX;
+    let mut g_max_x = 0u32;
+    let mut g_max_y = 0u32;
+
+    for y in 0..h_a {
+        let row_base = (y as usize) * (w_a as usize) * 4;
+        let cy = (y / cell) as usize;
+        for x in 0..w_a {
+            let idx = row_base + (x as usize) * 4;
+            let dr = raw_a[idx].abs_diff(raw_b[idx]);
+            let dg = raw_a[idx + 1].abs_diff(raw_b[idx + 1]);
+            let db = raw_a[idx + 2].abs_diff(raw_b[idx + 2]);
+            let da = raw_a[idx + 3].abs_diff(raw_b[idx + 3]);
+            if dr > threshold || dg > threshold || db > threshold || da > threshold {
+                changed_pixels += 1;
+                g_min_x = g_min_x.min(x);
+                g_min_y = g_min_y.min(y);
+                g_max_x = g_max_x.max(x);
+                g_max_y = g_max_y.max(y);
+                let cx = (x / cell) as usize;
+                let cell_idx = cy * cols + cx;
+                match &mut grid[cell_idx] {
+                    Some(st) => {
+                        st.min_x = st.min_x.min(x);
+                        st.min_y = st.min_y.min(y);
+                        st.max_x = st.max_x.max(x);
+                        st.max_y = st.max_y.max(y);
+                        st.count += 1;
+                    }
+                    None => {
+                        grid[cell_idx] = Some(CellStats {
+                            min_x: x,
+                            min_y: y,
+                            max_x: x,
+                            max_y: y,
+                            count: 1,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let total_pixels = u64::from(w_a) * u64::from(h_a);
+    let changed_ratio = if total_pixels > 0 {
+        (changed_pixels as f64) / (total_pixels as f64)
+    } else {
+        0.0
+    };
+
+    if changed_pixels == 0 {
+        return Ok((
+            json!({
+                "ok": true,
+                "status": "completed",
+                "hash_a": snap_a.hash,
+                "hash_b": snap_b.hash,
+                "identical": true,
+                "dimension_mismatch": false,
+                "width": w_a,
+                "height": h_a,
+                "total_pixels": total_pixels,
+                "changed_pixels": 0,
+                "changed_ratio": 0.0,
+                "changed_bounds": Value::Null,
+                "changed_regions": []
+            }),
+            None,
+        ));
+    }
+
+    // 8-connected components over occupied cells
+    let mut visited = vec![false; cols * rows];
+    let mut regions: Vec<(u64, u32, u32, u32, u32)> = Vec::new();
+    let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
+    for cy in 0..rows {
+        for cx in 0..cols {
+            let start = cy * cols + cx;
+            if visited[start] || grid[start].is_none() {
+                continue;
+            }
+            visited[start] = true;
+            queue.push_back((cx, cy));
+            let mut r_min_x = u32::MAX;
+            let mut r_min_y = u32::MAX;
+            let mut r_max_x = 0u32;
+            let mut r_max_y = 0u32;
+            let mut r_count = 0u64;
+            while let Some((ux, uy)) = queue.pop_front() {
+                if let Some(st) = grid[uy * cols + ux] {
+                    r_min_x = r_min_x.min(st.min_x);
+                    r_min_y = r_min_y.min(st.min_y);
+                    r_max_x = r_max_x.max(st.max_x);
+                    r_max_y = r_max_y.max(st.max_y);
+                    r_count += st.count;
+                }
+                for dy in -1isize..=1 {
+                    for dx in -1isize..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = ux as isize + dx;
+                        let ny = uy as isize + dy;
+                        if nx >= 0 && ny >= 0 && (nx as usize) < cols && (ny as usize) < rows {
+                            let nidx = (ny as usize) * cols + (nx as usize);
+                            if !visited[nidx] && grid[nidx].is_some() {
+                                visited[nidx] = true;
+                                queue.push_back((nx as usize, ny as usize));
+                            }
+                        }
+                    }
+                }
+            }
+            regions.push((r_count, r_min_x, r_min_y, r_max_x, r_max_y));
+        }
+    }
+    regions.sort_by(|a, b| b.0.cmp(&a.0));
+    let total_regions = regions.len();
+    let changed_regions: Vec<Value> = regions
+        .into_iter()
+        .take(max_regions)
+        .map(|(count, min_x, min_y, max_x, max_y)| {
+            json!({
+                "x": min_x,
+                "y": min_y,
+                "width": max_x - min_x + 1,
+                "height": max_y - min_y + 1,
+                "changed_pixels": count
+            })
+        })
+        .collect();
+
+    let diff_png = if include_diff_image {
+        let mut out = image::RgbaImage::new(w_a, h_a);
+        let out_raw = out.as_mut();
+        for y in 0..h_a {
+            let row_base = (y as usize) * (w_a as usize) * 4;
+            for x in 0..w_a {
+                let idx = row_base + (x as usize) * 4;
+                let dr = raw_a[idx].abs_diff(raw_b[idx]);
+                let dg = raw_a[idx + 1].abs_diff(raw_b[idx + 1]);
+                let db = raw_a[idx + 2].abs_diff(raw_b[idx + 2]);
+                let da = raw_a[idx + 3].abs_diff(raw_b[idx + 3]);
+                if dr > threshold || dg > threshold || db > threshold || da > threshold {
+                    out_raw[idx] = 255;
+                    out_raw[idx + 1] = 0;
+                    out_raw[idx + 2] = 200;
+                    out_raw[idx + 3] = 255;
+                } else {
+                    let luma = (u16::from(raw_a[idx]) * 77
+                        + u16::from(raw_a[idx + 1]) * 150
+                        + u16::from(raw_a[idx + 2]) * 29)
+                        >> 8;
+                    // Dimmed grayscale context so magenta changes pop clearly
+                    let dimmed = ((luma * 35 + 128 * 65) / 100) as u8;
+                    out_raw[idx] = dimmed;
+                    out_raw[idx + 1] = dimmed;
+                    out_raw[idx + 2] = dimmed;
+                    out_raw[idx + 3] = 255;
+                }
+            }
+        }
+        let mut buf = Vec::new();
+        image::DynamicImage::ImageRgba8(out)
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .map_err(|e| format!("Failed to encode diff PNG: {e}"))?;
+        let mut hasher = Sha256::new();
+        hasher.update(&buf);
+        let diff_hash = ocs_io::io::recovery::hex_digest(hasher.finalize());
+        Some((diff_hash, buf))
+    } else {
+        None
+    };
+
+    Ok((
+        json!({
+            "ok": true,
+            "status": "completed",
+            "hash_a": snap_a.hash,
+            "hash_b": snap_b.hash,
+            "identical": false,
+            "dimension_mismatch": false,
+            "width": w_a,
+            "height": h_a,
+            "total_pixels": total_pixels,
+            "changed_pixels": changed_pixels,
+            "changed_ratio": changed_ratio,
+            "changed_bounds": {
+                "x": g_min_x,
+                "y": g_min_y,
+                "width": g_max_x - g_min_x + 1,
+                "height": g_max_y - g_min_y + 1
+            },
+            "total_regions": total_regions,
+            "changed_regions": changed_regions
+        }),
+        diff_png,
+    ))
+}
+
+

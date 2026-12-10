@@ -31,10 +31,11 @@ use crate::mcp::Inbound;
 use ocs_io::http::{IDLE_TIMEOUT, MAX_BODY};
 use ocs_io::io::connection_workers::ConnectionWorkers;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Shortest token accepted off loopback, in characters.
 pub const MIN_TOKEN: usize = 32;
@@ -44,6 +45,11 @@ const LOOPBACK_NAMES: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 /// Connections served at once. Messages are handled one at a time, so the
 /// others wait for their answer; a cancel still needs a free connection.
 const MAX_CONNECTIONS: usize = 8;
+
+/// How long an HTTP session id stays valid without use (sliding: every
+/// authenticated request renews it). Expired ids are pruned lazily in
+/// [`session_for`], bounding the session set of a long-lived server.
+const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Serve MCP over HTTP until the process ends. Returns an exit code: 2 when
 /// the address may not be used, 1 when it cannot be bound.
@@ -92,7 +98,7 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
     let port = bound.map_or(port, |address| address.port());
     eprintln!("OpenCADStudio MCP on http://{shown}:{port}/mcp");
     let (inbox, messages) = std::sync::mpsc::channel();
-    let sessions: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+    let sessions: Arc<Mutex<HashMap<String, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (gate, inbox, sessions) =
@@ -100,7 +106,13 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
             workers.try_execute(move || serve_connection(stream, &gate, &inbox, &sessions));
         }
     });
-    crate::mcp::serve_messages(messages, false);
+    crate::mcp::serve_messages(
+        messages,
+        crate::server::TransportPolicy {
+            exit_on_rebuild: false,
+            schema_sync: true,
+        },
+    );
     0
 }
 
@@ -237,7 +249,7 @@ fn serve_connection(
     mut stream: TcpStream,
     gate: &Gate,
     inbox: &Sender<Result<Inbound, String>>,
-    sessions: &Mutex<HashSet<String>>,
+    sessions: &Mutex<HashMap<String, Instant>>,
 ) {
     let _ = stream.set_write_timeout(Some(IDLE_TIMEOUT));
     let request = match read_request(&mut stream) {
@@ -274,13 +286,22 @@ fn serve_connection(
 /// and resources are scoped by it, so one client never reads another's.
 fn session_for(
     request: &HttpRequest,
-    sessions: &Mutex<HashSet<String>>,
+    sessions: &Mutex<HashMap<String, Instant>>,
 ) -> Result<String, (u16, &'static str)> {
+    let now = Instant::now();
+    // Prune expired ids so a long-lived server does not accumulate them.
+    sessions
+        .lock()
+        .unwrap()
+        .retain(|_, seen| now.duration_since(*seen) < SESSION_TTL);
     if let Some(id) = request.headers("mcp-session-id").first() {
-        return if sessions.lock().unwrap().contains(*id) {
-            Ok(id.to_string())
-        } else {
-            Err((404, "unknown Mcp-Session-Id"))
+        let mut sessions = sessions.lock().unwrap();
+        return match sessions.get_mut(*id) {
+            Some(seen) => {
+                *seen = now;
+                Ok(id.to_string())
+            }
+            None => Err((404, "unknown Mcp-Session-Id")),
         };
     }
     let initialize = serde_json::from_slice::<Value>(&request.body)
@@ -298,7 +319,7 @@ fn session_for(
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| (500, "cannot generate a session id"))?;
     let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    sessions.lock().unwrap().insert(id.clone());
+    sessions.lock().unwrap().insert(id.clone(), now);
     Ok(id)
 }
 
@@ -513,7 +534,7 @@ mod tests {
             seen
         });
         // Every test request rides an established session, as a client's do.
-        let sessions = Mutex::new(HashSet::from(["test-session".to_string()]));
+        let sessions = Mutex::new(HashMap::from([("test-session".to_string(), Instant::now())]));
         let raw = raw.replacen("\r\n", "\r\nMcp-Session-Id: test-session\r\n", 1);
         client.write_all(raw.as_bytes()).unwrap();
         serve_connection(server, gate, &inbox, &sessions);
@@ -795,7 +816,7 @@ mod parser_properties {
 
     #[test]
     fn a_session_is_issued_on_initialize_and_required_after() {
-        let sessions = Mutex::new(HashSet::new());
+        let sessions = Mutex::new(HashMap::new());
         let initialize = request_with(&[], r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
         let id = session_for(&initialize, &sessions).expect("initialize gets a session");
         assert_eq!(id.len(), 32);
@@ -814,5 +835,12 @@ mod parser_properties {
             r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#,
         );
         assert_eq!(session_for(&unknown, &sessions).unwrap_err().0, 404);
+
+        // An id idle past the TTL is pruned and no longer accepted.
+        sessions
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Instant::now() - SESSION_TTL - Duration::from_secs(1));
+        assert_eq!(session_for(&again, &sessions).unwrap_err().0, 404);
     }
 }

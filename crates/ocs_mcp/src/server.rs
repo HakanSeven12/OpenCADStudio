@@ -1,0 +1,185 @@
+//! The one JSON-RPC loop behind every transport, and the [`Server`]
+//! state it owns: connected editor clients, MCP tasks, per-client
+//! resources, and the inbound pump. Transports feed messages in and
+//! write answers out; this loop is the only stdout writer on stdio.
+//!
+//! Seam notes: transports differ by policy ([`TransportPolicy`]: exit on
+//! rebuild is stdio-only) and by sink, not by loop. Per-client state is
+//! keyed by the transport's client id (stdio, or an HTTP session id);
+//! eviction of idle clients/resources/tasks belongs here — the HTTP
+//! transport expires its session ids and the loop drops their state when
+//! a client id is no longer presented (resources/tasks already expire
+//! lazily on access).
+
+use crate::agent_sync::sync_agent_tool_schemas;
+use crate::bridge::GuiClient;
+use crate::protocol::{handle_message_for, rpc_error};
+use crate::pump::{CancelPump, Inbound, write_stdout_line};
+use crate::resources::ResourceStore;
+use crate::tasks::TaskStore;
+use crate::util::{exe_fingerprint, exe_superseded};
+use serde_json::Value;
+use std::collections::{HashMap, VecDeque};
+use std::io;
+use std::sync::mpsc::Receiver;
+use std::thread;
+
+/// How a transport drives the loop.
+#[derive(Clone, Copy)]
+pub(crate) struct TransportPolicy {
+    /// Exit (after serving the in-flight request) when the executable was
+    /// replaced by a rebuild, so the client respawns a fresh bridge.
+    /// Stdio only: an HTTP server has nobody to respawn it.
+    pub(crate) exit_on_rebuild: bool,
+    /// Mirror the tool schemas into a local agent client's config dir at
+    /// startup when one is present.
+    pub(crate) schema_sync: bool,
+}
+
+/// All mutable server state, owned by the loop thread.
+pub(crate) struct Server {
+    pub(crate) clients: HashMap<String, GuiClient>,
+    pub(crate) tasks: TaskStore,
+    pub(crate) resources: ResourceStore,
+    pub(crate) pump: CancelPump,
+}
+
+impl Server {
+    pub(crate) fn new(rx: Receiver<Result<Inbound, String>>) -> Server {
+        Server {
+            clients: HashMap::new(),
+            tasks: TaskStore::default(),
+            resources: ResourceStore::default(),
+            pump: CancelPump {
+                rx,
+                backlog: VecDeque::new(),
+            },
+        }
+    }
+
+    /// Answer one parsed JSON-RPC message for `client`.
+    pub(crate) fn dispatch(&mut self, client: &str, message: Value) -> Option<Value> {
+        handle_message_for(
+            client,
+            message,
+            &mut self.clients,
+            &mut self.tasks,
+            &mut self.resources,
+            &mut self.pump,
+        )
+    }
+}
+
+/// A cancel arriving while nothing waits targets an op that is pending
+/// server-side between polls: find its GUI request via the inflight map and
+/// dismiss it now, so the next poll answers `cancelled`. Unknown ids are
+/// ignored (spec: fire-and-forget, races expected).
+pub(crate) fn idle_cancel(clients: &mut HashMap<String, GuiClient>, params: &Value) {
+    let Some(key) = params.get("requestId").map(|id| id.to_string()) else {
+        return;
+    };
+    for gui in clients.values_mut() {
+        if let Some(gui_id) = gui.inflight.remove(&key) {
+            gui.dismiss(Some(&gui_id));
+        }
+    }
+}
+
+/// Agent schema sync is a local convenience, not protocol: operators
+/// disable it with `OCS_SKIP_SCHEMA_SYNC` set to any value.
+pub(crate) fn schema_sync_enabled() -> bool {
+    std::env::var_os("OCS_SKIP_SCHEMA_SYNC").is_none()
+}
+
+/// Run the MCP stdio loop until the client closes stdin.
+///
+/// A reader thread feeds lines through a channel so wait loops can observe
+/// `notifications/cancelled` mid-wait (see `crate::pump::CancelPump`). The
+/// reader never writes: this loop is the only stdout writer.
+pub fn run() {
+    let (tx, rx) = std::sync::mpsc::channel::<Result<Inbound, String>>();
+    let stdin = io::stdin();
+    thread::spawn(move || {
+        for line in
+            ocs_io::io::line_read::lines_capped(stdin.lock(), ocs_io::io::line_read::MAX_LINE_BYTES)
+        {
+            let inbound = line
+                .map(|line| Inbound {
+                    line,
+                    reply: None,
+                    client: "stdio".to_string(),
+                })
+                .map_err(|error| error.to_string());
+            if tx.send(inbound).is_err() {
+                break;
+            }
+        }
+    });
+    serve_messages(
+        rx,
+        TransportPolicy {
+            exit_on_rebuild: true,
+            schema_sync: true,
+        },
+    );
+}
+
+/// The one JSON-RPC loop behind every transport: answer each message in
+/// arrival order until every sender is gone.
+pub(crate) fn serve_messages(
+    rx: Receiver<Result<Inbound, String>>,
+    policy: TransportPolicy,
+) {
+    if policy.schema_sync && schema_sync_enabled() && sync_agent_tool_schemas() {
+        eprintln!("MCP agent schemas synchronized");
+    }
+    let exe_stamp = if policy.exit_on_rebuild {
+        exe_fingerprint()
+    } else {
+        None
+    };
+    let mut server = Server::new(rx);
+    loop {
+        let Some(inbound) = server.pump.next() else {
+            break;
+        };
+        // Serve the in-flight request with the old schema first (it was made
+        // against it), then exit so the client respawns a fresh bridge. This
+        // ordering means a rebuild never fails a call that is already running.
+        let superseded = policy.exit_on_rebuild && exe_superseded(&exe_stamp);
+        let client = inbound.client.clone();
+        let line = inbound.line;
+        let response = if line.trim().is_empty() {
+            None
+        } else {
+            match serde_json::from_str::<Value>(&line) {
+                Ok(message) => {
+                    if message.get("id").is_none()
+                        && message.get("method").and_then(Value::as_str)
+                            == Some("notifications/cancelled")
+                    {
+                        idle_cancel(&mut server.clients, &message["params"]);
+                        None
+                    } else {
+                        server.dispatch(&client, message)
+                    }
+                }
+                Err(error) => Some(rpc_error(Value::Null, -32700, error)),
+            }
+        };
+        if let Some(reply) = inbound.reply {
+            // The HTTP connection may have gone; its answer is then moot.
+            let _ = reply.send(response);
+        } else if let Some(response) = response {
+            // One String + one write_all: write_fmt on a Value Display would
+            // stream every JSON token as its own write.
+            if write_stdout_line(&response).is_err() {
+                break;
+            }
+        }
+        if superseded {
+            eprintln!("MCP bridge superseded by rebuild; exiting for respawn");
+            break;
+        }
+    }
+}

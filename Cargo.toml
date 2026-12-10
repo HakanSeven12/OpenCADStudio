@@ -620,6 +620,10 @@ harness = false
 name = "i18n_marker_replace_guard"
 harness = false
 
+[[bench]]
+name = "wirename_preview_prefix"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

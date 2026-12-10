@@ -8,9 +8,12 @@ pub fn baked_dimension_geometry(
     annotation_scale: f64,
     arrow1: &ArrowKind,
     arrow2: &ArrowKind,
+    // The style's jog height, in text heights.
+    jog_height: f64,
 ) -> DimGeom {
     // Same local frame as the render path: the geometry is f32, so build it
     // around a nearby origin and let `DimGeom::origin` carry it back.
+    let source = dimension;
     let origin = dimension_precision_origin(dimension);
     let shifted = (origin != Vector3::ZERO).then(|| shift_dimension(dimension, origin));
     let dimension = shifted.as_ref().unwrap_or(dimension);
@@ -29,6 +32,13 @@ pub fn baked_dimension_geometry(
     let tick_size = style.map(|style| style.dimtsz * scale).unwrap_or(0.0);
     let arrow_size = (arrow_size_raw as f32).max(0.001);
     let text = dimension_text_layout(dimension, style, text_height, scale, Some(document));
+    let moved_text = dimtmove_one_text(dimension, style, text_height, scale, Some(document));
+    // Text out on its own leader leaves the dimension line as DIMTMOVE 2 does.
+    let text_movement = if moved_text.as_ref().is_some_and(|moved| !moved.lines.is_empty()) {
+        2
+    } else {
+        style.map(|style| style.dimtmove).unwrap_or(0)
+    };
     let mut geometry = dimension_geometry(
         dimension,
         arrow1,
@@ -70,10 +80,13 @@ pub fn baked_dimension_geometry(
             text_lifted: style.map(|style| style.dimtad).unwrap_or(1) != 0
                 || text_splits_at_line(dimension),
             text_below: style.is_some_and(|style| style.dimtad == 4),
-            text_movement: style.map(|style| style.dimtmove).unwrap_or(0),
+            text_movement,
             text_break: text.break_box,
             leader_anchor: stored_text_point(dimension)
-                .filter(|_| style.is_some_and(|style| style.dimtmove == 1))
+                .filter(|point| {
+                    style.is_some_and(|style| style.dimtmove == 1)
+                        || radius_hook_point(dimension, style, *point, text_height)
+                })
                 .map(vec3_local),
         },
         SuppressFlags {
@@ -98,7 +111,7 @@ pub fn baked_dimension_geometry(
             add_polyline(&mut geometry.ext_lines, &points);
         }
     }
-    if let Some(moved) = dimtmove_one_text(dimension, style, text_height, scale, Some(document)) {
+    if let Some(moved) = moved_text {
         for (start, end) in moved.lines {
             add_segment(&mut geometry.dim_lines, vec3_local(start), vec3_local(end));
         }
@@ -113,6 +126,19 @@ pub fn baked_dimension_geometry(
                 );
             }
         }
+    }
+    if let Some(point) = dimension_jog_point(source) {
+        let jog_angle = style
+            .map(|style| style.dimjogang as f32)
+            .unwrap_or(std::f32::consts::FRAC_PI_4);
+        let rise = (jog_angle * 0.5).tan().abs().max(0.35);
+        apply_dimension_jog(
+            &mut geometry.dim_lines,
+            vec3_local(point_from_origin(point, origin)),
+            vec3_local(dimension.base().normal),
+            (jog_height * text_height) as f32 * 0.5 / rise,
+            jog_angle,
+        );
     }
     apply_dimension_breaks(
         document,

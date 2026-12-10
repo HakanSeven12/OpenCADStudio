@@ -18,6 +18,7 @@ use crate::guides::{GUIDES, guide_prompt, guide_prompts, guide_resources};
 use crate::mcp::{GuiClient, call_tool_for, descriptors, normalize_intent_arguments, read_resource};
 use crate::pump::CancelPump;
 use crate::resources::ResourceStore;
+use crate::tools::shape_execute_response;
 use crate::tasks::{McpTask, TASK_TTL_MS, TaskStore};
 use crate::util::{iso8601_now, random_id};
 use serde_json::{Value, json};
@@ -253,7 +254,30 @@ pub(crate) fn poll_task(
                         request["document_id"] = document_id;
                     }
                     match client(clients, &session_id) {
-                        Ok(gui) => gui.request(request, 0.0, pump, None),
+                        Ok(gui) => {
+                            let raw = gui.request(request, 0.0, pump, None);
+                            // A finished operation gets the same result
+                            // shaping an immediate completion gets,
+                            // at the detail the caller originally asked
+                            // for; a still-running poll stays raw (its
+                            // value is discarded for the working reply).
+                            match raw {
+                                Ok(response)
+                                    if !matches!(
+                                        response["status"].as_str(),
+                                        Some("accepted" | "running")
+                                    ) =>
+                                {
+                                    let detail = task
+                                        .arguments["response_detail"]
+                                        .as_str()
+                                        .unwrap_or("compact");
+                                    shape_execute_response(response, detail, gui, pump)
+                                        .map_err(CallError::from)
+                                }
+                                other => other,
+                            }
+                        }
                         Err(error) => Err(error),
                     }
                 }

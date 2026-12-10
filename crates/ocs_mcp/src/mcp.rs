@@ -1257,12 +1257,21 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            stream
-                .write_all(b"{\"ok\":true,\"status\":\"completed\",\"request_id\":\"r1\",\"result\":{\"handles\":[\"2A\"]},\"state\":{\"document_id\":1,\"revision\":2}}\n")
-                .unwrap();
-            line
+            let mut lines = Vec::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                let reply = if line.contains(r#""query""#) {
+                    b"{\"ok\":true,\"status\":\"completed\",\"entities\":[{\"handle\":\"2A\",\"type\":\"Line\"}]}\n".as_slice()
+                } else {
+                    b"{\"ok\":true,\"status\":\"completed\",\"request_id\":\"r1\",\"result\":{\"handles\":[\"2A\"]},\"changes\":[{\"handle\":\"2A\"}],\"state\":{\"document_id\":1,\"revision\":2,\"huge\":\"x\"}}\n".as_slice()
+                };
+                stream.write_all(reply).unwrap();
+                lines.push(line);
+            }
+            lines
         });
         let mut clients = HashMap::new();
         clients.insert(
@@ -1302,7 +1311,40 @@ mod tests {
             task.result.as_ref().unwrap()["structuredContent"]["result"]["handles"],
             json!(["2A"])
         );
-        let sent: Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        // Shaping ran: the compact default stripped the state's
+        // non-whitelisted keys from the stored result.
+        let stored = task.result.as_ref().unwrap();
+        assert_eq!(stored["structuredContent"]["state"]["document_id"], 1);
+        assert!(stored["structuredContent"]["state"].get("huge").is_none());
+
+        // A changed_entities task gets its geometry fetched at finish,
+        // exactly like an immediate completion would.
+        let mut task2 = stub_task("t-fast-2");
+        task2.name = "ocs_execute".into();
+        task2.arguments = json!({
+            "ocs_session_id": "s1",
+            "response_detail": "changed_entities",
+            "request": {"op": "run", "request_id": "r1", "document_id": 1, "cmd": "LINE 0,0 1,1"},
+        });
+        let polled2 = poll_task(
+            "stdio",
+            &mut task2,
+            &mut clients,
+            &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
+            &mut detached_pump(),
+        );
+        assert_eq!(polled2["status"], "completed");
+        let stored2 = task2.result.as_ref().unwrap();
+        assert_eq!(
+            stored2["structuredContent"]["changed_entities"],
+            json!([{"handle": "2A", "type": "Line"}])
+        );
+        assert!(stored2["structuredContent"]["state"].get("huge").is_none());
+
+        drop(clients);
+        let sent_lines = server.join().unwrap();
+        let sent: Value = serde_json::from_str(&sent_lines[0]).unwrap();
         assert_eq!(sent["op"], "operation", "poll must not re-issue the run");
         assert_eq!(sent["request_id"], "r1");
         assert_eq!(sent["document_id"], 1);

@@ -775,7 +775,7 @@ impl OpenCADStudio {
         field: &str,
         value: &str,
     ) {
-        let Some(v) = crate::entities::common::parse_f64(value) else {
+        let Some(v) = ole2frame::read_size_property(field, value) else {
             return;
         };
         let handles: Vec<Handle> = handles

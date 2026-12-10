@@ -833,11 +833,12 @@ pub fn parse_prop(value: &str, kind: PropKind) -> Option<f64> {
     }
 }
 
-pub fn parse_f64(value: &str) -> Option<f64> {
+/// A number as the Properties panel shows it, whatever its row: a length in
+/// the LUNITS form or an angle in the AUNITS form, in degrees. FILTER and
+/// QSELECT compare shown values with it. A typed value reads with its row's
+/// kind instead ([`parse_prop`]).
+pub fn parse_shown_number(value: &str) -> Option<f64> {
     let t = value.trim();
-    // Length rows display via LUNITS and angle rows via AUNITS. Accept both
-    // representations back so a value shown by Properties can always be
-    // committed unchanged.
     t.parse::<f64>()
         .ok()
         .or_else(|| parse_length(t))
@@ -1466,7 +1467,7 @@ mod typed_range_tests {
         for text in ["inf", "-inf", "nan", "1e400", "1e308"] {
             assert_eq!(parse_length(text), None, "length {text}");
             assert_eq!(parse_angle(text), None, "angle {text}");
-            assert_eq!(parse_f64(text), None, "property {text}");
+            assert_eq!(parse_shown_number(text), None, "property {text}");
             assert_eq!(parse_angle_deg(text), None, "angle degrees {text}");
         }
         assert_eq!(parse_length("1e16"), None);

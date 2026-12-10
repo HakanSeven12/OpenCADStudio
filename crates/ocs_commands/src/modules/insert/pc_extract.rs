@@ -1063,7 +1063,8 @@ impl SectionCommand {
     /// One settings answer; an empty one keeps the value.
     fn set(&mut self, text: &str) -> CmdResult {
         let text = text.trim();
-        let number = crate::entities::common::parse_f64(text);
+        // The minimum length and the connect tolerance are lengths.
+        let number = crate::entities::common::parse_typed_length(text);
         let mut s = settings();
         let next = match self.step {
             SectionStep::Extract => {

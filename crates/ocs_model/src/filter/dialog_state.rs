@@ -138,7 +138,7 @@ impl FilterDialogState {
                 .is_some_and(|p| matches!(p.editor, super::QSelectValueEditor::Number));
             if number
                 && !crate::filter::compare::is_pattern(&condition.value)
-                && crate::entities::common::parse_f64(&condition.value).is_none()
+                && crate::entities::common::parse_shown_number(&condition.value).is_none()
             {
                 return Some(crate::t!("Enter a valid number.").into_owned());
             }

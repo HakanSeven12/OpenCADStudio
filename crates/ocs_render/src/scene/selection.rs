@@ -974,7 +974,8 @@ impl Scene {
                                     .iter()
                                     .any(|part| field.contains(part));
                                     if !textual
-                                        && crate::entities::common::parse_f64(value).is_some()
+                                        && crate::entities::common::parse_shown_number(value)
+                                            .is_some()
                                     {
                                         QSelectValueEditor::Number
                                     } else {

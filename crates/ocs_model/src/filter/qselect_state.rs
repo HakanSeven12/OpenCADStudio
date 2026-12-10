@@ -194,7 +194,7 @@ impl QSelectCondition {
         }
         match &property.editor {
             QSelectValueEditor::Number
-                if crate::entities::common::parse_f64(value)
+                if crate::entities::common::parse_shown_number(value)
                     .is_none_or(|value| !value.is_finite()) =>
             {
                 Some(crate::t!("Enter a valid number.").into_owned())

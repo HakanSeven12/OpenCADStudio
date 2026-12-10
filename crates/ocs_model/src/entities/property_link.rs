@@ -47,12 +47,13 @@ impl Target {
     }
 
     pub fn accepts_literal(self, text: &str) -> bool {
+        let length =
+            crate::entities::common::parse_prop(text, crate::entities::common::PropKind::Length);
         match self {
-            Self::MTextHeight => {
-                crate::entities::common::parse_prop(text, crate::entities::common::PropKind::Length)
-                    .is_some_and(|value| value > 0.0)
-            }
-            _ => text.trim().is_empty() || text.trim().parse::<f64>().is_ok(),
+            Self::MTextHeight => length.is_some_and(|value| value > 0.0),
+            // The dimension rows read a size as a length; an empty one
+            // clears the override.
+            _ => text.trim().is_empty() || length.is_some(),
         }
     }
 

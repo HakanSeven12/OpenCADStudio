@@ -362,14 +362,18 @@ impl CadCommand for PointCloudCropCommand {
                 _ => CmdResult::ReportError(REQUIRED.to_string()),
             },
             // A radius typed: a point that far along the X axis.
-            Step::Radius => match crate::entities::common::parse_f64(text).filter(|r| *r > 0.0) {
-                Some(radius) => {
-                    let center = self.points[0];
-                    self.points.push(center + self.view.0 * radius);
-                    self.to_keep()
+            // A length; a top-level comma is refused, as this step also takes a
+            // typed point.
+            Step::Radius => {
+                match crate::entities::common::parse_length(text).filter(|r| *r > 0.0) {
+                    Some(radius) => {
+                        let center = self.points[0];
+                        self.points.push(center + self.view.0 * radius);
+                        self.to_keep()
+                    }
+                    None => CmdResult::ReportError(REQUIRED.to_string()),
                 }
-                None => CmdResult::ReportError(REQUIRED.to_string()),
-            },
+            }
             Step::Keep => self.keep(text),
             _ => return None,
         })

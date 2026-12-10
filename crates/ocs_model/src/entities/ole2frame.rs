@@ -146,16 +146,22 @@ pub fn plot_quality_labels() -> [String; 3] {
     ]
 }
 
+/// A typed Width, Height or scale row of an OLE object, read with the row's
+/// kind: the sides are lengths, the scales factors (in percent).
+pub fn read_size_property(field: &str, value: &str) -> Option<f64> {
+    let kind = if field.starts_with("ole_scale") {
+        crate::entities::common::PropKind::Factor
+    } else {
+        crate::entities::common::PropKind::Length
+    };
+    crate::entities::common::parse_prop(value, kind)
+}
+
 /// What the Properties palette refuses for an OLE object.
 pub fn validate_property(field: &str, value: &str) -> Result<(), &'static str> {
     match field {
         "ole_width" | "ole_height" | "ole_scale_width" | "ole_scale_height" => {
-            let kind = if field.starts_with("ole_scale") {
-                crate::entities::common::PropKind::Factor
-            } else {
-                crate::entities::common::PropKind::Length
-            };
-            match crate::entities::common::parse_prop(value, kind) {
+            match read_size_property(field, value) {
                 Some(v) if v > 0.0 => Ok(()),
                 _ => Err("Invalid input"),
             }

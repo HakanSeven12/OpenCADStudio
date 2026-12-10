@@ -688,6 +688,10 @@ harness = false
 name = "grip_list_slice"
 harness = false
 
+[[bench]]
+name = "solid_history_grip_memo"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

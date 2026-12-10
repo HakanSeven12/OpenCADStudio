@@ -2405,7 +2405,9 @@ impl canvas::Program<Message> for DimPreview {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let s = &self.style;
         let ink = theme.palette().background.base.text;
-        let object = Color::from_rgb8(0xC8, 0x9B, 0x3C);
+        // The sample parts take the theme's accent, so they read apart from
+        // the dimension, extension and text colours the style sets.
+        let object = theme.palette().primary.base.color.scale_alpha(0.75);
         let dim_color = aci_rgb(s.dimclrd, s.dimclrd_true_color, ink);
         let ext_color = aci_rgb(s.dimclre, s.dimclre_true_color, ink);
         let text_color = aci_rgb(s.dimclrt, s.dimclrt_true_color, ink);
@@ -2629,28 +2631,30 @@ impl canvas::Program<Message> for DimPreview {
         for (cell_index, sample) in samples.iter().enumerate() {
             let at = |x: f32, y: f32| at(cell_index, x, y);
             match sample {
-                // Linear: a block, its top edge dimensioned.
+                // Linear: a plate with a hole, its lower edge dimensioned
+                // underneath.
                 0 => {
-                    let (a, b, c, d) = (at(7.0, 6.0), at(27.0, 6.0), at(27.0, 16.0), at(7.0, 16.0));
+                    let (a, b, c, d) = (at(6.0, 9.0), at(28.0, 9.0), at(28.0, 19.0), at(6.0, 19.0));
                     for (from, to) in [(a, b), (b, c), (c, d), (d, a)] {
                         line(&mut frame, from, to);
                     }
-                    linear(&mut frame, d, c, (0.0, 1.0), 5.0, &t.horizontal);
+                    frame.stroke(&canvas::Path::circle(at(17.0, 14.0), 2.5 * k * px), thin(object));
+                    linear(&mut frame, a, b, (0.0, -1.0), 5.0, &t.horizontal);
                 }
-                // Aligned: a slanted edge, dimensioned on its upper side.
+                // Aligned: a falling edge, dimensioned on its upper side.
                 1 => {
-                    let (a, b) = (at(8.0, 6.0), at(26.0, 18.0));
+                    let (a, b) = (at(8.0, 22.0), at(26.0, 8.0));
                     line(&mut frame, a, b);
-                    let len = (18.0_f32 * 18.0 + 12.0 * 12.0).sqrt();
-                    linear(&mut frame, a, b, (-12.0 / len, 18.0 / len), 5.0, &t.aligned);
+                    let len = (18.0_f32 * 18.0 + 14.0 * 14.0).sqrt();
+                    linear(&mut frame, a, b, (14.0 / len, 18.0 / len), 5.0, &t.aligned);
                 }
-                // Radius: a circle, the leader from its centre through the
-                // edge, the text at the leader's end.
+                // Radius: a circle, the leader from its centre rising through
+                // the edge, the text at the leader's end.
                 2 => {
-                    let c = at(13.0, 12.0);
-                    let r = 7.5 * k * px;
+                    let c = at(12.0, 12.0);
+                    let r = 8.0 * k * px;
                     frame.stroke(&canvas::Path::circle(c, r), thin(object));
-                    let dir = (std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2);
+                    let dir = (30.0_f32.to_radians().cos(), -30.0_f32.to_radians().sin());
                     let edge = Point::new(c.x + dir.0 * r, c.y + dir.1 * r);
                     let reach = r + 6.0 * k * px;
                     let out = Point::new(c.x + dir.0 * reach, c.y + dir.1 * reach);
@@ -2667,13 +2671,13 @@ impl canvas::Program<Message> for DimPreview {
                 }
                 // Angular: two edges from a corner, the arc between them.
                 _ => {
-                    let v0 = at(7.0, 6.0);
-                    let (a1, a2) = (0.0_f32, 60.0_f32.to_radians());
-                    let arm = 21.0 * k * px;
+                    let v0 = at(6.0, 7.0);
+                    let (a1, a2) = (0.0_f32, 45.0_f32.to_radians());
+                    let arm = 22.0 * k * px;
                     for angle in [a1, a2] {
                         line(&mut frame, v0, Point::new(v0.x + arm * angle.cos(), v0.y - arm * angle.sin()));
                     }
-                    let ar = 14.0 * k * px;
+                    let ar = 15.0 * k * px;
                     frame.stroke(
                         &canvas::Path::new(|p| {
                             p.arc(canvas::path::Arc {

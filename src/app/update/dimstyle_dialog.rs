@@ -395,12 +395,15 @@ fn preview_texts(style: &DimStyle) -> PreviewTexts {
     let text = |dim: Dimension| {
         flat_text(&crate::entities::dimension::dimension_text_value(&dim, Some(style)).unwrap_or_default())
     };
-    let angle = 60f64.to_radians();
+    // The lengths of the preview's own sample parts: the plate's lower edge
+    // and side, the falling edge, the circle and the corner.
+    let angle = 45f64.to_radians();
+    let slant = (18f64 * 18.0 + 14.0 * 14.0).sqrt();
     let mut texts = PreviewTexts {
-        horizontal: text(Dimension::Aligned(DimensionAligned::new(at(0.0, 0.0), at(14.11, 0.0)))),
-        vertical: text(Dimension::Aligned(DimensionAligned::new(at(0.0, 0.0), at(0.0, 16.604)))),
-        aligned: text(Dimension::Aligned(DimensionAligned::new(at(0.0, 0.0), at(28.066, 0.0)))),
-        radius: text(Dimension::Radius(DimensionRadius::new(at(0.0, 0.0), at(11.17, 0.0)))),
+        horizontal: text(Dimension::Aligned(DimensionAligned::new(at(0.0, 0.0), at(22.0, 0.0)))),
+        vertical: text(Dimension::Aligned(DimensionAligned::new(at(0.0, 0.0), at(0.0, 10.0)))),
+        aligned: text(Dimension::Aligned(DimensionAligned::new(at(0.0, 0.0), at(slant, 0.0)))),
+        radius: text(Dimension::Radius(DimensionRadius::new(at(0.0, 0.0), at(8.0, 0.0)))),
         angle: text(Dimension::Angular3Pt(DimensionAngular3Pt::new(
             at(0.0, 0.0),
             at(10.0, 0.0),

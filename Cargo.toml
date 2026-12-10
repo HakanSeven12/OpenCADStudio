@@ -764,6 +764,10 @@ harness = false
 name = "grip_overlay_capacity"
 harness = false
 
+[[bench]]
+name = "layer_tree_selected_hash"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

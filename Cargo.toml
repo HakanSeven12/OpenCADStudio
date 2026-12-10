@@ -648,6 +648,10 @@ harness = false
 name = "panel_measure_key"
 harness = false
 
+[[bench]]
+name = "resident_pass_scan"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

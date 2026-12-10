@@ -4476,7 +4476,11 @@ impl OpenCADStudio {
             return Task::none();
         }
 
-        let Ok(screening) = self.plot_style_panel.ps_screening_buf.trim().parse::<u8>() else {
+        // A whole number of percent; arithmetic works (`=100-35`).
+        let screening =
+            crate::entities::common::parse_typed_count(&self.plot_style_panel.ps_screening_buf)
+                .and_then(|n| u8::try_from(n).ok());
+        let Some(screening) = screening else {
             self.command_line
                 .push_error(crate::t!("Screening must be a whole number from 0 to 100.").as_ref());
             return Task::none();

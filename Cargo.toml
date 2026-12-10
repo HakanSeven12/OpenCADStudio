@@ -668,6 +668,10 @@ harness = false
 name = "constraint_fingerprint_fold"
 harness = false
 
+[[bench]]
+name = "ttf_glyph_cache_borrow_key"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

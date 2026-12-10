@@ -52,7 +52,7 @@ impl OpenCADStudio {
         let Some(text) = value else {
             return ask(self);
         };
-        let Some(new) = ov::parse_var_value(kind, text) else {
+        let Some(new) = ov::parse_var_value(&name, kind, text) else {
             self.command_line.push_error(&crate::t!("Invalid value."));
             return ask(self);
         };
@@ -64,7 +64,7 @@ impl OpenCADStudio {
         let style_value = style
             .as_ref()
             .and_then(|style| ov::style_value_text(style, code))
-            .and_then(|text| ov::parse_var_value(kind, &text));
+            .and_then(|text| ov::parse_var_value(&name, kind, &text));
         if style_value.as_ref() != Some(&new) {
             values.push((code, new));
         }
@@ -3282,3 +3282,39 @@ inventory::submit!(crate::command::CommandStart {
     names: &["CELTSCALE"],
     start: || Box::new(crate::command::ValuePromptCommand::new("CELTSCALE", "CELTSCALE  new current-object line-type scale:")),
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use crate::app::OpenCADStudio;
+    use crate::entities::dim_override as ov;
+    use document::xdata::XDataValue;
+
+    /// The override SETVAR left for `code`, if any.
+    fn overridden(app: &OpenCADStudio, code: i16) -> Option<XDataValue> {
+        let scene = &app.tabs[app.active_tab].scene;
+        let (_, values) = scene.annotation_edits.dim_overrides.as_ref()?;
+        values
+            .iter()
+            .find(|(c, _)| *c == code)
+            .map(|(_, v)| v.clone())
+    }
+
+    #[test]
+    fn a_dimension_variable_reads_a_size_a_factor_or_a_whole_number() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.header.insertion_units = 4;
+        // An update seeds this thread's unit context from the drawing.
+        let _ = app.update(crate::app::Message::CommandInput(String::new()));
+        let _ = app.run_command_line("SETVAR DIMASZ 2cm");
+        let _ = app.run_command_line("DIMSCALE =3/2");
+        let _ = app.run_command_line("SETVAR DIMTAD =1+1");
+        assert_eq!(overridden(&app, ov::DIMASZ), Some(XDataValue::Real(20.0)));
+        assert_eq!(overridden(&app, ov::DIMSCALE), Some(XDataValue::Real(1.5)));
+        assert_eq!(overridden(&app, ov::DIMTAD), Some(XDataValue::Integer16(2)));
+        // A factor refuses a unit name and keeps its override.
+        let _ = app.run_command_line("DIMSCALE 2m");
+        assert_eq!(overridden(&app, ov::DIMSCALE), Some(XDataValue::Real(1.5)));
+    }
+}

@@ -613,19 +613,22 @@ pub fn real_var_kind(name: &str) -> Option<super::entry::EntryKind> {
     }
 }
 
-/// Parse a typed value for a variable of `kind` into its record value. ON/OFF
-/// are read as 1/0 so switch variables can be typed either way.
-pub fn parse_var_value(kind: VarKind, text: &str) -> Option<XDataValue> {
+/// Parse a typed value for the variable `name` of `kind` into its record
+/// value. A real value reads as [`real_var_kind`] says (a size takes unit
+/// names, a factor arithmetic); a whole number takes arithmetic (`=2*4`).
+/// ON/OFF are read as 1/0 so switch variables can be typed either way.
+pub fn parse_var_value(name: &str, kind: VarKind, text: &str) -> Option<XDataValue> {
+    use super::entry::{parse_entry, EntryKind};
     let text = text.trim();
     match kind {
-        VarKind::Real => text
-            .parse()
+        VarKind::Real => parse_entry(text, real_var_kind(name).unwrap_or(EntryKind::Scalar))
             .ok()
-            .filter(|v: &f64| v.is_finite())
+            .filter(|v| v.is_finite())
             .map(XDataValue::Real),
-        VarKind::Int => text
-            .parse()
+        VarKind::Int => parse_entry(text, EntryKind::Count)
             .ok()
+            .filter(|v| (f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(v))
+            .map(|v| v as i16)
             .or_else(|| yes(text))
             .or_else(|| color_keyword(text))
             .map(XDataValue::Integer16),

@@ -1701,7 +1701,7 @@ fn list_item(
             }
         }
     };
-    let (found, examined) = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
+    let (found, _) = match scan_kind(document, kind, u64::from(ops::MAX_ROWS_EXAMINED)) {
         Ok(found) => found,
         Err(examined) => return list_cap_refusal(examined),
     };

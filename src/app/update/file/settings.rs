@@ -237,6 +237,8 @@ impl OpenCADStudio {
         self.prefs.right_click_hold_ms =
             crate::app::settings::clamp_right_click_hold_ms(s.right_click_hold_ms);
         self.prefs.input_search_delay_ms = s.input_search_delay_ms.clamp(100, 10_000);
+        self.prefs.autocomplete = s.autocomplete;
+        self.command_line.set_suggest_commands(s.autocomplete);
         self.prefs.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
         self.prefs.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);

@@ -257,6 +257,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::AutocompleteChanged(on) => {
+                self.prefs.autocomplete = on;
+                self.command_line.set_suggest_commands(on);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ClipromptLinesChanged(lines) => {
                 let lines = crate::app::settings::clamp_clipromptlines(lines);
                 self.prefs.cliprompt_lines = lines;

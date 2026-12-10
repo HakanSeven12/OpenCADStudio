@@ -48,6 +48,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_inputsearchdelay,
     },
     AppVar {
+        names: &["AUTOCOMPLETEMODE"],
+        run: setvar_autocompletemode,
+    },
+    AppVar {
         names: &["QUAD"],
         run: setvar_quad,
     },
@@ -497,6 +501,32 @@ fn setvar_inputsearchdelay(
         },
         None => Ok((
             format!("INPUTSEARCHDELAY = {}", app.prefs.input_search_delay_ms),
+            false,
+        )),
+    }
+}
+
+/// AUTOCOMPLETEMODE: bit 1 turns the command-line search on and bit 4
+/// shows its list; the list shows when both are set. The other bits are
+/// accepted and not stored.
+fn setvar_autocompletemode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value {
+        Some(v) => match v.parse::<u8>() {
+            Ok(bits) => {
+                let on = bits & 5 == 5;
+                app.prefs.autocomplete = on;
+                app.command_line.set_suggest_commands(on);
+                Ok((format!("AUTOCOMPLETEMODE = {}", if on { 5 } else { 0 }), true))
+            }
+            _ => Err("SETVAR: integer from 0 to 255 required.".into()),
+        },
+        None => Ok((
+            format!("AUTOCOMPLETEMODE = {}", if app.prefs.autocomplete { 5 } else { 0 }),
             false,
         )),
     }

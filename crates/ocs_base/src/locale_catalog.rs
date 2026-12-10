@@ -7250,6 +7250,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Command Line" => Some(("common", "command-line")),
         "Prompt lines" => Some(("common", "prompt-lines")),
         "Temporary prompt lines shown above the command window (CLIPROMPTLINES)." => Some(("common", "temporary-prompt-lines-shown-above-the-command-window-clipromptlines")),
+        "Suggest commands while typing" => Some(("common", "suggest-commands-while-typing")),
+        "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)." => Some(("common", "autocompletemode-description")),
         "History fade time" => Some(("common", "history-fade-time")),
         "How long overlay history lines stay visible; 0 means never fade (COMMANDLINEFADETIME)." => Some(("common", "how-long-overlay-history-lines-stay-visible-0-never-fades-commandlinefadetime")),
         "Never" => Some(("common", "never")),

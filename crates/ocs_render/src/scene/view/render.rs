@@ -5602,19 +5602,28 @@ impl Scene {
         let annotation_scale = if inst.paper_sheet {
             1.0
         } else if content_viewport {
-            self.viewport_annotation_multiplier(inst.handle)
+            // viewport_annotation_multiplier's lookup, reusing the handle
+            // resolved above instead of rescanning the scale objects again.
+            annotation_scale_handle
+                .and_then(|handle| match self.session.document.objects.get(&handle) {
+                    Some(document::objects::ObjectType::Scale(scale)) => {
+                        Some(scale.inverse_factor() as f32)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(self.display_settings.annotation_scale)
         } else {
             self.display_settings.annotation_scale
         };
-        let frozen: rustc_hash::FxHashSet<Handle> = if content_viewport {
+        // Frozen layers as a borrowed slice: the signature fold below reads
+        // it directly; the HashSet is built only after a cache miss.
+        let frozen_layers: &[Handle] = if content_viewport {
             match self.session.document.get_entity(inst.handle) {
-                Some(EntityType::Viewport(viewport)) => {
-                    viewport.frozen_layers.iter().copied().collect()
-                }
-                _ => rustc_hash::FxHashSet::default(),
+                Some(EntityType::Viewport(viewport)) => &viewport.frozen_layers,
+                _ => &[],
             }
         } else {
-            rustc_hash::FxHashSet::default()
+            &[]
         };
         let bg = self.current_bg();
         let all_visible = self.annotation_all_visible();
@@ -5669,9 +5678,14 @@ impl Scene {
         for component in bg.into_iter().chain(self.display_settings.selection_color) {
             mix(component.to_bits() as u64);
         }
-        let mut frozen_sig = frozen.len() as u64;
-        for handle in &frozen {
-            frozen_sig ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        // Wrapping-add of a bijective mix per handle: duplicates in the
+        // slice add rather than cancel in XOR pairs, and equal-sum handle
+        // sets do not collapse. Same slice hashes alike; a duplicate only
+        // costs a cache miss.
+        let mut frozen_sig = frozen_layers.len() as u64;
+        for handle in frozen_layers {
+            let x = (handle.value() ^ (handle.value() >> 32)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            frozen_sig = frozen_sig.wrapping_add(x ^ (x >> 16));
         }
         mix(frozen_sig);
 
@@ -5700,6 +5714,8 @@ impl Scene {
                 .collect()
         };
         highlighted.sort_unstable_by_key(|(handle, _)| handle.value());
+        // Cache miss: materialize the frozen set the visibility walk needs.
+        let frozen: rustc_hash::FxHashSet<Handle> = frozen_layers.iter().copied().collect();
 
         let empty_selection = rustc_hash::FxHashSet::default();
         // Avoid rescanning every mesh for every highlighted entity. A large

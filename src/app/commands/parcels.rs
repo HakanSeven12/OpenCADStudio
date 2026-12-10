@@ -13,7 +13,7 @@ use crate::modules::civil::parcel_solve::{self as solve, Frontage, Sizing};
 use glam::{DVec2, DVec3};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, MarkerDesign, StyleDesign, StyleField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, MarkerDesign, StyleDesign, StyleField, HatchField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -498,7 +498,7 @@ impl OpenCADStudio {
                     e.name = v;
                 }
             }
-            M::StyleTab(_) | M::StyleObserve(_) | M::StyleFillDistance(_) | M::StyleTemplate(_) | M::StyleMarker(_) | M::StyleView(_) | M::StyleVisible(..) | M::StyleRowField(..) | M::StyleHatchScale(..) => {
+            M::StyleTab(_) | M::StyleObserve(_) | M::StyleFillDistance(_) | M::StyleTemplate(_) | M::StyleMarker(_) | M::StyleView(_) | M::StyleVisible(..) | M::StyleRowField(..) | M::StyleHatch(..) => {
                 if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     if let M::StyleTab(t) = message {
@@ -516,9 +516,13 @@ impl OpenCADStudio {
                                     r.visible = b;
                                 }
                             }
-                            M::StyleHatchScale(k, v) => {
+                            M::StyleHatch(k, f, v) => {
                                 if let Some(h) = d.hatch.get_mut(view).and_then(|h| h.get_mut(k)) {
-                                    h.scale = v;
+                                    match f {
+                                        HatchField::Pattern => h.pattern = v,
+                                        HatchField::Angle => h.angle = v,
+                                        HatchField::Scale => h.scale = v,
+                                    }
                                 }
                             }
                             M::StyleRowField(k, f, v) => {
@@ -555,6 +559,7 @@ impl OpenCADStudio {
                         }
                         E::Rotation(v) => m.rotation = v,
                         E::Orientation(v) => m.orientation = v,
+                        E::LeaderStops(v) => m.leader_stops = v,
                     }
                 }
                 if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut()) {
@@ -2052,6 +2057,7 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         views: vec!["Plan", "Model", "Section"],
         rows: vec![row(0), row(1), row(3)],
         hatch: vec![hatch(4), hatch(5), Vec::new()],
+        patterns: std::iter::once(crate::t!("user single").into_owned()).chain(crate::display::hatch_patterns::catalog().iter().map(|e| e.name.to_string())).collect(),
         shape: None,
         layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
         linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
@@ -2099,6 +2105,7 @@ fn marker_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesi
         fixed: m.fixed_scale.map(|v| format!("{v}")),
         rotation: format!("{:.4} (d)", m.rotation.to_degrees()),
         orientation: m.orientation,
+        leader_stops: m.leader_stops,
         unit: match doc.header.insertion_units {
             6 => "m",
             2 => "'",
@@ -2114,6 +2121,7 @@ fn marker_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesi
         views: vec!["Plan", "Model", "Profile", "Section"],
         view: 0,
         hatch: vec![Vec::new(); rows.len()],
+        patterns: Vec::new(),
         rows,
         shape: Some(shape),
         layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
@@ -2166,6 +2174,7 @@ fn apply_marker_design(doc: &document::CadDocument, mut st: c3d::MarkerStyleSett
             st.marker.fixed_scale[k] = number(f).ok_or_else(bad)?;
         }
         st.marker.orientation = m.orientation;
+        st.marker.leader_stops = m.leader_stops;
         st.marker.symbol = marker_blocks(doc).into_iter().find(|b| b.0 == m.block).map_or(Handle::new(0), |b| b.1);
     }
     for (rows, list) in d.rows.iter().zip(st.lists.iter_mut()) {
@@ -2277,6 +2286,15 @@ fn apply_design(doc: &document::CadDocument, mut st: c3d::ParcelStyleSettings, d
     for (view, list) in [(0, 4), (1, 5)] {
         let rows = d.hatch.get(view).map_or(&[][..], |r| r.as_slice());
         for (r, h) in rows.iter().zip(st.lists[list].iter_mut().filter_map(|(_, h)| h.as_mut())) {
+            // "user single" makes the row a user-defined single hatch; any
+            // other name a predefined pattern.
+            if r.pattern == crate::t!("user single") || r.pattern == "user single" {
+                h.kind = 0;
+            } else if let Some(e) = crate::display::hatch_patterns::find(&r.pattern) {
+                h.kind = 1;
+                h.pattern = e.name.to_string();
+            }
+            h.angle = with_units(doc, || crate::entities::common::parse_angle(&r.angle)).filter(|a| a.is_finite()).ok_or_else(|| crate::t!("Enter an angle.").into_owned())?;
             let v = r.scale.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| crate::t!("Enter a number.").into_owned())?;
             if h.kind == 0 {
                 h.spacing = v;
@@ -2572,6 +2590,14 @@ impl OpenCADStudio {
         } else {
             None
         };
+        // The design's values are checked before anything is written, so a
+        // bad value leaves the drawing as it was.
+        let error = error.or_else(|| {
+            let doc = &self.tabs.get(i)?.scene.session.document;
+            let d = e.design.as_ref()?;
+            let st = c3d::parcel_style_settings(doc, Handle::new(e.source))?;
+            apply_design(doc, st, d).err()
+        });
         if let Some(error) = error {
             if let Some(edit) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.style_edit.as_mut()) {
                 edit.error = Some(error);

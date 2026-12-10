@@ -12200,6 +12200,7 @@ parcel-cmd =
     .parcel-lot-lines-are-drawn-at-the-offset-to-both-sides = Seçilen parsellerden geçen saha hizalamalarının iki yanına ötelemede parsel çizgileri çizilir; uçları parsel sınırlarında düzeltilir.
     .parcel-layer-name-cannot-be-empty = Katman adı boş olamaz.
     .parcel-enter-a-number = Bir sayı girin.
+    .parcel-enter-an-angle = Bir açı girin.
     .parcel-the-offset-must-be-positive-and-the-radii-not-ne = Öteleme pozitif, yarıçaplar negatif olmayan olmalıdır.
     .parcel-not-yet-implemented = __ocs_fmt_0__: henüz uygulanmadı.
     .parcel-parameter = Parametre

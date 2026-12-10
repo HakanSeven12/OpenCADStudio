@@ -3193,7 +3193,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .iter()
                         .map(|layer| layer.name.clone())
                         .collect();
-                    layers.sort_by_key(|name| name.to_lowercase());
+                    layers.sort_by_cached_key(|name| name.to_lowercase());
                     // It fits between its top and the command line.
                     let top = 40.0;
                     let max_height = tab.scene.selection.borrow().view.vp_size.1

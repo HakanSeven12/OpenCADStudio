@@ -6358,15 +6358,14 @@ impl Scene {
         let expanded = handle
             .map(|handle| self.handles_expanded_for_selectable_groups(&[handle]))
             .unwrap_or_default();
-        let contribution = |expanded: &HashSet<Handle>, selected: &HashSet<Handle>| {
-            expanded
-                .iter()
-                .filter(|handle| !selected.contains(*handle))
-                .copied()
-                .collect::<HashSet<_>>()
-        };
-        let changed = contribution(&self.highlights.hover_expanded, &self.session.selection_set.selected)
-            != contribution(&expanded, &self.session.selection_set.selected);
+        // (A \ S) != (B \ S) iff (A Δ B) \ S is non-empty: same answer as
+        // building both difference sets, without either allocation.
+        let selected = &self.session.selection_set.selected;
+        let changed = self
+            .highlights
+            .hover_expanded
+            .symmetric_difference(&expanded)
+            .any(|handle| !selected.contains(handle));
         self.highlights.hover_highlight = handle;
         self.highlights.hover_expanded = expanded;
         if changed {

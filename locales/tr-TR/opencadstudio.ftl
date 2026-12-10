@@ -12119,6 +12119,7 @@ parcel-cmd =
     .parcel-parcel-creation-tools = Parsel Oluşturma Araçları
     .parcel-create-parcel-from-objects = Nesnelerden Parsel Oluştur
     .parcel-create-right-of-way = Yol Hakkı Oluştur
+    .parcel-add-parcel-table = Parsel Tablosu Ekle
     .parcel-parcel-layout-tools = Parsel Yerleşim Araçları
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Parsele dönüştürülecek çizgileri, yayları veya çoklu çizgileri seçin veya [Xref]:
     .parcel-select-parcels = Parselleri seçin:

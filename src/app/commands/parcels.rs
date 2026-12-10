@@ -1341,7 +1341,7 @@ impl OpenCADStudio {
 }
 
 /// A parcel's outline (its largest ring), counterclockwise.
-fn parcel_ring_in(doc: &document::Document, parcel: Handle) -> Option<Vec<DVec2>> {
+pub(super) fn parcel_ring_in(doc: &document::Document, parcel: Handle) -> Option<Vec<DVec2>> {
     {
         let Some(EntityType::Extended(x)) = doc.get_entity(parcel) else { return None };
         let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };

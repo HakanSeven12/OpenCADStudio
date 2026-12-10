@@ -12202,6 +12202,7 @@ parcel-cmd =
     .parcel-parcel-creation-tools = Parcel Creation Tools
     .parcel-create-parcel-from-objects = Create Parcel from Objects
     .parcel-create-right-of-way = Create Right of Way
+    .parcel-add-parcel-table = Add Parcel Table
     .parcel-parcel-layout-tools = Parcel Layout Tools
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Select lines, arcs, or polylines to convert into parcels or [Xref]:
     .parcel-select-parcels = Select parcels:

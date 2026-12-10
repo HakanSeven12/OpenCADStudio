@@ -513,6 +513,7 @@ impl CadModule for CivilModule {
                                 ("CREATEPARCELBYLAYOUT", "Parcel Creation Tools", icon!("parcel")),
                                 ("CREATEPARCELFROMOBJECTS", "Create Parcel from Objects", icon!("parcel/objects")),
                                 ("CREATEPARCELROW", "Create Right of Way", icon!("parcel/row")),
+                                ("ADDPARCELTABLE", "Add Parcel Table", icon!("parcel")),
                             ],
                             // The face opens the list and keeps its own icon.
                             default: "",

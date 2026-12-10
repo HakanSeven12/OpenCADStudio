@@ -92,17 +92,97 @@ impl MTextEditorState {
             .count()
     }
 
+    /// The laid-out boxes of what prints: characters other than spaces, and
+    /// stacked text. An empty line's caret slot and a space carry the height
+    /// of their group but show nothing, so they do not size the frame. All
+    /// boxes while nothing prints yet.
+    fn inked_boxes(&self) -> Vec<&crate::entities::text_support::GlyphBox> {
+        let cells = doc_to_cells(&self.doc);
+        let inked: Vec<&crate::entities::text_support::GlyphBox> = self
+            .glyph_boxes
+            .iter()
+            .filter(|b| b.xmax - b.xmin > 1e-6)
+            .filter(|b| match cells.get(b.vis) {
+                Some(Cell::Char(c, _)) => !c.is_whitespace(),
+                Some(Cell::Break(..)) | None => false,
+                Some(_) => true,
+            })
+            .collect();
+        if inked.is_empty() {
+            self.glyph_boxes.iter().collect()
+        } else {
+            inked
+        }
+    }
+
     /// The editor frame's width: the defined box width, widened to the laid-out
-    /// text when an unbreakable word runs past it.
+    /// text when an unbreakable word runs past it. A multileader's label
+    /// without a width is not wrapped: its frame hugs the text, with room for
+    /// the caret.
     pub(in crate::app) fn frame_width(&self) -> f64 {
         let (lo, hi) = self
-            .glyph_boxes
+            .inked_boxes()
             .iter()
             .fold((f32::MAX, f32::MIN), |(lo, hi), b| {
                 (lo.min(b.local[0]), hi.max(b.local[2]))
             });
         let measured = if hi >= lo { f64::from(hi - lo) } else { 0.0 };
-        self.rect_width.max(measured)
+        if self.hug_text && !self.keep_width {
+            measured + self.text_height() * 0.5
+        } else {
+            self.rect_width.max(measured)
+        }
+    }
+
+    /// The text height the editor frame is sized by: the tallest laid-out
+    /// character (an inline `\H` sizes the text, not the object's height),
+    /// the object's height while nothing is laid out.
+    pub(in crate::app) fn text_height(&self) -> f64 {
+        let tallest = self
+            .inked_boxes()
+            .iter()
+            .filter(|b| b.xmax - b.xmin > 1e-6)
+            .map(|b| f64::from(b.ymax - b.ymin))
+            .filter(|h| h.is_finite())
+            .fold(0.0, f64::max);
+        if tallest > 1e-9 {
+            tallest
+        } else {
+            self.height_value()
+        }
+    }
+
+    /// The editor frame's top and bottom edges in the layout frame (y up from
+    /// the text location): the text that prints with half a text height round
+    /// it, down to the last line (an empty one included), and at least 1.8
+    /// text heights deep so a short text has room to grow.
+    pub(in crate::app) fn frame_extent(&self) -> (f32, f32) {
+        let height = self.text_height() as f32;
+        let padding = height * 0.5;
+        let top = self
+            .inked_boxes()
+            .iter()
+            .map(|b| b.ymax)
+            .fold(0.0_f32, f32::max)
+            + padding;
+        let bottom = self
+            .glyph_boxes
+            .iter()
+            .map(|b| b.ymin)
+            .fold(-height * 1.8, f32::min)
+            - padding;
+        let fixed_height = self
+            .rect_height
+            .trim()
+            .parse::<f32>()
+            .unwrap_or(0.0)
+            .max(0.0);
+        let bottom = if fixed_height > 0.0 {
+            bottom.min(top - fixed_height)
+        } else {
+            bottom
+        };
+        (top, bottom)
     }
 
     /// Which way the box grows from its attachment point: 1 rightwards,

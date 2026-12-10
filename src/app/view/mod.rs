@@ -3781,7 +3781,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         // is shown at a readable size, and level.
                         if !crate::app::mtext_prefs::prefs().wysiwyg {
                             (x, y) = overlay::level_on_screen(x, y);
-                            let shown = x.x.hypot(x.y) * ed.height_value() as f32;
+                            let shown = x.x.hypot(x.y) * ed.text_height() as f32;
                             if shown < overlay::MTEXT_READABLE_BELOW_PX {
                                 let k = overlay::MTEXT_READABLE_PX / shown.max(1e-9);
                                 x *= k;
@@ -3791,21 +3791,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         let angle = overlay::editor_angle(ed);
                         let (sin, cos) = angle.sin_cos();
                         let width = (ed.frame_width() as f32).max(0.001);
-                        let padding = ed.height_value() as f32 * 0.5;
-                        let top = ed
-                            .glyph_boxes
-                            .iter()
-                            .map(|b| b.ymax)
-                            .fold(0.0_f32, f32::max)
-                            + padding;
-                        let bottom = ed
-                            .glyph_boxes
-                            .iter()
-                            .map(|b| b.ymin)
-                            .fold(-ed.height_value() as f32 * 1.8, f32::min)
-                            - padding;
-                        let fixed_height = ed.rect_height.trim().parse::<f32>().unwrap_or(0.0).max(0.0);
-                        let bottom = if fixed_height > 0.0 { bottom.min(top - fixed_height) } else { bottom };
+                        let (top, bottom) = ed.frame_extent();
                         let growth = ed.box_growth();
                         let left = if growth == 2.0 {
                             -width * 0.5

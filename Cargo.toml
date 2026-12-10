@@ -588,6 +588,10 @@ harness = false
 name = "hover_contribution"
 harness = false
 
+[[bench]]
+name = "block_cache_uppercase"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

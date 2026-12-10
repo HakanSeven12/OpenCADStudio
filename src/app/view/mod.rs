@@ -1623,22 +1623,34 @@ bg={bg_ms:.1}ms n={view_count}"
                     }
                     // Zoomed out, a short segment's midpoint grip would cover
                     // its end grips: it is left out, as the pick leaves it.
-                    let crowded = crate::scene::pick::grip::crowded_segment_mids(
-                        &screen_grips
-                            .iter()
-                            .map(|(_, screen, mid, shape, _)| {
-                                (
-                                    (screen.x.is_finite() && screen.y.is_finite()).then_some(*screen),
-                                    crate::scene::pick::grip::is_segment_mid(*shape, *mid),
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    );
+                    // With no segment-mid grips at all the grid pass is
+                    // provably all-false, so skip building it (and the
+                    // collected pairs) entirely.
+                    let crowded = if screen_grips
+                        .iter()
+                        .any(|(_, _, mid, shape, _)| {
+                            crate::scene::pick::grip::is_segment_mid(*shape, *mid)
+                        }) {
+                        crate::scene::pick::grip::crowded_segment_mids(
+                            &screen_grips
+                                .iter()
+                                .map(|(_, screen, mid, shape, _)| {
+                                    (
+                                        (screen.x.is_finite() && screen.y.is_finite())
+                                            .then_some(*screen),
+                                        crate::scene::pick::grip::is_segment_mid(*shape, *mid),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                    } else {
+                        Vec::new()
+                    };
                     let mut markers: Vec<crate::ui::overlay::GripMarker> = screen_grips
                         .into_iter()
                         .enumerate()
                         .filter(|(index, (_, screen, _, _, _))| {
-                            !crowded[*index]
+                            !crowded.get(*index).copied().unwrap_or(false)
                                 && screen.x.is_finite()
                                 && screen.y.is_finite()
                                 && screen.x >= -bounds.width

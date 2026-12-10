@@ -1719,9 +1719,28 @@ bg={bg_ms:.1}ms n={view_count}"
             // The frame of every selected CV spline and spline-fit 2D or 3D
             // polyline: its frame-vertex grips joined in order.
             let mut framed: Vec<document::Handle> = Vec::new();
+            let mut framed_seen: rustc_hash::FxHashSet<document::Handle> =
+                rustc_hash::FxHashSet::default();
             for (owner, _, _) in &owned_grips {
-                if !framed.contains(owner) {
+                if framed_seen.insert(*owner) {
                     framed.push(*owner);
+                }
+            }
+            // With many framed owners, group grip points by (owner, shape)
+            // in one pass instead of rescanning every grip per owner below
+            // (the single-spline case keeps the direct scan).
+            let mut points_by_owner: rustc_hash::FxHashMap<
+                document::Handle,
+                (Vec<iced::Point>, Vec<iced::Point>),
+            > = rustc_hash::FxHashMap::default();
+            if framed.len() > 2 {
+                for (owner, pos, shape) in &owned_grips {
+                    let entry = points_by_owner.entry(*owner).or_default();
+                    match shape {
+                        crate::scene::model::object::GripShape::Circle => entry.0.push(*pos),
+                        crate::scene::model::object::GripShape::Square => entry.1.push(*pos),
+                        _ => {}
+                    }
                 }
             }
             let control_polygons: Vec<(Vec<iced::Point>, bool, bool)> = framed
@@ -1758,11 +1777,23 @@ bg={bg_ms:.1}ms n={view_count}"
                         }
                         _ => return None,
                     };
-                    let points: Vec<_> = owned_grips
-                        .iter()
-                        .filter(|(owner, _, shape)| *owner == handle && *shape == grip_shape)
-                        .map(|(_, pos, _)| *pos)
-                        .collect();
+                    let points: Vec<_> =
+                        if let Some((circles, squares)) = points_by_owner.get_mut(&handle) {
+                            match grip_shape {
+                                crate::scene::model::object::GripShape::Circle => {
+                                    std::mem::take(circles)
+                                }
+                                _ => std::mem::take(squares),
+                            }
+                        } else {
+                            owned_grips
+                                .iter()
+                                .filter(|(owner, _, shape)| {
+                                    *owner == handle && *shape == grip_shape
+                                })
+                                .map(|(_, pos, _)| *pos)
+                                .collect()
+                        };
                     (points.len() >= 2).then_some((points, closed, dotted))
                 })
                 .collect();

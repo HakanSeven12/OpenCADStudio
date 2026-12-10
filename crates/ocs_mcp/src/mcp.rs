@@ -1013,6 +1013,70 @@ mod tests {
     }
 
     #[test]
+    fn guides_are_prompts_with_completion() {
+        let initialized = handle_message(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(
+            initialized["result"]["capabilities"]["prompts"]["listChanged"],
+            false
+        );
+
+        let listed = handle_message(
+            json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        let prompts = listed["result"]["prompts"].as_array().unwrap();
+        assert_eq!(prompts.len(), GUIDES.len());
+        assert!(prompts.iter().any(|p| p["name"] == "workflow"));
+        assert_eq!(
+            prompts[0]["arguments"][0]["name"], "focus",
+            "every guide prompt takes the optional focus argument"
+        );
+
+        let got = handle_message(
+            json!({"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "workflow", "arguments": {"focus": "floor plan"}}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(text.ends_with("\n\nFocus: floor plan"), "{text:.80}…");
+        assert_eq!(got["result"]["messages"][0]["role"], "user");
+
+        let unknown = handle_message(
+            json!({"jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": {"name": "nope"}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(unknown["error"]["code"], -32602);
+
+        let missing = handle_message(
+            json!({"jsonrpc": "2.0", "id": 5, "method": "prompts/get", "params": {}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(missing["error"]["code"], -32602);
+    }
+
+    #[test]
     #[serial]
     fn schema_sync_respects_opt_out() {
         std::env::set_var("OCS_SKIP_SCHEMA_SYNC", "1");

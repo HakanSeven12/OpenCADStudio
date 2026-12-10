@@ -13,7 +13,7 @@
 use crate::catalog::{INSTRUCTIONS, available_tool_names, tool_definitions_cached, tool_schema_digest};
 use crate::error::CallError;
 use crate::bridge::{client, resolve_intent_session};
-use crate::guides::guide_resources;
+use crate::guides::{GUIDES, guide_prompt, guide_prompts, guide_resources};
 use crate::mcp::{GuiClient, call_tool_for, descriptors, normalize_intent_arguments, read_resource};
 use crate::pump::CancelPump;
 use crate::resources::ResourceStore;
@@ -353,6 +353,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "protocolVersion":protocol,
                     "capabilities":{
                         "tools":{"listChanged":false},
+                        "prompts":{"listChanged":false},
                         "resources":{"subscribe":false,"listChanged":false},
                         "experimental":{"opencadstudio.build":bridge_identity()}
                     },
@@ -368,6 +369,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "supportedVersions":[MODERN_PROTOCOL_VERSION,PROTOCOL_VERSION],
                     "capabilities":{
                         "tools":{},
+                        "prompts":{},
                         "resources":{},
                         "extensions":{"io.modelcontextprotocol/tasks":{}}
                     },
@@ -413,6 +415,23 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                 Some(CACHE_TTL_MS),
             ),
         ),
+        "prompts/list" => response(
+            id,
+            protocol_result(
+                json!({"prompts":guide_prompts()}),
+                modern,
+                Some(CACHE_TTL_MS),
+            ),
+        ),
+        "prompts/get" => {
+            let Some(name) = params["name"].as_str() else {
+                return Some(Some(rpc_error(id, -32602, "Missing prompt name")));
+            };
+            match guide_prompt(name, params["arguments"]["focus"].as_str()) {
+                Ok(prompt) => response(id, protocol_result(prompt, modern, None)),
+                Err(error) => rpc_error(id, -32602, error),
+            }
+        }
         _ => return None,
     };
     Some(Some(reply))

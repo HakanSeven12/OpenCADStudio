@@ -16,7 +16,7 @@ use ocs_plugin_api::dialog::{
 use std::collections::{HashMap, HashSet};
 
 use crate::ui::message::Message;
-use crate::ui::style::form::{button_style, dialog_button, field_style, form_radio};
+use crate::ui::style::form::{button_style, dialog_button, dimmable_field_style, form_radio};
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 /// Height cap of a long table's scroll box in a plugin dialog.
@@ -422,6 +422,7 @@ impl PluginDialogState {
         for row in &def.rows {
             collect_svg_handles(&row.controls, &mut svg_handles);
         }
+        let disabled_controls = def.disabled.iter().cloned().collect();
 
         Self {
             def,
@@ -436,7 +437,7 @@ impl PluginDialogState {
             file_values,
             table_values,
             collapsed_sections,
-            disabled_controls: HashSet::new(),
+            disabled_controls,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             svg_handles,
@@ -848,6 +849,7 @@ impl PluginDialogState {
             table_values: &self.table_values,
             collapsed_sections: &self.collapsed_sections,
             disabled_controls: &self.disabled_controls,
+            placeholders: &self.def.placeholders,
             hidden_controls: &self.hidden_controls,
             dynamic_choice_options: &self.dynamic_choice_options,
             svg_handles: &self.svg_handles,
@@ -969,6 +971,8 @@ pub struct FormControlView<'a> {
     pub table_values: &'a HashMap<String, Vec<Vec<String>>>,
     pub collapsed_sections: &'a HashSet<String>,
     pub disabled_controls: &'a HashSet<String>,
+    /// The hint each empty text-entry control shows, by id (api v56).
+    pub placeholders: &'a HashMap<String, String>,
     pub hidden_controls: &'a HashSet<String>,
     pub dynamic_choice_options: &'a HashMap<String, Vec<String>>,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
@@ -983,6 +987,11 @@ pub type PluginPanelHostTables =
     HashMap<String, crate::ui::window::plugin_panel::HostTableViewState>;
 
 impl<'a> FormControlView<'a> {
+    /// The hint the empty text-entry control `id` shows; empty when none.
+    fn hint(&self, id: &str) -> &'a str {
+        self.placeholders.get(id).map_or("", String::as_str)
+    }
+
     /// A date field: its text input and calendar button, the calendar under
     /// them while it is open.
     fn date_field(
@@ -1033,10 +1042,10 @@ impl<'a> FormControlView<'a> {
                 id, label, format, ..
             } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let input = text_input("", current)
+                let input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(field_style)
+                    .style(dimmable_field_style)
                     .width(Fill)
                     .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)));
                 row![
@@ -1052,10 +1061,10 @@ impl<'a> FormControlView<'a> {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let id_clone = id.clone();
                 let pid = panel_id.clone();
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(field_style);
+                    .style(dimmable_field_style);
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -1077,11 +1086,11 @@ impl<'a> FormControlView<'a> {
             }
             DialogControl::Password { id, label, .. } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .secure(true)
                     .padding([3, 6])
                     .size(12)
-                    .style(field_style)
+                    .style(dimmable_field_style)
                     .width(Fill);
                 if !is_disabled {
                     input = input.on_input(text_change(&panel_id, id));
@@ -1246,10 +1255,10 @@ impl<'a> FormControlView<'a> {
                 let pid = panel_id.clone();
                 let pid_pick = panel_id.clone();
 
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(field_style);
+                    .style(dimmable_field_style);
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -1489,10 +1498,10 @@ impl<'a> FormControlView<'a> {
                 id, label, format, ..
             } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let input = text_input("", current)
+                let input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(field_style)
+                    .style(dimmable_field_style)
                     .width(Fill)
                     .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)));
                 column![
@@ -1507,10 +1516,10 @@ impl<'a> FormControlView<'a> {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let id_clone = id.clone();
                 let pid = panel_id.clone();
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(field_style);
+                    .style(dimmable_field_style);
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -1528,11 +1537,11 @@ impl<'a> FormControlView<'a> {
             }
             DialogControl::Password { id, label, .. } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .secure(true)
                     .padding(5)
                     .size(12)
-                    .style(field_style);
+                    .style(dimmable_field_style);
                 if !is_disabled {
                     input = input.on_input(text_change(&panel_id, id));
                 }
@@ -1850,10 +1859,10 @@ impl<'a> FormControlView<'a> {
                 let pid = panel_id.clone();
                 let pid_pick = panel_id.clone();
 
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(field_style);
+                    .style(dimmable_field_style);
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
@@ -2436,6 +2445,9 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
         .ok()
         .filter(|value| value.is_finite())
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod open_state_tests;
 
 #[cfg(test)]
 mod tests {

@@ -113,6 +113,16 @@ pub fn field_style(theme: &Theme, status: text_input::Status) -> text_input::Sty
     field_style_with_radius(theme, status, 3.0)
 }
 
+/// [`field_style`] that greys the field out while it takes no input.
+pub fn dimmable_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = field_style(theme, status);
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = style.value.scale_alpha(0.7);
+        style.background = Background::Color(theme.palette().background.weak.color);
+    }
+    style
+}
+
 /// Shared text-field styling with a caller-selected corner radius.
 ///
 /// The default dialog radius is 3px. A small number of compact dialogs use

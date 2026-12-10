@@ -709,6 +709,16 @@ fn default_true() -> bool {
     true
 }
 
+/// Decodes a trailing field, or its default when an older payload ends
+/// before it (bincode 1 then reports `UnexpectedEof`).
+fn deserialize_tail_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    T::deserialize(deserializer).or_else(|_| Ok(T::default()))
+}
+
 fn deserialize_bool_default<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -835,6 +845,22 @@ pub struct DialogDef {
     /// (or `Close`), or keeps it open by returning `UpdateValues` / `None`.
     #[serde(default, deserialize_with = "deserialize_bool_default")]
     pub validate_on_submit: bool,
+    /// Ids of the controls that open disabled (API v56): shown but not
+    /// editable until a [`DialogValue::Enabled`]`(true)` update turns them on.
+    /// A disabled text-entry control reads as off (greyed). Empty by default,
+    /// so every control opens enabled as before.
+    ///
+    /// A trailing field rather than a field of each control: a field added to
+    /// a control variant would shift every control after it in an older
+    /// plugin's bincode stream, while an older payload that ends here decodes
+    /// as empty.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub disabled: Vec<String>,
+    /// Hint text a text-entry control (`Text`, `Number`, `Password`, `Date`,
+    /// `FilePicker`, `FolderPicker`) shows while it is empty, by control id
+    /// (API v56). It is never a value: an empty control still answers empty.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub placeholders: HashMap<String, String>,
 }
 
 impl DialogDef {
@@ -846,6 +872,8 @@ impl DialogDef {
             cancel_label: "Cancel".to_string(),
             width: None,
             validate_on_submit: false,
+            disabled: Vec::new(),
+            placeholders: HashMap::new(),
         }
     }
 
@@ -876,6 +904,18 @@ impl DialogDef {
 
     pub fn validate_on_submit(mut self, validate: bool) -> Self {
         self.validate_on_submit = validate;
+        self
+    }
+
+    /// Opens the control `id` disabled (API v56).
+    pub fn disabled(mut self, id: impl Into<String>) -> Self {
+        self.disabled.push(id.into());
+        self
+    }
+
+    /// Shows `hint` in the empty text-entry control `id` (API v56).
+    pub fn placeholder(mut self, id: impl Into<String>, hint: impl Into<String>) -> Self {
+        self.placeholders.insert(id.into(), hint.into());
         self
     }
 }
@@ -919,6 +959,22 @@ pub struct PanelDef {
     /// Visual layout style (`Palette` by default; `Form` for dialog-like layout).
     #[serde(default, deserialize_with = "deserialize_panel_style")]
     pub style: PanelStyle,
+    /// Ids of the controls that open disabled (API v56): shown but not
+    /// editable until a [`DialogValue::Enabled`]`(true)` update turns them on.
+    /// A disabled text-entry control reads as off (greyed). Empty by default,
+    /// so every control opens enabled as before.
+    ///
+    /// A trailing field rather than a field of each control: a field added to
+    /// a control variant would shift every control after it in an older
+    /// plugin's bincode stream, while an older payload that ends here decodes
+    /// as empty.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub disabled: Vec<String>,
+    /// Hint text a text-entry control (`Text`, `Number`, `Password`, `Date`,
+    /// `FilePicker`, `FolderPicker`) shows while it is empty, by control id
+    /// (API v56). It is never a value: an empty control still answers empty.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub placeholders: HashMap<String, String>,
 }
 
 impl PanelDef {
@@ -930,6 +986,8 @@ impl PanelDef {
             width: None,
             command: None,
             style: PanelStyle::default(),
+            disabled: Vec::new(),
+            placeholders: HashMap::new(),
         }
     }
 
@@ -950,6 +1008,18 @@ impl PanelDef {
 
     pub fn with_style(mut self, style: PanelStyle) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Opens the control `id` disabled (API v56).
+    pub fn with_disabled(mut self, id: impl Into<String>) -> Self {
+        self.disabled.push(id.into());
+        self
+    }
+
+    /// Shows `hint` in the empty text-entry control `id` (API v56).
+    pub fn with_placeholder(mut self, id: impl Into<String>, hint: impl Into<String>) -> Self {
+        self.placeholders.insert(id.into(), hint.into());
         self
     }
 }
@@ -1375,6 +1445,86 @@ mod tests {
         let restored_resp: DialogResponse =
             bincode::deserialize(&resp_bytes).expect("deserialize response");
         assert_eq!(response, restored_resp);
+    }
+
+    /// API v56: `disabled` and `placeholders` trail a dialog and a panel, so
+    /// an older plugin's payload, which ends before them, decodes with
+    /// neither; a v56 payload carries both.
+    #[test]
+    fn open_state_trails_dialog_and_panel_definitions() {
+        #[derive(Serialize)]
+        struct DialogV55 {
+            title: String,
+            rows: Vec<DialogRow>,
+            submit_label: String,
+            cancel_label: String,
+            width: Option<f32>,
+            validate_on_submit: bool,
+        }
+        #[derive(Serialize)]
+        struct PanelV55 {
+            id: String,
+            title: String,
+            controls: Vec<DialogControl>,
+            width: Option<f32>,
+            command: Option<String>,
+            style: PanelStyle,
+        }
+        let length = DialogControl::Text {
+            id: "length".to_string(),
+            label: "Length".to_string(),
+            default: String::new(),
+        };
+        let old = DialogV55 {
+            title: "Pipe".to_string(),
+            rows: vec![DialogRow::single(length.clone())],
+            submit_label: "OK".to_string(),
+            cancel_label: "Cancel".to_string(),
+            width: None,
+            validate_on_submit: true,
+        };
+        let bytes = bincode::serialize(&old).expect("serialize v55 dialog");
+        let decoded: DialogDef = bincode::deserialize(&bytes).expect("decode v55 dialog");
+        assert!(decoded.validate_on_submit);
+        assert!(decoded.disabled.is_empty() && decoded.placeholders.is_empty());
+
+        let old = PanelV55 {
+            id: "pipe".to_string(),
+            title: "Pipe".to_string(),
+            controls: vec![length.clone()],
+            width: None,
+            command: None,
+            style: PanelStyle::Form,
+        };
+        let bytes = bincode::serialize(&old).expect("serialize v55 panel");
+        let decoded: PanelDef = bincode::deserialize(&bytes).expect("decode v55 panel");
+        assert_eq!(decoded.style, PanelStyle::Form);
+        assert!(decoded.disabled.is_empty() && decoded.placeholders.is_empty());
+
+        let dialog = DialogDef::new("Pipe")
+            .with_control(length.clone())
+            .disabled("length")
+            .placeholder("length", "drawn length");
+        let bytes = bincode::serialize(&dialog).expect("serialize dialog");
+        assert_eq!(
+            bincode::deserialize::<DialogDef>(&bytes).expect("decode"),
+            dialog
+        );
+        let panel = PanelDef::new("pipe", "Pipe")
+            .with_control(length)
+            .with_disabled("length")
+            .with_placeholder("length", "drawn length");
+        let bytes = bincode::serialize(&panel).expect("serialize panel");
+        assert_eq!(
+            bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
+            panel
+        );
+
+        let json = serde_json::json!({
+            "title": "Pipe", "rows": [], "submit_label": "OK", "cancel_label": "Cancel"
+        });
+        let parsed: DialogDef = serde_json::from_value(json).expect("json without the fields");
+        assert!(parsed.disabled.is_empty() && parsed.placeholders.is_empty());
     }
 
     #[test]

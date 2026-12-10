@@ -325,7 +325,12 @@
 /// columns are free text, read-only or a choice of fixed values, with a
 /// right-click that fills a column from one cell. A v54 host cannot decode
 /// it, so a plugin that sends it declares v55.
-pub const API_VERSION: u32 = 55;
+///
+/// v56 appends `disabled` and `placeholders` to `DialogDef` and `PanelDef`:
+/// the controls that open disabled and the hint an empty text-entry control
+/// shows. Both trail the definition, so an older plugin's payload decodes
+/// with neither; a plugin that relies on them declares v56.
+pub const API_VERSION: u32 = 56;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

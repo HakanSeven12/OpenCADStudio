@@ -430,3 +430,35 @@ pub fn view<'a>(w: &'a PointSettingsWindow, sizing: crate::ui::modal::ModalSizin
     );
     body.padding([10, 12]).width(sizing.width).height(Fill).into()
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{Entry, PointSettingsWindow};
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use document::classes::civil::PointCreationSettings;
+
+    #[test]
+    fn the_elevation_is_a_length_and_a_point_number_a_whole_number() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let mut window = PointSettingsWindow::new(
+            PointCreationSettings::default(),
+            Vec::new(),
+            String::new(),
+            String::new(),
+        );
+        window.set_text(Entry::DefaultElevation, "1cm".into());
+        window.set_text(Entry::NextNumber, "=100+5".into());
+        let read = window.settings();
+        window.set_text(Entry::NextNumber, "2.5".into());
+        let refused = window.settings();
+        set_unit_context(saved);
+        let settings = read.expect("the settings read");
+        assert!((settings.default_elevation - 10.0).abs() < 1e-9);
+        assert_eq!(settings.next_point_number, 105);
+        assert!(refused.is_err(), "a fraction of a point number is refused");
+    }
+}

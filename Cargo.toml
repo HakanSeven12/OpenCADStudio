@@ -704,6 +704,10 @@ harness = false
 name = "layer_eye_highlight_compare"
 harness = false
 
+[[bench]]
+name = "menu_grip_candidate_clone"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

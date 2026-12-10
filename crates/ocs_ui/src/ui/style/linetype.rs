@@ -4,7 +4,7 @@
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
-use crate::ui::style::form::labeled_field;
+use crate::ui::style::form::labeled_number_field_enabled;
 use crate::ui::style::style_manager::{
     self, tb_button, tb_button_maybe, EditorShell, EditorTab, Scaffold, StyleRow,
 };
@@ -124,8 +124,8 @@ impl LinetypeDraft {
                 if row.kind == ElementKind::Dot {
                     return Some(0.0);
                 }
-                let length = row.length.trim().parse::<f64>().ok()?;
-                if !length.is_finite() || length <= 0.0 {
+                let length = read_length(&row.length)?;
+                if length <= 0.0 {
                     return None;
                 }
                 Some(if row.kind == ElementKind::Gap {
@@ -138,15 +138,22 @@ impl LinetypeDraft {
     }
 
     pub fn scales(&self) -> Option<(f64, f64)> {
-        let parse = |value: &str| {
-            value
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite() && *v > 0.0)
-        };
+        let parse = |value: &str| read_scale(value).filter(|v| *v > 0.0);
         Some((parse(&self.ltscale)?, parse(&self.celtscale)?))
     }
+}
+
+/// A typed element length: a length in the drawing's unit (`2mm`, `=1/4`),
+/// as `-LINETYPE` reads a pattern.
+pub fn read_length(text: &str) -> Option<f64> {
+    crate::entities::common::parse_typed_length(text)
+}
+
+/// A typed linetype scale: a factor (`=1/2`), no unit name.
+pub fn read_scale(text: &str) -> Option<f64> {
+    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
+        .ok()
+        .filter(|value| value.is_finite())
 }
 
 /// One element for the preview. `label` is the text it carries; `shape`
@@ -342,10 +349,17 @@ fn pattern_tab<'a>(v: &LinetypeView<'a>) -> Element<'a, Message> {
         } else {
             text(element.kind.label()).size(11).width(120).into()
         };
-        let mut length = text_input("", &element.length).size(11).width(120);
-        if editable && element.kind != ElementKind::Dot {
-            length = length.on_input(move |value| msg(LinetypeMsg::ElementLength(index, value)));
-        }
+        let length = text_input("", &element.length).size(11).width(120);
+        let length: Element<'a, Message> = if editable && element.kind != ElementKind::Dot {
+            crate::ui::style::panel_look::number_checked(
+                length.on_input(move |value| msg(LinetypeMsg::ElementLength(index, value))),
+                &element.length,
+                crate::entities::entry::LENGTH,
+                text_input::default,
+            )
+        } else {
+            length.into()
+        };
         let mut line = row![kind, length, Space::new().width(Length::Fill)]
             .spacing(6)
             .align_y(iced::Center);
@@ -378,17 +392,21 @@ fn pattern_tab<'a>(v: &LinetypeView<'a>) -> Element<'a, Message> {
 
 fn scale_tab<'a>(v: &LinetypeView<'a>) -> Element<'a, Message> {
     column![
-        labeled_field(
+        labeled_number_field_enabled(
             t!("Global scale (LTSCALE)"),
             &v.draft.ltscale,
+            crate::entities::entry::EntryKind::Scalar,
             |value| msg(LinetypeMsg::Scale("ltscale", value)),
-            120,
+            120.0,
+            true,
         ),
-        labeled_field(
+        labeled_number_field_enabled(
             t!("Scale of new objects (CELTSCALE)"),
             &v.draft.celtscale,
+            crate::entities::entry::EntryKind::Scalar,
             |value| msg(LinetypeMsg::Scale("celtscale", value)),
-            120,
+            120.0,
+            true,
         ),
         checkbox(v.draft.msltscale)
             .label(t!("Scale model space by the annotation scale (MSLTSCALE)"))

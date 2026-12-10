@@ -222,24 +222,23 @@ pub struct ParcelLayoutCommand {
     hidden: Vec<document::Handle>,
 }
 
-/// A measure the solution preview shows (measured: the frontage's ends in
-/// yellow, each parcel's width at the frontage offset and the minimum
-/// frontage in blue, the width that binds in green).
+/// A measure the solution preview shows (measured: the frontage's ends,
+/// each parcel's width at the frontage offset and the minimum frontage, the
+/// width that binds).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LayoutMark {
-    /// A measure line (blue).
+    /// A measure line.
     Line(DVec3, DVec3),
-    /// A measure line (blue) that stops at the base of the arrowhead at
-    /// its end.
+    /// A measure line that ends at an arrowhead.
     Shaft(DVec3, DVec3),
-    /// An open arrowhead (blue), its tip at the point, pointing along the
+    /// An arrowhead, its tip at the point, pointing along the
     /// direction.
     Arrow(DVec3, DVec3),
-    /// The box (green) behind the arrowhead that ends a parcel's width.
+    /// The mark behind the arrowhead that ends a parcel's width.
     Check(DVec3, DVec3),
-    /// The frontage's start (a yellow ring).
+    /// The frontage's start.
     Start(DVec3),
-    /// The frontage's end (a yellow chevron pointing along the direction).
+    /// The frontage's end, pointing along the direction.
     End(DVec3, DVec3),
 }
 
@@ -581,10 +580,13 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
             w.set_fixed_screen_width(width);
             w
         };
-        const BLUE: [f32; 3] = [0.0, 0.0, 1.0];
-        const GREEN: [f32; 3] = [95.0 / 255.0, 127.0 / 255.0, 0.0];
-        const YELLOW: [f32; 3] = [1.0, 191.0 / 255.0, 0.0];
-        let mut wires = vec![wire("parcel_layout_solution", self.preview.iter().map(|l| l.to_vec()).collect(), [1.0, 0.0, 0.0], 5.0)];
+        // OpenCAD's own look: the marks keep the measured places, not the
+        // reference colours or shapes.
+        const SOLUTION: [f32; 3] = [1.0, 0.55, 0.1];
+        const MEASURE: [f32; 3] = [0.15, 0.8, 0.85];
+        const CHECK: [f32; 3] = [0.95, 0.35, 0.85];
+        const FRONTAGE: [f32; 3] = [0.9, 0.95, 1.0];
+        let mut wires = vec![wire("parcel_layout_solution", self.preview.iter().map(|l| l.to_vec()).collect(), SOLUTION, 3.0)];
         // Without a view scale, a hundredth of the solution's extent.
         let px = if self.world_per_pixel > 0.0 {
             self.world_per_pixel
@@ -592,39 +594,43 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
             self.preview.iter().map(|[a, b]| a.distance(*b)).fold(0.0, f64::max) / 1000.0
         };
         let (mut lines, mut heads, mut checks, mut ends) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        // An arrowhead 16 px long and 12 px wide.
+        // A chevron 10 px long and 12 px wide.
         let head = |tip: DVec3, d: DVec3| {
             let d = d.normalize_or_zero();
             let n = DVec3::new(-d.y, d.x, 0.0);
-            let base = tip - d * 16.0 * px;
-            vec![tip, base + n * 6.0 * px, base - n * 6.0 * px, tip]
+            let base = tip - d * 10.0 * px;
+            vec![base + n * 6.0 * px, tip, base - n * 6.0 * px]
         };
         for m in &self.marks {
             match *m {
                 LayoutMark::Line(a, b) => lines.push(vec![a, b]),
-                LayoutMark::Shaft(a, b) => lines.push(vec![a, b - (b - a).normalize_or_zero() * 16.0 * px]),
-                LayoutMark::Arrow(tip, d) => {
-                    // The line stops at the arrowhead's base.
-                    heads.push(head(tip, d));
-                }
+                LayoutMark::Shaft(a, b) => lines.push(vec![a, b]),
+                LayoutMark::Arrow(tip, d) => heads.push(head(tip, d)),
                 LayoutMark::Check(tip, d) => {
+                    // A tick across the line, a little behind the tip.
                     let d = d.normalize_or_zero();
-                    let base = tip - d * 16.0 * px;
-                    checks.push(vec![base, base + d * 7.0 * px]);
+                    let n = DVec3::new(-d.y, d.x, 0.0);
+                    let at = tip - d * 14.0 * px;
+                    checks.push(vec![at + n * 7.0 * px, at - n * 7.0 * px]);
                 }
-                LayoutMark::Start(c) => ends.push((0..=24).map(|k| c + glam::DVec2::from_angle(k as f64 * std::f64::consts::TAU / 24.0).extend(0.0) * 7.0 * px).collect()),
+                LayoutMark::Start(c) => {
+                    // A diamond on the frontage's start.
+                    let r = 7.0 * px;
+                    ends.push(vec![c + DVec3::X * r, c + DVec3::Y * r, c - DVec3::X * r, c - DVec3::Y * r, c + DVec3::X * r]);
+                }
                 LayoutMark::End(tip, d) => {
+                    // A closed triangle on the frontage's end.
                     let d = d.normalize_or_zero();
                     let n = DVec3::new(-d.y, d.x, 0.0);
                     let back = tip - d * 12.0 * px;
-                    ends.push(vec![back + n * 8.0 * px, tip, back - n * 8.0 * px]);
+                    ends.push(vec![tip, back + n * 6.0 * px, back - n * 6.0 * px, tip]);
                 }
             }
         }
-        wires.push(wire("parcel_layout_measures", lines, BLUE, 4.5));
-        wires.push(wire("parcel_layout_heads", heads, BLUE, 1.2));
-        wires.push(wire("parcel_layout_checks", checks, GREEN, 5.0));
-        wires.push(wire("parcel_layout_frontage", ends, YELLOW, 3.0));
+        wires.push(wire("parcel_layout_measures", lines, MEASURE, 2.0));
+        wires.push(wire("parcel_layout_heads", heads, MEASURE, 2.0));
+        wires.push(wire("parcel_layout_checks", checks, CHECK, 2.5));
+        wires.push(wire("parcel_layout_frontage", ends, FRONTAGE, 2.0));
         wires
     }
 }

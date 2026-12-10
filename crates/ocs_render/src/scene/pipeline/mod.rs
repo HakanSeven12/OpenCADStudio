@@ -1214,17 +1214,16 @@ impl Pipeline {
                 })
                 .collect()
         };
-        let mut counts = rustc_hash::FxHashMap::<u64, usize>::default();
-        let mut wire_counts = rustc_hash::FxHashMap::<document::Handle, usize>::default();
-        let mut ineligible = rustc_hash::FxHashSet::default();
+        // One map keyed by the parsed handle: (total points, wire count,
+        // ever-ineligible). `counts` and `wire_counts` previously duplicated
+        // the key set with two entries + a set insert per wire.
+        let mut counts = rustc_hash::FxHashMap::<u64, (usize, usize, bool)>::default();
         for (wire, parsed) in wires.iter().zip(&parsed) {
             if let Some((handle, regular)) = *parsed {
-                *counts.entry(handle).or_default() += wire.points.len();
-                let handle = document::Handle::new(handle);
-                *wire_counts.entry(handle).or_default() += 1;
-                if !regular {
-                    ineligible.insert(handle);
-                }
+                let entry = counts.entry(handle).or_default();
+                entry.0 += wire.points.len();
+                entry.1 += 1;
+                entry.2 |= !regular;
             }
         }
         // A large selection (SELECT ALL, a layer's worth) tints every regular
@@ -1232,11 +1231,12 @@ impl Pipeline {
         // CPU took 150 ms for 95k objects. Adjacent objects merge into a few
         // draw ranges. A small selection keeps the per-object threshold.
         const LARGE_SELECTION: usize = 2048;
-        let dense_min_points = if wire_counts.len() > LARGE_SELECTION { 0 } else { MIN_POINTS };
-        wire_counts.retain(|handle, _| {
-            !ineligible.contains(handle)
-                && counts.get(&handle.value()).copied().unwrap_or(0) >= dense_min_points
-        });
+        let dense_min_points = if counts.len() > LARGE_SELECTION { 0 } else { MIN_POINTS };
+        let wire_counts: rustc_hash::FxHashMap<document::Handle, usize> = counts
+            .iter()
+            .filter(|(_, (points, _, ineligible))| !ineligible && *points >= dense_min_points)
+            .map(|(&handle, (_, wire_count, _))| (document::Handle::new(handle), *wire_count))
+            .collect();
         let t_count = phase.map(|t| t.elapsed().as_secs_f64() * 1000.0);
         // A slot drawing another slot's arena tints through that arena.
         let source = match (&self.wire_arena, lent) {
@@ -1269,7 +1269,7 @@ impl Pipeline {
             }
             match parsed.map(|(handle, _)| handle) {
                 Some(handle) if reused.contains(&document::Handle::new(handle)) => {}
-                Some(handle) if counts.get(&handle).copied().unwrap_or(0) >= MIN_POINTS => {
+                Some(handle) if counts.get(&handle).map_or(0, |(points, _, _)| *points) >= MIN_POINTS => {
                     groups.entry(handle).or_default().push(wire);
                 }
                 _ => small.push(wire),

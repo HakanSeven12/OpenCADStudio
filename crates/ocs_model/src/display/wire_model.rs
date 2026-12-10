@@ -1567,6 +1567,11 @@ impl WireModel {
         out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
+        // Identity preview (first MOVE frame): keep the shared geometry
+        // instead of deep-cloning every buffer via geom_mut for a +0 map.
+        if delta == glam::Vec3::ZERO {
+            return out;
+        }
         {
             let geom = out.geom_mut();
             map_points(&mut geom.points, geom.points_low.dense_mut(), |point| {
@@ -1580,11 +1585,12 @@ impl WireModel {
             let (dx, dy, dz) = (delta.x as f64, delta.y as f64, delta.z as f64);
             out.map_text_layout(&|p| [p[0] + dx, p[1] + dy, p[2] + dz], 1.0, 0.0);
         }
-        out.tangent_geoms = self
-            .tangent_geoms
-            .iter()
-            .map(|tg| tg.translated(delta.as_dvec3()))
-            .collect();
+        // Mutate the clone's tangents in place instead of collecting a
+        // fresh Vec and dropping the cloned one.
+        for tg in &mut out.tangent_geoms {
+            let moved = tg.translated(delta.as_dvec3());
+            *tg = moved;
+        }
         out
     }
 
@@ -1637,12 +1643,17 @@ impl WireModel {
         out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
-        for p in &mut out.points {
-            let mapped = center + rotation * (glam::Vec3::from_array(*p) - center);
-            *p = mapped.to_array();
-        }
-        for p in out.points_low.dense_mut() {
-            *p = (rotation * glam::Vec3::from_array(*p)).to_array();
+        // Zero-angle preview (first ROTATE frame): skip the geometry
+        // remap (and its geom_mut deep clone); the marker block below
+        // still runs, so marker normalisation is unchanged.
+        if angle_rad != 0.0 {
+            for p in &mut out.points {
+                let mapped = center + rotation * (glam::Vec3::from_array(*p) - center);
+                *p = mapped.to_array();
+            }
+            for p in out.points_low.dense_mut() {
+                *p = (rotation * glam::Vec3::from_array(*p)).to_array();
+            }
         }
         if let Some(marker) = &mut out.point_marker {
             let center = center.as_dvec3();
@@ -1655,7 +1666,7 @@ impl WireModel {
             marker.axis_x = (rotation * marker.axis_x).normalize_or(glam::DVec3::X);
             marker.axis_y = (rotation * marker.axis_y).normalize_or(glam::DVec3::Y);
         }
-        if !out.text_verts.is_empty() {
+        if angle_rad != 0.0 && !out.text_verts.is_empty() {
             let center = center.as_dvec3();
             let axis = axis.as_dvec3().normalize_or_zero();
             let (s, c) = (s as f64, c as f64);
@@ -1665,11 +1676,12 @@ impl WireModel {
                 (mapped.x, mapped.y, mapped.z)
             });
         }
-        out.tangent_geoms = self
-            .tangent_geoms
-            .iter()
-            .map(|tg| tg.rotated(center.as_dvec3(), axis.as_dvec3(), angle_rad as f64))
-            .collect();
+        if angle_rad != 0.0 {
+            for tg in &mut out.tangent_geoms {
+                let rotated = tg.rotated(center.as_dvec3(), axis.as_dvec3(), angle_rad as f64);
+                *tg = rotated;
+            }
+        }
         out.clear_searchable_text();
         out
     }
@@ -1685,6 +1697,12 @@ impl WireModel {
         out.name = self.name.prefixed("preview_");
         out.color = Self::CYAN;
         out.selected = false;
+        // Identity preview (first SCALE frame): keep the shared geometry
+        // (and the exact source bits) instead of deep-cloning for a ×1 map.
+        if factor == 1.0 {
+            out.searchable_text.clear();
+            return out;
+        }
         if let Some(marker) = out.point_marker.as_deref().copied() {
             let normal = marker.normal.normalize_or(glam::DVec3::Z);
             let target_origin = center + (marker.origin - center) * factor;
@@ -1714,11 +1732,10 @@ impl WireModel {
                 (cx + (x - cx) * f, cy + (y - cy) * f, cz + (z - cz) * f)
             });
         }
-        out.tangent_geoms = self
-            .tangent_geoms
-            .iter()
-            .map(|tg| tg.scaled(center, factor))
-            .collect();
+        for tg in &mut out.tangent_geoms {
+            let scaled = tg.scaled(center, factor);
+            *tg = scaled;
+        }
         out.clear_searchable_text();
         out
     }

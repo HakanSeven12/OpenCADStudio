@@ -570,7 +570,7 @@ pub fn format_with_unit(
 ) -> String {
     match unit {
         1 => format!("{:.*e}", dec, value),
-        3 => format_engineering(value, dec),
+        3 => format_engineering(value, dec, zin),
         4 => format_architectural(value, dec, if alternate { 0 } else { dimfrac }, zin),
         5 => format_fractional(value, dec, if alternate { 0 } else { dimfrac }),
         6 if alternate => format_architectural(value, dec, 2, zin),
@@ -592,7 +592,7 @@ pub fn decimal_text(value: f64, decimals: usize) -> String {
     )
 }
 
-pub fn format_engineering(inches: f64, dec: usize) -> String {
+pub fn format_engineering(inches: f64, dec: usize, zin: i16) -> String {
     // Round to the printed precision *first*, then split, so inches that round
     // up to a full foot carry into the feet instead of printing an
     // out-of-range "2'-12.00"". Same reasoning as `format_architectural`,
@@ -606,8 +606,18 @@ pub fn format_engineering(inches: f64, dec: usize) -> String {
         ""
     };
     let feet = (ticks / per_foot).trunc();
-    let rem_in = (ticks - feet * per_foot) / scale;
-    format!("{}{:.0}'-{:.*}\"", sign, feet, dec, rem_in)
+    let rem_ticks = ticks - feet * per_foot;
+    let rem_in = rem_ticks / scale;
+    // DIMZIN's low two bits pick the zero feet and zero inches, as in
+    // `format_architectural`.
+    let show_feet = feet != 0.0 || !matches!(zin & 3, 0 | 3);
+    let show_inches = rem_ticks != 0.0 || !matches!(zin & 3, 0 | 2);
+    let inch_part = format!("{:.*}\"", dec, rem_in);
+    match (show_feet, show_inches) {
+        (true, true) => format!("{}{:.0}'-{}", sign, feet, inch_part),
+        (true, false) => format!("{}{:.0}'", sign, feet),
+        (false, _) => format!("{}{}", sign, inch_part),
+    }
 }
 
 pub fn format_architectural(

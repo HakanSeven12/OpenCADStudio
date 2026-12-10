@@ -3163,6 +3163,9 @@ impl BatchEntry {
 
 impl Batches {
     fn finalize(self, name: &str, selected: bool, bg_color: [f32; 4]) -> Vec<WireModel> {
+        // Convert once: `name.to_string().into()` per wire allocated a heap
+        // String even when the name fits WireName's inline form.
+        let name: crate::display::wire_model::WireName = name.into();
         let extra = self.extra_wires;
         let mut out: Vec<WireModel> = self
             .closed
@@ -3247,7 +3250,7 @@ impl Batches {
                     stub: None,
                     dash_from_start: false,
                     dash_closure: b.dash_closure,
-                    name: name.to_string().into(),
+                    name: name.clone(),
                     effective_layer: b.effective_layer,
                     block_member: b
                         .plot_member
@@ -3286,7 +3289,7 @@ impl Batches {
         // Clipped nested-insert wires are already whole WireModels; stamp the
         // host insert's name/selected so picking maps them back correctly.
         for mut w in extra {
-            w.name = name.to_string().into();
+            w.name = name.clone();
             w.selected = selected;
             out.push(w);
         }

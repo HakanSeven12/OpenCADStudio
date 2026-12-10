@@ -9363,6 +9363,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Expects a point or Last/Pick]:" => Some(("parcel-cmd", "parcel-expects-point-last-pick")),
         "Expects a point or Last/FIlter" => Some(("parcel-cmd", "parcel-expects-point-last-filter")),
         "No solution found." => Some(("parcel-cmd", "parcel-no-solution-found")),
+        "The distance selected is less than the minimum frontage of {}." => Some(("parcel-cmd", "parcel-frontage-too-short")),
         "Unable to delete PI." => Some(("parcel-cmd", "parcel-unable-to-delete-pi")),
         "The parcel has no site." => Some(("parcel-cmd", "parcel-parcel-has-no-site")),
         _ => None,

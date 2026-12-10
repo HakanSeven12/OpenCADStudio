@@ -95,43 +95,235 @@ pub fn exit(poly: &[DVec2], p: DVec2, d: DVec2) -> Option<DVec2> {
     best.map(|t| p + d * t)
 }
 
-/// The frontage the tools measure along: from its start along its
-/// direction, with the side the parcel lies on.
-#[derive(Debug, Clone, Copy)]
+/// The frontage the tools measure along: the parcel's boundary from the
+/// start point to the end point, one way round. `walk` is the whole
+/// boundary from the start that way, the frontage first (ending at
+/// `len`), then the rest back to the start; `inward` turns a direction
+/// along it into the parcel.
+#[derive(Debug, Clone)]
 pub struct Frontage {
-    pub start: DVec2,
-    pub end: DVec2,
+    walk: Vec<DVec2>,
+    /// The arc length at each point of `walk`.
+    at_len: Vec<f64>,
+    len: f64,
+    ccw: bool,
 }
 
 impl Frontage {
-    fn dir(&self) -> DVec2 {
-        (self.end - self.start).normalize()
+    /// The frontage on `ring` (counterclockwise) from the point nearest `a`
+    /// to the point nearest `b`. Measured: it runs the way round whose
+    /// first step from the start points nearer the pointer (`toward`, the
+    /// end point without one) — the same two points the other way round
+    /// take the rest of the boundary.
+    pub fn along(ring: &[DVec2], a: DVec2, b: DVec2, toward: Option<DVec2>) -> Option<Frontage> {
+        let n = ring.len();
+        if n < 3 {
+            return None;
+        }
+        let near = |p: DVec2| {
+            (0..n)
+                .map(|i| {
+                    let (u, v) = (ring[i], ring[(i + 1) % n]);
+                    let e = v - u;
+                    let t = if e.length_squared() == 0.0 { 0.0 } else { ((p - u).dot(e) / e.length_squared()).clamp(0.0, 1.0) };
+                    (i, t, u + e * t)
+                })
+                .min_by(|x, y| x.2.distance(p).total_cmp(&y.2.distance(p)))
+                .unwrap()
+        };
+        let (ia, ta, pa) = near(a);
+        let (ib, tb, pb) = near(b);
+        if pa.distance(pb) < 1e-9 {
+            return None;
+        }
+        // The boundary from `pa` one way round back to `pa`, with `pb` on it.
+        let walk_of = |ccw: bool| -> (Vec<DVec2>, usize) {
+            let mut w = vec![pa];
+            let mut mark = 0;
+            // Positions along the ring as (edge, t); walk edge by edge.
+            let key = |i: usize, t: f64| i as f64 + t;
+            let (ka, kb) = (key(ia, ta), key(ib, tb));
+            let span = |k: f64| if ccw { (k - ka).rem_euclid(n as f64) } else { (ka - k).rem_euclid(n as f64) };
+            let sb = span(kb);
+            let mut corners: Vec<(f64, DVec2)> = (0..n).map(|i| (span(i as f64), ring[i])).filter(|(s, _)| *s > 1e-12).collect();
+            corners.push((sb, pb));
+            corners.sort_by(|x, y| x.0.total_cmp(&y.0));
+            for (s, p) in corners {
+                if w.last().is_some_and(|q: &DVec2| q.distance(p) < 1e-12) {
+                    if s == sb {
+                        mark = w.len() - 1;
+                    }
+                    continue;
+                }
+                w.push(p);
+                if s == sb {
+                    mark = w.len() - 1;
+                }
+            }
+            w.push(pa);
+            (w, mark)
+        };
+        let first = |w: &[DVec2]| w.windows(2).map(|s| s[1] - s[0]).find(|d| d.length() > 1e-12).map(|d| d.normalize());
+        let (wc, mc) = walk_of(true);
+        let (wr, mr) = walk_of(false);
+        let aim = toward.map(|t| t - pa).filter(|d| d.length() > 1e-9).unwrap_or(pb - pa).normalize();
+        let gap = |w: &[DVec2]| first(w).map_or(f64::INFINITY, |d| d.angle_to(aim).abs());
+        let (walk, mark, ccw) = if gap(&wr) < gap(&wc) - 1e-12 { (wr, mr, false) } else { (wc, mc, true) };
+        let mut at_len = vec![0.0];
+        for s in walk.windows(2) {
+            at_len.push(at_len.last().unwrap() + s[0].distance(s[1]));
+        }
+        Some(Frontage { len: at_len[mark], walk, at_len, ccw })
     }
-    fn len(&self) -> f64 {
-        self.start.distance(self.end)
+
+    /// The frontage's length.
+    pub fn len(&self) -> f64 {
+        self.len
     }
-    fn at(&self, s: f64) -> DVec2 {
-        self.start + self.dir() * s
+    fn total(&self) -> f64 {
+        *self.at_len.last().unwrap()
     }
-    /// The side of the frontage the parcel lies on.
-    fn inward(&self, poly: &[DVec2]) -> DVec2 {
-        let left = self.dir().perp();
-        let probe = self.at(self.len() / 2.0);
-        let c = poly.iter().copied().sum::<DVec2>() / poly.len().max(1) as f64;
-        if (c - probe).dot(left) >= 0.0 { left } else { -left }
+    pub fn start(&self) -> DVec2 {
+        self.walk[0]
+    }
+    /// The frontage as a polyline.
+    pub fn path(&self) -> Vec<DVec2> {
+        self.span(0.0, self.len)
+    }
+    /// The edge of the walk at arc length `s`: at a corner, the one after it.
+    fn edge(&self, s: f64) -> usize {
+        let k = self.at_len.partition_point(|l| *l <= s + 1e-9).saturating_sub(1);
+        let mut k = k.min(self.walk.len() - 2);
+        while k + 1 < self.walk.len() - 1 && self.at_len[k + 1] - self.at_len[k] < 1e-12 {
+            k += 1;
+        }
+        k
+    }
+    pub fn at(&self, s: f64) -> DVec2 {
+        let s = s.clamp(0.0, self.total());
+        let k = self.at_len.partition_point(|l| *l <= s).saturating_sub(1).min(self.walk.len() - 2);
+        let l = self.at_len[k + 1] - self.at_len[k];
+        if l <= 0.0 {
+            return self.walk[k];
+        }
+        self.walk[k] + (self.walk[k + 1] - self.walk[k]) * ((s - self.at_len[k]) / l)
+    }
+    /// The direction of the boundary at `s` (at a corner, the edge after it).
+    pub fn dir(&self, s: f64) -> DVec2 {
+        let k = self.edge(s);
+        (self.walk[k + 1] - self.walk[k]).normalize_or_zero()
+    }
+    /// The side of `d` (a direction along the walk) the parcel lies on.
+    pub fn inward(&self, d: DVec2) -> DVec2 {
+        if self.ccw { d.perp() } else { -d.perp() }
+    }
+    /// The arc length on the walk of the point on it nearest `p`.
+    pub fn arc_of(&self, p: DVec2) -> f64 {
+        (0..self.walk.len() - 1)
+            .map(|k| {
+                let (a, b) = (self.walk[k], self.walk[k + 1]);
+                let e = b - a;
+                let t = if e.length_squared() == 0.0 { 0.0 } else { ((p - a).dot(e) / e.length_squared()).clamp(0.0, 1.0) };
+                ((a + e * t).distance(p), self.at_len[k] + t * (self.at_len[k + 1] - self.at_len[k]))
+            })
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+            .map_or(0.0, |x| x.1)
+    }
+    /// The walk from `s0` to `s1` (`s0 <= s1`), both ends included.
+    fn span(&self, s0: f64, s1: f64) -> Vec<DVec2> {
+        let mut out = vec![self.at(s0)];
+        for (k, p) in self.walk.iter().enumerate() {
+            if self.at_len[k] > s0 + 1e-12 && self.at_len[k] < s1 - 1e-12 {
+                out.push(*p);
+            }
+        }
+        out.push(self.at(s1));
+        out
+    }
+    /// Where the line from the frontage at `s` along `d` leaves the parcel,
+    /// as an arc length on the walk; `None` when it leaves through the
+    /// frontage itself (measured: the tools only cut to the rest of the
+    /// boundary).
+    fn exit(&self, s: f64, d: DVec2) -> Option<f64> {
+        let p = self.at(s);
+        let d = d.normalize_or_zero();
+        if d == DVec2::ZERO {
+            return None;
+        }
+        let scale = 1e-9 * (1.0 + self.walk.iter().map(|q| q.length()).fold(0.0, f64::max));
+        let mut best: Option<(f64, f64)> = None;
+        for k in 0..self.walk.len() - 1 {
+            let (a, b) = (self.walk[k], self.walk[k + 1]);
+            let e = b - a;
+            let den = d.perp_dot(e);
+            if den.abs() < 1e-15 {
+                continue;
+            }
+            let t = e.perp_dot(a - p) / -den;
+            let u = d.perp_dot(a - p) / -den;
+            if t > scale && (-1e-12..=1.0 + 1e-12).contains(&u) && best.is_none_or(|x| t < x.0) {
+                best = Some((t, self.at_len[k] + u.clamp(0.0, 1.0) * (self.at_len[k + 1] - self.at_len[k])));
+            }
+        }
+        let (_, u) = best?;
+        (u >= self.len - 1e-9 && u <= self.total() + 1e-9).then_some(u.min(self.total()))
     }
 }
 
-/// How far a parcel `piece` cut off the frontage between stations `from`
-/// and `to` is past each parameter it has to meet (negative: short of it);
-/// `None` when the cut leaves no parcel.
-fn margins(piece: &[DVec2], f: &Frontage, inward: DVec2, frontage: f64, s: &Sizing) -> Option<Vec<f64>> {
-    if piece.len() < 3 {
+/// A cut through the parcel: from the frontage at `s` to the boundary at
+/// `u` (arc lengths on the walk).
+#[derive(Debug, Clone, Copy)]
+struct Cut {
+    s: f64,
+    u: f64,
+}
+
+/// The part of the parcel between two cuts (`from` before `to` along the
+/// frontage); without `from`, the part behind `to`.
+fn piece(f: &Frontage, from: Option<Cut>, to: Cut) -> Vec<DVec2> {
+    let (s0, u0) = from.map_or((0.0, f.total()), |c| (c.s, c.u));
+    if to.u > u0 + 1e-9 {
+        return Vec::new();
+    }
+    let mut p = f.span(s0, to.s);
+    p.extend(f.span(to.u, u0));
+    p.dedup_by(|a, b| a.distance(*b) < 1e-12);
+    if p.len() > 1 && p.first().unwrap().distance(*p.last().unwrap()) < 1e-12 {
+        p.pop();
+    }
+    p
+}
+
+/// The part of the parcel ahead of a cut.
+fn rest(f: &Frontage, from: Cut) -> Vec<DVec2> {
+    let mut p = f.span(from.s, from.u);
+    p.dedup_by(|a, b| a.distance(*b) < 1e-12);
+    p
+}
+
+/// How far a parcel `piece` whose frontage runs from `s0` for `frontage`
+/// is past each parameter it has to meet (negative: short of it); `None`
+/// when there is no parcel. The width is taken at the frontage offset
+/// along the frontage where the parcel's starts; the depth (measured)
+/// is the least distance into the parcel from the first stretch of its
+/// frontage as long as the minimum width: a cut at 135 degrees along a
+/// 600 x 300 parcel with minimum width 10 and depth 150 comes at 160.
+fn margins(piece: &[DVec2], f: &Frontage, s0: f64, frontage: f64, s: &Sizing) -> Option<Vec<f64>> {
+    if piece.len() < 3 || area(piece) <= 1e-12 {
         return None;
     }
-    let width = chord(piece, f.start + inward * s.frontage_offset, f.dir());
+    let u = f.dir(s0);
+    let n = f.inward(u);
+    let width = chord(piece, f.at(s0) + n * s.frontage_offset, u);
     let need = if s.frontage_at_offset { s.min_width.max(s.min_frontage) } else { s.min_width };
-    let depth = piece.iter().map(|q| (*q - f.start).dot(inward)).fold(0.0, f64::max);
+    let reach = s.min_width.min(frontage).max(0.0);
+    let samples = 16;
+    let mut depth = f64::INFINITY;
+    for i in 0..=samples {
+        let q = f.at(s0 + reach * i as f64 / samples as f64);
+        let d = exit(piece, q, n).map_or(0.0, |e| e.distance(q));
+        depth = depth.min(d);
+    }
     let mut m = vec![area(piece) - s.min_area, width - need, depth - s.min_depth];
     if !s.frontage_at_offset {
         m.push(frontage - s.min_frontage);
@@ -142,33 +334,31 @@ fn margins(piece: &[DVec2], f: &Frontage, inward: DVec2, frontage: f64, s: &Sizi
     Some(m)
 }
 
-fn fits(piece: &[DVec2], f: &Frontage, inward: DVec2, frontage: f64, s: &Sizing) -> bool {
-    margins(piece, f, inward, frontage, s).is_some_and(|m| m.iter().all(|v| *v + 1e-9 >= 0.0))
+fn fits(piece: &[DVec2], f: &Frontage, s0: f64, frontage: f64, s: &Sizing) -> bool {
+    margins(piece, f, s0, frontage, s).is_some_and(|m| m.iter().all(|v| *v + 1e-9 >= 0.0))
 }
 
-/// The smallest station past `from` whose cut (a line through the
-/// frontage there, along `dir_at(station)`) leaves a fitting parcel
-/// behind it; `None` when no station up to the frontage's end does.
-fn solve(poly: &[DVec2], f: &Frontage, from: Option<(f64, DVec2)>, s: &Sizing, dir_at: &dyn Fn(f64) -> DVec2) -> Option<f64> {
-    let inward = f.inward(poly);
-    let ahead = |d: DVec2| {
-        let n = d.perp();
-        if n.dot(f.dir()) >= 0.0 { n } else { -n }
-    };
-    let piece = |t: f64| {
-        let behind = clip(poly, f.at(t), -ahead(dir_at(t)));
-        match from {
-            Some((s0, d0)) => clip(&behind, f.at(s0), ahead(d0)),
-            None => behind,
-        }
-    };
-    let s0 = from.map_or(0.0, |x| x.0);
-    let ok = |t: f64| fits(&piece(t), f, inward, t - s0, s);
+/// The first station past `from` whose cut (along `dir_at(station)`)
+/// leaves a fitting parcel behind it; `None` when none up to the
+/// frontage's end does.
+fn solve(f: &Frontage, from: Option<Cut>, s: &Sizing, dir_at: &dyn Fn(f64) -> DVec2) -> Option<Cut> {
+    let s0 = from.map_or(0.0, |c| c.s);
+    let cut = |t: f64| f.exit(t, dir_at(t)).map(|u| Cut { s: t, u });
+    let ok = |t: f64| cut(t).is_some_and(|c| fits(&piece(f, from, c), f, s0, t - s0, s));
     let len = f.len();
-    if !ok(len) {
-        return None;
+    // Measured: the station can be the start itself (a cut from the
+    // start that leaves the parcel behind it).
+    if from.is_none() && ok(s0) {
+        return cut(s0);
     }
-    let (mut lo, mut hi) = (s0, len);
+    // The first sample that fits, then the edge of the fitting stretch
+    // before it (the corners are samples: cuts that leave through the
+    // frontage end there).
+    let mut samples: Vec<f64> = (1..=512).map(|i| s0 + (len - s0) * i as f64 / 512.0).collect();
+    samples.extend(f.at_len.iter().copied().filter(|l| *l > s0 && *l < len));
+    samples.sort_by(f64::total_cmp);
+    let first = samples.iter().position(|t| ok(*t))?;
+    let (mut lo, mut hi) = (if first == 0 { s0 } else { samples[first - 1] }, samples[first]);
     for _ in 0..200 {
         let mid = (lo + hi) / 2.0;
         if ok(mid) {
@@ -183,59 +373,73 @@ fn solve(poly: &[DVec2], f: &Frontage, from: Option<(f64, DVec2)>, s: &Sizing, d
     // The station bisection lands on is the one where the parameter that
     // binds there is just met: a linear step through it between the two
     // ends of the bracket puts the cut on it exactly (measured: cuts at
-    // 150 and 300, not 149.9999999994). `fits` takes a parameter short
-    // by its tolerance, so the bracket can end just short of that station
-    // and the step lands a little past `hi`.
-    let m = |t: f64| margins(&piece(t), f, inward, t - s0, s);
+    // 150 and 300, not 149.9999999994).
+    let m = |t: f64| cut(t).and_then(|c| margins(&piece(f, from, c), f, s0, t - s0, s));
     if let (Some(a), Some(b)) = (m(lo), m(hi)) {
         if let Some(k) = (0..b.len()).filter(|&k| a[k] < 0.0).min_by(|&x, &y| b[x].total_cmp(&b[y])) {
             let t = lo - a[k] * (hi - lo) / (b[k] - a[k]);
             if t.is_finite() && t >= lo && t - hi <= 1e-6 * (1.0 + len) && ok(t) {
-                return Some(t);
+                return cut(t);
             }
         }
     }
-    Some(hi)
+    cut(hi)
 }
 
-/// The rest of the parcel ahead of the cut at `t` meets the area and width
-/// the parameters ask (its frontage is the rest of the parcel's, not the
-/// picked frontage's: measured, a frontage of 200 cut at 150 keeps the
-/// rest of a 600-wide parcel).
-fn remainder_fits(poly: &[DVec2], f: &Frontage, t: f64, d: DVec2, s: &Sizing) -> bool {
-    let n = d.perp();
-    let n = if n.dot(f.dir()) >= 0.0 { n } else { -n };
-    let rest = clip(poly, f.at(t), n);
-    let inward = f.inward(poly);
-    rest.len() >= 3 && area(&rest) + 1e-9 >= s.min_area && chord(&rest, f.start + inward * s.frontage_offset, f.dir()) + 1e-9 >= s.min_width
+/// The rest of the parcel ahead of a cut meets the parameters (measured:
+/// a frontage of 200 cut at 150 keeps the rest of a 600-wide parcel —
+/// the rest's frontage is not asked for).
+fn remainder_fits(f: &Frontage, c: Cut, s: &Sizing) -> bool {
+    let r = rest(f, c);
+    let open = Sizing { frontage_at_offset: true, min_frontage: 0.0, use_max_depth: false, ..*s };
+    fits(&r, f, c.s, f.len() - c.s, &open)
 }
 
-/// A cut through `poly`: from the frontage at `from` to the boundary.
-fn cut(poly: &[DVec2], from: DVec2, d: DVec2) -> Option<(DVec2, DVec2)> {
-    exit(poly, from, d).map(|to| (from, to))
+/// Slide lines across the parcel off the frontage at `angle` (radians,
+/// counterclockwise from the frontage's direction where each line
+/// starts): each the first station past the last that leaves a fitting
+/// parcel behind it, while the rest still fits (Automatic Mode; one cut
+/// with it off). Empty when there is no solution.
+pub fn slide_lines(f: &Frontage, angle: f64, s: &Sizing) -> Vec<(DVec2, DVec2)> {
+    let turn = DVec2::from_angle(angle);
+    slide(f, s, &|t| turn.rotate(f.dir(t)))
 }
 
-/// Slide lines across `poly` (a parcel's outline) off the frontage, at
-/// `angle` (radians, counterclockwise from the frontage's direction):
-/// each the first station past the last that leaves a fitting parcel
-/// behind it, while the rest still fits (Automatic Mode; one cut with it
-/// off). Empty when there is no solution.
-pub fn slide_lines(poly: &[DVec2], f: &Frontage, angle: f64, s: &Sizing) -> Vec<(DVec2, DVec2)> {
-    let d = DVec2::from_angle(angle).rotate(f.dir());
+/// Slide lines along a direction given outright (a bearing or azimuth).
+pub fn slide_lines_along(f: &Frontage, d: DVec2, s: &Sizing) -> Vec<(DVec2, DVec2)> {
+    slide(f, s, &|_| d)
+}
+
+fn slide(f: &Frontage, s: &Sizing, dir_at: &dyn Fn(f64) -> DVec2) -> Vec<(DVec2, DVec2)> {
     let mut out = Vec::new();
-    let mut from: Option<(f64, DVec2)> = None;
-    while let Some(t) = solve(poly, f, from, s, &|_| d) {
-        if t >= f.len() - 1e-9 || (!out.is_empty() && !remainder_fits(poly, f, t, d, s)) {
+    let mut from: Option<Cut> = None;
+    while let Some(c) = solve(f, from, s, dir_at) {
+        if c.s >= f.len() - 1e-9 || (!out.is_empty() && !remainder_fits(f, c, s)) {
             break;
         }
-        match cut(poly, f.at(t), d) {
-            Some(c) => out.push(c),
-            None => break,
-        }
+        out.push((f.at(c.s), f.at(c.u)));
         if !s.automatic {
             break;
         }
-        from = Some((t, d));
+        from = Some(c);
+    }
+    out
+}
+
+/// The parcels solved lines part the frontage into: for each, the
+/// stretch of the frontage it fronts (`s0..s1`) and its outline, the
+/// rest of the parcel last.
+pub fn pieces(f: &Frontage, lines: &[(DVec2, DVec2)]) -> Vec<(f64, f64, Vec<DVec2>)> {
+    let mut cuts: Vec<Cut> = lines.iter().map(|(a, b)| Cut { s: f.arc_of(*a), u: f.arc_of(*b) }).collect();
+    cuts.sort_by(|x, y| x.s.total_cmp(&y.s));
+    let mut out = Vec::new();
+    let mut from: Option<Cut> = None;
+    for c in cuts {
+        out.push((from.map_or(0.0, |x| x.s), c.s, piece(f, from, c)));
+        from = Some(c);
+    }
+    if let Some(c) = from {
+        out.push((c.s, f.len(), rest(f, c)));
     }
     out
 }
@@ -243,10 +447,9 @@ pub fn slide_lines(poly: &[DVec2], f: &Frontage, angle: f64, s: &Sizing) -> Vec<
 /// A swing line through `swing`: the first station whose line to the
 /// swing point leaves a fitting parcel behind it, run from the frontage
 /// through the swing point to the boundary.
-pub fn swing_line(poly: &[DVec2], f: &Frontage, swing: DVec2, s: &Sizing) -> Option<(DVec2, DVec2)> {
-    let t = solve(poly, f, None, s, &|t| swing - f.at(t))?;
-    let at = f.at(t);
-    cut(poly, at, swing - at)
+pub fn swing_line(f: &Frontage, swing: DVec2, s: &Sizing) -> Option<(DVec2, DVec2)> {
+    let c = solve(f, None, s, &|t| swing - f.at(t))?;
+    Some((f.at(c.s), f.at(c.u)))
 }
 
 /// The nearest point to `p` on the polyline `ring` (closed), with the
@@ -270,27 +473,56 @@ mod tests {
         vec![DVec2::new(0.0, 0.0), DVec2::new(600.0, 0.0), DVec2::new(600.0, 300.0), DVec2::new(0.0, 300.0)]
     }
 
+    fn along(a: (f64, f64), b: (f64, f64)) -> Frontage {
+        Frontage::along(&rect(), DVec2::new(a.0, a.1), DVec2::new(b.0, b.1), None).unwrap()
+    }
+
     #[test]
     fn slide_lines_match_the_measured_cuts() {
-        let f = Frontage { start: DVec2::ZERO, end: DVec2::new(600.0, 0.0) };
-        let cuts = slide_lines(&rect(), &f, std::f64::consts::FRAC_PI_2, &Sizing::default());
+        let cuts = slide_lines(&along((0.0, 0.0), (600.0, 0.0)), std::f64::consts::FRAC_PI_2, &Sizing::default());
         let xs: Vec<f64> = cuts.iter().map(|c| c.0.x).collect();
         assert_eq!(xs.len(), 3);
         for (x, want) in xs.iter().zip([150.0, 300.0, 450.0]) {
             assert!((x - want).abs() < 1e-9, "{xs:?}");
         }
-        let f = Frontage { start: DVec2::ZERO, end: DVec2::new(200.0, 0.0) };
-        let cuts = slide_lines(&rect(), &f, 60f64.to_radians(), &Sizing::default());
+        let cuts = slide_lines(&along((0.0, 0.0), (200.0, 0.0)), 60f64.to_radians(), &Sizing::default());
         assert_eq!(cuts.len(), 1);
         assert!((cuts[0].0.x - 63.397_459_621_5).abs() < 1e-6 && (cuts[0].1.x - 236.602_540_378_4).abs() < 1e-6, "{cuts:?}");
     }
 
     #[test]
     fn swing_line_meets_the_frontage_where_measured() {
-        let f = Frontage { start: DVec2::ZERO, end: DVec2::new(300.0, 0.0) };
-        let (a, b) = swing_line(&rect(), &f, DVec2::new(100.0, 300.0), &Sizing::default()).unwrap();
+        let f = along((0.0, 0.0), (300.0, 0.0));
+        let (a, b) = swing_line(&f, DVec2::new(100.0, 300.0), &Sizing::default()).unwrap();
         assert!((a.x - 200.0).abs() < 1e-6 && (b - DVec2::new(100.0, 300.0)).length() < 1e-6, "{a} {b}");
-        let (a, _) = swing_line(&rect(), &f, DVec2::new(50.0, 300.0), &Sizing::default()).unwrap();
+        let (a, _) = swing_line(&f, DVec2::new(50.0, 300.0), &Sizing::default()).unwrap();
         assert!((a.x - 250.0).abs() < 1e-6);
+    }
+
+    /// Measured on a 600 x 300 parcel: the frontage runs the way round the
+    /// pointer shows from its start; the depth is taken from the first
+    /// stretch of the frontage as long as the minimum width.
+    #[test]
+    fn frontage_way_round_and_depth_match_the_measured_cuts() {
+        let clean = Sizing { min_area: 1.0, min_frontage: 10.0, frontage_offset: 50.0, min_width: 10.0, min_depth: 150.0, use_max_depth: false, automatic: false, ..Sizing::default() };
+        let cuts = slide_lines(&along((0.0, 0.0), (600.0, 0.0)), 135f64.to_radians(), &clean);
+        assert!((cuts[0].0.x - 160.0).abs() < 1e-6, "{cuts:?}");
+        let s = Sizing { min_frontage: 140.0, ..clean };
+        let cuts = slide_lines(&along((0.0, 0.0), (600.0, 0.0)), 135f64.to_radians(), &s);
+        assert!((cuts[0].0.x - 190.0).abs() < 1e-6, "{cuts:?}");
+        // The pointer past the far corner: from (600, 0) the frontage goes
+        // up the side, so the cut at 90 degrees comes down off the top.
+        let ring = rect();
+        let f = Frontage::along(&ring, DVec2::new(600.0, 0.0), DVec2::new(0.0, 0.0), Some(DVec2::new(682.0, 18.0))).unwrap();
+        assert!((f.len() - 1200.0).abs() < 1e-9);
+        let s = Sizing { min_depth: 100.0, ..clean };
+        let cuts = slide_lines(&f, std::f64::consts::FRAC_PI_2, &s);
+        assert!((cuts[0].0 - DVec2::new(500.0, 300.0)).length() < 1e-6 && (cuts[0].1 - DVec2::new(500.0, 0.0)).length() < 1e-6, "{cuts:?}");
+        // From the middle of a side down to the bottom: the cut from the
+        // start itself leaves the top half behind it.
+        let f = Frontage::along(&ring, DVec2::new(0.0, 150.0), DVec2::new(300.0, 0.0), Some(DVec2::new(682.0, 18.0))).unwrap();
+        let s = Sizing { min_width: 100.0, min_depth: 50.0, ..clean };
+        let cuts = slide_lines(&f, std::f64::consts::FRAC_PI_2, &s);
+        assert!((cuts[0].0 - DVec2::new(0.0, 150.0)).length() < 1e-6 && (cuts[0].1 - DVec2::new(600.0, 150.0)).length() < 1e-6, "{cuts:?}");
     }
 }

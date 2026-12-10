@@ -12356,6 +12356,7 @@ parcel-cmd =
     .parcel-expects-point-last-pick = Bir nokta veya Son/Seç] bekleniyor:
     .parcel-expects-point-last-filter = Bir nokta veya Son/Süzgeç bekleniyor
     .parcel-no-solution-found = Çözüm bulunamadı.
+    .parcel-frontage-too-short = Seçilen uzaklık en küçük cephe olan __ocs_fmt_0__ değerinden küçük.
     .parcel-unable-to-delete-pi = PI silinemedi.
     .parcel-parcel-has-no-site = Parselin sitesi yok.
 

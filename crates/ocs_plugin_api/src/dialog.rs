@@ -891,6 +891,10 @@ pub struct DialogDef {
     /// on the control, its label included.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub tooltips: HashMap<String, String>,
+    /// The ids of the `Choice` controls whose list the user can filter by
+    /// typing (API v60).
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub searchable: Vec<String>,
 }
 
 impl DialogDef {
@@ -905,6 +909,7 @@ impl DialogDef {
             disabled: Vec::new(),
             placeholders: HashMap::new(),
             tooltips: HashMap::new(),
+            searchable: Vec::new(),
         }
     }
 
@@ -953,6 +958,12 @@ impl DialogDef {
     /// Shows `tip` when the pointer rests on the control `id` (API v59).
     pub fn tooltip(mut self, id: impl Into<String>, tip: impl Into<String>) -> Self {
         self.tooltips.insert(id.into(), tip.into());
+        self
+    }
+
+    /// Lets the user filter the `Choice` control `id` by typing (API v60).
+    pub fn searchable(mut self, id: impl Into<String>) -> Self {
+        self.searchable.push(id.into());
         self
     }
 }
@@ -1016,6 +1027,10 @@ pub struct PanelDef {
     /// on the control, its label included.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub tooltips: HashMap<String, String>,
+    /// The ids of the `Choice` controls whose list the user can filter by
+    /// typing (API v60).
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub searchable: Vec<String>,
 }
 
 impl PanelDef {
@@ -1030,6 +1045,7 @@ impl PanelDef {
             disabled: Vec::new(),
             placeholders: HashMap::new(),
             tooltips: HashMap::new(),
+            searchable: Vec::new(),
         }
     }
 
@@ -1068,6 +1084,12 @@ impl PanelDef {
     /// Shows `tip` when the pointer rests on the control `id` (API v59).
     pub fn with_tooltip(mut self, id: impl Into<String>, tip: impl Into<String>) -> Self {
         self.tooltips.insert(id.into(), tip.into());
+        self
+    }
+
+    /// Lets the user filter the `Choice` control `id` by typing (API v60).
+    pub fn with_searchable(mut self, id: impl Into<String>) -> Self {
+        self.searchable.push(id.into());
         self
     }
 }
@@ -1568,6 +1590,20 @@ mod tests {
         assert_eq!(
             bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
             panel
+        );
+
+        // API v60: so do the searchable dropdowns.
+        let search = DialogDef::new("Pipe").searchable("dn");
+        let bytes = bincode::serialize(&search).expect("serialize searchable dialog");
+        assert_eq!(
+            bincode::deserialize::<DialogDef>(&bytes).expect("decode"),
+            search
+        );
+        let search = PanelDef::new("pipe", "Pipe").with_searchable("dn");
+        let bytes = bincode::serialize(&search).expect("serialize searchable panel");
+        assert_eq!(
+            bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
+            search
         );
 
         // API v59: the tooltips trail the placeholders the same way.

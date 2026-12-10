@@ -154,6 +154,8 @@ pub struct FormControlView<'a> {
     pub tooltips: &'a HashMap<String, String>,
     pub hidden_controls: &'a HashSet<String>,
     pub dynamic_choice_options: &'a HashMap<String, Vec<String>>,
+    /// The searchable dropdowns' filter states (api v60).
+    pub search_choices: &'a SearchChoices,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -167,7 +169,7 @@ pub type PluginPanelHostTables =
 
 impl<'a> FormControlView<'a> {
     /// The hint the empty text-entry control `id` shows; empty when none.
-    fn hint(&self, id: &str) -> &'a str {
+    pub(super) fn hint(&self, id: &str) -> &'a str {
         self.placeholders.get(id).map_or("", String::as_str)
     }
 
@@ -353,6 +355,9 @@ impl<'a> FormControlView<'a> {
             DialogControl::Choice {
                 id, label, options, ..
             } => {
+                if let Some(search) = self.search_choice(id, label, is_disabled) {
+                    return search;
+                }
                 let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
                 let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
                 let choice_opts: Vec<ChoiceOption> = effective_options
@@ -970,6 +975,9 @@ impl<'a> FormControlView<'a> {
             DialogControl::Choice {
                 id, label, options, ..
             } => {
+                if let Some(search) = self.search_choice(id, label, is_disabled) {
+                    return search;
+                }
                 let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
                 let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
                 let choice_opts: Vec<ChoiceOption> = effective_options

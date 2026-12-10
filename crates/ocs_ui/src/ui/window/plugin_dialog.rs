@@ -18,6 +18,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 mod controls;
 mod form_view;
+mod search_choice;
 mod tabs;
 mod tooltips;
 
@@ -25,6 +26,8 @@ pub(crate) use tabs::tab_style;
 
 pub use controls::*;
 pub use form_view::*;
+pub use search_choice::SearchChoices;
+pub(crate) use search_choice::search_field;
 
 /// State backing an active declarative plugin modal dialog.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +47,8 @@ pub struct PluginDialogState {
     pub disabled_controls: HashSet<String>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
+    /// The typed filter and list of each searchable dropdown (api v60).
+    pub search_choices: SearchChoices,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -215,6 +220,11 @@ impl PluginDialogState {
             collect_svg_handles(&row.controls, &mut svg_handles);
         }
         let disabled_controls = def.disabled.iter().cloned().collect();
+        let search_choices = SearchChoices::build(
+            def.rows.iter().map(|r| r.controls.as_slice()),
+            &def.searchable,
+            &HashMap::new(),
+        );
 
         Self {
             def,
@@ -232,6 +242,7 @@ impl PluginDialogState {
             disabled_controls,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
+            search_choices,
             svg_handles,
             open_calendar: None,
         }
@@ -288,6 +299,11 @@ impl PluginDialogState {
             &mut self.disabled_controls,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
+        );
+        self.search_choices.refresh(
+            self.def.rows.iter().map(|r| r.controls.as_slice()),
+            &self.def.searchable,
+            &self.dynamic_choice_options,
         );
     }
 
@@ -663,6 +679,7 @@ impl PluginDialogState {
             tooltips: &self.def.tooltips,
             hidden_controls: &self.hidden_controls,
             dynamic_choice_options: &self.dynamic_choice_options,
+            search_choices: &self.search_choices,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -729,6 +746,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 mod open_state_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod row_click_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod search_choice_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tabs_tests;
 

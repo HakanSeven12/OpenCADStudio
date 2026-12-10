@@ -768,6 +768,10 @@ harness = false
 name = "layer_tree_selected_hash"
 harness = false
 
+[[bench]]
+name = "source_registry_retention"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

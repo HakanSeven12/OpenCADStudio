@@ -12,7 +12,7 @@ ribbon: Insert tab › Reference panel (Attach XREF)
    - `Enter X scale factor, specify opposite corner, or [Corner/XYZ] <1>:` and `Enter Y scale factor <use X scale factor>:`
    - `Specify rotation angle <0>:`
 
-For an IFC file, choose the storey, cut height and viewing depth in the **IFC Floor Plan** dialog, then click **Attach**. The floor plan uses the `IFC-CUT`, `IFC-PROJECTION` and `IFC-TERRAIN` layers. OCS saves the source path and the floor plan settings in the host DWG or DXF. It regenerates the plan from the IFC when you reopen the drawing or run `XRELOAD`.
+For an IFC file, choose the storey, cut height and viewing depth in the **IFC Floor Plan** dialog, then click **Attach**. The cut height and the viewing depth are lengths in the drawing unit (`120cm`); a box whose text does not read shows a red edge. The floor plan uses the `IFC-CUT`, `IFC-PROJECTION` and `IFC-TERRAIN` layers. OCS saves the source path and the floor plan settings in the host DWG or DXF. It regenerates the plan from the IFC when you reopen the drawing or run `XRELOAD`.
 
 In the web app, the browser keeps the selected IFC bytes for the current session. To update an IFC or supply a missing source, drop the IFC with the matching filename on the page, then run `XRELOAD` or use **Refresh** in External References. A fresh browser session needs the referenced IFC files again.
 

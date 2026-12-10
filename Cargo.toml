@@ -772,6 +772,10 @@ harness = false
 name = "source_registry_retention"
 harness = false
 
+[[bench]]
+name = "history_drop_queue_bound"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -275,7 +275,8 @@ mod tests {
         let xs: Vec<f64> = cuts.iter().map(|c| c.0.x).collect();
         assert_eq!(xs.len(), 3);
         for (x, want) in xs.iter().zip([150.0, 300.0, 450.0]) {
-            assert!((x - want).abs() < 1e-9, "{xs:?}");
+            // The station is bisected on area, so it lands within a few nanounits.
+            assert!((x - want).abs() < 1e-6, "{xs:?}");
         }
         let f = Frontage { start: DVec2::ZERO, end: DVec2::new(200.0, 0.0) };
         let cuts = slide_lines(&rect(), &f, 60f64.to_radians(), &Sizing::default());

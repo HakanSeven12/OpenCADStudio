@@ -14,3 +14,4 @@ related: BPARAMETER, BLOOKUPTABLE, BEDIT, BSAVE
 ## Notes
 - If no block is open in the Block Editor, or the block has no Linear or Polar parameter, the command prints a message and stops.
 - A table can have up to 1000 rows.
+- A distance or position cell is a length in the drawing unit (`2cm`). An angle cell holds radians: a plain number with arithmetic, no unit name. A flip cell is 0 or 1. A cell whose text does not read shows a red edge.

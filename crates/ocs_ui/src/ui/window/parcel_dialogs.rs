@@ -157,6 +157,9 @@ pub struct MarkerDesign {
     pub rotation: String,
     /// 1 world coordinates, 2 the view.
     pub orientation: u8,
+    /// The drawing's length unit ("m" in a meter drawing), shown over the
+    /// size in absolute units; a drawing scale size shows "mm" there.
+    pub unit: &'static str,
 }
 
 /// An edit of the Marker page.
@@ -174,8 +177,11 @@ pub enum MarkerEdit {
     Orientation(u8),
 }
 
-/// The size options of a marker style (measured: the Marker page's list).
+/// The size options of a marker style, by their stored number.
 pub const MARKER_SIZE_TYPES: [&str; 4] = ["Use drawing scale", "Use size relative to screen", "Use size in absolute units", "Use fixed scale"];
+/// The order the Marker page lists them in (measured: drawing scale, fixed
+/// scale, absolute units, relative to the screen).
+pub const MARKER_SIZE_ORDER: [usize; 4] = [0, 3, 2, 1];
 
 /// A component's display in one view direction.
 #[derive(Debug, Clone)]
@@ -285,7 +291,7 @@ fn marker_page<'a>(m: &'a MarkerDesign) -> Element<'a, Message> {
     let line = |label: String, content: Element<'a, Message>| -> Element<'a, Message> { row![small(label).width(Fill), content].spacing(8).align_y(iced::Center).into() };
     let block = pick_list(Some(m.block.clone()).filter(|b| !b.is_empty()), m.blocks.clone(), |s: &String| s.clone()).text_size(11).padding([4, 8]).width(Length::Fixed(200.0));
     let block: Element<'a, Message> = if m.marker_type == 2 { block.on_select(|s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::Block(s)))).into() } else { block.into() };
-    let sizes: Vec<String> = MARKER_SIZE_TYPES.iter().map(|s| t!(*s).into_owned()).collect();
+    let sizes: Vec<String> = MARKER_SIZE_ORDER.iter().map(|k| t!(MARKER_SIZE_TYPES[*k]).into_owned()).collect();
     let fixed = m.size_type == 3;
     let field = |v: &'a str, on: bool, f: fn(String) -> MarkerEdit| -> Element<'a, Message> {
         let i = text_input("", v).size(11).padding([4, 8]).width(Length::Fixed(90.0)).style(field_style);
@@ -300,8 +306,8 @@ fn marker_page<'a>(m: &'a MarkerDesign) -> Element<'a, Message> {
         card(
             t!("Size").into_owned(),
             column![
-                line(t!("Options").into_owned(), pick_list(Some(sizes[m.size_type.min(3)].clone()), sizes.clone(), |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::SizeType(sizes.iter().position(|v| *v == s).unwrap_or(0))))).text_size(11).padding([4, 8]).width(Length::Fixed(200.0)).into()),
-                line(t!("Size").into_owned(), field(&m.size, !fixed, MarkerEdit::Size)),
+                line(t!("Options").into_owned(), pick_list(Some(t!(MARKER_SIZE_TYPES[m.size_type.min(3)]).into_owned()), sizes.clone(), |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::SizeType(sizes.iter().position(|v| *v == s).map_or(0, |k| MARKER_SIZE_ORDER[k]))))).text_size(11).padding([4, 8]).width(Length::Fixed(200.0)).into()),
+                line(t!("Size").into_owned(), row![small(match m.size_type { 0 if m.unit == "m" => "mm", 2 => m.unit, _ => "" }).style(muted_style), field(&m.size, !fixed, MarkerEdit::Size)].spacing(6).align_y(iced::Center).into()),
                 column![small(t!("Fixed Scale").into_owned()), row![Space::new().width(Fill), small("X"), xyz(0), small("Y"), xyz(1), small("Z"), xyz(2)].spacing(6).align_y(iced::Center)].spacing(4),
             ]
             .spacing(8),
@@ -1024,17 +1030,28 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
             let pair = |label: &'static str, value: String| -> Element<'a, Message> { row![small(t!(label).into_owned()).width(Fill), small(value).width(Fill)].spacing(8).into() };
             let yes = |b: bool| if b { t!("True").into_owned() } else { t!("False").into_owned() };
             let second: Element<'a, Message> = match &d.shape {
-                Some(m) => card(
-                    t!("Marker").into_owned(),
-                    column![
-                        pair("Marker type", t!(["Use POINT for marker", "Use custom marker", "Use BLOCK symbol for marker", "Use vertical LINE for marker"][usize::from(m.marker_type.min(3))]).into_owned()),
-                        pair("Size options", t!(MARKER_SIZE_TYPES[m.size_type.min(3)]).into_owned()),
-                        pair("Size", m.size.clone()),
-                        pair("Marker rotation angle", m.rotation.clone()),
-                        pair("Orientation", t!(if m.orientation == 2 { "Orient marker to view" } else { "Orient marker to world coordinates" }).into_owned()),
-                    ]
-                    .spacing(4),
-                ),
+                // The reference's Marker group, row for row (measured on a
+                // custom marker in a circle at 0.03 absolute units).
+                Some(m) => {
+                    let pdmode = u32::from(m.custom) | if m.circle { 32 } else { 0 } | if m.square { 64 } else { 0 };
+                    let size = m.size.trim().trim_end_matches("mm").trim().parse::<f64>().map_or_else(|_| m.size.clone(), |v| format!("{v:.3}"));
+                    let fixed = m.fixed.iter().map(|v| v.trim().parse::<f64>().map_or_else(|_| v.clone(), |v| format!("{v:.4}{}", m.unit))).collect::<Vec<_>>().join(",");
+                    card(
+                        t!("Marker").into_owned(),
+                        column![
+                            pair("Leader stops at marker", t!("No").into_owned()),
+                            pair("Marker Rotation angle", m.rotation.clone()),
+                            pair("Marker PDMode", pdmode.to_string()),
+                            pair("Marker Size", size),
+                            pair("Marker Size Type", t!(MARKER_SIZE_TYPES[m.size_type.min(3)]).into_owned()),
+                            pair("Marker Type", t!(["Use POINT for marker", "Use custom marker", "Use BLOCK symbol for marker", "Use vertical LINE for marker"][usize::from(m.marker_type.min(3))]).into_owned()),
+                            pair("Marker Fixed Scale", format!("({fixed})")),
+                            pair("Marker Orientation", t!(if m.orientation == 2 { "View" } else { "World Coordinate System" }).into_owned()),
+                            pair("Marker Block Id", if m.marker_type == 2 { m.block.clone() } else { String::new() }),
+                        ]
+                        .spacing(4),
+                    )
+                }
                 None => card(
                     t!("Design").into_owned(),
                     column![pair("Observe fill distance", yes(d.observe_fill)), pair("Fill distance", d.fill_distance.clone()), pair("Parcel name template", d.name_template.clone())].spacing(4),

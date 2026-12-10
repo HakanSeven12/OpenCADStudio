@@ -1427,6 +1427,9 @@ pub const PARCEL_PINNED: &str = "ext_civil_parcel_pinned";
 pub const PARCEL_NAME_FIELD: &str = "ext_civil_parcel_name";
 pub const PARCEL_DESCRIPTION: &str = "ext_civil_parcel_description";
 pub const PARCEL_SHOW_TOOLTIPS: &str = "ext_civil_parcel_show_tooltips";
+/// The Data row Parcel Number (measured: editable; a number another parcel
+/// of the site has is refused).
+pub const PARCEL_NUMBER_FIELD: &str = "ext_civil_parcel_number";
 
 /// Whether `entity` is a parcel (a site's face, not the site itself).
 pub fn is_parcel(entity: &EntityType) -> bool {
@@ -1435,9 +1438,9 @@ pub fn is_parcel(entity: &EntityType) -> bool {
 
 /// A parcel's Properties sections, as the palette shows them (measured):
 /// Information (Style, Parcel Area Label Style, Label Is Pinned, Name,
-/// Description) and Data (Parcel Site Name, Parcel Area and Parcel
-/// Number read only; Parcel Perimeter shows an editor but does not take a
-/// value, so it is read only here too; Parcel Address and Parcel Tax ID).
+/// Description) and Data (Parcel Site Name and Parcel Area read only;
+/// Parcel Perimeter shows an editor but does not take a value, so it is
+/// read only here too; Parcel Number, Parcel Address and Parcel Tax ID).
 fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     use crate::entities::object::{PropSection, PropValue, Property};
@@ -1476,14 +1479,19 @@ fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Docu
     let (area, perimeter) = parcel_measures(data, document).unwrap_or_default();
     let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|e| e.0)).unwrap_or_default();
     let text = |label: &str, field: &'static str, value: String| row(label, field, PropValue::PlainText(value));
-    let data_rows = vec![
+    let mut data_rows = vec![
         ro_prop(crate::t!("Parcel Site Name").as_ref(), "ext_civil_parcel_site", site.unwrap_or_default()),
         ro_prop(crate::t!("Parcel Area").as_ref(), "ext_civil_parcel_area", format!("{area:.2}{area_unit}")),
         ro_prop(crate::t!("Parcel Perimeter").as_ref(), "ext_civil_parcel_perimeter", format!("{perimeter:.3}{length_unit}")),
-        ro_prop(crate::t!("Parcel Number").as_ref(), "ext_civil_parcel_number", number.to_string()),
-        text("Parcel Address", PARCEL_ADDRESS, info.address.unwrap_or_default()),
-        text("Parcel Tax ID", PARCEL_TAX_ID, info.tax_id.map(|t| t.to_string()).unwrap_or_default()),
+        text("Parcel Number", PARCEL_NUMBER_FIELD, number.to_string()),
     ];
+    // Measured: a parcel without an address or tax ID shows neither row.
+    if let Some(a) = info.address {
+        data_rows.push(text("Parcel Address", PARCEL_ADDRESS, a));
+    }
+    if let Some(t) = info.tax_id {
+        data_rows.push(text("Parcel Tax ID", PARCEL_TAX_ID, t.to_string()));
+    }
     vec![
         PropSection { title: crate::t!("Information").into_owned(), props: information },
         PropSection { title: crate::t!("Data").into_owned(), props: data_rows },
@@ -1560,7 +1568,7 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
 
 /// Read-only rows of the civil records the codec names: sample lines, view frames, match
 /// lines, survey figures and networks, superelevation views.
-fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
+fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     // The name of the civil record `h` (its third text, an alignment's fourth).
     let name_of = |h: u64| match document.get_entity(Handle::new(h)) {

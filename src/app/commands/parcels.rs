@@ -2094,6 +2094,11 @@ fn marker_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesi
         fixed: m.fixed_scale.map(|v| format!("{v}")),
         rotation: format!("{:.4} (d)", m.rotation.to_degrees()),
         orientation: m.orientation,
+        unit: match doc.header.insertion_units {
+            6 => "m",
+            2 => "'",
+            _ => "",
+        },
     };
     Some(StyleDesign {
         observe_fill: false,

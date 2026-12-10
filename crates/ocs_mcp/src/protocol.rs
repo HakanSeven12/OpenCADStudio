@@ -433,6 +433,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "capabilities":{
                         "tools":{"listChanged":false},
                         "prompts":{"listChanged":false},
+                        "completions":{},
                         "logging":{},
                         "resources":{"subscribe":false,"listChanged":false},
                         "experimental":{"opencadstudio.build":bridge_identity()}
@@ -450,6 +451,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "capabilities":{
                         "tools":{},
                         "prompts":{},
+                        "completions":{},
                         "logging":{},
                         "resources":{},
                         "extensions":{"io.modelcontextprotocol/tasks":{}}

@@ -945,6 +945,7 @@ mod tests {
         )
         .unwrap();
         assert!(initialized["result"]["capabilities"]["logging"].is_object());
+        assert!(initialized["result"]["capabilities"]["completions"].is_object());
 
         let discovered = handle_message(
             json!({"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}),
@@ -955,6 +956,7 @@ mod tests {
         )
         .unwrap();
         assert!(discovered["result"]["capabilities"]["logging"].is_object());
+        assert!(discovered["result"]["capabilities"]["completions"].is_object());
 
         let shaped = log_notification("error", "boom");
         assert_eq!(shaped["method"], "notifications/message");

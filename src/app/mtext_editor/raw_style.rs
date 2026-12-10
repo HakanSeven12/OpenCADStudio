@@ -453,7 +453,7 @@ impl MTextEditorState {
         let height = if !self.height_dirty && self.height_opened > 0. {
             Some(self.height_opened)
         } else {
-            self.height.trim().replace(',', ".").parse::<f64>().ok()
+            crate::ui::window::mtext_dialogs::typed::length(&self.height)
         };
         if height.is_none_or(|h| (h - style).abs() > 1e-9 * style.max(1.)) {
             return Some(ValueOrigin::Custom);
@@ -530,12 +530,7 @@ impl crate::app::OpenCADStudio {
         let Some(ed) = self.mtext_editor.as_mut() else {
             return;
         };
-        let number = value
-            .trim()
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite() && *v > 0.);
+        let number = crate::ui::window::mtext_dialogs::typed::factor(&value).filter(|v| *v > 0.);
         let raw = ed.content.text();
         let style = ed.object_style.width;
         ed.width = value;

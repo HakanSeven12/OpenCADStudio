@@ -1234,18 +1234,21 @@ fn mtext_editor_content<'a>(
     };
     use iced::widget::canvas;
 
+    // A number box whose text reads as `kind`, with the red edge and the
+    // reason while it does not read.
     let small_input = |placeholder: &'static str,
                        val: &str,
+                       kind: crate::entities::entry::EntryKind,
                        on: fn(String) -> Message,
                        w: f32|
      -> Element<'static, Message> {
-        text_input(placeholder, val)
+        let input = text_input(placeholder, val)
             .on_input(on)
             .on_submit(Message::MText(MTextMsg::FieldSubmit))
             .width(iced::Length::Fixed(w))
             .padding(3)
-            .size(12)
-            .into()
+            .size(12);
+        crate::ui::style::panel_look::number_checked(input, val, kind, text_input::default)
     };
 
     // ── Row 1: the object's own values, each labelled ──────────────────────
@@ -1407,6 +1410,7 @@ fn mtext_editor_content<'a>(
                 small_input(
                     "2.5",
                     ed.span_field("height", &height_text),
+                    crate::entities::entry::LENGTH,
                     |v0| Message::MText(MTextMsg::Height(v0)),
                     64.0
                 )
@@ -1421,6 +1425,7 @@ fn mtext_editor_content<'a>(
                 small_input(
                     "1",
                     ed.span_field("width", &ed.width),
+                    crate::entities::entry::EntryKind::Scalar,
                     |v0| Message::MText(MTextMsg::Width(v0)),
                     64.0
                 )
@@ -1436,6 +1441,7 @@ fn mtext_editor_content<'a>(
                     small_input(
                         "0",
                         ed.span_field("oblique", &ed.oblique),
+                        crate::entities::entry::EntryKind::Angle,
                         |v0| Message::MText(MTextMsg::Oblique(v0)),
                         52.0
                     ),
@@ -1450,7 +1456,13 @@ fn mtext_editor_content<'a>(
             t!("Rotation"),
             None,
             row![
-                small_input("0", &ed.rotation, |v0| Message::MText(MTextMsg::Rotation(v0)), 52.0),
+                small_input(
+                    "0",
+                    &ed.rotation,
+                    crate::entities::entry::EntryKind::Angle,
+                    |v0| Message::MText(MTextMsg::Rotation(v0)),
+                    52.0
+                ),
                 text("°").size(12)
             ]
             .spacing(3)

@@ -61,14 +61,10 @@ impl MTextEditorState {
 
     /// Why the draft cannot be saved yet: a field that is not a valid number.
     pub(in crate::app) fn draft_error(&self) -> Option<&'static str> {
-        let positive = |s: &str| {
-            s.trim()
-                .replace(',', ".")
-                .parse::<f64>()
-                .is_ok_and(|v| v.is_finite() && v > 0.0)
-        };
-        let valid = positive(&self.height)
-            && positive(&self.width)
+        use crate::ui::window::mtext_dialogs::typed;
+        let positive = |value: Option<f64>| value.is_some_and(|v| v > 0.0);
+        let valid = positive(typed::length(&self.height))
+            && positive(typed::factor(&self.width))
             && self.rotation_input_value().is_some();
         if !valid {
             return Some("MTEXT: enter a valid height, width factor and rotation before saving.");
@@ -128,13 +124,7 @@ impl crate::app::OpenCADStudio {
         let Some(ed) = self.mtext_editor.as_mut() else {
             return;
         };
-        match value
-            .trim()
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|w| w.is_finite() && *w > 0.0)
-        {
+        match crate::ui::window::mtext_dialogs::typed::length(&value).filter(|w| *w > 0.0) {
             Some(width) => {
                 ed.record_undo();
                 ed.rect_width = width;
@@ -172,11 +162,7 @@ impl crate::app::OpenCADStudio {
         let Some(ed) = self.mtext_editor.as_mut() else {
             return;
         };
-        match value
-            .trim()
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
+        match crate::ui::window::mtext_dialogs::typed::factor(&value)
             .filter(|f| (0.25..=4.0).contains(f))
         {
             Some(factor) => {

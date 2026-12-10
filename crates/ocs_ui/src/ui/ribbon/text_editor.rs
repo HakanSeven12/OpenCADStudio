@@ -108,10 +108,12 @@ fn caption<'a>(label: impl Into<String>) -> Element<'a, Message> {
         .into()
 }
 
-/// A number box with its caption, a tooltip naming it.
+/// A number box with its caption, a tooltip naming it. Its text reads as
+/// `kind`; text that does not read shows the red edge and the reason.
 fn number_box<'a>(
     label: String,
     value: &str,
+    kind: crate::entities::entry::EntryKind,
     on_input: fn(String) -> Message,
     width: f32,
 ) -> Element<'a, Message> {
@@ -120,6 +122,8 @@ fn number_box<'a>(
         .size(ui_text::UI)
         .padding([3, 6])
         .width(width);
+    let input =
+        crate::ui::style::panel_look::number_checked(input, value, kind, text_input::default);
     row![caption(label.clone()), input]
         .spacing(4)
         .align_y(iced::Center)
@@ -203,7 +207,13 @@ fn style_gallery<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
 fn style_controls<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     let list = style_gallery(state);
     let height = crate::ui::kit::tooltip(
-        number_box(t!("Height").into_owned(), &state.height, |v0| Message::MText(MTextMsg::Height(v0)), BOX_W),
+        number_box(
+            t!("Height").into_owned(),
+            &state.height,
+            crate::entities::entry::LENGTH,
+            |v0| Message::MText(MTextMsg::Height(v0)),
+            BOX_W,
+        ),
         t!("Text Height").into_owned(),
         iced::widget::tooltip::Position::Bottom,
     );
@@ -293,18 +303,21 @@ pub(super) fn format_more<'a>() -> Option<Element<'a, Message>> {
             number_box(
                 t!("Oblique Angle").into_owned(),
                 &state.oblique,
+                crate::entities::entry::EntryKind::Angle,
                 |v0| Message::MText(MTextMsg::Oblique(v0)),
                 BOX_W
             ),
             number_box(
                 t!("Tracking").into_owned(),
                 &state.tracking,
+                crate::entities::entry::EntryKind::Scalar,
                 |v0| Message::MText(MTextMsg::CharSpace(v0)),
                 BOX_W
             ),
             number_box(
                 t!("Width Factor").into_owned(),
                 &state.width,
+                crate::entities::entry::EntryKind::Scalar,
                 |v0| Message::MText(MTextMsg::Width(v0)),
                 BOX_W
             ),

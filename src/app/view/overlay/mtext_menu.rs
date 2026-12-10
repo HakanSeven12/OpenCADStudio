@@ -7,6 +7,7 @@ use crate::app::mtext_editor::{
     EditorMenu, FractionPart, JustifyChoice, ListKind, MTextEditorState, MTextFmt, ParaNumber,
     Script,
 };
+use crate::entities::entry::{EntryKind, LENGTH};
 use document::entities::mtext_format::StackingType;
 use iced::widget::column;
 use crate::ui::messages::MTextMsg;
@@ -127,24 +128,32 @@ fn check(on: bool) -> Mark {
     }
 }
 
-/// A labelled number field; the menu stays open while it is typed in.
+/// A labelled number field; the menu stays open while it is typed in. Its
+/// text reads as `kind`; text that does not read shows the red edge and the
+/// reason.
 fn field(
     name: String,
     value: &str,
+    kind: EntryKind,
     on: impl Fn(String) -> Message + 'static,
 ) -> Element<'static, Message> {
+    let input = text_input("0", value)
+        .on_input(on)
+        .size(ui_text::UI)
+        .line_height(ui_text::line())
+        .padding(crate::ui::kit::FIELD_PAD)
+        .width(MENU_FIELD_W);
     row![
         text(name)
             .size(ui_text::UI)
             .line_height(ui_text::line())
             .width(Fill),
-        text_input("0", value)
-            .on_input(on)
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .padding(crate::ui::kit::FIELD_PAD)
-            .style(crate::ui::kit::field_style)
-            .width(MENU_FIELD_W),
+        crate::ui::style::panel_look::number_checked(
+            input,
+            value,
+            kind,
+            crate::ui::kit::field_style,
+        ),
     ]
     .spacing(km::TOOL_GAP)
     .padding(
@@ -408,6 +417,7 @@ fn more_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(field(
             label!("tracking"),
             ed.span_field("tracking", &ed.char_space),
+            EntryKind::Scalar,
             |v0| Message::MText(MTextMsg::CharSpace(v0)),
         ))
         .separator()
@@ -470,6 +480,7 @@ fn paragraph_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(field(
             label!("spacing-factor"),
             &factor,
+            EntryKind::Scalar,
             |v0| Message::MText(MTextMsg::LineSpacingInput(v0)),
         ))
         .push(row_button(
@@ -483,7 +494,10 @@ fn paragraph_panel(ed: &MTextEditorState) -> Element<'static, Message> {
             Message::MText(MTextMsg::LineSpacingMode(true)),
         ));
     let number = |name: String, value: &str, kind: ParaNumber| {
-        field(name, value, move |v| Message::MText(MTextMsg::ParagraphNumber(kind, v)))
+        // In text heights: a factor.
+        field(name, value, EntryKind::Scalar, move |v| {
+            Message::MText(MTextMsg::ParagraphNumber(kind, v))
+        })
     };
     panel
         .separator()
@@ -540,23 +554,18 @@ fn columns_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(field(
             label!("count"),
             &ed.column_count,
+            EntryKind::Count,
             |v0| Message::MText(MTextMsg::ColumnCount(v0)),
         ))
-        .push(field(
-            label!("height"),
-            &ed.rect_height,
-            |v0| Message::MText(MTextMsg::ColumnHeight(v0)),
-        ))
-        .push(field(
-            label!("width"),
-            &ed.column_width,
-            |v0| Message::MText(MTextMsg::ColumnWidth(v0)),
-        ))
-        .push(field(
-            label!("gutter"),
-            &ed.column_gutter,
-            |v0| Message::MText(MTextMsg::ColumnGutter(v0)),
-        ))
+        .push(field(label!("height"), &ed.rect_height, LENGTH, |v0| {
+            Message::MText(MTextMsg::ColumnHeight(v0))
+        }))
+        .push(field(label!("width"), &ed.column_width, LENGTH, |v0| {
+            Message::MText(MTextMsg::ColumnWidth(v0))
+        }))
+        .push(field(label!("gutter"), &ed.column_gutter, LENGTH, |v0| {
+            Message::MText(MTextMsg::ColumnGutter(v0))
+        }))
         .push(row_button(
             check(ed.column_flow_reversed),
             label!("reverse"),
@@ -789,6 +798,7 @@ fn background_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(field(
             label!("border"),
             &mask.scale,
+            EntryKind::Scalar,
             |v0| Message::MText(MTextMsg::MaskScale(v0)),
         ))
         .separator()

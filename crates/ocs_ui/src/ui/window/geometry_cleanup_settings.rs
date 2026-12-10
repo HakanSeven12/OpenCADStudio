@@ -36,17 +36,10 @@ impl AngleRow {
     /// hold a value it can take: an angle from 0° up to 180° (not 180°
     /// itself), a tolerance that is a number of 0 or more.
     fn parsed(&self) -> Option<ToleranceRow> {
-        let angle = self
-            .angle
-            .trim()
-            .parse::<f64>()
-            .ok()
+        // Both boxes are in degrees; an angle unit name converts (`50g`).
+        let angle = crate::entities::common::parse_typed_degrees(&self.angle)
             .filter(|angle| (0.0..180.0).contains(angle))?;
-        let tolerance = self
-            .tolerance
-            .trim()
-            .parse::<f64>()
-            .ok()
+        let tolerance = crate::entities::common::parse_typed_degrees(&self.tolerance)
             .filter(|tolerance| *tolerance >= 0.0)?;
         Some(ToleranceRow {
             name: angle_kind_name(self.kind).to_string(),
@@ -109,7 +102,8 @@ impl SettingsDialog {
             settings.set(kind, None);
         }
         for (kind, value) in &self.rows {
-            let tolerance = clean_tolerance(value.trim().parse::<f64>().ok()?)?;
+            // A gap, overshoot or undershoot tolerance is a length.
+            let tolerance = clean_tolerance(crate::entities::common::parse_typed_length(value)?)?;
             settings.set(*kind, Some(tolerance));
         }
         settings
@@ -262,11 +256,18 @@ pub fn view_window(
         types = types.push(
             row![
                 text(t!(kind_label(kind))).size(12).width(110),
-                text_input(&shown(MIN_TOLERANCE), value)
-                    .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(kind, value)))
-                    .padding([4, 8])
-                    .size(12)
-                    .width(110),
+                crate::ui::style::panel_look::number_checked(
+                    text_input(&shown(MIN_TOLERANCE), value)
+                        .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(
+                            kind, value
+                        )))
+                        .padding([4, 8])
+                        .size(12)
+                        .width(110),
+                    value,
+                    crate::entities::entry::LENGTH,
+                    text_input::default,
+                ),
                 button(text(shown(dialog.proposed)).size(12))
                     .on_press(msg(GeometryCleanupMsg::SettingsUseProposed(kind)))
                     .style(button::text)
@@ -293,18 +294,28 @@ pub fn view_window(
                 text(t!(ErrorType::from(angle.kind).label()))
                     .size(12)
                     .width(110),
-                text_input("0", &angle.angle)
-                    .on_input(move |value| msg(GeometryCleanupMsg::SettingsAngle(index, value)))
-                    .padding([4, 8])
-                    .size(12)
-                    .width(110),
-                text_input(&shown(MIN_TOLERANCE), &angle.tolerance)
-                    .on_input(move |value| {
-                        msg(GeometryCleanupMsg::SettingsAngleTolerance(index, value))
-                    })
-                    .padding([4, 8])
-                    .size(12)
-                    .width(130),
+                crate::ui::style::panel_look::number_checked(
+                    text_input("0", &angle.angle)
+                        .on_input(move |value| msg(GeometryCleanupMsg::SettingsAngle(index, value)))
+                        .padding([4, 8])
+                        .size(12)
+                        .width(110),
+                    &angle.angle,
+                    crate::entities::entry::EntryKind::Angle,
+                    text_input::default,
+                ),
+                crate::ui::style::panel_look::number_checked(
+                    text_input(&shown(MIN_TOLERANCE), &angle.tolerance)
+                        .on_input(move |value| {
+                            msg(GeometryCleanupMsg::SettingsAngleTolerance(index, value))
+                        })
+                        .padding([4, 8])
+                        .size(12)
+                        .width(130),
+                    &angle.tolerance,
+                    crate::entities::entry::EntryKind::Angle,
+                    text_input::default,
+                ),
                 remove_button(GeometryCleanupMsg::SettingsRemoveAngle(index)),
             ]
             .spacing(8)

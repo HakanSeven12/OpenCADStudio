@@ -1061,8 +1061,15 @@ impl FieldDialogState {
         if let Some((_, Some(separator))) = THOUSANDS_SEPARATORS.get(self.thousands_separator) {
             picture.push_str(&format!("%th{}", u32::from(*separator)));
         }
-        let factor = self.conversion.trim();
-        if factor.parse::<f64>().is_ok_and(|f| f != 1.0) {
+        // A factor: arithmetic works (`=1/25.4`); the field code holds the
+        // number it reads as.
+        let factor = crate::entities::entry::parse_entry(
+            &self.conversion,
+            crate::entities::entry::EntryKind::Scalar,
+        )
+        .ok()
+        .filter(|f| f.is_finite() && *f != 1.0);
+        if let Some(factor) = factor {
             picture.push_str(&format!("%ct8[{factor}]"));
         }
         // A comma ends the prefix and a bracket the pair; a quote would end
@@ -1914,11 +1921,24 @@ fn number_format_rows(state: &FieldDialogState) -> Element<'_, Message> {
             .size(10)
             .style(accent_text),
     )
-    .push(entry(
-        "Conversion factor",
-        &state.conversion,
-        FieldDialogMsg::Conversion,
-    ))
+    .push(
+        row![
+            text(t!("Conversion factor"))
+                .size(12)
+                .width(Length::Fixed(LABEL)),
+            crate::ui::style::panel_look::number_checked(
+                text_input("", &state.conversion)
+                    .size(12)
+                    .padding([5, 8])
+                    .on_input(move |v| msg(FieldDialogMsg::Conversion(v))),
+                &state.conversion,
+                crate::entities::entry::EntryKind::Scalar,
+                field_style,
+            ),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
     .push(entry("Prefix", &state.prefix, FieldDialogMsg::Prefix))
     .push(entry("Suffix", &state.suffix, FieldDialogMsg::Suffix))
     .push(choice(

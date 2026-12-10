@@ -2239,9 +2239,13 @@ impl OpenCADStudio {
                 .find(|choice| choice.name.eq_ignore_ascii_case(&self.table_edit_ui.table_insert.style))
         });
         if let Some(Some(style)) = template_style {
-            let (Ok(extra_columns), Ok(extra_rows)) = (
-                self.table_edit_ui.table_insert.extra_columns.trim().parse::<usize>(),
-                self.table_edit_ui.table_insert.extra_rows.trim().parse::<usize>(),
+            let count = |text: &str| {
+                crate::entities::common::parse_typed_count(text)
+                    .and_then(|n| usize::try_from(n).ok())
+            };
+            let (Some(extra_columns), Some(extra_rows)) = (
+                count(&self.table_edit_ui.table_insert.extra_columns),
+                count(&self.table_edit_ui.table_insert.extra_rows),
             ) else {
                 self.table_edit_ui.table_insert.error =
                     crate::t!("Additional rows and columns must be whole numbers.").into_owned();
@@ -2260,18 +2264,14 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = Some(Box::new(command));
             return Task::none();
         }
+        // Counts are whole numbers (`=2*3`); the column width is a length.
         let parse_usize = |value: &str| {
-            value
-                .trim()
-                .parse::<usize>()
-                .ok()
+            crate::entities::common::parse_typed_count(value)
+                .and_then(|n| usize::try_from(n).ok())
                 .filter(|value| *value > 0)
         };
         let parse_number = |value: &str| {
-            value
-                .trim()
-                .parse::<f64>()
-                .ok()
+            crate::entities::common::parse_typed_length(value)
                 .filter(|value| value.is_finite() && *value > 0.0)
         };
         let state = &self.table_edit_ui.table_insert;

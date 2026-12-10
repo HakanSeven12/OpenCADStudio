@@ -679,6 +679,19 @@ impl OpenCADStudio {
         }
     }
 
+    /// The drawing in front changed since the plugins were last told (API
+    /// v65): tell them which tab is in front now. Checked at the message
+    /// boundary, so a tab switch is announced once, whichever way it was made.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn notify_plugins_tab_activated(&mut self) {
+        let tab_id = self.tabs[self.active_tab].id;
+        if self.plugin_ui.last_plugin_tab_in_front == Some(tab_id) {
+            return;
+        }
+        self.plugin_ui.last_plugin_tab_in_front = Some(tab_id);
+        crate::plugin::v4_support::publish_tab_activated(tab_id);
+    }
+
     /// Emit `SelectionChangedV4` to V4 plugins when the active tab's selection
     /// set actually changed since the last broadcast.
     #[cfg(not(target_arch = "wasm32"))]
@@ -741,6 +754,7 @@ impl OpenCADStudio {
         if self.active_tab >= self.tabs.len() {
             return;
         }
+        self.notify_plugins_tab_activated();
         let tab = &self.tabs[self.active_tab];
         let key = (tab.id, tab.scene.epochs.geometry_epoch);
         if self.plugin_ui.last_plugin_document == Some(key) {

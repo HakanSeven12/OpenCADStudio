@@ -376,8 +376,13 @@
 /// that reports v65 or newer, and then no longer calls `on_notification`; a
 /// plugin that makes requests from a notification declares v65, and one
 /// that does not needs no change.
-pub const API_VERSION: u32 = 65;
 ///
+/// v65 also appends `HostNotification::TabActivated` (wire tag 18): the drawing
+/// in front changed, and the host names the tab in front now. It goes to
+/// plugins declaring v65 (`notification_api_version` gate), so a plugin that
+/// shows the drawing in front follows a tab switch without waiting for a
+/// command or a click.
+pub const API_VERSION: u32 = 65;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

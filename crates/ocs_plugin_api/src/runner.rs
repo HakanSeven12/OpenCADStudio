@@ -376,6 +376,7 @@ fn notification_api_version(notification: &crate::host::HostNotification) -> u32
         // EntityActivated is a v53 addition; the gate keeps it from a runner
         // whose declared version predates the enum that holds the variant.
         N::EntityActivated { .. } => 53,
+        N::TabActivated { .. } => 65,
         N::DocumentOpened { .. } => 9,
         N::CommandStateChanged { .. } | N::DrawingChanged { .. } => 7,
         N::DocumentChangedV4 { .. }

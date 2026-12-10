@@ -860,6 +860,13 @@ pub enum HostNotification {
         handle: Handle,
         kind: String,
     },
+    /// v65: the drawing in front changed. The user switched tabs, opened or
+    /// closed one, or the host made a drawing in front. `tab_id` names the
+    /// tab in front now. Sent once per tab that comes in front, also for the
+    /// first one, at the message boundary that noticed the change. Routed
+    /// per endpoint to plugins that declare v65 (`notification_api_version`
+    /// gate). Discriminant 18.
+    TabActivated { tab_id: u64 },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -902,7 +909,8 @@ impl HostNotification {
             | Self::DocumentChangedRegions { tab_id, .. }
             | Self::SelectionChangedDigest { tab_id, .. }
             | Self::DocumentChangedDelta { tab_id, .. }
-            | Self::EntityActivated { tab_id, .. } => Some(*tab_id),
+            | Self::EntityActivated { tab_id, .. }
+            | Self::TabActivated { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
     }
@@ -1041,6 +1049,10 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, event).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
+            HostNotification::TabActivated { tab_id } => {
+                bytes.push(18);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
             HostNotification::EntityActivated { tab_id, handle, kind } => {
                 bytes.push(17);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
@@ -1192,6 +1204,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                     handle,
                     kind,
                 })
+                .map_err(serde::de::Error::custom),
+            18 => bincode::deserialize(rest)
+                .map(|tab_id| HostNotification::TabActivated { tab_id })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -4304,6 +4319,18 @@ mod notification_tab_tests {
 
     /// The notifications that concern one drawing name its tab; the ones
     /// that concern the application name none.
+    /// The tab-activated notification is pinned at tag 18, after the entity
+    /// activated one's 17, and round-trips with its tab.
+    #[test]
+    fn the_tab_activated_notification_is_tag_eighteen() {
+        let notification = HostNotification::TabActivated { tab_id: 5 };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        // The frame is [u64 length][tag byte][fields].
+        assert_eq!(bytes[8], 18);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert!(matches!(back, HostNotification::TabActivated { tab_id: 5 }));
+    }
+
     #[test]
     fn a_notification_names_the_tab_of_its_drawing() {
         let activated = HostNotification::EntityActivated {
@@ -4314,6 +4341,7 @@ mod notification_tab_tests {
         assert_eq!(activated.tab(), Some(7));
         assert_eq!(HostNotification::DocumentOpened { tab_id: 3 }.tab(), Some(3));
         assert_eq!(HostNotification::DocumentTabClosed { tab_id: 3 }.tab(), Some(3));
+        assert_eq!(HostNotification::TabActivated { tab_id: 5 }.tab(), Some(5));
         assert_eq!(HostNotification::Cancel.tab(), None);
         assert_eq!(HostNotification::InputLine { line: "LINE".to_owned() }.tab(), None);
     }

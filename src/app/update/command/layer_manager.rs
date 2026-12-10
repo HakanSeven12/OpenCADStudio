@@ -888,15 +888,22 @@ impl OpenCADStudio {
             self.tabs[i].layers.highlight_key = None;
             return;
         }
-        let names = self.tabs[i].layers.eye_layers.clone();
-        let key = (self.tabs[i].scene.epochs.geometry_epoch, names.clone());
-        if self.tabs[i].layers.highlight_key.as_ref() == Some(&key) {
+        // Compare before cloning: the hit path previously deep-cloned the
+        // eye-layer name list twice per message just to discard it.
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        if self.tabs[i]
+            .layers
+            .highlight_key
+            .as_ref()
+            .is_some_and(|(key_epoch, names)| *key_epoch == epoch && *names == self.tabs[i].layers.eye_layers)
+        {
             return;
         }
+        let names = self.tabs[i].layers.eye_layers.clone();
         let handles = self.tabs[i].scene.objects_on_layers(&names);
         self.tabs[i].scene.set_filter_preview_highlights(&handles);
         self.tabs[i].layers.highlighted = handles.len();
-        self.tabs[i].layers.highlight_key = Some(key);
+        self.tabs[i].layers.highlight_key = Some((epoch, names));
     }
 
     /// The filter tree's live parts: the layers of the selected objects and

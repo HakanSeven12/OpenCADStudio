@@ -123,3 +123,98 @@ fn a_visibility_command_outside_the_block_editor_says_why_once() {
         assert!(said[0].contains("Block Editor"), "{name}: {said:?}");
     }
 }
+
+/// The command-name list holds the commands that a user starts by typing
+/// their names, also those that only a start registration names, and no
+/// step that another command or a button sends.
+#[test]
+fn the_command_names_are_the_typed_start_names() {
+    let names = commands::command_names();
+    for name in [
+        "VPMAX",
+        "-VPORTS",
+        "-FIELD",
+        "-PAGESETUP",
+        "CLEANSCREENON",
+        "ADDVERTEX",
+        "ZOOM",
+    ] {
+        assert!(names.contains(&name), "{name} is not in the list");
+    }
+    // A registration of more words is a command and its option.
+    for name in [
+        "_ATTDEF_PICKED",
+        "BLOCK_OBJECTS_GATHERED",
+        "_CENTERRESET_APPLY",
+        "PUBLISHNEXT",
+        "ZOOM EXTENTS",
+    ] {
+        assert!(!names.contains(&name), "{name} is in the list");
+    }
+    let starts = inventory::iter::<crate::command::CommandStart>
+        .into_iter()
+        .map(|start| (start.names, start.internal))
+        .chain(
+            inventory::iter::<commands::AppCommandStart>
+                .into_iter()
+                .map(|start| (start.names, start.internal)),
+        );
+    let mut wrong = Vec::new();
+    let mut steps = Vec::new();
+    for (start_names, internal) in starts {
+        for name in start_names.iter().filter(|name| !name.contains(' ')) {
+            if names.contains(name) == internal {
+                wrong.push(*name);
+            }
+            // Dispatch takes a typed `_` off a name it does not know, so a
+            // start name that begins with `_` is a step, never a typed command.
+            if name.starts_with('_') && !internal {
+                steps.push(*name);
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "listed and internal, or neither: {wrong:?}"
+    );
+    assert!(steps.is_empty(), "steps not marked internal: {steps:?}");
+}
+
+/// Autocomplete offers a command that only a start registration names, and
+/// no internal step.
+#[test]
+fn autocomplete_offers_the_typed_commands_and_no_internal_step() {
+    let mut app = OpenCADStudio::new_for_test();
+    for (typed, offered) in [
+        ("VPMA", "VPMAX"),
+        ("-VPOR", "-VPORTS"),
+        ("CLEANSCREENO", "CLEANSCREENON"),
+    ] {
+        app.command_line.input = typed.to_string();
+        let matches = app.command_line.autocomplete_matches();
+        assert!(
+            matches.iter().any(|name| name == offered),
+            "{typed}: {matches:?}"
+        );
+    }
+    for typed in ["_ATTDEF", "BLOCK_OBJECTS", "_CENTERRESET"] {
+        app.command_line.input = typed.to_string();
+        let matches = app.command_line.autocomplete_matches();
+        assert!(matches.is_empty(), "{typed}: {matches:?}");
+    }
+}
+
+/// The automation `commands` request describes a command that only a start
+/// registration names, and refuses an internal step.
+#[test]
+fn the_commands_request_knows_the_typed_commands_only() {
+    let mut app = OpenCADStudio::new_for_test();
+    let found = app
+        .control_request(serde_json::json!({"op":"commands","name":"vpmax"}))
+        .0;
+    assert_eq!(found["command"]["name"], "VPMAX", "{found}");
+    let refused = app
+        .control_request(serde_json::json!({"op":"commands","name":"_ATTDEF_PICKED"}))
+        .0;
+    assert_eq!(refused["code"], "unknown_command", "{refused}");
+}

@@ -75,6 +75,74 @@ fn linetype_operations_follow_the_shared_rules() {
     assert_eq!(insert.attributes[0].common.linetype, "Rails");
 }
 
+/// A layout read from a DXF file keeps the plot settings groups it was read
+/// with, and the writer repeats them for as long as the layout holds them.
+#[test]
+fn plugin_page_setup_of_a_layout_read_from_dxf_survives_a_dxf_save() {
+    use document::objects::ObjectType;
+    use ocs_plugin_api::host::TableOperation as Op;
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let file = |name: &str| dir.path().join(name).to_string_lossy().to_string();
+    let save = |app: &mut OpenCADStudio, path: &str| {
+        let saved = app.automation_op(&serde_json::json!({"op":"save","path":path}).to_string());
+        assert_eq!(saved["ok"], true, "the save reported success: {saved}");
+    };
+    let open = |path: &str| {
+        let mut app = OpenCADStudio::new_for_test();
+        let opened = app.automation_op(&serde_json::json!({"op":"open","path":path}).to_string());
+        assert_eq!(opened["ok"], true, "the open reported success: {opened}");
+        app
+    };
+    let sheet = |app: &OpenCADStudio| {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::Layout(layout) if !layout.name.eq_ignore_ascii_case("Model") => {
+                    Some(layout.clone())
+                }
+                _ => None,
+            })
+            .expect("a paper-space layout")
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let name = sheet(&app).name.clone();
+    // Opening the layout gives it a page setup, so the file has one to repeat.
+    let tab = app.active_tab;
+    HostSession::new(&mut app, tab)
+        .layout_operation(Op::LayoutSetCurrent { name: name.clone() })
+        .unwrap();
+    save(&mut app, &file("first.dxf"));
+
+    let mut app = open(&file("first.dxf"));
+    let tab = app.active_tab;
+    let mut host = HostSession::new(&mut app, tab);
+    host.layout_operation(Op::LayoutSetPage {
+        name: name.clone(),
+        paper_size: Some([123.0, 77.0]),
+        rotation: None,
+        scale: None,
+    })
+    .unwrap();
+    host.layout_operation(Op::LayoutSetPlotSettings {
+        name,
+        texts: vec![(7, "shop.ctb".to_owned())],
+        reals: Vec::new(),
+        ints: Vec::new(),
+    })
+    .unwrap();
+    drop(host);
+    save(&mut app, &file("second.dxf"));
+
+    let reopened = sheet(&open(&file("second.dxf")));
+    assert_eq!((reopened.paper_width, reopened.paper_height), (123.0, 77.0));
+    assert_eq!(reopened.plot_style_sheet, "shop.ctb");
+}
+
 /// A layout a plugin creates, renames or deletes shows in the layout tab
 /// bar at once, as one made from the tab bar does.
 #[test]

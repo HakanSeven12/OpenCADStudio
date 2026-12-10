@@ -1577,6 +1577,7 @@ impl OpenCADStudio {
                                     layout.plot_style_sheet = next.clone();
                                     layout.plot_flags.plot_plot_styles = !next.is_empty();
                                     layout.plot_flags.show_plot_styles = !next.is_empty();
+                                    layout.raw_plot_settings_codes = None;
                                 }
                             }
                         }

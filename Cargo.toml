@@ -612,6 +612,10 @@ harness = false
 name = "dependency_signature_normalize"
 harness = false
 
+[[bench]]
+name = "sysfont_family_sort"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -2056,6 +2056,7 @@ common =
     .window-selection-color = Window selection color
     .crossing-selection-color = Crossing selection color
     .selection-highlight-color = Selection highlight color
+    .hover-highlight-color = Hover highlight color
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
     .selection-halo-width = Selection halo width

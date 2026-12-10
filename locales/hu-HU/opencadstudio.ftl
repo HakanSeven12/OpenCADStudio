@@ -2055,6 +2055,7 @@ common =
     .window-selection-color = Ablakos kijelölés színe
     .crossing-selection-color = Metsző kijelölés színe
     .selection-highlight-color = Kijelölés kiemelőszíne
+    .hover-highlight-color = Rámutatási kiemelőszín
     .selection-highlight-opacity = Kijelöléskiemelés átlátszatlansága
     .selection-highlight-extra-width = Kijelöléskiemelés többletvastagsága
     .selection-halo-width = Selection halo width

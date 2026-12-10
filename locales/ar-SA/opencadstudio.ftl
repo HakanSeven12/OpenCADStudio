@@ -2069,6 +2069,7 @@ common =
     .window-selection-color = { common.selection }: { common.window }: { common.color }
     .crossing-selection-color = { common.selection }: { common.crossing }: { common.color }
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
+    .hover-highlight-color = { common.hover }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
     .selection-halo-width = Selection halo width

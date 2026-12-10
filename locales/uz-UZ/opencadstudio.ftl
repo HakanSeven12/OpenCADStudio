@@ -2056,6 +2056,7 @@ common =
     .window-selection-color = Oyna tanlovi rangi
     .crossing-selection-color = Kesişuvçi tanlov rangi
     .selection-highlight-color = Tanlov ajratuv rangi
+    .hover-highlight-color = Kursor ostidagi ajratuv rangi
     .selection-highlight-opacity = Tanlov ajratuvi şaffofligi
     .selection-highlight-extra-width = Tanlov ajratuvi qöşimça kengligi
     .selection-halo-width = Selection halo width

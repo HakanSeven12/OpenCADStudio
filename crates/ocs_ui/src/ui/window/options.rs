@@ -1235,6 +1235,12 @@ pub fn view_window<'a>(
                         }),
                     ),
                     Setting::new(
+                        crate::t!("Hover highlight color"),
+                        color_pick(model_space.hover_highlight_color, |v| {
+                            Message::Selection(SelectionMsg::HoverColorChanged(v))
+                        }),
+                    ),
+                    Setting::new(
                         crate::t!("Selection highlight opacity"),
                         slider_value(
                             slider(

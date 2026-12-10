@@ -212,7 +212,7 @@ pub fn trim_edge_glow(entity: &EntityType, candidate: bool) -> Vec<WireModel> {
     if points.len() < 2 {
         return Vec::new();
     }
-    let color = if candidate { WireModel::HOVER } else { WireModel::SELECTED };
+    let color = if candidate { WireModel::hover() } else { WireModel::SELECTED };
     vec![WireModel::solid("trim_edge".into(), points, color, false).into_halo(color)]
 }
 

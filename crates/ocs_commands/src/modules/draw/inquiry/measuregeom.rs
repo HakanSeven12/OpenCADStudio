@@ -1430,7 +1430,7 @@ impl MeasureGeomCommand {
                 continue;
             }
             if points.len() == 2 {
-                wires.push(Self::preview_wire("measuregeom_quick_object", points).into_halo(WireModel::HOVER));
+                wires.push(Self::preview_wire("measuregeom_quick_object", points).into_halo(WireModel::hover()));
             }
             lines.push(line);
         }

@@ -503,11 +503,11 @@ impl crate::command::HoverEntity for FaceEdgeCommand {
                     );
                 }
             }
-            return vec![WireModel::halo("face3d_edges", points, WireModel::HOVER)];
+            return vec![WireModel::halo("face3d_edges", points, WireModel::hover())];
         }
         // The edge under the cursor alone, in the hover halo.
         Self::nearest_edge(face, KernelVec3::from(picked.to_array()))
-            .map(|edge| vec![Self::edge_wire(face, edge, "face3d_edge").into_halo(WireModel::HOVER)])
+            .map(|edge| vec![Self::edge_wire(face, edge, "face3d_edge").into_halo(WireModel::hover())])
             .unwrap_or_default()
     }
 }

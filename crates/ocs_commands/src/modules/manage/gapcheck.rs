@@ -146,7 +146,7 @@ impl GapCheckCommand {
 
     fn marker(&self, gap: &Gap, current: bool) -> Vec<WireModel> {
         let color = if current {
-            WireModel::HOVER
+            WireModel::hover()
         } else {
             WireModel::CYAN
         };

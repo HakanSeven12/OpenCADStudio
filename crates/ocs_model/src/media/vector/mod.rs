@@ -27,7 +27,9 @@ pub use model::{
     DgnReference, P3, Path, Segment, Sheet, SubPath,
 };
 
-use crate::media::pdf_source::{source_bytes, PdfPage};
+use crate::media::pdf_source::{
+    raster_cache_budget_bytes, source_bytes, BudgetedRasterCache, PdfPage,
+};
 
 /// A DGN model element by element, for DGNIMPORT; `None` when the file is
 /// not a V7 or V8 design file. A V7 file names no text code page, so
@@ -72,9 +74,31 @@ pub fn item_names(kind: UnderlayType, path: &str) -> Option<Vec<String>> {
 
 pub type Key = (String, String);
 
-fn sheet_cache() -> &'static Mutex<HashMap<Key, Option<Arc<Sheet>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, Option<Arc<Sheet>>>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
+fn sheet_cache() -> &'static Mutex<BudgetedRasterCache<Key, Option<Arc<Sheet>>>> {
+    static CACHE: OnceLock<Mutex<BudgetedRasterCache<Key, Option<Arc<Sheet>>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(BudgetedRasterCache::new()))
+}
+
+/// Approximate retained bytes of a parsed sheet, for the cache budget:
+/// segment storage dominates; texts and embedded images counted by their
+/// string/pixel capacities.
+fn sheet_bytes(sheet: &Sheet) -> usize {
+    let mut total = std::mem::size_of::<Sheet>();
+    for path in &sheet.paths {
+        total += std::mem::size_of::<Path>();
+        for sub in &path.subpaths {
+            total += std::mem::size_of::<SubPath>()
+                + sub.segments.capacity() * std::mem::size_of::<Segment>();
+        }
+    }
+    total += sheet
+        .texts
+        .iter()
+        .map(|t| std::mem::size_of::<model::Text>() + t.text.capacity() + t.font.capacity())
+        .sum::<usize>();
+    total += sheet.images.iter().map(|i| i.pixels.capacity()).sum::<usize>();
+    total += sheet.element_colors.capacity() * std::mem::size_of::<[u8; 3]>();
+    total
 }
 
 /// The cache key of an item seen without some layers.
@@ -86,9 +110,10 @@ pub fn layered_item(item: &str, hidden: &[String]) -> String {
     }
 }
 
-fn raster_cache() -> &'static Mutex<HashMap<Key, Option<Arc<PdfPage>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, Option<Arc<PdfPage>>>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
+fn raster_cache() -> &'static Mutex<BudgetedRasterCache<Key, Option<Arc<PdfPage>>>> {
+    static CACHE: OnceLock<Mutex<BudgetedRasterCache<Key, Option<Arc<PdfPage>>>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(BudgetedRasterCache::new()))
 }
 
 /// The images of a DWF sheet drawn whole, `width` by `height` pixels over
@@ -100,7 +125,7 @@ pub fn images_raster(path: &str, item: &str, width: u32, height: u32) -> Option<
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
     {
-        return hit.clone();
+        return hit;
     }
     let value = sheet(UnderlayType::Dwf, path, item).and_then(|sheet| {
         let region = images_box(&sheet)?;
@@ -111,10 +136,11 @@ pub fn images_raster(path: &str, item: &str, width: u32, height: u32) -> Option<
             dpi: 0.0,
         }))
     });
+    let cost = value.as_ref().map_or(0, |page| page.pixels.len());
     raster_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, value.clone());
+        .insert_with_budget(key, value.clone(), cost, raster_cache_budget_bytes().max(cost));
     value
 }
 
@@ -123,11 +149,11 @@ pub fn forget(path: &str) {
     sheet_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|k, _| k.0 != path);
+        .retain(|k| k.0 != path);
     raster_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|k, _| k.0 != path);
+        .retain(|k| k.0 != path);
 }
 
 /// Layer (DWF) or level (DGN) names of a file; empty when it has none.
@@ -164,7 +190,7 @@ pub fn sheet_without(
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
     {
-        return hit.clone();
+        return hit;
     }
     let read = || -> Option<Sheet> {
         let bytes = source_bytes(path)?;
@@ -223,10 +249,11 @@ pub fn sheet_without(
         Some(sheet)
     };
     let value = read().map(Arc::new);
+    let cost = value.as_ref().map_or(0, |sheet| sheet_bytes(sheet));
     sheet_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, value.clone());
+        .insert_with_budget(key, value.clone(), cost, raster_cache_budget_bytes().max(cost));
     value
 }
 
@@ -386,15 +413,16 @@ pub fn display_raster(
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
     {
-        return hit.clone();
+        return hit;
     }
     let value = sheet_without(kind, path, item, hidden)
         .and_then(|s| rasterize(&s, side, backdrop))
         .map(Arc::new);
+    let cost = value.as_ref().map_or(0, |page| page.pixels.len());
     raster_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, value.clone());
+        .insert_with_budget(key, value.clone(), cost, raster_cache_budget_bytes().max(cost));
     value
 }
 

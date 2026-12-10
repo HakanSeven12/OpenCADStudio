@@ -20,13 +20,46 @@ pub fn forget(path: &str) {
     vector_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|k, _| k.0 != path);
+        .retain(|k| k.0 != path);
 }
 
-fn vector_cache() -> &'static Mutex<HashMap<Key, Option<Arc<crate::scene::model::pdf_vector::PageVectors>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, Option<Arc<crate::scene::model::pdf_vector::PageVectors>>>>> =
-        OnceLock::new();
-    CACHE.get_or_init(Default::default)
+fn vector_cache(
+) -> &'static Mutex<crate::media::pdf_source::BudgetedRasterCache<Key, Option<Arc<crate::scene::model::pdf_vector::PageVectors>>>> {
+    static CACHE: OnceLock<
+        Mutex<crate::media::pdf_source::BudgetedRasterCache<
+            Key,
+            Option<Arc<crate::scene::model::pdf_vector::PageVectors>>,
+        >>,
+    > = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(crate::media::pdf_source::BudgetedRasterCache::new()))
+}
+
+/// Approximate retained bytes of converted page vectors, for the budget:
+/// segment storage and embedded image pixels dominate.
+fn page_vectors_bytes(pv: &crate::scene::model::pdf_vector::PageVectors) -> usize {
+    use crate::scene::model::pdf_vector as pv_mod;
+    let mut total = std::mem::size_of::<pv_mod::PageVectors>();
+    for path in &pv.paths {
+        total += std::mem::size_of::<pv_mod::PdfPath>();
+        for sub in &path.subpaths {
+            total += std::mem::size_of::<pv_mod::SubPath>()
+                + sub.segments.capacity() * std::mem::size_of::<pv_mod::Segment>();
+        }
+        total += path.closes.capacity() * std::mem::size_of::<pv_mod::SubClose>();
+    }
+    total += pv
+        .texts
+        .iter()
+        .map(|t| std::mem::size_of::<pv_mod::PdfText>() + t.text.capacity() + t.font.capacity())
+        .sum::<usize>();
+    total += pv
+        .images
+        .iter()
+        .map(|i| std::mem::size_of::<pv_mod::PdfImage>() + i.rgba.capacity())
+        .sum::<usize>();
+    total += pv.order.capacity() * std::mem::size_of::<pv_mod::Drawn>()
+        + pv.oc_marks.capacity() * std::mem::size_of::<usize>();
+    total
 }
 
 /// The sheet's geometry as page vectors for object snaps, in sheet units,
@@ -43,13 +76,19 @@ pub fn page_vectors(
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
     {
-        return hit.clone();
+        return hit;
     }
     let value = sheet_without(kind, path, item, hidden).map(|s| Arc::new(to_page_vectors(&s)));
+    let cost = value.as_ref().map_or(0, |pv| page_vectors_bytes(pv));
     vector_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, value.clone());
+        .insert_with_budget(
+            key,
+            value.clone(),
+            cost,
+            crate::media::pdf_source::raster_cache_budget_bytes().max(cost),
+        );
     value
 }
 

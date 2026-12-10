@@ -1091,7 +1091,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "read-line",
         signature: "(read-line [file-desc]) -> string | nil",
-        description: "Reads a line of text from file-desc or standard input.",
+        description: "Reads a line of text from file-desc or standard input. A line that is not UTF-8 is read as Windows-1252, as load reads source files.",
         snippet: "(setq line (read-line f))\n",
         category: "Console & Files",
         dxf_summary: None,

@@ -267,10 +267,13 @@ pub fn register(env: &mut Env) {
                     let fd = fh.id();
                     with_file_table(|table| {
                         if let Some(FileStream::Reader(reader)) = table.get_mut(&fd) {
-                            let mut line = String::new();
-                            match reader.read_line(&mut line) {
+                            let mut bytes = Vec::new();
+                            match reader.read_until(b'\n', &mut bytes) {
                                 Ok(0) => Ok(Value::Nil), // EOF
                                 Ok(_) => {
+                                    // A line that is not UTF-8 reads as Windows-1252, as `load` reads source.
+                                    let line = String::from_utf8(bytes)
+                                        .unwrap_or_else(|e| decode_lsp_bytes(e.as_bytes()));
                                     // Strip trailing CRLF
                                     let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
                                     Ok(Value::Str(trimmed.to_string()))

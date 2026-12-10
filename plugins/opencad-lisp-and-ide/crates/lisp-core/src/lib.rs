@@ -534,6 +534,35 @@ mod tests {
         let _ = std::fs::remove_file(&existing);
     }
 
+    /// read-line reads a line that is not UTF-8 (a Windows-1252 CSV, a byte from
+    /// write-char) as Windows-1252, as load reads source, instead of failing.
+    #[test]
+    fn read_line_reads_a_line_that_is_not_utf8() {
+        let mut env = create_default_env();
+        let mut eval = |code: &str| match eval_str(code, &mut env) {
+            Ok(v) => v.to_string(),
+            Err(e) => format!("ERR {e}"),
+        };
+        let path = std::env::temp_dir().join(format!("ocs-lisp-read-line-1252-{}.txt", std::process::id()));
+        std::fs::write(&path, b"M\xfcller;3\r\n\x80 5\r\nN\xc3\xa4he\r\n").unwrap();
+        let name = path.to_string_lossy().replace('\\', "/");
+        eval(&format!("(setq name \"{name}\" f (open name \"r\"))"));
+        for (code, want) in [
+            ("(read-line f)", "\"Müller;3\""),
+            ("(read-line f)", "\"€ 5\""),
+            // A UTF-8 line still reads as UTF-8.
+            ("(read-line f)", "\"Nähe\""),
+            ("(read-line f)", "nil"),
+            ("(close f)", "nil"),
+            // A byte written with write-char reads back as the same character code.
+            ("(progn (setq f (open name \"w\")) (write-char 233 f) (write-line \"t\" f) (close f))", "nil"),
+            ("(progn (setq f (open name \"r\")) (setq l (read-line f)) (close f) (list l (ascii l)))", "(\"ét\" 233)"),
+        ] {
+            assert_eq!(eval(code), want, "{code}");
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn test_geometry_math() {
         let mut env = create_default_env();

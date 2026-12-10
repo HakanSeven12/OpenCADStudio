@@ -1077,6 +1077,51 @@ mod tests {
     }
 
     #[test]
+    fn completion_offers_resource_uris_and_prompt_names() {
+        let complete = |params: Value| {
+            handle_message(
+                json!({"jsonrpc": "2.0", "id": 1, "method": "completion/complete", "params": params}),
+                &mut HashMap::new(),
+                &mut TaskStore::default(),
+                &mut ResourceStore::default(),
+                &mut detached_pump(),
+            )
+            .unwrap()
+        };
+        let guides = complete(json!({
+            "ref": {"type": "ref/resource", "uri": "cad://guides/"},
+            "argument": {"name": "uri", "value": "cad://guides/wor"},
+        }));
+        assert_eq!(
+            guides["result"]["completion"]["values"],
+            json!(["cad://guides/workflow"])
+        );
+        assert_eq!(guides["result"]["completion"]["total"], 1);
+        assert_eq!(guides["result"]["completion"]["hasMore"], false);
+
+        let names = complete(json!({
+            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "name"},
+            "argument": {"name": "name", "value": "arch"},
+        }));
+        assert_eq!(
+            names["result"]["completion"]["values"],
+            json!(["architecture"])
+        );
+
+        let free_text = complete(json!({
+            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "focus"},
+            "argument": {"name": "focus", "value": ""},
+        }));
+        assert_eq!(free_text["result"]["completion"]["total"], 0);
+
+        let bogus = complete(json!({
+            "ref": {"type": "ref/bogus"},
+            "argument": {"name": "x", "value": ""},
+        }));
+        assert_eq!(bogus["error"]["code"], -32602);
+    }
+
+    #[test]
     #[serial]
     fn schema_sync_respects_opt_out() {
         std::env::set_var("OCS_SKIP_SCHEMA_SYNC", "1");

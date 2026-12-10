@@ -437,6 +437,49 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
     Some(Some(reply))
 }
 
+/// The `resources/list` payload for one client: guides plus the client's
+/// cached captures/tiles across every session it can see, in stable order.
+fn listed_resources(
+    client_id: &str,
+    clients: &HashMap<String, GuiClient>,
+    resources: &ResourceStore,
+) -> Vec<Value> {
+    let mut session_ids = Vec::new();
+    if let Ok(available) = descriptors() {
+        for (desc, _) in available {
+            session_ids.push(desc.session_id);
+        }
+    }
+    for k in clients.keys() {
+        if !session_ids.contains(k) {
+            session_ids.push(k.clone());
+        }
+    }
+    if let Some(own) = resources.of_client(client_id) {
+        for k in own.latest.keys() {
+            if !session_ids.contains(k) {
+                session_ids.push(k.clone());
+            }
+        }
+        for k in own.pyramid_manifests.keys() {
+            if !session_ids.contains(k) {
+                session_ids.push(k.clone());
+            }
+        }
+        for (k, _) in own.layout_manifests.keys() {
+            if !session_ids.contains(k) {
+                session_ids.push(k.clone());
+            }
+        }
+    }
+    // Deterministic order: HashMap iteration is random, and stable
+    // ordering keeps client caches and prompt caches hitting.
+    session_ids.sort();
+    let mut list = guide_resources();
+    list.extend(resources.list_resources(client_id, &session_ids));
+    list
+}
+
 pub(crate) fn handle_message_for(
     client_id: &str,
     message: Value,
@@ -472,39 +515,7 @@ pub(crate) fn handle_message_for(
     let modern = modern_request(&params);
     Some(match method {
         "resources/list" => {
-            let mut session_ids = Vec::new();
-            if let Ok(available) = descriptors() {
-                for (desc, _) in available {
-                    session_ids.push(desc.session_id);
-                }
-            }
-            for k in clients.keys() {
-                if !session_ids.contains(k) {
-                    session_ids.push(k.clone());
-                }
-            }
-            if let Some(own) = resources.of_client(client_id) {
-                for k in own.latest.keys() {
-                    if !session_ids.contains(k) {
-                        session_ids.push(k.clone());
-                    }
-                }
-                for k in own.pyramid_manifests.keys() {
-                    if !session_ids.contains(k) {
-                        session_ids.push(k.clone());
-                    }
-                }
-                for (k, _) in own.layout_manifests.keys() {
-                    if !session_ids.contains(k) {
-                        session_ids.push(k.clone());
-                    }
-                }
-            }
-            // Deterministic order: HashMap iteration is random, and stable
-            // ordering keeps client caches and prompt caches hitting.
-            session_ids.sort();
-            let mut list = guide_resources();
-            list.extend(resources.list_resources(client_id, &session_ids));
+            let list = listed_resources(client_id, clients, resources);
             response(
                 id,
                 protocol_result(json!({ "resources": list }), modern, Some(RESOURCE_TTL_MS)),
@@ -522,6 +533,48 @@ pub(crate) fn handle_message_for(
                 // 2026-07-28 says MUST NOT emit it, so modern gets -32602.
                 Err(err) => rpc_error(id, if modern { -32602 } else { -32002 }, err),
             }
+        }
+        "completion/complete" => {
+            let prefix = params["argument"]["value"].as_str().unwrap_or("");
+            let candidates: Vec<String> = match params["ref"]["type"].as_str() {
+                // Resource URIs this client can read (guides + its captures).
+                Some("ref/resource") => listed_resources(client_id, clients, resources)
+                    .iter()
+                    .filter_map(|entry| entry["uri"].as_str().map(str::to_string))
+                    .collect(),
+                // Prompt argument values: `focus` is free text; anything
+                // else completes guide (prompt) names.
+                Some("ref/prompt") => {
+                    if params["ref"]["argumentName"].as_str() == Some("focus") {
+                        Vec::new()
+                    } else {
+                        GUIDES.iter().map(|(name, _, _)| name.to_string()).collect()
+                    }
+                }
+                other => {
+                    return Some(rpc_error(
+                        id,
+                        -32602,
+                        format!("Unknown completion reference type: {other:?}"),
+                    ));
+                }
+            };
+            let mut values: Vec<String> = candidates
+                .into_iter()
+                .filter(|candidate| candidate.starts_with(prefix))
+                .collect();
+            values.sort();
+            values.dedup();
+            let total = values.len();
+            values.truncate(100);
+            response(
+                id,
+                protocol_result(
+                    json!({"completion": {"values": values, "total": total, "hasMore": total > 100}}),
+                    modern,
+                    None,
+                ),
+            )
         }
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {

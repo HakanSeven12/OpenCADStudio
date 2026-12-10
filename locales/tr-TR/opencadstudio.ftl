@@ -12326,6 +12326,7 @@ parcel-cmd =
     .parcel-parcel-has-no-site = Parselin sitesi yok.
 
 ifc-xref =
+    .choice-needed = Seçim gerekli
     .section = IFC drawing
     .used-method = Drawing method
     .legacy-used = Earlier drawing method

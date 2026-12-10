@@ -8228,6 +8228,7 @@ ifc2plan =
     .upgrade-keep = Keep v2
     .upgrade-accept = Upgrade to v3
 ifc-xref =
+    .choice-needed = 需要選擇
     .section = IFC drawing
     .used-method = Drawing method
     .legacy-used = Earlier drawing method

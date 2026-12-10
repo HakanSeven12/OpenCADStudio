@@ -12395,6 +12395,7 @@ parcel-cmd =
     .parcel-parcel-has-no-site = The parcel has no site.
 
 ifc-xref =
+    .choice-needed = चयन आवश्यक
     .section = IFC drawing
     .used-method = Drawing method
     .legacy-used = Earlier drawing method

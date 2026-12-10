@@ -1,0 +1,13 @@
+[package]
+name = "ocs_survey"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Survey data reduction for Open CAD Studio: the observation model and the controller file readers, with no knowledge of the drawing."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+roxmltree = "0.21"

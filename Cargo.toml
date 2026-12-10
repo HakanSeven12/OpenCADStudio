@@ -38,6 +38,7 @@ members = [
     "crates/ocs_geom",
     "crates/ocs_constraints",
     "crates/ocs_expr",
+    "crates/ocs_survey",
 ]
 
 # Clippy warns at an `unsafe` block that has no `// SAFETY:` comment, the
@@ -57,6 +58,7 @@ ocs_session = { path = "crates/ocs_session" }
 ocs_commands = { path = "crates/ocs_commands" }
 ocs_ui = { path = "crates/ocs_ui" }
 ocs_prefs = { path = "crates/ocs_prefs" }
+ocs_survey = { path = "crates/ocs_survey" }
 serde_json = "1"
 # Offline validation of the same contracts published to automation clients.
 jsonschema = { version = "0.63", default-features = false }

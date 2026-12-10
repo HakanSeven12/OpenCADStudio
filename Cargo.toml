@@ -700,6 +700,10 @@ harness = false
 name = "hatch_panel_layer_sort"
 harness = false
 
+[[bench]]
+name = "layer_eye_highlight_compare"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

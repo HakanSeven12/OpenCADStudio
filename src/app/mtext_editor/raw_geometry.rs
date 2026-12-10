@@ -27,13 +27,8 @@ impl MTextEditorState {
         if !self.rotation_supported() {
             return None;
         }
-        self.rotation
-            .trim()
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .map(f64::to_radians)
-            .filter(|v| v.is_finite())
+        // The box is labelled in degrees.
+        crate::ui::window::mtext_dialogs::typed::degrees(&self.rotation).map(f64::to_radians)
     }
 
     /// Write an edited rotation onto `mt`. The stored DWG direction belongs

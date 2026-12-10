@@ -21,8 +21,9 @@ fn round(value: f64) -> f64 {
     (value * 1e6).round() / 1e6
 }
 
+/// A distance typed in a window: a length in the drawing's unit.
 fn parse(value: &str) -> Option<f64> {
-    value.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+    crate::ui::window::mtext_dialogs::typed::length(value)
 }
 
 impl OpenCADStudio {
@@ -311,7 +312,11 @@ impl OpenCADStudio {
                     self.mtext_apply_paragraph_number(ParaNumber::SpaceAfter, units(&d.after));
                 }
                 if d.line_on {
-                    let at = parse(d.line_at.trim().trim_end_matches(['x', 'X'])).unwrap_or(1.0);
+                    let at = crate::ui::window::mtext_dialogs::typed::line_at(
+                        &d.line_at,
+                        d.line_mode == LineMode::Multiple,
+                    )
+                    .unwrap_or(1.0);
                     // Exactly and at least are distances; a multiple is a
                     // factor.
                     self.raw_paragraph_line_spacing(match d.line_mode {

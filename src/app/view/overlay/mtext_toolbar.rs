@@ -163,6 +163,27 @@ pub(super) fn format_row(ed: &MTextEditorState) -> Element<'static, Message> {
     .into()
 }
 
+/// The box width: a length in the drawing's unit, with the red edge and the
+/// reason while the text does not read.
+fn box_width_input(
+    ed: &MTextEditorState,
+    width: f32,
+    padding: [f32; 2],
+) -> Element<'static, Message> {
+    let value = ed.rect_width_field();
+    let input = text_input("", &value)
+        .on_input(|v0| Message::MText(MTextMsg::RectWidthField(v0)))
+        .width(width)
+        .padding(padding)
+        .size(11);
+    crate::ui::style::panel_look::number_checked(
+        input,
+        &value,
+        crate::entities::entry::LENGTH,
+        text_input::default,
+    )
+}
+
 /// Compact actions for the floating in-place formatting bar.
 pub(super) fn compact_status_bar(ed: &MTextEditorState) -> Element<'static, Message> {
     let action = |name: String, message: Message, primary: bool| {
@@ -173,11 +194,7 @@ pub(super) fn compact_status_bar(ed: &MTextEditorState) -> Element<'static, Mess
     };
     row![
         text(label!("box-width")).size(11),
-        text_input("", &ed.rect_width_field())
-            .on_input(|v0| Message::MText(MTextMsg::RectWidthField(v0)))
-            .width(76)
-            .padding([2, 4])
-            .size(11),
+        box_width_input(ed, 76.0, [2.0, 4.0]),
         action(t!("Cancel").into_owned(), Message::MText(MTextMsg::Cancel), false),
         action(t!("Apply").into_owned(), Message::MText(MTextMsg::Apply), false),
         action(t!("Close Text Editor").into_owned(), Message::MText(MTextMsg::Ok), true),
@@ -202,11 +219,7 @@ pub(super) fn status_bar(ed: &MTextEditorState, width: Length) -> Element<'stati
     let box_width = tip(
         row![
             text(label!("box-width")).size(11),
-            text_input("", &ed.rect_width_field())
-                .on_input(|v0| Message::MText(MTextMsg::RectWidthField(v0)))
-                .width(90)
-                .padding([3, 5])
-                .size(11),
+            box_width_input(ed, 90.0, [3.0, 5.0]),
         ]
         .spacing(4)
         .align_y(iced::Alignment::Center),

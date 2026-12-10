@@ -6,6 +6,7 @@
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, Length};
 
+use crate::entities::entry::EntryKind;
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button_styled_opt, field_style};
@@ -83,11 +84,10 @@ pub struct HighlightDraft {
 
 impl HighlightDraft {
     pub fn rgb(&self) -> Option<[u8; 3]> {
-        Some([
-            self.r.trim().parse().ok()?,
-            self.g.trim().parse().ok()?,
-            self.b.trim().parse().ok()?,
-        ])
+        let channel = |text: &str| {
+            super::mtext_dialogs::typed::count(text).and_then(|n| u8::try_from(n).ok())
+        };
+        Some([channel(&self.r)?, channel(&self.g)?, channel(&self.b)?])
     }
 }
 
@@ -105,12 +105,7 @@ pub struct StackDraft {
 impl StackDraft {
     /// The text size as a percentage, 1–100.
     pub fn percent(&self) -> Option<u8> {
-        self.size
-            .trim()
-            .trim_end_matches('%')
-            .trim()
-            .parse::<f64>()
-            .ok()
+        super::mtext_dialogs::typed::factor(self.size.trim().trim_end_matches('%'))
             .filter(|v| (1.0..=100.0).contains(v))
             .map(|v| v.round() as u8)
     }
@@ -152,19 +147,26 @@ fn small_button<'a>(label: String, message: Option<Message>) -> Element<'a, Mess
         .into()
 }
 
-fn number_field<'a>(label: String, value: &str, on: fn(String) -> M) -> Element<'a, Message> {
-    row![
-        text(label).size(11).width(Length::Fixed(90.0)),
-        text_input("", value)
-            .size(11)
-            .padding([4, 8])
-            .width(Length::Fixed(110.0))
-            .style(field_style)
-            .on_input(move |v| msg(on(v)))
-    ]
-    .spacing(8)
-    .align_y(iced::Center)
-    .into()
+/// A labelled box; `kind` gives a number box its check, `None` is text.
+fn number_field<'a>(
+    label: String,
+    value: &str,
+    kind: Option<crate::entities::entry::EntryKind>,
+    on: fn(String) -> M,
+) -> Element<'a, Message> {
+    let field = text_input("", value)
+        .size(11)
+        .padding([4, 8])
+        .width(Length::Fixed(110.0))
+        .on_input(move |v| msg(on(v)));
+    let field: Element<'a, Message> = match kind {
+        Some(kind) => crate::ui::style::panel_look::number_checked(field, value, kind, field_style),
+        None => field.style(field_style).into(),
+    };
+    row![text(label).size(11).width(Length::Fixed(90.0)), field]
+        .spacing(8)
+        .align_y(iced::Center)
+        .into()
 }
 
 /// One choice out of a list, as rows that light up.
@@ -497,9 +499,9 @@ pub fn view_highlight<'a>(d: &'a HighlightDraft) -> Element<'a, Message> {
             column![
                 row![
                     column![
-                        number_field(t("Red"), &d.r, M::HighlightR),
-                        number_field(t("Green"), &d.g, M::HighlightG),
-                        number_field(t("Blue"), &d.b, M::HighlightB),
+                        number_field(t("Red"), &d.r, Some(EntryKind::Count), M::HighlightR),
+                        number_field(t("Green"), &d.g, Some(EntryKind::Count), M::HighlightG),
+                        number_field(t("Blue"), &d.b, Some(EntryKind::Count), M::HighlightB),
                     ]
                     .spacing(6),
                     container(Space::new())
@@ -562,12 +564,17 @@ pub fn view_stack<'a>(d: &'a StackDraft) -> Element<'a, Message> {
         (StackPosition::Bottom, t("Bottom")),
     ];
     let sizes = row![
-        text_input("", &d.size)
-            .size(11)
-            .padding([4, 8])
-            .width(Length::Fixed(70.0))
-            .style(field_style)
-            .on_input(|v| msg(M::StackSize(v))),
+        // A percentage: the `%` is not part of the number the check reads.
+        crate::ui::style::panel_look::number_checked(
+            text_input("", &d.size)
+                .size(11)
+                .padding([4, 8])
+                .width(Length::Fixed(70.0))
+                .on_input(|v| msg(M::StackSize(v))),
+            d.size.trim().trim_end_matches('%'),
+            EntryKind::Scalar,
+            field_style,
+        ),
         row(["100%", "90%", "80%", "75%", "70%", "66%", "50%"]
             .into_iter()
             .map(|s| {
@@ -585,8 +592,8 @@ pub fn view_stack<'a>(d: &'a StackDraft) -> Element<'a, Message> {
         card(
             t("Text"),
             column![
-                number_field(t("Upper text"), &d.upper, M::StackUpper),
-                number_field(t("Lower text"), &d.lower, M::StackLower),
+                number_field(t("Upper text"), &d.upper, None, M::StackUpper),
+                number_field(t("Lower text"), &d.lower, None, M::StackLower),
             ]
             .spacing(6),
         ),

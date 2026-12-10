@@ -61,12 +61,7 @@ impl MTextEditorState {
         if draft.scale == super::raw_span::number(self.stored_mask_scale()) {
             return Some(self.stored_mask_scale());
         }
-        draft
-            .scale
-            .trim()
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
+        crate::ui::window::mtext_dialogs::typed::factor(&draft.scale)
             .filter(|v| (1.0..=5.0).contains(v))
     }
 

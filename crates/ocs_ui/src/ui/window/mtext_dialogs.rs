@@ -6,10 +6,47 @@
 use iced::widget::{Space, button, column, container, pick_list, row, text, text_input};
 use iced::{Element, Fill, Length};
 
+use crate::entities::entry::{EntryKind, LENGTH};
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button_styled_opt, field_style};
 use crate::ui::window::pdf_dialogs::{card, chip};
+
+/// How the text editor's number boxes read what is typed. Sizes and
+/// distances are lengths in the drawing's unit (`2cm`, `=3/2`); factors take
+/// arithmetic but no unit name; counts are whole numbers.
+pub mod typed {
+    use crate::entities::entry::{parse_entry, EntryKind};
+
+    pub fn length(text: &str) -> Option<f64> {
+        crate::entities::common::parse_typed_length(text)
+    }
+
+    pub fn factor(text: &str) -> Option<f64> {
+        parse_entry(text, EntryKind::Scalar).ok()
+    }
+
+    /// An angle in a box labelled in degrees: a plain number stays degrees
+    /// whatever the drawing's angle unit; a unit name converts (`100g`).
+    pub fn degrees(text: &str) -> Option<f64> {
+        factor(text)
+            .or_else(|| crate::entities::common::parse_typed_angle(text).map(f64::to_degrees))
+    }
+
+    pub fn count(text: &str) -> Option<u64> {
+        crate::entities::common::parse_typed_count(text)
+    }
+
+    /// The line spacing box: a multiple (`1.5x`, the `x` optional) is a
+    /// factor, exactly and at least are distances.
+    pub fn line_at(text: &str, multiple: bool) -> Option<f64> {
+        if multiple {
+            factor(text.trim().trim_end_matches(['x', 'X']))
+        } else {
+            length(text)
+        }
+    }
+}
 
 /// A tab stop's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,9 +117,9 @@ pub struct ColumnsDraft {
 impl ColumnsDraft {
     /// The total width: the columns and the gutters between them.
     pub fn total(&self) -> String {
-        let n = self.number.trim().parse::<f64>().unwrap_or(1.0).max(1.0);
-        let width = self.width.trim().parse::<f64>().unwrap_or(0.0);
-        let gutter = self.gutter.trim().parse::<f64>().unwrap_or(0.0);
+        let n = typed::count(&self.number).unwrap_or(1).max(1) as f64;
+        let width = typed::length(&self.width).unwrap_or(0.0);
+        let gutter = typed::length(&self.gutter).unwrap_or(0.0);
         crate::entities::common::format_length(n * width + (n - 1.0) * gutter)
     }
 }
@@ -214,16 +251,53 @@ fn msg(message: MTextDialogMsg) -> Message {
     Message::MTextDialog(message)
 }
 
-fn input<'a>(value: &str, on: Option<fn(String) -> MTextDialogMsg>) -> Element<'a, Message> {
-    let mut field = text_input("", value)
+/// A number box that reads its text as `kind`; an enabled box whose text
+/// does not read shows the red edge and the reason.
+fn input<'a>(
+    value: &str,
+    kind: EntryKind,
+    on: Option<fn(String) -> MTextDialogMsg>,
+) -> Element<'a, Message> {
+    let field = text_input("", value)
         .size(11)
         .padding([4, 8])
-        .width(Length::Fixed(96.0))
-        .style(field_style);
-    if let Some(on) = on {
-        field = field.on_input(move |v| msg(on(v)));
+        .width(Length::Fixed(96.0));
+    match on {
+        Some(on) => crate::ui::style::panel_look::number_checked(
+            field.on_input(move |v| msg(on(v))),
+            value,
+            kind,
+            field_style,
+        ),
+        None => field.style(field_style).into(),
     }
-    field.into()
+}
+
+/// The line spacing box. Its kind follows the mode, and a multiple may end in
+/// `x` (`1.5x`), which the check does not count as part of the number.
+fn line_at_input<'a>(d: &ParagraphDraft) -> Element<'a, Message> {
+    let field = text_input("", &d.line_at)
+        .size(11)
+        .padding([4, 8])
+        .width(Length::Fixed(96.0));
+    if !d.line_on {
+        return field.style(field_style).into();
+    }
+    let multiple = d.line_mode == LineMode::Multiple;
+    let (checked, kind) = if multiple {
+        (
+            d.line_at.trim().trim_end_matches(['x', 'X']),
+            EntryKind::Scalar,
+        )
+    } else {
+        (d.line_at.as_str(), LENGTH)
+    };
+    crate::ui::style::panel_look::number_checked(
+        field.on_input(|v| msg(MTextDialogMsg::LineAt(v))),
+        checked,
+        kind,
+        field_style,
+    )
 }
 
 fn labelled<'a>(label: String, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -327,7 +401,7 @@ pub fn view_paragraph<'a>(
         column![
             segmented(kinds, d.tab_kind, true, M::TabKind),
             row![
-                input(&d.tab_position, Some(M::TabPosition)),
+                input(&d.tab_position, LENGTH, Some(M::TabPosition)),
                 button(text(t("Add")).size(11))
                     .on_press(msg(M::TabAdd))
                     .style(button_style(false))
@@ -359,9 +433,12 @@ pub fn view_paragraph<'a>(
     let indents = card(
         t("Indents"),
         column![
-            labelled(t("First line"), input(&d.first_line, Some(M::FirstLine))),
-            labelled(t("Hanging"), input(&d.hanging, Some(M::Hanging))),
-            labelled(t("Right"), input(&d.right, Some(M::Right))),
+            labelled(
+                t("First line"),
+                input(&d.first_line, LENGTH, Some(M::FirstLine))
+            ),
+            labelled(t("Hanging"), input(&d.hanging, LENGTH, Some(M::Hanging))),
+            labelled(t("Right"), input(&d.right, LENGTH, Some(M::Right))),
         ]
         .spacing(6),
     );
@@ -385,7 +462,7 @@ pub fn view_paragraph<'a>(
         .spacing(6),
     );
     let spacing_input = |value: &str, on: fn(String) -> MTextDialogMsg, active: bool| {
-        input(value, active.then_some(on))
+        input(value, LENGTH, active.then_some(on))
     };
     let spacing = card(
         t("Paragraph spacing"),
@@ -417,7 +494,7 @@ pub fn view_paragraph<'a>(
                 msg(M::LineOn(!d.line_on))
             ),
             segmented(modes, d.line_mode, d.line_on, M::LineMode),
-            labelled(t("At"), spacing_input(&d.line_at, M::LineAt, d.line_on)),
+            labelled(t("At"), line_at_input(d)),
         ]
         .spacing(6),
     );
@@ -466,6 +543,7 @@ pub fn view_columns<'a>(
                 t("Columns"),
                 input(
                     &d.number,
+                    EntryKind::Count,
                     number.then_some(M::ColumnNumber as fn(String) -> MTextDialogMsg)
                 )
             ),
@@ -473,6 +551,7 @@ pub fn view_columns<'a>(
                 t("Height"),
                 input(
                     &d.height,
+                    LENGTH,
                     height.then_some(M::ColumnHeight as fn(String) -> MTextDialogMsg)
                 )
             ),
@@ -480,6 +559,7 @@ pub fn view_columns<'a>(
                 t("Column width"),
                 input(
                     &d.width,
+                    LENGTH,
                     columns.then_some(M::ColumnWidth as fn(String) -> MTextDialogMsg)
                 )
             ),
@@ -487,6 +567,7 @@ pub fn view_columns<'a>(
                 t("Gutter"),
                 input(
                     &d.gutter,
+                    LENGTH,
                     columns.then_some(M::ColumnGutter as fn(String) -> MTextDialogMsg)
                 )
             ),
@@ -567,6 +648,7 @@ pub fn view_mask<'a>(
                 t("Border offset factor"),
                 input(
                     &d.factor,
+                    EntryKind::Scalar,
                     d.on.then_some(M::MaskFactor as fn(String) -> MTextDialogMsg)
                 )
             ),
@@ -718,4 +800,45 @@ pub fn view_find<'a>(
     .padding([10, 12])
     .width(sizing.width)
     .into()
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::ui::window::mtext_tool_dialogs::{HighlightDraft, StackDraft};
+
+    #[test]
+    fn the_column_total_reads_the_count_and_the_sizes_as_typed() {
+        let draft = ColumnsDraft {
+            kind: ColumnKind::Static,
+            number: "=1+1".into(),
+            height: String::new(),
+            width: "=3/2".into(),
+            gutter: "=1/2".into(),
+        };
+        assert_eq!(draft.total(), crate::entities::common::format_length(3.5));
+    }
+
+    #[test]
+    fn the_stack_size_and_the_highlight_colour_take_arithmetic() {
+        let stack = |size: &str| StackDraft {
+            upper: "1".into(),
+            lower: "2".into(),
+            style: Default::default(),
+            position: Default::default(),
+            size: size.into(),
+            range: (0, 0),
+        };
+        assert_eq!(stack("=150/2%").percent(), Some(75));
+        assert_eq!(stack("75").percent(), Some(75));
+        assert_eq!(stack("2m").percent(), None, "a percentage has no unit");
+        let colour = |r: &str| HighlightDraft {
+            r: r.into(),
+            g: "0".into(),
+            b: "=2*64".into(),
+        };
+        assert_eq!(colour("=200+55").rgb(), Some([255, 0, 128]));
+        assert_eq!(colour("=256").rgb(), None, "a channel is 0 to 255");
+        assert_eq!(colour("2.5").rgb(), None, "a channel is a whole number");
+    }
 }

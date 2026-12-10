@@ -1,3 +1,190 @@
+/// The coordinates table whose three columns also write the element each
+/// one reads: `read`, `index` and `write` name the same list field.
+fn editable_coordinates_panel(control_id: &str, grant: &str) -> PanelDef {
+    let mut panel = coordinates_panel(control_id, grant);
+    if let Some(DialogControl::HostPagedTable { columns, .. }) = panel.controls.first_mut() {
+        for column in columns.iter_mut().skip(1) {
+            column.write = Some("/civil/position".to_owned());
+        }
+    }
+    panel
+}
+
+/// The `/civil/position` the drawing stores for the point a table's first
+/// row names.
+fn stored_position(app: &OpenCADStudio, panel: &str, table: &str) -> serde_json::Value {
+    let handle = app
+        .host_table_state(panel, table)
+        .and_then(|state| state.rows.first().map(|row| row.key.to_owned()))
+        .and_then(|key| crate::plugin::reads::parse_handle(&key))
+        .expect("the served row carries a handle");
+    crate::app::civil_values(
+        &app.tabs[0].scene.session.document,
+        handle,
+        "cogo_point",
+        &["/civil/position".to_owned()],
+    )
+    .into_iter()
+    .next()
+    .expect("the point has a position")
+}
+
+/// A commit of a column that reads one element of the position at an index
+/// and writes the field sets that element: the stored list keeps its other
+/// elements, the commit is one undo step, and the served row shows what is
+/// stored afterwards. An empty cell empties the element it names.
+#[test]
+fn an_edit_of_an_element_column_sets_the_element_of_the_stored_list() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(10.5, 20.25, 4.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+    }
+    // The host writes a cell under its owner's right to write the kind.
+    let _capable = crate::plugin::writes::install_test_declarations(
+        "acme.points",
+        r#"{"capabilities":["entity.write.cogo_point@1"]}"#,
+    );
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(
+        register(&mut app, "acme.points", editable_coordinates_panel("points", &grant)),
+        "the editable coordinates table registers"
+    );
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    // The easting: the first element.
+    commit_cell(&mut app, "survey", "points", 0, 1, "11.5");
+    assert_eq!(
+        stored_position(&app, "survey", "points"),
+        serde_json::json!([11.5, 20.25, 4.0]),
+        "the easting changed; the northing and the elevation stay"
+    );
+    assert_eq!(
+        app.tabs[0].history.undo_stack.len(),
+        undo_before + 1,
+        "the commit is one undo step"
+    );
+    // The northing: the second element.
+    commit_cell(&mut app, "survey", "points", 0, 2, "-21");
+    assert_eq!(
+        stored_position(&app, "survey", "points"),
+        serde_json::json!([11.5, -21.0, 4.0])
+    );
+    // The elevation: the third, emptied by an empty cell.
+    commit_cell(&mut app, "survey", "points", 0, 3, "");
+    assert_eq!(
+        stored_position(&app, "survey", "points"),
+        serde_json::json!([11.5, -21.0, null]),
+        "an empty cell empties the elevation"
+    );
+    let rows = &app.plugin_panels["survey"].host_tables["points"].rows;
+    assert_eq!(rows[0].cells[1], "11.5", "the table shows what is stored");
+    assert_eq!(rows[0].cells[2], "-21.0");
+    assert_eq!(rows[0].cells[3], "", "the emptied elevation shows as an empty cell");
+}
+
+/// A commit of an element column that is no number writes nothing: the
+/// stored list stays, no undo step opens, and the reason shows in the panel.
+#[test]
+fn an_edit_of_an_element_column_that_is_no_number_writes_nothing() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(10.5, 20.25, 4.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+    }
+    // The host writes a cell under its owner's right to write the kind.
+    let _capable = crate::plugin::writes::install_test_declarations(
+        "acme.points",
+        r#"{"capabilities":["entity.write.cogo_point@1"]}"#,
+    );
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(
+        register(&mut app, "acme.points", editable_coordinates_panel("points", &grant)),
+        "the editable coordinates table registers"
+    );
+    let undo_before = app.tabs[0].history.undo_stack.len();
+    let stored = stored_position(&app, "survey", "points");
+    commit_cell(&mut app, "survey", "points", 0, 2, "north");
+    assert_eq!(stored_position(&app, "survey", "points"), stored, "nothing is written");
+    assert_eq!(
+        app.tabs[0].history.undo_stack.len(),
+        undo_before,
+        "the refused commit opens no undo step"
+    );
+}
+
+/// A column that declares a write rule for a list field registers only as an
+/// element column: it reads the same field, and its index names one of the
+/// field's elements. Anything else refuses the registration with the column
+/// named.
+#[test]
+fn a_write_rule_on_a_list_field_needs_the_same_read_path_and_an_element() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    let column = |read: Option<&str>, index: Option<u32>| HostTableColumn {
+        id: "east".to_owned(),
+        label: "East".to_owned(),
+        path: String::new(),
+        format: "number".to_owned(),
+        write: Some("/civil/position".to_owned()),
+        read: read.map(str::to_owned),
+        index,
+        ..Default::default()
+    };
+    let panel = |columns: Vec<HostTableColumn>| PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
+        id: "points".to_owned(),
+        label: None,
+        op: ocs_plugin_api::ops::OP_LIST.to_owned(),
+        args_json: r#"{"kind":"cogo_point"}"#.to_owned(),
+        columns,
+        key_column: "ref".to_owned(),
+        tree: false,
+        grant_id: Some(grant.clone()),
+        child: None,
+    });
+    let key = HostTableColumn {
+        id: "ref".to_owned(),
+        label: "Handle".to_owned(),
+        path: "ref".to_owned(),
+        format: "text".to_owned(),
+        ..Default::default()
+    };
+    assert!(
+        register(&mut app, "acme.points", panel(vec![key.clone(), column(Some("/civil/position"), Some(0))])),
+        "the element column registers"
+    );
+    assert!(
+        !register(&mut app, "acme.points", panel(vec![key.clone(), column(Some("/civil/position"), None)])),
+        "without its index the column names no element"
+    );
+    assert!(
+        !register(&mut app, "acme.points", panel(vec![key.clone(), column(Some("/civil/position"), Some(3))])),
+        "an index past the list's elements is refused"
+    );
+    assert!(
+        !register(&mut app, "acme.points", panel(vec![key, column(Some("/civil/description"), Some(0))])),
+        "a cell writing one field while reading another is refused"
+    );
+}
+
 // Tests for the host-paged tables (API v51, stage S08): the binding the
 // host validates at registration, the pages the host serves itself through
 // the real op dispatch, the direct cell commit written as one

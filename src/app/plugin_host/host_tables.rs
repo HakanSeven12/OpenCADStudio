@@ -490,16 +490,81 @@ fn validate_list_column(id: &str, kind_id: &str, column: &HostTableColumn) -> Re
         ));
     }
     if param.sequence || (param.kind != "String" && param.kind != "u32") {
-        return fail(format!(
-            "column {:?} writes {:?}; a cell commits one text or whole-number \
-             value, not a {}{}",
-            column.id,
-            write_path,
-            param.kind,
-            if param.sequence { " list" } else { "" }
-        ));
+        // The one other field a cell writes: one element of a list field.
+        // The column names the element it edits — the field as its read
+        // path and the element's index — and the catalog lists the field
+        // as a `Vector3`.
+        let element = !param.sequence
+            && param.kind == VECTOR3_KIND
+            && column.read.as_deref() == Some(write_path)
+            && column.index.is_some_and(|index| index < VECTOR3_ELEMENTS);
+        if !element {
+            return fail(format!(
+                "column {:?} writes {:?}; a cell commits one text or whole-number \
+                 value, or one element of a {}{} field it reads by its index",
+                column.id,
+                write_path,
+                param.kind,
+                if param.sequence { " list" } else { "" }
+            ));
+        }
     }
     Ok(())
+}
+
+/// The catalog's kind of a list of three numbers (a point's position): the
+/// one field a cell writes one element of.
+const VECTOR3_KIND: &str = "Vector3";
+
+/// The elements a `{VECTOR3_KIND}` field holds.
+const VECTOR3_ELEMENTS: u32 = 3;
+
+/// The value a commit sets a list field to from one of its elements: the
+/// stored list with the element at `index` replaced by `value`; a shorter or
+/// missing list grows with empty elements up to it.
+fn with_element(mut list: serde_json::Value, index: usize, value: serde_json::Value) -> serde_json::Value {
+    if !list.is_array() {
+        list = serde_json::Value::Array(vec![serde_json::Value::Null; VECTOR3_ELEMENTS as usize]);
+    }
+    let elements = list.as_array_mut().expect("the value is an array now");
+    while elements.len() <= index {
+        elements.push(serde_json::Value::Null);
+    }
+    elements[index] = value;
+    list
+}
+
+/// What a commit writes for an element column (`read`, `index` and `write`
+/// of one list field): the number of the cell at the index of the stored
+/// list; an empty cell empties the element. The update op judges the whole
+/// list, so setting one element never makes an invalid field as it judges
+/// a list with one changed element.
+fn element_set_value(
+    document: &document::Document,
+    handle: document::Handle,
+    kind_id: &str,
+    path: &str,
+    index: u32,
+    text: &str,
+) -> Result<serde_json::Value, String> {
+    let value = if text.trim().is_empty() {
+        serde_json::Value::Null
+    } else {
+        match text.trim().parse::<f64>() {
+            Ok(number) if number.is_finite() => serde_json::json!(number),
+            _ => return Err("the cell is no number the element takes".to_owned()),
+        }
+    };
+    let stored = crate::app::civil_values(
+        document,
+        handle,
+        kind_id,
+        &[path.to_owned()],
+    )
+    .into_iter()
+    .next()
+    .unwrap_or(serde_json::Value::Null);
+    Ok(with_element(stored, index as usize, value))
 }
 
 /// The outcome of one fetch, for the caller and the tests.
@@ -991,6 +1056,30 @@ impl<'a> HostSession<'a> {
                     );
                 }
             },
+            // One element of a list field: the commit sets the field whole,
+            // the stored list with the cell's number at the column's index.
+            Some(VECTOR3_KIND) if column.read.as_deref() == Some(write_path) => {
+                let kind_id = args
+                    .get("kind")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                let value = match (
+                    crate::plugin::reads::parse_handle(&key),
+                    column.index,
+                    kind_id,
+                ) {
+                    (Some(handle), Some(index), Some(kind_id)) => {
+                        element_set_value(self.document(), handle, &kind_id, write_path, index, text)
+                    }
+                    _ => Err("the column names no element of the field the cell could write".to_owned()),
+                };
+                match value {
+                    Ok(value) => value,
+                    Err(reason) => {
+                        return self.host_table_commit_refused(panel_id, control_id, column, &reason);
+                    }
+                }
+            }
             _ => serde_json::json!(text),
         };
         let request = OpRequest {

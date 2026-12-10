@@ -21,6 +21,12 @@ The buttons above the list:
 | **Set Current** | Makes the selected style the one new dimensions use. |
 | **Apply** | Saves the edits to the selected style. |
 
+### Typed values
+- A size (arrow size, text height, offsets, extensions, the center mark, tolerances, rounding) is in the drawing unit. A unit name converts (`2cm`), and arithmetic works (`=5/2`).
+- A factor (overall scale, measurement scale, the jog height and tolerance height factors, the alternate unit multiplier) takes arithmetic (`=3/2`), but not a unit name.
+- The jog angle is in degrees, whatever the angle unit of the drawing. A unit name converts (`50g`).
+- When the text in a box does not read, the box shows a red edge. Put the pointer on the box to see the reason. OK does not close the dialog while a box that it uses does not read.
+
 ## Notes
 - Double-click a style name to rename it.
 - **Compare with** lists the tab sections in which the selected style differs from another style.
@@ -42,3 +48,5 @@ The buttons above the list:
 | **?** | Asks which styles to list (`*` for all) and lists their names. |
 
 Type `?` at a name prompt to list the styles.
+
+In a script, `-DIMSTYLE ["VARIABLES", style, variable, value]` sets one variable of a style. A size takes a unit name (`DIMASZ 2cm`), a factor takes arithmetic (`DIMSCALE =3/2`). DIMJOGANG is in radians: a plain number stays radians.

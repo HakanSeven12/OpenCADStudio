@@ -112,8 +112,9 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("/", |args, _| {
+        // No argument gives 0, as for + - and *.
         if args.is_empty() {
-            return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 });
+            return Ok(Value::Int(0));
         }
         if args.len() == 1 {
             return match &args[0] {

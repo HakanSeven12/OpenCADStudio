@@ -676,7 +676,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "/",
-        signature: "(/ num1 [num2 ...]) -> number",
+        signature: "(/ [num1 num2 ...]) -> number",
         description: "Divides num1 by subsequent numbers. Note: integer division produces integer result unless a float is involved.",
         snippet: "(/ 100.0 4.0)\n",
         category: "Math & Geometry",

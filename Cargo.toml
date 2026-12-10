@@ -584,6 +584,10 @@ harness = false
 name = "selection_fingerprint"
 harness = false
 
+[[bench]]
+name = "hover_contribution"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

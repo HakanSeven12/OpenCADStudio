@@ -623,7 +623,9 @@ impl OpenCADStudio {
         self.refresh_layer_tree(i);
         self.refresh_layer_highlight(i);
         let scene = &self.tabs[i].scene;
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        // FxHasher: this runs per message while the Layers panel is visible
+        // precisely to validate the cache; the key is in-session only.
+        let mut hasher = rustc_hash::FxHasher::default();
         for layer in scene.session.document.layers.iter() {
             layer.name.hash(&mut hasher);
         }

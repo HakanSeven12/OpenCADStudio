@@ -22,8 +22,8 @@ use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
     ChoiceOption, FormControlView, apply_control_value_updates, collect_svg_handles,
-    find_choice_option_in_controls, format_slider_value, is_listbox_multi_select, styled_text,
-    svg_image,
+    fill_table_column, find_choice_option_in_controls, format_slider_value,
+    is_listbox_multi_select, styled_text, svg_image, typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -194,7 +194,7 @@ impl PluginPanelState {
                         init_control(sub, tv, bv, cv, mcv, clrv, fv, tbv, cs);
                     }
                 }
-                DialogControl::Table { id, rows, .. } => {
+                DialogControl::Table { id, rows, .. } | DialogControl::TypedTable { id, rows, .. } => {
                     tbv.insert(id.clone(), rows.clone());
                 }
                 DialogControl::Row {
@@ -551,7 +551,7 @@ impl PluginPanelState {
                             values.insert(id.clone(), DialogValue::Fields(field_values));
                         }
                     }
-                    DialogControl::Table { id, .. } => {
+                    DialogControl::Table { id, .. } | DialogControl::TypedTable { id, .. } => {
                         declare_control(id, Some(SnapshotValueKind::Table), ids, expected, errors);
                         if let Some(rows) = state.table_values.get(id) {
                             let total: usize = rows.iter().map(|row| row.len()).sum();
@@ -1393,7 +1393,16 @@ impl PluginPanelState {
                 allow_add,
                 allow_delete,
                 ..
+            }
+            | DialogControl::TypedTable {
+                id,
+                label,
+                headers,
+                allow_add,
+                allow_delete,
+                ..
             } => {
+                let kinds = control.table_column_kinds();
                 let mut table_col = column![].spacing(km::TOOL_GAP).width(Fill);
 
                 if let Some(lbl) = label {
@@ -1466,18 +1475,33 @@ impl PluginPanelState {
                                 .size(ui_text::UI)
                                 .line_height(ui_text::line())
                                 .width(Fill);
+                            let change = move |val| {
+                                Message::PluginPanel(PluginPanelMsg::TableCellChange(
+                                    pid.clone(),
+                                    tid.clone(),
+                                    r_idx,
+                                    c_idx,
+                                    val,
+                                ))
+                            };
                             if !is_disabled {
-                                ti = ti.on_input(move |val| {
-                                    Message::PluginPanel(PluginPanelMsg::TableCellChange(
-                                        pid.clone(),
-                                        tid.clone(),
-                                        r_idx,
-                                        c_idx,
-                                        val,
-                                    ))
-                                });
+                                ti = ti.on_input(change.clone());
                             }
-                            r_widget = r_widget.push(body_cell(ti, Fill));
+                            let cell = typed_table_cell(
+                                kinds.get(c_idx),
+                                cell_text,
+                                ti.into(),
+                                is_disabled,
+                                ui_text::UI,
+                                change,
+                                Message::PluginPanel(PluginPanelMsg::TableFillColumn(
+                                    panel_id.clone(),
+                                    id.clone(),
+                                    r_idx,
+                                    c_idx,
+                                )),
+                            );
+                            r_widget = r_widget.push(body_cell(cell, Fill));
                         }
                         if *allow_delete {
                             let pid = panel_id.clone();
@@ -1946,6 +1970,9 @@ pub enum PluginPanelMsg {
     /// control.
     Date(String, String, crate::ui::window::date_field::DateMsg),
     TableCellChange(String, String, usize, usize, String),
+    /// Set every row of a table column to one cell's value (right-click on
+    /// the cell): panel, table, row, column.
+    TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
     SectionToggle(String, String),
@@ -2717,6 +2744,17 @@ pub fn edit_panels(
             }
             event(panel_id, table_id, "cell_change", Some(DialogValue::Table(rows_now)))
         }
+        PluginPanelMsg::TableFillColumn(panel_id, table_id, row, col) => {
+            let mut rows_now = Vec::new();
+            if let Some(rows) = panels
+                .get_mut(&panel_id)
+                .and_then(|panel| panel.table_values.get_mut(&table_id))
+            {
+                fill_table_column(rows, row, col);
+                rows_now = rows.clone();
+            }
+            event(panel_id, table_id, "cell_change", Some(DialogValue::Table(rows_now)))
+        }
         PluginPanelMsg::TableAddRow(panel_id, table_id) => {
             let mut rows_now = Vec::new();
             if let Some(panel) = panels.get_mut(&panel_id) {
@@ -2794,7 +2832,11 @@ pub fn edit_panels(
 /// columns and field groups.
 fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
     controls.iter().find_map(|control| match control {
-        DialogControl::Table { id, headers, .. } if id == target => Some(headers.len()),
+        DialogControl::Table { id, headers, .. } | DialogControl::TypedTable { id, headers, .. }
+            if id == target =>
+        {
+            Some(headers.len())
+        }
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. } => table_columns(controls, target),

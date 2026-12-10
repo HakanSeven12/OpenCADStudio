@@ -320,7 +320,12 @@
 /// v53 plugin's declarations carry no `recipe` key, so nothing of its own
 /// changes; the host refuses a recipe command at spawn with the major it
 /// waits for.
-pub const API_VERSION: u32 = 54;
+///
+/// v55 appends `DialogControl::TypedTable` (wire tag 24): a table whose
+/// columns are free text, read-only or a choice of fixed values, with a
+/// right-click that fills a column from one cell. A v54 host cannot decode
+/// it, so a plugin that sends it declares v55.
+pub const API_VERSION: u32 = 55;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

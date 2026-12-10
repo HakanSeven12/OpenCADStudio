@@ -1445,6 +1445,7 @@ impl OpenCADStudio {
                         | ocs_plugin_api::dialog::DialogControl::ImageButton { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Fields { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Table { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::TypedTable { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Label { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Svg { id, .. } => id,
                         _ => continue,

@@ -488,6 +488,35 @@ pub enum DialogControl {
         #[serde(default)]
         child: Option<HostTableChild>,
     },
+    /// A [`DialogControl::Table`] whose columns each have a kind (API v55):
+    /// free text, read-only, or one of a fixed list of values picked from a
+    /// dropdown. Right-clicking an editable cell sets every row of its
+    /// column to that cell's value. Appended at the wire tail (tag 24): a
+    /// v54 host cannot decode it, so a plugin that sends it declares v55.
+    /// Its value is a [`DialogValue::Table`], as for a `Table`; a read-only
+    /// cell comes back as it was sent.
+    TypedTable {
+        id: String,
+        label: Option<String>,
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+        allow_add: bool,
+        allow_delete: bool,
+        /// One kind per column; a column past the list's end is free text.
+        columns: Vec<TableColumnKind>,
+    },
+}
+
+/// The kind of one column of a [`DialogControl::TypedTable`] (API v55).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub enum TableColumnKind {
+    /// Free text, as every cell of a [`DialogControl::Table`].
+    #[default]
+    Text,
+    /// Shown, not edited.
+    ReadOnly,
+    /// One of `options`, picked from a dropdown.
+    Choice { options: Vec<String> },
 }
 
 /// The page source of a [`DialogControl::HostPagedTable`]'s child rows
@@ -714,8 +743,18 @@ impl DialogControl {
             | Self::HostPagedTable { id, .. }
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
+            | Self::TypedTable { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
+        }
+    }
+
+    /// The column kinds of a table control: a [`DialogControl::Table`]'s
+    /// columns, like any column past a `TypedTable`'s list, are free text.
+    pub fn table_column_kinds(&self) -> &[TableColumnKind] {
+        match self {
+            Self::TypedTable { columns, .. } => columns,
+            _ => &[],
         }
     }
 
@@ -1220,7 +1259,7 @@ pub enum DialogActionResponse {
 /// - [`DialogControl::Color`] produces [`DialogValue::Color`].
 /// - [`DialogControl::FilePicker`] and [`DialogControl::FolderPicker`] produce
 ///   [`DialogValue::FilePath`].
-/// - [`DialogControl::Table`] produces [`DialogValue::Table`] with every current row
+/// - [`DialogControl::Table`] and [`DialogControl::TypedTable`] produce [`DialogValue::Table`] with every current row
 ///   and cell string; table cells do not have separate `raw_text` entries.
 /// - [`DialogControl::Fields`] produces [`DialogValue::Fields`], whose map is built by
 ///   recursively reading its child controls. [`DialogControl::Row`] and
@@ -1721,6 +1760,32 @@ mod tests {
         let bytes = bincode::serialize(&control).expect("serialize dialog control");
         let restored: DialogControl = bincode::deserialize(&bytes).expect("decode dialog control");
         assert_eq!(restored, control);
+    }
+
+    /// API v55: the typed table appends at the wire tail (tag 24) and
+    /// round-trips over bincode with its column kinds.
+    #[cfg(feature = "host")]
+    #[test]
+    fn typed_table_v55_wire_tail_is_pinned() {
+        let table = DialogControl::TypedTable {
+            id: "objects".to_owned(),
+            label: None,
+            headers: vec!["Name".to_owned(), "Size".to_owned(), "Note".to_owned()],
+            rows: vec![vec!["P1".to_owned(), "DN50".to_owned(), String::new()]],
+            allow_add: false,
+            allow_delete: false,
+            columns: vec![
+                TableColumnKind::ReadOnly,
+                TableColumnKind::Choice {
+                    options: vec!["DN50".to_owned(), "DN80".to_owned()],
+                },
+            ],
+        };
+        let bytes = bincode::serialize(&table).expect("serialize control");
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().expect("variant tag")), 24);
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, table);
+        assert_eq!(back.table_column_kinds().len(), 2);
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

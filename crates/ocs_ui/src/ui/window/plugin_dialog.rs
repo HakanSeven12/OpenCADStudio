@@ -5,13 +5,13 @@
 //! matching the OpenCADStudio design system and theme.
 
 use iced::widget::{
-    Space, button, checkbox, column, container, pick_list, row, rule, scrollable, slider, text,
-    text_input,
+    Space, button, checkbox, column, container, mouse_area, pick_list, row, rule, scrollable,
+    slider, text, text_input,
 };
 use iced::{Element, Fill, Length, Theme};
 use ocs_plugin_api::dialog::{
-    ButtonStyle, DialogControl, DialogDef, DialogResponse, DialogValue, HorizontalAlign, TextStyle,
-    VerticalAlign,
+    ButtonStyle, DialogControl, DialogDef, DialogResponse, DialogValue, HorizontalAlign,
+    TableColumnKind, TextStyle, VerticalAlign,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -358,7 +358,7 @@ impl PluginDialogState {
                 } => {
                     file_values.insert(id.clone(), default_path.clone());
                 }
-                DialogControl::Table { id, rows, .. } => {
+                DialogControl::Table { id, rows, .. } | DialogControl::TypedTable { id, rows, .. } => {
                     table_values.insert(id.clone(), rows.clone());
                 }
                 DialogControl::Row { controls, .. } | DialogControl::Column { controls, .. } => {
@@ -642,7 +642,7 @@ impl PluginDialogState {
                     .unwrap_or_else(|| default_path.clone());
                 Some((id.clone(), DialogValue::FilePath(val)))
             }
-            DialogControl::Table { id, rows, .. } => {
+            DialogControl::Table { id, rows, .. } | DialogControl::TypedTable { id, rows, .. } => {
                 let val = self
                     .table_values
                     .get(id)
@@ -693,7 +693,10 @@ impl PluginDialogState {
         fn find_cols(ctrls: &[DialogControl], tid: &str) -> Option<usize> {
             for c in ctrls {
                 match c {
-                    DialogControl::Table { id, headers, .. } if id == tid => {
+                    DialogControl::Table { id, headers, .. }
+                    | DialogControl::TypedTable { id, headers, .. }
+                        if id == tid =>
+                    {
                         return Some(headers.len());
                     }
                     DialogControl::Fields { controls, .. }
@@ -719,7 +722,7 @@ impl PluginDialogState {
     fn has_table_control(&self) -> bool {
         fn check_ctrls(ctrls: &[DialogControl]) -> bool {
             ctrls.iter().any(|c| match c {
-                DialogControl::Table { .. } => true,
+                DialogControl::Table { .. } | DialogControl::TypedTable { .. } => true,
                 DialogControl::Fields { controls, .. }
                 | DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. } => check_ctrls(controls),
@@ -862,6 +865,94 @@ fn text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> Messag
     move |val| match &pid {
         Some(p) => Message::PluginPanel(PluginPanelMsg::TextChange(p.clone(), cid.clone(), val)),
         None => Message::PluginDialog(PluginDialogMsg::TextChange(cid.clone(), val)),
+    }
+}
+
+/// The message an edit of a table cell sends, from a dialog (`panel_id`
+/// `None`) or a form panel.
+fn table_cell_change(
+    panel_id: &Option<String>,
+    id: &str,
+    row: usize,
+    col: usize,
+) -> impl Fn(String) -> Message + 'static {
+    let pid = panel_id.clone();
+    let tid = id.to_string();
+    move |val| match &pid {
+        Some(p) => Message::PluginPanel(PluginPanelMsg::TableCellChange(
+            p.clone(),
+            tid.clone(),
+            row,
+            col,
+            val,
+        )),
+        None => Message::PluginDialog(PluginDialogMsg::TableCellChange(tid.clone(), row, col, val)),
+    }
+}
+
+/// The message a right-click on a table cell sends: fill its column.
+fn table_fill_column(panel_id: &Option<String>, id: &str, row: usize, col: usize) -> Message {
+    match panel_id {
+        Some(p) => Message::PluginPanel(PluginPanelMsg::TableFillColumn(
+            p.clone(),
+            id.to_string(),
+            row,
+            col,
+        )),
+        None => Message::PluginDialog(PluginDialogMsg::TableFillColumn(id.to_string(), row, col)),
+    }
+}
+
+/// Sets every row's cell in column `col` to the value of row `row`'s cell.
+/// Nothing changes when that cell does not exist.
+pub(crate) fn fill_table_column(rows: &mut [Vec<String>], row: usize, col: usize) {
+    let Some(value) = rows.get(row).and_then(|r| r.get(col)).cloned() else {
+        return;
+    };
+    for r in rows.iter_mut() {
+        if let Some(cell) = r.get_mut(col) {
+            cell.clone_from(&value);
+        }
+    }
+}
+
+/// One body cell of a plugin table by its column kind (API v55): `field`,
+/// the renderer's text input, for a text column; the value alone for a
+/// read-only one; a dropdown for a choice. A right-click on an editable cell
+/// sends `fill`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn typed_table_cell<'a>(
+    kind: Option<&'a TableColumnKind>,
+    value: &'a str,
+    field: Element<'a, Message>,
+    is_disabled: bool,
+    text_size: f32,
+    on_change: impl Fn(String) -> Message + 'a,
+    fill: Message,
+) -> Element<'a, Message> {
+    let cell: Element<'a, Message> = match kind {
+        Some(TableColumnKind::ReadOnly) => {
+            return container(text(value).size(text_size))
+                .padding([4, 6])
+                .width(Fill)
+                .into();
+        }
+        Some(TableColumnKind::Choice { options }) => {
+            let mut picker = pick_list(Some(value.to_string()), options.as_slice(), String::clone)
+                .padding([3, 6])
+                .text_size(text_size)
+                .width(Fill);
+            if !is_disabled {
+                picker = picker.on_select(on_change);
+            }
+            picker.into()
+        }
+        Some(TableColumnKind::Text) | None => field,
+    };
+    if is_disabled {
+        cell
+    } else {
+        mouse_area(cell).on_right_press(fill).into()
     }
 }
 
@@ -1872,7 +1963,16 @@ impl<'a> FormControlView<'a> {
                 allow_add,
                 allow_delete,
                 ..
+            }
+            | DialogControl::TypedTable {
+                id,
+                label,
+                headers,
+                allow_add,
+                allow_delete,
+                ..
             } => {
+                let kinds = control.table_column_kinds();
                 let mut table_col = column![].spacing(6).width(Fill);
 
                 if let Some(lbl) = label {
@@ -2019,8 +2119,17 @@ impl<'a> FormControlView<'a> {
                                 });
                             }
 
+                            let cell = typed_table_cell(
+                                kinds.get(c_idx),
+                                cell_text,
+                                ti.into(),
+                                is_disabled,
+                                12.0,
+                                table_cell_change(&panel_id, id, r_idx, c_idx),
+                                table_fill_column(&panel_id, id, r_idx, c_idx),
+                            );
                             let cell_container =
-                                container(ti)
+                                container(cell)
                                     .width(Fill)
                                     .style(|theme: &Theme| container::Style {
                                         border: iced::Border {
@@ -2302,6 +2411,9 @@ pub enum PluginDialogMsg {
     Date(String, crate::ui::window::date_field::DateMsg),
     /// Table cell text change in a plugin modal dialog.
     TableCellChange(String, usize, usize, String),
+    /// Set every row of a table column to one cell's value (right-click on
+    /// the cell): table, row, column.
+    TableFillColumn(String, usize, usize),
     /// Add empty row to a table in a plugin modal dialog.
     TableAddRow(String),
     /// Remove a row from a table in a plugin modal dialog.
@@ -2329,6 +2441,24 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use ocs_plugin_api::dialog::{DialogControl, DialogDef, DialogValue};
+
+    /// A right-click on a cell sets its whole column to that value; a cell
+    /// that is not there changes nothing.
+    #[test]
+    fn fill_table_column_copies_one_cell_down_its_column() {
+        let mut rows = vec![
+            vec!["P1".to_string(), "DN50".to_string()],
+            vec!["P2".to_string(), "DN80".to_string()],
+            vec!["P3".to_string()],
+        ];
+        fill_table_column(&mut rows, 1, 1);
+        assert_eq!(rows[0][1], "DN80");
+        assert_eq!(rows[1][1], "DN80");
+        assert_eq!(rows[2], vec!["P3".to_string()]);
+        let before = rows.clone();
+        fill_table_column(&mut rows, 2, 1);
+        assert_eq!(rows, before);
+    }
 
     #[test]
     fn dialog_state_update_values_inplace() {
@@ -2717,6 +2847,12 @@ impl PluginDialogState {
                     .and_then(|r| r.get_mut(col))
                 {
                     *cell = val;
+                }
+                return Ok(None);
+            }
+            PluginDialogMsg::TableFillColumn(id, row, col) => {
+                if let Some(rows) = self.table_values.get_mut(&id) {
+                    fill_table_column(rows, row, col);
                 }
                 return Ok(None);
             }

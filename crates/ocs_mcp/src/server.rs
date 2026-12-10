@@ -14,7 +14,7 @@
 use crate::agent_sync::sync_agent_tool_schemas;
 use crate::bridge::GuiClient;
 use crate::protocol::{handle_message_for, rpc_error};
-use crate::pump::{CancelPump, Inbound, write_stdout_line};
+use crate::pump::{CancelPump, Inbound, NotificationHub, write_stdout_line};
 use crate::resources::ResourceStore;
 use crate::tasks::TaskStore;
 use crate::util::{exe_fingerprint, exe_superseded};
@@ -45,7 +45,7 @@ pub(crate) struct Server {
 }
 
 impl Server {
-    pub(crate) fn new(rx: Receiver<Result<Inbound, String>>) -> Server {
+    pub(crate) fn new(rx: Receiver<Result<Inbound, String>>, hub: NotificationHub) -> Server {
         Server {
             clients: HashMap::new(),
             tasks: TaskStore::default(),
@@ -54,6 +54,7 @@ impl Server {
                 rx,
                 backlog: VecDeque::new(),
                 outbox: VecDeque::new(),
+                hub,
             },
         }
     }
@@ -122,6 +123,7 @@ pub fn run() {
             exit_on_rebuild: true,
             schema_sync: true,
         },
+        NotificationHub::new(),
     );
 }
 
@@ -130,8 +132,9 @@ pub fn run() {
 pub(crate) fn serve_messages(
     rx: Receiver<Result<Inbound, String>>,
     policy: TransportPolicy,
+    hub: NotificationHub,
 ) {
-    let mut server = Server::new(rx);
+    let mut server = Server::new(rx, hub);
     if policy.schema_sync && schema_sync_enabled() && sync_agent_tool_schemas() {
         eprintln!("MCP agent schemas synchronized");
         if policy.exit_on_rebuild {

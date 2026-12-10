@@ -6,15 +6,18 @@
 //! another client) is answered promptly instead of queueing behind the
 //! wait.
 //!
-//! Seam: server-initiated notifications belong on this channel's outbound
-//! twin (an emitter the loop drains between messages); adding one does not
-//! change `Inbound`'s shape.
+//! Server-initiated notifications ride the outbound twin of this channel
+//! ([`NotificationHub`]): queued with [`CancelPump::notify`], drained by
+//! the loop between messages. stdio notifications are written to stdout;
+//! HTTP notifications are routed to the session's SSE stream (see
+//! `crate::mcp_http`) and retained in a bounded per-session history so a
+//! reconnecting client can replay what it missed (`Last-Event-ID`).
 
 use crate::error::INTERACTIVE_MAX_WAIT;
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Write};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex, mpsc::{Receiver, Sender}};
 use std::time::{Duration, Instant};
 /// One JSON-RPC message for the main loop, and where its answer goes.
 /// `reply: None` is a stdin line, answered on stdout. `Some` is a message
@@ -30,6 +33,108 @@ pub(crate) struct Inbound {
 }
 
 
+/// How many notifications per HTTP session the hub retains for replay.
+const MAX_SSE_HISTORY: usize = 256;
+
+#[derive(Default)]
+struct HubSession {
+    /// The live SSE stream for this session: (stream id, sender). A new
+    /// registration replaces it, dropping the old sender so the replaced
+    /// stream's reader sees a disconnect and ends.
+    stream: Option<(u64, Sender<(u64, Value)>)>,
+    next_event_id: u64,
+    next_stream_id: u64,
+    history: VecDeque<(u64, Value)>,
+}
+
+/// Routes server-initiated notifications to HTTP sessions' SSE streams
+/// and retains a bounded per-session history for `Last-Event-ID` replay
+/// on reconnect. Shared between the loop thread (which routes drained
+/// outbox entries here) and the HTTP connection threads (which register
+/// streams and detach on exit).
+#[derive(Clone, Default)]
+pub(crate) struct NotificationHub {
+    sessions: Arc<Mutex<HashMap<String, HubSession>>>,
+}
+
+impl NotificationHub {
+    pub(crate) fn new() -> NotificationHub {
+        NotificationHub::default()
+    }
+
+    /// Attach a new SSE stream for `session`, replacing any previous one.
+    /// Returns the stream id (for [`NotificationHub::detach`]) and the
+    /// receiving end the stream thread forwards from.
+    pub(crate) fn register(&self, session: &str) -> (u64, Receiver<(u64, Value)>) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut sessions = self.sessions.lock().unwrap();
+        let entry = sessions.entry(session.to_string()).or_default();
+        entry.next_stream_id += 1;
+        let stream_id = entry.next_stream_id;
+        entry.stream = Some((stream_id, sender));
+        (stream_id, receiver)
+    }
+
+    /// End the stream registered as `stream_id` for `session`, if it is
+    /// still the current one (a replaced stream must not detach its
+    /// replacement). History survives for replay.
+    pub(crate) fn detach(&self, session: &str, stream_id: u64) {
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(entry) = sessions.get_mut(session) {
+            if entry
+                .stream
+                .as_ref()
+                .is_some_and(|(current, _)| *current == stream_id)
+            {
+                entry.stream = None;
+            }
+        }
+    }
+
+    /// Assign the next event id, retain the notification for replay, and
+    /// forward it to the session's live stream if it has one.
+    pub(crate) fn route(&self, session: &str, notification: Value) {
+        let mut sessions = self.sessions.lock().unwrap();
+        let entry = sessions.entry(session.to_string()).or_default();
+        entry.next_event_id += 1;
+        let id = entry.next_event_id;
+        entry.history.push_back((id, notification.clone()));
+        while entry.history.len() > MAX_SSE_HISTORY {
+            entry.history.pop_front();
+        }
+        if let Some((_, sender)) = &entry.stream {
+            let _ = sender.send((id, notification));
+        }
+    }
+
+    /// Retained events with ids after `after`, oldest first.
+    pub(crate) fn replay(&self, session: &str, after: u64) -> Vec<(u64, Value)> {
+        let sessions = self.sessions.lock().unwrap();
+        sessions
+            .get(session)
+            .map(|entry| {
+                entry
+                    .history
+                    .iter()
+                    .filter(|(id, _)| *id > after)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Drop a session entirely (no stream, no history): expiry.
+    #[cfg(test)]
+    pub(crate) fn forget(&self, session: &str) {
+        self.sessions.lock().unwrap().remove(session);
+    }
+
+    /// Drop every session not in `keep` (HTTP session expiry cascade).
+    pub(crate) fn retain(&self, keep: &HashSet<String>) {
+        self.sessions.lock().unwrap().retain(|id, _| keep.contains(id));
+    }
+}
+
 /// Inbox for incoming messages, fed by the stdin reader thread or the HTTP
 /// connections. Senders never write output: the main loop (and, during
 /// waits, the wait loop) is the only consumer, so stdout stays
@@ -39,12 +144,13 @@ pub(crate) struct Inbound {
 /// The pump also carries the outbound queue: server-initiated
 /// notifications queued with [`CancelPump::notify`], drained by the loop
 /// (and by waits) between responses. stdio notifications are written to
-/// stdout; HTTP-client notifications have no channel until the transport
-/// gains a server-to-client stream (SSE), so draining drops them.
+/// stdout; HTTP ones are routed through [`NotificationHub`] to the
+/// session's SSE stream.
 pub(crate) struct CancelPump {
     pub(crate) rx: Receiver<Result<Inbound, String>>,
     pub(crate) backlog: VecDeque<Inbound>,
     pub(crate) outbox: VecDeque<(String, Value)>,
+    pub(crate) hub: NotificationHub,
 }
 
 pub(crate) enum PumpEvent {
@@ -59,14 +165,19 @@ impl CancelPump {
         self.outbox.push_back((client.to_string(), notification));
     }
 
-    /// Take the queued stdio notifications, in order, dropping HTTP ones
-    /// (no server-to-client channel there yet — see the module note).
+    /// Take the queued notifications: stdio ones are returned in order
+    /// for the caller to write; HTTP ones are routed to their session's
+    /// SSE stream (and retained there for replay) as a side effect.
     pub(crate) fn drain_outbox(&mut self) -> Vec<Value> {
-        std::mem::take(&mut self.outbox)
-            .into_iter()
-            .filter(|(client, _)| client == "stdio")
-            .map(|(_, notification)| notification)
-            .collect()
+        let mut stdio = Vec::new();
+        for (client, notification) in std::mem::take(&mut self.outbox) {
+            if client == "stdio" {
+                stdio.push(notification);
+            } else {
+                self.hub.route(&client, notification);
+            }
+        }
+        stdio
     }
 
     pub(crate) fn next(&mut self) -> Option<Inbound> {

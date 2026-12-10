@@ -96,8 +96,8 @@ pub(crate) use crate::protocol::{
 pub(crate) use crate::protocol::handle_message;
 #[cfg(test)]
 pub(crate) use crate::pump::{
-    CancelPump, PumpEvent, interactive_timeout, is_cancel_for, mcp_key, wait_deadline,
-    write_stdout_line,
+    CancelPump, NotificationHub, PumpEvent, interactive_timeout, is_cancel_for, mcp_key,
+    wait_deadline, write_stdout_line,
 };
 #[cfg(test)]
 pub(crate) use crate::resources::{
@@ -128,6 +128,7 @@ mod tests {
             rx,
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
+            hub: NotificationHub::new(),
         }
     }
 
@@ -840,6 +841,27 @@ mod tests {
     }
 
     #[test]
+    fn outbox_routes_http_notifications_to_the_hub() {
+        let hub = NotificationHub::new();
+        let (_stream_id, events) = hub.register("http-1");
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump {
+            rx,
+            backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
+            hub: hub.clone(),
+        };
+        pump.notify("http-1", json!({"n": 1}));
+        pump.notify("stdio", json!({"n": 2}));
+        assert_eq!(pump.drain_outbox(), vec![json!({"n": 2})]);
+        let (id, value) = events.recv().unwrap();
+        assert_eq!(id, 1);
+        assert_eq!(value, json!({"n": 1}));
+        assert_eq!(hub.replay("http-1", 0), vec![(1, json!({"n": 1}))]);
+        assert!(hub.replay("http-1", 1).is_empty());
+    }
+
+    #[test]
     fn outbox_drains_stdio_notifications_and_drops_http_ones() {
         let mut pump = detached_pump();
         pump.notify("stdio", json!({"n": 1}));
@@ -940,6 +962,7 @@ mod tests {
             rx,
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
+            hub: NotificationHub::new(),
         };
         tx.send(Err("boom".to_string())).unwrap();
         assert!(pump.next().is_none());
@@ -3297,7 +3320,7 @@ mod dispatcher_tests {
     #[test]
     fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new() };
+        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new(), hub: NotificationHub::new() };
         let (reply, answered) = std::sync::mpsc::channel();
         tx.send(Ok(Inbound {
             line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),

@@ -82,6 +82,45 @@ fn shape_cache() -> &'static Mutex<HashMap<(String, u16), Option<(ShapePolylines
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Borrowed `(path, code)` lookup key for the shape/glyph caches below, so a
+/// hit does not allocate the path `String` (per-glyph tessellation calls
+/// these on every character).
+trait ShxLookup {
+    fn as_pair(&self) -> (&str, u16);
+}
+
+impl ShxLookup for (String, u16) {
+    fn as_pair(&self) -> (&str, u16) {
+        (self.0.as_str(), self.1)
+    }
+}
+
+impl ShxLookup for (&str, u16) {
+    fn as_pair(&self) -> (&str, u16) {
+        *self
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn ShxLookup + 'a> for (String, u16) {
+    fn borrow(&self) -> &(dyn ShxLookup + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn ShxLookup + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_pair() == other.as_pair()
+    }
+}
+
+impl Eq for dyn ShxLookup + '_ {}
+
+impl std::hash::Hash for dyn ShxLookup + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_pair().hash(state);
+    }
+}
+
 /// Whether `path` is a file on disk. A file that was already read is known
 /// without asking: every text resolves its font's face, and the question
 /// costs far more than drawing the text, on every thread at once.
@@ -418,15 +457,15 @@ pub fn shape_polylines(path: &str, shape_number: u16) -> Option<ShapePolylines> 
 
 /// Like [`shape_polylines`], plus the pen's final X — a font glyph's advance.
 pub fn shape_with_advance(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
-    let key = (path.to_string(), shape_number);
+    let lookup: &dyn ShxLookup = &(path, shape_number);
     if let Ok(c) = shape_cache().lock() {
-        if let Some(hit) = c.get(&key) {
+        if let Some(hit) = c.get(lookup) {
             return hit.clone();
         }
     }
     let built = build_shape(path, shape_number);
     if let Ok(mut c) = shape_cache().lock() {
-        c.insert(key, built.clone());
+        c.insert((path.to_string(), shape_number), built.clone());
     }
     built
 }
@@ -495,9 +534,9 @@ fn glyph_cache(
 /// `above` (cap height) maps to 9 units — the scale every stroke-font
 /// consumer in the text pipeline expects.
 pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>> {
-    let key = (path.to_string(), code);
+    let lookup: &dyn ShxLookup = &(path, code);
     if let Ok(c) = glyph_cache().lock() {
-        if let Some(hit) = c.get(&key) {
+        if let Some(hit) = c.get(lookup) {
             return hit.clone();
         }
     }
@@ -521,7 +560,7 @@ pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>>
         }))
     })();
     if let Ok(mut c) = glyph_cache().lock() {
-        c.insert(key, built.clone());
+        c.insert((path.to_string(), code), built.clone());
     }
     built
 }

@@ -924,6 +924,10 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s,
             other => return Err(LispError::TypeError { expected: "new filename string", actual: other.to_string() }),
         };
+        // Standard CAD LISP: fail when the target already exists instead of replacing it
+        if Path::new(new_p).exists() {
+            return Ok(Value::Nil);
+        }
         match std::fs::rename(old_p, new_p) {
             Ok(_) => Ok(Value::T),
             Err(_) => Ok(Value::Nil),

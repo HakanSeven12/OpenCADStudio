@@ -348,7 +348,13 @@
 /// v60 appends `searchable` to `DialogDef` and `PanelDef`: the `Choice`
 /// controls whose list the user filters by typing. It trails the definition
 /// like `tooltips`; a plugin that relies on it declares v60.
-pub const API_VERSION: u32 = 60;
+///
+/// v61 appends the host pickers at the control wire tail: `HostPicker`
+/// (a layer, linetype or text style name from the drawing) and
+/// `CadColorPicker` (a by-layer, by-block, index or true colour), and the
+/// `CadColor` value at the value wire tail. A plugin that sends them
+/// declares v61.
+pub const API_VERSION: u32 = 61;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

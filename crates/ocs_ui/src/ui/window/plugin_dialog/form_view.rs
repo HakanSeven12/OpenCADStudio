@@ -156,6 +156,8 @@ pub struct FormControlView<'a> {
     pub dynamic_choice_options: &'a HashMap<String, Vec<String>>,
     /// The searchable dropdowns' filter states (api v60).
     pub search_choices: &'a SearchChoices,
+    /// The host pickers' name lists and open colour list (api v61).
+    pub host_pickers: &'a HostPickers,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -502,6 +504,15 @@ impl<'a> FormControlView<'a> {
                 pages,
                 default_index,
             } => self.tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::HostPicker {
+                id,
+                label,
+                table,
+                default,
+            } => self.host_picker(id, label, *table, default, is_disabled),
+            DialogControl::CadColorPicker { id, label, default } => {
+                self.cad_color_picker(id, label, *default, is_disabled)
+            }
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..

@@ -530,6 +530,83 @@ pub enum DialogControl {
         #[serde(default)]
         default_index: usize,
     },
+    /// A name picked from one of the drawing's named tables (API v61): its
+    /// layers, linetypes or text styles, listed by the host from the
+    /// drawing the user works in, with the host's own searchable list. Its
+    /// value is a [`DialogValue::Text`] with the name; a `Text` update
+    /// selects one. Appended at the wire tail (tag 26): a plugin that sends
+    /// it declares v61.
+    HostPicker {
+        id: String,
+        label: String,
+        table: HostTable,
+        default: String,
+    },
+    /// A colour as the drawing stores one (API v61), with the host's own
+    /// colour field: by layer, by block, an index or a true colour. Its
+    /// value is a [`DialogValue::CadColor`]; picking a colour reports
+    /// `"change"`, and a `CadColor` update sets one. Appended at the wire
+    /// tail (tag 27).
+    CadColorPicker {
+        id: String,
+        label: String,
+        default: CadColor,
+    },
+}
+
+/// The drawing's named table a [`DialogControl::HostPicker`] lists (API v61).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HostTable {
+    Layer,
+    Linetype,
+    TextStyle,
+}
+
+/// A colour as the drawing stores one (API v61): the layer's, the block's,
+/// an index colour (1 to 255) or a true colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CadColor {
+    ByLayer,
+    ByBlock,
+    Index(u8),
+    Rgb([u8; 3]),
+}
+
+/// `ByLayer`, `ByBlock`, the index (`7`) or the true colour (`255,128,0`),
+/// as [`CadColor::from_str`](std::str::FromStr) reads it back.
+impl std::fmt::Display for CadColor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ByLayer => f.write_str("ByLayer"),
+            Self::ByBlock => f.write_str("ByBlock"),
+            Self::Index(index) => write!(f, "{index}"),
+            Self::Rgb([r, g, b]) => write!(f, "{r},{g},{b}"),
+        }
+    }
+}
+
+impl std::str::FromStr for CadColor {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("bylayer") {
+            return Ok(Self::ByLayer);
+        }
+        if text.eq_ignore_ascii_case("byblock") {
+            return Ok(Self::ByBlock);
+        }
+        let parts: Vec<&str> = text.split(',').map(str::trim).collect();
+        match parts.as_slice() {
+            [index] => index.parse().map(Self::Index).map_err(|_| ()),
+            [r, g, b] => Ok(Self::Rgb([
+                r.parse().map_err(|_| ())?,
+                g.parse().map_err(|_| ())?,
+                b.parse().map_err(|_| ())?,
+            ])),
+            _ => Err(()),
+        }
+    }
 }
 
 /// The kind of one column of a [`DialogControl::TypedTable`] (API v55).
@@ -780,6 +857,8 @@ impl DialogControl {
             | Self::Table { id, .. }
             | Self::TypedTable { id, .. }
             | Self::Tabs { id, .. }
+            | Self::HostPicker { id, .. }
+            | Self::CadColorPicker { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1214,6 +1293,9 @@ pub enum DialogValue {
         indices: Vec<usize>,
         texts: Vec<String>,
     },
+    /// The colour of a [`DialogControl::CadColorPicker`] (API v61, wire
+    /// tag 12).
+    CadColor(CadColor),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2064,6 +2146,50 @@ mod tests {
         let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
         assert_eq!(back, tabs);
         assert_eq!(back.id(), Some("kind"));
+    }
+
+    /// API v61: the host pickers append at the wire tail (tags 26 and 27),
+    /// the colour value at its own (tag 12); each round-trips over bincode.
+    /// A colour's text form reads back as the same colour.
+    #[cfg(feature = "host")]
+    #[test]
+    fn host_pickers_v61_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        let layer = DialogControl::HostPicker {
+            id: "layer".to_owned(),
+            label: "Layer".to_owned(),
+            table: HostTable::Layer,
+            default: "0".to_owned(),
+        };
+        let color = DialogControl::CadColorPicker {
+            id: "color".to_owned(),
+            label: "Color".to_owned(),
+            default: CadColor::ByLayer,
+        };
+        for (control, expected) in [(layer, 26), (color, 27)] {
+            let bytes = bincode::serialize(&control).expect("serialize control");
+            assert_eq!(tag(&bytes), expected);
+            let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+            assert_eq!(back, control);
+            assert!(back.id().is_some());
+        }
+        let value = DialogValue::CadColor(CadColor::Rgb([255, 128, 0]));
+        let bytes = bincode::serialize(&value).expect("serialize value");
+        assert_eq!(tag(&bytes), 12);
+        assert_eq!(
+            bincode::deserialize::<DialogValue>(&bytes).expect("deserialize value"),
+            value
+        );
+        for color in [
+            CadColor::ByLayer,
+            CadColor::ByBlock,
+            CadColor::Index(7),
+            CadColor::Rgb([255, 128, 0]),
+        ] {
+            assert_eq!(color.to_string().parse::<CadColor>(), Ok(color));
+        }
+        assert!("8,8".parse::<CadColor>().is_err());
+        assert!("256".parse::<CadColor>().is_err());
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

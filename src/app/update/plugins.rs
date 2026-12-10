@@ -770,6 +770,7 @@ impl OpenCADStudio {
             }
             PluginDialogMsg::Cancel => self.on_plugin_dialog_cancel(),
             PluginDialogMsg::TableRowClick(id, row) => self.table_row_pressed(None, id, row),
+            PluginDialogMsg::HostPickerOpen(table) => self.host_picker_opened(None, table),
             // `PluginDialogState::edit` applied the rest, or no dialog is open.
             _ => Task::none(),
         }
@@ -877,6 +878,9 @@ impl OpenCADStudio {
                     None,
                 );
                 Task::none()
+            }
+            PluginPanelMsg::HostPickerOpen(panel_id, table) => {
+                self.host_picker_opened(Some(panel_id), table)
             }
             PluginPanelMsg::TableRowClick(panel_id, control_id, row) => {
                 self.table_row_pressed(Some(panel_id), control_id, row)
@@ -1173,6 +1177,40 @@ impl OpenCADStudio {
                 self.dispatch_plugin_dialog_action(table, action.to_string(), value)
             }
         }
+    }
+
+    /// A host name picker's list opens in the open dialog or, with
+    /// `panel`, in that dock panel (api v61): it lists the names of `table`
+    /// in the drawing the user works in now, read at every opening.
+    pub(crate) fn host_picker_opened(
+        &mut self,
+        panel: Option<String>,
+        table: ocs_plugin_api::dialog::HostTable,
+    ) -> Task<Message> {
+        use crate::ui::messages::StyleKind;
+        use ocs_plugin_api::dialog::HostTable;
+        let names = match table {
+            HostTable::Layer => crate::app::properties::property_layer_names(
+                &self.tabs[self.active_tab].scene.session.document,
+            ),
+            HostTable::Linetype => self.style_names(StyleKind::Linetype),
+            HostTable::TextStyle => self.style_names(StyleKind::Text),
+        };
+        let pickers = match panel {
+            Some(panel) => self
+                .plugin_panels
+                .get_mut(&panel)
+                .map(|p| &mut p.host_pickers),
+            None => self
+                .plugins
+                .plugin_dialog_state
+                .as_mut()
+                .map(|state| &mut state.host_pickers),
+        };
+        if let Some(pickers) = pickers {
+            pickers.set_names(table, names);
+        }
+        Task::none()
     }
 
     /// Records a plugin list-box row click; true when it is the second click

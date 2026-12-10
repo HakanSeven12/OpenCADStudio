@@ -188,10 +188,10 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMEDIT"]
 });
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMEDIT"],
-    start: || Box::new(DimEditCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["DIMEDIT"],
+    || Box::new(DimEditCommand::new())
+));
 
 #[cfg(test)]
 mod typed_unit_tests {

@@ -145,8 +145,7 @@ impl CadCommand for ParametersCliCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["-PARAMETERS"],
-    start: || Box::new(ParametersCliCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["-PARAMETERS"], || {
+    Box::new(ParametersCliCommand::new())
+}));
 

@@ -332,6 +332,10 @@ pub struct CommandLine {
     /// compile-time command registry, so runtime plugin commands are typeable
     /// and discoverable — not only reachable via ribbon buttons (#272).
     pub dynamic_commands: Vec<String>,
+    /// The built-in command names that a user can type, from the
+    /// application's start registrations. The application sets them: this
+    /// crate cannot read the registrations of the application's own commands.
+    pub command_names: &'static [&'static str],
     /// Command names a plugin registered while running (a LISP `c:` command
     /// after APPLOAD). Kept apart so a rebuild of [`Self::dynamic_commands`]
     /// from the plugins' manifests folds them back in instead of losing them.
@@ -398,6 +402,7 @@ impl Default for CommandLine {
             content_matches: Vec::new(),
             content_input: String::new(),
             dynamic_commands: Vec::new(),
+            command_names: &[],
             registered_commands: Vec::new(),
             command_aliases: rustc_hash::FxHashMap::default(),
             step_prompt: None,
@@ -542,6 +547,12 @@ impl CommandLine {
         cl.push_info(&crate::tr!("command-line", "ready"));
         cl.push_info(&crate::tr!("command-line", "hint"));
         cl
+    }
+
+    /// The command line with the built-in command names it offers.
+    pub fn with_command_names(mut self, names: &'static [&'static str]) -> Self {
+        self.command_names = names;
+        self
     }
 
     pub fn submit(&mut self) -> Option<String> {
@@ -1105,6 +1116,7 @@ impl CommandLine {
 
         ranked_matches(
             self.input.trim(),
+            self.command_names,
             &self.dynamic_commands,
             &self.command_aliases,
         )
@@ -1855,10 +1867,10 @@ impl CommandLine {
 /// Shared by the suggestion popup and the Enter-key closest-match fallback so
 /// both agree on the top suggestion.
 ///
-/// Names come from `crate::command::all_registered_command_names()` — the
-/// compile-time `inventory` registry — merged with `dynamic`, the command names
-/// contributed by loaded plugins (runtime, so they can't be `&'static`; see
-/// #272). Returns owned strings to carry both sources.
+/// Names come from `names`, the built-in command names (the application's
+/// list, [`CommandLine::command_names`]), merged with `dynamic`, the command
+/// names contributed by loaded plugins (runtime, so they can't be `&'static`;
+/// see #272). Returns owned strings to carry both sources.
 ///
 /// `aliases` is the `alias → command` table. Aliases themselves are dropped from
 /// the results, so a terse `CC` is typeable and dispatches (via the alias table)
@@ -1868,6 +1880,7 @@ impl CommandLine {
 /// (typing `AA` highlights `AREA`, `L` highlights `LINE`). (#288)
 pub fn ranked_matches(
     needle: &str,
+    names: &[&str],
     dynamic: &[String],
     aliases: &rustc_hash::FxHashMap<String, String>,
 ) -> Vec<String> {
@@ -1875,8 +1888,8 @@ pub fn ranked_matches(
     if needle.is_empty() || needle.starts_with('(') || needle.starts_with('>') {
         return Vec::new();
     }
-    let mut matches: Vec<String> = crate::command::all_registered_command_names()
-        .into_iter()
+    let mut matches: Vec<String> = names
+        .iter()
         .map(|cmd| cmd.to_string())
         // Plugin names are uppercased to match the built-ins and the needle,
         // so ranking and display stay consistent across both sources.
@@ -2212,6 +2225,10 @@ mod tests {
     use crate::t;
     use rustc_hash::FxHashMap;
 
+    /// Built-in names for the autocomplete tests; the application's own list
+    /// is not in this crate.
+    const BUILT_IN: &[&str] = &["AREA", "L", "LINE", "LINETYPE", "LTSCALE"];
+
     fn aliases(pairs: &[(&str, &str)]) -> FxHashMap<String, String> {
         pairs
             .iter()
@@ -2284,18 +2301,18 @@ mod tests {
         let none = FxHashMap::default();
         // No built-in command contains the plugin prefix, so an empty pool
         // yields nothing — reproducing the #272 bug's blind autocomplete.
-        assert!(ranked_matches("LS_", &[], &none).is_empty());
+        assert!(ranked_matches("LS_", BUILT_IN, &[], &none).is_empty());
         // A loaded plugin's commands become typeable, case-insensitively, and
         // the prefix substring surfaces every one of them.
         let pool = vec!["LS_LABEL".to_string(), "ls_autolabel".to_string()];
-        let m = ranked_matches("LS_", &pool, &none);
+        let m = ranked_matches("LS_", BUILT_IN, &pool, &none);
         assert!(m.contains(&"LS_LABEL".to_string()), "got {m:?}");
         assert!(m.contains(&"LS_AUTOLABEL".to_string()), "got {m:?}");
     }
 
     #[test]
     fn builtin_commands_still_match_with_an_empty_pool() {
-        let m = ranked_matches("LINE", &[], &FxHashMap::default());
+        let m = ranked_matches("LINE", BUILT_IN, &[], &FxHashMap::default());
         assert!(m.iter().any(|c| c == "LINE"), "got {m:?}");
     }
 
@@ -2323,10 +2340,10 @@ mod tests {
     fn ranked_matches_skips_lisp_and_literal_prefixes() {
         let pool = vec!["(FUNC)".to_string(), ">CMD".to_string(), "LINE".to_string()];
         let none = FxHashMap::default();
-        assert!(ranked_matches("(", &pool, &none).is_empty());
-        assert!(ranked_matches("(FUNC", &pool, &none).is_empty());
-        assert!(ranked_matches(">", &pool, &none).is_empty());
-        assert!(ranked_matches(">CMD", &pool, &none).is_empty());
+        assert!(ranked_matches("(", &[], &pool, &none).is_empty());
+        assert!(ranked_matches("(FUNC", &[], &pool, &none).is_empty());
+        assert!(ranked_matches(">", &[], &pool, &none).is_empty());
+        assert!(ranked_matches(">CMD", &[], &pool, &none).is_empty());
     }
 
     #[test]
@@ -2344,7 +2361,7 @@ mod tests {
         // The alias `L` is dropped from suggestions while `LINE` (its target)
         // still appears. (#288)
         let a = aliases(&[("L", "LINE")]);
-        let m = ranked_matches("L", &[], &a);
+        let m = ranked_matches("L", BUILT_IN, &[], &a);
         assert!(
             !m.iter().any(|c| c == "L"),
             "alias L should be hidden: {m:?}"
@@ -2357,9 +2374,9 @@ mod tests {
         // Typing a full alias highlights the command Enter will run, even when
         // the target shares no substring with the alias (`AA` → `AREA`). (#288)
         let a = aliases(&[("AA", "AREA"), ("L", "LINE")]);
-        let m = ranked_matches("AA", &[], &a);
+        let m = ranked_matches("AA", BUILT_IN, &[], &a);
         assert_eq!(m.first().map(String::as_str), Some("AREA"), "got {m:?}");
-        let m = ranked_matches("L", &[], &a);
+        let m = ranked_matches("L", BUILT_IN, &[], &a);
         assert_eq!(m.first().map(String::as_str), Some("LINE"), "got {m:?}");
     }
 
@@ -2585,7 +2602,7 @@ mod tests {
     }
 
     fn line_with_content(input: &str) -> CommandLine {
-        let mut line = CommandLine::new();
+        let mut line = CommandLine::new().with_command_names(BUILT_IN);
         line.clear_history();
         line.command_aliases = FxHashMap::default();
         line.input = input.to_string();

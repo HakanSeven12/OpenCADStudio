@@ -3077,14 +3077,20 @@ fn start_editsite(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart { names: &["AECCEDITSITE"], start: start_editsite });
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["AECCEDITSITE"],
+    start_editsite
+));
 
 fn start_editparcelnumbers(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_parcel_renumber(false);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart { names: &["EDITPARCELNUMBERS"], start: start_editparcelnumbers });
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["EDITPARCELNUMBERS"],
+    start_editparcelnumbers
+));
 
 fn start_renumber_path(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let i = app.active_tab;
@@ -3151,10 +3157,10 @@ fn start_createparcelbylayout(app: &mut OpenCADStudio, command_text: &str, _i: u
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CREATEPARCELBYLAYOUT"],
-    start: start_createparcelbylayout,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CREATEPARCELBYLAYOUT"],
+    start_createparcelbylayout
+));
 
 fn start_layout_tool(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let tool = command_text[LAYOUT_TOOL.len()..].trim().to_string();

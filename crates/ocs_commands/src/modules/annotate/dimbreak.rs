@@ -334,7 +334,6 @@ mod tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMBREAK"],
-    start: || Box::new(DimBreakCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMBREAK"], || {
+    Box::new(DimBreakCommand::new())
+}));

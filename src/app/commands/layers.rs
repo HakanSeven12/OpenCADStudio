@@ -1605,10 +1605,9 @@ impl crate::command::CadCommand for DrawingUnitsScaleCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["LAYDEL"],
-    start: || Box::new(crate::command::ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:")),
-});
+inventory::submit!(crate::command::CommandStart::new(&["LAYDEL"], || Box::new(
+    crate::command::ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:")
+)));
 
 /// The follow-up to the pallet's *Select Objects* button: the pick
 /// relaunches this name once the objects are in hand.
@@ -1617,10 +1616,10 @@ fn start_laywalk_select(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYWALK_SELECT"],
-    start: start_laywalk_select,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["LAYWALK_SELECT"],
+    start_laywalk_select
+));
 
 /// ISOLATEOBJECTS — hide every object except the current selection
 fn start_isolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1646,10 +1645,10 @@ fn start_isolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ISOLATEOBJECTS"],
-    start: start_isolateobjects,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ISOLATEOBJECTS"],
+    start_isolateobjects
+));
 
 /// HIDEOBJECTS — hide the current selection
 fn start_hideobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1671,10 +1670,10 @@ fn start_hideobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["HIDEOBJECTS"],
-    start: start_hideobjects,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HIDEOBJECTS"],
+    start_hideobjects
+));
 
 /// UNISOLATEOBJECTS — bring back everything hidden by Isolate / Hide,
 /// including objects the drawing was saved with as invisible (e.g.
@@ -1715,10 +1714,10 @@ fn start_unisolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize)
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["UNISOLATEOBJECTS"],
-    start: start_unisolateobjects,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["UNISOLATEOBJECTS"],
+    start_unisolateobjects
+));
 
 /// Named group editing: rename a group, or add/remove members
 /// without dissolving it. `GROUP` on its own still creates one.
@@ -2167,10 +2166,10 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYOFF"],
-    start: start_layoff,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYOFF"],
+    start_layoff
+));
 
 fn start_layfrz(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
@@ -2244,10 +2243,10 @@ fn start_layfrz(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYFRZ"],
-    start: start_layfrz,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYFRZ"],
+    start_layfrz
+));
 
 /// DWGUNITS — change what one drawing unit measures, and convert the
 /// model to match. The units pill only relabels, which is all the
@@ -2273,10 +2272,10 @@ fn start_dwgunits(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DWGUNITS"],
-    start: start_dwgunits,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DWGUNITS"],
+    start_dwgunits
+));
 
 /// Interactive LAYMRG gathers source layers and confirms a target.
 /// LAYMRG <source> <target> keeps the immediate form for scripts.
@@ -2301,20 +2300,20 @@ fn start_laymrg(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYMRG"],
-    start: start_laymrg,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYMRG"],
+    start_laymrg
+));
 
 fn start_laylck(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.set_selected_layer_lock(i, true);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYLCK"],
-    start: start_laylck,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYLCK"],
+    start_laylck
+));
 
 fn start_laymcur(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let entities = app.tabs[i].scene.selected_entities();
@@ -2350,10 +2349,10 @@ fn start_laymcur(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYMCUR"],
-    start: start_laymcur,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYMCUR"],
+    start_laymcur
+));
 
 fn start_layon(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let names = app.tabs[i]
@@ -2390,10 +2389,10 @@ fn start_layon(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYON"],
-    start: start_layon,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYON"],
+    start_layon
+));
 
 fn start_laythw(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let names = app.tabs[i]
@@ -2424,20 +2423,20 @@ fn start_laythw(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYTHW"],
-    start: start_laythw,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYTHW"],
+    start_laythw
+));
 
 fn start_layulk(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.set_selected_layer_lock(i, false);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYULK"],
-    start: start_layulk,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYULK"],
+    start_layulk
+));
 
 /// LAYISO Settings is kept as a command-line subcommand so it is
 /// available both from the selection prompt and from scripts.
@@ -2454,10 +2453,10 @@ fn start_layiso_settings(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYISO SETTINGS"],
-    start: start_layiso_settings,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYISO SETTINGS"],
+    start_layiso_settings
+));
 
 fn start_layiso_settings_off(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].layiso_mode = crate::app::tab_document::LayisoMode::Off;
@@ -2467,10 +2466,10 @@ fn start_layiso_settings_off(app: &mut OpenCADStudio, command_text: &str, i: usi
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYISO SETTINGS OFF"],
-    start: start_layiso_settings_off,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYISO SETTINGS OFF"],
+    start_layiso_settings_off
+));
 
 fn start_layiso_settings_lockandfade(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].layiso_mode = crate::app::tab_document::LayisoMode::LockAndFade;
@@ -2480,10 +2479,10 @@ fn start_layiso_settings_lockandfade(app: &mut OpenCADStudio, command_text: &str
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYISO SETTINGS LOCKANDFADE"],
-    start: start_layiso_settings_lockandfade,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYISO SETTINGS LOCKANDFADE"],
+    start_layiso_settings_lockandfade
+));
 
 /// LAYUNISO — restore the last LAYISO state for this drawing.
 fn start_layuniso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2541,10 +2540,10 @@ fn start_layuniso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYUNISO"],
-    start: start_layuniso,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYUNISO"],
+    start_layuniso
+));
 
 fn start_qlayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::layers::quick_layer::{
@@ -2580,10 +2579,10 @@ fn start_qlayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["QLAYER"],
-    start: start_qlayer,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["QLAYER"],
+    start_qlayer
+));
 
 /// LAYCUR: the selected objects move to the current layer.
 fn start_laycur(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2628,10 +2627,10 @@ fn start_laycur(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYCUR"],
-    start: start_laycur,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYCUR"],
+    start_laycur
+));
 
 fn start_laymatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -2655,10 +2654,10 @@ fn start_laymatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYMATCH", "LAYMCH", "COPYTOLAYER"],
-    start: start_laymatch,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYMATCH", "LAYMCH", "COPYTOLAYER"],
+    start_laymatch
+));
 
 fn start_matchprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::properties::match_prop::MatchPropCommand;
@@ -2690,10 +2689,10 @@ fn start_matchprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MATCHPROP"],
-    start: start_matchprop,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MATCHPROP"],
+    start_matchprop
+));
 
 fn start_groupedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::groups::groupedit::GroupEditCommand;
@@ -2714,10 +2713,10 @@ fn start_groupedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["GROUPEDIT"],
-    start: start_groupedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["GROUPEDIT"],
+    start_groupedit
+));
 
 fn start_ungroup(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
@@ -2751,10 +2750,10 @@ fn start_ungroup(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["UNGROUP"],
-    start: start_ungroup,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["UNGROUP"],
+    start_ungroup
+));
 
 fn start_group(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
@@ -2779,10 +2778,10 @@ fn start_group(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["GROUP"],
-    start: start_group,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["GROUP"],
+    start_group
+));
 
 /// LAYTRANS — translate this drawing's layers onto a set taken from
 /// another drawing. Bare opens the mapping dialog; with a file it
@@ -2792,10 +2791,10 @@ fn start_laytrans(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
     Some(app.open_layer_translator(None))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYTRANS"],
-    start: start_laytrans,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYTRANS"],
+    start_laytrans
+));
 
 /// LAYERSTATE — save / restore named snapshots of all layer states
 /// in the drawing's native ACAD_LAYERSTATES dictionary.
@@ -2807,10 +2806,10 @@ fn start_layerstate(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) ->
     Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYERSTATE", "LAS", "LMAN"],
-    start: start_layerstate,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYERSTATE", "LAS", "LMAN"],
+    start_layerstate
+));
 
 /// LAYWALK — the non-modal layer walk. The pallet is the whole
 /// command: a second LAYWALK closes the one it just opened, the way
@@ -2819,10 +2818,10 @@ fn start_laywalk(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     Some(app.toggle_layer_walk())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYWALK"],
-    start: start_laywalk,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYWALK"],
+    start_laywalk
+));
 
 /// LAYISO — isolate the layers used by the selected entities.
 fn start_layiso_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2830,30 +2829,30 @@ fn start_layiso_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYISO"],
-    start: start_layiso_2,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYISO"],
+    start_layiso_2
+));
 
 fn start_layerp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.layer_previous(i);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYERP"],
-    start: start_layerp,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYERP"],
+    start_layerp
+));
 
 /// The Groups panel's Group Selection button.
 fn start_togglegroups(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(app.run_action("TOGGLEGROUPS"))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["TOGGLEGROUPS"],
-    start: start_togglegroups,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["TOGGLEGROUPS"],
+    start_togglegroups
+));
 
 /// -LAYTRANS — the scriptable translator. It never opens the
 /// dialog, so a script can map source layers onto a standards file

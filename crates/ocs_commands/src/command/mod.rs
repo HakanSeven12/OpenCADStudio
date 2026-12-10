@@ -426,10 +426,10 @@ impl CadCommand for RenameCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["-RENAME"],
-    start: || Box::new(RenameCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["-RENAME"],
+    || Box::new(RenameCommand::new())
+));
 
 /// Interactive front-end for USERI / USERR — the five integer / real user
 /// registers in the drawing header. They take two inputs (which register, then
@@ -4089,6 +4089,32 @@ inventory::collect!(CommandRegistration);
 pub struct CommandStart {
     pub names: &'static [&'static str],
     pub start: fn() -> Box<dyn CadCommand>,
+    /// A step that another command or a button sends, not a command that a
+    /// user types: it is not in the command-name list.
+    pub internal: bool,
+}
+
+impl CommandStart {
+    /// A command that a user types.
+    pub const fn new(names: &'static [&'static str], start: fn() -> Box<dyn CadCommand>) -> Self {
+        Self {
+            names,
+            start,
+            internal: false,
+        }
+    }
+
+    /// A step that another command or a button sends.
+    pub const fn internal(
+        names: &'static [&'static str],
+        start: fn() -> Box<dyn CadCommand>,
+    ) -> Self {
+        Self {
+            names,
+            start,
+            internal: true,
+        }
+    }
 }
 
 inventory::collect!(CommandStart);

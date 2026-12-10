@@ -457,12 +457,11 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMCENTER", "DCE", "CENTERMARK"]
 }); // DimCenterCommand
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["CENTERREASSOCIATE"],
-    start: || Box::new(CenterReassociateCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["CENTERREASSOCIATE"],
+    || Box::new(CenterReassociateCommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMCENTER"],
-    start: || Box::new(DimCenterCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMCENTER"], || {
+    Box::new(DimCenterCommand::new())
+}));

@@ -1052,15 +1052,14 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["MLEADERCOLLECT"]
 }); // MLeaderCollectCommand
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["MLEADERALIGN"],
-    start: || Box::new(MLeaderAlignCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["MLEADERALIGN"], || {
+    Box::new(MLeaderAlignCommand::new())
+}));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["MLEADERCOLLECT"],
-    start: || Box::new(MLeaderCollectCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["MLEADERCOLLECT"],
+    || Box::new(MLeaderCollectCommand::new())
+));
 
 #[cfg(test)]
 mod typed_unit_tests {

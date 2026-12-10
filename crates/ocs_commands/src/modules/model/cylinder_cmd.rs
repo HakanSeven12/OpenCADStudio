@@ -964,7 +964,6 @@ mod cylinder_tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["CYLINDER"],
-    start: || Box::new(CylinderCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["CYLINDER"], || {
+    Box::new(CylinderCommand::new())
+}));

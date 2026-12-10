@@ -325,7 +325,6 @@ mod measurement_tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIST"],
-    start: || Box::new(DistCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIST"], || Box::new(
+    DistCommand::new()
+)));

@@ -114,10 +114,10 @@ fn start_point_table(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ADDPOINTTABLE"],
-    start: start_point_table,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ADDPOINTTABLE"],
+    start_point_table
+));
 
 fn start_point_table_place(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest);

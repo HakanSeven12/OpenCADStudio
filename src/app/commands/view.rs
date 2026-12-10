@@ -32,7 +32,7 @@ fn help_url(topic: Option<&str>) -> String {
     if crate::modules::registry::is_system_variable(topic) {
         return format!("{WIKI_URL}/{}-System-Variable", topic.to_ascii_uppercase());
     }
-    let names = crate::command::all_registered_command_names();
+    let names = crate::app::commands::command_names();
     let registered = |name: &str| names.iter().any(|known| known.eq_ignore_ascii_case(name));
     let bare = topic.trim_start_matches(['-', '\'', '_']);
     let base = [bare.split('_').next().unwrap_or(bare), bare]
@@ -958,13 +958,13 @@ fn assign_back_group_keys(
     out
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["CUIEXPORT"],
-    start: || {
-        use crate::command::FreeTextValuePromptCommand;
-        Box::new(FreeTextValuePromptCommand::new("CUIEXPORT", "CUIEXPORT  file to save shortcuts to:"))
-    },
-});
+inventory::submit!(crate::command::CommandStart::new(&["CUIEXPORT"], || {
+    use crate::command::FreeTextValuePromptCommand;
+    Box::new(FreeTextValuePromptCommand::new(
+        "CUIEXPORT",
+        "CUIEXPORT  file to save shortcuts to:",
+    ))
+}));
 
 fn start_donate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
@@ -975,10 +975,10 @@ fn start_donate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     ))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DONATE"],
-    start: start_donate,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DONATE"],
+    start_donate
+));
 
 fn start_webversion(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
@@ -989,10 +989,10 @@ fn start_webversion(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
     ))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["WEBVERSION"],
-    start: start_webversion,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["WEBVERSION"],
+    start_webversion
+));
 
 /// ── DWGPROPS — Drawing Properties dialog ─────────────────────
 fn start_dwgprops(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -1000,20 +1000,20 @@ fn start_dwgprops(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DWGPROPS", "DWGPROP"],
-    start: start_dwgprops,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DWGPROPS", "DWGPROP"],
+    start_dwgprops
+));
 
 fn start_geographiclocation(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_geographic_location();
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["GEOGRAPHICLOCATION"],
-    start: start_geographiclocation,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["GEOGRAPHICLOCATION"],
+    start_geographiclocation
+));
 
 fn start_report(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     // Pre-fill the GitHub issue body with version + platform so
@@ -1038,19 +1038,19 @@ fn start_report(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REPORT"],
-    start: start_report,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["REPORT"],
+    start_report
+));
 
 fn start_about(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::About(AboutMsg::Open)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ABOUT"],
-    start: start_about,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ABOUT"],
+    start_about
+));
 
 /// The user's own commands from the right-click menu, at the
 /// cursor: bound to a key, a menu without leaving the drawing.
@@ -1074,10 +1074,10 @@ fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     Some(app.unfocus_widgets())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["POPMENU"],
-    start: start_popmenu,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["POPMENU"],
+    start_popmenu
+));
 
 /// The check the program makes at start, on request: the notice
 /// when a newer release is out, a line saying so when not.
@@ -1095,19 +1095,19 @@ fn start_checkforupdates(app: &mut OpenCADStudio, _command_text: &str, _i: usize
     ))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CHECKFORUPDATES"],
-    start: start_checkforupdates,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CHECKFORUPDATES"],
+    start_checkforupdates
+));
 
 fn start_plugins(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::Plugin(PluginMsg::ManagerOpen)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PLUGINS", "PLUGINMANAGER", "APPLOAD"],
-    start: start_plugins,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PLUGINS", "PLUGINMANAGER", "APPLOAD"],
+    start_plugins
+));
 
 fn start_changelog(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
@@ -1118,10 +1118,10 @@ fn start_changelog(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> O
     ))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CHANGELOG"],
-    start: start_changelog,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CHANGELOG"],
+    start_changelog
+));
 
 /// ── ALIASEDIT — command-alias editor ───────────────────────────
 /// Opens the command-alias table editor (ocad.pgp). Keyboard
@@ -1130,20 +1130,20 @@ fn start_aliasedit(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
     Some(Task::done(Message::Alias(AliasMsg::EditorOpen)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ALIASEDIT"],
-    start: start_aliasedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIASEDIT"],
+    start_aliasedit
+));
 
 /// ── CUI — keyboard shortcut / key-binding editor ───────────────
 fn start_cui(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::Ribbon(RibbonMsg::CustomizeOpen)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CUI"],
-    start: start_cui,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CUI"],
+    start_cui
+));
 
 /// ── OPTIONS / OP — the preferences dialog ──────────────────────
 /// Both names were registered for autocomplete but never dispatched,
@@ -1153,10 +1153,10 @@ fn start_options(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
     Some(Task::done(Message::Options(OptionsMsg::Open)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["OPTIONS", "OP"],
-    start: start_options,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["OPTIONS", "OP"],
+    start_options
+));
 
 fn start_parametersclose(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     if app.tabs[app.active_tab]
@@ -1176,20 +1176,20 @@ fn start_parametersclose(app: &mut OpenCADStudio, _command_text: &str, _i: usize
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PARAMETERSCLOSE"],
-    start: start_parametersclose,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PARAMETERSCLOSE"],
+    start_parametersclose
+));
 
 /// ── Layout Manager GUI ─────────────────────────────────────────
 fn start_layoutmanager(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::LayoutManager(LayoutManagerMsg::Open)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LAYOUTMANAGER", "LAYOUTPANEL"],
-    start: start_layoutmanager,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LAYOUTMANAGER", "LAYOUTPANEL"],
+    start_layoutmanager
+));
 
 /// ── Layout / viewport ──────────────────────────────────────────
 fn start_mview(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1213,10 +1213,10 @@ fn start_mview(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MVIEW"],
-    start: start_mview,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MVIEW"],
+    start_mview
+));
 
 /// MVSETUP — sheet border in model space, viewports on a layout.
 fn start_mvsetup(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1247,10 +1247,10 @@ fn start_mvsetup(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MVSETUP"],
-    start: start_mvsetup,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MVSETUP"],
+    start_mvsetup
+));
 
 /// ── ALIGNSPACE — line a viewport's view up with the sheet: model
 /// points picked inside the viewport land on paper points
@@ -1295,29 +1295,29 @@ fn start_alignspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ALIGNSPACE"],
-    start: start_alignspace,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGNSPACE"],
+    start_alignspace
+));
 
 /// ── MSPACE / PSPACE ───────────────────────────────────────────
 fn start_mspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::Space(SpaceMsg::MspaceCommand)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MSPACE"],
-    start: start_mspace,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MSPACE"],
+    start_mspace
+));
 
 fn start_pspace(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::Space(SpaceMsg::PspaceCommand)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PSPACE"],
-    start: start_pspace,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PSPACE"],
+    start_pspace
+));
 
 /// ── VPMAX / VPMIN — enlarge the active viewport and put it back ──
 /// The viewport grows to the printable area at its current scale;
@@ -1391,10 +1391,10 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPMAX", "-VPMAX"],
-    start: start_vpmax,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPMAX", "-VPMAX"],
+    start_vpmax
+));
 
 fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     let Some(saved) = app.layout_ui.vpmax_state.clone() else {
@@ -1440,10 +1440,10 @@ fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPMIN", "-VPMIN"],
-    start: start_vpmin,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPMIN", "-VPMIN"],
+    start_vpmin
+));
 
 /// ── VPLAYER — per-viewport layer freeze/thaw ──────────────────
 fn start_vplayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1496,10 +1496,10 @@ fn start_vplayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPLAYER"],
-    start: start_vplayer,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPLAYER"],
+    start_vplayer
+));
 
 /// ── Draw Order ────────────────────────────────────────────────
 /// TEXTTOFRONT / TEXTTOBACK — move every text and dimension object to
@@ -1540,10 +1540,10 @@ fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     )
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["TEXTTOFRONT", "TEXTTOBACK"],
-    start: start_texttofront,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["TEXTTOFRONT", "TEXTTOBACK"],
+    start_texttofront
+));
 
 fn start_draworder_front(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1577,10 +1577,15 @@ fn start_draworder_front(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DRAWORDER_FRONT", "DRAWORDER_BACK", "DRAWORDER_ABOVE", "DRAWORDER_UNDER"],
-    start: start_draworder_front,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &[
+        "DRAWORDER_FRONT",
+        "DRAWORDER_BACK",
+        "DRAWORDER_ABOVE",
+        "DRAWORDER_UNDER"
+    ],
+    start_draworder_front
+));
 
 /// CUIEXPORT <path> — write the keyboard-shortcut customizations
 /// (the drawing-independent CUI data) to a plain "KEY COMMAND" file.
@@ -1971,10 +1976,10 @@ fn start_help_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Op
     Some(app.open_help(topic.as_deref()))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["HELP"],
-    start: start_help_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HELP"],
+    start_help_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "HELP ",
@@ -2136,10 +2141,10 @@ fn start_shortcuts_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SHORTCUTS"],
-    start: start_shortcuts_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SHORTCUTS"],
+    start_shortcuts_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "SHORTCUTS ",
@@ -2213,10 +2218,10 @@ fn start_chspace_target_args(app: &mut OpenCADStudio, command_text: &str, i: usi
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CHSPACE_TARGET"],
-    start: start_chspace_target_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["CHSPACE_TARGET"],
+    start_chspace_target_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "CHSPACE_TARGET ",
@@ -2238,10 +2243,10 @@ fn start_useri(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["USERI", "USERR"],
-    start: start_useri,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["USERI", "USERR"],
+    start_useri
+));
 
 fn start_parameters(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     // Inside a block edit session the command names the definition's
@@ -2258,10 +2263,10 @@ fn start_parameters(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
     Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PARAMETERS"],
-    start: start_parameters,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PARAMETERS"],
+    start_parameters
+));
 
 /// ── VPSCALE / VPLOCK — per-viewport plot scale and lock ──────
 /// A layout viewport is the only place a repeatable plot scale can
@@ -2282,10 +2287,10 @@ fn start_vpscale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPSCALE", "-VPSCALE"],
-    start: start_vpscale,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPSCALE", "-VPSCALE"],
+    start_vpscale
+));
 
 fn start_vplock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.tabs[i].scene.session.current_layout == "Model" {
@@ -2301,10 +2306,10 @@ fn start_vplock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPLOCK", "-VPLOCK"],
-    start: start_vplock,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPLOCK", "-VPLOCK"],
+    start_vplock
+));
 
 /// ── CHSPACE — move objects between model and paper space through
 /// a viewport, keeping their apparent size and place (#1428).
@@ -2376,10 +2381,10 @@ fn start_chspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CHSPACE"],
-    start: start_chspace,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CHSPACE"],
+    start_chspace
+));
 
 /// HATCHTOBACK ÔÇö move every hatch object in the active space to the back of the draw order.
 fn start_hatchtoback(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2495,10 +2500,10 @@ fn start_hatchtoback(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["HATCHTOBACK"],
-    start: start_hatchtoback,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HATCHTOBACK"],
+    start_hatchtoback
+));
 
 fn start_draworder(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let selected: Vec<document::Handle> = app.tabs[i]
@@ -2513,10 +2518,10 @@ fn start_draworder(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DRAWORDER"],
-    start: start_draworder,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DRAWORDER"],
+    start_draworder
+));
 
 /// HIDE — hidden-line view of the active viewport.
 fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -2525,10 +2530,10 @@ fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
     ))))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["HIDE"],
-    start: start_hide,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HIDE"],
+    start_hide
+));
 
 /// SYNCPVIEWPORTS — copy the first selected viewport's display settings
 /// (view direction/target, scale, snap/grid, frozen layers) to the rest.
@@ -2581,10 +2586,10 @@ fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SYNCPVIEWPORTS", "VPSYNC"],
-    start: start_syncpviewports,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SYNCPVIEWPORTS", "VPSYNC"],
+    start_syncpviewports
+));
 
 /// ── Viewport arrangement shortcuts ────────────────────────────
 /// Tile the model viewports into preset splits. Each delegates to the
@@ -2594,37 +2599,37 @@ fn start_horizontal(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> O
     app.dispatch_families("VPORTS 2H", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["HORIZONTAL"],
-    start: start_horizontal,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HORIZONTAL"],
+    start_horizontal
+));
 
 fn start_vertical(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.dispatch_families("VPORTS 2V", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VERTICAL"],
-    start: start_vertical,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VERTICAL"],
+    start_vertical
+));
 
 fn start_vpjoin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.dispatch_families("VPORTS SINGLE", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPJOIN"],
-    start: start_vpjoin,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPJOIN"],
+    start_vpjoin
+));
 
 fn start_cascade(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.dispatch_families("VPORTS 4", i)
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CASCADE"],
-    start: start_cascade,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CASCADE"],
+    start_cascade
+));
 
 /// ── VPORTS — list or create preset viewport configurations ────
 /// VPORTS                    list the viewports in this layout
@@ -2957,10 +2962,10 @@ fn start_vports_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["VPORTS", "-VPORTS"],
-    start: start_vports_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPORTS", "-VPORTS"],
+    start_vports_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "VPORTS ",
@@ -4758,10 +4763,13 @@ mod viewport_highlight_tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["CUIIMPORT", "CUILOAD"],
-    start: || Box::new(crate::command::FreeTextValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:")),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["CUIIMPORT", "CUILOAD"],
+    || Box::new(crate::command::FreeTextValuePromptCommand::new(
+        "CUIIMPORT",
+        "CUIIMPORT  shortcuts file to load:"
+    ))
+));
 
 #[cfg(test)]
 mod typed_unit_tests {

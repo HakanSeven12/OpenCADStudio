@@ -992,30 +992,30 @@ fn start_refclose(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opt
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REFCLOSE"],
-    start: start_refclose,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["REFCLOSE"],
+    start_refclose
+));
 
 fn start_refclose_save(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.close_refedit(i, true);
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REFCLOSE_SAVE"],
-    start: start_refclose_save,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["REFCLOSE_SAVE"],
+    start_refclose_save
+));
 
 fn start_refclose_discard(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.close_refedit(i, false);
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REFCLOSE_DISCARD"],
-    start: start_refclose_discard,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["REFCLOSE_DISCARD"],
+    start_refclose_discard
+));
 
 fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1042,17 +1042,21 @@ fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(Task::none())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REFSET", "REFSET_ADD", "REFSET_REMOVE"],
-    start: start_refset,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["REFSET"],
+    start_refset
+));
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["REFSET_ADD", "REFSET_REMOVE"],
+    start_refset
+));
 
 fn start_refedit_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     Some(app.start_refedit(i, cmd == "-REFEDIT"))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["REFEDIT", "-REFEDIT"],
-    start: start_refedit_2,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["REFEDIT", "-REFEDIT"],
+    start_refedit_2
+));

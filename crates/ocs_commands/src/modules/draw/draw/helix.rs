@@ -579,7 +579,6 @@ mod tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["HELIX"],
-    start: || Box::new(HelixCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["HELIX"], || Box::new(
+    HelixCommand::new()
+)));

@@ -638,6 +638,7 @@ impl OpenCADStudio {
                 let panels = self.ribbon.custom_panels();
                 let suggestions = crate::ui::window::ribbon_customize::suggestions(
                     &state.draft,
+                    self.command_line.command_names,
                     &self.command_line.dynamic_commands,
                     &self.command_aliases,
                 );
@@ -2241,9 +2242,9 @@ impl OpenCADStudio {
         );
         // Commands the dispatcher can't run: not a registered command,
         // plugin command, alias, user command, or input action.
-        let valid: rustc_hash::FxHashSet<String> = crate::command::all_registered_command_names()
-            .into_iter()
-            .map(str::to_uppercase)
+        let valid: rustc_hash::FxHashSet<String> = crate::app::commands::command_names()
+            .iter()
+            .map(|name| name.to_uppercase())
             .chain(
                 self.command_line
                     .dynamic_commands
@@ -2280,6 +2281,7 @@ impl OpenCADStudio {
         let suggestions = suggest_row.map_or_else(Vec::new, |idx| {
             crate::ui::window::shortcuts::suggestions(
                 &self.shortcut_editor.shortcut_editor_rows[idx].1,
+                self.command_line.command_names,
                 &self.command_line.dynamic_commands,
                 &self.command_aliases,
             )
@@ -2334,9 +2336,9 @@ impl OpenCADStudio {
     /// Commands of the alias editor's rows the dispatcher can't run: not a
     /// registered command, plugin command, or input action.
     fn unknown_alias_commands(&self) -> rustc_hash::FxHashSet<String> {
-        let valid: rustc_hash::FxHashSet<String> = crate::command::all_registered_command_names()
-            .into_iter()
-            .map(str::to_uppercase)
+        let valid: rustc_hash::FxHashSet<String> = crate::app::commands::command_names()
+            .iter()
+            .map(|name| name.to_uppercase())
             .chain(
                 self.command_line
                     .dynamic_commands
@@ -2412,9 +2414,9 @@ impl OpenCADStudio {
             duplicate_rows(&self.alias_editor.alias_editor_rows, |alias| alias.trim().to_uppercase());
         // Commands the dispatcher can't run: not a registered command,
         // plugin command, or input action.
-        let valid: rustc_hash::FxHashSet<String> = crate::command::all_registered_command_names()
-            .into_iter()
-            .map(str::to_uppercase)
+        let valid: rustc_hash::FxHashSet<String> = crate::app::commands::command_names()
+            .iter()
+            .map(|name| name.to_uppercase())
             .chain(
                 self.command_line
                     .dynamic_commands

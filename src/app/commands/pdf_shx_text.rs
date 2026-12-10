@@ -356,7 +356,11 @@ fn start_pdf_shx_text_step(app: &mut OpenCADStudio, command_text: &str, i: usize
         .then(|| app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PDFSHXTEXT", APPLY, OPEN_SETTINGS, shx::RESUME, shx::SAVE_SETTINGS],
-    start: start_pdf_shx_text_step,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PDFSHXTEXT"],
+    start_pdf_shx_text_step
+));
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &[APPLY, OPEN_SETTINGS, shx::RESUME, shx::SAVE_SETTINGS],
+    start_pdf_shx_text_step
+));

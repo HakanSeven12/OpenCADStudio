@@ -56,7 +56,6 @@ impl CadCommand for IdCommand {
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["ID"] }); // IdCommand
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ID"],
-    start: || Box::new(IdCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["ID"], || Box::new(
+    IdCommand::new()
+)));

@@ -196,6 +196,28 @@ fn small(s: impl Into<String>) -> iced::widget::Text<'static> {
     text(s.into()).size(11)
 }
 
+/// [`field`] for a whole number: while enabled, the box shows the check of
+/// the shared number field.
+fn count_field<'a>(
+    value: &'a str,
+    enabled: bool,
+    on: impl Fn(String) -> Message + 'a,
+) -> Element<'a, Message> {
+    if !enabled {
+        return field(value, false, on);
+    }
+    crate::ui::style::panel_look::number_checked(
+        text_input("", value)
+            .size(11)
+            .padding([4, 8])
+            .width(Fill)
+            .on_input(on),
+        value,
+        crate::entities::entry::EntryKind::Count,
+        field_style,
+    )
+}
+
 fn field<'a>(value: &'a str, enabled: bool, on: impl Fn(String) -> Message + 'a) -> Element<'a, Message> {
     let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
     if enabled {
@@ -706,8 +728,8 @@ pub fn view_duplicate<'a>(state: &'a DuplicatePointWindow, sizing: crate::ui::mo
                         .padding([4, 8])
                         .width(Fill),
                 ),
-                labelled(t!("Add an offset from:").into_owned(), field(&state.offset, r == Resolution::AddOffset, |s| msg(PointToolMsg::Offset(s)))),
-                labelled(t!("Sequence from:").into_owned(), field(&state.sequence, r == Resolution::SequenceFrom, |s| msg(PointToolMsg::Sequence(s)))),
+                labelled(t!("Add an offset from:").into_owned(), count_field(&state.offset, r == Resolution::AddOffset, |s| msg(PointToolMsg::Offset(s)))),
+                labelled(t!("Sequence from:").into_owned(), count_field(&state.sequence, r == Resolution::SequenceFrom, |s| msg(PointToolMsg::Sequence(s)))),
             ]
             .spacing(8),
         ),

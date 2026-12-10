@@ -206,7 +206,8 @@ impl CloudRow {
     /// The distance typed: a positive number thins the points again, each
     /// octree node keeping its coarsest points.
     pub fn set_distance(&mut self, text: String) {
-        if let Some(d) = text.trim().parse::<f64>().ok().filter(|d| *d > 0.0) {
+        // A length in the drawing's unit (`50cm`).
+        if let Some(d) = crate::entities::common::parse_typed_length(&text).filter(|d| *d > 0.0) {
             let keep: Vec<usize> = self.nodes.iter().map(|n| n.kept(d)).collect();
             self.kept = std::sync::Arc::new(
                 self.points.iter().zip(self.ranks.iter()).filter(|(_, (node, rank))| keep.get(*node as usize).is_some_and(|k| (*rank as usize) < *k)).map(|(p, _)| *p).collect(),
@@ -485,6 +486,25 @@ fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Elem
     row![small(label).style(muted_style).width(Length::Fixed(120.0)), content.into()].spacing(8).align_y(iced::Center).into()
 }
 
+/// [`field`] for a number read as `kind`: the box shows the check of the
+/// shared number field.
+fn number_field<'a>(
+    value: &'a str,
+    on: fn(String) -> SurfaceDialogMsg,
+    kind: crate::entities::entry::EntryKind,
+) -> Element<'a, Message> {
+    crate::ui::style::panel_look::number_checked(
+        text_input("", value)
+            .size(11)
+            .padding([4, 8])
+            .width(Fill)
+            .on_input(move |s| msg(on(s))),
+        value,
+        kind,
+        field_style,
+    )
+}
+
 fn field<'a>(value: &'a str, on: Option<fn(String) -> SurfaceDialogMsg>) -> Element<'a, Message> {
     let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
     if let Some(on) = on {
@@ -624,7 +644,16 @@ fn cloud_rows<'a>(selection: &'a CloudSelection) -> Element<'a, Message> {
         rows = rows.push(
             row![
                 button(line).on_press(msg(SurfaceDialogMsg::CloudRowPick(k))).style(button_style(picked)).padding([2, 4]).width(Fill),
-                text_input("", &r.distance).size(11).padding([3, 6]).width(110).style(field_style).on_input(move |s| msg(SurfaceDialogMsg::CloudDistance(k, s))),
+                crate::ui::style::panel_look::number_checked(
+                    text_input("", &r.distance)
+                        .size(11)
+                        .padding([3, 6])
+                        .width(110)
+                        .on_input(move |s| msg(SurfaceDialogMsg::CloudDistance(k, s))),
+                    &r.distance,
+                    crate::entities::entry::LENGTH,
+                    field_style,
+                ),
             ]
             .spacing(8)
             .align_y(iced::Center),
@@ -702,9 +731,30 @@ pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal:
         body = body.push(card(
             t!("Grid parameters").into_owned(),
             column![
-                labelled(t!("Grid X-spacing").into_owned(), field(&state.grid_x, Some(SurfaceDialogMsg::GridX))),
-                labelled(t!("Grid Y-spacing").into_owned(), field(&state.grid_y, Some(SurfaceDialogMsg::GridY))),
-                labelled(t!("Orientation").into_owned(), field(&state.orientation, Some(SurfaceDialogMsg::Orientation))),
+                labelled(
+                    t!("Grid X-spacing").into_owned(),
+                    number_field(
+                        &state.grid_x,
+                        SurfaceDialogMsg::GridX,
+                        crate::entities::entry::LENGTH
+                    )
+                ),
+                labelled(
+                    t!("Grid Y-spacing").into_owned(),
+                    number_field(
+                        &state.grid_y,
+                        SurfaceDialogMsg::GridY,
+                        crate::entities::entry::LENGTH
+                    )
+                ),
+                labelled(
+                    t!("Orientation").into_owned(),
+                    number_field(
+                        &state.orientation,
+                        SurfaceDialogMsg::Orientation,
+                        crate::entities::entry::EntryKind::Angle
+                    )
+                ),
             ]
             .spacing(6),
         ));
@@ -715,10 +765,38 @@ pub fn view_create<'a>(state: &'a CreateSurfaceWindow, sizing: crate::ui::modal:
         body = body.push(card(
             t!("Volume surfaces").into_owned(),
             column![
-                labelled(t!("Base Surface").into_owned(), choice(picked(state.base, "<Base Surface>"), names.clone(), SurfaceDialogMsg::Base)),
-                labelled(t!("Comparison Surface").into_owned(), choice(picked(state.comparison, "<Comparison Surface>"), names, SurfaceDialogMsg::Comparison)),
-                labelled(t!("Cut Factor").into_owned(), field(&state.cut, Some(SurfaceDialogMsg::Cut))),
-                labelled(t!("Fill Factor").into_owned(), field(&state.fill, Some(SurfaceDialogMsg::Fill))),
+                labelled(
+                    t!("Base Surface").into_owned(),
+                    choice(
+                        picked(state.base, "<Base Surface>"),
+                        names.clone(),
+                        SurfaceDialogMsg::Base
+                    )
+                ),
+                labelled(
+                    t!("Comparison Surface").into_owned(),
+                    choice(
+                        picked(state.comparison, "<Comparison Surface>"),
+                        names,
+                        SurfaceDialogMsg::Comparison
+                    )
+                ),
+                labelled(
+                    t!("Cut Factor").into_owned(),
+                    number_field(
+                        &state.cut,
+                        SurfaceDialogMsg::Cut,
+                        crate::entities::entry::EntryKind::Scalar
+                    )
+                ),
+                labelled(
+                    t!("Fill Factor").into_owned(),
+                    number_field(
+                        &state.fill,
+                        SurfaceDialogMsg::Fill,
+                        crate::entities::entry::EntryKind::Scalar
+                    )
+                ),
             ]
             .spacing(6),
         ));
@@ -843,8 +921,22 @@ fn view_name<'a>(step: &'a NameStep, sizing: crate::ui::modal::ModalSizing) -> E
                 .padding([4, 8])
                 .width(Fill),
         ),
-        labelled(t!("Starting number").into_owned(), field(&step.start, Some(SurfaceDialogMsg::NameStart))),
-        labelled(t!("Increment value").into_owned(), field(&step.increment, Some(SurfaceDialogMsg::NameIncrement))),
+        labelled(
+            t!("Starting number").into_owned(),
+            number_field(
+                &step.start,
+                SurfaceDialogMsg::NameStart,
+                crate::entities::entry::EntryKind::Count
+            )
+        ),
+        labelled(
+            t!("Increment value").into_owned(),
+            number_field(
+                &step.increment,
+                SurfaceDialogMsg::NameIncrement,
+                crate::entities::entry::EntryKind::Count
+            )
+        ),
     ]
     .spacing(6);
     column![

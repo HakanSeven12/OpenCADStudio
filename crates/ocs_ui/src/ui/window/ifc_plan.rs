@@ -126,7 +126,8 @@ impl IfcPlanDialog {
     pub fn elevations(&self) -> Option<(f64, f64)> {
         let model = self.model.as_ref()?;
         let offset = self.cut_offset()?;
-        let depth: f64 = self.depth.replace(',', ".").parse().ok()?;
+        // The cut depth and height are lengths in the drawing's unit.
+        let depth = crate::entities::common::parse_typed_length(&self.depth)?;
         let choice = self.selected.as_ref()?;
         let base = if model.storeys.is_empty() {
             0.0
@@ -138,7 +139,7 @@ impl IfcPlanDialog {
     }
 
     pub fn cut_offset(&self) -> Option<f64> {
-        self.height.replace(',', ".").parse().ok()
+        crate::entities::common::parse_typed_length(&self.height)
     }
 }
 
@@ -161,14 +162,22 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     } else {
         storeys
     };
-    let height = text_input("1.2", &state.height)
-        .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Height(s))))
-        .style(field_style)
-        .padding([6, 8]);
-    let depth = text_input("1.5", &state.depth)
-        .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Depth(s))))
-        .style(field_style)
-        .padding([6, 8]);
+    let height = crate::ui::style::panel_look::number_checked(
+        text_input("1.2", &state.height)
+            .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Height(s))))
+            .padding([6, 8]),
+        &state.height,
+        crate::entities::entry::LENGTH,
+        field_style,
+    );
+    let depth = crate::ui::style::panel_look::number_checked(
+        text_input("1.5", &state.depth)
+            .on_input_maybe(editable.then_some(|s| msg(IfcPlanMsg::Depth(s))))
+            .padding([6, 8]),
+        &state.depth,
+        crate::entities::entry::LENGTH,
+        field_style,
+    );
 
     // A detached window is sized before the IFC load completes.
     let mut controls = column![
@@ -319,3 +328,27 @@ mod tests {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod ifc_warning_ui_tests;
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::IfcPlanDialog;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn the_cut_height_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let mut state = IfcPlanDialog::new("two-walls.ifc".into());
+        state.height = "120cm".into();
+        let cm = state.cut_offset();
+        state.height = "45d".into();
+        let angle = state.cut_offset();
+        set_unit_context(saved);
+        assert!((cm.expect("120cm reads") - 1.2).abs() < 1e-12);
+        assert_eq!(angle, None);
+    }
+}

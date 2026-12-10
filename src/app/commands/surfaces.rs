@@ -693,7 +693,11 @@ impl OpenCADStudio {
             M::NameOk => {
                 if let Some(w) = w {
                     if let Some(step) = w.name_step.clone() {
-                        match (step.start.trim().parse::<u64>(), step.increment.trim().parse::<u64>()) {
+                        // Whole numbers; arithmetic works (`=10*5`).
+                        match (
+                            crate::entities::common::parse_typed_count(&step.start).ok_or(()),
+                            crate::entities::common::parse_typed_count(&step.increment).ok_or(()),
+                        ) {
                             (Ok(start), Ok(increment)) if increment > 0 && !step.text.trim().is_empty() => {
                                 w.name = step.text;
                                 w.number_style = step.style;
@@ -890,14 +894,27 @@ impl OpenCADStudio {
         }
         // The grid's spacing, orientation (degrees in the window) and the
         // volume factors.
-        let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite());
-        let spacing = match (number(&w.grid_x), number(&w.grid_y)) {
+        // Spacings are lengths, the orientation is in degrees and the volume
+        // factors are factors.
+        let length =
+            |s: &str| crate::entities::common::parse_typed_length(s).filter(|v| v.is_finite());
+        let factor = |s: &str| {
+            crate::entities::entry::parse_entry(s, crate::entities::entry::EntryKind::Scalar)
+                .ok()
+                .filter(|v| v.is_finite())
+        };
+        let spacing = match (length(&w.grid_x), length(&w.grid_y)) {
             (Some(x), Some(y)) if x > 0.0 && y > 0.0 => document::types::Vector2::new(x, y),
             _ if w.kind.is_grid() => return fail(self, crate::t!("Error creating surface").into_owned()),
             _ => document::types::Vector2::new(1.0, 1.0),
         };
-        let orientation = number(&w.orientation).unwrap_or(0.0).to_radians();
-        let factors = (number(&w.cut).unwrap_or(1.0), number(&w.fill).unwrap_or(1.0));
+        let orientation = crate::entities::common::parse_typed_degrees(&w.orientation)
+            .unwrap_or(0.0)
+            .to_radians();
+        let factors = (
+            factor(&w.cut).unwrap_or(1.0),
+            factor(&w.fill).unwrap_or(1.0),
+        );
         let volume = |k: Option<usize>| k.and_then(|k| w.surfaces.get(k)).map(|s| Handle::new(s.1));
         let (base, comparison) = (volume(w.base), volume(w.comparison));
         let (name, counter) = self.next_surface_name(&w);

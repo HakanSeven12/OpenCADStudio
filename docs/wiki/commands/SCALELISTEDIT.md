@@ -24,5 +24,6 @@ You can type the whole request in one line, which suits scripts:
 - `SCALELISTEDIT DELETE FORCE 1:50` removes the scale even when annotative objects use it, and drops their representations at that scale.
 
 ## Notes
+- In the window, the paper units and the drawing units of a scale take arithmetic (`=1/4`), but not a unit name.
 - The current annotation scale cannot be deleted.
 - Adding or deleting a scale is one undo step.

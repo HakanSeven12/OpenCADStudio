@@ -13,7 +13,7 @@ ribbon: Annotate tab › Tables panel
    - **Start from data link** (pick a link; **Manage…** opens the data link manager)
    - **Start from data extraction**
 4. Under **Insertion behavior**, choose **Specify insertion point** or **Specify window**.
-5. Under **Column & row settings**, set **Columns**, **Column width**, **Data rows** and **Row height** (in lines).
+5. Under **Column & row settings**, set **Columns**, **Column width**, **Data rows** and **Row height** (in lines). The column width is a length in the drawing unit (`2cm`); the counts are whole numbers (`=2*3`). A box whose text does not read shows a red edge.
 6. Under **Set cell styles**, choose the cell style for the **First row**, **Second row** and **All other rows**.
 7. Click OK, then pick the insertion point, or the two corners of the window.
 

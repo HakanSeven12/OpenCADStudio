@@ -29,6 +29,7 @@ ribbon: Insert tab › Data panel
 **All** lists every field.
 
 ## Notes
+- The **Conversion factor** under the additional format takes arithmetic (`=1/25.4`), but not a unit name; the field keeps the number it reads as.
 - For an **Object** field, click **Select object** in the dialog, pick the object in the drawing, then choose the property to show.
 - For a **Formula** field, the **Average**, **Sum**, **Count** and **Cell** buttons let you pick a cell or a range of cells in a table.
 - The text is placed in the current text style.

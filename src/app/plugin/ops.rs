@@ -170,9 +170,14 @@ pub(crate) fn declared_commands_of(
     let from_process = from_process.or_else(|| {
         crate::plugin::writes::test_declarations(plugin_id).and_then(|text| {
             serde_json::from_str::<serde_json::Value>(text).ok().map(|json| {
-                ops::parse_declared_commands(&json, &|id| {
-                    crate::plugin::kinds::find_kind(id).is_some()
-                })
+                ocs_plugin_api::ops::parse_declared_commands(
+                    &json,
+                    &ocs_plugin_api::ops::DeclaredCommandGate::host(
+                        ocs_plugin_api::manifest::API_VERSION,
+                        &|id| crate::plugin::kinds::find_kind(id).is_some(),
+                        &crate::plugin::kinds::recipe_field_fact,
+                    ),
+                )
                 .0
             })
         })
@@ -222,9 +227,14 @@ pub(crate) fn declared_commands_all(
             continue;
         }
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(text) {
-            let (commands, _) = ops::parse_declared_commands(&json, &|id| {
-                crate::plugin::kinds::find_kind(id).is_some()
-            });
+            let (commands, _) = ocs_plugin_api::ops::parse_declared_commands(
+                &json,
+                &ocs_plugin_api::ops::DeclaredCommandGate::host(
+                    ocs_plugin_api::manifest::API_VERSION,
+                    &|id| crate::plugin::kinds::find_kind(id).is_some(),
+                    &crate::plugin::kinds::recipe_field_fact,
+                ),
+            );
             if !commands.is_empty() {
                 plugins.push((plugin_id, commands));
             }

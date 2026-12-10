@@ -564,7 +564,7 @@ pub static PLUGIN_PANEL_ACTION: OpDef = OpDef {
 
 pub static PLUGIN_COMMAND: OpDef = OpDef {
     name: "plugin_command",
-    doc: "Run one declared HostOp command of a loaded plugin (api v47): the arguments are validated against the command's schema, the operation runs under the declaring plugin's identity (its write capabilities apply) inside the command's undo step. A Command kind is refused - the plugin carries it out itself through the dispatch (op run). List what is declared with plugin_commands.",
+    doc: "Run one declared command of a loaded plugin: HostOp (api v47) runs the operation it names; Recipe (api v54) runs the recipe the command carries - the host resolves the steps itself, the plugin process takes no part - both under the declaring plugin's identity (its write capabilities apply) inside the command's undo step, validated against the command's schema. A Command kind is refused - the plugin carries it out itself through the dispatch (op run). List what is declared with plugin_commands.",
     batchable: false,
     params: &[
         req("plugin_id", Ty::Str, "Id of the plugin that declares the command."),

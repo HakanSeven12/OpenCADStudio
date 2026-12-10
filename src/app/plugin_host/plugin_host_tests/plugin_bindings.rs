@@ -39,9 +39,14 @@ fn installed_tab() -> ocs_plugin_api::ribbon::owned::SharedCadModule {
     let json =
         serde_json::from_str::<serde_json::Value>(TEST_BINDING_DECLARATIONS).unwrap();
     let (commands, problems) =
-        ocs_plugin_api::ops::parse_declared_commands(&json, &|id| {
-            crate::plugin::kinds::find_kind(id).is_some()
-        });
+        ocs_plugin_api::ops::parse_declared_commands(
+            &json,
+            &ocs_plugin_api::ops::DeclaredCommandGate::host(
+                ocs_plugin_api::manifest::API_VERSION,
+                &|id| crate::plugin::kinds::find_kind(id).is_some(),
+                &crate::plugin::kinds::recipe_field_fact,
+            ),
+        );
     assert!(problems.is_empty(), "{problems:?}");
     let (title, groups) = ocs_plugin_api::ribbon::owned::declared_commands_tab(
         "test.commands.plugin",

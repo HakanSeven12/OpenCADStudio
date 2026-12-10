@@ -720,6 +720,7 @@ impl PluginProcess {
         notification_handler: NotificationHandler,
         expected_plugin_id: Option<&str>,
         known_kind: &dyn Fn(&str) -> bool,
+        field_catalog: &dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact,
     ) -> Result<Self, PluginError> {
         let socket_name = generate_socket_name();
         let socket_name_ref: interprocess::local_socket::Name = socket_name
@@ -958,10 +959,20 @@ impl PluginProcess {
             // record-write gate reports its problems through — and never
             // stops the other commands or the plugin. `known_kind` is the
             // host's kind registry: an `applies_to` naming an unserved kind
-            // drops its command the same way.
+            // drops its command the same way, and the field catalog the
+            // caller names checks every path a recipe step names (S04).
             let (parsed_commands, command_problems) = declarations_json
                 .as_ref()
-                .map(|json| crate::ops::parse_declared_commands(json, known_kind))
+                .map(|json| {
+                    crate::ops::parse_declared_commands(
+                        json,
+                        &crate::ops::DeclaredCommandGate::host(
+                            manifest.api_version,
+                            known_kind,
+                            field_catalog,
+                        ),
+                    )
+                })
                 .unwrap_or_else(|| (Vec::new(), Vec::new()));
             for problem in &command_problems {
                 host.push_error(&format!(
@@ -2682,6 +2693,7 @@ mod timeout_tests {
             Arc::new(|_, _, _| {}),
             None,
             &|_| true,
+            &|_, _| crate::recipe::RecipeFieldFact::UNLISTED,
         );
         let elapsed = start.elapsed();
 

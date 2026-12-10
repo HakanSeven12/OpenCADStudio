@@ -1698,6 +1698,7 @@ impl OpenCADStudio {
                             "size": binding.size.as_str(),
                         })),
                         "quad": command.quad,
+                        "recipe_steps": command.recipe.as_ref().map(|recipe| recipe.len()),
                     })
                 })
             })
@@ -1705,8 +1706,10 @@ impl OpenCADStudio {
         json!({
             "ok": true,
             "commands": commands,
-            "next": "Run a declared HostOp command with plugin_command (plugin_id, command, \
-                     args). A Command kind runs through the plugin dispatch (op run).",
+            "next": "Run a declared HostOp or Recipe command with plugin_command \
+                     (plugin_id, command, args); a Recipe run's steps are the host's own, \
+                     the listing names them by count. A Command kind runs through the \
+                     plugin dispatch (op run).",
         })
     }
 
@@ -1734,7 +1737,7 @@ impl OpenCADStudio {
             Ok(command) => command,
             Err(reason) => return err(format!("{OP}: {reason}")),
         };
-        if command.op.is_none() {
+        if command.op.is_none() && command.kind != ocs_plugin_api::ops::DeclaredCommandKind::Recipe {
             return err(format!(
                 "{OP}: command {command_id:?} is a Command kind the plugin carries out \
                  itself; send it through the existing dispatch: \
@@ -1899,6 +1902,39 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            ocs_plugin_api::ops::DeclaredCommandKind::Recipe => {
+                // The host runs the recipe itself (API v54, S04): no op id
+                // rides it and no arguments the route carries — the
+                // schema-validated `{}` is the recipe's argumentless form,
+                // so a recipe that references arguments refuses with the
+                // schema's own per-field reasons. The run answers through
+                // the same core route; a refusal's reasons reach the
+                // command line with the step that carries them.
+                let result = self.plugin_command_run_core(&plugin_id, &command, json!({}));
+                if result["ok"] != true {
+                    let from_items = || {
+                        result["results"].as_array().and_then(|results| {
+                            results.iter().find_map(|result| {
+                                result["message"].as_str().map(|message| {
+                                    format!(
+                                        "{}: {}",
+                                        result["code"].as_str().unwrap_or("?"),
+                                        message
+                                    )
+                                })
+                            })
+                        })
+                    };
+                    let error = match result["error"].as_str() {
+                        Some(error) => Some(error.to_owned()),
+                        None => from_items(),
+                    };
+                    if let Some(error) = error {
+                        self.command_line.push_error(crate::tf!("{error}").as_ref());
+                    }
+                }
+                Task::none()
+            }
         }
     }
 
@@ -1915,10 +1951,81 @@ impl OpenCADStudio {
     ) -> Value {
         const OP: &str = "plugin_command";
         let Some(op_id) = command.op.as_deref() else {
-            return err(format!(
-                "{OP}: command {:?} is a Command kind the plugin carries out itself",
-                command.id
-            ));
+            let recipe = match command.recipe.as_ref() {
+                Some(recipe) => recipe,
+                None => {
+                    return err(format!(
+                        "{OP}: command {:?} carries no op and no recipe",
+                        command.id
+                    ));
+                }
+            };
+            // (S04) The recipe's own run: the arguments against the
+            // command's schema, then the recipe's steps under the declaring
+            // plugin's identity, in the undo step the command's undo label
+            // names. One item answers for the whole run.
+            if let Some(schema) = &command.input_schema {
+                if let Err(reason) =
+                    crate::plugin::ops::validate_command_arguments(&command.id, schema, &args)
+                {
+                    return err(format!("{OP}: {reason}"));
+                }
+            }
+            let tab = self.active_tab;
+            let mut session = crate::app::plugin_host::HostSession::new(self, tab);
+            let mut context = crate::plugin::ops::OpContext {
+                plugin_id,
+                session: &mut session,
+            };
+            let recipe = recipe.clone();
+            let response = match crate::plugin::recipes::run_recipe(&mut context, command, &args) {
+                Ok(response) => response,
+                Err(message) => return err(format!("{OP}: {message}")),
+            };
+            let mut results = Vec::with_capacity(response.results.len());
+            let mut refused = 0usize;
+            for result in &response.results {
+                match &result.outcome {
+                    ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } => {
+                        results.push(json!({
+                            "item_id": result.item_id,
+                            "outcome": "applied",
+                            "summary": serde_json::from_str::<Value>(summary_json.as_str())
+                                .unwrap_or(Value::Null),
+                        }));
+                    }
+                    ocs_plugin_api::ops::OpItemOutcome::Rejected {
+                        code,
+                        message,
+                        field_errors,
+                    } => {
+                        refused += 1;
+                        results.push(json!({
+                            "item_id": result.item_id,
+                            "outcome": "rejected",
+                            "code": code,
+                            "message": message,
+                            "field_errors": field_errors.iter().map(|error| json!({
+                                "path": error.path,
+                                "code": error.code,
+                                "message": error.message,
+                            })).collect::<Vec<Value>>(),
+                        }));
+                    }
+                }
+            }
+            drop(session);
+            let _ = recipe;
+            return json!({
+                "ok": refused == 0 && !results.is_empty(),
+                "plugin": plugin_id,
+                "command": command.id,
+                "results": results,
+                "undo_step": response.undo_step.as_ref().map(|step| json!({
+                    "step_id": step.step_id,
+                    "label": step.label,
+                })),
+            });
         };
         if let Some(schema) = &command.input_schema {
             if let Err(reason) =

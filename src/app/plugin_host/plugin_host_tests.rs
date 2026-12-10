@@ -739,6 +739,7 @@ fn run_mesh_lifecycle(case: &MeshCase) {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1689,6 +1690,7 @@ fn audit_python_ole2frame_creation_rules_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -1835,6 +1837,7 @@ fn audit_python_viewport_ids_and_scale_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dispatch = |host: &mut HostSession<'_>, command: &str| {
@@ -2060,6 +2063,7 @@ fn modify_wrappers_audit_body() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let dir = std::env::temp_dir();
@@ -2470,6 +2474,7 @@ fn audit_python_nested_input_is_validated_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let script = std::env::temp_dir().join(format!("ocs_nested_{}.py", std::process::id()));
@@ -2671,6 +2676,7 @@ fn audit_python_raster_image_definition_linkage_over_real_ipc() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .unwrap();
     let script = dir.join(format!("ocs_link_{}.py", std::process::id()));
@@ -2817,6 +2823,7 @@ fn staged_python_point_pick_and_cancel_over_real_ipc() {
                 crate::plugin::v4_support::notification_handler(),
                 None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
             )
             .expect("spawn staged Python plugin"),
         )
@@ -2989,6 +2996,7 @@ else:
                 crate::plugin::v4_support::notification_handler(),
                 None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
             )
             .expect("spawn staged Python plugin"),
         )
@@ -3167,6 +3175,7 @@ fn staged_python_tabs_isolate_tokens_and_notifications() {
                 crate::plugin::v4_support::notification_handler(),
                 None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
             )
             .expect("spawn staged Python plugin"),
         )
@@ -5501,6 +5510,7 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
         crate::plugin::v4_support::notification_handler(),
         None,
         &crate::plugin::external::plugin_kind_check,
+        &crate::plugin::external::plugin_field_catalog,
     )
     .expect("spawn bundled opencad.lisp_and_ide runner");
 
@@ -11836,7 +11846,10 @@ fn declared_schema_limits_agree_between_the_load_parse_and_the_run_check() {
     // The two decisions for one schema: the load parse keeps or drops the
     // command, the host's limit check passes or refuses the schema.
     let decisions = |schema: &serde_json::Value| {
-        let (commands, problems) = parse_declared_commands(&declarations_of(schema), &|_| true);
+        let (commands, problems) = parse_declared_commands(
+            &declarations_of(schema),
+            &gate_only(),
+        );
         let load = if commands.len() == 1 {
             assert!(problems.is_empty(), "{problems:?}");
             true
@@ -11913,6 +11926,13 @@ fn declared_schema_limits_agree_between_the_load_parse_and_the_run_check() {
     );
 }
 
+/// A parse gate that serves every kind, beside no field catalog: the
+/// S07-shaped parse the older tests use.
+fn gate_only() -> ocs_plugin_api::ops::DeclaredCommandGate<'static> {
+    let known: &'static (dyn Fn(&str) -> bool + Send + Sync) = &|_: &str| true;
+    ocs_plugin_api::ops::DeclaredCommandGate::kinds_only(ocs_plugin_api::manifest::API_VERSION, known)
+}
+
 /// Declared commands whose text carries `é`, `ä` and an emoji: the same
 /// declarations stand in for a parsed process at every leg (the load
 /// parse, the bridge list, the bridge run).
@@ -11937,7 +11957,7 @@ fn declared_command_parse_keeps_multi_byte_text_and_counts_characters() {
     use ocs_plugin_api::ops::{MAX_OP_ID_LEN, parse_declared_commands};
     let (commands, problems) = parse_declared_commands(
         &serde_json::from_str::<serde_json::Value>(TEST_MULTIBYTE_DECLARATIONS).unwrap(),
-        &|_| true,
+        &gate_only(),
     );
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(commands.len(), 1);
@@ -11952,12 +11972,16 @@ fn declared_command_parse_keeps_multi_byte_text_and_counts_characters() {
                             "undo_label": "U" } ]
         })
     };
-    let (commands, problems) =
-        parse_declared_commands(&declaration_of("ä".repeat(MAX_OP_ID_LEN)), &|_| true);
+    let (commands, problems) = parse_declared_commands(
+        &declaration_of("ä".repeat(MAX_OP_ID_LEN)),
+        &gate_only(),
+    );
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(commands[0].id, "ä".repeat(MAX_OP_ID_LEN));
-    let (commands, problems) =
-        parse_declared_commands(&declaration_of("ä".repeat(MAX_OP_ID_LEN + 1)), &|_| true);
+    let (commands, problems) = parse_declared_commands(
+        &declaration_of("ä".repeat(MAX_OP_ID_LEN + 1)),
+        &gate_only(),
+    );
     assert!(commands.is_empty());
     assert!(
         problems[0].contains("longer than 128 characters"),
@@ -12140,7 +12164,7 @@ fn op_invoke_commands_read_bounds_an_answer_that_would_exceed_the_response_cap()
     // The premise: the big plugin's full answer does not fit the frame.
     let (big_commands, problems) = ocs_plugin_api::ops::parse_declared_commands(
         &serde_json::from_str::<serde_json::Value>(big).unwrap(),
-        &|_| true,
+        &gate_only(),
     );
     assert!(problems.is_empty(), "{problems:?}");
     let full = ocs_plugin_api::ops::commands_response(

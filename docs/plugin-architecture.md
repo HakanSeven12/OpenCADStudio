@@ -1071,8 +1071,10 @@ shown by the host is **not** part of release 1.
 ### Declared commands and bindings
 
 A plugin declares up to 256 commands with the keys `id`, `title`, `kind`
-(`Command` or `HostOp`), `op` (HostOp only: the operation it runs),
-`input_schema` (HostOp: an object schema of its arguments) and `undo_label`;
+(`Command`, `HostOp` or — API v54 — `Recipe`), `op` (HostOp only: the
+operation it runs), `input_schema` (HostOp and Recipe: an object schema of
+its arguments), `recipe` (Recipe only: the dialect's plan the host runs,
+see "The recipe dialect (API v54)") and `undo_label`;
 the placement keys `applies_to`, `ribbon` and `quad` say where the host places
 and enables the command.
 An id is at most 128 characters and one visible word; title and undo label at
@@ -1147,8 +1149,69 @@ command; `entity.stage_discard@1` discards it earlier. Staging touches no
 document data and lands no undo step; an applied stage answer carries no
 internal field.
 
-### Known limits of release 1
+### The recipe dialect (API v54)
 
+A plugin may now declare a command whose kind is `Recipe`. It carries no
+operation id; it carries a `recipe` — a plan the host runs on resident data
+while the plugin process takes no part. This description carries what the
+host serves today: the kinds' catalogs name the paths a recipe can write,
+and the alignment kind is read-only in this version — the example is the
+point group's member list, the one collection a recipe's writes land
+through today:
+
+```json
+{ "id": "cvifc.group.members", "title": "Set group members", "kind": "Recipe",
+  "input_schema": { "type": "object", "properties": {
+      "group": { "type": "string" }, "group_rev": { "type": "integer" },
+      "members": { "type": "array", "items": { "type": "integer" } } } },
+  "recipe": { "dialect": "recipe@1", "steps": [
+    { "op": "Set", "kind": "point_group", "ref": "$args.group",
+      "expected_rev": "$args.group_rev", "path": "/civil/point_numbers",
+      "value": "$args.members" } ] },
+  "undo_label": "Set group members", "applies_to": ["point_group"] }
+```
+
+The steps are `Set` (a whole-field set), `SetWhere`, `InsertRows`,
+`RemoveRows`, `Create` and `Delete`. Values are literals, argument
+references (`$args.NAME`), and references to the declared result of an
+earlier step (`$steps.N.ref`, `.kind`, `.rev` — only a `Create` step
+declares one, and a created object addresses no selector). A recipe
+addresses only objects passed in as arguments or produced by an earlier
+step; a literal handle addresses nothing. Caps: 256 steps, 64 KiB of
+recipe source, and a per-step affected-row cap of 10,000 that a declared
+`row_cap` may only lower.
+
+The registration checks the plan at load beside the host's own field
+catalog: the kinds a step names (and, for a delete, the kind of the object
+its reference resolves to at run time), the `entity.write.<kind>@1`
+capabilities the declarations must list, and every path the steps name — a
+host-assigned field, an unknown path, and a field or collection the catalog
+marks read-only are refused at registration and refused again at run time.
+
+The run turns each step into the same registry request a direct op serves
+(`entity.update@1`, `entity.create@1`, `entity.delete@1`), under the
+declaring plugin's identity, inside the one undo step the command's
+`undo_label` names, and rolls the whole recipe back when any step refuses
+or fails — nothing of it is written. Every existing-object step holds to
+the pre-recipe revision: a document that moved since the arguments were
+read refuses the whole run with `Conflict`. Selectors resolve once, at
+that revision, so a later step's own membership does not turn on an
+earlier step's inserted or removed rows.
+
+One recipe run answers one item — `steps`, `applied` and the drawing
+revision, or the refusal with the step that carried it — so a recipe over
+a station range of a 255-element alignment answers within 4 KiB, whatever
+it wrote. The bridge's `plugin_command` reaches a recipe by manifest id
+and command id.
+
+### Known limits of this release
+
+- The alignment kind is read-only and the change op serves whole-field sets
+  of the kinds it serves, so a recipe's row-form step resolves its rows and
+  then serves only through a collection whose write route this version
+  carries (the point group's member list); the rest refuse with the op's own
+  answer, and the rungs that serve row collections widen the same recipes
+  without changing the dialect.
 - Only the civil kinds are served; the delete op refuses a kind it does not
   serve by name. `alignment.adjust_gradient@1` does not exist: the host has
   no function for it yet.

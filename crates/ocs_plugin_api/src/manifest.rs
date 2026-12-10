@@ -309,7 +309,18 @@
 /// declaring v53. It also appends `HostNotification::EntityActivated` and
 /// `TableOperation::LayoutSetPlotSettings` (a layout's page setup from its
 /// PLOTSETTINGS groups).
-pub const API_VERSION: u32 = 53;
+///
+/// v54 (stage S04) appends the recipe dialect one declared command of the
+/// new `DeclaredCommandKind::Recipe` carries (the manifest additions are
+/// gated on the new major): the commands' declarations read the `recipe`
+/// key, whose source the host parses and validates at spawn — the dialect's
+/// own limits, the kinds and the `entity.write.<kind>@1` capabilities beside
+/// it, and every path the steps name against the host's field catalog, which
+/// the load passes beside the kind check a v47 declaration already ran. A
+/// v53 plugin's declarations carry no `recipe` key, so nothing of its own
+/// changes; the host refuses a recipe command at spawn with the major it
+/// waits for.
+pub const API_VERSION: u32 = 54;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -760,3 +760,33 @@ impl LinetypeManager {
         None
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::LinetypeDraft;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn an_element_is_a_length_and_a_scale_is_a_factor() {
+        let saved = unit_context();
+        // A millimetre drawing.
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let mut draft = LinetypeDraft::default();
+        draft.set_pattern([1.0, -1.0]);
+        draft.rows[0].length = "1cm".to_owned();
+        draft.rows[1].length = "=1/4".to_owned();
+        let pattern = draft.pattern();
+        draft.ltscale = "=1/2".to_owned();
+        draft.celtscale = "2".to_owned();
+        let scales = draft.scales();
+        draft.celtscale = "2m".to_owned();
+        let refused = draft.scales();
+        set_unit_context(saved);
+        assert_eq!(pattern, Some(vec![10.0, -0.25]));
+        assert_eq!(scales, Some((0.5, 2.0)));
+        assert_eq!(refused, None, "a scale of 2m is refused");
+    }
+}

@@ -656,6 +656,10 @@ harness = false
 name = "highlight_wire_counts"
 harness = false
 
+[[bench]]
+name = "preview_transform_identity"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

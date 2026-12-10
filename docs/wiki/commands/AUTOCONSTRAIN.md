@@ -17,6 +17,6 @@ The command line reports how many constraints were applied to how many objects. 
 
 ## Notes
 - The constraint types that can be inferred are coincident, collinear, parallel, perpendicular, tangent, concentric, horizontal, vertical and equal. Equal is off by default.
-- By default, tangent objects must share a point and perpendicular objects must intersect to be constrained. The default distance tolerance is 0.05 and the angle tolerance is 1 degree.
+- By default, tangent objects must share a point and perpendicular objects must intersect to be constrained. The default distance tolerance is 0.05 and the angle tolerance is 1 degree. The distance tolerance is a length in the drawing unit (`1cm`); the angle tolerance is in degrees, whatever the angle unit, and an angle unit name converts.
 - If no relation is found, nothing is added and the command line reports 0 constraints.
 - All constraints added in one run are one undo step.

@@ -1441,14 +1441,27 @@ impl OpenCADStudio {
             // the cursor (a circle quadrant is rebuilt at the new radius on its
             // own axis), and rebasing it would drop the cursor offset (#3187).
             let document = &self.tabs[i].scene.session.document;
+            // edit_operand materializes the history tree and clones the
+            // operation per call; grips of one solid are consecutive, so
+            // memoize the last handle's verdict (document is unchanged here).
+            let mut last_history: Option<(document::Handle, bool)> = None;
             let refreshed_targets: Vec<_> = self.tabs[i]
                 .selected_grip_handles
                 .iter()
                 .copied()
                 .zip(self.tabs[i].selected_grips.iter())
-                .filter(|(handle, _)| {
-                    crate::scene::model::solid_history::edit_operand(document, *handle).is_some()
-                        || document.solid_history_operation(*handle).is_some()
+                .filter(|(handle, _)| match last_history {
+                    Some((last, verdict)) if last == *handle => verdict,
+                    _ => {
+                        let verdict = crate::scene::model::solid_history::edit_operand(
+                            document,
+                            *handle,
+                        )
+                        .is_some()
+                            || document.solid_history_operation(*handle).is_some();
+                        last_history = Some((*handle, verdict));
+                        verdict
+                    }
                 })
                 .map(|(handle, grip)| ((handle, grip.id), grip.world))
                 .collect();

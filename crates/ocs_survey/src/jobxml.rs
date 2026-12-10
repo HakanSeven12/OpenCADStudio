@@ -18,6 +18,9 @@ use crate::model::{Attribute, Feature, PointSource, Precision, SurveyJob, Survey
 use roxmltree::Node;
 use std::collections::HashMap;
 
+mod raw;
+pub use raw::read_observations;
+
 /// Why a file could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadError {
@@ -123,6 +126,13 @@ pub fn read(text: &str) -> Result<SurveyJob, ReadError> {
                 time_stamp: record_node
                     .and_then(|r| r.attribute("TimeStamp"))
                     .map(str::to_string),
+                geodetic: child(point, "WGS84").and_then(|w| {
+                    Some(crate::observations::Geodetic {
+                        latitude: number(w, "Latitude")?,
+                        longitude: number(w, "Longitude")?,
+                        height: number(w, "Height"),
+                    })
+                }),
             },
         ));
     }

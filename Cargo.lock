@@ -65,6 +65,7 @@ dependencies = [
  "ocs_save",
  "ocs_session",
  "ocs_solid",
+ "ocs_survey",
  "ocs_ui",
  "open",
  "opencaddocument",
@@ -5208,6 +5209,13 @@ dependencies = [
  "solidcore-record",
  "solidcore-step",
  "solidcore-tess",
+]
+
+[[package]]
+name = "ocs_survey"
+version = "0.1.0"
+dependencies = [
+ "roxmltree 0.21.2",
 ]
 
 [[package]]

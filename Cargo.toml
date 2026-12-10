@@ -627,6 +627,11 @@ harness = false
 [[bench]]
 name = "resident_tess_order"
 harness = false
+
+[[bench]]
+name = "highlight_classify_capacity"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -5919,8 +5919,8 @@ const HALO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The highlight overlay (`mask`, the highlighted objects in their
 /// highlight colour) and the full-size textures the halo is found in: the
-/// nearest highlight per row (`rows`) and the halo itself (`halo`). Each `_input` bind group lets the next pass read
-/// its texture; `glow_input` gives the composite the halo and the mask.
+/// nearest highlight per row (`rows`) and the halo itself (`halo`). Each
+/// `_input` bind group lets the next pass read its texture; `glow_input` gives the composite the halo and the mask.
 struct HaloTargets {
     mask: wgpu::TextureView,
     rows: wgpu::TextureView,

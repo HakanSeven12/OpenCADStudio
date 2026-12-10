@@ -561,7 +561,9 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
     }
 
     /// The solved lines and their measures while Accept result asks
-    /// (sizes in screen pixels, measured).
+    /// (sizes in device pixels, measured at two zooms: they keep their
+    /// screen size). The measures draw under the solution's red lines except
+    /// the blue ones, which draw over them; bands end square.
     fn persistent_preview_wires(&self) -> Vec<crate::scene::model::wire_model::WireModel> {
         use crate::scene::model::wire_model::WireModel;
         if self.step != Step::Accept || self.preview.is_empty() {
@@ -569,7 +571,7 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
         }
         let gap = [f64::NAN; 3];
         let pt = |v: DVec3| [v.x, v.y, v.z];
-        let wire = |name: &str, runs: Vec<Vec<DVec3>>, rgb: [f32; 3], width: f32| {
+        let runs_of = |runs: Vec<Vec<DVec3>>| {
             let mut points = Vec::new();
             for run in runs {
                 if !points.is_empty() {
@@ -577,55 +579,78 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
                 }
                 points.extend(run.into_iter().map(pt));
             }
-            let mut w = WireModel::solid_f64(name.into(), points, [rgb[0], rgb[1], rgb[2], 1.0], false);
+            points
+        };
+        let rgba = |rgb: [f32; 3]| [rgb[0], rgb[1], rgb[2], 1.0];
+        let wire = |name: &str, runs: Vec<Vec<DVec3>>, rgb: [f32; 3], width: f32| {
+            let mut w = WireModel::solid_f64(name.into(), runs_of(runs), rgba(rgb), false);
             w.set_fixed_screen_width(width);
+            w
+        };
+        // Without a view scale, a hundredth of the solution's extent.
+        let logical = if self.world_per_pixel > 0.0 {
+            self.world_per_pixel
+        } else {
+            self.preview.iter().map(|[a, b]| a.distance(*b)).fold(0.0, f64::max) / 1000.0
+        };
+        // One device pixel in drawing units.
+        let scale = f64::from(crate::scene::view::device_scale());
+        let px = if scale.is_finite() && scale >= 1.0 { logical / scale } else { logical };
+        // A band with square ends, 6 px wide once its edges are smoothed.
+        let band = |name: &str, runs: Vec<Vec<DVec3>>, rgb: [f32; 3]| {
+            let mut w = WireModel::solid_f64(name.into(), runs_of(runs), rgba(rgb), false);
+            w.world_width = (5.2 * px) as f32;
             w
         };
         const BLUE: [f32; 3] = [0.0, 0.0, 1.0];
         const GREEN: [f32; 3] = [95.0 / 255.0, 127.0 / 255.0, 0.0];
         const YELLOW: [f32; 3] = [1.0, 191.0 / 255.0, 0.0];
-        let mut wires = vec![wire("parcel_layout_solution", self.preview.iter().map(|l| l.to_vec()).collect(), [1.0, 0.0, 0.0], 5.0)];
-        // Without a view scale, a hundredth of the solution's extent.
-        let px = if self.world_per_pixel > 0.0 {
-            self.world_per_pixel
-        } else {
-            self.preview.iter().map(|[a, b]| a.distance(*b)).fold(0.0, f64::max) / 1000.0
-        };
-        let (mut lines, mut heads, mut checks, mut ends) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        // An arrowhead 16 px long and 12 px wide.
+        // An arrowhead 20 px long and 15 wide, its tip 3.5 px short of the
+        // point it shows.
+        const TIP: f64 = 3.5;
+        const HEAD: f64 = 20.0;
         let head = |tip: DVec3, d: DVec3| {
             let d = d.normalize_or_zero();
             let n = DVec3::new(-d.y, d.x, 0.0);
-            let base = tip - d * 16.0 * px;
-            vec![tip, base + n * 6.0 * px, base - n * 6.0 * px, tip]
+            let tip = tip - d * TIP * px;
+            let base = tip - d * HEAD * px;
+            vec![tip, base + n * 7.5 * px, base - n * 7.5 * px, tip]
         };
+        // Where a line ends: at the base of its end's arrowhead.
+        let short = |a: DVec3, b: DVec3| b - (b - a).normalize_or_zero() * (TIP + HEAD) * px;
+        let (mut lines, mut heads, mut checks, mut ring, mut chevron) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for m in &self.marks {
             match *m {
-                LayoutMark::Line(a, b) => lines.push(vec![a, b]),
-                LayoutMark::Shaft(a, b) => lines.push(vec![a, b - (b - a).normalize_or_zero() * 16.0 * px]),
-                LayoutMark::Arrow(tip, d) => {
-                    // The line stops at the arrowhead's base.
-                    heads.push(head(tip, d));
-                }
+                LayoutMark::Line(a, b) | LayoutMark::Shaft(a, b) => lines.push(vec![a, short(a, b)]),
+                LayoutMark::Arrow(tip, d) => heads.push(head(tip, d)),
+                // A 9 px box from the arrowhead's base.
                 LayoutMark::Check(tip, d) => {
                     let d = d.normalize_or_zero();
-                    let base = tip - d * 16.0 * px;
-                    checks.push(vec![base, base + d * 7.0 * px]);
+                    let base = tip - d * (TIP + HEAD) * px;
+                    checks.push(vec![base, base + d * 9.0 * px]);
                 }
-                LayoutMark::Start(c) => ends.push((0..=24).map(|k| c + glam::DVec2::from_angle(k as f64 * std::f64::consts::TAU / 24.0).extend(0.0) * 7.0 * px).collect()),
-                LayoutMark::End(tip, d) => {
+                // A ring 6 px thick around 8 px.
+                LayoutMark::Start(c) => ring.push((0..=48).map(|k| c + glam::DVec2::from_angle(k as f64 * std::f64::consts::TAU / 48.0).extend(0.0) * 8.0 * px).collect()),
+                // Two arms 19 px long, 6 thick, 30 degrees off the direction,
+                // meeting 3.5 px short of the end.
+                LayoutMark::End(end, d) => {
                     let d = d.normalize_or_zero();
-                    let n = DVec3::new(-d.y, d.x, 0.0);
-                    let back = tip - d * 12.0 * px;
-                    ends.push(vec![back + n * 8.0 * px, tip, back - n * 8.0 * px]);
+                    let tip = end - d * TIP * px;
+                    for side in [-1.0, 1.0] {
+                        let arm = glam::DVec2::from_angle(side * std::f64::consts::FRAC_PI_6).rotate(d.truncate()).extend(0.0);
+                        chevron.push(vec![tip - arm * 19.0 * px, tip]);
+                    }
                 }
             }
         }
-        wires.push(wire("parcel_layout_measures", lines, BLUE, 4.5));
-        wires.push(wire("parcel_layout_heads", heads, BLUE, 1.2));
-        wires.push(wire("parcel_layout_checks", checks, GREEN, 5.0));
-        wires.push(wire("parcel_layout_frontage", ends, YELLOW, 3.0));
-        wires
+        vec![
+            band("parcel_layout_frontage_start", ring, YELLOW),
+            band("parcel_layout_frontage_end", chevron, YELLOW),
+            wire("parcel_layout_solution", self.preview.iter().map(|l| l.to_vec()).collect(), [1.0, 0.0, 0.0], 5.0),
+            band("parcel_layout_measures", lines, BLUE),
+            band("parcel_layout_checks", checks, GREEN),
+            wire("parcel_layout_heads", heads, BLUE, 1.2),
+        ]
     }
 }
 

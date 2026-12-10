@@ -728,6 +728,10 @@ harness = false
 name = "annotation_context_parts"
 harness = false
 
+[[bench]]
+name = "shx_cache_bound"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

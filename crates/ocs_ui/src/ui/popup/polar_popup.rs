@@ -33,12 +33,18 @@ pub fn menu_entries<'a>(current: f32, custom: &'a str) -> Vec<Entry<'a>> {
         .collect();
 
     // Free-entry custom angle: type a value and press Enter to apply.
-    let custom_field = text_input(t!("Custom…").as_ref(), custom)
-        .on_input(|v0| Message::PolarCustom(PolarCustomMsg::Input(v0)))
-        .on_submit(Message::PolarCustom(PolarCustomMsg::SubmitPolarCustom))
-        .size(11)
-        .padding([2, 6])
-        .width(Length::Fixed(58.0));
+    // In degrees; the box shows the check of the shared number field.
+    let custom_field = crate::ui::style::panel_look::number_checked(
+        text_input(t!("Custom…").as_ref(), custom)
+            .on_input(|v0| Message::PolarCustom(PolarCustomMsg::Input(v0)))
+            .on_submit(Message::PolarCustom(PolarCustomMsg::SubmitPolarCustom))
+            .size(11)
+            .padding([2, 6])
+            .width(Length::Fixed(58.0)),
+        custom,
+        crate::entities::entry::EntryKind::Angle,
+        text_input::default,
+    );
     let custom_row = container(
         row![custom_field, text("°").size(11),]
             .spacing(4)

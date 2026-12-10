@@ -93,16 +93,26 @@ pub fn view_window<'a>(
         text(crate::t!("Tolerances")).size(14),
         row![
             text(crate::t!("Distance")).width(130),
-            text_input("0.05", distance_input)
-                .on_input(|v0| Message::AutoConstrain(AutoConstrainMsg::DistanceChanged(v0)))
-                .width(150),
+            crate::ui::style::panel_look::number_checked(
+                text_input("0.05", distance_input)
+                    .on_input(|v0| Message::AutoConstrain(AutoConstrainMsg::DistanceChanged(v0)))
+                    .width(150),
+                distance_input,
+                crate::entities::entry::LENGTH,
+                text_input::default,
+            ),
         ]
         .align_y(iced::Center),
         row![
             text(crate::t!("Angle")).width(130),
-            text_input("1", angle_input)
-                .on_input(|v0| Message::AutoConstrain(AutoConstrainMsg::AngleChanged(v0)))
-                .width(150),
+            crate::ui::style::panel_look::number_checked(
+                text_input("1", angle_input)
+                    .on_input(|v0| Message::AutoConstrain(AutoConstrainMsg::AngleChanged(v0)))
+                    .width(150),
+                angle_input,
+                crate::entities::entry::EntryKind::Angle,
+                text_input::default,
+            ),
             text("°"),
         ]
         .align_y(iced::Center),

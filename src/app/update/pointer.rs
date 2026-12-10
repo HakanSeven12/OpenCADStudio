@@ -831,9 +831,12 @@ impl OpenCADStudio {
             // the field to retype does not snap the crosshair back to zero.
             SnapMsg::AngleInputChanged(value) => {
                 self.snap_ui.snap_angle_input = value;
-                if let Ok(angle) = self.snap_ui.snap_angle_input.trim().parse::<f32>() {
+                // In degrees; an angle unit name converts (`50g`).
+                if let Some(angle) =
+                    crate::entities::common::parse_typed_degrees(&self.snap_ui.snap_angle_input)
+                {
                     if angle.is_finite() {
-                        self.prefs.snap_angle_deg = angle.rem_euclid(360.0);
+                        self.prefs.snap_angle_deg = (angle as f32).rem_euclid(360.0);
                         self.persist_settings_if_changed();
                     }
                 }
@@ -855,7 +858,11 @@ impl OpenCADStudio {
             }
             PolarCustomMsg::SubmitPolarCustom => {
                 // Accept any positive angle up to a full turn; ignore garbage.
-                if let Ok(v) = self.status_ui.polar_custom_input.trim().parse::<f32>() {
+                // In degrees; an angle unit name converts (`50g`).
+                if let Some(v) =
+                    crate::entities::common::parse_typed_degrees(&self.status_ui.polar_custom_input)
+                        .map(|v| v as f32)
+                {
                     if v > 0.0 && v <= 360.0 {
                         self.prefs.polar_increment_deg = v;
                         self.prefs.polar = true;

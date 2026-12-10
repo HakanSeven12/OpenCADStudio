@@ -292,13 +292,28 @@ impl Scene {
     }
 
     pub fn selected_handles_in_order(&self) -> Vec<Handle> {
-        let mut seen = HashSet::default();
-        let mut ordered: Vec<_> = self
-            .session.selection_set.selected_order
-            .iter()
-            .copied()
-            .filter(|handle| self.session.selection_set.selected.contains(handle) && seen.insert(*handle))
-            .collect();
+        let mut seen = HashSet::with_capacity_and_hasher(
+            self.session.selection_set.selected.len(),
+            Default::default(),
+        );
+        let mut ordered: Vec<_> = Vec::with_capacity(
+            self.session.selection_set.selected_order.len(),
+        );
+        ordered.extend(
+            self.session
+                .selection_set
+                .selected_order
+                .iter()
+                .copied()
+                .filter(|handle| {
+                    self.session.selection_set.selected.contains(handle) && seen.insert(*handle)
+                }),
+        );
+        // The common case (order covers the set) has no missing handles:
+        // skip the second pass that would only re-probe every handle.
+        if seen.len() == self.session.selection_set.selected.len() {
+            return ordered;
+        }
         let mut missing: Vec<_> = self
             .session.selection_set.selected
             .iter()

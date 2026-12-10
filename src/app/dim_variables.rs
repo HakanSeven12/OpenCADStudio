@@ -686,3 +686,31 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::set;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    #[test]
+    fn a_size_takes_unit_names_and_a_factor_takes_arithmetic() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let none = |_: &str| None;
+        let mut style = document::tables::DimStyle::new("ISO-25");
+        let mut write = |name: &str, raw: &str| set(&mut style, name, raw, &none, &none);
+        assert!(write("DIMASZ", "2cm").is_ok());
+        assert!(write("DIMSCALE", "=3/2").is_ok());
+        let refused = write("DIMLFAC", "2m");
+        // DIMJOGANG is held in radians: a plain number stays radians.
+        assert!(write("DIMJOGANG", "=1/2").is_ok());
+        set_unit_context(saved);
+        assert!(refused.is_err(), "a factor refuses a unit name");
+        assert!((style.dimasz - 20.0).abs() < 1e-9, "{}", style.dimasz);
+        assert!((style.dimscale - 1.5).abs() < 1e-9);
+        assert!((style.dimjogang - 0.5).abs() < 1e-9);
+    }
+}

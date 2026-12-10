@@ -258,6 +258,13 @@ pub enum DialogControl {
         collapsed: bool,
     },
     /// Interactive tabular data grid with column headers and editable cells.
+    ///
+    /// A press on a row, outside a cell that takes the press itself (an
+    /// editable text cell or a dropdown), reports `"select"`, and a second
+    /// press on the same row within the double-click time `"activate"`, as
+    /// a host-paged table reports its rows (API v58). The value is a
+    /// [`DialogValue::Choice`]: the row's index in the rows the plugin sent
+    /// and its first cell.
     Table {
         id: String,
         label: Option<String>,
@@ -494,7 +501,8 @@ pub enum DialogControl {
     /// column to that cell's value. Appended at the wire tail (tag 24): a
     /// v54 host cannot decode it, so a plugin that sends it declares v55.
     /// Its value is a [`DialogValue::Table`], as for a `Table`; a read-only
-    /// cell comes back as it was sent.
+    /// cell comes back as it was sent. Its rows report presses as a
+    /// `Table`'s do (API v58); a read-only cell passes a press to its row.
     TypedTable {
         id: String,
         label: Option<String>,

@@ -334,7 +334,12 @@
 /// v57 appends `DialogControl::Tabs` (wire tag 25): tab buttons over pages,
 /// the selected tab's page shown. A v56 host cannot decode it, so a plugin
 /// that sends it declares v57.
-pub const API_VERSION: u32 = 57;
+///
+/// v58 reports a press on a `Table` or `TypedTable` row: `"select"`, and
+/// `"activate"` for a double click, with the row's index in the rows the
+/// plugin sent. The wire is unchanged; a plugin that waits for these
+/// actions declares v58.
+pub const API_VERSION: u32 = 58;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

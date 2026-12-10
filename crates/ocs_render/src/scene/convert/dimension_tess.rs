@@ -427,6 +427,8 @@ pub fn tessellate_dimension_inner(
         );
     }
     apply_dimension_breaks(document, handle, &mut geom.dim_lines, origin, None);
+    // The dimension line ends at a closed arrowhead's base, not under it.
+    crate::display::dim_geom::trim_lines_at_arrow_bases(&mut geom.dim_lines, &geom.arrow_bases);
     apply_dimension_breaks(
         document,
         handle,

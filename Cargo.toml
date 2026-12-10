@@ -652,6 +652,10 @@ harness = false
 name = "resident_pass_scan"
 harness = false
 
+[[bench]]
+name = "highlight_wire_counts"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -1805,6 +1805,51 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// A parcel's Information row written to the selected parcels (Style,
+    /// Parcel Area Label Style, Label Is Pinned, Name, Description). A
+    /// cleared name gives the parcel back its style's name template.
+    pub(in crate::app) fn write_parcel_property(&mut self, field: &'static str, value: String) -> iced::Task<crate::app::Message> {
+        use crate::entities::civil as cv;
+        let i = self.active_tab;
+        let handles = self.property_target_handles(i);
+        self.push_undo_snapshot(i, "PROPERTIES");
+        let choices = c3d::parcel_style_choices(&self.tabs[i].scene.session.document, "AeccCreateParcelFromObjects");
+        let pick = |list: &[(String, Handle)]| list.iter().find(|s| s.0 == value).map(|s| s.1);
+        for h in handles {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let Some(mut p) = c3d::parcel_properties(doc, h) else { continue };
+            match field {
+                cv::PARCEL_STYLE => match pick(&choices.parcel_styles) {
+                    Some(s) => p.style = s,
+                    None => continue,
+                },
+                cv::PARCEL_AREA_LABEL_STYLE => match pick(&choices.area_label_styles) {
+                    Some(s) => p.area_label_style = s,
+                    None => continue,
+                },
+                cv::PARCEL_PINNED => p.pinned = value == "True",
+                cv::PARCEL_SHOW_TOOLTIPS => p.show_tooltips = value == "Yes" || value == crate::t!("Yes"),
+                cv::PARCEL_NAME_FIELD => {
+                    let typed = value.trim();
+                    // The template's own name typed back keeps the template.
+                    let templated = p.name.is_none() && c3d::parcel_name(doc, h).as_deref() == Some(typed);
+                    p.name = (!typed.is_empty() && !templated).then(|| typed.to_string());
+                }
+                cv::PARCEL_DESCRIPTION => p.description = value.clone(),
+                _ => continue,
+            }
+            match c3d::set_parcel_properties(doc, h, &p) {
+                Err(document::error::DxfError::Parse(message)) => self.command_line.push_error(&message),
+                Err(e) => self.command_line.push_error(&e.to_string()),
+                Ok(()) => {}
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// The Parcel Address or Parcel Tax ID row of the selected parcels: the
     /// typed value written with the other one kept.
     pub(super) fn commit_parcel_info(&mut self, field: &'static str) -> iced::Task<crate::app::Message> {

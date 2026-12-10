@@ -116,10 +116,15 @@ pub struct StyleDesign {
     /// The section's parcel segments marker style and the drawing's.
     pub marker: String,
     pub markers: Vec<String>,
-    /// 0 plan, 1 model, 2 section.
+    /// The Display page's view directions (a parcel style: plan, model,
+    /// section; a marker style: plan, model, profile, section) and the one
+    /// shown.
+    pub views: Vec<&'static str>,
     pub view: usize,
-    pub rows: [Vec<StyleRow>; 3],
-    pub hatch: [Vec<StyleHatchRow>; 3],
+    pub rows: Vec<Vec<StyleRow>>,
+    pub hatch: Vec<Vec<StyleHatchRow>>,
+    /// A marker style's Marker page (`None` for a parcel style).
+    pub shape: Option<MarkerDesign>,
     pub layers: Vec<String>,
     pub linetypes: Vec<String>,
     /// The marker styles' records, in `markers`' order (0 for No Markers).
@@ -133,6 +138,44 @@ pub struct StyleDesign {
     /// field Insert puts in it.
     pub template_edit: Option<(Multiline, usize)>,
 }
+
+/// A marker style's Marker page, as shown.
+#[derive(Debug, Clone)]
+pub struct MarkerDesign {
+    /// 0 a point, 1 the custom marker, 2 a block, 3 a vertical line.
+    pub marker_type: u8,
+    /// The custom marker: 0 dot, 1 blank, 2 plus, 3 x, 4 vertical line.
+    pub custom: u8,
+    pub circle: bool,
+    pub square: bool,
+    pub block: String,
+    pub blocks: Vec<String>,
+    /// 0 drawing scale, 1 relative to the screen, 2 absolute units, 3 fixed scale.
+    pub size_type: usize,
+    pub size: String,
+    pub fixed: [String; 3],
+    pub rotation: String,
+    /// 1 world coordinates, 2 the view.
+    pub orientation: u8,
+}
+
+/// An edit of the Marker page.
+#[derive(Debug, Clone)]
+pub enum MarkerEdit {
+    Type(u8),
+    Custom(u8),
+    Circle(bool),
+    Square(bool),
+    Block(String),
+    SizeType(usize),
+    Size(String),
+    Fixed(usize, String),
+    Rotation(String),
+    Orientation(u8),
+}
+
+/// The size options of a marker style (measured: the Marker page's list).
+pub const MARKER_SIZE_TYPES: [&str; 4] = ["Use drawing scale", "Use size relative to screen", "Use size in absolute units", "Use fixed scale"];
 
 /// A component's display in one view direction.
 #[derive(Debug, Clone)]
@@ -206,6 +249,78 @@ fn style_preview<'a>(color: (u8, u8, u8), fill: bool) -> Element<'a, Message> {
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 408 214"><rect width="408" height="214" fill="rgb(33,40,48)"/><defs>{hatch}</defs><g fill="none" stroke="{stroke}" stroke-width="1.4"><path d="M100 2 L308 2 L308 212 L150 212 Q100 212 100 162 Z" fill="{area}" stroke-width="1"/><path d="M100 2 C190 70 230 90 260 140 S300 205 308 210"/><path d="M100 57 C170 100 210 120 253 212"/><path d="M308 2 L216 90" stroke-width="1"/></g></svg>"#
     );
     iced::widget::svg(iced::widget::svg::Handle::from_memory(doc.into_bytes())).width(Fill).height(Length::Fixed(200.0)).into()
+}
+
+/// A marker style's Marker page: what draws the marker (a point, the
+/// custom marker or a block), its size, rotation and orientation.
+fn marker_page<'a>(m: &'a MarkerDesign) -> Element<'a, Message> {
+    let edit = |e: MarkerEdit| msg(ParcelDialogMsg::MarkerPage(e));
+    let segment = |label: &'static str, on: bool, e: MarkerEdit| -> Element<'a, Message> {
+        button(small(t!(label).into_owned())).on_press(edit(e)).style(button_style(on)).padding([4, 10]).into()
+    };
+    let kind = row![
+        segment("Point", m.marker_type == 0, MarkerEdit::Type(0)),
+        segment("Custom marker", m.marker_type == 1, MarkerEdit::Type(1)),
+        segment("Block", m.marker_type == 2, MarkerEdit::Type(2)),
+    ]
+    .spacing(4);
+    let custom = m.marker_type == 1;
+    let glyph = |k: u8| -> Element<'a, Message> {
+        let d = match k {
+            0 => r#"<circle cx="12" cy="12" r="1.5" fill="currentColor"/>"#,
+            1 => "",
+            2 => r#"<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.5"/>"#,
+            3 => r#"<path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="1.5"/>"#,
+            _ => r#"<path d="M12 6v12" stroke="currentColor" stroke-width="1.5"/>"#,
+        };
+        let svg = iced::widget::svg(iced::widget::svg::Handle::from_memory(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" color="rgb(200,200,200)">{d}</svg>"#).into_bytes())).width(18).height(18);
+        button(svg).on_press_maybe(custom.then(|| edit(MarkerEdit::Custom(k)))).style(button_style(m.custom == k && custom)).padding(4).into()
+    };
+    let glyphs = row![glyph(0), glyph(1), glyph(2), glyph(3), glyph(4)].spacing(4);
+    let rings = row![
+        iced::widget::checkbox(m.square).label(t!("Square").into_owned()).on_toggle_maybe(custom.then_some(|b| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::Square(b))))).size(14).text_size(11),
+        iced::widget::checkbox(m.circle).label(t!("Circle").into_owned()).on_toggle_maybe(custom.then_some(|b| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::Circle(b))))).size(14).text_size(11),
+    ]
+    .spacing(14);
+    let line = |label: String, content: Element<'a, Message>| -> Element<'a, Message> { row![small(label).width(Fill), content].spacing(8).align_y(iced::Center).into() };
+    let block = pick_list(Some(m.block.clone()).filter(|b| !b.is_empty()), m.blocks.clone(), |s: &String| s.clone()).text_size(11).padding([4, 8]).width(Length::Fixed(200.0));
+    let block: Element<'a, Message> = if m.marker_type == 2 { block.on_select(|s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::Block(s)))).into() } else { block.into() };
+    let sizes: Vec<String> = MARKER_SIZE_TYPES.iter().map(|s| t!(*s).into_owned()).collect();
+    let fixed = m.size_type == 3;
+    let field = |v: &'a str, on: bool, f: fn(String) -> MarkerEdit| -> Element<'a, Message> {
+        let i = text_input("", v).size(11).padding([4, 8]).width(Length::Fixed(90.0)).style(field_style);
+        if on { i.on_input(move |s| msg(ParcelDialogMsg::MarkerPage(f(s)))).into() } else { i.into() }
+    };
+    let xyz = |k: usize| -> Element<'a, Message> {
+        let i = text_input("", &m.fixed[k]).size(11).padding([4, 8]).width(Length::Fixed(56.0)).style(field_style);
+        if fixed { i.on_input(move |s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::Fixed(k, s)))).into() } else { i.into() }
+    };
+    column![
+        card(t!("Marker").into_owned(), column![kind, line(t!("Custom marker style").into_owned(), column![glyphs, rings].spacing(6).into()), line(t!("Block").into_owned(), block)].spacing(8)),
+        card(
+            t!("Size").into_owned(),
+            column![
+                line(t!("Options").into_owned(), pick_list(Some(sizes[m.size_type.min(3)].clone()), sizes.clone(), |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::MarkerPage(MarkerEdit::SizeType(sizes.iter().position(|v| *v == s).unwrap_or(0))))).text_size(11).padding([4, 8]).width(Length::Fixed(200.0)).into()),
+                line(t!("Size").into_owned(), field(&m.size, !fixed, MarkerEdit::Size)),
+                column![small(t!("Fixed Scale").into_owned()), row![Space::new().width(Fill), small("X"), xyz(0), small("Y"), xyz(1), small("Z"), xyz(2)].spacing(6).align_y(iced::Center)].spacing(4),
+            ]
+            .spacing(8),
+        ),
+        card(
+            t!("Orientation").into_owned(),
+            column![
+                line(t!("Marker rotation angle").into_owned(), field(&m.rotation, true, MarkerEdit::Rotation)),
+                column![
+                    segment("Orient marker to world coordinates", m.orientation != 2, MarkerEdit::Orientation(1)),
+                    segment("Orient marker to view", m.orientation == 2, MarkerEdit::Orientation(2)),
+                ]
+                .spacing(4),
+            ]
+            .spacing(8),
+        ),
+    ]
+    .spacing(10)
+    .into()
 }
 
 /// A marker style's preview: markers along a polyline that rises gently
@@ -459,6 +574,7 @@ pub enum ParcelDialogMsg {
     StyleTemplate(String),
     StyleMarker(String),
     StyleView(usize),
+    MarkerPage(MarkerEdit),
     StyleVisible(usize, bool),
     StyleRowField(usize, StyleField, String),
     StyleEditDescription(String),
@@ -750,7 +866,7 @@ fn style_row<'a>(menu: Option<StyleList>, list: StyleList, combo: Element<'a, Me
     };
     let menu = container(
         column![
-            item("Create New", StyleAction::New, parcel),
+            item("Create New", StyleAction::New, parcel || list == StyleList::Marker),
             item("Copy Current Selection", StyleAction::Copy, true),
             item("Edit Current Selection", StyleAction::Edit, parcel || list == StyleList::Marker),
             item("Pick from Drawing", StyleAction::Pick, parcel),
@@ -770,14 +886,20 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
     }
     let shown = |label: &'static str, value: &'a str| labelled(t!(label).into_owned(), text_input("", value).size(11).padding([4, 8]).style(field_style));
     let line = |label: String, content: Element<'a, Message>| -> Element<'a, Message> { row![small(label).width(Fill), content].spacing(8).align_y(iced::Center).into() };
-    let tabs: &[&str] = if state.design.is_some() { &["Information", "Design", "Section", "Display", "Summary"] } else { &["Information"] };
-    let nav = column(tabs.iter().enumerate().map(|(k, label)| {
+    // A tab's page index: a marker style's Marker page is page 1 and its
+    // Display and Summary pages share the parcel style's 3 and 4.
+    let tabs: &[(usize, &str)] = match state.design.as_ref() {
+        Some(d) if d.shape.is_some() => &[(0, "Information"), (1, "Marker"), (3, "Display"), (4, "Summary")],
+        Some(_) => &[(0, "Information"), (1, "Design"), (2, "Section"), (3, "Display"), (4, "Summary")],
+        None => &[(0, "Information")],
+    };
+    let nav = column(tabs.iter().map(|&(k, label)| {
         let on = state.tab == k;
         let bar = container(Space::new().width(3).height(18)).style(move |theme: &Theme| container::Style {
             background: on.then(|| Background::Color(theme.palette().primary.base.color)),
             ..Default::default()
         });
-        button(row![bar, small(t!(*label).into_owned())].spacing(10).align_y(iced::Center)).on_press(msg(ParcelDialogMsg::StyleTab(k))).style(button_style(on)).width(Fill).padding([6, 6]).into()
+        button(row![bar, small(t!(label).into_owned())].spacing(10).align_y(iced::Center)).on_press(msg(ParcelDialogMsg::StyleTab(k))).style(button_style(on)).width(Fill).padding([6, 6]).into()
     }))
     .spacing(2)
     .width(Length::Fixed(120.0));
@@ -795,6 +917,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         .into()
     };
     let page: Element<'a, Message> = match (&state.design, state.tab) {
+        (Some(d), 1) if d.shape.is_some() => marker_page(d.shape.as_ref().expect("marker page")),
         (Some(d), 1) => column![
             card(
                 t!("Parcel pattern fill").into_owned(),
@@ -841,8 +964,9 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         )
         .into(),
         (Some(d), 3) => {
-            let views = vec![t!("Plan").into_owned(), t!("Model").into_owned(), t!("Section").into_owned()];
-            let view = views[d.view.min(2)].clone();
+            let views: Vec<String> = d.views.iter().map(|v| t!(*v).into_owned()).collect();
+            let last = views.len().saturating_sub(1);
+            let view = views[d.view.min(last)].clone();
             let pick = |current: &'a str, options: Vec<String>, k: usize, f: StyleField, w: f32| -> Element<'a, Message> {
                 pick_list(Some(current.to_string()), options, |s: &String| s.clone()).on_select(move |s| msg(ParcelDialogMsg::StyleRowField(k, f, s))).text_size(10).padding([2, 4]).width(Length::Fixed(w)).into()
             };
@@ -852,7 +976,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
             const CELL: f32 = 96.0;
             let label = |l: &'static str| -> Element<'a, Message> { container(small(t!(l).into_owned()).style(muted_style)).width(Length::Fixed(LABEL)).into() };
             let cell = |e: Element<'a, Message>| -> Element<'a, Message> { container(e).width(Length::Fixed(CELL)).into() };
-            let rows = &d.rows[d.view.min(2)];
+            let rows = &d.rows[d.view.min(last)];
             let line_of = |l: &'static str, f: &dyn Fn(usize, &'a StyleRow) -> Element<'a, Message>| -> Element<'a, Message> {
                 let mut r = row![label(l)].spacing(6).align_y(iced::Center);
                 for (k, c) in rows.iter().enumerate() {
@@ -876,7 +1000,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                 card(t!("Component display").into_owned(), table),
             ]
             .spacing(10);
-            let hatch = &d.hatch[d.view.min(2)];
+            let hatch = &d.hatch[d.view.min(last)];
             if !hatch.is_empty() {
                 let hatch_line = |l: &'static str, f: &dyn Fn(&'a StyleHatchRow) -> String| -> Element<'a, Message> {
                     let mut r = row![label(l)].spacing(6).align_y(iced::Center);
@@ -899,6 +1023,23 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         (Some(d), 4) => {
             let pair = |label: &'static str, value: String| -> Element<'a, Message> { row![small(t!(label).into_owned()).width(Fill), small(value).width(Fill)].spacing(8).into() };
             let yes = |b: bool| if b { t!("True").into_owned() } else { t!("False").into_owned() };
+            let second: Element<'a, Message> = match &d.shape {
+                Some(m) => card(
+                    t!("Marker").into_owned(),
+                    column![
+                        pair("Marker type", t!(["Use POINT for marker", "Use custom marker", "Use BLOCK symbol for marker", "Use vertical LINE for marker"][usize::from(m.marker_type.min(3))]).into_owned()),
+                        pair("Size options", t!(MARKER_SIZE_TYPES[m.size_type.min(3)]).into_owned()),
+                        pair("Size", m.size.clone()),
+                        pair("Marker rotation angle", m.rotation.clone()),
+                        pair("Orientation", t!(if m.orientation == 2 { "Orient marker to view" } else { "Orient marker to world coordinates" }).into_owned()),
+                    ]
+                    .spacing(4),
+                ),
+                None => card(
+                    t!("Design").into_owned(),
+                    column![pair("Observe fill distance", yes(d.observe_fill)), pair("Fill distance", d.fill_distance.clone()), pair("Parcel name template", d.name_template.clone())].spacing(4),
+                ),
+            };
             column![
                 card(
                     t!("Information").into_owned(),
@@ -912,17 +1053,14 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                     ]
                     .spacing(4),
                 ),
-                card(
-                    t!("Design").into_owned(),
-                    column![pair("Observe fill distance", yes(d.observe_fill)), pair("Fill distance", d.fill_distance.clone()), pair("Parcel name template", d.name_template.clone())].spacing(4),
-                ),
+                second,
             ]
             .spacing(10)
             .into()
         }
         _ => info(),
     };
-    let mut right = column![heading(PARCEL_ICON, t!(if state.design.is_some() { "Parcel Style" } else { "Marker Style" }).into_owned(), state.name.clone()), page].spacing(10);
+    let mut right = column![heading(PARCEL_ICON, t!(if state.design.as_ref().is_some_and(|d| d.shape.is_none()) { "Parcel Style" } else { "Marker Style" }).into_owned(), state.name.clone()), page].spacing(10);
     if let Some(band) = error_band(&state.error) {
         right = right.push(band);
     }

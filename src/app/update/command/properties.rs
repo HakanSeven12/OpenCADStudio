@@ -361,6 +361,9 @@ impl OpenCADStudio {
         field: &'static str,
         value: String,
     ) -> Task<Message> {
+        if matches!(field, crate::entities::civil::PARCEL_STYLE | crate::entities::civil::PARCEL_AREA_LABEL_STYLE | crate::entities::civil::PARCEL_PINNED | crate::entities::civil::PARCEL_SHOW_TOOLTIPS) {
+            return self.write_parcel_property(field, value);
+        }
         let value = if field == "transparency" {
             let Some(transparency) =
                 crate::scene::creation_style::parse_current_transparency(&value)
@@ -1844,6 +1847,14 @@ impl OpenCADStudio {
         }
         if field == crate::entities::civil::PARCEL_ADDRESS || field == crate::entities::civil::PARCEL_TAX_ID {
             return self.commit_parcel_info(field);
+        }
+        if field == crate::entities::civil::PARCEL_NAME_FIELD || field == crate::entities::civil::PARCEL_DESCRIPTION {
+            let typed = self.tabs[self.active_tab].properties.edit_buf.remove(&crate::ui::properties::FieldKey::Geom(field));
+            self.tabs[self.active_tab].properties.active_field = None;
+            return match typed {
+                Some(v) => self.write_parcel_property(field, v),
+                None => Task::none(),
+            };
         }
         if field == "authoring_grip_count" {
             return self.commit_block_grip_count();

@@ -2235,6 +2235,18 @@ impl OpenCADStudio {
         if let document::EntityType::Ole2Frame(ole) = entity {
             self.fill_ole_rows(i, handle, ole, &mut sections);
         }
+        // A parcel's palette (measured): Information, General, Data — no
+        // class or raw record rows, no 3D Visualization, no Transparency.
+        if crate::entities::civil::is_parcel(entity) {
+            let take = |sections: &mut Vec<crate::scene::model::object::PropSection>, title: &str| sections.iter().position(|s| s.title == title).map(|k| sections.remove(k));
+            let information = take(&mut sections, t!("Information").as_ref());
+            let data = take(&mut sections, t!("Data").as_ref());
+            let mut general = (!sections.is_empty()).then(|| sections.remove(0));
+            if let Some(g) = general.as_mut() {
+                g.props.retain(|p| p.field != "transparency");
+            }
+            sections = information.into_iter().chain(general).chain(data).collect();
+        }
         let title = match entity {
             document::EntityType::Insert(ins) => {
                 let is_xref = self.tabs[i]

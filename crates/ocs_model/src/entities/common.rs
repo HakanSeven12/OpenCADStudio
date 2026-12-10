@@ -682,7 +682,7 @@ pub fn edit_angle_prop(label: &str, field: &'static str, value_deg: f64) -> Prop
     Property {
         label: label.into(),
         field,
-        value: PropValue::EditText(format_angle(value_deg.to_radians())),
+        value: PropValue::EditNumber(format_angle(value_deg.to_radians()), PropKind::Angle),
     }
 }
 
@@ -690,7 +690,7 @@ pub fn edit_prop(label: &str, field: &'static str, value: f64) -> Property {
     Property {
         label: label.into(),
         field,
-        value: PropValue::EditText(format_length(value)),
+        value: PropValue::EditNumber(format_length(value), PropKind::Length),
     }
 }
 
@@ -701,7 +701,7 @@ pub fn edit_factor_prop(label: &str, field: &'static str, value: f64) -> Propert
     Property {
         label: label.into(),
         field,
-        value: PropValue::EditText(format_decimal(value)),
+        value: PropValue::EditNumber(format_decimal(value), PropKind::Factor),
     }
 }
 
@@ -711,7 +711,7 @@ pub fn edit_scalar_prop(label: &str, field: &'static str, value: f64) -> Propert
     Property {
         label: label.into(),
         field,
-        value: PropValue::EditText(value.to_string()),
+        value: PropValue::EditNumber(value.to_string(), PropKind::Factor),
     }
 }
 
@@ -821,6 +821,17 @@ pub enum PropKind {
     Angle,
     /// A number with no unit (a scale, a ratio, an area): arithmetic only.
     Factor,
+}
+
+impl PropKind {
+    /// The typed-entry kind that reads a row of this kind.
+    pub fn entry_kind(self) -> super::entry::EntryKind {
+        match self {
+            PropKind::Length => super::entry::LENGTH,
+            PropKind::Angle => super::entry::EntryKind::Angle,
+            PropKind::Factor => super::entry::EntryKind::Scalar,
+        }
+    }
 }
 
 /// A value typed in a Properties row, read with the row's kind. An angle

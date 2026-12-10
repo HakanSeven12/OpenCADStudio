@@ -55,6 +55,10 @@ pub enum PropValue {
     ReadOnlyWithTooltip { value: String, tooltip: String },
     /// Editable numeric field.
     EditText(String),
+    /// Editable number field read with `PropKind`, as the number row builders
+    /// in `common` make it, so the row can show why a typed value does not
+    /// read.
+    EditNumber(String, super::common::PropKind),
     /// Editable text that must not be expression-evaluated.
     PlainText(String),
     /// Hyperlink collection summary. The value is display-only in the row;

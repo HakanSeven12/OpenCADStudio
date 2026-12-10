@@ -625,7 +625,7 @@ impl OpenCADStudio {
                         !crate::ui::properties::active_key_focused(Some(key), focused.as_ref())
                     });
                 let commit = match left {
-                    Some(key) => self.commit_prop_field(key),
+                    Some(key) => self.leave_prop_field(key),
                     None => Task::none(),
                 };
                 // The Graphic Attributes linetype scale field behaves like a
@@ -1012,6 +1012,22 @@ impl OpenCADStudio {
         }
     }
 
+    /// [`commit_prop_field`](Self::commit_prop_field) for a field the focus
+    /// leaves (a click elsewhere, Tab, a press in the drawing). A value the
+    /// row refuses is dropped, and the caret goes where the user put it;
+    /// only Enter keeps a refused value in its row.
+    fn leave_prop_field(&mut self, key: FieldKey) -> Task<Message> {
+        let commit = self.commit_prop_field(key.clone());
+        let panel = &mut self.tabs[self.active_tab].properties;
+        if panel.edit_buf.remove(&key).is_some() {
+            if panel.active_field.as_ref() == Some(&key) {
+                panel.active_field = None;
+            }
+            return Task::none();
+        }
+        commit
+    }
+
     /// A press in the drawing takes the focus from the panel. The typed value
     /// is applied now, before the press can pick another selection (which
     /// would rebuild the panel and drop the value).
@@ -1020,7 +1036,7 @@ impl OpenCADStudio {
         let Some(key) = self.tabs[i].properties.active_field.take() else {
             return Task::none();
         };
-        self.commit_prop_field(key)
+        self.leave_prop_field(key)
     }
 
     /// Tab / Shift+Tab in a Properties field: apply it, then move to the next
@@ -1029,7 +1045,7 @@ impl OpenCADStudio {
     pub(super) fn prop_tab(&mut self, forward: bool) -> Option<Task<Message>> {
         let i = self.active_tab;
         let key = self.tabs[i].properties.active_field.clone()?;
-        let commit = self.commit_prop_field(key.clone());
+        let commit = self.leave_prop_field(key.clone());
         let panel = &mut self.tabs[i].properties;
         let order = panel.tab_order();
         let next = match order.iter().position(|k| *k == key) {

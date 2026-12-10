@@ -61,7 +61,7 @@ fn shown(entity: &EntityType, field: &str) -> String {
         .find(|row| row.field == field)
         .unwrap_or_else(|| panic!("no {field} row"));
     match row.value {
-        PropValue::EditText(text) => text,
+        PropValue::EditText(text) | PropValue::EditNumber(text, _) => text,
         _ => panic!("{field} is no text row"),
     }
 }

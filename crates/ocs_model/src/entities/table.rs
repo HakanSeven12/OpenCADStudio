@@ -3502,6 +3502,7 @@ fn varies_value(value: &PropValue) -> PropValue {
     const VARIES: &str = crate::entities::common::VARIES_LABEL;
     match value {
         PropValue::EditText(_) => PropValue::EditText(VARIES.into()),
+        PropValue::EditNumber(_, kind) => PropValue::EditNumber(VARIES.into(), *kind),
         PropValue::PlainText(_) => PropValue::PlainText(VARIES.into()),
         PropValue::ReadOnly(_) => PropValue::ReadOnly(VARIES.into()),
         PropValue::Choice { options, .. } => PropValue::Choice {
@@ -6136,7 +6137,7 @@ mod tests {
             "tbl_cell_text_height",
         ] {
             assert!(
-                panel_value(&table, field).starts_with("EditText"),
+                panel_value(&table, field).starts_with("EditNumber"),
                 "{field}: {}",
                 panel_value(&table, field)
             );

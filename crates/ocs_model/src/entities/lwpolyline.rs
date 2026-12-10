@@ -709,7 +709,7 @@ fn properties(pline: &LwPolyline) -> Vec<PropSection> {
         None => Property {
             label: t!("Global width").into_owned(),
             field: "global_width",
-            value: PropValue::EditText(VARIES_LABEL.to_string()),
+            value: PropValue::EditNumber(VARIES_LABEL.to_string(), PropKind::Length),
         },
     };
     let mut geometry_props = vec![
@@ -1871,8 +1871,10 @@ mod tests {
             .find(|p| p.field == "global_width")
             .unwrap();
         match &gw.value {
-            PropValue::EditText(val) => assert_eq!(parse_prop(val, PropKind::Length), Some(5.0)),
-            _ => panic!("expected EditText"),
+            PropValue::EditNumber(val, PropKind::Length) => {
+                assert_eq!(parse_prop(val, PropKind::Length), Some(5.0))
+            }
+            _ => panic!("expected a length row"),
         }
     }
 
@@ -1891,8 +1893,8 @@ mod tests {
             .find(|p| p.field == "global_width")
             .unwrap();
         match &gw.value {
-            PropValue::EditText(val) => assert_eq!(val, VARIES_LABEL),
-            _ => panic!("expected EditText with VARIES_LABEL"),
+            PropValue::EditNumber(val, _) => assert_eq!(val, VARIES_LABEL),
+            _ => panic!("expected a number row with VARIES_LABEL"),
         }
     }
 

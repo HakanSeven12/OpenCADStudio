@@ -954,7 +954,8 @@ impl Scene {
                                 }
                                 PropValue::ReadOnly(ref value)
                                 | PropValue::ReadOnlyWithTooltip { ref value, .. }
-                                | PropValue::EditText(ref value) => {
+                                | PropValue::EditText(ref value)
+                                | PropValue::EditNumber(ref value, _) => {
                                     let field = prop.field.to_ascii_lowercase();
                                     let textual = [
                                         "name",
@@ -1222,6 +1223,7 @@ impl Scene {
                     PropValue::ReadOnly(s)
                     | PropValue::ReadOnlyWithTooltip { value: s, .. }
                     | PropValue::EditText(s)
+                    | PropValue::EditNumber(s, _)
                     | PropValue::PlainText(s)
                     | PropValue::Hyperlink(s) => s,
                     PropValue::LayerChoice(s) => s,

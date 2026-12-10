@@ -25,6 +25,7 @@ You can also type a sub-option after the command name, which suits scripts:
 Properties for NEW and SET: `text_height`, `arrowhead_size`, `landing_distance`, `landing_gap`, `scale` and `arrowhead` (an arrowhead name, or `.` for closed filled).
 
 ## Notes
+- In the window, the arrowhead size, break size, landing distance, landing gap and text height are lengths in the drawing unit (`2cm`). The overall scale and the block scale take arithmetic (`=3/2`), but not a unit name. **Maximum leader points** is a whole number. A box whose text does not read shows a red edge; put the pointer on it to see the reason.
 - New multileaders use the current style. You can also choose it in the style list on the Leaders panel.
 - The compare list shows how the selected style differs from another one.
 - `MLEADERSTYLE SET <style> <property> <value>` reads a text height, arrowhead size, landing distance or gap as a length (`2.5mm`) and the scale as a factor (`=3/2`); see [Typing numbers](Precision-Drawing#typing-numbers).

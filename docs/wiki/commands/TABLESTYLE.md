@@ -16,6 +16,7 @@ ribbon: Annotate tab › Tables panel
 5. A preview shows the result.
 
 ## Notes
+- The text height and the margins of a cell style are lengths in the drawing unit (`2cm`, `=3/2`). The text angle is in degrees, whatever the angle unit of the drawing; an angle unit name converts (`100g`). A box whose text does not read shows a red edge; put the pointer on it to see the reason.
 - `TABLESTYLE` can also take words after it in scripts:
   - `TABLESTYLE LIST` (or `?`) lists the table styles and their margins.
   - `TABLESTYLE NEW <name>` creates a style.

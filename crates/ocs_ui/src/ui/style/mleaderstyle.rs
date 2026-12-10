@@ -222,8 +222,6 @@ fn msg(m: MlsMsg) -> Message {
     Message::MLeaderStyleDlg(m)
 }
 
-/// The text field each numeric value is typed into, focused when OK refuses
-/// its value.
 /// How the typed number of `field` reads: sizes in the drawing's unit
 /// (unit names convert), scales as factors, the point count as a whole
 /// number.
@@ -243,6 +241,8 @@ pub fn read_number(field: &str, text: &str) -> Option<f64> {
         .filter(|value| value.is_finite())
 }
 
+/// The text field each numeric value is typed into, focused when OK refuses
+/// its value.
 pub fn field_id(field: &str) -> iced::widget::Id {
     iced::widget::Id::new(match field {
         "arrowhead_size" => "mls-arrowhead-size",

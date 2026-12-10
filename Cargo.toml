@@ -680,6 +680,10 @@ harness = false
 name = "glyph_vertices_corners"
 harness = false
 
+[[bench]]
+name = "viewport_hidden_handles_once"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

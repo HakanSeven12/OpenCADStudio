@@ -638,6 +638,16 @@ impl fmt::Display for LocalizedChoice {
     }
 }
 
+/// A choice row's option as shown: translated, except a Civil object's
+/// style names, which are the drawing's own names.
+fn choice_label(field: &str, raw: &str) -> String {
+    if field.starts_with("ext_civil_") && field.ends_with("_style") {
+        raw.to_string()
+    } else {
+        LocalizedChoice::new(raw.to_string()).to_string()
+    }
+}
+
 // ── PropertiesPanel ───────────────────────────────────────────────────────
 
 #[derive(Clone)]
@@ -1554,7 +1564,7 @@ impl PropertiesPanel {
         let shown = if varies {
             VARIES_LABEL.to_string()
         } else {
-            LocalizedChoice::new(current.to_string()).to_string()
+            choice_label(field, current)
         };
         let head = crate::ui::kit::dropdown_head(
             shown,
@@ -1573,7 +1583,7 @@ impl PropertiesPanel {
             if is_current {
                 selected = Some(index);
             }
-            let label = LocalizedChoice::new(option.clone()).to_string();
+            let label = choice_label(field, option);
             let msg = Message::Prop(PropMsg::GeomChoiceChanged {
                 field,
                 value: option.clone(),

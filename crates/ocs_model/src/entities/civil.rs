@@ -1419,12 +1419,131 @@ pub const NETWORK_PART_NAME: &str = "ext_civil_part_name";
 /// Properties palette's Data rows, both editable).
 pub const PARCEL_ADDRESS: &str = "ext_civil_parcel_address";
 pub const PARCEL_TAX_ID: &str = "ext_civil_parcel_tax_id";
+/// The parcel's Information rows the palette writes (measured: Style,
+/// Parcel Area Label Style, Label Is Pinned, Name and Description).
+pub const PARCEL_STYLE: &str = "ext_civil_parcel_style";
+pub const PARCEL_AREA_LABEL_STYLE: &str = "ext_civil_parcel_area_label_style";
+pub const PARCEL_PINNED: &str = "ext_civil_parcel_pinned";
+pub const PARCEL_NAME_FIELD: &str = "ext_civil_parcel_name";
+pub const PARCEL_DESCRIPTION: &str = "ext_civil_parcel_description";
+pub const PARCEL_SHOW_TOOLTIPS: &str = "ext_civil_parcel_show_tooltips";
+/// The Data row Parcel Number (measured: editable; a number another parcel
+/// of the site has is refused).
+pub const PARCEL_NUMBER_FIELD: &str = "ext_civil_parcel_number";
+
+/// Whether `entity` is a parcel (a site's face, not the site itself).
+pub fn is_parcel(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Extended(e) if matches!(&e.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" && a.parcel_site().is_some()))
+}
+
+/// A parcel's Properties sections, as the palette shows them (measured):
+/// Information (Style, Parcel Area Label Style, Label Is Pinned, Name,
+/// Description) and Data (Parcel Site Name and Parcel Area read only;
+/// Parcel Perimeter shows an editor but does not take a value, so it is
+/// read only here too; Parcel Number, Parcel Address and Parcel Tax ID).
+fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
+    use crate::entities::common::ro_prop;
+    use crate::entities::object::{PropSection, PropValue, Property};
+    let h = Handle::new(handle);
+    let Some(p) = document::classes::civil::parcel_properties(document, h) else { return Vec::new() };
+    let info = document::classes::civil::parcel_info(document, h).unwrap_or_default();
+    let choices = document::classes::civil::parcel_style_choices(document, "AeccCreateParcelFromObjects");
+    let choice = |list: &[(String, Handle)], current: Handle| {
+        let mut options: Vec<String> = list.iter().map(|s| s.0.clone()).collect();
+        options.sort_by_key(|o| o.to_lowercase());
+        let selected = list.iter().find(|s| s.1 == current).map(|s| s.0.clone()).unwrap_or_default();
+        PropValue::Choice { selected, options }
+    };
+    let row = |label: &str, field: &'static str, value: PropValue| Property { label: crate::t!(label).into_owned(), field, value };
+    let name = document::classes::civil::parcel_name(document, h).unwrap_or_default();
+    let information = vec![
+        row("Style", PARCEL_STYLE, choice(&choices.parcel_styles, p.style)),
+        row("Parcel Area Label Style", PARCEL_AREA_LABEL_STYLE, choice(&choices.area_label_styles, p.area_label_style)),
+        row("Label Is Pinned", PARCEL_PINNED, PropValue::Choice { selected: if p.pinned { "True" } else { "False" }.into(), options: vec!["False".into(), "True".into()] }),
+        row("Name", PARCEL_NAME_FIELD, PropValue::PlainText(name)),
+        row("Description", PARCEL_DESCRIPTION, PropValue::PlainText(p.description)),
+        row("Show Tooltips", PARCEL_SHOW_TOOLTIPS, PropValue::Choice { selected: crate::t!(if p.show_tooltips { "Yes" } else { "No" }).into_owned(), options: vec![crate::t!("Yes").into_owned(), crate::t!("No").into_owned()] }),
+    ];
+    let site = data.parcel_site().and_then(|s| match document.get_entity(Handle::new(s)) {
+        Some(EntityType::Extended(x)) => match &x.data {
+            ExtendedEntityData::Arch(a) => a.face_name().map(|n| n.0),
+            _ => None,
+        },
+        _ => None,
+    });
+    let (area_unit, length_unit) = match document.header.insertion_units {
+        6 => ("sq.m", "m"),
+        2 => ("sq.ft", "'"),
+        _ => ("", ""),
+    };
+    let (area, perimeter) = parcel_measures(data, document).unwrap_or_default();
+    let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|e| e.0)).unwrap_or_default();
+    let text = |label: &str, field: &'static str, value: String| row(label, field, PropValue::PlainText(value));
+    let mut data_rows = vec![
+        ro_prop(crate::t!("Parcel Site Name").as_ref(), "ext_civil_parcel_site", site.unwrap_or_default()),
+        ro_prop(crate::t!("Parcel Area").as_ref(), "ext_civil_parcel_area", format!("{area:.2}{area_unit}")),
+        ro_prop(crate::t!("Parcel Perimeter").as_ref(), "ext_civil_parcel_perimeter", format!("{perimeter:.3}{length_unit}")),
+        text("Parcel Number", PARCEL_NUMBER_FIELD, number.to_string()),
+    ];
+    // Measured: a parcel without an address or tax ID shows neither row.
+    if let Some(a) = info.address {
+        data_rows.push(text("Parcel Address", PARCEL_ADDRESS, a));
+    }
+    if let Some(t) = info.tax_id {
+        data_rows.push(text("Parcel Tax ID", PARCEL_TAX_ID, t.to_string()));
+    }
+    vec![
+        PropSection { title: crate::t!("Information").into_owned(), props: information },
+        PropSection { title: crate::t!("Data").into_owned(), props: data_rows },
+    ]
+}
+
+/// A parcel's area and perimeter from its site's topology: each face's
+/// outer loop less its holes, arcs exact.
+fn parcel_measures(data: &ArchEntityData, document: &document::Document) -> Option<(f64, f64)> {
+    let faces: Vec<i32> = match data.parcel_entries() {
+        Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
+        None => vec![data.parcel_face()?.1],
+    };
+    let Some(EntityType::Extended(site)) = document.get_entity(Handle::new(data.parcel_site()?)) else { return None };
+    let ExtendedEntityData::Arch(sa) = &site.data else { return None };
+    let Some(ObjectType::Arch(o)) = document.objects.get(&Handle::new(sa.typed_handles().get(5)?.0)) else { return None };
+    let t = o.topology()?;
+    let (mut area, mut perimeter) = (0.0, 0.0);
+    for f in faces {
+        let mut areas = Vec::new();
+        for run in t.face_boundary(f) {
+            let (mut a, mut len) = (0.0, 0.0);
+            for w in run.windows(2) {
+                let ((p, bulge), (q, _)) = (w[0], w[1]);
+                a += (p.x * q.y - q.x * p.y) / 2.0;
+                let chord = ((q.x - p.x).powi(2) + (q.y - p.y).powi(2)).sqrt();
+                if bulge.abs() < 1e-12 {
+                    len += chord;
+                } else {
+                    let sweep = 4.0 * bulge.abs().atan();
+                    let r = chord / (2.0 * (sweep / 2.0).sin());
+                    len += r * sweep;
+                    a += bulge.signum() * r * r / 2.0 * (sweep - sweep.sin());
+                }
+            }
+            areas.push(a.abs());
+            perimeter += len;
+        }
+        let outer = areas.iter().cloned().fold(0.0, f64::max);
+        area += outer - (areas.iter().sum::<f64>() - outer);
+    }
+    Some((area, perimeter))
+}
 
 /// Number, name, description and position of a selected COGO point.
 pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     let EntityType::Extended(e) = entity else { return Vec::new() };
     let ExtendedEntityData::Arch(data) = &e.data else { return Vec::new() };
+    if data.dxf_name == "AECC_PARCEL" && data.parcel_site().is_some() {
+        return parcel_sections(data, e.common.handle.value(), document);
+    }
     let Some(point) = cogo_point_of(data, document) else { return other_properties(data, e.common.handle.value(), document) };
     vec![crate::entities::object::PropSection {
         title: crate::t!("Class").into_owned(),
@@ -1449,7 +1568,7 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
 
 /// Read-only rows of the civil records the codec names: sample lines, view frames, match
 /// lines, survey figures and networks, superelevation views.
-fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
+fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     // The name of the civil record `h` (its third text, an alignment's fourth).
     let name_of = |h: u64| match document.get_entity(Handle::new(h)) {
@@ -1461,28 +1580,6 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
     };
     let row = |label: &str, field: &'static str, value: String| ro_prop(crate::t!(label).as_ref(), field, value);
     let rows = match data.dxf_name.as_str() {
-        // A parcel's name: the stored one, else its style's name template
-        // resolves it from the style's name and the parcel's number — a
-        // document-level read, so parcels whose record stores no name
-        // (Parcel-2C's) still name themselves here.
-        "AECC_PARCEL" => {
-            let mut rows = document::classes::civil::parcel_name(document, Handle::new(handle))
-                .filter(|name| !name.is_empty())
-                .map(|name| vec![row("Name", "ext_civil_name", name)])
-                .unwrap_or_default();
-            let info = document::classes::civil::parcel_info(document, Handle::new(handle)).unwrap_or_default();
-            // An unnamed parcel's address is its fourth text, not a description.
-            let texts = data.decode().strings.len();
-            if let Some((_, description)) = data.face_name().filter(|_| info.address.is_none() || texts > 4) {
-                if !description.is_empty() {
-                    rows.push(row("Description", "ext_civil_description", description));
-                }
-            }
-            let text = |label: &str, field: &'static str, value: String| crate::entities::object::Property { label: crate::t!(label).into_owned(), field, value: crate::entities::object::PropValue::PlainText(value) };
-            rows.push(text("Parcel Address", PARCEL_ADDRESS, info.address.unwrap_or_default()));
-            rows.push(text("Parcel Tax ID", PARCEL_TAX_ID, info.tax_id.map(|t| t.to_string()).unwrap_or_default()));
-            rows
-        }
         "AECC_SAMPLE_LINE" => vec![
             row("Name", "ext_civil_name", data.decode().strings.get(2).cloned().unwrap_or_default()),
             row("Station", "ext_civil_station", data.sample_line_station().map(|s| format!("{s:.3}")).unwrap_or_default()),

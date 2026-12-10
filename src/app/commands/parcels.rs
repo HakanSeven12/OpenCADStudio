@@ -13,7 +13,7 @@ use crate::modules::civil::parcel_solve::{self as solve, Frontage, Sizing};
 use glam::{DVec2, DVec3};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, StyleDesign, StyleField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, MarkerDesign, StyleDesign, StyleField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -504,7 +504,7 @@ impl OpenCADStudio {
                     if let M::StyleTab(t) = message {
                         e.tab = t;
                     } else if let Some(d) = e.design.as_mut() {
-                        let view = d.view.min(2);
+                        let view = d.view.min(d.rows.len().saturating_sub(1));
                         match message {
                             M::StyleObserve(b) => d.observe_fill = b,
                             M::StyleFillDistance(v) => d.fill_distance = v,
@@ -530,6 +530,30 @@ impl OpenCADStudio {
                             _ => {}
                         }
                     }
+                }
+            }
+            M::MarkerPage(e) => {
+                use crate::ui::window::parcel_dialogs::MarkerEdit as E;
+                if let Some(m) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut()).and_then(|e| e.design.as_mut()).and_then(|d| d.shape.as_mut()) {
+                    match e {
+                        E::Type(v) => m.marker_type = v,
+                        E::Custom(v) => m.custom = v,
+                        E::Circle(b) => m.circle = b,
+                        E::Square(b) => m.square = b,
+                        E::Block(v) => m.block = v,
+                        E::SizeType(v) => m.size_type = v,
+                        E::Size(v) => m.size = v,
+                        E::Fixed(k, v) => {
+                            if let Some(f) = m.fixed.get_mut(k) {
+                                *f = v;
+                            }
+                        }
+                        E::Rotation(v) => m.rotation = v,
+                        E::Orientation(v) => m.orientation = v,
+                    }
+                }
+                if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut()) {
+                    e.error = None;
                 }
             }
             M::StyleEditDescription(v) => {
@@ -2020,8 +2044,10 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         marker,
         markers: markers_shown,
         view: 0,
-        rows: [row(0), row(1), row(3)],
-        hatch: [hatch(4), hatch(5), Vec::new()],
+        views: vec!["Plan", "Model", "Section"],
+        rows: vec![row(0), row(1), row(3)],
+        hatch: vec![hatch(4), hatch(5), Vec::new()],
+        shape: None,
         layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
         linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
         marker_handles,
@@ -2029,6 +2055,141 @@ fn style_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesig
         marker_menu: false,
         template_edit: None,
     })
+}
+
+/// A marker style's Marker and Display pages (see [`MarkerDesign`]).
+fn marker_design(doc: &document::CadDocument, style: Handle) -> Option<StyleDesign> {
+    let st = c3d::marker_style_settings(doc, style)?;
+    let layer = |h: Handle| doc.layers.iter().find(|l| l.handle == h).map_or_else(|| "0".into(), |l| l.name.clone());
+    let linetype = |h: Handle| doc.line_types.iter().find(|l| l.handle == h).map_or_else(|| "ByLayer".into(), |l| l.name.clone());
+    let rows: Vec<Vec<StyleRow>> = st
+        .lists
+        .iter()
+        .map(|l| {
+            l.iter()
+                .map(|c| StyleRow {
+                    component: "Marker".into(),
+                    visible: c.visible,
+                    layer: layer(c.layer),
+                    color: crate::t!(color_text(c.color).as_str()).into_owned(),
+                    linetype: linetype(c.linetype),
+                    scale: format!("{:.4}", c.linetype_scale),
+                    lineweight: crate::t!(lineweight_text(c.lineweight).as_str()).into_owned(),
+                })
+                .collect()
+        })
+        .collect();
+    let blocks = marker_blocks(doc);
+    let m = st.marker;
+    let block = blocks.iter().find(|b| b.1 == m.symbol).map(|b| b.0.clone()).unwrap_or_default();
+    let shape = MarkerDesign {
+        marker_type: m.marker_type,
+        custom: (m.kind & 31) as u8,
+        circle: m.kind & 32 != 0,
+        square: m.kind & 64 != 0,
+        block,
+        blocks: blocks.into_iter().map(|b| b.0).collect(),
+        size_type: usize::from(m.size_type.min(3)),
+        size: marker_size_text(doc, m.size_type, m.size),
+        fixed: m.fixed_scale.map(|v| format!("{v}")),
+        rotation: format!("{:.4} (d)", m.rotation.to_degrees()),
+        orientation: m.orientation,
+        unit: match doc.header.insertion_units {
+            6 => "m",
+            2 => "'",
+            _ => "",
+        },
+    };
+    Some(StyleDesign {
+        observe_fill: false,
+        fill_distance: String::new(),
+        name_template: String::new(),
+        marker: String::new(),
+        markers: Vec::new(),
+        views: vec!["Plan", "Model", "Profile", "Section"],
+        view: 0,
+        hatch: vec![Vec::new(); rows.len()],
+        rows,
+        shape: Some(shape),
+        layers: doc.layers.iter().map(|l| l.name.clone()).collect(),
+        linetypes: doc.line_types.iter().map(|l| l.name.clone()).collect(),
+        marker_handles: Vec::new(),
+        no_markers: 0,
+        marker_menu: false,
+        template_edit: None,
+    })
+}
+
+/// The blocks a marker style can draw (named, not layouts), by name.
+fn marker_blocks(doc: &document::CadDocument) -> Vec<(String, Handle)> {
+    let mut b: Vec<(String, Handle)> = doc.block_records.iter().filter(|r| !r.name.starts_with('*')).map(|r| (r.name.clone(), r.handle)).collect();
+    b.sort_by_key(|x| x.0.to_lowercase());
+    b
+}
+
+/// A marker size as the Marker page shows it (measured: "2.54mm" for the
+/// drawing scale size 0.00254 in a meter drawing, "0.03" in absolute units).
+fn marker_size_text(doc: &document::CadDocument, size_type: u8, size: f64) -> String {
+    match (size_type, doc.header.insertion_units) {
+        (0, 6) => format!("{}mm", trim_number(size * 1000.0)),
+        _ => trim_number(size),
+    }
+}
+
+fn trim_number(v: f64) -> String {
+    let s = format!("{v:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// `st` with the Marker and Display pages' values.
+fn apply_marker_design(doc: &document::CadDocument, mut st: c3d::MarkerStyleSettings, d: &StyleDesign) -> Result<c3d::MarkerStyleSettings, String> {
+    let bad = || crate::t!("Enter a number.").into_owned();
+    let number = |s: &str| s.trim().trim_end_matches("(d)").trim_end_matches("mm").trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    if let Some(m) = &d.shape {
+        let size = number(&m.size).ok_or_else(bad)?;
+        let mm = m.size.trim().ends_with("mm");
+        st.marker.size = if mm { size / 1000.0 } else { size };
+        if st.marker.size <= 0.0 {
+            return Err(bad());
+        }
+        st.marker.rotation = number(&m.rotation).ok_or_else(bad)?.to_radians();
+        st.marker.size_type = m.size_type as u8;
+        st.marker.marker_type = m.marker_type;
+        st.marker.kind = u32::from(m.custom) | if m.circle { 32 } else { 0 } | if m.square { 64 } else { 0 };
+        for (k, f) in m.fixed.iter().enumerate() {
+            st.marker.fixed_scale[k] = number(f).ok_or_else(bad)?;
+        }
+        st.marker.orientation = m.orientation;
+        st.marker.symbol = marker_blocks(doc).into_iter().find(|b| b.0 == m.block).map_or(Handle::new(0), |b| b.1);
+    }
+    for (rows, list) in d.rows.iter().zip(st.lists.iter_mut()) {
+        for (r, c) in rows.iter().zip(list.iter_mut()) {
+            c.visible = r.visible;
+            if let Some(l) = doc.layers.iter().find(|l| l.name == r.layer) {
+                c.layer = l.handle;
+            }
+            if let Some(l) = doc.line_types.iter().find(|l| l.name == r.linetype) {
+                c.linetype = l.handle;
+            }
+            c.linetype_scale = number(&r.scale).filter(|v| *v > 0.0).ok_or_else(bad)?;
+            if let Some(k) = STYLE_COLORS.iter().position(|n| crate::t!(*n) == r.color.as_str() || *n == r.color) {
+                c.color = match k {
+                    0 => Color::ByLayer,
+                    1 => Color::ByBlock,
+                    k => Color::from_index((k - 1) as i16),
+                };
+            }
+            if let Some(k) = STYLE_LINEWEIGHTS.iter().position(|n| crate::t!(*n) == r.lineweight.as_str() || *n == r.lineweight) {
+                c.lineweight = match k {
+                    0 => -1,
+                    1 => -2,
+                    2 => -3,
+                    k => (STYLE_LINEWEIGHTS[k].trim_end_matches(" mm").parse::<f64>().unwrap_or(0.0) * 100.0).round() as i16,
+                };
+            }
+        }
+    }
+    Ok(st)
 }
 
 /// The drawing's marker styles (named ones), by name and record.
@@ -2227,6 +2388,17 @@ impl OpenCADStudio {
         let edit = match (list, action) {
             // A marker style's own window (its Information): Copy shows the
             // source's like a parcel style copy does, Edit the style's.
+            (StyleList::Marker, StyleAction::New) => {
+                // The settings a new style starts from, read off a scratch
+                // copy of the drawing.
+                let mut scratch = doc.clone();
+                let design = c3d::add_new_marker_style(&mut scratch, Handle::new(source), "\u{1}", &user_name(), now_secs()).ok().and_then(|h| marker_design(&scratch, h));
+                let name = free(crate::t!("New Marker Style").into_owned());
+                if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                    w.marker_edit = Some(StyleEditWindow { source, editing: false, name: name.clone(), description: Multiline::default(), created_by: user_name(), created: now.clone(), modified_by: user_name(), modified: now, error: None, tab: 0, title: name, design });
+                }
+                return Task::none();
+            }
             (StyleList::Marker, StyleAction::Copy | StyleAction::Edit) => {
                 let editing = action == StyleAction::Edit;
                 if let Some(info) = c3d::parcel_style_info(doc, Handle::new(source)) {
@@ -2242,7 +2414,7 @@ impl OpenCADStudio {
                         error: None,
                         tab: 0,
                         title: String::new(),
-                        design: None,
+                        design: marker_design(doc, Handle::new(source)),
                     };
                     if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
                         w.marker_edit = Some(StyleEditWindow { title: window.name.clone(), ..window });
@@ -2460,6 +2632,16 @@ impl OpenCADStudio {
         } else {
             c3d::add_parcel_style(doc, Handle::new(e.source), &name, &e.description.text(), &e.created_by, &user_name(), now_secs())
         };
+        let result = result.and_then(|h| match &e.design {
+            Some(d) => {
+                let st = c3d::marker_style_settings(doc, h).ok_or_else(|| document::error::DxfError::Parse("marker style settings cannot be read".into()))?;
+                match apply_marker_design(doc, st, d) {
+                    Ok(st) => c3d::set_marker_style_settings(doc, h, &st, &user_name(), now_secs()).map(|_| h),
+                    Err(m) => Err(document::error::DxfError::Parse(m)),
+                }
+            }
+            None => Ok(h),
+        });
         match result {
             Ok(h) => {
                 self.tabs[i].dirty = true;

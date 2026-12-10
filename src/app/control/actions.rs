@@ -4082,6 +4082,29 @@ impl OpenCADStudio {
                         "style_marker" => D::StyleMarker(value.into()),
                         "style_view" => D::StyleView(value.parse().map_err(|_| bad())?),
                         "detail_tab" => D::DetailTab(value.parse().map_err(|_| bad())?),
+                        "marker_page" => {
+                            // "<type|custom|circle|square|block|size_type|size|fixed|rotation|orientation>:<value>"
+                            // ("fixed:<0-2>:<value>")
+                            use crate::ui::window::parcel_dialogs::MarkerEdit as E;
+                            let (f, v) = value.split_once(':').ok_or_else(bad)?;
+                            let n = |v: &str| v.parse::<u8>().map_err(|_| bad());
+                            D::MarkerPage(match f {
+                                "type" => E::Type(n(v)?),
+                                "custom" => E::Custom(n(v)?),
+                                "circle" => E::Circle(v == "on"),
+                                "square" => E::Square(v == "on"),
+                                "block" => E::Block(v.into()),
+                                "size_type" => E::SizeType(usize::from(n(v)?)),
+                                "size" => E::Size(v.into()),
+                                "fixed" => {
+                                    let (k, v) = v.split_once(':').ok_or_else(bad)?;
+                                    E::Fixed(usize::from(n(k)?), v.into())
+                                }
+                                "rotation" => E::Rotation(v.into()),
+                                "orientation" => E::Orientation(n(v)?),
+                                _ => return Err(bad()),
+                            })
+                        }
                         "style_visible" => {
                             let (k, b) = value.split_once(':').ok_or_else(bad)?;
                             D::StyleVisible(k.parse().map_err(|_| bad())?, b == "on")

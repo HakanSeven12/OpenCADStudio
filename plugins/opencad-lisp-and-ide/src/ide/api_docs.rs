@@ -515,7 +515,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "boundp",
         signature: "(boundp sym) -> boolean",
-        description: "Returns T if symbol has a bound value in current environment, nil otherwise.",
+        description: "Returns T if symbol is bound to a non-nil value in current environment, nil otherwise.",
         snippet: "(if (boundp 'my-var) (princ \"\\nBound\"))\n",
         category: "Logic & Predicates",
         dxf_summary: None,

@@ -1,4 +1,5 @@
-use document::entities::{Ole2Frame, OleObjectType};
+use document::entities::{Ole2Frame, OleFrameEnvelope, OleObjectType};
+use document::Vector3;
 
 use crate::entities::common::{center_grip, edit_prop as edit, ro_prop as ro, square_grip};
 use crate::entities::traits::RenderConvertible;
@@ -119,6 +120,40 @@ pub fn frame_mode(document: &document::Document) -> i16 {
         .unwrap_or(2)
 }
 
+/// Calls `f` on each of the frame's four corners: the upper-left and
+/// lower-right ones and the upper-right and lower-left ones its frame header
+/// stores. Other programs place the picture from all four, so a move or a
+/// scale changes them together (#4641).
+fn for_each_corner(ole: &mut Ole2Frame, mut f: impl FnMut(&mut Vector3)) {
+    f(&mut ole.upper_left_corner);
+    f(&mut ole.lower_right_corner);
+    if let OleFrameEnvelope::Geometry {
+        upper_right,
+        lower_left,
+        ..
+    } = &mut ole.envelope
+    {
+        f(upper_right);
+        f(lower_left);
+    }
+}
+
+/// Puts the frame header's upper-right and lower-left corners on the
+/// rectangle the upper-left and lower-right corners span, after those two
+/// were set on their own.
+pub fn square_header_corners(ole: &mut Ole2Frame) {
+    let (ul, lr) = (ole.upper_left_corner, ole.lower_right_corner);
+    if let OleFrameEnvelope::Geometry {
+        upper_right,
+        lower_left,
+        ..
+    } = &mut ole.envelope
+    {
+        *upper_right = Vector3::new(lr.x, ul.y, ul.z);
+        *lower_left = Vector3::new(ul.x, lr.y, lr.z);
+    }
+}
+
 /// Lower-left corner, width and height of the frame.
 pub fn frame_box(ole: &Ole2Frame) -> (glam::DVec3, f64, f64) {
     let x = ole.upper_left_corner.x.min(ole.lower_right_corner.x);
@@ -134,6 +169,7 @@ pub fn frame_box(ole: &Ole2Frame) -> (glam::DVec3, f64, f64) {
 pub fn set_size(ole: &mut Ole2Frame, width: f64, height: f64) {
     ole.lower_right_corner.x = ole.upper_left_corner.x + width;
     ole.lower_right_corner.y = ole.upper_left_corner.y - height;
+    square_header_corners(ole);
 }
 
 /// The Plot quality choices, by the value the object stores (DXF 73, the
@@ -260,11 +296,11 @@ fn apply_geom_prop(ole: &mut Ole2Frame, field: &str, value: &str) {
         "ole_height" if v > 0.0 => return set_size(ole, width, v),
         _ => return,
     };
-    for point in [&mut ole.upper_left_corner, &mut ole.lower_right_corner] {
+    for_each_corner(ole, |point| {
         point.x += shift.x;
         point.y += shift.y;
         point.z += shift.z;
-    }
+    });
 }
 
 fn apply_grip(ole: &mut Ole2Frame, grip_id: usize, apply: GripApply) {
@@ -272,37 +308,34 @@ fn apply_grip(ole: &mut Ole2Frame, grip_id: usize, apply: GripApply) {
         (0, GripApply::Absolute(p)) => {
             ole.upper_left_corner.x = p.x;
             ole.upper_left_corner.y = p.y;
+            square_header_corners(ole);
         }
         (1, GripApply::Absolute(p)) => {
             ole.lower_right_corner.x = p.x;
             ole.lower_right_corner.y = p.y;
+            square_header_corners(ole);
         }
-        (2, GripApply::Translate(d)) => {
-            ole.upper_left_corner.x += d.x;
-            ole.upper_left_corner.y += d.y;
-            ole.lower_right_corner.x += d.x;
-            ole.lower_right_corner.y += d.y;
-        }
+        (2, GripApply::Translate(d)) => for_each_corner(ole, |point| {
+            point.x += d.x;
+            point.y += d.y;
+        }),
         _ => {}
     }
 }
 
 fn apply_transform(ole: &mut Ole2Frame, t: &EntityTransform) {
     match t {
-        EntityTransform::Translate(d) => {
-            ole.upper_left_corner.x += d.x;
-            ole.upper_left_corner.y += d.y;
-            ole.upper_left_corner.z += d.z;
-            ole.lower_right_corner.x += d.x;
-            ole.lower_right_corner.y += d.y;
-            ole.lower_right_corner.z += d.z;
-        }
+        EntityTransform::Translate(d) => for_each_corner(ole, |point| {
+            point.x += d.x;
+            point.y += d.y;
+            point.z += d.z;
+        }),
         EntityTransform::Scale { center, factor } => {
             let scale = |v: f64, c: f64| c + (v - c) * *factor;
-            ole.upper_left_corner.x = scale(ole.upper_left_corner.x, center.x);
-            ole.upper_left_corner.y = scale(ole.upper_left_corner.y, center.y);
-            ole.lower_right_corner.x = scale(ole.lower_right_corner.x, center.x);
-            ole.lower_right_corner.y = scale(ole.lower_right_corner.y, center.y);
+            for_each_corner(ole, |point| {
+                point.x = scale(point.x, center.x);
+                point.y = scale(point.y, center.y);
+            });
         }
         EntityTransform::Affine(transform) => {
             document::Entity::apply_transform(ole, transform);
@@ -352,3 +385,7 @@ impl crate::entities::traits::FallbackTess for Ole2Frame {
         (pts, vec![], vec![], vec![[x0, y0, z], [x1, y1, z]])
     }
 }
+
+#[cfg(test)]
+#[path = "ole2frame_tests.rs"]
+mod tests;

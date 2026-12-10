@@ -1434,9 +1434,9 @@ impl OpenCADStudio {
             RibbonMsg::TextHeightSubmit => {
                 self.ribbon.text_height_editing = false;
                 let i = self.active_tab;
-                let typed = self.ribbon.text_height.trim().replace(',', ".");
-                match typed.parse::<f64>() {
-                    Ok(height) if height.is_finite() && height > 0.0 => {
+                // TEXTSIZE is a length in the drawing's unit (`2.5mm`, `=5/2`).
+                match crate::entities::common::parse_typed_length(&self.ribbon.text_height) {
+                    Some(height) if height.is_finite() && height > 0.0 => {
                         if (self.tabs[i].scene.session.document.header.text_height - height).abs() > 1e-12 {
                             self.tabs[i].scene.session.document.header.text_height = height;
                             self.tabs[i].dirty = true;

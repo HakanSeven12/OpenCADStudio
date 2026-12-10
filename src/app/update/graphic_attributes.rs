@@ -266,7 +266,13 @@ impl OpenCADStudio {
             M::LineLinetypeScaleSubmit => {
                 match self.palettes.graphic_attributes.linetype_scale_input.take() {
                     Some(typed) => {
-                        let value = crate::app::expr_eval::eval_number(&typed.replace(',', "."));
+                        // A linetype scale is a factor: arithmetic, no unit name.
+                        let value = crate::entities::entry::parse_entry(
+                            &typed,
+                            crate::entities::entry::EntryKind::Scalar,
+                        )
+                        .ok()
+                        .filter(|scale| scale.is_finite());
                         value.map_or_else(Task::none, |scale| self.on_line_linetype_scale(scale))
                     }
                     None => Task::none(),

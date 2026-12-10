@@ -1079,25 +1079,33 @@ fn linetype_scale_field<'a>(
         None if varies => String::new(),
         None => normalized_linetype_scale(scale).unwrap_or(1.0).to_string(),
     };
-    let mut field = text_input(if varies { "*VARIES*" } else { "" }, &shown)
+    let field = text_input(if varies { "*VARIES*" } else { "" }, &shown)
         .id(iced::widget::Id::new(LINETYPE_SCALE_FIELD))
         .size(crate::ui::style::text::UI)
         .line_height(crate::ui::style::text::line())
         .padding(kit::BOX_PAD)
-        .style(move |theme: &Theme, status| {
-            let mut style = crate::ui::properties::combo_input_style(theme, status);
-            if continuous {
+        .width(Fill);
+    let field: Element<'a, Message> = if continuous {
+        field
+            .style(|theme: &Theme, status| {
+                let mut style = crate::ui::properties::combo_input_style(theme, status);
                 style.value = chrome::muted(theme);
                 style.placeholder = chrome::muted(theme);
-            }
-            style
-        })
-        .width(Fill);
-    if !continuous {
-        field = field
-            .on_input(|value| msg(GraphicAttributesMsg::LineLinetypeScaleInput(value)))
-            .on_submit(msg(GraphicAttributesMsg::LineLinetypeScaleSubmit));
-    }
+                style
+            })
+            .into()
+    } else {
+        // A linetype scale is a factor: the box shows the check of the
+        // shared number field.
+        crate::ui::style::panel_look::number_checked(
+            field
+                .on_input(|value| msg(GraphicAttributesMsg::LineLinetypeScaleInput(value)))
+                .on_submit(msg(GraphicAttributesMsg::LineLinetypeScaleSubmit)),
+            &shown,
+            crate::entities::entry::EntryKind::Scalar,
+            crate::ui::properties::combo_input_style,
+        )
+    };
     let icon = GraphicAttribute::Solid.icon();
     let icon = if continuous {
         crate::ui::icons::themed_disabled(icon, PALETTE_CONTROL_ICON_SIZE)

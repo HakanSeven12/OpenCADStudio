@@ -1054,6 +1054,8 @@ mod layer_rename_tests;
 #[cfg(test)]
 mod plot_style_ctb_guard_tests;
 #[cfg(test)]
+mod ribbon_typed_units_tests;
+#[cfg(test)]
 mod style_typed_units_tests;
 #[cfg(test)]
 mod tab_close_tests;

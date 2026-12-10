@@ -364,3 +364,55 @@ pub fn view_window(
     .height(sizing.height)
     .into()
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::SettingsDialog;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::modules::manage::geometry_cleanup_settings::CleanupSettings;
+    use ocs_geom::geom2d::cleanup::{AngleErrorKind, EndErrorKind};
+
+    #[test]
+    fn a_tolerance_is_a_length_and_an_angle_row_is_in_degrees() {
+        let saved = unit_context();
+        // A metre drawing that shows grads.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            aunits: 2,
+            ..saved
+        });
+        let mut dialog = SettingsDialog::new(&CleanupSettings::default(), 0.001, None);
+        dialog.rows = vec![(EndErrorKind::Gap, "5mm".into())];
+        dialog.add_angle(AngleErrorKind::Absolute);
+        dialog.angles[0].angle = "50g".into();
+        dialog.angles[0].tolerance = "=1/2".into();
+        let read = dialog.parsed();
+        // A plain angle stays degrees in a drawing that shows grads.
+        dialog.angles[0].angle = "=90/2".into();
+        dialog.angles[0].tolerance = "1d".into();
+        let plain = dialog.parsed();
+        set_unit_context(saved);
+        let plain = plain.expect("the settings read");
+        let row = plain
+            .tolerances
+            .iter()
+            .find(|row| row.sub_name == "45")
+            .expect("an angle row at 45 degrees");
+        assert!((row.tolerance - 1.0).abs() < 1e-12);
+        let settings = read.expect("the settings read");
+        assert!(
+            (settings
+                .tolerance(EndErrorKind::Gap)
+                .expect("a gap tolerance")
+                - 0.005)
+                .abs()
+                < 1e-12
+        );
+        let row = settings
+            .tolerances
+            .iter()
+            .find(|row| row.sub_name == "45")
+            .expect("an angle row at 45 degrees");
+        assert!((row.tolerance - 0.5).abs() < 1e-12);
+    }
+}

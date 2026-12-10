@@ -2297,3 +2297,22 @@ mod tests {
         assert!(!state.code().0.contains("%zs"));
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{FieldDialogState, FieldTarget};
+
+    #[test]
+    fn the_conversion_factor_takes_arithmetic_and_writes_its_number() {
+        let mut state = FieldDialogState::new(FieldTarget::NewText);
+        state.name = "Object";
+        state.object = Some((document::Handle::new(0x2A), "Polyline".into()));
+        state.object_props = vec!["Area", "Length"];
+        state.object_prop = Some("Area");
+        state.conversion = "=1/4".into();
+        assert!(state.code().0.contains("%ct8[0.25]"), "{}", state.code().0);
+        // A factor takes no unit name: the picture leaves it out.
+        state.conversion = "2m".into();
+        assert!(!state.code().0.contains("%ct8"), "{}", state.code().0);
+    }
+}

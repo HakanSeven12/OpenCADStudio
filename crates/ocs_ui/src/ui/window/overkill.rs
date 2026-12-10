@@ -152,3 +152,28 @@ pub enum OverkillMsg {
     ToleranceChanged(String),
     Ok,
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::State;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::modules::draw::modify::overkill::Settings;
+
+    #[test]
+    fn the_tolerance_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let mut state = State::new(Settings::default());
+        state.tolerance = "1mm".into();
+        let read = state.parsed();
+        state.tolerance = "45d".into();
+        let refused = state.parsed();
+        set_unit_context(saved);
+        assert!((read.expect("a tolerance").tolerance - 0.001).abs() < 1e-12);
+        assert!(refused.is_none(), "an angle is not a tolerance");
+    }
+}

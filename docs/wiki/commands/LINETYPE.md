@@ -14,6 +14,8 @@ related: LAYER, PROPERTIES, SETBYLAYER, PURGE
 
 The toolbar has **New**, **Copy**, **Delete**, **Import** (loads a `.lin` file), **Set Current** and **Apply**. Double-click a name to rename it, and use the Up and Down arrow keys to move through the list. Nothing changes in the drawing until **Apply**, and closing the window without it drops your changes.
 
+An element length is a length in the drawing unit: a unit name converts (`1cm`), and arithmetic works (`=1/4`). `LTSCALE` and `CELTSCALE` take arithmetic (`=1/2`), but not a unit name. A box whose text does not read shows a red edge; put the pointer on it to see the reason.
+
 `ByLayer`, `ByBlock`, `Continuous` and linetypes from an external reference are locked, but can be made current or copied. A linetype with text or shapes can be copied, renamed and deleted, but its pattern cannot be edited here yet.
 
 ## Typed options

@@ -1537,13 +1537,17 @@ bg={bg_ms:.1}ms n={view_count}"
                         }
                         None => project(&tab.selected_grips),
                     };
-                    owned_grips = screen_grips
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, (_, screen, _, shape, _))| {
-                            Some((*tab.selected_grip_handles.get(index)?, *screen, *shape))
-                        })
-                        .collect();
+                    // Pre-size: collect() from capacity 0 reallocates by
+                    // doubling on every frame grips are shown.
+                    owned_grips = Vec::with_capacity(screen_grips.len());
+                    owned_grips.extend(
+                        screen_grips
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, (_, screen, _, shape, _))| {
+                                Some((*tab.selected_grip_handles.get(index)?, *screen, *shape))
+                            }),
+                    );
                     // GROUPDISPLAYMODE 2: each group box's four corners on screen.
                     let mut boxes: Vec<Vec<iced::Point>> = tab
                         .group_boxes
@@ -1646,8 +1650,11 @@ bg={bg_ms:.1}ms n={view_count}"
                     } else {
                         Vec::new()
                     };
-                    let mut markers: Vec<crate::ui::overlay::GripMarker> = screen_grips
-                        .into_iter()
+                    let mut markers: Vec<crate::ui::overlay::GripMarker> =
+                        Vec::with_capacity(screen_grips.len());
+                    markers.extend(
+                        screen_grips
+                            .into_iter()
                         .enumerate()
                         .filter(|(index, (_, screen, _, _, _))| {
                             !crowded.get(*index).copied().unwrap_or(false)
@@ -1689,8 +1696,8 @@ bg={bg_ms:.1}ms n={view_count}"
                                     || grip_id == crate::app::visibility::VIS_GRIP_ID,
                                 is_filled: grip_id == crate::scene::GROUP_GRIP_ID,
                             }
-                        })
-                        .collect();
+                        }),
+                    );
                     // End and vertex grips draw over midpoint grips.
                     markers.sort_by_key(|m| m.shape != crate::scene::model::object::GripShape::Rectangle);
                     (markers, boxes)

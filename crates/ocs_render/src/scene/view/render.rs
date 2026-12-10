@@ -6554,12 +6554,25 @@ impl Scene {
         // and unchanged while a command preview or grip drag is live.
         let all_wires = other_arc;
         vp_mark("split");
+        // Per-viewport frozen-layer set for a paper content viewport. Content
+        // viewports hide special fills, media, meshes and lights on VP-frozen
+        // layers too, matching the already-filtered resident wire set.
+        // Computed once here and shared with the arena-base build below,
+        // which previously recomputed it identically per frame.
+        let vp_frozen: rustc_hash::FxHashSet<Handle> = if !inst.paper_sheet
+            && inst.tile_idx.is_none()
+            && inst.handle != document::Handle::NULL
+        {
+            self.viewport_hidden_handles(inst.handle)
+        } else {
+            rustc_hash::FxHashSet::default()
+        };
         let arena_base = (!inst.paper_sheet
             && sheet_split.is_none()
             && styled_gen == source_gen
             && !self.is_bounded_model_source(&styled_fill_source)
             && crate::scene::wire_gpu_patch_enabled())
-        .then(|| self.view_arena_base(inst, &all_wires, wire_content_id))
+        .then(|| self.view_arena_base(inst, &all_wires, wire_content_id, &vp_frozen))
         .flatten();
         // A live overlay belongs to one drawing space, but every viewport that
         // displays that space must project the same world-space preview. In a
@@ -6673,17 +6686,6 @@ impl Scene {
         };
         vp_mark("preview-hatches");
 
-        // Per-viewport frozen-layer set for a paper content viewport. Content
-        // viewports hide special fills, media, meshes and lights on VP-frozen
-        // layers too, matching the already-filtered resident wire set.
-        let vp_frozen: rustc_hash::FxHashSet<Handle> = if !inst.paper_sheet
-            && inst.tile_idx.is_none()
-            && inst.handle != document::Handle::NULL
-        {
-            self.viewport_hidden_handles(inst.handle)
-        } else {
-            rustc_hash::FxHashSet::default()
-        };
         let lighting_block = if inst.paper_sheet {
             self.current_layout_block_handle()
         } else {
@@ -7945,6 +7947,7 @@ impl Scene {
         inst: &crate::scene::ViewportInstance,
         all_wires: &Arc<Vec<WireModel>>,
         view_content: u64,
+        frozen: &rustc_hash::FxHashSet<Handle>,
     ) -> Option<ArenaBase> {
         // Model tiles already share the complete resident set. Block Editor
         // tiles draw the edited block and must never borrow the model arena.
@@ -7963,9 +7966,8 @@ impl Scene {
             } else {
                 Vec::new()
             };
-            let frozen = self.viewport_hidden_handles(viewport);
             if !frozen.is_empty() || !restyled.is_empty() {
-                frozen_view = Some(self.frozen_view_hidden(&frozen, &restyled)?);
+                frozen_view = Some(self.frozen_view_hidden(frozen, &restyled)?);
             }
         }
         let content_id = gen;

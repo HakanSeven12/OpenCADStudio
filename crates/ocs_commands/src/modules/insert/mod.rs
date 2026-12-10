@@ -294,3 +294,28 @@ impl CadModule for InsertModule {
         })
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+
+    /// An attach scale is a factor: arithmetic works, a length does not.
+    #[test]
+    fn an_attach_scale_is_a_factor() {
+        assert_eq!(super::typed_attach_scale("=3/2"), Some(1.5));
+        assert_eq!(super::typed_attach_scale("2m"), None);
+    }
+
+    /// An attach rotation is in the drawing's angle unit unless the text
+    /// names one, and comes back in degrees.
+    #[test]
+    fn an_attach_rotation_reads_the_drawing_angle_unit() {
+        let saved = unit_context();
+        set_unit_context(UnitContext { aunits: 2, ..saved });
+        let grads = super::typed_attach_rotation("100");
+        let degrees = super::typed_attach_rotation("45d");
+        set_unit_context(saved);
+        assert!((grads.unwrap() - 90.0).abs() < 1e-9, "{grads:?}");
+        assert!((degrees.unwrap() - 45.0).abs() < 1e-9, "{degrees:?}");
+    }
+}

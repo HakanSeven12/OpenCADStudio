@@ -482,3 +482,28 @@ impl crate::command::ScenePlacement for PointCloudCropCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["POINTCLOUDCROP", "POINTCLOUDUNCROP"]
 });
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+    use crate::command::CadCommand;
+
+    /// A typed radius is a length in the drawing's unit; a comma is refused,
+    /// as the step also takes a typed point.
+    #[test]
+    fn a_crop_radius_is_a_length() {
+        let radius = |text: &str| {
+            crate::modules::draw::draw::typed_units_tests::in_units(4, || {
+                let mut command = PointCloudCropCommand::new();
+                command.step = Step::Radius;
+                command.points = vec![DVec3::ZERO];
+                let _ = command.on_text_input(text);
+                command.points.get(1).map(|point| point.x)
+            })
+        };
+        assert_eq!(radius("1cm"), Some(10.0));
+        assert_eq!(radius("=2*5"), Some(10.0));
+        assert_eq!(radius("1,5"), None);
+        assert_eq!(radius("45d"), None, "an angle is no radius");
+    }
+}

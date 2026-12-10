@@ -1426,3 +1426,31 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::*;
+
+    /// The minimum length and the connect tolerance are lengths in the
+    /// drawing's unit.
+    #[test]
+    fn the_section_lengths_take_unit_names() {
+        let saved = settings();
+        let (min_length, connect, refused) =
+            crate::modules::draw::draw::typed_units_tests::in_units(4, || {
+                let mut command = SectionCommand::new(true, Clouds(Vec::new()), Vec::new());
+                command.step = SectionStep::MinLength;
+                let _ = command.set("1cm");
+                let _ = command.set("=2*15");
+                let min_length = settings().min_length;
+                let connect = settings().connect;
+                command.step = SectionStep::MinLength;
+                let refused = matches!(command.set("2d"), CmdResult::ReportError(_));
+                (min_length, connect, refused)
+            });
+        set_settings(saved);
+        assert_eq!(min_length, 10.0);
+        assert_eq!(connect, 30.0);
+        assert!(refused, "an angle is no length");
+    }
+}

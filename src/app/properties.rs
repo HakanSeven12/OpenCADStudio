@@ -5519,6 +5519,16 @@ fn intersect_into(
     acc: &mut Vec<crate::scene::model::object::PropSection>,
     right: &[crate::scene::model::object::PropSection],
 ) {
+    // Borrowed key: (tag, nth) equality on &str matches the owned
+    // (String, nth) form, without cloning the tag per comparison.
+    fn attr_key(p: &crate::scene::model::object::Property) -> Option<(&str, usize)> {
+        match &p.value {
+            crate::scene::model::object::PropValue::AttrText { tag, nth, .. } => {
+                Some((tag.as_str(), *nth))
+            }
+            _ => None,
+        }
+    }
     // Property sections are small. Avoid allocating hash maps for every one
     // of thousands of selected entities while retaining first-match behavior.
     acc.retain_mut(|section| {
@@ -5528,12 +5538,6 @@ fn intersect_into(
         section.props.retain_mut(|prop| {
             // Attribute rows all share `field == "attr"`; pair them by tag and
             // same-tag index instead.
-            let attr_key = |p: &crate::scene::model::object::Property| match &p.value {
-                crate::scene::model::object::PropValue::AttrText { tag, nth, .. } => {
-                    Some((tag.clone(), *nth))
-                }
-                _ => None,
-            };
             let key = attr_key(prop);
             let Some(other) = other_section
                 .props

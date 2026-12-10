@@ -277,15 +277,13 @@ impl Scene {
 
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn selection_fingerprint(&mut self) -> u64 {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-
         if self.session.selection_set.selection_fingerprint_dirty {
+            // Same order-independent wrapping-mul XOR fold as
+            // `selected_set_sig`: one multiply per handle instead of a
+            // SipHash construction each (186k handles on a select-all).
             let mut fingerprint = self.session.selection_set.selected.len() as u64;
             for handle in &self.session.selection_set.selected {
-                let mut hasher = DefaultHasher::new();
-                handle.hash(&mut hasher);
-                fingerprint ^= hasher.finish();
+                fingerprint ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
             }
             self.caches.selection_fingerprint_cache = fingerprint;
             self.session.selection_set.selection_fingerprint_dirty = false;

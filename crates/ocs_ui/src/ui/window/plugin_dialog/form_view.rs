@@ -466,6 +466,12 @@ impl<'a> FormControlView<'a> {
                 .is_some_and(|id| self.disabled_controls.contains(id));
         let panel_id = self.panel_id.map(str::to_string);
         match control {
+            DialogControl::Tabs {
+                id,
+                labels,
+                pages,
+                default_index,
+            } => self.tabs(id, labels, pages, *default_index, is_disabled),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..

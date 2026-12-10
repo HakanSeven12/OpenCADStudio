@@ -1419,9 +1419,15 @@ impl OpenCADStudio {
     ) -> Option<&'a ocs_plugin_api::dialog::DialogControl> {
         for control in controls {
             match control {
+                ocs_plugin_api::dialog::DialogControl::Tabs { id, .. } if id == control_id => {
+                    return Some(control);
+                }
                 ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
-                | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. } => {
+                | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
+                | ocs_plugin_api::dialog::DialogControl::Tabs {
+                    pages: controls, ..
+                } => {
                     if let Some(found) = Self::panel_control(controls, control_id) {
                         return Some(found);
                     }
@@ -1540,7 +1546,10 @@ impl OpenCADStudio {
             }
             (
                 DialogControl::Choice { options, .. }
-                | DialogControl::RadioGroup { options, .. },
+                | DialogControl::RadioGroup { options, .. }
+                | DialogControl::Tabs {
+                    labels: options, ..
+                },
                 "change",
             ) => {
                 // RAW: `{index, text?}`; text defaults to options[index],
@@ -3242,7 +3251,10 @@ impl OpenCADStudio {
                 use ocs_plugin_api::dialog::DialogControl as C;
                 fn find<'a>(controls: &'a [C], id: &str) -> Option<&'a C> {
                     controls.iter().find_map(|control| match control {
-                        C::Fields { controls, .. } | C::Row { controls, .. } | C::Column { controls, .. }
+                        C::Fields { controls, .. }
+                        | C::Row { controls, .. }
+                        | C::Column { controls, .. }
+                        | C::Tabs { pages: controls, .. }
                             if control.id() != Some(id) =>
                         {
                             find(controls, id)
@@ -3298,9 +3310,11 @@ impl OpenCADStudio {
                                     _ => return Err(invalid()),
                                 },
                             ),
-                            C::Choice { options, .. } | C::RadioGroup { options, .. } => {
-                                D::ChoiceSelect(id, index(options.as_slice())?)
-                            }
+                            C::Choice { options, .. }
+                            | C::RadioGroup { options, .. }
+                            | C::Tabs {
+                                labels: options, ..
+                            } => D::ChoiceSelect(id, index(options.as_slice())?),
                             C::ListBox { options, .. } => D::ListSelect(id, index(options.as_slice())?),
                             C::Slider { .. } => {
                                 D::SliderChange(id, value.parse().map_err(|_| invalid())?)

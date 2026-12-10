@@ -505,6 +505,23 @@ pub enum DialogControl {
         /// One kind per column; a column past the list's end is free text.
         columns: Vec<TableColumnKind>,
     },
+    /// Tabs (API v57): a strip of tab buttons over pages, one page per
+    /// label; only the selected tab's page shows. A page is any control,
+    /// usually a [`DialogControl::Column`]. Every page's controls stay part
+    /// of the form whichever tab shows, so their values come back as from a
+    /// `Row` or `Column`. Its own value is a [`DialogValue::Choice`] naming
+    /// the selected tab; picking a tab reports `"change"`, like a
+    /// [`DialogControl::RadioGroup`], and a `Choice` update selects one.
+    /// Appended at the wire tail (tag 25): a v56 host cannot decode it, so a
+    /// plugin that sends it declares v57.
+    Tabs {
+        id: String,
+        labels: Vec<String>,
+        #[serde(deserialize_with = "budgeted_controls")]
+        pages: Vec<DialogControl>,
+        #[serde(default)]
+        default_index: usize,
+    },
 }
 
 /// The kind of one column of a [`DialogControl::TypedTable`] (API v55).
@@ -754,6 +771,7 @@ impl DialogControl {
             | Self::Fields { id, .. }
             | Self::Table { id, .. }
             | Self::TypedTable { id, .. }
+            | Self::Tabs { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1335,6 +1353,8 @@ pub enum DialogActionResponse {
 ///   recursively reading its child controls. [`DialogControl::Row`] and
 ///   [`DialogControl::Column`] are transparent containers and are recursively read at
 ///   their location without producing values of their own.
+/// - [`DialogControl::Tabs`] produces [`DialogValue::Choice`] for the selected tab, and
+///   every page is read at its location like a `Column`, whichever tab shows.
 /// - [`DialogControl::InfoText`], [`DialogControl::StyledText`], [`DialogControl::Svg`],
 ///   [`DialogControl::Button`], [`DialogControl::StyledButton`] and
 ///   [`DialogControl::ImageButton`] have no form value.
@@ -1936,6 +1956,34 @@ mod tests {
         let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
         assert_eq!(back, table);
         assert_eq!(back.table_column_kinds().len(), 2);
+    }
+
+    /// API v57: tabs append at the wire tail (tag 25) and round-trip over
+    /// bincode with their pages.
+    #[cfg(feature = "host")]
+    #[test]
+    fn tabs_v57_wire_tail_is_pinned() {
+        let page = |id: &str| {
+            DialogControl::column(vec![DialogControl::Text {
+                id: id.to_owned(),
+                label: "Name".to_owned(),
+                default: String::new(),
+            }])
+        };
+        let tabs = DialogControl::Tabs {
+            id: "kind".to_owned(),
+            labels: vec!["Pipes".to_owned(), "Valves".to_owned()],
+            pages: vec![page("pipe"), page("valve")],
+            default_index: 1,
+        };
+        let bytes = bincode::serialize(&tabs).expect("serialize control");
+        assert_eq!(
+            u32::from_le_bytes(bytes[..4].try_into().expect("variant tag")),
+            25
+        );
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, tabs);
+        assert_eq!(back.id(), Some("kind"));
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

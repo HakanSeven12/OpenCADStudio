@@ -330,7 +330,11 @@
 /// the controls that open disabled and the hint an empty text-entry control
 /// shows. Both trail the definition, so an older plugin's payload decodes
 /// with neither; a plugin that relies on them declares v56.
-pub const API_VERSION: u32 = 56;
+///
+/// v57 appends `DialogControl::Tabs` (wire tag 25): tab buttons over pages,
+/// the selected tab's page shown. A v56 host cannot decode it, so a plugin
+/// that sends it declares v57.
+pub const API_VERSION: u32 = 57;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

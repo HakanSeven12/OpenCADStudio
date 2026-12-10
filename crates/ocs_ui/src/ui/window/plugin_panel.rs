@@ -209,7 +209,16 @@ impl PluginPanelState {
                 | DialogControl::Column {
                     controls: sub_ctrls,
                     ..
+                }
+                | DialogControl::Tabs {
+                    pages: sub_ctrls, ..
                 } => {
+                    if let DialogControl::Tabs {
+                        id, default_index, ..
+                    } = c
+                    {
+                        cv.insert(id.clone(), *default_index);
+                    }
                     for sub in sub_ctrls {
                         init_control(sub, tv, bv, cv, mcv, clrv, fv, tbv, cs);
                     }
@@ -596,7 +605,25 @@ impl PluginPanelState {
                         }
                     }
                     DialogControl::Row { controls, .. }
-                    | DialogControl::Column { controls, .. } => {
+                    | DialogControl::Column { controls, .. }
+                    | DialogControl::Tabs {
+                        pages: controls, ..
+                    } => {
+                        // A tab strip's value is its selected tab.
+                        if let DialogControl::Tabs { id, labels, .. } = control {
+                            declare_control(
+                                id,
+                                Some(SnapshotValueKind::Choice),
+                                ids,
+                                expected,
+                                errors,
+                            );
+                            let index = state.choice_values.get(id).copied().unwrap_or(0);
+                            if let Some(text) = labels.get(index) {
+                                let text = text.clone();
+                                values.insert(id.clone(), DialogValue::Choice { index, text });
+                            }
+                        }
                         if budget.depth >= MAX_SNAPSHOT_FIELDS_DEPTH {
                             errors.push(
                                 "controls exceed the snapshot depth budget; skipped".to_string(),
@@ -1043,6 +1070,12 @@ impl PluginPanelState {
                 .is_some_and(|id| self.disabled_controls.contains(id));
         let panel_id = self.def.id.clone();
         match control {
+            DialogControl::Tabs {
+                id,
+                labels,
+                pages,
+                default_index,
+            } => self.palette_tabs(id, labels, pages, *default_index, is_disabled),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..
@@ -1965,7 +1998,10 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
             || match control {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
-                | DialogControl::Fields { controls, .. } => declares_control_id(controls, id),
+                | DialogControl::Fields { controls, .. }
+                | DialogControl::Tabs {
+                    pages: controls, ..
+                } => declares_control_id(controls, id),
                 _ => false,
             }
     })
@@ -2061,6 +2097,8 @@ pub enum PluginPanelMsg {
     /// The table asked for the next page of a host-paged table.
     HostTableFetchNext(String, String),
 }
+
+mod tabs;
 
 #[cfg(test)]
 mod tests;
@@ -2238,7 +2276,10 @@ fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
         }
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
-        | DialogControl::Column { controls, .. } => table_columns(controls, target),
+        | DialogControl::Column { controls, .. }
+        | DialogControl::Tabs {
+            pages: controls, ..
+        } => table_columns(controls, target),
         _ => None,
     })
 }

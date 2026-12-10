@@ -92,6 +92,18 @@ fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
     })
 }
 
+/// `ch`'s glyph from a style's big font. A full-width character always
+/// tries the big font first; any other non-ASCII one (`≦`, arrows, Greek)
+/// goes there when the primary font has no glyph of its own, the way a
+/// double-byte character of the drawing's code page does, instead of a
+/// TrueType stand-in (#4619).
+fn big_font_glyph(primary: &Face, big: &str, ch: char) -> Option<Arc<Glyph>> {
+    if ch.is_ascii() || !(ttf_glyph::is_full_width(ch) || primary.own_glyph(ch).is_none()) {
+        return None;
+    }
+    shx::bigfont_glyph(big, ch)
+}
+
 impl Face {
     /// Resolve a style's font name to a concrete face. Embedded stroke fonts
     /// take priority; only otherwise-unknown names try the system fonts.
@@ -190,14 +202,10 @@ impl Face {
                 .or_else(|| shx_missing_glyph(path, ch))
                 .map(GlyphRef::Owned)
                 .or_else(|| ttf_glyph::fallback_glyph(ch).map(GlyphRef::Owned)),
-            Face::WithBig { primary, big } => {
-                if ttf_glyph::is_full_width(ch) {
-                    if let Some(g) = shx::bigfont_glyph(big, ch) {
-                        return Some(GlyphRef::Owned(g));
-                    }
-                }
-                primary.glyph(ch)
-            }
+            Face::WithBig { primary, big } => match big_font_glyph(primary, big, ch) {
+                Some(g) => Some(GlyphRef::Owned(g)),
+                None => primary.glyph(ch),
+            },
         }
     }
 
@@ -243,7 +251,7 @@ impl Face {
                 }
             }
             Face::WithBig { primary, big } => {
-                if ttf_glyph::is_full_width(ch) && shx::bigfont_glyph(big, ch).is_some() {
+                if big_font_glyph(primary, big, ch).is_some() {
                     return None;
                 }
                 primary.glyph_source(ch)
@@ -276,7 +284,7 @@ impl Face {
                 0.0
             }
             Face::WithBig { primary, big } => {
-                if ttf_glyph::is_full_width(ch) && shx::bigfont_glyph(big, ch).is_some() {
+                if big_font_glyph(primary, big, ch).is_some() {
                     0.0
                 } else {
                     primary.spacing_after(ch)

@@ -199,6 +199,43 @@ pub(crate) fn main_window_frames() -> iced::Subscription<iced::time::Instant> {
 }
 
 impl OpenCADStudio {
+    /// Size tool `kind`'s window of its own for the page shown in it: a page
+    /// over the dialog that needs more room (`Some`, its content size)
+    /// grows the window and keeps the size it had; the dialog's own page
+    /// again (`None`) takes the window back to that size. A window already
+    /// big enough is left as it is.
+    pub(crate) fn fit_tool_window_page(&mut self, kind: ModalKind, page: Option<Size>) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) else { return Task::none() };
+            let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.content == Detached::Tool(kind)) else { return Task::none() };
+            let current = Size::new(window.placement.w, window.placement.h);
+            let target = match page {
+                Some(content) => {
+                    let frame = window_frame(kind);
+                    let grown = Size::new(current.width.max(content.width + frame), current.height.max(content.height + frame));
+                    if grown == current {
+                        return Task::none();
+                    }
+                    tool.page_restore.get_or_insert(current);
+                    grown
+                }
+                None => match tool.page_restore.take() {
+                    Some(size) => size,
+                    None => return Task::none(),
+                },
+            };
+            window.placement.w = target.width;
+            window.placement.h = target.height;
+            return iced::window::resize(window.id, target);
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = (kind, page);
+            Task::none()
+        }
+    }
+
     /// How many desktop windows tools and pallets have open (none on the
     /// web, which has no `os_windows`).
     fn os_window_count(&self) -> usize {
@@ -972,43 +1009,6 @@ impl OpenCADStudio {
             if tool.window == Some(id) {
                 tool.window = None;
             }
-        }
-    }
-
-    /// Size tool `kind`'s window of its own for the page shown in it: a page
-    /// over the dialog that needs more room (`Some`, its content size)
-    /// grows the window and keeps the size it had; the dialog's own page
-    /// again (`None`) takes the window back to that size. A window already
-    /// big enough is left as it is.
-    pub(crate) fn fit_tool_window_page(&mut self, kind: ModalKind, page: Option<Size>) -> Task<Message> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) else { return Task::none() };
-            let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.content == Detached::Tool(kind)) else { return Task::none() };
-            let current = Size::new(window.placement.w, window.placement.h);
-            let target = match page {
-                Some(content) => {
-                    let frame = window_frame(kind);
-                    let grown = Size::new(current.width.max(content.width + frame), current.height.max(content.height + frame));
-                    if grown == current {
-                        return Task::none();
-                    }
-                    tool.page_restore.get_or_insert(current);
-                    grown
-                }
-                None => match tool.page_restore.take() {
-                    Some(size) => size,
-                    None => return Task::none(),
-                },
-            };
-            window.placement.w = target.width;
-            window.placement.h = target.height;
-            return iced::window::resize(window.id, target);
-        }
-        #[allow(unreachable_code)]
-        {
-            let _ = (kind, page);
-            Task::none()
         }
     }
 

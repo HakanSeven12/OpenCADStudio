@@ -708,6 +708,10 @@ harness = false
 name = "menu_grip_candidate_clone"
 harness = false
 
+[[bench]]
+name = "preview_wire_assembly"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

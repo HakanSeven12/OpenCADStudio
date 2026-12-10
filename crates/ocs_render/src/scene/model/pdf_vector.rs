@@ -127,9 +127,53 @@ pub enum Drawn {
 
 type Key = (String, String);
 
-fn cache() -> &'static Mutex<HashMap<Key, Option<Arc<PageVectors>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, Option<Arc<PageVectors>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn cache() -> &'static Mutex<crate::media::pdf_source::BudgetedRasterCache<Key, Option<Arc<PageVectors>>>> {
+    static CACHE: OnceLock<
+        Mutex<crate::media::pdf_source::BudgetedRasterCache<Key, Option<Arc<PageVectors>>>>,
+    > = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(crate::media::pdf_source::BudgetedRasterCache::new())
+    })
+}
+
+/// Approximate retained bytes of converted page vectors, for cache budgets:
+/// segment storage and embedded image pixels dominate.
+pub(crate) fn page_vectors_bytes(pv: &PageVectors) -> usize {
+    let mut total = std::mem::size_of::<PageVectors>()
+        + pv.paths.capacity() * std::mem::size_of::<PdfPath>()
+        + pv.texts.capacity() * std::mem::size_of::<PdfText>()
+        + pv.images.capacity() * std::mem::size_of::<PdfImage>();
+    for path in &pv.paths {
+        total += path.subpaths.capacity() * std::mem::size_of::<SubPath>();
+        for sub in &path.subpaths {
+            total += sub.segments.capacity() * std::mem::size_of::<Segment>();
+        }
+        total += path.closes.capacity() * std::mem::size_of::<SubClose>();
+        total += path.clip.as_ref().map_or(0, |clip| {
+            clip.capacity() * std::mem::size_of::<[f64; 2]>()
+        });
+    }
+    total += pv
+        .texts
+        .iter()
+        .map(|t| std::mem::size_of::<PdfText>() + t.text.capacity() + t.font.capacity())
+        .sum::<usize>();
+    total += pv
+        .images
+        .iter()
+        .map(|i| std::mem::size_of::<PdfImage>() + i.rgba.capacity())
+        .sum::<usize>();
+    total += pv.order.capacity() * std::mem::size_of::<Drawn>()
+        + pv.oc_marks.capacity() * std::mem::size_of::<usize>();
+    total
+}
+
+/// Forget the vectors read from `path` (its bytes changed).
+pub fn forget(path: &str) {
+    cache()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|k| k.0 != path);
 }
 
 /// Paths and text of a 1-based page, memoised per source and page.
@@ -139,15 +183,20 @@ pub fn page_vectors(path: &str, page: &str) -> Option<Arc<PageVectors>> {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .get(&key)
-        .cloned()
     {
         return hit;
     }
     let built = read_page(path, page).map(Arc::new);
+    let cost = built.as_ref().map_or(0, |pv| page_vectors_bytes(pv));
     cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .insert(key, built.clone());
+        .insert_with_budget(
+            key,
+            built.clone(),
+            cost,
+            crate::media::pdf_source::raster_cache_budget_bytes().max(cost),
+        );
     built
 }
 

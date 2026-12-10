@@ -17,6 +17,7 @@ use document::entities::UnderlayType;
 /// drawn from it.
 pub fn forget(path: &str) {
     crate::media::vector::forget(path);
+    crate::scene::model::pdf_vector::forget(path);
     vector_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -34,32 +35,10 @@ fn vector_cache(
     CACHE.get_or_init(|| Mutex::new(crate::media::pdf_source::BudgetedRasterCache::new()))
 }
 
-/// Approximate retained bytes of converted page vectors, for the budget:
-/// segment storage and embedded image pixels dominate.
+/// Approximate retained bytes of converted page vectors, for the budget
+/// (estimator lives with the type in `pdf_vector`).
 fn page_vectors_bytes(pv: &crate::scene::model::pdf_vector::PageVectors) -> usize {
-    use crate::scene::model::pdf_vector as pv_mod;
-    let mut total = std::mem::size_of::<pv_mod::PageVectors>();
-    for path in &pv.paths {
-        total += std::mem::size_of::<pv_mod::PdfPath>();
-        for sub in &path.subpaths {
-            total += std::mem::size_of::<pv_mod::SubPath>()
-                + sub.segments.capacity() * std::mem::size_of::<pv_mod::Segment>();
-        }
-        total += path.closes.capacity() * std::mem::size_of::<pv_mod::SubClose>();
-    }
-    total += pv
-        .texts
-        .iter()
-        .map(|t| std::mem::size_of::<pv_mod::PdfText>() + t.text.capacity() + t.font.capacity())
-        .sum::<usize>();
-    total += pv
-        .images
-        .iter()
-        .map(|i| std::mem::size_of::<pv_mod::PdfImage>() + i.rgba.capacity())
-        .sum::<usize>();
-    total += pv.order.capacity() * std::mem::size_of::<pv_mod::Drawn>()
-        + pv.oc_marks.capacity() * std::mem::size_of::<usize>();
-    total
+    crate::scene::model::pdf_vector::page_vectors_bytes(pv)
 }
 
 /// The sheet's geometry as page vectors for object snaps, in sheet units,

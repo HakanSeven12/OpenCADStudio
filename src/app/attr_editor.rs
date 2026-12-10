@@ -772,3 +772,55 @@ impl OpenCADStudio {
         }
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::{field_error, read_field};
+    use crate::app::update::command::{apply_attr_row, attr_row_from_entity};
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::ui::window::attribute_editor::AttrField;
+    use document::entities::AttributeEntity;
+
+    /// Runs `f` in a millimetre drawing that shows grads.
+    fn in_millimetres_and_grads<T>(f: impl FnOnce() -> T) -> T {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            aunits: 2,
+            ..saved
+        });
+        let out = f();
+        set_unit_context(saved);
+        out
+    }
+
+    #[test]
+    fn a_field_reads_a_length_degrees_or_a_factor() {
+        in_millimetres_and_grads(|| {
+            assert_eq!(read_field(AttrField::Height, "2cm"), Some(20.0));
+            assert_eq!(read_field(AttrField::Boundary, "=5*2"), Some(10.0));
+            // Shown in degrees: a plain number stays degrees.
+            assert_eq!(read_field(AttrField::Rotation, "=60/2"), Some(30.0));
+            let oblique = read_field(AttrField::Oblique, "10g").expect("10g reads");
+            assert!((oblique - 9.0).abs() < 1e-9);
+            assert_eq!(read_field(AttrField::Width, "=3/2"), Some(1.5));
+            assert_eq!(read_field(AttrField::Width, "2cm"), None);
+        });
+    }
+
+    #[test]
+    fn a_row_writes_what_its_fields_read() {
+        in_millimetres_and_grads(|| {
+            let mut attribute = AttributeEntity::new("TAG".into(), "value".into());
+            let mut row = attr_row_from_entity(&attribute, &Default::default());
+            row.height = "2cm".into();
+            row.rotation = "50g".into();
+            row.width_factor = "=3/2".into();
+            assert_eq!(field_error(&row, AttrField::Height), None);
+            assert!(apply_attr_row(&mut attribute, &row));
+            assert!((attribute.height - 20.0).abs() < 1e-9);
+            assert!((attribute.rotation.to_degrees() - 45.0).abs() < 1e-9);
+            assert!((attribute.width_factor - 1.5).abs() < 1e-9);
+        });
+    }
+}

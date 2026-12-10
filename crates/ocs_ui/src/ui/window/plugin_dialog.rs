@@ -2749,3 +2749,15 @@ impl PluginDialogState {
         Ok(Some(event))
     }
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::plugin_number;
+
+    #[test]
+    fn a_plugin_number_takes_arithmetic_but_no_unit() {
+        assert_eq!(plugin_number("=3/2"), Some(1.5));
+        assert_eq!(plugin_number(" 200 "), Some(200.0));
+        assert_eq!(plugin_number("2m"), None);
+    }
+}

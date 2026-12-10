@@ -232,3 +232,39 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         Message::BlockWindows(BlockWindowsMsg::PropertiesTable(Action::KeepEditing)),
     )
 }
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::read_cell;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::scene::block_properties_table::Column;
+
+    fn column(name: &str) -> Column {
+        Column {
+            handle: document::Handle::NULL,
+            node_id: 1,
+            connection_name: name.into(),
+            display_name: name.into(),
+            type_code: 0,
+        }
+    }
+
+    #[test]
+    fn a_cell_reads_as_its_column() {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            insunits: 4,
+            ..saved
+        });
+        let distance = read_cell(&column("UpdatedDistance"), "2cm");
+        let angle = read_cell(&column("UpdatedAngle"), "=1/2");
+        let angle_unit = read_cell(&column("UpdatedAngle"), "2cm");
+        let flip = read_cell(&column("UpdatedFlip"), "0.5");
+        set_unit_context(saved);
+        assert_eq!(distance, Some(20.0));
+        // The angle is held in radians: a plain number stays radians.
+        assert_eq!(angle, Some(0.5));
+        assert_eq!(angle_unit, None);
+        assert_eq!(flip, None, "a flip state is 0 or 1");
+    }
+}

@@ -35,7 +35,8 @@ impl State {
     /// The settings to apply, or `None` while the tolerance is not a valid
     /// non-negative number.
     pub fn parsed(&self) -> Option<Settings> {
-        let tolerance = self.tolerance.trim().parse::<f64>().ok()?;
+        // A length in the drawing's unit (`0.01mm`).
+        let tolerance = crate::entities::common::parse_typed_length(&self.tolerance)?;
         (tolerance.is_finite() && tolerance >= 0.0).then_some(Settings {
             tolerance,
             ..self.settings
@@ -86,11 +87,16 @@ pub fn view_window(
         text(t!("Object Comparison Settings")).size(13),
         row![
             text(t!("Tolerance")).size(12).width(90),
-            text_input("0.000001", &state.tolerance)
-                .on_input(|v0| Message::Overkill(OverkillMsg::ToleranceChanged(v0)))
-                .padding([6, 8])
-                .size(13)
-                .width(field_width),
+            crate::ui::style::panel_look::number_checked(
+                text_input("0.000001", &state.tolerance)
+                    .on_input(|v0| Message::Overkill(OverkillMsg::ToleranceChanged(v0)))
+                    .padding([6, 8])
+                    .size(13)
+                    .width(field_width),
+                &state.tolerance,
+                crate::entities::entry::LENGTH,
+                text_input::default,
+            ),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -145,4 +151,29 @@ pub enum OverkillMsg {
     SettingsChanged(crate::modules::draw::modify::overkill::Settings),
     ToleranceChanged(String),
     Ok,
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::State;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::modules::draw::modify::overkill::Settings;
+
+    #[test]
+    fn the_tolerance_is_a_length() {
+        let saved = unit_context();
+        // A metre drawing.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            ..saved
+        });
+        let mut state = State::new(Settings::default());
+        state.tolerance = "1mm".into();
+        let read = state.parsed();
+        state.tolerance = "45d".into();
+        let refused = state.parsed();
+        set_unit_context(saved);
+        assert!((read.expect("a tolerance").tolerance - 0.001).abs() < 1e-12);
+        assert!(refused.is_none(), "an angle is not a tolerance");
+    }
 }

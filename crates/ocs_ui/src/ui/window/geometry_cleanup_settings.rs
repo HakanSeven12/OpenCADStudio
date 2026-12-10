@@ -36,17 +36,10 @@ impl AngleRow {
     /// hold a value it can take: an angle from 0° up to 180° (not 180°
     /// itself), a tolerance that is a number of 0 or more.
     fn parsed(&self) -> Option<ToleranceRow> {
-        let angle = self
-            .angle
-            .trim()
-            .parse::<f64>()
-            .ok()
+        // Both boxes are in degrees; an angle unit name converts (`50g`).
+        let angle = crate::entities::common::parse_typed_degrees(&self.angle)
             .filter(|angle| (0.0..180.0).contains(angle))?;
-        let tolerance = self
-            .tolerance
-            .trim()
-            .parse::<f64>()
-            .ok()
+        let tolerance = crate::entities::common::parse_typed_degrees(&self.tolerance)
             .filter(|tolerance| *tolerance >= 0.0)?;
         Some(ToleranceRow {
             name: angle_kind_name(self.kind).to_string(),
@@ -109,7 +102,8 @@ impl SettingsDialog {
             settings.set(kind, None);
         }
         for (kind, value) in &self.rows {
-            let tolerance = clean_tolerance(value.trim().parse::<f64>().ok()?)?;
+            // A gap, overshoot or undershoot tolerance is a length.
+            let tolerance = clean_tolerance(crate::entities::common::parse_typed_length(value)?)?;
             settings.set(*kind, Some(tolerance));
         }
         settings
@@ -262,11 +256,18 @@ pub fn view_window(
         types = types.push(
             row![
                 text(t!(kind_label(kind))).size(12).width(110),
-                text_input(&shown(MIN_TOLERANCE), value)
-                    .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(kind, value)))
-                    .padding([4, 8])
-                    .size(12)
-                    .width(110),
+                crate::ui::style::panel_look::number_checked(
+                    text_input(&shown(MIN_TOLERANCE), value)
+                        .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(
+                            kind, value
+                        )))
+                        .padding([4, 8])
+                        .size(12)
+                        .width(110),
+                    value,
+                    crate::entities::entry::LENGTH,
+                    text_input::default,
+                ),
                 button(text(shown(dialog.proposed)).size(12))
                     .on_press(msg(GeometryCleanupMsg::SettingsUseProposed(kind)))
                     .style(button::text)
@@ -293,18 +294,28 @@ pub fn view_window(
                 text(t!(ErrorType::from(angle.kind).label()))
                     .size(12)
                     .width(110),
-                text_input("0", &angle.angle)
-                    .on_input(move |value| msg(GeometryCleanupMsg::SettingsAngle(index, value)))
-                    .padding([4, 8])
-                    .size(12)
-                    .width(110),
-                text_input(&shown(MIN_TOLERANCE), &angle.tolerance)
-                    .on_input(move |value| {
-                        msg(GeometryCleanupMsg::SettingsAngleTolerance(index, value))
-                    })
-                    .padding([4, 8])
-                    .size(12)
-                    .width(130),
+                crate::ui::style::panel_look::number_checked(
+                    text_input("0", &angle.angle)
+                        .on_input(move |value| msg(GeometryCleanupMsg::SettingsAngle(index, value)))
+                        .padding([4, 8])
+                        .size(12)
+                        .width(110),
+                    &angle.angle,
+                    crate::entities::entry::EntryKind::Angle,
+                    text_input::default,
+                ),
+                crate::ui::style::panel_look::number_checked(
+                    text_input(&shown(MIN_TOLERANCE), &angle.tolerance)
+                        .on_input(move |value| {
+                            msg(GeometryCleanupMsg::SettingsAngleTolerance(index, value))
+                        })
+                        .padding([4, 8])
+                        .size(12)
+                        .width(130),
+                    &angle.tolerance,
+                    crate::entities::entry::EntryKind::Angle,
+                    text_input::default,
+                ),
                 remove_button(GeometryCleanupMsg::SettingsRemoveAngle(index)),
             ]
             .spacing(8)
@@ -352,4 +363,56 @@ pub fn view_window(
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+#[cfg(test)]
+mod typed_unit_tests {
+    use super::SettingsDialog;
+    use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+    use crate::modules::manage::geometry_cleanup_settings::CleanupSettings;
+    use ocs_geom::geom2d::cleanup::{AngleErrorKind, EndErrorKind};
+
+    #[test]
+    fn a_tolerance_is_a_length_and_an_angle_row_is_in_degrees() {
+        let saved = unit_context();
+        // A metre drawing that shows grads.
+        set_unit_context(UnitContext {
+            insunits: 6,
+            aunits: 2,
+            ..saved
+        });
+        let mut dialog = SettingsDialog::new(&CleanupSettings::default(), 0.001, None);
+        dialog.rows = vec![(EndErrorKind::Gap, "5mm".into())];
+        dialog.add_angle(AngleErrorKind::Absolute);
+        dialog.angles[0].angle = "50g".into();
+        dialog.angles[0].tolerance = "=1/2".into();
+        let read = dialog.parsed();
+        // A plain angle stays degrees in a drawing that shows grads.
+        dialog.angles[0].angle = "=90/2".into();
+        dialog.angles[0].tolerance = "1d".into();
+        let plain = dialog.parsed();
+        set_unit_context(saved);
+        let plain = plain.expect("the settings read");
+        let row = plain
+            .tolerances
+            .iter()
+            .find(|row| row.sub_name == "45")
+            .expect("an angle row at 45 degrees");
+        assert!((row.tolerance - 1.0).abs() < 1e-12);
+        let settings = read.expect("the settings read");
+        assert!(
+            (settings
+                .tolerance(EndErrorKind::Gap)
+                .expect("a gap tolerance")
+                - 0.005)
+                .abs()
+                < 1e-12
+        );
+        let row = settings
+            .tolerances
+            .iter()
+            .find(|row| row.sub_name == "45")
+            .expect("an angle row at 45 degrees");
+        assert!((row.tolerance - 0.5).abs() < 1e-12);
+    }
 }

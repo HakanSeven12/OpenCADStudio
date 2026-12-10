@@ -487,6 +487,31 @@ fn group<'a>(title: impl Into<String>, body: Element<'a, Message>) -> Element<'a
         .into()
 }
 
+/// [`labeled_input`] for a whole number: the box shows the check of the
+/// shared number field.
+fn labeled_count<'a>(
+    label: impl Into<String>,
+    value: &'a str,
+    msg: fn(String) -> Message,
+) -> Element<'a, Message> {
+    row![
+        text(label.into()).size(11).style(muted).width(118),
+        crate::ui::style::panel_look::number_checked(
+            text_input("", value)
+                .on_input(msg)
+                .padding([4, 7])
+                .size(12)
+                .width(Fill),
+            value,
+            crate::entities::entry::EntryKind::Count,
+            text_input::default,
+        )
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .into()
+}
+
 fn labeled_input<'a>(
     label: impl Into<String>,
     value: &'a str,
@@ -591,9 +616,8 @@ struct PreviewLayout {
 
 /// A count typed in the dialog; anything unusable counts as one.
 fn preview_count(text: &str) -> usize {
-    text.trim()
-        .parse::<usize>()
-        .ok()
+    crate::entities::common::parse_typed_count(text)
+        .and_then(|n| usize::try_from(n).ok())
         .filter(|n| *n > 0)
         .unwrap_or(1)
 }
@@ -815,6 +839,7 @@ pub fn table_insert_view<'a>(
                    kept: bool,
                    keep: Message,
                    suffix: Option<Cow<'static, str>>,
+                   kind: crate::entities::entry::EntryKind,
                    msg: fn(String) -> Message|
      -> Element<'a, Message> {
         let input: Element<'a, Message> = if window && !kept {
@@ -824,12 +849,17 @@ pub fn table_insert_view<'a>(
                 .width(Fill)
                 .into()
         } else {
-            text_input("", value)
-                .on_input(msg)
-                .padding([4, 7])
-                .size(12)
-                .width(Fill)
-                .into()
+            // The column width is a length; the others are whole numbers.
+            crate::ui::style::panel_look::number_checked(
+                text_input("", value)
+                    .on_input(msg)
+                    .padding([4, 7])
+                    .size(12)
+                    .width(Fill),
+                value,
+                kind,
+                text_input::default,
+            )
         };
         let mut line = row![].spacing(6).align_y(iced::Center);
         if window {
@@ -852,6 +882,7 @@ pub fn table_insert_view<'a>(
             state.columns_fixed,
             Message::Table(TableMsg::InsertField(TableInsertField::ColumnsFixed(true))),
             None,
+            crate::entities::entry::EntryKind::Count,
             |v| Message::Table(TableMsg::InsertField(TableInsertField::Columns(v)))
         ),
         setting(
@@ -860,6 +891,7 @@ pub fn table_insert_view<'a>(
             !state.columns_fixed,
             Message::Table(TableMsg::InsertField(TableInsertField::ColumnsFixed(false))),
             None,
+            crate::entities::entry::LENGTH,
             |v| Message::Table(TableMsg::InsertField(TableInsertField::ColumnWidth(v)))
         ),
         setting(
@@ -868,6 +900,7 @@ pub fn table_insert_view<'a>(
             state.rows_fixed,
             Message::Table(TableMsg::InsertField(TableInsertField::RowsFixed(true))),
             None,
+            crate::entities::entry::EntryKind::Count,
             |v| Message::Table(TableMsg::InsertField(TableInsertField::DataRows(v)))
         ),
         setting(
@@ -876,6 +909,7 @@ pub fn table_insert_view<'a>(
             !state.rows_fixed,
             Message::Table(TableMsg::InsertField(TableInsertField::RowsFixed(false))),
             Some(t!("Line(s)")),
+            crate::entities::entry::EntryKind::Count,
             |v| Message::Table(TableMsg::InsertField(TableInsertField::RowHeight(v)))
         ),
     ]
@@ -954,11 +988,11 @@ pub fn table_insert_view<'a>(
                     Element::from(line)
                 };
             let sizes = column![
-                labeled_input(t!("Additional columns"), &state.extra_columns, |v| {
+                labeled_count(t!("Additional columns"), &state.extra_columns, |v| {
                     Message::Table(TableMsg::InsertField(TableInsertField::ExtraColumns(v)))
                 }),
                 fixed(t!("Column width"), width, None),
-                labeled_input(t!("Additional rows"), &state.extra_rows, |v| {
+                labeled_count(t!("Additional rows"), &state.extra_rows, |v| {
                     Message::Table(TableMsg::InsertField(TableInsertField::ExtraRows(v)))
                 }),
                 fixed(t!("Row height"), lines, Some(t!("Line(s)"))),

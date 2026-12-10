@@ -14,7 +14,7 @@ ribbon: Manage tab › Cleanup panel
 ## Options
 | Option | What it does |
 |---|---|
-| **Tolerance** | How far apart two values may be and still count as equal. |
+| **Tolerance** | How far apart two values may be and still count as equal. A length in the drawing unit: a unit name converts (`0.01mm`), and arithmetic works. |
 | **Ignore object property** | Properties left out of the comparison: color, layer, linetype, linetype scale, lineweight, thickness, transparency, plot style, material. **Select All** and **Clear All** set them all at once. |
 | **Optimize segments within polylines** | Also cleans up duplicate and overlapping segments inside polylines. |
 | **Combine co-linear objects that partially overlap** | Merges overlapping collinear objects into one. |

@@ -1921,18 +1921,8 @@ impl OpenCADStudio {
         if sel.is_empty() {
             return;
         }
-        let paper = self
-            .scale_list
-            .scale_manager_paper_buf
-            .trim()
-            .parse::<f64>()
-            .ok();
-        let drawing = self
-            .scale_list
-            .scale_manager_drawing_buf
-            .trim()
-            .parse::<f64>()
-            .ok();
+        let paper = styles::scale_number(&self.scale_list.scale_manager_paper_buf);
+        let drawing = styles::scale_number(&self.scale_list.scale_manager_drawing_buf);
         if let (Some(paper), Some(drawing)) = (paper, drawing) {
             if paper > 0.0 && drawing > 0.0 {
                 // Skip when the editor still holds the stored ratio, so merely

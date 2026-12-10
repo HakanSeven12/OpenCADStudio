@@ -1038,6 +1038,8 @@ fn letter_continues_unit(
 #[cfg(test)]
 mod content_search_tests;
 #[cfg(test)]
+mod data_typed_units_tests;
+#[cfg(test)]
 mod drafting_typed_units_tests;
 #[cfg(test)]
 mod early_evaluation_tests;

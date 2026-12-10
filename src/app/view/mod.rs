@@ -1504,17 +1504,20 @@ bg={bg_ms:.1}ms n={view_count}"
                         Some(edit) => {
                             // Every grip stays where it was when the drag
                             // started; the dragged one marks its start point.
-                            let list = match &tab.drag_start_grips {
-                                Some(((handle, id, start), list, owners))
-                                    if (*handle, *id, *start)
-                                        == (edit.handle, edit.grip_id, edit.origin_world)
-                                        && list.len() == tab.selected_grips.len()
-                                        && owners == &tab.selected_grip_handles =>
-                                {
-                                    list.clone()
-                                }
-                                _ => tab.selected_grips.clone(),
-                            };
+                            // Borrow the grip list instead of deep-cloning
+                            // it (up to MAX_SELECTED_GRIPS GripDefs) per frame.
+                            let list: &[crate::scene::model::object::GripDef] =
+                                match &tab.drag_start_grips {
+                                    Some(((handle, id, start), grips, owners))
+                                        if (*handle, *id, *start)
+                                            == (edit.handle, edit.grip_id, edit.origin_world)
+                                            && grips.len() == tab.selected_grips.len()
+                                            && owners == &tab.selected_grip_handles =>
+                                    {
+                                        grips.as_slice()
+                                    }
+                                    _ => &tab.selected_grips,
+                                };
                             // A circle's quadrant stretches from its centre.
                             let base = match tab.scene.session.document.get_entity(edit.handle) {
                                 Some(document::EntityType::Circle(circle)) => {
@@ -1530,7 +1533,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             if let [(_, from, ..), (_, to, ..)] = ends.as_slice() {
                                 grip_rubber = Some((*from, *to));
                             }
-                            project(&list)
+                            project(list)
                         }
                         None => project(&tab.selected_grips),
                     };

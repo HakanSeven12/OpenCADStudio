@@ -269,8 +269,9 @@ pub fn corners_from_placement(origin: Vector3, width: f64, aspect: f64) -> (Vect
 
 /// Pack `image` into an OLE2FRAME spanning `upper_left` → `lower_right` in
 /// world space. A picture rides in an `\x01Ole10Native` stream as OLE 1.0
-/// native data behind the geometry envelope document writes around it; a
-/// document is an OLE package with the picture as its presentation.
+/// native data behind the geometry envelope document writes around it, with
+/// a CF_DIB copy as its presentation; a document is an OLE package with the
+/// picture as its presentation.
 pub fn build_embedded_ole(
     image: &EmbeddedImage,
     upper_left: Vector3,
@@ -301,7 +302,14 @@ pub fn build_embedded_ole(
             let mut native = Vec::with_capacity(4 + image.bytes.len());
             let _ = native.write(&(image.bytes.len() as u32).to_le_bytes());
             native.extend_from_slice(&image.bytes);
-            ([0; 16], vec![stream(OLE10NATIVE, &native)])
+            let mut entries = vec![stream(OLE10NATIVE, &native)];
+            // Other programs draw an object of no class they know from its
+            // presentation, and an empty frame without one. A metafile has
+            // no DIB to show; it is drawn from the native data here.
+            if image::guess_format(&image.bytes).is_ok() {
+                entries.push(stream(OLE_PRES, &presentation_dib(image)));
+            }
+            ([0; 16], entries)
         }
     };
 

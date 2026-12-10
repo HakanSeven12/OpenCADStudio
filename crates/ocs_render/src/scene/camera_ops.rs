@@ -1276,11 +1276,7 @@ impl Scene {
         entry.lower_left = lower_left;
         entry.upper_right = upper_right;
         entry.view_target = target_wcs;
-        entry.view_direction = document::types::Vector3 {
-            x: view_dir.x as f64,
-            y: view_dir.y as f64,
-            z: view_dir.z as f64,
-        };
+        entry.view_direction = stored_view_direction(view_dir);
         entry.view_height = view_height as f64;
         let (canvas_width, canvas_height) = self.selection.borrow().view.vp_size;
         let viewport_width = (upper_right.x - lower_left.x).abs() * canvas_width as f64;
@@ -1716,11 +1712,7 @@ impl Scene {
         // Stored twist is the negative of the camera roll (the decoder applies
         // roll = -twist), so the saved view round-trips square.
         let twist = -cam.roll() as f64;
-        let vd3 = document::types::Vector3 {
-            x: view_dir.x as f64,
-            y: view_dir.y as f64,
-            z: view_dir.z as f64,
-        };
+        let vd3 = stored_view_direction(view_dir);
 
         if self.session.current_layout == "Model" {
             self.save_model_tiles_to_vports();
@@ -2692,4 +2684,16 @@ pub enum FindZoom {
     TextHeight(f64),
     /// Zoom to an object that has no text height.
     Object,
+}
+
+/// The view direction as it is written to a VPORT or VIEWPORT. The camera
+/// rotation is f32, so a plan view read as `0,0,1` comes back as
+/// `0,-1.19e-7,1`; a reader then sees a tilted "custom" view instead of a
+/// plan one. Components the reader treats as zero (the `1e-6` used when the
+/// camera is built) are written as exact zeros.
+fn stored_view_direction(view_dir: glam::Vec3) -> document::types::Vector3 {
+    let snap = |c: f32| if c.abs() < 1e-6 { 0.0 } else { c as f64 };
+    let d = glam::DVec3::new(snap(view_dir.x), snap(view_dir.y), snap(view_dir.z))
+        .normalize_or(glam::DVec3::Z);
+    document::types::Vector3 { x: d.x, y: d.y, z: d.z }
 }

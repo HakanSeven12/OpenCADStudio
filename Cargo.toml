@@ -756,6 +756,10 @@ harness = false
 name = "sysfont_families_snapshot"
 harness = false
 
+[[bench]]
+name = "hover_exclusion_set"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

@@ -684,6 +684,10 @@ harness = false
 name = "viewport_hidden_handles_once"
 harness = false
 
+[[bench]]
+name = "grip_list_slice"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

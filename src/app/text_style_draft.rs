@@ -9,21 +9,34 @@ use crate::entities::text_support::{TTF_FLAG_BOLD, TTF_FLAG_ITALIC};
 use document::tables::TextStyle;
 use std::borrow::Cow;
 
+/// What a number field's text is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reads {
+    /// A factor: arithmetic, no unit name.
+    Factor,
+    /// An angle in degrees; an angle unit name converts.
+    Degrees,
+    /// A length in the drawing's unit; a unit name converts.
+    Length,
+}
+
 /// A number field: the text shown when the style was loaded, the text in the
-/// field now, and the values it accepts.
+/// field now, what the text is and the values it accepts.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct NumberField {
     shown: String,
     pub(super) text: String,
+    reads: Reads,
     min: f64,
     max: f64,
 }
 
 impl NumberField {
-    fn new(shown: String, min: f64, max: f64) -> Self {
+    fn new(shown: String, reads: Reads, min: f64, max: f64) -> Self {
         Self {
             text: shown.clone(),
             shown,
+            reads,
             min,
             max,
         }
@@ -40,8 +53,17 @@ impl NumberField {
 
     /// The typed value, when the user changed the field to an accepted one.
     fn typed(&self) -> Option<f64> {
+        let text = self.text.as_str();
         self.is_modified()
-            .then(|| self.text.trim().parse::<f64>().ok())
+            .then(|| match self.reads {
+                Reads::Factor => crate::entities::entry::parse_entry(
+                    text,
+                    crate::entities::entry::EntryKind::Scalar,
+                )
+                .ok(),
+                Reads::Degrees => crate::entities::common::parse_typed_degrees(text),
+                Reads::Length => crate::entities::common::parse_typed_length(text),
+            })
             .flatten()
             .filter(|value| value.is_finite() && (self.min..=self.max).contains(value))
     }
@@ -127,13 +149,24 @@ impl TextStyleDraft {
     pub(super) fn load_with(style: &TextStyle, angle_places: usize, orientation: bool) -> Self {
         Self {
             style: style.clone(),
-            width: NumberField::new(format!("{:.4}", style.width_factor), 0.01, 100.0),
+            width: NumberField::new(
+                format!("{:.4}", style.width_factor),
+                Reads::Factor,
+                0.01,
+                100.0,
+            ),
             oblique: NumberField::new(
                 format!("{:.*}", angle_places, style.oblique_angle.to_degrees()),
+                Reads::Degrees,
                 -85.0,
                 85.0,
             ),
-            height: NumberField::new(format!("{:.4}", style.height), 0.0, f64::INFINITY),
+            height: NumberField::new(
+                format!("{:.4}", style.height),
+                Reads::Length,
+                0.0,
+                f64::INFINITY,
+            ),
             big_font_on: !style.big_font_file.trim().is_empty(),
             big_font_off: String::new(),
             turned_off: None,
@@ -272,7 +305,7 @@ mod tests {
     fn a_value_out_of_range_or_not_a_number_is_kept_but_not_written() {
         let mut draft = TextStyleDraft::load(&style());
         draft.width.text = "200".to_string();
-        draft.oblique.text = "1,5".to_string();
+        draft.oblique.text = "abc".to_string();
         draft.height.text = "-1".to_string();
         assert_eq!(draft.invalid_fields(), 3);
         assert!(draft

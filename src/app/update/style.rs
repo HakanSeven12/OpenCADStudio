@@ -86,8 +86,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn stage_mlstyle_bufs(&mut self) {
         let tab = self.active_tab;
         let description = self.mline_style_dialog.mln_description.clone();
-        let start_angle = self.mline_style_dialog.mln_start_angle.trim().parse::<f64>().ok();
-        let end_angle = self.mline_style_dialog.mln_end_angle.trim().parse::<f64>().ok();
+        // The cap angles are in degrees; an element offset is a length.
+        use crate::ui::style::mlstyle::{read_angle, read_offset};
+        let start_angle = read_angle(&self.mline_style_dialog.mln_start_angle);
+        let end_angle = read_angle(&self.mline_style_dialog.mln_end_angle);
         let fill_color = self.mline_style_dialog.mln_fill_color.trim().parse::<i16>().ok();
         let elements = self.mline_style_dialog.mln_elements.clone();
         if let Some(style) = self.mlstyle_mut(tab) {
@@ -102,7 +104,7 @@ impl OpenCADStudio {
                 style.fill_color = document::types::Color::from_index(value);
             }
             for (element, values) in style.elements.iter_mut().zip(elements) {
-                if let Ok(value) = values[0].trim().parse::<f64>() {
+                if let Some(value) = read_offset(&values[0]) {
                     element.offset = value;
                 }
                 if let Ok(value) = values[1].trim().parse::<i16>() {
@@ -708,10 +710,11 @@ impl OpenCADStudio {
         field: &'static str,
         value: String,
     ) -> Task<Message> {
-        let number = || value.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        // The text height and the margins are lengths; the angle is in degrees.
+        use crate::entities::common::{parse_typed_degrees, parse_typed_length};
         match field {
             "height" => {
-                if let Some(height) = number().filter(|h| *h > 0.0) {
+                if let Some(height) = parse_typed_length(&value).filter(|h| *h > 0.0) {
                     self.edit_table_cell_style(|cell| {
                         cell.cell_style.content_format.text_height = height;
                     });
@@ -720,7 +723,7 @@ impl OpenCADStudio {
             }
             "angle" => {
                 // Kept within a turn: 400 reads as 40.
-                if let Some(angle) = number() {
+                if let Some(angle) = parse_typed_degrees(&value) {
                     self.edit_table_cell_style(|cell| {
                         cell.cell_style.content_format.rotation =
                             angle.rem_euclid(360.0).to_radians();
@@ -734,8 +737,8 @@ impl OpenCADStudio {
                 } else {
                     self.table_style_dialog.ts_cell_vmargin = value;
                 }
-                let horizontal = self.table_style_dialog.ts_cell_hmargin.trim().parse::<f64>().ok();
-                let vertical = self.table_style_dialog.ts_cell_vmargin.trim().parse::<f64>().ok();
+                let horizontal = parse_typed_length(&self.table_style_dialog.ts_cell_hmargin);
+                let vertical = parse_typed_length(&self.table_style_dialog.ts_cell_vmargin);
                 if let (Some(h), Some(v)) = (horizontal, vertical) {
                     if h >= 0.0 && v >= 0.0 {
                         self.edit_table_cell_style(|cell| cell.cell_style.set_margins(h, v));

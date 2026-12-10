@@ -644,6 +644,10 @@ harness = false
 name = "layer_counts_hash"
 harness = false
 
+[[bench]]
+name = "panel_measure_key"
+harness = false
+
 [[test]]
 name = "active_space_roundtrip"
 path = "tests/active_space_roundtrip.rs"

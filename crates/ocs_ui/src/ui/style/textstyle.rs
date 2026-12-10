@@ -174,13 +174,17 @@ pub struct Preview {
     pub caption: String,
 }
 
-/// The default sample: a few letters and digits, and characters a big font
-/// draws when there is one.
+/// The short sample of a style: a sheet label with capitals, a digit and a
+/// dash (the Text Editor's style gallery).
+pub const SHORT_SAMPLE: &str = "Plan 4-B";
+
+/// The default sample: the short sample with a level, and characters a big
+/// font draws when there is one.
 pub fn default_sample(big_font: bool) -> &'static str {
     if big_font {
-        "AaBb 0123 漢字"
+        "Plan 4-B +12.50 図面"
     } else {
-        "AaBb 0123"
+        "Plan 4-B +12.50"
     }
 }
 

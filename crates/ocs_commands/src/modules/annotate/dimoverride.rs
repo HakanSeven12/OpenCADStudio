@@ -81,7 +81,7 @@ impl DimOverrideCommand {
     }
 
     fn value_refusal(&self, name: &str, kind: VarKind, value: &str) -> Option<String> {
-        match (kind, parse_var_value(kind, value)) {
+        match (kind, parse_var_value(name, kind, value)) {
             (_, None) if kind == VarKind::Real => {
                 Some(t!("Requires numeric distance or two points.").into_owned())
             }
@@ -210,7 +210,7 @@ pub fn parse_spec(spec: &str) -> Result<Vec<(i16, document::xdata::XDataValue)>,
         .map(|entry| {
             let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
             named_var(name)
-                .and_then(|(code, kind)| Some((code, parse_var_value(kind, value)?)))
+                .and_then(|(code, kind)| Some((code, parse_var_value(name, kind, value)?)))
                 .ok_or_else(|| entry.trim().to_string())
         })
         .collect()

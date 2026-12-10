@@ -52,7 +52,7 @@ impl OpenCADStudio {
         let Some(text) = value else {
             return ask(self);
         };
-        let Some(new) = ov::parse_var_value(kind, text) else {
+        let Some(new) = ov::parse_var_value(&name, kind, text) else {
             self.command_line.push_error(&crate::t!("Invalid value."));
             return ask(self);
         };
@@ -64,7 +64,7 @@ impl OpenCADStudio {
         let style_value = style
             .as_ref()
             .and_then(|style| ov::style_value_text(style, code))
-            .and_then(|text| ov::parse_var_value(kind, &text));
+            .and_then(|text| ov::parse_var_value(&name, kind, &text));
         if style_value.as_ref() != Some(&new) {
             values.push((code, new));
         }

@@ -1104,6 +1104,8 @@ fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
                 else {
                     return Some(Task::none());
                 };
+                // The DXF writer repeats the groups a style was read with.
+                style.raw_dxf_codes = None;
                 let summary = match change {
                     Change::HorizontalMargin(margin) => {
                         style.horizontal_margin = margin;

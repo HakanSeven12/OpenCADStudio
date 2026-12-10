@@ -576,6 +576,8 @@ impl<'a> HostSession<'a> {
                 if edited == **layout {
                     return Ok(handle);
                 }
+                // The DXF writer repeats the plot groups a layout was read with.
+                edited.raw_plot_settings_codes = None;
                 self.push_undo("Layout page setup");
                 for object in self.document_mut().objects.values_mut() {
                     if let ObjectType::Layout(layout) = object {
@@ -678,6 +680,7 @@ impl<'a> HostSession<'a> {
                     layout.max_limits = (x, y);
                     layout.min_extents = (0.0, 0.0, 0.0);
                     layout.max_extents = (x, y, 0.0);
+                    layout.raw_plot_settings_codes = None;
                     break;
                 }
                 self.app.tabs[self.tab]

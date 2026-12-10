@@ -80,21 +80,30 @@ impl OpenCADStudio {
     /// What the rows of tab `i` depend on.
     fn named_selections_key(&self, i: usize) -> RowsKey {
         let scene = &self.tabs[i].scene;
-        let mut layers = std::collections::hash_map::DefaultHasher::new();
-        for layer in scene.session.document.layers.iter() {
-            (
-                layer.handle.value(),
-                layer.flags.off,
-                layer.flags.frozen,
-                layer.flags.locked,
-            )
-                .hash(&mut layers);
+        // Wrapping-mul fold over (handle, flags) instead of a SipHash tuple
+        // hash per layer, per message while the palette is open. Each
+        // layer's term binds its flags to its own handle (handle term plus
+        // flags term, added before the XOR), so moving a flag from one
+        // layer to another changes the signature. The key is only
+        // equality-compared in-session; count is seeded.
+        let mut sig = scene.session.document.layers.len() as u64;
+        let layers_iter = scene.session.document.layers.iter();
+        for layer in layers_iter {
+            let flags = (layer.flags.off as u64)
+                | ((layer.flags.frozen as u64) << 1)
+                | ((layer.flags.locked as u64) << 2);
+            sig ^= layer
+                .handle
+                .value()
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .wrapping_add(flags.wrapping_mul(0xC2B2_AE3D_27D4_EB4F).wrapping_add(1));
         }
+        let layers_sig = sig;
         RowsKey {
             tab: self.tabs[i].id,
             sets_epoch: scene.epochs.named_selections_epoch,
             geometry_epoch: scene.epochs.geometry_epoch,
-            layers: layers.finish(),
+            layers: layers_sig,
             space: scene.interaction_block_handle(),
             pick_locked: self.prefs.pick_locked,
         }

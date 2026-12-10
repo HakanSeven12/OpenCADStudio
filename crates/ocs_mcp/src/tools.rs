@@ -416,6 +416,7 @@ pub(crate) fn call_tool(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn call_tool_for(
     client_id: &str,
     name: &str,

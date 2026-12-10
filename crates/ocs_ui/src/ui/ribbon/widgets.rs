@@ -1890,6 +1890,13 @@ fn text_height_box<'a>(value: &str) -> Element<'a, Message> {
         .size(ui_text::UI)
         .padding([3, 6])
         .width(Fill);
+    // TEXTSIZE is a length: the box shows the check of the shared number field.
+    let input = crate::ui::style::panel_look::number_checked(
+        input,
+        value,
+        crate::entities::entry::LENGTH,
+        iced::widget::text_input::default,
+    );
     let input = crate::ui::kit::tooltip(
         input,
         format!("{}\n{} TEXTSIZE", t!("Text Height"), t!("Command:")),

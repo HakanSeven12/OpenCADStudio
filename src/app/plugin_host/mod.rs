@@ -95,6 +95,16 @@ pub(in crate::app) use self::interactive::convert_preview_wires;
 pub use self::quad::plugin_quad_panels;
 use self::validation::resolve_toggle_panel_id;
 
+#[cfg(not(target_arch = "wasm32"))]
+impl HostSession<'_> {
+    pub(crate) fn civil_alignment_write(
+        &mut self,
+        req: &serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        self.app.civil_alignment_write(req)
+    }
+}
+
 #[cfg(test)]
 mod plugin_host_tests;
 

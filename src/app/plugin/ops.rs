@@ -150,6 +150,49 @@ pub(crate) fn invoke(
             &declared_commands_of(context.plugin_id),
             request,
         ),
+        "civil_alignment_write" => {
+            let mut results = Vec::with_capacity(request.items.len());
+            for item in &request.items {
+                let args: serde_json::Value = match serde_json::from_str(&item.args_json) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        results.push(ocs_plugin_api::ops::OpItemResult {
+                            item_id: item.item_id,
+                            outcome: ocs_plugin_api::ops::OpItemOutcome::Rejected {
+                                code: "InvalidRequest".to_string(),
+                                message: format!("Invalid JSON: {e}"),
+                                field_errors: Vec::new(),
+                            },
+                        });
+                        continue;
+                    }
+                };
+                match context.session.civil_alignment_write(&args) {
+                    Ok(summary) => results.push(ocs_plugin_api::ops::OpItemResult {
+                        item_id: item.item_id,
+                        outcome: ocs_plugin_api::ops::OpItemOutcome::Applied {
+                            summary_json: summary.to_string(),
+                        },
+                    }),
+                    Err(err_val) => results.push(ocs_plugin_api::ops::OpItemResult {
+                        item_id: item.item_id,
+                        outcome: ocs_plugin_api::ops::OpItemOutcome::Rejected {
+                            code: err_val["code"].as_str().unwrap_or("WriteFailed").to_string(),
+                            message: err_val["error"].as_str().unwrap_or(&err_val.to_string()).to_string(),
+                            field_errors: Vec::new(),
+                        },
+                    }),
+                }
+            }
+            Ok(OpResponse {
+                request_id: request.request_id,
+                results,
+                undo_step: Some(ocs_plugin_api::ops::OpUndoStep {
+                    step_id: crate::plugin::writes::next_step_id(),
+                    label: "Write Civil Alignment".to_string(),
+                }),
+            })
+        }
         _ => ops::invoke_builtin(request),
     }
 }

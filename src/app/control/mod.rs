@@ -3556,6 +3556,7 @@ impl OpenCADStudio {
 mod actions;
 pub(crate) mod vision;
 pub(crate) use actions::{color_value, property_json, row_id};
+pub(crate) mod civil_write;
 mod dgn_import;
 mod entities;
 #[cfg(not(target_arch = "wasm32"))]

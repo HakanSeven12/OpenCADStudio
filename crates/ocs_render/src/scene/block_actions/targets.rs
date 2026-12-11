@@ -23,9 +23,8 @@ pub(super) fn geometry(
         }
         // The base point parameter only places the insertion grip; the
         // geometry an action moves does not depend on it.
-        if matches!(kind, Kind::Stretch | Kind::PolarStretch | Kind::Move)
-            && super::super::block_basepoint::parameter(doc, definition)
-                .is_some_and(|(basepoint, _)| basepoint == *handle)
+        if super::super::block_basepoint::parameter(doc, definition)
+            .is_some_and(|(basepoint, _)| basepoint == *handle)
         {
             continue;
         }
@@ -79,7 +78,50 @@ pub(super) fn geometry(
         }
         // Flip-linked parameters need frame transport; silently treating them
         // as bookkeeping would leave later grips and edits in the old frame.
+        // The exception is a parameter (or grip) lying exactly on the flip
+        // axis: reflecting it is the identity, so skipping it cannot stale
+        // its frame. Managed flips never reach here (their dependencies are
+        // filtered to entities by the caller).
         if kind == Kind::Flip {
+            let on_axis = parameters(doc, definition, Kind::Flip)
+                .into_iter()
+                .find(|p| p.id == parameter_id)
+                .is_some_and(|axis| {
+                    let dir = axis.end - axis.base;
+                    let len = dir.length();
+                    if len <= 1e-12 {
+                        return false;
+                    }
+                    let on_line = |pt: glam::DVec3| {
+                        ((pt.x - axis.base.x) * dir.y - (pt.y - axis.base.y) * dir.x).abs()
+                            / len
+                            <= 1e-7
+                    };
+                    all_parameters(doc, definition).iter().any(|p| {
+                        let frame_on_axis = on_line(p.base) && on_line(p.end);
+                        if p.handle == *handle {
+                            frame_on_axis
+                        } else if p.grip == *handle {
+                            frame_on_axis
+                                && super::super::block_grips::config::locations(
+                                    doc,
+                                    definition,
+                                    p.handle,
+                                )
+                                .map(|locs| {
+                                    locs.iter()
+                                        .filter(|g| g.handle == *handle)
+                                        .all(|g| on_line(super::v(g.point)))
+                                })
+                                .unwrap_or(false)
+                        } else {
+                            false
+                        }
+                    })
+                });
+            if on_axis {
+                continue;
+            }
             return Err("This action targets another parameter or an unsupported native object.");
         }
         let all_params = all_parameters(doc, definition);

@@ -529,6 +529,8 @@ pub fn supported(e: &EntityType) -> bool {
             | EntityType::Wipeout(_)
             | EntityType::Hatch(_)
             | EntityType::Dimension(_)
+            | EntityType::Leader(_)
+            | EntityType::MultiLeader(_)
     )
 }
 #[cfg(any(test, feature = "test-hooks"))]

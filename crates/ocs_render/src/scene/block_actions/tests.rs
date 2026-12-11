@@ -4377,7 +4377,16 @@ fn flip_linear_frames_survive_reload_and_remain_reference_local() {
 fn flip_does_not_drop_unmanaged_parameter_targets() {
     use super::super::block_orientation_parameter::Kind as O;
     let (mut doc, def, targets) = fixture();
-    let linear = linear(&mut doc, def);
+    // Off the flip axis (the x-axis), so reflecting it is not the identity.
+    let linear = distance::create(
+        &mut doc,
+        def,
+        distance::Kind::Linear,
+        Vector3::new(0., 2., 0.),
+        Vector3::new(10., 2., 0.),
+        Vector3::new(5., 4., 0.),
+    )
+    .unwrap();
     create(
         &mut doc,
         def,

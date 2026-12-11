@@ -120,6 +120,8 @@ fn perpendicular(first: ParameterFrame, second: ParameterFrame) -> bool {
 
 /// A linked dependent Scale uses the reflected pivot. Evaluating it just
 /// before the reflecting actions is equivalent and keeps the pivot canonical.
+/// Other linked actions (Rotate, Stretch, Move) likewise evaluate on the
+/// pre-flip frames and are then reflected with the rest of the selection.
 pub(super) fn order_linked_scales(
     doc: &Document,
     definition: Handle,
@@ -132,8 +134,13 @@ pub(super) fn order_linked_scales(
     }
     let parameters = all_parameters(doc, definition);
     for index in 1..order.len() {
-        let (handle, scale, kind, owner) = actions[order[index]];
-        if kind != Kind::Scale || !options::base(doc, handle).is_some_and(|base| base.dependent) {
+        let (handle, linked, kind, owner) = actions[order[index]];
+        if kind == Kind::Flip {
+            continue;
+        }
+        if kind == Kind::Scale
+            && !options::base(doc, handle).is_some_and(|base| base.dependent)
+        {
             continue;
         }
         let Some(parameter) = parameters.iter().find(|p| p.id == owner) else {
@@ -143,9 +150,10 @@ pub(super) fn order_linked_scales(
         while position > 0 {
             let (handle, flip, _, _) = actions[order[position - 1]];
             if !managed_flips.contains(&handle)
-                || !flip.action_ids.contains(&owner)
                 || !flip.dependencies.contains(&parameter.handle)
-                || scale.dependencies.iter().any(|target| {
+                || !(flip.action_ids.contains(&owner)
+                    || flip.dependencies.contains(&handle))
+                || linked.dependencies.iter().any(|target| {
                     doc.get_entity(*target).is_some() && !flip.dependencies.contains(target)
                 })
             {
@@ -335,9 +343,6 @@ impl Plan {
                     return None;
                 }
                 if let Some(p) = parameters.iter().find(|p| p.handle == *dep) {
-                    if !p.linear && !p.flip {
-                        return None;
-                    }
                     if p.handle != axis.handle {
                         targets.insert(p.handle);
                     }
@@ -358,7 +363,11 @@ impl Plan {
                     | DynamicBlockData::LookupAction(_)
                     | DynamicBlockData::LookupGrip(_)
                     | DynamicBlockData::VisibilityGrip(_) => {}
-                    DynamicBlockData::LinearGrip(_) | DynamicBlockData::FlipGrip(_) => {
+                    DynamicBlockData::LinearGrip(_)
+                    | DynamicBlockData::FlipGrip(_)
+                    | DynamicBlockData::RotationGrip(_)
+                    | DynamicBlockData::PolarGrip(_)
+                    | DynamicBlockData::XYGrip(_) => {
                         grips.insert(*dep);
                     }
                     _ if all.iter().enumerate().any(|(other_index, (h, _, _, _))| {

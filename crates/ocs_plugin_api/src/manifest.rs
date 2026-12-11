@@ -344,7 +344,11 @@
 /// shows under a resting pointer, by control id. It trails the definition,
 /// so an older plugin's payload decodes without it; a plugin that relies on
 /// it declares v59. A table header also shows its full text as a tip.
-pub const API_VERSION: u32 = 59;
+///
+/// v60 appends `searchable` to `DialogDef` and `PanelDef`: the `Choice`
+/// controls whose list the user filters by typing. It trails the definition
+/// like `tooltips`; a plugin that relies on it declares v60.
+pub const API_VERSION: u32 = 60;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

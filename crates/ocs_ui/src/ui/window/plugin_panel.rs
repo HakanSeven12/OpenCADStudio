@@ -21,9 +21,9 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, apply_control_value_updates, collect_svg_handles,
+    ChoiceOption, FormControlView, SearchChoices, apply_control_value_updates, collect_svg_handles,
     fill_table_column, find_choice_option_in_controls, format_slider_value,
-    is_listbox_multi_select, styled_text, svg_image, typed_table_cell,
+    is_listbox_multi_select, search_field, styled_text, svg_image, typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -71,6 +71,8 @@ pub struct PluginPanelState {
     pub disabled_controls: HashSet<String>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
+    /// The typed filter and list of each searchable dropdown (api v60).
+    pub search_choices: SearchChoices,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -252,6 +254,8 @@ impl PluginPanelState {
         let mut svg_handles = HashMap::new();
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
+        let search_choices =
+            SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
 
         Self {
             def,
@@ -271,6 +275,7 @@ impl PluginPanelState {
             disabled_controls,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
+            search_choices,
             svg_handles,
             open_calendar: None,
         }
@@ -306,6 +311,11 @@ impl PluginPanelState {
             &mut self.disabled_controls,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
+        );
+        self.search_choices.refresh(
+            [self.def.controls.as_slice()],
+            &self.def.searchable,
+            &self.dynamic_choice_options,
         );
     }
 
@@ -787,6 +797,7 @@ impl PluginPanelState {
                 tooltips: &self.def.tooltips,
                 hidden_controls: &self.hidden_controls,
                 dynamic_choice_options: &self.dynamic_choice_options,
+                search_choices: &self.search_choices,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -961,6 +972,9 @@ impl PluginPanelState {
             DialogControl::Choice {
                 id, label, options, ..
             } => {
+                if let Some(search) = self.palette_search_choice(id, label, is_disabled) {
+                    return search;
+                }
                 let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
                 let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
                 let choice_opts: Vec<ChoiceOption> = effective_options
@@ -2108,6 +2122,7 @@ pub enum PluginPanelMsg {
     HostTableFetchNext(String, String),
 }
 
+mod search_choice;
 mod tabs;
 mod tooltips;
 

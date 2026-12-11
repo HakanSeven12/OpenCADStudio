@@ -47,3 +47,29 @@ pub(super) fn start_axis_reader(_shared: Arc<Mutex<Bridge>>) -> impl Sized {}
 pub(super) fn connected() -> Result<bool, String> {
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn a_signal_from_another_thread_ends_the_wait_at_once() {
+        let wake = Wake::new().unwrap();
+        let other = wake.clone();
+        std::thread::spawn(move || other.signal()).join().unwrap();
+        let start = Instant::now();
+        wake.wait(Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_wait_consumes_the_signal_and_the_next_wait_times_out() {
+        let wake = Wake::new().unwrap();
+        wake.signal();
+        wake.wait(Duration::from_secs(5));
+        let start = Instant::now();
+        wake.wait(Duration::from_millis(50));
+        assert!(start.elapsed() >= Duration::from_millis(50));
+    }
+}

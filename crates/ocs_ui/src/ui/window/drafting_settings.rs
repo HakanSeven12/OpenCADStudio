@@ -501,7 +501,7 @@ pub fn view_window<'a>(
         column![
             row![osnap_on_toggle, Space::new().width(24), otrack_on_toggle].align_y(iced::Center),
             row![
-                text("OSNAP capture radius (pixels)").size(11),
+                text(crate::t!("OSNAP capture radius (pixels)")).size(11),
                 pl::number_field(
                     "25",
                     &state.osnap_aperture_input,

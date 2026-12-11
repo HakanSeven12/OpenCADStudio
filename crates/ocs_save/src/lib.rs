@@ -74,7 +74,8 @@ pub fn serialize_document(doc: &Document, ext: &str) -> Result<Vec<u8>, String> 
 /// Converters for formats other than DWG/DXF, which keep their own richer read
 /// and write paths. A converter crate implementing [`Format`] is listed here to
 /// become available to open, save and the file dialogs.
-const EXTERNAL_FORMATS: &[&(dyn Format + Sync)] = &[&ifccad::IfccadFormat];
+const EXTERNAL_FORMATS: &[&(dyn Format + Sync)] =
+    &[&ifccad::IfccadFormat, &ifccad::IfccadCborFormat];
 
 pub fn external_formats() -> &'static [&'static (dyn Format + Sync)] {
     EXTERNAL_FORMATS
@@ -110,9 +111,9 @@ pub fn external_format(ext: &str) -> Option<&'static (dyn Format + Sync)> {
 }
 
 pub fn is_ifccad_extension(ext: &str) -> bool {
-    ifccad::IfccadFormat
-        .extensions()
-        .iter()
+    [&ifccad::IfccadFormat as &dyn Format, &ifccad::IfccadCborFormat]
+        .into_iter()
+        .flat_map(|format| format.extensions())
         .any(|candidate| candidate.eq_ignore_ascii_case(ext))
 }
 
@@ -149,9 +150,16 @@ pub fn write_external_for_edit(
     let (bytes, losses) = if let Some(session) = session.filter(|_| is_ifccad_extension(extension))
     {
         let result = session.export(doc, false)?;
-        let bytes = document::ifccad::encode_ifccad_document(&result.drawing)
-            .map_err(|error| error.to_string())?;
-        (bytes.bytes().to_vec(), result.losses)
+        let bytes = if extension.eq_ignore_ascii_case("cbor") {
+            document::ifccad::encode_ifccad_cbor_document(&result.drawing)
+                .map_err(|error| error.to_string())?
+                .into_bytes()
+        } else {
+            document::ifccad::encode_ifccad_document(&result.drawing)
+                .map_err(|error| error.to_string())?
+                .into_bytes()
+        };
+        (bytes, result.losses)
     } else {
         format
             .write(doc)

@@ -550,14 +550,15 @@ pub fn sniff_dwg_or_dxf(path: &Path) -> String {
 pub fn sniff_dwg_or_dxf_bytes(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(b"AC10") {
         "dwg"
-    } else if bytes.starts_with(&[0x28, 0xB5, 0x2F, 0xFD])
+    } else if bytes.starts_with(b"\xa3\x00\x6bIFCCAD-CBOR")
+        || bytes.starts_with(&[0x28, 0xB5, 0x2F, 0xFD])
         || bytes
             .strip_prefix(b"\xEF\xBB\xBF")
             .unwrap_or(bytes)
             .trim_ascii_start()
             .starts_with(b"{")
     {
-        // IFCCAD: IFCX JSON, or one Zstd frame around its CBOR envelope.
+        // IFCCAD JSON, plain CBOR or a framed CBOR envelope.
         "ifccad"
     } else {
         "dxf"

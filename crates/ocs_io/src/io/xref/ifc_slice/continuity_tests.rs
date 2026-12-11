@@ -1234,6 +1234,82 @@ fn v4_real_saved_v3_xref_reloads_without_choice_and_preserves_dimensions() {
 }
 
 #[test]
+fn ifc_xref_native_save_reopen_and_reload_keep_generation_and_dimensions() {
+    let fixture = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/ifc-xref/saved-v3-xref.dxf"
+    ));
+    let (original, _) = document::Dxf.read(fixture).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    let definition = |doc: &Document| {
+        let native = document::Ifccad.export_ifccad(doc).unwrap().drawing;
+        let generation = native.ifc_xref_definitions[0]
+            .continuity
+            .as_ref()
+            .unwrap()
+            .generation;
+        let mut lengths = native
+            .model
+            .entities
+            .iter()
+            .filter_map(|entity| {
+                use document::ifccad::{dimension::*, IfccadEntityKind};
+                let IfccadEntityKind::Dimension(dim) = &entity.as_native()?.kind else {
+                    return None;
+                };
+                let DimensionMeasurement::Distance(value) =
+                    evaluate_dimension(&dim.definition).unwrap()
+                else {
+                    return None;
+                };
+                Some(value.round() as i32)
+            })
+            .collect::<Vec<_>>();
+        lengths.sort_unstable();
+        (generation, lengths)
+    };
+    for extension in ["ifcx", "cbor"] {
+        let format = ocs_save::external_format(extension).unwrap();
+        let bytes = ocs_save::write_external_for_edit(&original, format, true, None).unwrap();
+        let (opened, session) = ocs_save::read_ifccad_for_edit(&bytes).unwrap();
+        let mut doc = opened.document;
+        let block = doc
+            .block_records
+            .iter()
+            .find(|block| block.flags.is_xref && block.xref_path.ends_with(".ifc"))
+            .unwrap()
+            .handle;
+        let (offline, _) = reload(&mut doc, &path, block);
+        assert_ne!(offline[0].status, XrefStatus::Loaded);
+        assert_eq!(definition(&doc), (3, vec![5900, 6000]));
+        std::fs::write(
+            &path,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/fixtures/ifc-xref/saved-v3-source.ifc"
+            )),
+        )
+        .unwrap();
+        let (loaded, upgrades) = reload(&mut doc, &path, block);
+        assert_eq!(
+            loaded[0].status,
+            XrefStatus::Loaded,
+            "{:?}",
+            loaded[0].diagnostics
+        );
+        assert!(upgrades.is_empty());
+        assert!(unresolved_dimensions(&doc, Some(block)).is_empty());
+        host::strip_resolved_xref_content(&mut doc);
+        let bytes =
+            ocs_save::write_external_for_edit(&doc, format, true, session.as_ref()).unwrap();
+        let (reopened, _) = ocs_save::read_ifccad_for_edit(&bytes).unwrap();
+        assert_eq!(definition(&reopened.document), (4, vec![5900, 6000]));
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
 fn v4_partial_topology_reload_keeps_accepted_document_and_attachments() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("building.ifc");

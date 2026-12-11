@@ -897,6 +897,33 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         crate::plugin::record_schemas::check_plugin_record_write(self.app, caller_plugin_id, app_name, record_json)
     }
+
+    /// API v65: load the first page of every host-paged table of the panel
+    /// again, from the drawing now, for the panel's owner. The panel itself
+    /// (its definition, its visibility, its cell drafts) stays as it is.
+    fn refresh_table(&mut self, panel_id: &str) -> bool {
+        let Some(owner) = self
+            .app
+            .plugin_panels
+            .get(panel_id)
+            .and_then(|panel| panel.owner_plugin_id.clone())
+        else {
+            return false;
+        };
+        let tables: Vec<String> = self.app.plugin_panels[panel_id]
+            .def
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                ocs_plugin_api::dialog::DialogControl::HostPagedTable { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        for control_id in tables {
+            self.host_table_fetch_first(&owner, panel_id, &control_id);
+        }
+        true
+    }
 }
 
 /// The session surface the op registry uses: the reads read the document
@@ -1083,4 +1110,5 @@ impl<'a> HostSession<'a> {
         self.publish_document_view();
         self.refresh_grips_of_active_tab();
     }
+
 }

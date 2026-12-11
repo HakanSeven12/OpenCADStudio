@@ -1450,6 +1450,10 @@ pub(crate) struct PluginUi {
     /// boundaries as well as after plugin-initiated writes.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_document: Option<(u64, u64)>,
+    /// The tab the plugins were last told is in front (`HostNotification::TabActivated`,
+    /// API v65); `None` until they are told once.
+    #[cfg(not(target_arch = "wasm32"))]
+    last_plugin_tab_in_front: Option<u64>,
     /// External add-on packages found in the plugins folder, refreshed when the
     /// Plugin Manager opens.
     external_plugins: Vec<crate::plugin::external::ExternalPlugin>,
@@ -3062,6 +3066,8 @@ impl OpenCADStudio {
                 last_plugin_selection: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_document: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                last_plugin_tab_in_front: None,
                 external_plugins: Vec::new(),
                 loaded_plugin_ids: rustc_hash::FxHashSet::default(),
                 repo_release_tags: rustc_hash::FxHashMap::default(),

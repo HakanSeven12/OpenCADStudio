@@ -562,6 +562,15 @@ pub enum PluginRequest {
     SetPluginGripsRef {
         grips: Vec<crate::host::PluginGripDecl>,
     },
+    /// v65 (additive; appended at the tail): load the first page of every
+    /// host-paged table of the owner's panel `panel_id` again, from the
+    /// drawing's state now, as its registration loaded it. Nothing else of
+    /// the panel changes. Answered with [`PluginResponse::Bool`]: whether the
+    /// host holds the panel for the caller. A host predating the tag answers
+    /// nothing a plugin reads, so a plugin that sends it declares v65.
+    RefreshPanelTable {
+        panel_id: String,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

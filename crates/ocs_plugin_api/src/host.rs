@@ -860,6 +860,13 @@ pub enum HostNotification {
         handle: Handle,
         kind: String,
     },
+    /// v65: the drawing in front changed. The user switched tabs, opened or
+    /// closed one, or the host made a drawing in front. `tab_id` names the
+    /// tab in front now. Sent once per tab that comes in front, also for the
+    /// first one, at the message boundary that noticed the change. Routed
+    /// per endpoint to plugins that declare v65 (`notification_api_version`
+    /// gate). Discriminant 18.
+    TabActivated { tab_id: u64 },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -885,6 +892,28 @@ pub struct DocumentDeltaSnapshot {
     /// Store-mapping generation; increments when the backing file is
     /// replaced (resize/reopen).
     pub generation: u64,
+}
+
+impl HostNotification {
+    /// The tab of the drawing a notification names; `None` for one that
+    /// concerns the application rather than one drawing (API v65). The ids
+    /// are the ones [`HostApi::tab_id`] names.
+    pub fn tab(&self) -> Option<u64> {
+        match self {
+            Self::DocumentChangedV4 { tab_id, .. }
+            | Self::DocumentTabClosed { tab_id, .. }
+            | Self::SelectionChangedV4 { tab_id, .. }
+            | Self::CommandStateChanged { tab_id, .. }
+            | Self::DrawingChanged { tab_id, .. }
+            | Self::DocumentOpened { tab_id, .. }
+            | Self::DocumentChangedRegions { tab_id, .. }
+            | Self::SelectionChangedDigest { tab_id, .. }
+            | Self::DocumentChangedDelta { tab_id, .. }
+            | Self::EntityActivated { tab_id, .. }
+            | Self::TabActivated { tab_id, .. } => Some(*tab_id),
+            _ => None,
+        }
+    }
 }
 
 impl Serialize for HostNotification {
@@ -1020,6 +1049,10 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, event).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
+            HostNotification::TabActivated { tab_id } => {
+                bytes.push(18);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
             HostNotification::EntityActivated { tab_id, handle, kind } => {
                 bytes.push(17);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
@@ -1171,6 +1204,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                     handle,
                     kind,
                 })
+                .map_err(serde::de::Error::custom),
+            18 => bincode::deserialize(rest)
+                .map(|tab_id| HostNotification::TabActivated { tab_id })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -1327,6 +1363,23 @@ pub trait BuiltinPlugin: Send + Sync {
     /// the V4 runner guarantees it is only called for plugins that report
     /// API major 4 or newer.
     fn on_notification(&mut self, _command_id: Option<u64>, _notification: HostNotification) {}
+
+    /// A host notification together with the request path of the drawing it
+    /// names (API v65). `host` reaches that drawing: a request made through
+    /// it is served there, whichever drawing is in front; for a notification
+    /// that names no drawing, in the drawing in front. The default ignores
+    /// `host`, so a plugin of an older API sees only `on_notification`. The
+    /// runner calls this for plugins that report API v65 or newer, and then
+    /// does not call [`Self::on_notification`].
+    fn on_notification_with_host(
+        &mut self,
+        host: &mut dyn HostApi,
+        command_id: Option<u64>,
+        notification: HostNotification,
+    ) {
+        let _ = host;
+        self.on_notification(command_id, notification);
+    }
 
     /// Lifecycle callback invoked once after the runner connects. The plugin
     /// receives the active document tab's `HostApi` so it can set up worker
@@ -2228,6 +2281,43 @@ pub trait HostApi {
         None
     }
 
+    /// Load the first page of every host-paged table of the panel `panel_id`
+    /// again (API v65), as registering the panel loaded it. A plugin whose
+    /// points changed, or whose drawing changed elsewhere, calls this
+    /// instead of registering its panel again. Answers whether the host holds
+    /// the panel for the caller and serves its tables.
+    fn refresh_table(&mut self, panel_id: &str) -> bool {
+        let _ = panel_id;
+        false
+    }
+
+    /// Acquire the calling plugin's read grant for the drawing the call is
+    /// made for (API v65): `entity.read_grant@1` through [`Self::op_invoke`].
+    /// `Err` says why none came: the host refused, or did not run the frame.
+    fn acquire_read_grant(&mut self) -> Result<crate::ops::ReadGrant, String> {
+        let request = crate::ops::ReadGrant::request(
+            0,
+            crate::ops::READ_GRANT_MAX_ROWS,
+            crate::ops::READ_GRANT_MAX_BYTES,
+            crate::ops::READ_GRANT_MAX_WINDOW_MS,
+        )?;
+        let answer = self.op_invoke(&request)?;
+        crate::ops::ReadGrant::from_answer(&answer).map_err(|refusal| refusal.text())
+    }
+
+    /// Run a read under the calling plugin's read grant (API v65): a grant
+    /// is acquired when `grant` is `None`, it names the request's items, and
+    /// a read whose grant the host refuses runs once more under a grant
+    /// acquired afresh; `grant` is what the plugin holds afterwards.
+    /// `Err` says why no answer came.
+    fn read_with_grant(
+        &mut self,
+        grant: &mut Option<crate::ops::ReadGrant>,
+        request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        crate::ops::read_with_grant(|request| self.op_invoke(request), grant, request)
+    }
+
     /// Returns a thread-safe handle that can issue host requests from worker
     /// threads. Out-of-process V4 plugins implement this; in-process hosts may
     /// return `None`.
@@ -2237,7 +2327,10 @@ pub trait HostApi {
 
     // ── V4 tab/document identity (added for REPL; appended at the end) ───────
 
-    /// Stable tab identifier for the active document tab.
+    /// Stable tab identifier of the drawing this call is made for: the one in
+    /// front for a call of the host, the one a notification names for the
+    /// `host` of [`BuiltinPlugin::on_notification_with_host`]. The same ids
+    /// [`HostNotification::tab`] names.
     fn tab_id(&self) -> u64 {
         self.tab_index() as u64
     }
@@ -4254,5 +4347,39 @@ mod tests {
             element: None,
         });
         assert!(matches!(step, CommandStep::Cancel));
+    }
+}
+
+#[cfg(test)]
+mod notification_tab_tests {
+    use super::HostNotification;
+
+    /// The notifications that concern one drawing name its tab; the ones
+    /// that concern the application name none.
+    /// The tab-activated notification is pinned at tag 18, after the entity
+    /// activated one's 17, and round-trips with its tab.
+    #[test]
+    fn the_tab_activated_notification_is_tag_eighteen() {
+        let notification = HostNotification::TabActivated { tab_id: 5 };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        // The frame is [u64 length][tag byte][fields].
+        assert_eq!(bytes[8], 18);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert!(matches!(back, HostNotification::TabActivated { tab_id: 5 }));
+    }
+
+    #[test]
+    fn a_notification_names_the_tab_of_its_drawing() {
+        let activated = HostNotification::EntityActivated {
+            tab_id: 7,
+            handle: crate::host::Handle::from(0x2A),
+            kind: "cogo_point".to_owned(),
+        };
+        assert_eq!(activated.tab(), Some(7));
+        assert_eq!(HostNotification::DocumentOpened { tab_id: 3 }.tab(), Some(3));
+        assert_eq!(HostNotification::DocumentTabClosed { tab_id: 3 }.tab(), Some(3));
+        assert_eq!(HostNotification::TabActivated { tab_id: 5 }.tab(), Some(5));
+        assert_eq!(HostNotification::Cancel.tab(), None);
+        assert_eq!(HostNotification::InputLine { line: "LINE".to_owned() }.tab(), None);
     }
 }

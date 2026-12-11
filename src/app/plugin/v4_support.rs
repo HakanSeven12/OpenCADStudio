@@ -219,6 +219,22 @@ pub fn publish_document_changed_regions(
     });
 }
 
+/// Announce that another drawing is in front (API v65): the tab that is in
+/// front now. Routed per endpoint by the notification gate: only plugins
+/// whose manifest api major declares the gate version receive it. Best
+/// effort like every notification.
+pub fn publish_tab_activated(tab_id: u64) {
+    let notification = HostNotification::TabActivated { tab_id };
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    // The gate matches `HostNotification::TabActivated`'s entry in the
+    // runner's `notification_api_version`.
+    crate::plugin::external::with_manager(|mgr| {
+        let gated = notification.clone();
+        mgr.broadcast_for_api(None, &|api: u32| (api >= 65).then(|| gated.clone()));
+    });
+}
+
 /// Broadcast `HostNotification::DocumentOpened` to every loaded native plugin
 /// (API v9): a whole document became resident in a tab — opened from file,
 /// created from a template, or loaded by a system open. The counterpart of
@@ -616,6 +632,8 @@ fn record_test_dispatch(notification: &HostNotification) {
         HostNotification::EntityActivated { tab_id, handle, kind } => {
             format!("EntityActivated({tab_id}, {:X}, {kind})", handle.value())
         }
+        // API v65: one entry per tab that came in front.
+        HostNotification::TabActivated { tab_id } => format!("TabActivated({tab_id})"),
         _ => "Other".to_string(),
     };
     TEST_DISPATCH_LOG.with(|log| log.borrow_mut().push(kind));

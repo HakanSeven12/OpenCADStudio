@@ -73,10 +73,13 @@ pub(super) fn reconcile(
             .session.document
             .get_entity(*h)
             .ok_or("Missing representation member.")?;
-        let id =
-            authoring::element_id(e).ok_or("A representation member has no native element ID.")?;
-        if by_id.insert(id, *h).is_some() {
-            return Err("The representation has duplicate element IDs.");
+        // A representation loaded from a file may carry no element tag, or
+        // repeat one across members. Such members cannot be matched to a
+        // definition source by ID; leave them out of the map so they are
+        // recreated from the evaluated source and removed below, instead
+        // of failing the whole refresh.
+        if let Some(id) = authoring::element_id(e) {
+            by_id.entry(id).or_insert(*h);
         }
     }
     let mut mapping = FxHashMap::default();

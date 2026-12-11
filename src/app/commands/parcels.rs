@@ -538,6 +538,11 @@ impl OpenCADStudio {
                 if let Some(e) = self.dialogs.parcel_dialogs.create.as_mut().and_then(|w| w.marker_edit.as_mut().or(w.style_edit.as_mut())) {
                     e.error = None;
                     if let M::StyleTab(t) = message {
+                        // Leaving a page, what was typed shows as the
+                        // drawing writes it (the Summary reads these).
+                        if let (Some(d), Some(tab)) = (e.design.as_mut(), self.tabs.get(self.active_tab)) {
+                            normalize_design(&tab.scene.session.document, d);
+                        }
                         e.tab = t;
                     } else if let Some(d) = e.design.as_mut() {
                         let view = d.view.min(d.rows.len().saturating_sub(1));
@@ -2304,6 +2309,41 @@ fn with_units<T>(doc: &document::CadDocument, f: impl FnOnce() -> T) -> T {
     let out = f();
     set_unit_context(saved);
     out
+}
+
+/// The design's typed values in the form the drawing writes them (fill
+/// distance with three places and its unit, hatch angles in the drawing's
+/// angle format, scales and the marker's size and rotation as the pages
+/// first show them); a value that does not read is left as typed.
+fn normalize_design(doc: &document::CadDocument, d: &mut StyleDesign) {
+    let number = |s: &str| s.trim().trim_end_matches("(d)").trim().trim_end_matches(['m', '\'']).trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    if d.shape.is_none() {
+        if let Some(v) = number(&d.fill_distance).filter(|v| *v >= 0.0) {
+            d.fill_distance = format!("{v:.3}{}", distance_suffix(doc));
+        }
+    }
+    for h in d.hatch.iter_mut().flatten() {
+        if let Some(a) = with_units(doc, || crate::entities::common::parse_angle(&h.angle)).filter(|a| a.is_finite()) {
+            h.angle = with_units(doc, || crate::entities::common::format_angle(a));
+        }
+        if let Some(v) = h.scale.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0) {
+            h.scale = format!("{v:.3}");
+        }
+    }
+    for r in d.rows.iter_mut().flatten() {
+        if let Some(v) = r.scale.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0) {
+            r.scale = format!("{v:.4}");
+        }
+    }
+    if let Some(m) = d.shape.as_mut() {
+        if let Some(v) = number(&m.rotation) {
+            m.rotation = format!("{v:.4} (d)");
+        }
+        let mm = m.size.trim().ends_with("mm");
+        if let Some(v) = m.size.trim().trim_end_matches("mm").trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0) {
+            m.size = marker_size_text(doc, m.size_type as u8, if mm { v / 1000.0 } else { v });
+        }
+    }
 }
 
 /// `st` with the window's Design, Section and Display values.

@@ -32,9 +32,32 @@ pub struct Family {
     pub dashes: Vec<f32>,
 }
 
-/// The drawing units the preview spans across its shorter side: a hatch's
-/// spacing and the fill distance are drawn in proportion to it.
+/// The drawing units the preview spans across its shorter side when nothing
+/// else sets its scale.
 const PREVIEW_UNITS: f32 = 50.0;
+
+/// The preview's pixels per drawing unit: one scale for the pattern and the
+/// fill band, so they keep their proportion. The pattern's widest repeat
+/// takes about 8 px (several lines across a lot), its closest lines at
+/// least 3 px apart; a band takes at least 7 px (the lines crossing it
+/// along the boundary read as strokes, not dots) and at most a fifth of the preview.
+fn preview_scale(unit: f32, fill: Option<&FillKind>, band: Option<f32>) -> f32 {
+    let spacings: Vec<f32> = match fill {
+        Some(FillKind::Families(f)) => f.iter().map(|f| f.spacing.abs()).filter(|s| *s > 1e-6).collect(),
+        _ => Vec::new(),
+    };
+    let mut k = match spacings.iter().copied().fold(None, |m: Option<f32>, s| Some(m.map_or(s, |m| m.max(s)))) {
+        Some(widest) => 8.0 / widest,
+        None => unit / PREVIEW_UNITS,
+    };
+    if let Some(tightest) = spacings.iter().copied().fold(None, |m: Option<f32>, s| Some(m.map_or(s, |m| m.min(s)))) {
+        k = k.max(3.0 / tightest);
+    }
+    if let Some(b) = band.filter(|b| *b > 1e-6) {
+        k = k.max(7.0 / b).min(unit * 0.2 / b);
+    }
+    k
+}
 
 /// A parcel style as the lots preview draws it.
 #[derive(Debug, Clone, PartialEq)]
@@ -308,8 +331,7 @@ impl canvas::Program<Message> for ParcelPreview {
             [at(0.64, 0.22), at(0.94, 0.34), at(0.90, 0.88), at(0.64, 0.88)],
         ];
         let unit = w.min(h);
-        // Pixels per drawing unit: the preview spans PREVIEW_UNITS.
-        let k = unit / PREVIEW_UNITS;
+        let k = preview_scale(unit, self.0.fill.as_ref().map(|f| &f.1), self.0.band);
         if let Some((color, kind)) = &self.0.fill {
             let c = ink(theme, *color);
             let band = self.0.band.map(|d| (d * k).clamp(1.5, unit * 0.2));
@@ -329,10 +351,7 @@ impl canvas::Program<Message> for ParcelPreview {
                         frame.fill(&path, canvas::Fill { style: canvas::Style::Solid(c.scale_alpha(0.35)), rule: canvas::fill::Rule::EvenOdd });
                     }
                     FillKind::Families(families) => {
-                        // Too dense a pattern draws larger, its lines at
-                        // least 3 px apart.
-                        let tightest = families.iter().map(|f| f.spacing.abs()).filter(|s| *s > 1e-6).fold(f32::INFINITY, f32::min);
-                        let kh = if tightest.is_finite() { k.max(3.0 / tightest) } else { k };
+                        let kh = k;
                         let centre = Point::new(w / 2.0, h / 2.0);
                         let stroke = Stroke::default().with_color(c.scale_alpha(0.8)).with_width(1.0);
                         for f in families {
@@ -521,5 +540,10 @@ mod tests {
         assert_eq!(clip(&sq, Point::new(-5.0, 5.0), Vector::new(1.0, 0.0)), Some((5.0, 15.0)));
         assert_eq!(dash_pieces(0.0, 10.0, &[3.0, -2.0]), vec![(0.0, 3.0), (5.0, 8.0)]);
         assert_eq!(dash_pieces(1.0, 4.0, &[]), vec![(1.0, 4.0)]);
+        // A 2-unit band with lines 8 units apart: the band is 7 px, the lines
+        // 28 px apart (same proportion as in the drawing).
+        let lines = FillKind::Families(vec![Family { angle: 0.0, origin: (0.0, 0.0), shift: 0.0, spacing: 8.0, dashes: Vec::new() }]);
+        assert!((preview_scale(110.0, Some(&lines), Some(2.0)) - 3.5).abs() < 1e-6);
+        assert!((preview_scale(110.0, Some(&lines), None) - 1.0).abs() < 1e-6);
     }
 }

@@ -1099,6 +1099,9 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         )
         .into()
     };
+    // What stays in sight over a page that scrolls (the Summary's buttons
+    // and the note on its row).
+    let mut fixed_top: Option<Element<'a, Message>> = None;
     let page: Element<'a, Message> = match (&state.design, state.tab) {
         (Some(d), 1) if d.shape.is_some() => marker_page(d.shape.as_ref().expect("marker page")),
         (Some(d), 1) => {
@@ -1230,7 +1233,11 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
             }
             body.into()
         }
-        (Some(d), 4) => summary_page(state, d),
+        (Some(d), 4) => {
+            let (head, table) = summary_page(state, d);
+            fixed_top = Some(head);
+            table
+        }
         _ => info(),
     };
     // Room on the right for the scroll bar of a long page.
@@ -1239,12 +1246,19 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         right = right.push(band);
     }
     let footer = style_footer(Some(msg(ParcelDialogMsg::StyleEditApply)), msg(ParcelDialogMsg::StyleEditCancel), msg(ParcelDialogMsg::StyleEditOk));
-    column![row![side_column(items, foot), scrollable(right).height(Fill).width(Fill)].spacing(12).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
+    let mut right_side = column![].spacing(10).width(Fill);
+    if let Some(top) = fixed_top {
+        right_side = right_side.push(container(top).padding(iced::Padding { right: 12.0, ..iced::Padding::ZERO }));
+    }
+    let right_side = right_side.push(scrollable(right).height(Fill).width(Fill));
+    column![row![side_column(items, foot), right_side].spacing(12).height(Fill), footer].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
 /// The Summary page: every setting in groups (Information, then Design or
 /// Marker), each group folding, the row picked spelled out below.
-fn summary_page<'a>(state: &'a StyleEditWindow, d: &'a StyleDesign) -> Element<'a, Message> {
+/// The Summary page: its fixed head (the buttons and the picked row's
+/// note) and its table.
+fn summary_page<'a>(state: &'a StyleEditWindow, d: &'a StyleDesign) -> (Element<'a, Message>, Element<'a, Message>) {
     let fp = Length::FillPortion;
     let yes = |b: bool| if b { t!("True").into_owned() } else { t!("False").into_owned() };
     let mut groups: Vec<(&'static str, Vec<(&'static str, String)>)> = vec![(
@@ -1325,7 +1339,7 @@ fn summary_page<'a>(state: &'a StyleEditWindow, d: &'a StyleDesign) -> Element<'
     if let Some((label, _)) = picked {
         c = c.push(plain_card(row![small(t!(label).into_owned()), small(t!(summary_note(label)).into_owned()).style(muted_style)].spacing(8).wrap()));
     }
-    c.push(plain_card(table)).into()
+    (c.into(), plain_card(table))
 }
 
 /// What a Summary row stands for (shown under the table for the row

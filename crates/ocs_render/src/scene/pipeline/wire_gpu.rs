@@ -389,6 +389,10 @@ pub struct BlockWireVertex {
     pub pos_b_low: [f32; 3],
     pub distances: [f32; 2],
     pub taper_ratio: [i16; 2],
+    /// The line's rank among its block's members. A placement's draw depth
+    /// is its base plus this rank times its slot width (`BlockWireInstance::
+    /// depth`), so every line of one definition shares one placement record.
+    pub rank: f32,
 }
 
 impl BlockWireVertex {
@@ -424,6 +428,11 @@ impl BlockWireVertex {
                 shader_location: 5,
                 format: wgpu::VertexFormat::Sint16x2,
             },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(BlockWireVertex, rank) as u64,
+                shader_location: 9,
+                format: wgpu::VertexFormat::Float32,
+            },
         ];
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Self>() as u64,
@@ -438,6 +447,8 @@ impl BlockWireVertex {
 pub struct BlockWireInstance {
     pub translation: [f32; 3],
     pub translation_low: [f32; 3],
+    /// The placement's draw depth as base and slot width: a line of rank `r`
+    /// in its block draws at `depth[0] + r * depth[1]` (see [`BlockRef::depth_parts`]).
     pub depth: [f32; 2],
 }
 
@@ -503,8 +514,9 @@ pub struct BlockWireGpu {
     /// buffer, passed as the bind group's dynamic offset.
     pub const_offset: u32,
     pub is_3d_mesh_edge: bool,
-    /// The records this batch was packed from. The buffers are rebuilt every
-    /// build, so this is what tells a cache hit from a re-emission.
+    /// The records of the first definition this batch draws. The buffers are
+    /// rebuilt every build, so this is what tells a cache hit from a
+    /// re-emission.
     pub geometry: std::sync::Arc<BlockGeometryRecords>,
 }
 
@@ -1214,14 +1226,32 @@ impl<'a> BlockRef<'a> {
         self.owner.unwrap_or(self.wire)
     }
 
-    /// The copy's draw depth: its owner's slot, the prototype wire's
-    /// block-local depth shifted for this copy.
-    pub fn draw_depth(&self, depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>) -> f32 {
+    /// The copy's draw depth, its owner's slot with the prototype wire's
+    /// block-local depth shifted for this copy, as a base and a slot width
+    /// such that the depth is `base + rank * width`, `rank` being what the
+    /// line's records carry. When that is the line's own
+    /// [`rank`](Self::rank), the base depends on the copy alone, so every
+    /// line of one copy shares it and they can share a placement record.
+    pub fn depth_parts(
+        &self,
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        rank: f32,
+    ) -> [f32; 2] {
         let base = fast_parse_u64(&self.named().name).and_then(|h| depth_map.get(&h).copied());
         match (base, self.wire.depth_override) {
-            (Some([d, half]), Some(local)) => d + (local + self.depth_delta) * half,
-            (Some([d, _]), None) => d,
-            (None, _) => 0.0,
+            (Some([d, half]), Some(local)) => [d + (local - rank + self.depth_delta) * half, half],
+            (Some([d, _]), None) => [d, 0.0],
+            (None, _) => [0.0, 0.0],
+        }
+    }
+
+    /// The rank this line's records carry: its block-local rank, 0 when it
+    /// has none or is a 3D mesh edge, which draws at depth 0.
+    pub fn rank(&self, mesh_edge: bool) -> f32 {
+        if mesh_edge {
+            0.0
+        } else {
+            self.wire.depth_override.unwrap_or(0.0)
         }
     }
 }
@@ -1306,8 +1336,8 @@ pub fn block_arena_bytes(batches: &[BlockWireGpu], seen: &mut rustc_hash::FxHash
         .sum()
 }
 
-/// `(source_id, mesh_edge, colour bits, base translation bits)`.
-pub type BlockGeometryKey = (u64, bool, [u32; 4], [u64; 3]);
+/// `(source_id, mesh_edge, colour bits, base translation bits, rank bits)`.
+pub type BlockGeometryKey = (u64, bool, [u32; 4], [u64; 3], u32);
 
 /// One block definition's geometry on the host: the constants its every
 /// segment shares, and one record per segment.
@@ -1486,11 +1516,13 @@ impl BlockWireGpu {
                 continue;
             };
             let color = color_override.unwrap_or(source.color);
+            let rank = group_rank(&group, mesh_edge);
             let cache_key = (
                 base.source_id,
                 mesh_edge,
                 color.map(f32::to_bits),
                 base.translation.map(f64::to_bits),
+                rank.to_bits(),
             );
             live_keys.insert(cache_key);
             // Reuse this definition's records when they are already emitted.
@@ -1506,6 +1538,13 @@ impl BlockWireGpu {
                         continue;
                     }
                     constant.draw_depth = 0.0;
+                    // A thin line's records carry their own run layout, and
+                    // the shaders read the constant's only for a band
+                    // (`WireConst`): kept, it would set dashed lines of one
+                    // look but of other lengths apart.
+                    if constant.world_half_width <= 0.0 {
+                        constant.align_total = 0.0;
+                    }
                     let records: Vec<BlockWireVertex> = segments
                         .iter()
                         .map(|segment| BlockWireVertex {
@@ -1515,6 +1554,7 @@ impl BlockWireGpu {
                             pos_b_low: segment.pos_b_low,
                             distances: [segment.distance_a, segment.distance_b],
                             taper_ratio: segment.taper_ratio,
+                            rank,
                         })
                         .collect();
                     emitted_segments += records.len();
@@ -1544,11 +1584,27 @@ impl BlockWireGpu {
         block_mark("placed");
         let mut tracked: Option<Vec<(document::Handle, BlockSlot)>> = track.then(Vec::new);
         let mut shapes: Vec<Vec<[f32; 3]>> = Vec::new();
+        let mut previous: Option<BlockDraw<'_, '_>> = None;
+        // Definitions packed, joined ones included: fewer batches than that
+        // are drawn.
+        let mut definitions = 0usize;
         for ((mesh_edge, group, base, geometry), instances) in prepared.iter().zip(placed.iter()) {
             if instances.is_empty() {
                 continue;
             }
-            let landed = arena.push(geometry, instances, *mesh_edge);
+            let draw = BlockDraw {
+                mesh_edge: *mesh_edge,
+                constant: &geometry.constant,
+                base: base.translation,
+                instances,
+                members: group,
+            };
+            let join = previous
+                .as_ref()
+                .is_some_and(|previous| previous.shares_draw_with(&draw));
+            previous = Some(draw);
+            let landed = arena.push(geometry, instances, *mesh_edge, join);
+            definitions += 1;
             let Some(list) = tracked.as_mut() else {
                 continue;
             };
@@ -1577,6 +1633,7 @@ impl BlockWireGpu {
                         mesh_edge: *mesh_edge,
                         base: base.translation,
                         group: group_index,
+                        rank: group_rank(group, *mesh_edge),
                         style: wire_look(member.wire),
                     },
                 ));
@@ -1603,7 +1660,7 @@ segments={} bytes={} bytes_if_per_definition={} emitted={}",
                 out.len(),
                 arena.segments,
                 arena.bytes,
-                BlockArenaBuilder::per_definition_bytes(out.len()),
+                BlockArenaBuilder::per_definition_bytes(definitions),
                 emitted_segments,
             );
         }
@@ -1625,6 +1682,49 @@ segments={} bytes={} bytes_if_per_definition={} emitted={}",
             }
         });
         (out, tracking)
+    }
+}
+
+/// One definition's draw as it is about to be packed: what decides whether
+/// it can share the draw of the definition packed just before it.
+struct BlockDraw<'p, 'a> {
+    mesh_edge: bool,
+    constant: &'p WireConst,
+    /// Where the definition's records sit: its placements are relative to it.
+    base: [f64; 3],
+    instances: &'p [BlockWireInstance],
+    /// The placements, in the order of `instances`; their names say which
+    /// reference each one belongs to.
+    members: &'p [BlockRef<'a>],
+}
+
+impl BlockDraw<'_, '_> {
+    /// Whether `next` can be drawn by this draw: the same constants and base,
+    /// and the same placements of the same references in the same order and
+    /// at the same draw depths. Lines of one block definition usually are, so
+    /// a block drawn many times would otherwise cost a draw per line of its
+    /// definition in every viewport. Only neighbours join. A joined draw goes
+    /// copy by copy where separate draws went line by line. Its lines look
+    /// alike, so that only shows where copies overlap: depth still decides
+    /// which opaque line covers which, but their antialiased edges can blend
+    /// in another order. The lines of a copy share its placement record,
+    /// which an in-place move or hide writes once
+    /// (`analytic_slots::plan_reference`). That is why the base must match
+    /// too: the lines of a nested block drawn from its own expansion sit
+    /// elsewhere, and a placement measured from there rounds apart from one
+    /// measured from the block's own, so after a move the two would disagree
+    /// on the record they share.
+    fn shares_draw_with(&self, next: &BlockDraw<'_, '_>) -> bool {
+        self.mesh_edge == next.mesh_edge
+            && bytemuck::bytes_of(self.constant) == bytemuck::bytes_of(next.constant)
+            && self.base.map(f64::to_bits) == next.base.map(f64::to_bits)
+            && self.instances == next.instances
+            && self.members.len() == next.members.len()
+            && self
+                .members
+                .iter()
+                .zip(next.members)
+                .all(|(a, b)| a.named().name == b.named().name)
     }
 }
 
@@ -1690,13 +1790,23 @@ impl BlockArenaBuilder {
         }
     }
 
-    /// Append one definition and its placements.
+    /// Append one definition and its placements. With `join`, the caller
+    /// vouches that the definition pushed just before has the same constants
+    /// and the same placements in the same order ([`BlockDraw::shares_draw_with`]);
+    /// its segments then extend that definition's draw when they fit in the
+    /// same arena, right after it, and draw at the same instances.
     fn push(
         &mut self,
         geometry: &std::sync::Arc<BlockGeometryRecords>,
         instances: &[BlockWireInstance],
         mesh_edge: bool,
+        join: bool,
     ) -> Option<(usize, u32)> {
+        if join {
+            if let Some(landed) = self.extend_last(geometry, instances.len(), mesh_edge) {
+                return Some(landed);
+            }
+        }
         self.segments += geometry.records.len();
         // Where the placements landed, when that is a single run in a single
         // arena; a definition split across arenas keeps no in-place record.
@@ -1748,6 +1858,41 @@ impl BlockArenaBuilder {
         } else {
             None
         }
+    }
+
+    /// Add `geometry` to the last batch of the open arena, when that batch is
+    /// the previous definition whole: its segments end where the arena's do,
+    /// its placements are the arena's last `instances`, and `geometry` fits.
+    fn extend_last(
+        &mut self,
+        geometry: &std::sync::Arc<BlockGeometryRecords>,
+        instances: usize,
+        mesh_edge: bool,
+    ) -> Option<(usize, u32)> {
+        let index = self.chunks.len().checked_sub(1)?;
+        let chunk = &mut self.chunks[index];
+        let room = (self.max_verts - chunk.verts.len()) / self.per_segment;
+        let end = (chunk.verts.len() / self.per_segment) as u32 * 6;
+        let last = chunk.batches.last_mut()?;
+        let fits = room >= geometry.records.len()
+            && last.is_3d_mesh_edge == mesh_edge
+            && last.first_vertex + last.vertex_count == end
+            && last.instance_count as usize == instances
+            && last.first_instance as usize + instances == chunk.instances.len()
+            && last.const_offset as usize == (chunk.consts.len() - 1) * self.const_stride;
+        if !fits {
+            return None;
+        }
+        if self.per_segment == 1 {
+            chunk.verts.extend_from_slice(&geometry.records);
+        } else {
+            for record in &geometry.records {
+                chunk.verts.extend_from_slice(&[*record; 6]);
+            }
+        }
+        last.vertex_count += geometry.records.len() as u32 * 6;
+        self.segments += geometry.records.len();
+        Some((index, last.first_instance))
     }
 
     /// The open arena when it has room for one more segment, one more set of
@@ -1952,16 +2097,23 @@ pub fn new_blocks(
                     instance.translation[2] + block.delta[2],
                 ],
                 depth: if mesh_edge {
-                    0.0
+                    [0.0; 2]
                 } else {
-                    block.draw_depth(depth_map)
+                    block.depth_parts(depth_map, block.rank(mesh_edge))
                 },
+                rank: block.rank(mesh_edge),
                 style: wire_look(block.wire),
                 points,
                 magnitude,
             })
         })
         .collect()
+}
+
+/// The rank a group's records carry: its first member's. A member of another
+/// rank keeps the difference in its placement's base depth.
+fn group_rank(group: &[BlockRef<'_>], mesh_edge: bool) -> f32 {
+    group.first().map_or(0.0, |first| first.rank(mesh_edge))
 }
 
 /// Placements and draw depths relative to the group's first instance.
@@ -1971,6 +2123,7 @@ fn block_instances(
     mesh_edge: bool,
     depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
 ) -> Vec<BlockWireInstance> {
+    let rank = group_rank(group, mesh_edge);
     group
         .iter()
         .filter_map(|block| {
@@ -1988,14 +2141,11 @@ fn block_instances(
                     (delta[1] - high[1] as f64) as f32,
                     (delta[2] - high[2] as f64) as f32,
                 ],
-                depth: [
-                    if mesh_edge {
-                        0.0
-                    } else {
-                        block.draw_depth(depth_map)
-                    },
-                    0.0,
-                ],
+                depth: if mesh_edge {
+                    [0.0; 2]
+                } else {
+                    block.depth_parts(depth_map, rank)
+                },
             })
         })
         .collect()
@@ -2454,6 +2604,167 @@ mod block_wire_storage_tests {
         }
     }
 
+}
+
+#[cfg(test)]
+mod block_draw_tests {
+    use super::{BlockDraw, BlockRef, BlockWireInstance, WireConst, WireModel};
+
+    fn placement(x: f32, depth: f32) -> BlockWireInstance {
+        BlockWireInstance {
+            translation: [x, 0.0, 0.0],
+            translation_low: [0.0; 3],
+            depth: [depth, 0.0],
+        }
+    }
+
+    fn constant(red: f32) -> WireConst {
+        WireConst {
+            color: [red, 1.0, 1.0, 1.0],
+            ..bytemuck::Zeroable::zeroed()
+        }
+    }
+
+    fn line_of(reference: &str) -> WireModel {
+        WireModel::solid(
+            reference.to_string(),
+            vec![[0.0; 3], [1.0, 0.0, 0.0]],
+            [1.0; 4],
+            false,
+        )
+    }
+
+    /// Whether a line drawn at `next` placements by references `next_owners`
+    /// with `next_constant` shares the draw of one drawn by references 1 and 2
+    /// at x = 0 and x = 10, depth 0.5, in white, both from base 0.
+    fn shares(
+        next_constant: WireConst,
+        next: [BlockWireInstance; 2],
+        next_owners: [&str; 2],
+        mesh_edge: bool,
+    ) -> bool {
+        shares_from(next_constant, next, next_owners, mesh_edge, [0.0; 3])
+    }
+
+    /// [`shares`] for a line whose records sit at `next_base`.
+    fn shares_from(
+        next_constant: WireConst,
+        next: [BlockWireInstance; 2],
+        next_owners: [&str; 2],
+        mesh_edge: bool,
+        next_base: [f64; 3],
+    ) -> bool {
+        let first = [line_of("1"), line_of("2")];
+        let second = next_owners.map(line_of);
+        let first_members: Vec<BlockRef<'_>> = first.iter().map(Into::into).collect();
+        let second_members: Vec<BlockRef<'_>> = second.iter().map(Into::into).collect();
+        let white = constant(1.0);
+        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
+        let previous = BlockDraw {
+            mesh_edge: false,
+            constant: &white,
+            base: [0.0; 3],
+            instances: &at,
+            members: &first_members,
+        };
+        previous.shares_draw_with(&BlockDraw {
+            mesh_edge,
+            constant: &next_constant,
+            base: next_base,
+            instances: &next,
+            members: &second_members,
+        })
+    }
+
+    /// The draw depth the shaders give a line of `rank` at `parts`.
+    fn drawn_at(parts: [f32; 2], rank: f32) -> f32 {
+        parts[0] + rank * parts[1]
+    }
+
+    #[test]
+    fn the_lines_of_one_copy_share_its_depth_and_keep_their_order() {
+        let depths = [(1, [0.2, 0.1])].into_iter().collect();
+        let mut lines = [line_of("1"), line_of("1")];
+        lines[0].depth_override = Some(0.0);
+        lines[1].depth_override = Some(1.0);
+        let parts = lines.each_ref().map(|line| {
+            let line = BlockRef::from(line);
+            line.depth_parts(&depths, line.rank(false))
+        });
+        assert_eq!(parts[0], parts[1], "one placement record for both");
+        assert_eq!(drawn_at(parts[0], 0.0), 0.2);
+        assert!((drawn_at(parts[1], 1.0) - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_copy_of_another_rank_keeps_the_difference_in_its_base() {
+        let depths = [(1, [0.2, 0.1])].into_iter().collect();
+        let mut line = line_of("1");
+        line.depth_override = Some(2.0);
+        let line = BlockRef::from(&line);
+        // Drawn with records of rank 0.5, it still lands at its own depth.
+        let parts = line.depth_parts(&depths, 0.5);
+        assert!((drawn_at(parts, 0.5) - 0.4).abs() < 1e-6);
+        assert_eq!(line.rank(true), 0.0, "a 3D mesh edge draws at depth 0");
+    }
+
+    #[test]
+    fn a_line_of_the_same_look_at_the_same_placements_shares_the_draw() {
+        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
+        assert!(shares(constant(1.0), at, ["1", "2"], false));
+    }
+
+    #[test]
+    fn a_line_of_another_look_draws_on_its_own() {
+        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
+        assert!(!shares(constant(0.0), at, ["1", "2"], false));
+        assert!(
+            !shares(constant(1.0), at, ["1", "2"], true),
+            "a 3D mesh edge"
+        );
+    }
+
+    #[test]
+    fn a_line_at_other_placements_or_depths_draws_on_its_own() {
+        assert!(!shares(
+            constant(1.0),
+            [placement(0.0, 0.5), placement(20.0, 0.5)],
+            ["1", "2"],
+            false
+        ));
+        assert!(
+            !shares(
+                constant(1.0),
+                [placement(0.0, 0.5), placement(10.0, 0.6)],
+                ["1", "2"],
+                false
+            ),
+            "a line ordered apart from its block siblings"
+        );
+    }
+
+    #[test]
+    fn a_line_of_other_references_draws_on_its_own() {
+        // Same places, other references: a move of reference 2 would move a
+        // placement reference 3 draws with.
+        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
+        assert!(!shares(constant(1.0), at, ["1", "3"], false));
+        assert!(!shares(constant(1.0), at, ["2", "1"], false));
+    }
+
+    #[test]
+    fn a_line_whose_records_sit_elsewhere_draws_on_its_own() {
+        // A nested block drawn from its own expansion: the same placements
+        // now, but measured from another base they round apart after a move.
+        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
+        assert!(!shares_from(
+            constant(1.0),
+            at,
+            ["1", "2"],
+            false,
+            [5.0, 0.0, 0.0]
+        ));
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

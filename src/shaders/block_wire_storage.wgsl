@@ -2,17 +2,17 @@
 //
 // `block_wire.wgsl` carries the segment endpoints as vertex attributes, and a
 // segment must reach the shader once per corner of its quad, so every record
-// is written to VRAM six times: 360 bytes a segment. On a block-heavy drawing
+// is written to VRAM six times: 384 bytes a segment. On a block-heavy drawing
 // that is the buffer that runs a 2 GB card out of memory — the OOM names
 // `block_wire.vertices` directly.
 //
 // Here the segments live in a read-only storage buffer indexed by
-// `vertex_index / 6`, so each record is stored once: 60 bytes a segment. The
+// `vertex_index / 6`, so each record is stored once: 64 bytes a segment. The
 // two shaders are otherwise identical, and must stay so.
 //
 // `Segment` is declared with scalar fields rather than `vec3<f32>`, which
 // would align to 16 bytes in storage and reintroduce padding. All-f32 members
-// give it align 4 and stride 60, matching `BlockWireVertex` byte for byte.
+// give it align 4 and stride 64, matching `BlockWireVertex` byte for byte.
 //
 // Requires storage buffers in the vertex stage; callers select
 // `block_wire.wgsl` when `DeviceCapabilities::supports_wire_storage` is false.
@@ -138,6 +138,8 @@ struct Segment {
     distance_a: f32, distance_b: f32,
     // Two `u16` unorms packed into one word, as `Unorm16x2` delivered them.
     taper_ratio: u32,
+    // The line's rank in its block: it draws at `depth.x + rank * depth.y`.
+    rank: f32,
 }
 @group(1) @binding(1) var<storage, read> segments: array<Segment>;
 
@@ -297,6 +299,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
     var raw_depth = vec2<f32>(0.0, 1.0);
     let corner = vertex_index % 6u;
     let seg = segments[vertex_index / 6u];
+    let order = in.depth.x + seg.rank * in.depth.y;
     let seg_pos_a = vec3<f32>(seg.pos_a_x, seg.pos_a_y, seg.pos_a_z);
     let seg_pos_a_low = vec3<f32>(seg.pos_a_low_x, seg.pos_a_low_y, seg.pos_a_low_z);
     let seg_pos_b = vec3<f32>(seg.pos_b_x, seg.pos_b_y, seg.pos_b_z);
@@ -362,7 +365,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
         let world_pos = pos_rel + perp_world * (eff_hw * side) + world_dir * along;
         var clip_pos = u.view_rot * vec4<f32>(world_pos, 1.0);
         raw_depth = clip_pos.zw;
-        clip_pos = apply_draw_order(clip_pos, in.depth.x);
+        clip_pos = apply_draw_order(clip_pos, order);
 
         final_clip = clip_pos;
         out_dist = mix(seg_distances.x, seg_distances.y, which_end) + along * (seg_distances.y - seg_distances.x) / max(world_len, 1e-6);
@@ -402,7 +405,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
         let ndc_offset = offset_px / (u.viewport_size * 0.5);
         var clip_pos_out = clip_position + vec4<f32>(ndc_offset * clip_position.w, 0.0, 0.0);
         raw_depth = clip_pos_out.zw;
-        clip_pos_out = apply_draw_order(clip_pos_out, in.depth.x);
+        clip_pos_out = apply_draw_order(clip_pos_out, order);
 
         final_clip = clip_pos_out;
         out_dist = mix(seg_distances.x, seg_distances.y, mix(t_a, 1.0 - t_b, which_end))

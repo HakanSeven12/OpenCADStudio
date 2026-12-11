@@ -55,6 +55,9 @@ pub struct BlockSlot {
     /// Which entry of [`AnalyticSlots::shapes`] holds the geometry this
     /// placement is drawn with.
     pub group: u32,
+    /// The rank the definition's records carry (`BlockWireVertex::rank`):
+    /// the instance's base depth is relative to it.
+    pub rank: f32,
     /// The wire's shape and look. A definition draws with one set of
     /// constants, so a changed look cannot be patched into a single instance.
     pub style: WireLook,
@@ -106,7 +109,11 @@ pub struct NewBlock {
     pub mesh_edge: bool,
     /// World placement of the instance (translation plus the copy's offset).
     pub position: [f64; 3],
-    pub depth: f32,
+    /// Draw depth as base and slot width (`BlockWireInstance::depth`), the
+    /// base relative to `rank`.
+    pub depth: [f32; 2],
+    /// The line's own rank in its block (`BlockRef::rank`).
+    pub rank: f32,
     pub style: WireLook,
     /// The wire's points relative to its own translation: the block-local
     /// shape, the same for every placement of one definition.
@@ -165,11 +172,7 @@ pub enum Outcome {
 
 /// The instance record for a placement relative to its definition's base,
 /// split into the high and low parts the shaders recombine.
-pub fn block_instance_at(
-    position: [f64; 3],
-    base: [f64; 3],
-    depth: f32,
-) -> BlockWireInstance {
+pub fn block_instance_at(position: [f64; 3], base: [f64; 3], depth: [f32; 2]) -> BlockWireInstance {
     let delta = [
         position[0] - base[0],
         position[1] - base[1],
@@ -183,7 +186,7 @@ pub fn block_instance_at(
             (delta[1] - high[1] as f64) as f32,
             (delta[2] - high[2] as f64) as f32,
         ],
-        depth: [depth, 0.0],
+        depth,
     }
 }
 
@@ -242,11 +245,19 @@ pub fn plan_reference(
         // the same instances.
         let mut edits =
             Vec::with_capacity(old.blocks.len() + old.circles.len() + old.ellipses.len());
-        edits.extend(old.blocks.iter().map(|slot| Edit::Block {
-            chunk: slot.chunk,
-            index: slot.index,
-            value: hidden_block(),
-        }));
+        // Lines drawn together share their copies' instances: each is hidden
+        // once.
+        let mut hidden = rustc_hash::FxHashSet::default();
+        edits.extend(
+            old.blocks
+                .iter()
+                .filter(|slot| hidden.insert((slot.chunk, slot.index)))
+                .map(|slot| Edit::Block {
+                    chunk: slot.chunk,
+                    index: slot.index,
+                    value: hidden_block(),
+                }),
+        );
         edits.extend(
             old.circles
                 .iter()
@@ -269,58 +280,157 @@ pub fn plan_reference(
         return Outcome::Rebuild("the number of ellipses changed");
     }
     let mut edits = Vec::with_capacity(new.blocks.len() + new.circles.len() + new.ellipses.len());
+    // The slots of each shape, in the order the upload recorded them: line by
+    // line, each line copy by copy. Lines drawn together share their copies'
+    // instances (`BlockArenaBuilder::extend_last`), so the k-th placement of a
+    // shape takes the k-th slot of that shape: then every line of a copy
+    // writes that copy into the instance they share. Any other assignment
+    // would draw the same, were it not for that sharing.
+    struct ShapeSlots {
+        group: u32,
+        slots: Vec<usize>,
+        /// The first slot not yet taken.
+        next: usize,
+    }
+    let mut by_shape: Vec<ShapeSlots> = Vec::new();
+    let mut shape_of: FxHashMap<u32, usize> = FxHashMap::default();
+    for (index, slot) in old.blocks.iter().enumerate() {
+        let at = *shape_of.entry(slot.group).or_insert_with(|| {
+            by_shape.push(ShapeSlots {
+                group: slot.group,
+                slots: Vec::new(),
+                next: 0,
+            });
+            by_shape.len() - 1
+        });
+        by_shape[at].slots.push(index);
+    }
     let mut used = vec![false; old.blocks.len()];
-    for (position, block) in new.blocks.iter().enumerate() {
-        // A placement usually lands in the slot at its own position. When the
-        // wires came back in another order, any free slot with the same shape
-        // and look draws it the same way, so it takes that one instead.
-        let fits = |index: usize| -> bool {
-            let slot = &old.blocks[index];
-            !used[index]
-                && slot.mesh_edge == block.mesh_edge
-                && slot.style == block.style
-                && shapes
-                    .get(slot.group as usize)
-                    .is_some_and(|shape| same_shape(shape, &block.points, block.magnitude))
-        };
-        let found = if fits(position) {
-            Some(position)
-        } else {
-            (0..old.blocks.len()).find(|&index| fits(index))
-        };
-        let Some(index) = found else {
-            if crate::perf::enabled() {
-                let slot = &old.blocks[position];
-                let shape = shapes.get(slot.group as usize);
-                let first = shape.and_then(|shape| {
-                    shape
-                        .iter()
-                        .zip(&block.points)
-                        .position(|(a, b)| (0..3).any(|axis| (a[axis] - b[axis]).abs() > 1.0e-4))
-                });
-                crate::perf_record!(
-                    "[perf] analytic-shape position={} recorded={:?} now={} magnitude={:.1} \
-look_equal={} kind_equal={} first_difference={:?} recorded_point={:?} now_point={:?}",
-                    position,
-                    shape.map(|shape| shape.len()),
-                    block.points.len(),
-                    block.magnitude,
-                    slot.style == block.style,
-                    slot.mesh_edge == block.mesh_edge,
-                    first,
-                    first.and_then(|i| shape.map(|shape| shape[i])),
-                    first.map(|i| block.points[i]),
-                );
+    // The slot each placement takes.
+    let mut taken: Vec<Option<usize>> = vec![None; new.blocks.len()];
+    let rank_key = |rank: f32| (rank + 0.0).to_bits();
+    // The shapes with a slot of each rank, in `by_shape` order.
+    let mut shapes_of_rank: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
+    for (k, shape) in by_shape.iter().enumerate() {
+        for &index in &shape.slots {
+            let shapes = shapes_of_rank
+                .entry(rank_key(old.blocks[index].rank))
+                .or_default();
+            if shapes.last() != Some(&k) {
+                shapes.push(k);
             }
+        }
+    }
+    let every_shape: Vec<usize> = (0..by_shape.len()).collect();
+    // A block can hold two lines of one shape and look, at two ranks. Drawn
+    // together, each must take a slot of its own line for the two to write the
+    // same value into the instance they share, so the placements drawn at the
+    // rank of their slots take theirs first. A nested block's later copies
+    // list first the wires their stub cannot hold, at ranks shifted for the
+    // copy (`block_cache`): those take what is left after.
+    for own_rank in [true, false] {
+        // A copy's placements come line by line, so the shape after the one
+        // last taken is usually the next one's.
+        let mut hint = 0;
+        for (position, block) in new.blocks.iter().enumerate() {
+            if taken[position].is_some() {
+                continue;
+            }
+            let candidates: &[usize] = if own_rank {
+                shapes_of_rank
+                    .get(&rank_key(block.rank))
+                    .map_or(&[], Vec::as_slice)
+            } else {
+                &every_shape
+            };
+            let fits = |index: usize| -> bool {
+                let slot = &old.blocks[index];
+                !used[index]
+                    && slot.mesh_edge == block.mesh_edge
+                    && slot.style == block.style
+                    && (!own_rank || rank_key(slot.rank) == rank_key(block.rank))
+            };
+            let start = candidates.partition_point(|&k| k < hint);
+            let found = candidates[start..]
+                .iter()
+                .chain(&candidates[..start])
+                .find_map(|&k| {
+                    let shape = &by_shape[k];
+                    shapes
+                        .get(shape.group as usize)
+                        .is_some_and(|points| same_shape(points, &block.points, block.magnitude))
+                        .then(|| shape.slots[shape.next..].iter().copied().find(|&i| fits(i)))
+                        .flatten()
+                        .map(|index| (k, index))
+                });
+            let Some((k, index)) = found else {
+                if own_rank {
+                    continue;
+                }
+                if crate::perf::enabled() {
+                    let slot = &old.blocks[position];
+                    let shape = shapes.get(slot.group as usize);
+                    let first = shape.and_then(|shape| {
+                        shape.iter().zip(&block.points).position(|(a, b)| {
+                            (0..3).any(|axis| (a[axis] - b[axis]).abs() > 1.0e-4)
+                        })
+                    });
+                    crate::perf_record!(
+                        "[perf] analytic-shape position={} recorded={:?} now={} magnitude={:.1} \
+look_equal={} kind_equal={} first_difference={:?} recorded_point={:?} now_point={:?}",
+                        position,
+                        shape.map(|shape| shape.len()),
+                        block.points.len(),
+                        block.magnitude,
+                        slot.style == block.style,
+                        slot.mesh_edge == block.mesh_edge,
+                        first,
+                        first.and_then(|i| shape.map(|shape| shape[i])),
+                        first.map(|i| block.points[i]),
+                    );
+                }
+                return Outcome::Rebuild("no free slot has this placement's shape and look");
+            };
+            used[index] = true;
+            taken[position] = Some(index);
+            let shape = &mut by_shape[k];
+            while shape.slots.get(shape.next).is_some_and(|&i| used[i]) {
+                shape.next += 1;
+            }
+            hint = (k + 1) % by_shape.len();
+        }
+    }
+    // What each instance is given, so that one shared by several lines is
+    // written once, and only when they agree.
+    let mut given: FxHashMap<(u32, u32), BlockWireInstance> = FxHashMap::default();
+    for (block, index) in new.blocks.iter().zip(taken) {
+        let Some(index) = index else {
             return Outcome::Rebuild("no free slot has this placement's shape and look");
         };
-        used[index] = true;
         let slot = &old.blocks[index];
-        edits.push(Edit::Block {
-            chunk: slot.chunk,
-            index: slot.index,
-            value: block_instance_at(block.position, slot.base, block.depth),
-        });
+        // The slot's records carry their group's rank; a placement of another
+        // rank keeps the difference in its base.
+        let [base, width] = block.depth;
+        let value = block_instance_at(
+            block.position,
+            slot.base,
+            [base + (block.rank - slot.rank) * width, width],
+        );
+        match given.entry((slot.chunk, slot.index)) {
+            std::collections::hash_map::Entry::Occupied(entry) => {
+                if bytemuck::bytes_of(entry.get()) != bytemuck::bytes_of(&value) {
+                    return Outcome::Rebuild("lines drawn together disagree on a copy");
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(value);
+                edits.push(Edit::Block {
+                    chunk: slot.chunk,
+                    index: slot.index,
+                    value,
+                });
+            }
+        }
     }
     // Circles and ellipses are written whole, so any free slot of the same
     // draw order (which keeps the buffer sorted) will do.
@@ -502,6 +612,7 @@ mod tests {
                     mesh_edge: false,
                     base: [100.0, 200.0, 0.0],
                     group: 0,
+                    rank: 0.0,
                     style: look(),
                 })
                 .collect(),
@@ -520,7 +631,8 @@ mod tests {
             source_id,
             mesh_edge: false,
             position: [x, 200.0, 0.0],
-            depth: 0.25,
+            depth: [0.25, 0.0],
+            rank: 0.0,
             style: look(),
             // Definition 7 is the recorded unit segment; any other is longer.
             points: vec![
@@ -682,6 +794,258 @@ mod tests {
         );
     }
 
+    /// The slots of a reference whose block has two lines drawn together
+    /// (`BlockArenaBuilder::extend_last`): a slot per line and copy, line by
+    /// line as the upload records them, and both slots of copy `k` naming the
+    /// instance the two lines share, `10 + k`.
+    fn two_lines_drawn_together(copies: u32) -> (HandleSlots, Vec<Vec<[f32; 3]>>) {
+        let shapes = vec![
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        ];
+        let slot = |group: u32, copy: u32| BlockSlot {
+            chunk: 0,
+            index: 10 + copy,
+            source_id: 1,
+            mesh_edge: false,
+            base: [0.0; 3],
+            group,
+            rank: 0.0,
+            style: look(),
+        };
+        let blocks = (0..2)
+            .flat_map(|group| (0..copies).map(move |copy| slot(group, copy)))
+            .collect();
+        let old = HandleSlots {
+            blocks,
+            circles: Vec::new(),
+            ellipses: Vec::new(),
+        };
+        (old, shapes)
+    }
+
+    /// Where each instance ends up once the edits are written in order.
+    fn written(edits: &[Edit]) -> std::collections::BTreeMap<u32, f32> {
+        let mut instances = std::collections::BTreeMap::new();
+        for edit in edits {
+            if let Edit::Block { index, value, .. } = edit {
+                instances.insert(*index, value.translation[0]);
+            }
+        }
+        instances
+    }
+
+    #[test]
+    fn copies_whose_lines_are_drawn_together_keep_an_instance_each() {
+        let (old, shapes) = two_lines_drawn_together(3);
+        // The wires come back copy by copy, both lines of each, moved to
+        // x = 5, 6 and 7.
+        let blocks: Vec<NewBlock> = (0..3)
+            .flat_map(|copy| {
+                let x = 5.0 + f64::from(copy);
+                [block(7, x), block(8, x)]
+            })
+            .collect();
+        let outcome = plan_reference(
+            Some(&old),
+            &Contribution {
+                blocks: &blocks,
+                circles: &[],
+                ellipses: &[],
+            },
+            &shapes,
+        );
+        let Outcome::Edits(edits) = outcome else {
+            panic!("a move patches in place: {outcome:?}");
+        };
+        assert_eq!(
+            written(&edits),
+            std::collections::BTreeMap::from([(10, 5.0), (11, 6.0), (12, 7.0)]),
+            "every copy keeps its own instance"
+        );
+        assert_eq!(edits.len(), 3, "a shared instance is written once");
+    }
+
+    #[test]
+    fn hiding_copies_whose_lines_are_drawn_together_writes_each_instance_once() {
+        let (old, shapes) = two_lines_drawn_together(3);
+        let outcome = plan_reference(
+            Some(&old),
+            &Contribution {
+                blocks: &[],
+                circles: &[],
+                ellipses: &[],
+            },
+            &shapes,
+        );
+        let Outcome::Edits(edits) = outcome else {
+            panic!("hiding patches in place: {outcome:?}");
+        };
+        assert_eq!(edits.len(), 3, "a shared instance is written once");
+        assert!(edits.iter().all(
+            |edit| matches!(edit, Edit::Block { value, .. } if value.depth[0] == HIDDEN_DEPTH)
+        ));
+    }
+
+    #[test]
+    fn lines_drawn_together_that_disagree_on_a_copy_need_the_full_rebuild() {
+        // Both lines of the one copy name instance 10, but come back apart.
+        let (old, shapes) = two_lines_drawn_together(1);
+        let blocks = [block(7, 5.0), block(8, 6.0)];
+        assert_eq!(
+            plan_reference(
+                Some(&old),
+                &Contribution {
+                    blocks: &blocks,
+                    circles: &[],
+                    ellipses: &[],
+                },
+                &shapes,
+            ),
+            Outcome::Rebuild("lines drawn together disagree on a copy")
+        );
+    }
+
+    #[test]
+    fn a_placement_of_another_rank_than_its_slot_keeps_its_draw_depth() {
+        // The slot's records carry rank 0.5. The line's own rank is 2, at a
+        // copy based at 0.2 with a slot 0.1 wide: it draws at 0.4.
+        let mut old = slots(1, 0);
+        old.blocks[0].rank = 0.5;
+        let mut moved = block(7, 110.0);
+        moved.rank = 2.0;
+        moved.depth = [0.2, 0.1];
+        let outcome = plan(
+            Some(&old),
+            &Contribution {
+                blocks: &[moved],
+                circles: &[],
+                ellipses: &[],
+            },
+        );
+        let Outcome::Edits(edits) = outcome else {
+            panic!("another rank still patches in place: {outcome:?}");
+        };
+        let Edit::Block { value, .. } = &edits[0] else {
+            panic!("unexpected {:?}", edits[0]);
+        };
+        assert_eq!(value.depth[1], 0.1);
+        assert!((value.depth[0] + 0.5 * value.depth[1] - 0.4).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_line_held_twice_takes_the_slot_of_its_own_rank() {
+        // A block holds one line twice, at ranks 0 and 2, and the two are
+        // drawn together: both slots of the copy name instance 10. Their
+        // placements come back in the other order.
+        let shapes = vec![vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]; 2];
+        let slot = |group: u32, rank: f32| BlockSlot {
+            chunk: 0,
+            index: 10,
+            source_id: 1,
+            mesh_edge: false,
+            base: [0.0; 3],
+            group,
+            rank,
+            style: look(),
+        };
+        let old = HandleSlots {
+            blocks: vec![slot(0, 0.0), slot(1, 2.0)],
+            circles: Vec::new(),
+            ellipses: Vec::new(),
+        };
+        let at_rank = |rank: f32| NewBlock {
+            rank,
+            depth: [0.2, 0.1],
+            ..block(7, 5.0)
+        };
+        let blocks = [at_rank(2.0), at_rank(0.0)];
+        let outcome = plan_reference(
+            Some(&old),
+            &Contribution {
+                blocks: &blocks,
+                circles: &[],
+                ellipses: &[],
+            },
+            &shapes,
+        );
+        let Outcome::Edits(edits) = outcome else {
+            panic!("each line finds its own slot: {outcome:?}");
+        };
+        assert_eq!(edits.len(), 1, "the instance they share is written once");
+        let Edit::Block { value, .. } = &edits[0] else {
+            panic!("unexpected {:?}", edits[0]);
+        };
+        assert_eq!(value.depth, [0.2, 0.1]);
+    }
+
+    #[test]
+    fn a_copy_that_lists_its_own_wires_first_leaves_each_line_its_slot() {
+        // A block holds P and F, of one shape and look, and a longer Q drawn
+        // together with P: both slots of each copy of P and Q name the
+        // instance of that copy, 10 and 11. A nested block's later copies list
+        // first the wires their stub cannot hold, at ranks shifted for the
+        // copy (`block_cache`): copy 2 lists F, at rank 13, before P and Q.
+        let shapes = vec![
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        ];
+        let slot = |group: u32, rank: f32, index: u32| BlockSlot {
+            chunk: 0,
+            index,
+            source_id: 1,
+            mesh_edge: false,
+            base: [0.0; 3],
+            group,
+            rank,
+            style: look(),
+        };
+        let old = HandleSlots {
+            blocks: vec![
+                slot(0, 1.0, 10),
+                slot(0, 1.0, 11),
+                slot(1, 2.0, 10),
+                slot(1, 2.0, 11),
+                slot(2, 3.0, 20),
+                slot(2, 3.0, 21),
+            ],
+            circles: Vec::new(),
+            ellipses: Vec::new(),
+        };
+        // Definition 7 is the unit segment, 8 the longer one.
+        let line = |source_id: u64, x: f64, rank: f32, depth: f32| NewBlock {
+            rank,
+            depth: [depth, 0.1],
+            ..block(source_id, x)
+        };
+        let blocks = [
+            line(7, 5.0, 1.0, 0.2),
+            line(8, 5.0, 2.0, 0.2),
+            line(7, 5.0, 3.0, 0.2),
+            line(7, 6.0, 13.0, 0.2),
+            line(7, 6.0, 1.0, 1.2),
+            line(8, 6.0, 2.0, 1.2),
+        ];
+        let outcome = plan_reference(
+            Some(&old),
+            &Contribution {
+                blocks: &blocks,
+                circles: &[],
+                ellipses: &[],
+            },
+            &shapes,
+        );
+        let Outcome::Edits(edits) = outcome else {
+            panic!("each line keeps its own slot: {outcome:?}");
+        };
+        assert_eq!(
+            written(&edits),
+            std::collections::BTreeMap::from([(10, 5.0), (11, 6.0), (20, 5.0), (21, 6.0)]),
+            "every copy keeps its own instances"
+        );
+    }
+
     #[test]
     fn placements_that_return_in_another_order_take_the_slot_of_their_shape() {
         let two_shapes = vec![
@@ -695,6 +1059,7 @@ mod tests {
             mesh_edge: false,
             base: [0.0; 3],
             group,
+            rank: 0.0,
             style: look(),
         };
         let old = HandleSlots {
@@ -846,7 +1211,7 @@ mod tests {
         let block_at = |chunk, index| Edit::Block {
             chunk,
             index,
-            value: block_instance_at([1.0, 2.0, 0.0], [0.0; 3], 0.5),
+            value: block_instance_at([1.0, 2.0, 0.0], [0.0; 3], [0.5, 0.0]),
         };
         let edits = [
             block_at(1, 11),
@@ -879,7 +1244,7 @@ mod tests {
 
     #[test]
     fn block_instance_matches_the_split_the_build_uses() {
-        let value = block_instance_at([123456.789, 0.25, 0.0], [100000.0, 0.0, 0.0], 0.1);
+        let value = block_instance_at([123456.789, 0.25, 0.0], [100000.0, 0.0, 0.0], [0.1, 0.0]);
         let recombined = value.translation[0] as f64 + value.translation_low[0] as f64;
         assert!((recombined - 23456.789).abs() < 1e-6);
         assert_eq!(value.depth, [0.1, 0.0]);

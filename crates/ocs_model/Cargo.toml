@@ -24,7 +24,7 @@ bytemuck = { version = "1.25", features = ["derive"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 inventory = "0.3"
-document = { package = "opencaddocument", git = "https://github.com/BjornFidder/opencaddocument.git", rev = "069bab75f9e186ed02022f6ac1d6a2833c99d0e2", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/BjornFidder/opencaddocument.git", rev = "5c7f1b6767e8055ad2255cfa4d98772d647d14bb", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }
 flate2 = "1"

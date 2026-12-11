@@ -113,6 +113,40 @@ pub fn field_style(theme: &Theme, status: text_input::Status) -> text_input::Sty
     field_style_with_radius(theme, status, 3.0)
 }
 
+/// [`field_style`] that greys the field out while it takes no input.
+pub fn dimmable_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = field_style(theme, status);
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = style.value.scale_alpha(0.7);
+        style.background = Background::Color(theme.palette().background.weak.color);
+    }
+    style
+}
+
+/// A multi-line text editor drawn as the dialog text fields are.
+pub fn editor_field_style(
+    theme: &Theme,
+    status: iced::widget::text_editor::Status,
+) -> iced::widget::text_editor::Style {
+    use iced::widget::text_editor::Status;
+    let field = field_style(
+        theme,
+        match status {
+            Status::Active => text_input::Status::Active,
+            Status::Hovered => text_input::Status::Hovered,
+            Status::Focused { is_hovered } => text_input::Status::Focused { is_hovered },
+            Status::Disabled => text_input::Status::Disabled,
+        },
+    );
+    iced::widget::text_editor::Style {
+        background: field.background,
+        border: field.border,
+        placeholder: field.placeholder,
+        value: field.value,
+        selection: field.selection,
+    }
+}
+
 /// Shared text-field styling with a caller-selected corner radius.
 ///
 /// The default dialog radius is 3px. A small number of compact dialogs use

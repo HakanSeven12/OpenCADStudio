@@ -5,8 +5,8 @@
 //! and data tables, integrated with OpenCADStudio's docking system.
 
 use iced::widget::{
-    Space, button, checkbox, column, container, pick_list, row, scrollable, slider, text,
-    text_input,
+    Space, button, checkbox, column, container, mouse_area, pick_list, row, scrollable, slider,
+    text, text_input,
 };
 use iced::{Element, Fill, Length, Padding, Theme};
 use ocs_plugin_api::dialog::{
@@ -21,9 +21,12 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, apply_control_value_updates, collect_svg_handles,
-    fill_table_column, find_choice_option_in_controls, format_slider_value,
-    is_listbox_multi_select, styled_text, svg_image, typed_table_cell,
+    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, Sketches,
+    TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
+    current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
+    format_slider_value, header_title, host_color_field, host_name_field, is_listbox_multi_select,
+    search_field, sketch_view, sort_message, sortable, styled_text, svg_image, text_area_field,
+    typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -71,6 +74,18 @@ pub struct PluginPanelState {
     pub disabled_controls: HashSet<String>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
+    /// The typed filter and list of each searchable dropdown (api v60).
+    pub search_choices: SearchChoices,
+    /// The drawing's names and the open colour list of the host pickers
+    /// (api v61).
+    pub host_pickers: HostPickers,
+    /// The editor of each text area (api v62).
+    pub text_areas: TextAreas,
+    /// The display sort of each sorted table (api v63).
+    pub table_sorts: TableSorts,
+    /// The drawings the plugin sent its sketches since they opened (api
+    /// v64).
+    pub sketches: Sketches,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -115,6 +130,11 @@ pub struct HostTableViewState {
 }
 
 impl PluginPanelState {
+    /// The hint the empty text-entry control `id` shows; empty when none.
+    fn hint(&self, id: &str) -> &str {
+        self.def.placeholders.get(id).map_or("", String::as_str)
+    }
+
     pub fn from_def(def: PanelDef) -> Self {
         let mut text_values = HashMap::new();
         let mut bool_values = HashMap::new();
@@ -173,6 +193,13 @@ impl PluginPanelState {
                 DialogControl::Color { id, default, .. } => {
                     clrv.insert(id.clone(), *default);
                 }
+                DialogControl::HostPicker { id, default, .. }
+                | DialogControl::TextArea { id, default, .. } => {
+                    tv.insert(id.clone(), default.clone());
+                }
+                DialogControl::CadColorPicker { id, default, .. } => {
+                    tv.insert(id.clone(), default.to_string());
+                }
                 DialogControl::FilePicker {
                     id, default_path, ..
                 }
@@ -204,7 +231,16 @@ impl PluginPanelState {
                 | DialogControl::Column {
                     controls: sub_ctrls,
                     ..
+                }
+                | DialogControl::Tabs {
+                    pages: sub_ctrls, ..
                 } => {
+                    if let DialogControl::Tabs {
+                        id, default_index, ..
+                    } = c
+                    {
+                        cv.insert(id.clone(), *default_index);
+                    }
                     for sub in sub_ctrls {
                         init_control(sub, tv, bv, cv, mcv, clrv, fv, tbv, cs);
                     }
@@ -213,7 +249,7 @@ impl PluginPanelState {
                 DialogControl::Svg { .. } | DialogControl::ImageButton { .. } => {}
                 // A host-paged table is display state the host serves; it
                 // holds no form value of the plugin's.
-                DialogControl::HostPagedTable { .. } => {}
+                DialogControl::HostPagedTable { .. } | DialogControl::Sketch { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     tv.insert(id.clone(), text.clone());
                 }
@@ -237,6 +273,10 @@ impl PluginPanelState {
 
         let mut svg_handles = HashMap::new();
         collect_svg_handles(&def.controls, &mut svg_handles);
+        let disabled_controls = def.disabled.iter().cloned().collect();
+        let search_choices =
+            SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
+        let text_areas = TextAreas::build([def.controls.as_slice()], &text_values);
 
         Self {
             def,
@@ -253,9 +293,14 @@ impl PluginPanelState {
             cell_errors: Vec::new(),
             kpis: Vec::new(),
             collapsed_sections,
-            disabled_controls: HashSet::new(),
+            disabled_controls,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
+            search_choices,
+            host_pickers: HostPickers::default(),
+            text_areas,
+            table_sorts: TableSorts::default(),
+            sketches: Sketches::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -279,6 +324,7 @@ impl PluginPanelState {
                 self.def.title = title;
             }
         }
+        self.sketches.take_updates(&mut values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -291,6 +337,12 @@ impl PluginPanelState {
             &mut self.disabled_controls,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
+        );
+        self.text_areas.sync(&self.text_values);
+        self.search_choices.refresh(
+            [self.def.controls.as_slice()],
+            &self.def.searchable,
+            &self.dynamic_choice_options,
         );
     }
 
@@ -382,7 +434,7 @@ impl PluginPanelState {
                     }
                     // A host-paged table is display state the host serves;
                     // it is no form value of the plugin's.
-                    DialogControl::HostPagedTable { id, .. } => {
+                    DialogControl::HostPagedTable { id, .. } | DialogControl::Sketch { id, .. } => {
                         declare_control(id, None, ids, expected, errors);
                     }
                     DialogControl::Text { id, .. }
@@ -502,6 +554,25 @@ impl PluginPanelState {
                             }
                         }
                     }
+                    // A host picker's name and a drawing colour (api v61)
+                    // are kept as text.
+                    DialogControl::HostPicker { id, .. } | DialogControl::TextArea { id, .. } => {
+                        declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
+                        if let Some(name) = state.text_values.get(id) {
+                            values.insert(id.clone(), DialogValue::Text(name.clone()));
+                        } else {
+                            errors.push(format!("missing name value for control id '{id}'"));
+                        }
+                    }
+                    DialogControl::CadColorPicker { id, .. } => {
+                        declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
+                        match state.text_values.get(id).map(|text| text.parse()) {
+                            Some(Ok(color)) => {
+                                values.insert(id.clone(), DialogValue::CadColor(color));
+                            }
+                            _ => errors.push(format!("missing colour value for control id '{id}'")),
+                        }
+                    }
                     DialogControl::Color { id, .. } => {
                         declare_control(id, Some(SnapshotValueKind::Color), ids, expected, errors);
                         if let Some(value) = state.color_values.get(id) {
@@ -590,7 +661,25 @@ impl PluginPanelState {
                         }
                     }
                     DialogControl::Row { controls, .. }
-                    | DialogControl::Column { controls, .. } => {
+                    | DialogControl::Column { controls, .. }
+                    | DialogControl::Tabs {
+                        pages: controls, ..
+                    } => {
+                        // A tab strip's value is its selected tab.
+                        if let DialogControl::Tabs { id, labels, .. } = control {
+                            declare_control(
+                                id,
+                                Some(SnapshotValueKind::Choice),
+                                ids,
+                                expected,
+                                errors,
+                            );
+                            let index = state.choice_values.get(id).copied().unwrap_or(0);
+                            if let Some(text) = labels.get(index) {
+                                let text = text.clone();
+                                values.insert(id.clone(), DialogValue::Choice { index, text });
+                            }
+                        }
                         if budget.depth >= MAX_SNAPSHOT_FIELDS_DEPTH {
                             errors.push(
                                 "controls exceed the snapshot depth budget; skipped".to_string(),
@@ -750,8 +839,17 @@ impl PluginPanelState {
                 table_values: &self.table_values,
                 collapsed_sections: &self.collapsed_sections,
                 disabled_controls: &self.disabled_controls,
+                placeholders: &self.def.placeholders,
+                tooltips: &self.def.tooltips,
                 hidden_controls: &self.hidden_controls,
                 dynamic_choice_options: &self.dynamic_choice_options,
+                search_choices: &self.search_choices,
+                host_pickers: &self.host_pickers,
+                text_areas: &self.text_areas,
+                table_sorts: &self.table_sorts,
+                column_widths: &self.def.column_widths,
+                sortable_tables: &self.def.sortable_tables,
+                sketches: &self.sketches,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -800,7 +898,7 @@ impl PluginPanelState {
     /// A value control as a row of the Properties grid: its label in the
     /// name cell, the field, list, check box, swatch or path in the value
     /// cell. Anything else is laid out by [`Self::view_control_inner`].
-    fn view_field_item<'a>(
+    fn view_field_item_bare<'a>(
         &'a self,
         control: &'a DialogControl,
         parent_disabled: bool,
@@ -823,7 +921,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -845,7 +943,7 @@ impl PluginPanelState {
                 let cid = id.clone();
                 grid_row(
                     label,
-                    grid_field(current, is_disabled, move |val| {
+                    grid_field(current, self.hint(id), is_disabled, move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                     }),
                 )
@@ -854,12 +952,12 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .secure(true)
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
                     .padding(kit::FIELD_PAD)
-                    .style(kit::field_style)
+                    .style(grid_field_style)
                     .width(Fill);
                 if !is_disabled {
                     input = input.on_input(move |val| {
@@ -926,6 +1024,9 @@ impl PluginPanelState {
             DialogControl::Choice {
                 id, label, options, ..
             } => {
+                if let Some(search) = self.palette_search_choice(id, label, is_disabled) {
+                    return search;
+                }
                 let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
                 let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
                 let choice_opts: Vec<ChoiceOption> = effective_options
@@ -993,7 +1094,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1016,11 +1117,11 @@ impl PluginPanelState {
                     row![input, browse_btn].align_y(iced::Alignment::Center),
                 )
             }
-            _ => self.view_control_inner(control, parent_disabled),
+            _ => self.view_control_bare(control, parent_disabled),
         }
     }
 
-    fn view_control_inner<'a>(
+    fn view_control_bare<'a>(
         &'a self,
         control: &'a DialogControl,
         parent_disabled: bool,
@@ -1036,6 +1137,36 @@ impl PluginPanelState {
                 .is_some_and(|id| self.disabled_controls.contains(id));
         let panel_id = self.def.id.clone();
         match control {
+            DialogControl::Tabs {
+                id,
+                labels,
+                pages,
+                default_index,
+            } => self.palette_tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::HostPicker {
+                id,
+                label,
+                table,
+                default,
+            } => self.palette_host_picker(id, label, *table, default, is_disabled),
+            DialogControl::CadColorPicker { id, label, default } => {
+                self.palette_cad_color(id, label, *default, is_disabled)
+            }
+            DialogControl::TextArea {
+                id, label, lines, ..
+            } => self.palette_text_area(id, label, *lines, is_disabled),
+            DialogControl::Sketch {
+                id,
+                width,
+                height,
+                items,
+            } => container(sketch_view(
+                self.sketches.get(id).unwrap_or(items),
+                *width,
+                *height,
+            ))
+            .padding([4.0, km::CELL_PAD_X])
+            .into(),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..
@@ -1360,7 +1491,7 @@ impl PluginPanelState {
             | DialogControl::Color { .. }
             | DialogControl::FilePicker { .. }
             | DialogControl::FolderPicker { .. }
-            | DialogControl::Date { .. } => self.view_field_item(control, parent_disabled),
+            | DialogControl::Date { .. } => self.view_field_item_bare(control, parent_disabled),
             DialogControl::Fields {
                 id,
                 title,
@@ -1403,6 +1534,9 @@ impl PluginPanelState {
                 ..
             } => {
                 let kinds = control.table_column_kinds();
+                let sort = self.table_sorts.get(id);
+                let widths = self.def.column_widths.get(id);
+                let can_sort = self.def.sortable_tables.iter().any(|t| t == id);
                 let mut table_col = column![].spacing(km::TOOL_GAP).width(Fill);
 
                 if let Some(lbl) = label {
@@ -1420,27 +1554,31 @@ impl PluginPanelState {
                     .spacing(km::line())
                     .align_y(iced::Alignment::Center)
                     .width(Fill);
-                for h in headers {
-                    header_row = header_row.push(
-                        container(
-                            text(h)
-                                .size(ui_text::UI)
-                                .line_height(ui_text::line())
-                                .font(kit::SEMIBOLD)
-                                .wrapping(iced::widget::text::Wrapping::None),
-                        )
+                for (c_idx, h) in headers.iter().enumerate() {
+                    let title = text(h)
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .font(kit::SEMIBOLD)
+                        .wrapping(iced::widget::text::Wrapping::None);
+                    let header = container(header_title(title.into(), sort, c_idx))
                         .padding([0.0, km::CELL_PAD_X])
                         .height(Length::Fixed(km::ROW_H))
                         .align_y(iced::Alignment::Center)
-                        .width(Fill)
+                        .width(column_width(widths, c_idx))
                         .clip(true)
                         .style(|theme: &Theme| container::Style {
                             background: Some(iced::Background::Color(chrome::surface_raised(
                                 theme,
                             ))),
                             ..Default::default()
-                        }),
-                    );
+                        });
+                    let on_sort =
+                        can_sort.then(|| sort_message(Some(panel_id.as_str()), id, c_idx));
+                    header_row = header_row.push(crate::ui::kit::tooltip(
+                        sortable(header.into(), on_sort),
+                        h.as_str(),
+                        crate::ui::kit::TipPosition::Bottom,
+                    ));
                 }
                 if *allow_delete {
                     header_row = header_row.push(
@@ -1461,7 +1599,8 @@ impl PluginPanelState {
                 let mut rows_list = column![header_row].spacing(km::line()).width(Fill);
 
                 if let Some(rows) = current_rows {
-                    for (r_idx, row_cells) in rows.iter().enumerate() {
+                    for r_idx in display_order(rows, sort) {
+                        let row_cells = &rows[r_idx];
                         let mut r_widget = row![]
                             .spacing(km::line())
                             .align_y(iced::Alignment::Center)
@@ -1501,7 +1640,7 @@ impl PluginPanelState {
                                     c_idx,
                                 )),
                             );
-                            r_widget = r_widget.push(body_cell(cell, Fill));
+                            r_widget = r_widget.push(body_cell(cell, column_width(widths, c_idx)));
                         }
                         if *allow_delete {
                             let pid = panel_id.clone();
@@ -1524,7 +1663,10 @@ impl PluginPanelState {
                             .style(kit::flat_button_style(false));
                             r_widget = r_widget.push(body_cell(del_btn, Length::Shrink));
                         }
-                        rows_list = rows_list.push(r_widget);
+                        rows_list =
+                            rows_list.push(mouse_area(r_widget).on_press(Message::PluginPanel(
+                                PluginPanelMsg::TableRowClick(panel_id.clone(), id.clone(), r_idx),
+                            )));
                     }
                 }
 
@@ -1603,17 +1745,19 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
     kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
 }
 
-/// A text field filling a grid value cell; read-only while `disabled`.
+/// A text field filling a grid value cell, showing `hint` while empty;
+/// read-only, and muted, while `disabled`.
 fn grid_field<'a>(
     current: &str,
+    hint: &str,
     disabled: bool,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let mut input = text_input("", current)
+    let mut input = text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
         .padding(kit::FIELD_PAD)
-        .style(kit::field_style)
+        .style(grid_field_style)
         .width(Fill);
     if !disabled {
         input = input.on_input(on_input);
@@ -1926,6 +2070,16 @@ fn host_edit_fields_view<'a>(
     col.into()
 }
 
+/// A grid field's style: [`kit::field_style`], its text muted while it
+/// takes no input.
+fn grid_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = kit::field_style(theme, status);
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = chrome::muted(theme);
+    }
+    style
+}
+
 /// A table cell's field: plain text until hovered or typed in.
 fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = kit::field_style(theme, status);
@@ -1946,7 +2100,10 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
             || match control {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
-                | DialogControl::Fields { controls, .. } => declares_control_id(controls, id),
+                | DialogControl::Fields { controls, .. }
+                | DialogControl::Tabs {
+                    pages: controls, ..
+                } => declares_control_id(controls, id),
                 _ => false,
             }
     })
@@ -1975,6 +2132,23 @@ pub enum PluginPanelMsg {
     TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
+    /// A host name picker's list opens in a panel (api v61): the
+    /// application reads the drawing's names of the table.
+    HostPickerOpen(String, ocs_plugin_api::dialog::HostTable),
+    /// Opens or closes a panel's drawing colour list (api v61).
+    CadColorToggle(String, String),
+    /// A drawing colour picked in a panel (api v61).
+    CadColorPick(String, String, ocs_plugin_api::dialog::CadColor),
+    /// The user's typing, cursor move or selection in a panel's text area
+    /// (api v62).
+    TextAreaAction(String, String, iced::widget::text_editor::Action),
+    /// A header click sorting a panel table's rows on screen (api v63):
+    /// panel, table, column.
+    TableSort(String, String, usize),
+    /// A press on a table row (API v58): panel, table, row index in the
+    /// rows the plugin sent. The application tells a click from a double
+    /// click.
+    TableRowClick(String, String, usize),
     SectionToggle(String, String),
     /// Raw pointer transition on a plugin scene surface (api v29): the
     /// canvas resolved the scene-space position and the topmost element;
@@ -2043,628 +2217,14 @@ pub enum PluginPanelMsg {
     HostTableFetchNext(String, String),
 }
 
+mod host_pickers;
+mod search_choice;
+mod tabs;
+mod text_area;
+mod tooltips;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A value cell of a host-paged table: the served value shows until the
-    /// user types in the cell, then the typed text.
-    #[test]
-    fn a_value_cell_shows_the_served_value_until_it_is_typed_in() {
-        let mut drafts = HashMap::new();
-        assert_eq!(cell_shown(&drafts, "1:0", "100.000"), "100.000");
-        assert_eq!(cell_shown(&drafts, "1:0", ""), "");
-        drafts.insert("1:0".to_string(), "2".to_string());
-        assert_eq!(cell_shown(&drafts, "1:0", "100.000"), "2");
-        assert_eq!(cell_shown(&drafts, "2:0", "200.000"), "200.000");
-    }
-
-    fn text_control(id: &str, default: &str) -> DialogControl {
-        DialogControl::Text {
-            id: id.to_string(),
-            label: id.to_string(),
-            default: default.to_string(),
-        }
-    }
-
-    fn number_control(id: &str, default: f64) -> DialogControl {
-        DialogControl::Number {
-            id: id.to_string(),
-            label: id.to_string(),
-            default,
-            min: None,
-            max: None,
-            step: None,
-        }
-    }
-
-    fn choice_control(id: &str, options: &[&str]) -> DialogControl {
-        DialogControl::Choice {
-            id: id.to_string(),
-            label: id.to_string(),
-            options: options.iter().map(|option| option.to_string()).collect(),
-            default_index: 0,
-        }
-    }
-
-    fn file_control(id: &str, default_path: &str) -> DialogControl {
-        DialogControl::FilePicker {
-            id: id.to_string(),
-            label: id.to_string(),
-            default_path: default_path.to_string(),
-            filter_name: "Drawings".to_string(),
-            extensions: vec!["dwg".to_string()],
-            save: false,
-        }
-    }
-
-    fn table_control(id: &str) -> DialogControl {
-        DialogControl::Table {
-            id: id.to_string(),
-            label: Some(id.to_string()),
-            headers: vec!["Name".to_string(), "Value".to_string()],
-            rows: vec![vec!["default".to_string(), "1".to_string()]],
-            allow_add: true,
-            allow_delete: true,
-        }
-    }
-
-    fn panel_state(controls: Vec<DialogControl>) -> PluginPanelState {
-        let mut def = PanelDef::new("test_panel", "Test Panel");
-        def.controls = controls;
-        PluginPanelState::from_def(def)
-    }
-
-    #[test]
-    fn snapshot_captures_nested_rows_columns_collapsed_fields_and_current_values() {
-        let mut state = panel_state(vec![
-            DialogControl::InfoText {
-                text: "Information only".to_string(),
-                align_h: None,
-            },
-            DialogControl::Button {
-                id: "action".to_string(),
-                label: "Action".to_string(),
-                action: None,
-                align_h: None,
-                width: None,
-            },
-            DialogControl::Fields {
-                id: "outer".to_string(),
-                title: Some("Outer".to_string()),
-                collapsed: true,
-                controls: vec![
-                    text_control("name", "default name"),
-                    number_control("count", 1.0),
-                    DialogControl::Checkbox {
-                        id: "enabled".to_string(),
-                        label: "Enabled".to_string(),
-                        default: false,
-                    },
-                    DialogControl::row(vec![
-                        choice_control("mode", &["First", "Second"]),
-                        DialogControl::Color {
-                            id: "accent".to_string(),
-                            label: "Accent".to_string(),
-                            default: [1, 2, 3],
-                        },
-                        DialogControl::column(vec![
-                            file_control("path", "default.dwg"),
-                            DialogControl::Fields {
-                                id: "inner".to_string(),
-                                title: Some("Inner".to_string()),
-                                collapsed: true,
-                                controls: vec![table_control("grid")],
-                            },
-                        ]),
-                    ]),
-                ],
-            },
-        ]);
-        state
-            .text_values
-            .insert("name".to_string(), "  current name\t".to_string());
-        state
-            .text_values
-            .insert("count".to_string(), " 0042.500 ".to_string());
-        state.bool_values.insert("enabled".to_string(), true);
-        state.choice_values.insert("mode".to_string(), 1);
-        state.color_values.insert("accent".to_string(), [9, 8, 7]);
-        state
-            .file_values
-            .insert("path".to_string(), r" C:\drafts\site plan.dwg ".to_string());
-        state.table_values.insert(
-            "grid".to_string(),
-            vec![
-                vec!["edited".to_string(), "2e".to_string()],
-                vec![String::new(), "  raw  ".to_string()],
-            ],
-        );
-        let before = state.clone();
-
-        let snapshot = state.snapshot(73);
-
-        assert_eq!(state, before, "snapshot must be read-only");
-        assert_eq!(snapshot.panel_id, "test_panel");
-        assert_eq!(snapshot.tab_id, 73);
-        assert!(snapshot.errors.is_empty(), "{:?}", snapshot.errors);
-        assert_eq!(snapshot.values.len(), 1);
-        assert!(!snapshot.values.contains_key("action"));
-        assert_eq!(snapshot.raw_text.len(), 3);
-        assert_eq!(
-            snapshot.raw_text.get("name").map(String::as_str),
-            Some("  current name\t")
-        );
-        assert_eq!(
-            snapshot.raw_text.get("count").map(String::as_str),
-            Some(" 0042.500 ")
-        );
-        assert_eq!(
-            snapshot.raw_text.get("path").map(String::as_str),
-            Some(r" C:\drafts\site plan.dwg ")
-        );
-
-        let Some(DialogValue::Fields(outer)) = snapshot.values.get("outer") else {
-            panic!("outer fields missing: {:?}", snapshot.values);
-        };
-        assert_eq!(outer.len(), 7);
-        assert_eq!(
-            outer.get("name"),
-            Some(&DialogValue::Text("  current name\t".to_string()))
-        );
-        assert_eq!(outer.get("count"), Some(&DialogValue::Number(42.5)));
-        assert_eq!(outer.get("enabled"), Some(&DialogValue::Bool(true)));
-        assert_eq!(
-            outer.get("mode"),
-            Some(&DialogValue::Choice {
-                index: 1,
-                text: "Second".to_string(),
-            })
-        );
-        assert_eq!(outer.get("accent"), Some(&DialogValue::Color([9, 8, 7])));
-        assert_eq!(
-            outer.get("path"),
-            Some(&DialogValue::FilePath(
-                r" C:\drafts\site plan.dwg ".to_string()
-            ))
-        );
-
-        let Some(DialogValue::Fields(inner)) = outer.get("inner") else {
-            panic!("inner fields missing: {outer:?}");
-        };
-        assert_eq!(
-            inner.get("grid"),
-            Some(&DialogValue::Table(vec![
-                vec!["edited".to_string(), "2e".to_string()],
-                vec![String::new(), "  raw  ".to_string()],
-            ]))
-        );
-    }
-
-    #[test]
-    fn snapshot_preserves_invalid_number_drafts_and_rejects_non_finite_values() {
-        let mut state = panel_state(
-            ["blank", "partial", "sign", "nan", "infinite", "valid"]
-                .iter()
-                .map(|id| number_control(id, 99.0))
-                .collect(),
-        );
-        for (id, raw) in [
-            ("blank", ""),
-            ("partial", "1e+"),
-            ("sign", "-"),
-            ("nan", "NaN"),
-            ("infinite", "inf"),
-            ("valid", "-0.0250"),
-        ] {
-            state.text_values.insert(id.to_string(), raw.to_string());
-        }
-
-        let snapshot = state.snapshot(4);
-
-        assert_eq!(snapshot.errors.len(), 5, "{:?}", snapshot.errors);
-        assert!(snapshot.errors.windows(2).all(|pair| pair[0] <= pair[1]));
-        for id in ["blank", "partial", "sign", "nan", "infinite"] {
-            assert!(
-                !snapshot.values.contains_key(id),
-                "unexpected value for {id}"
-            );
-            assert!(
-                snapshot
-                    .errors
-                    .iter()
-                    .any(|error| error.contains(&format!("control id '{id}'")))
-            );
-        }
-        assert_eq!(
-            snapshot.values.get("valid"),
-            Some(&DialogValue::Number(-0.025))
-        );
-        assert_eq!(snapshot.raw_text.len(), 6);
-        for (id, raw) in [
-            ("blank", ""),
-            ("partial", "1e+"),
-            ("sign", "-"),
-            ("nan", "NaN"),
-            ("infinite", "inf"),
-            ("valid", "-0.0250"),
-        ] {
-            assert_eq!(snapshot.raw_text.get(id).map(String::as_str), Some(raw));
-        }
-    }
-
-    #[test]
-    fn title_updates_preserve_live_form_values_and_control_schema() {
-        let mut state = panel_state(vec![text_control("length", "1.0")]);
-        let original_controls = state.def.controls.clone();
-        state.update_values(HashMap::from([
-            (
-                "title".to_string(),
-                DialogValue::Text("IFC properties - Alignment-Axis-h-seg-001".to_string()),
-            ),
-            ("length".to_string(), DialogValue::Text("2.5".to_string())),
-        ]));
-        assert_eq!(state.def.title, "IFC properties - Alignment-Axis-h-seg-001");
-        assert_eq!(state.def.controls, original_controls);
-        assert_eq!(
-            state.text_values.get("length").map(String::as_str),
-            Some("2.5")
-        );
-        assert!(!state.text_values.contains_key("title"));
-    }
-
-    #[test]
-    fn styled_text_and_svg_are_presentation_only_and_parse_once() {
-        // API v19: the SVG handle is built at registration (nested in a
-        // collapsed card), and neither control contributes a form value.
-        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">\
-                   <rect width=\"10\" height=\"10\" fill=\"#fff\"/></svg>";
-        let state = panel_state(vec![
-            DialogControl::StyledText {
-                text: "Check passed".to_string(),
-                style: ocs_plugin_api::dialog::TextStyle::Success,
-                align_h: None,
-            },
-            DialogControl::Fields {
-                id: "card".to_string(),
-                title: Some("Card".to_string()),
-                collapsed: true,
-                controls: vec![DialogControl::Svg {
-                    id: "chart".to_string(),
-                    svg: svg.to_string(),
-                    height: Some(120.0),
-                }],
-            },
-        ]);
-        assert_eq!(
-            state.svg_handles.get("chart"),
-            Some(&iced::widget::svg::Handle::from_memory(
-                svg.as_bytes().to_vec()
-            ))
-        );
-        let snapshot = state.snapshot(0);
-        assert!(snapshot.errors.is_empty(), "{:?}", snapshot.errors);
-        assert!(!snapshot.values.contains_key("chart"));
-        // Re-registering an updated definition rebuilds the handle.
-        let mut def = state.def.clone();
-        if let DialogControl::Fields { controls, .. } = &mut def.controls[1] {
-            controls[0] = DialogControl::Svg {
-                id: "chart".to_string(),
-                svg: svg.replace("#fff", "#000"),
-                height: None,
-            };
-        }
-        let updated = PluginPanelState::from_def(def);
-        assert_ne!(
-            updated.svg_handles.get("chart"),
-            state.svg_handles.get("chart")
-        );
-    }
-
-    #[test]
-    fn snapshot_reports_duplicate_and_missing_ids_deterministically() {
-        let mut state = panel_state(vec![DialogControl::Fields {
-            id: "group".to_string(),
-            title: None,
-            collapsed: false,
-            controls: vec![
-                text_control("duplicate", "first"),
-                DialogControl::column(vec![
-                    number_control("duplicate", 2.0),
-                    DialogControl::Button {
-                        id: "duplicate".to_string(),
-                        label: "Duplicate".to_string(),
-                        action: None,
-                        align_h: None,
-                        width: None,
-                    },
-                ]),
-                text_control("", "unnamed"),
-            ],
-        }]);
-        state
-            .text_values
-            .insert(String::new(), "current unnamed".to_string());
-
-        let first = state.snapshot(0);
-        let second = state.snapshot(0);
-
-        assert_eq!(first.errors, second.errors);
-        assert!(first.errors.windows(2).all(|pair| pair[0] <= pair[1]));
-        assert!(
-            first
-                .errors
-                .iter()
-                .any(|error| error == "duplicate control id 'duplicate'")
-        );
-        assert!(
-            first
-                .errors
-                .iter()
-                .any(|error| error == "control has a missing id")
-        );
-        assert_eq!(
-            first.raw_text.get("").map(String::as_str),
-            Some("current unnamed")
-        );
-    }
-
-    #[test]
-    fn snapshot_rejects_missing_values_invalid_choices_and_stale_state_keys() {
-        let mut state = panel_state(vec![
-            text_control("known", "current"),
-            number_control("missing", 12.0),
-            choice_control("mode", &["Only"]),
-            DialogControl::Fields {
-                id: "group".to_string(),
-                title: None,
-                collapsed: false,
-                controls: vec![table_control("grid")],
-            },
-        ]);
-        state.text_values.remove("missing");
-        state.choice_values.insert("mode".to_string(), 9);
-        state.bool_values.insert("known".to_string(), true);
-        state.bool_values.insert("missing".to_string(), true);
-        state
-            .file_values
-            .insert("known".to_string(), "wrong".to_string());
-        state.table_values.insert("ghost".to_string(), Vec::new());
-        state
-            .text_values
-            .insert("ghost_text".to_string(), "stale".to_string());
-        state.collapsed_sections.insert("known".to_string());
-        state.collapsed_sections.insert("ghost_section".to_string());
-
-        let snapshot = state.snapshot(8);
-
-        assert!(!snapshot.values.contains_key("missing"));
-        assert!(!snapshot.values.contains_key("mode"));
-        assert!(!snapshot.raw_text.contains_key("missing"));
-        assert!(snapshot.errors.windows(2).all(|pair| pair[0] <= pair[1]));
-        for expected in [
-            "missing number value for control id 'missing'",
-            "invalid choice index 9 for control id 'mode'",
-            "invalid bool_values state type for control id 'known'",
-            "invalid bool_values state type for control id 'missing'",
-            "invalid file_values state type for control id 'known'",
-            "unknown or stale table_values state id 'ghost'",
-            "unknown or stale text_values state id 'ghost_text'",
-            "invalid collapsed_sections state type for control id 'known'",
-            "unknown or stale collapsed_sections state id 'ghost_section'",
-        ] {
-            assert!(
-                snapshot.errors.iter().any(|error| error.contains(expected)),
-                "missing {expected:?} in {:?}",
-                snapshot.errors
-            );
-        }
-    }
-
-    #[test]
-    fn form_and_palette_styles_render_controls_and_preserve_snapshots() {
-        const TEST_PANEL_W: f32 = 280.0;
-        let controls = vec![
-            text_control("name", "Beam"),
-            number_control("len", 10.0),
-            choice_control("kind", &["Line", "Circle"]),
-            DialogControl::Checkbox {
-                id: "active".to_string(),
-                label: "Active".to_string(),
-                default: true,
-            },
-            DialogControl::Fields {
-                id: "sec".to_string(),
-                title: Some("Section".to_string()),
-                collapsed: false,
-                controls: vec![text_control("sub", "v")],
-            },
-            table_control("pts"),
-            DialogControl::Button {
-                id: "run".to_string(),
-                label: "Run".to_string(),
-                action: Some("(c:run)".to_string()),
-                align_h: None,
-                width: None,
-            },
-        ];
-
-        let mut form_def = PanelDef::new("form_panel", "Form Panel").with_style(PanelStyle::Form);
-        form_def.controls = controls.clone();
-        let form_state = PluginPanelState::from_def(form_def);
-        let _ = form_state.view(1, TEST_PANEL_W, Chrome::default());
-
-        let mut palette_def =
-            PanelDef::new("palette_panel", "Palette Panel").with_style(PanelStyle::Palette);
-        palette_def.controls = controls;
-        let palette_state = PluginPanelState::from_def(palette_def);
-        let _ = palette_state.view(2, TEST_PANEL_W, Chrome::default());
-
-        assert_eq!(
-            form_state.snapshot(1).values,
-            palette_state.snapshot(1).values
-        );
-    }
-
-    /// A panel's folder field (API v32) reads back like a file field: its
-    /// path as a `FilePath` value and its exact text.
-    #[test]
-    fn a_folder_picker_reads_back_like_a_file_field() {
-        let mut state = panel_state(vec![DialogControl::FolderPicker {
-            id: "out".to_string(),
-            label: "Folder".to_string(),
-            default_path: "/plots".to_string(),
-        }]);
-        state
-            .file_values
-            .insert("out".to_string(), " /plots/2026 ".to_string());
-        let snapshot = state.snapshot(5);
-        assert!(snapshot.errors.is_empty(), "{:?}", snapshot.errors);
-        assert_eq!(
-            snapshot.values.get("out"),
-            Some(&DialogValue::FilePath(" /plots/2026 ".to_string()))
-        );
-        assert_eq!(
-            snapshot.raw_text.get("out").map(String::as_str),
-            Some(" /plots/2026 ")
-        );
-    }
-
-    /// A panel's date field (API v33) reads back as its text.
-    #[test]
-    fn a_date_field_reads_back_as_its_text() {
-        let mut state = panel_state(vec![DialogControl::Date {
-            id: "issued".to_string(),
-            label: "Issued".to_string(),
-            default: "2026-11-26".to_string(),
-            format: String::new(),
-        }]);
-        assert_eq!(state.text_values.get("issued").unwrap(), "2026-11-26");
-        state
-            .text_values
-            .insert("issued".to_string(), "2026-12-0".to_string());
-        let snapshot = state.snapshot(5);
-        assert!(snapshot.errors.is_empty(), "{:?}", snapshot.errors);
-        assert_eq!(
-            snapshot.values.get("issued"),
-            Some(&DialogValue::Text("2026-12-0".to_string()))
-        );
-        assert_eq!(
-            snapshot.raw_text.get("issued").map(String::as_str),
-            Some("2026-12-0")
-        );
-    }
-
-    /// API v37 controls (Slider, RadioGroup, single & multi ListBox, Password,
-    /// ImageButton) snapshot cleanly before and after MultiChoice / ChoiceOptions updates.
-    #[test]
-    fn api_v37_controls_and_multichoice_updates_keep_snapshots_valid() {
-        let mut state = panel_state(vec![
-            DialogControl::Slider {
-                id: "sl".to_string(),
-                label: "Opacity".to_string(),
-                default: 50.0,
-                min: 0.0,
-                max: 100.0,
-                step: Some(5.0),
-            },
-            DialogControl::RadioGroup {
-                id: "rg".to_string(),
-                label: "Material".to_string(),
-                options: vec!["Steel".into(), "Timber".into()],
-                default_index: 1,
-                horizontal: true,
-            },
-            DialogControl::ListBox {
-                id: "lb_single".to_string(),
-                label: "Layer".to_string(),
-                options: vec!["0".into(), "WALLS".into()],
-                default_selected: vec![0],
-                multi_select: false,
-                height: Some(100.0),
-            },
-            DialogControl::ListBox {
-                id: "lb_multi".to_string(),
-                label: "Layers".to_string(),
-                options: vec!["0".into(), "WALLS".into(), "DIMS".into()],
-                default_selected: vec![0, 2],
-                multi_select: true,
-                height: Some(120.0),
-            },
-            DialogControl::Password {
-                id: "pw".to_string(),
-                label: "Token".to_string(),
-                default: "init".to_string(),
-            },
-            DialogControl::ImageButton {
-                id: "ib".to_string(),
-                label: Some("Pick".to_string()),
-                svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"/>".to_string(),
-                height: Some(24.0),
-                action: None,
-            },
-        ]);
-
-        let snap0 = state.snapshot(7);
-        assert!(snap0.errors.is_empty(), "{:?}", snap0.errors);
-        assert_eq!(snap0.values.get("sl"), Some(&DialogValue::Number(50.0)));
-        assert_eq!(
-            snap0.values.get("rg"),
-            Some(&DialogValue::Choice {
-                index: 1,
-                text: "Timber".into(),
-            })
-        );
-        assert_eq!(
-            snap0.values.get("lb_multi"),
-            Some(&DialogValue::MultiChoice {
-                indices: vec![0, 2],
-                texts: vec!["0".into(), "DIMS".into()],
-            })
-        );
-        assert_eq!(snap0.values.get("pw"), Some(&DialogValue::Text("init".into())));
-
-        // Updating MultiChoice and ChoiceOptions on multi-select ListBox must not leak
-        // stale keys into `choice_values`.
-        let mut updates = HashMap::new();
-        updates.insert(
-            "lb_multi".to_string(),
-            DialogValue::MultiChoice {
-                indices: vec![1],
-                texts: Vec::new(),
-            },
-        );
-        state.update_values(updates);
-        let snap1 = state.snapshot(7);
-        assert!(snap1.errors.is_empty(), "{:?}", snap1.errors);
-        assert_eq!(
-            snap1.values.get("lb_multi"),
-            Some(&DialogValue::MultiChoice {
-                indices: vec![1],
-                texts: vec!["WALLS".into()],
-            })
-        );
-
-        let mut opt_updates = HashMap::new();
-        opt_updates.insert(
-            "lb_multi".to_string(),
-            DialogValue::ChoiceOptions {
-                options: vec!["A".into(), "B".into()],
-                selected_index: 1,
-            },
-        );
-        state.update_values(opt_updates);
-        let snap2 = state.snapshot(7);
-        assert!(snap2.errors.is_empty(), "{:?}", snap2.errors);
-        assert_eq!(
-            snap2.values.get("lb_multi"),
-            Some(&DialogValue::MultiChoice {
-                indices: vec![1],
-                texts: vec!["B".into()],
-            })
-        );
-    }
-}
+mod tests;
 
 /// What a panel edit tells the plugin that owns the panel.
 pub struct PanelEvent {
@@ -2716,6 +2276,42 @@ pub fn edit_panels(
                 panel.choice_values.insert(control_id.clone(), index);
             }
             event(panel_id, control_id, "change", Some(DialogValue::Choice { index, text }))
+        }
+        PluginPanelMsg::TableSort(panel_id, table_id, column) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.table_sorts.toggle(&table_id, column);
+            }
+            Ok(None)
+        }
+        PluginPanelMsg::TextAreaAction(panel_id, control_id, action) => {
+            let Some(panel) = panels.get_mut(&panel_id) else {
+                return Ok(None);
+            };
+            let Some(text) = panel.text_areas.perform(&control_id, action) else {
+                return Ok(None);
+            };
+            panel.text_values.insert(control_id.clone(), text.clone());
+            event(panel_id, control_id, "change", Some(DialogValue::Text(text)))
+        }
+        PluginPanelMsg::CadColorToggle(panel_id, control_id) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.host_pickers.toggle_color(&control_id);
+            }
+            Ok(None)
+        }
+        PluginPanelMsg::CadColorPick(panel_id, control_id, color) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.host_pickers.close_color();
+                panel
+                    .text_values
+                    .insert(control_id.clone(), color.to_string());
+            }
+            event(
+                panel_id,
+                control_id,
+                "change",
+                Some(DialogValue::CadColor(color)),
+            )
         }
         PluginPanelMsg::SliderChange(panel_id, control_id, val) => {
             if let Some(panel) = panels.get_mut(&panel_id) {
@@ -2839,7 +2435,10 @@ fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
         }
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
-        | DialogControl::Column { controls, .. } => table_columns(controls, target),
+        | DialogControl::Column { controls, .. }
+        | DialogControl::Tabs {
+            pages: controls, ..
+        } => table_columns(controls, target),
         _ => None,
     })
 }

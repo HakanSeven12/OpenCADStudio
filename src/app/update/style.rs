@@ -992,6 +992,13 @@ impl OpenCADStudio {
                     ))
                 })
             }
+            Some(crate::app::ColorPickTarget::PluginControl { panel, id }) => {
+                Some(plugin_color_pick(
+                    panel,
+                    id,
+                    crate::ui::window::plugin_dialog::cad_color(color),
+                ))
+            }
             Some(crate::app::ColorPickTarget::GraphicAttributesLine) => Some(
                 Message::GraphicAttributes(GraphicAttributesMsg::LineColor(color)),
             ),
@@ -1077,3 +1084,17 @@ impl OpenCADStudio {
     }
 }
 
+/// The message a colour picked in the full colour window sends back to a
+/// plugin window's drawing colour field (api v61).
+fn plugin_color_pick(
+    panel: Option<String>,
+    id: String,
+    color: ocs_plugin_api::dialog::CadColor,
+) -> Message {
+    use crate::ui::window::plugin_dialog::PluginDialogMsg;
+    use crate::ui::window::plugin_panel::PluginPanelMsg;
+    match panel {
+        Some(panel) => Message::PluginPanel(PluginPanelMsg::CadColorPick(panel, id, color)),
+        None => Message::PluginDialog(PluginDialogMsg::CadColorPick(id, color)),
+    }
+}

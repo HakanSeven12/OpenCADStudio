@@ -357,10 +357,16 @@ fn basepoint_target(
         return Ok(None);
     };
     let node = basepoint.parameter.parameter.element.eval.node_id;
-    let mut bindings = action.codes.iter().filter(|binding| binding.code == node);
+    // Reference files list the base point parameter (and its node in
+    // action_ids) without a (node, [0]) secondary binding; that binding
+    // only marks the cases where a Stretch also carries the base point.
+    // A binding for this node in any other shape is still malformed.
     if !action.action.action_ids.contains(&node)
-        || bindings.next().is_none_or(|binding| binding.indexes != [0])
-        || bindings.next().is_some()
+        || action
+            .codes
+            .iter()
+            .filter(|binding| binding.code == node)
+            .any(|binding| binding.indexes != [0])
     {
         return Err("The Stretch action has an invalid Base Point binding.");
     }

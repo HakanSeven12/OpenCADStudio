@@ -1886,12 +1886,73 @@ fn evaluate_impl(
         &mut order,
     );
     let ordered_arrays = array::Sequence::new(&all, &successors);
+    // A Stretch action's secondary (`codes`) bindings transport another
+    // parameter's frame points by this action's delta, so that parameter's
+    // own actions must be prepared after it. Prepare in schedule order
+    // extended with those edges (stable by schedule position; cyclic
+    // leftovers keep schedule order for single-pass evaluation).
+    let prepare_order = {
+        let position: std::collections::BTreeMap<usize, usize> =
+            order.iter().copied().enumerate().map(|(i, x)| (x, i)).collect();
+        let mut edges: std::collections::BTreeMap<usize, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        let mut indegree = vec![0usize; all.len()];
+        let mut seen_edges = std::collections::BTreeSet::new();
+        for (i, (handle, _, kind, _)) in all.iter().enumerate() {
+            if *kind != Kind::Stretch {
+                continue;
+            }
+            let Some(ObjectType::DynamicBlock(o)) = baseline.objects.get(handle) else {
+                continue;
+            };
+            let DynamicBlockData::StretchAction(s) = &o.data else {
+                continue;
+            };
+            for code in &s.codes {
+                for (j, (_, _, _, owner_id)) in all.iter().enumerate() {
+                    if j != i && *owner_id == code.code && seen_edges.insert((i, j)) {
+                        edges.entry(i).or_default().push(j);
+                        indegree[j] += 1;
+                    }
+                }
+            }
+        }
+        let key = |i: usize| (*position.get(&i).unwrap_or(&i), i);
+        let mut ready: std::collections::BTreeSet<(usize, usize)> = (0..all.len())
+            .filter(|&i| indegree[i] == 0)
+            .map(key)
+            .collect();
+        let mut out = Vec::with_capacity(all.len());
+        while let Some(&k) = ready.iter().next() {
+            ready.remove(&k);
+            let i = k.1;
+            out.push(i);
+            if let Some(js) = edges.get(&i) {
+                for &j in js {
+                    indegree[j] -= 1;
+                    if indegree[j] == 0 {
+                        ready.insert(key(j));
+                    }
+                }
+            }
+        }
+        if out.len() == all.len() {
+            out
+        } else {
+            order.clone()
+        }
+    };
     let mut affected = std::collections::BTreeSet::new();
     let mut geometric_targets = std::collections::BTreeMap::new();
     let mut prepared = std::collections::BTreeMap::new();
     let mut array_plans = std::collections::BTreeMap::new();
     let mut remaining_array_entities = array::MAX_GENERATED_ENTITIES;
-    for (action_handle, a, kind, id) in &all {
+    // Frame offsets transported onto each parameter by earlier Stretch
+    // actions' `codes` bindings: (base point, end point) displacements.
+    let mut transported: std::collections::BTreeMap<Handle, (DVec3, DVec3)> =
+        std::collections::BTreeMap::new();
+    for &action_idx in &prepare_order {
+        let (action_handle, a, kind, id) = &all[action_idx];
         if *kind == Kind::Stretch {
             let ObjectType::DynamicBlock(o) = &baseline.objects[action_handle] else {
                 unreachable!()
@@ -1982,12 +2043,56 @@ fn evaluate_impl(
         }
         let end = current(staged, &q);
         let base = base_for(&q);
+        // When earlier Stretch actions transported this parameter's frame
+        // through their `codes` bindings, measure this action's delta
+        // against the transported frame: the staged frame's own shape
+        // change only. The same applies to a codes-targeted parameter
+        // whose cached frame is a pure translation of the definition
+        // frame (the transport already baked into the file cache), even
+        // when the transporting action runs later in schedule order.
+        // Parameters without incoming transports keep the plain
+        // definition-relative delta.
+        let codes_target = {
+            let params = all_parameters(baseline, definition);
+            all.iter().any(|(h, _, k, _)| {
+                *k == Kind::Stretch
+                    && matches!(
+                        baseline.objects.get(h),
+                        Some(ObjectType::DynamicBlock(o)) if matches!(
+                            &o.data,
+                            DynamicBlockData::StretchAction(s)
+                                if s.codes.iter().any(|c| {
+                                    params.iter().any(|p| p.handle == q.handle && p.id == c.code)
+                                })
+                        )
+                    )
+            })
+        };
+        let transported_off = transported.get(&q.handle).copied().unwrap_or_default();
+        let (q_ctx, own_base, own_end) =
+            if transported_off.0 != DVec3::ZERO
+                || transported_off.1 != DVec3::ZERO
+                || codes_target
+            {
+                let mut c = q.clone();
+                c.base += transported_off.0;
+                c.end += transported_off.1;
+                let own_base = if q.handle == parameter && !force {
+                    base
+                } else {
+                    c.base
+                };
+                let own_end = own_base + (end - base);
+                (c, own_base, own_end)
+            } else {
+                (q.clone(), base, end)
+            };
         let ObjectType::DynamicBlock(action_object) = &baseline.objects[action_handle] else {
             unreachable!()
         };
         let move_translation = match &action_object.data {
             DynamicBlockData::MoveAction(move_action) => Some(
-                action_move_delta(&q, base, end, &move_action.connections)
+                action_move_delta(&q_ctx, own_base, own_end, &move_action.connections)
                     .map(|delta| options::displacement(&move_action.offsets, delta))
                     .transpose()?,
             ),
@@ -2003,7 +2108,7 @@ fn evaluate_impl(
                 let DynamicBlockData::StretchAction(action) = &action_object.data else {
                     unreachable!()
                 };
-                let delta = action_move_delta(&q, base, end, &action.connections)
+                let delta = action_move_delta(&q_ctx, own_base, own_end, &action.connections)
                     .ok_or("This Stretch action uses unsupported parameter connections.")?;
                 crate::entities::transform::EntityTransform::Translate(options::displacement(
                     &action.offsets,
@@ -2011,16 +2116,16 @@ fn evaluate_impl(
                 )?)
             }
             Kind::PolarStretch => {
-                crate::entities::transform::EntityTransform::Translate(end - q.end)
+                crate::entities::transform::EntityTransform::Translate(own_end - q_ctx.end)
             }
             Kind::Rotate => {
-                let a = end - base;
-                let b = q.end - q.base;
+                let a = own_end - own_base;
+                let b = q_ctx.end - q_ctx.base;
                 crate::entities::transform::EntityTransform::Rotate {
                     center: options::pivot(
                         options::base(baseline, *action_handle)
                             .ok_or("The Rotate action base is unavailable.")?,
-                        q.base,
+                        q_ctx.base,
                     )?,
                     axis: DVec3::Z,
                     angle_rad: a.y.atan2(a.x) - b.y.atan2(b.x),
@@ -2036,7 +2141,7 @@ fn evaluate_impl(
                     {
                         (frame.base, frame.end)
                     } else {
-                        (q.base, q.end)
+                        (q_ctx.base, q_ctx.end)
                     };
                     crate::entities::transform::EntityTransform::Mirror {
                         p1,
@@ -2046,7 +2151,7 @@ fn evaluate_impl(
                 }
             }
             Kind::Scale => {
-                let factor = end.distance(base) / q.end.distance(q.base);
+                let factor = own_end.distance(own_base) / q_ctx.end.distance(q_ctx.base);
                 if !factor.is_finite() || factor < 1e-9 {
                     return Err("Specify a positive scale distance.");
                 }
@@ -2054,7 +2159,7 @@ fn evaluate_impl(
                     center: options::pivot(
                         options::base(baseline, *action_handle)
                             .ok_or("The Scale action base is unavailable.")?,
-                        q.base,
+                        q_ctx.base,
                     )?,
                     factor,
                 }
@@ -2064,7 +2169,7 @@ fn evaluate_impl(
         let o = action_object;
         match &o.data {
             DynamicBlockData::MoveAction(m)
-                if action_move_delta(&q, base, end, &m.connections).is_none() =>
+                if action_move_delta(&q_ctx, own_base, own_end, &m.connections).is_none() =>
             {
                 return Err("This Move action uses options not supported yet.");
             }
@@ -2086,7 +2191,8 @@ fn evaluate_impl(
             _ => {}
         }
         if *kind == Kind::PolarStretch {
-            let (old_length, new_length) = (q.end.distance(q.base), end.distance(base));
+            let (old_length, new_length) =
+                (q_ctx.end.distance(q_ctx.base), own_end.distance(own_base));
             if !old_length.is_finite()
                 || !new_length.is_finite()
                 || old_length <= 1e-9
@@ -2095,7 +2201,31 @@ fn evaluate_impl(
                 return Err("The Polar parameter needs a nonzero distance.");
             }
         }
-        prepared.insert(*action_handle, (q, base, end, transform));
+        // Secondary Stretch bindings (`codes`) carry this action's delta
+        // onto another parameter's frame points (0 = base, 1 = end), so
+        // that parameter's own actions measure against the transported
+        // frame instead of double-counting this movement.
+        if *kind == Kind::Stretch {
+            if let crate::entities::transform::EntityTransform::Translate(delta) = &transform {
+                let delta = *delta;
+                if let DynamicBlockData::StretchAction(s) = &action_object.data {
+                    let params = all_parameters(baseline, definition);
+                    for code in &s.codes {
+                        let Some(tp) = params.iter().find(|p| p.id == code.code) else {
+                            continue;
+                        };
+                        let entry = transported.entry(tp.handle).or_default();
+                        if code.indexes.contains(&0) {
+                            entry.0 += delta;
+                        }
+                        if code.indexes.contains(&1) {
+                            entry.1 += delta;
+                        }
+                    }
+                }
+            }
+        }
+        prepared.insert(*action_handle, (q_ctx, own_base, own_end, transform));
     }
     // Polar Stretch actions on the two grips of one parameter that carry
     // shared objects, in the order they run (#3570).
@@ -2143,6 +2273,23 @@ fn evaluate_impl(
                 || !binding.action_ids.contains(&node)
             {
                 continue;
+            }
+            // A Stretch only carries the base point when it binds it
+            // explicitly with a (node, [0]) secondary binding. Reference
+            // files may list the parameter in dependencies/action_ids
+            // without that binding; their base point then stays put.
+            if kind == Kind::Stretch {
+                let bound = matches!(
+                    baseline.objects.get(&action),
+                    Some(ObjectType::DynamicBlock(o)) if matches!(
+                        &o.data,
+                        DynamicBlockData::StretchAction(s)
+                            if s.codes.iter().any(|c| c.code == node && c.indexes == [0])
+                    )
+                );
+                if !bound {
+                    continue;
+                }
             }
             let (q, base, end, transform) = &prepared[&action];
             if kind == Kind::PolarStretch {

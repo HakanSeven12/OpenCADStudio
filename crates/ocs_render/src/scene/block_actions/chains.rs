@@ -107,24 +107,25 @@ fn translated(p: &Parameter, frame: ParameterFrame, offset: Offset, sign: f64) -
     }
 }
 
-struct Link<'a> {
+struct Link {
     target: Handle,
     part: Part,
-    action: &'a BlockMoveAction,
+    connections: [BlockConnection; 2],
+    offsets: BlockActionOffsets,
 }
-struct Node<'a> {
+struct Node {
     parameter: Parameter,
     chained: bool,
-    links: Vec<Link<'a>>,
+    links: Vec<Link>,
 }
 
-pub(super) struct Graph<'a> {
-    nodes: BTreeMap<Handle, Node<'a>>,
+pub(super) struct Graph {
+    nodes: BTreeMap<Handle, Node>,
     order: Vec<Handle>,
 }
 
-impl<'a> Graph<'a> {
-    pub(super) fn new(doc: &'a Document, definition: Handle) -> Result<Self, &'static str> {
+impl Graph {
+    pub(super) fn new(doc: &Document, definition: Handle) -> Result<Self, &'static str> {
         let parameters = all_parameters(doc, definition);
         let index = frame_index(doc, definition, &parameters)?;
         let mut graph = Self {
@@ -137,14 +138,26 @@ impl<'a> Graph<'a> {
                 continue;
             }
             let mut targets = BTreeMap::<Handle, Part>::new();
-            for handle in &action.dependencies {
-                if let Some((parameter, id, part)) = index.get(handle) {
-                    if *id != source_id || *parameter == *handle {
-                        let entry = targets.entry(*parameter).or_insert(*part);
-                        *entry = entry.union(*part);
+            if kind == Kind::Move {
+                for handle in &action.dependencies {
+                    if let Some((parameter, id, part)) = index.get(handle) {
+                        if *id != source_id || *parameter == *handle {
+                            let entry = targets.entry(*parameter).or_insert(*part);
+                            *entry = entry.union(*part);
+                        }
                     }
                 }
             }
+            let ObjectType::DynamicBlock(object) = &doc.objects[&handle] else {
+                unreachable!()
+            };
+            // A Stretch action's secondary (`codes`) bindings transport the
+            // listed frame points (0 = base, 1 = end) of another parameter
+            // by this action's delta, like a Move link onto that parameter.
+            let (connections, offsets) = match &object.data {
+                DynamicBlockData::MoveAction(a) => (a.connections.clone(), a.offsets.clone()),
+                _ => continue,
+            };
             if targets.is_empty() {
                 continue;
             }
@@ -152,12 +165,6 @@ impl<'a> Graph<'a> {
                 .iter()
                 .find(|p| p.id == source_id)
                 .ok_or("An action has an unsupported parameter binding.")?;
-            let ObjectType::DynamicBlock(object) = &doc.objects[&handle] else {
-                unreachable!()
-            };
-            let DynamicBlockData::MoveAction(action) = &object.data else {
-                unreachable!()
-            };
             for p in std::iter::once(source).chain(
                 targets
                     .keys()
@@ -188,7 +195,8 @@ impl<'a> Graph<'a> {
                     .push(Link {
                         target,
                         part,
-                        action,
+                        connections: connections.clone(),
+                        offsets: offsets.clone(),
                     });
             }
         }
@@ -198,9 +206,9 @@ impl<'a> Graph<'a> {
             .map(|h| (*h, 0usize))
             .collect::<BTreeMap<_, _>>();
         let mut adjacent: BTreeMap<Handle, Vec<Handle>> = BTreeMap::new();
-        for (source, target) in edges {
-            *indegree.get_mut(&target).unwrap() += 1;
-            adjacent.entry(source).or_default().push(target);
+        for (source, target) in &edges {
+            *indegree.get_mut(target).unwrap() += 1;
+            adjacent.entry(*source).or_default().push(*target);
         }
         let mut ready = indegree
             .iter()
@@ -379,15 +387,15 @@ impl<'a> Graph<'a> {
     }
 
     fn propagate(
-        node: &Node<'_>,
+        node: &Node,
         frame: ParameterFrame,
         incoming: &mut BTreeMap<Handle, Offset>,
     ) -> Result<(), &'static str> {
         let p = &node.parameter;
         for link in &node.links {
-            let delta = action_move_delta(p, frame.base, frame.end, &link.action.connections)
+            let delta = action_move_delta(p, frame.base, frame.end, &link.connections)
                 .ok_or("This Move action uses unsupported parameter connections.")?;
-            let delta = options::displacement(&link.action.offsets, delta)?;
+            let delta = options::displacement(&link.offsets, delta)?;
             let offset = incoming.entry(link.target).or_default();
             if link.part.base {
                 offset.base += delta;

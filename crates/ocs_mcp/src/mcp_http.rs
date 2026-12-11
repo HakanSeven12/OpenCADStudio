@@ -674,11 +674,18 @@ mod tests {
         let expired = expired_clients_queue();
         serve_connection(server, gate, &inbox, &sessions, &hub, &expired);
         drop(inbox);
-        let mut answer = String::new();
+        let mut answer = Vec::new();
         client
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        client.read_to_string(&mut answer).unwrap();
+        // Windows can report the server's close as a reset after the whole
+        // answer has arrived; the answer is what the tests check.
+        match client.read_to_end(&mut answer) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset && !answer.is_empty() => {}
+            Err(e) => panic!("reading the answer: {e}"),
+        }
+        let answer = String::from_utf8(answer).unwrap();
         (answer, loop_thread.join().unwrap())
     }
 

@@ -23,6 +23,7 @@ The source measures (size, robustness, process-wide state) read the root package
 ### Robustness
 
 - <a id="robustness"></a>**unwrap/expect/panic!** in production code (comments, strings and test code are skipped). A panic closes the app; returning an error lets the user recover. Counted separately for the `io` module (`crates/ocs_io/src/io`), where file import and export run on input the app does not control.
+- <a id="direct-file-reads"></a>**Direct file reads**: calls to `fs::read`, `fs::read_to_string`, `File::open`, `image::open`, `ImageReader::open` and `Mmap::map` in production code (comments, strings and test code are skipped; `std::fs::read` counts as `fs::read`). A read on the UI thread stops the window for as long as the read takes (a large file, a slow network drive), and a panic in it closes the app. Read a user's file on a worker with `background_task` (`src/app/update/file/mod.rs`) instead. The count cannot tell which thread a call runs on, so a new read is not always wrong: the pull request summary lists each new one so that the author and the reviewer decide (discussion #3426).
 - **unsafe without a SAFETY note**: an `unsafe` block needs a `// SAFETY:` comment on its line or directly above it; an `unsafe fn` or `unsafe impl` needs `SAFETY:` or a `# Safety` doc section directly above it (attributes in between are fine). These follow clippy's `undocumented_unsafe_blocks` and `missing_safety_doc`.
 
 ### Hygiene

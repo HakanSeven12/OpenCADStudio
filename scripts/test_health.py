@@ -550,6 +550,63 @@ def lcov(records):
     return "\n".join(out) + "\n"
 
 
+class DirectFileReads(unittest.TestCase):
+    def test_counts_each_read_call_in_production_code(self):
+        v, d = health.measure_source(tree({"app/a.rs": textwrap.dedent("""\
+            fn f(p: &Path) {
+                let a = std::fs::read(p);
+                let b = fs::read_to_string(p);
+                let c = std::fs::File::open(p);
+                let d = image::open(p);
+                let e = ImageReader::open(p);
+                let f = unsafe { Mmap::map(&c) };
+                let g = fs :: read (p);
+                let h = fs::read_dir(p);
+                let i = fs::read_link(p);
+                let j = OpenOptions::new().read(true).open(p);
+                let k = fs::write(p, b"x");
+            }
+            """)}))
+        self.assertEqual(v["direct_file_reads"], 7)
+        self.assertEqual([x["line"] for x in d["direct_file_reads"]], [2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(d["direct_file_reads"][0], {"file": "src/app/a.rs", "line": 2, "text": "let a = std::fs::read(p);"})
+
+    def test_skips_comments_strings_and_test_code(self):
+        v = values({
+            "app/a.rs": '// fs::read(p)\nconst S: &str = "File::open(p)";\n/// image::open(p)\nfn f() {}\n',
+            "app/tests.rs": "fn t() { fs::read(p); }\n",
+            "app/b.rs": "#[cfg(test)]\nmod t { fn x() { File::open(p); } }\n",
+        })
+        self.assertEqual(v["direct_file_reads"], 0)
+
+    def test_a_new_read_is_listed_and_a_removed_one_thanked(self):
+        base = tree({"app/a.rs": "fn f() {\n    fs::read(p);\n}\n"})
+        head = tree({"app/a.rs": "fn f() {\n    fs::read(p);\n}\nfn g() {\n    File::open(q);\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("**Made worse**", out)
+        self.assertIn("direct file reads (fs::read, File::open, ...): 1 → 2", out)
+        self.assertIn("New direct file reads (1)", out)
+        self.assertIn("- `src/app/a.rs:5`", out)
+        self.assertNotIn("`src/app/a.rs:2`", out)
+        _, out = run_in(base, ["diff", str(head), "--markdown"])
+        self.assertIn("Thank you: this pull request improves", out)
+        self.assertIn("direct file reads (fs::read, File::open, ...): 2 → 1", out)
+        self.assertNotIn("New direct file reads", out)
+
+    def test_a_moved_read_is_not_new(self):
+        base = tree({"app/a.rs": "fn f() {\n    fs::read(p);\n}\n"})
+        head = tree({"app/a.rs": "\n\nfn f() {\n    fs::read(p);\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("No change to the source measures.", out)
+        self.assertNotIn("New direct file reads", out)
+
+    def test_annotation_in_github_actions(self):
+        base = tree({"app/a.rs": "fn f() {}\n"})
+        head = tree({"app/a.rs": "fn f() {}\nfn g() { std::fs::read_to_string(p); }\n"})
+        _, out = run_in(head, ["diff", str(base)], github_actions=True)
+        self.assertIn("::warning file=src/app/a.rs,line=2,title=Direct file read::", out)
+
+
 class Coverage(unittest.TestCase):
     cfg = {"layers": {0, 1, 2, 3, 4}, "exclude": ["src/perf.rs"]}
 

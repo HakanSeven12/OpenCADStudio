@@ -1255,9 +1255,8 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
 }
 
 /// The Summary page: every setting in groups (Information, then Design or
-/// Marker), each group folding, the row picked spelled out below.
-/// The Summary page: its fixed head (the buttons and the picked row's
-/// note) and its table.
+/// Marker), each group folding; returns its fixed head (the buttons and the
+/// picked row's note) and its table.
 fn summary_page<'a>(state: &'a StyleEditWindow, d: &'a StyleDesign) -> (Element<'a, Message>, Element<'a, Message>) {
     let fp = Length::FillPortion;
     let yes = |b: bool| if b { t!("True").into_owned() } else { t!("False").into_owned() };

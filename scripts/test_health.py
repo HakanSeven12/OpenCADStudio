@@ -880,5 +880,53 @@ class Page(unittest.TestCase):
         self.assertTrue(set(health.SOURCE_MEASURES) <= ids)
 
 
+class StringArms(unittest.TestCase):
+    ARMS = textwrap.dedent("""\
+        fn f(cmd: &str, x: u8) -> u8 {
+            match cmd {
+                "ZOOM" | "Z" => 1,
+                "PAN"
+                | "P" => 2,
+                "REGEN" if x > 0 => 3,
+                _ => 0,
+            }
+        }
+        fn g() -> &'static str {
+            // "COMMENT" => 9,
+            let s = "\\"QUOTED\\" => 9";
+            "TEXT"
+        }
+        #[cfg(test)]
+        mod tests {
+            fn t(c: &str) -> u8 {
+                match c {
+                    "TEST" => 1,
+                    _ => 0,
+                }
+            }
+        }
+        """)
+
+    def test_string_arms_are_counted_in_the_command_dispatch_only(self):
+        v, d = health.measure_source(tree({
+            "app/commands/a.rs": self.ARMS,
+            "app/other.rs": "fn h(c: &str) -> u8 {\n    match c {\n        \"ELSEWHERE\" => 1,\n        _ => 0,\n    }\n}\n",
+        }))
+        self.assertEqual(v["string_arms"], 3)
+        self.assertEqual([(x["file"], x["line"]) for x in d["string_arms"]],
+                         [("src/app/commands/a.rs", 3), ("src/app/commands/a.rs", 5), ("src/app/commands/a.rs", 6)])
+
+    def test_a_new_string_arm_is_listed_and_a_removed_one_thanked(self):
+        base = tree({"app/commands/a.rs": "fn f(c: &str) -> u8 {\n    match c {\n        \"A\" => 1,\n        _ => 0,\n    }\n}\n"})
+        head = tree({"app/commands/a.rs": "fn f(c: &str) -> u8 {\n    match c {\n        \"A\" => 1,\n        \"B\" => 2,\n        _ => 0,\n    }\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("string match arms in src/app/commands: 1 → 2", out)
+        self.assertIn("New string match arms in src/app/commands (1)", out)
+        self.assertIn("- `src/app/commands/a.rs:4`", out)
+        _, out = run_in(base, ["diff", str(head), "--markdown"])
+        self.assertIn("Thank you: this pull request improves", out)
+        self.assertIn("string match arms in src/app/commands: 2 → 1", out)
+
+
 if __name__ == "__main__":
     unittest.main()

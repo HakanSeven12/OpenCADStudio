@@ -571,6 +571,143 @@ mod tests {
             Value::Int(1)
         );
     }
+
+    #[test]
+    fn group6_cad_and_dcl_parity_fixes() {
+        let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+        {
+            let mut br = mock.lock().unwrap();
+            br.tables.insert(
+                "LAYER".to_string(),
+                vec![
+                    vec![(0, DxfValue::Str("LAYER".into())), (2, DxfValue::Str("0".into()))],
+                    vec![(0, DxfValue::Str("LAYER".into())), (2, DxfValue::Str("L1".into()))],
+                    vec![(0, DxfValue::Str("LAYER".into())), (2, DxfValue::Str("L2".into()))],
+                ],
+            );
+            br.system_variables.insert("ANGBASE".to_string(), DxfValue::Real(std::f64::consts::FRAC_PI_2));
+            br.system_variables.insert("ANGDIR".to_string(), DxfValue::Int(1));
+        }
+        let mut env = create_cad_env(mock.clone());
+
+        // M-16: tblsearch 3rd arg setnext advances tblnext cursor
+        let next_layer = eval_str(
+            r#"(progn (tblsearch "LAYER" "L1" T) (cdr (assoc 2 (tblnext "LAYER"))))"#,
+            &mut env,
+        )
+        .unwrap();
+        assert_eq!(next_layer, Value::Str("L2".into()));
+
+        // M-17: command full float precision for fine floats
+        eval_str(r#"(command "_.CIRCLE" '(0 0) 0.00001)"#, &mut env).unwrap();
+        assert_eq!(
+            mock.lock().unwrap().executed_commands.last().unwrap(),
+            "_.CIRCLE 0.0000,0.0000 0.00001"
+        );
+
+        // M-19 & M-14: vlax-tmatrix returns 2D Variant(8197) and TransformBy unwraps it; ssname/vla-item validate indices
+        let code = r#"
+            (setq tm (vlax-tmatrix '((1 0 0 5) (0 1 0 6) (0 0 1 0) (0 0 0 1))))
+            (setq sa (vlax-variant-value tm))
+            (setq line_h (entmakex '((0 . "LINE") (10 0 0 0) (11 1 0 0))))
+            (setq vobj (vlax-ename->vla-object line_h))
+            (vla-TransformBy vobj tm)
+            (setq ss (ssget "X"))
+            (list (vlax-variant-type tm) (vlax-safearray-get-u-bound sa 1) (ssname ss -1) (ssname ss 1e30))
+        "#;
+        let res = eval_str(code, &mut env).unwrap().to_vec().unwrap();
+        assert_eq!(
+            res,
+            vec![Value::Int(8197), Value::Int(3), Value::Nil, Value::Nil]
+        );
+        let line_dxf = eval_str("(cdr (assoc 10 (entget line_h)))", &mut env).unwrap().to_vec().unwrap();
+        assert_eq!(line_dxf, vec![Value::Real(5.0), Value::Real(6.0), Value::Real(0.0)]);
+        assert!(eval_str("(vla-Item (vla-get-ModelSpace (vla-get-ActiveDocument (vlax-get-acad-object))) -1)", &mut env).is_err());
+
+        // M-20: getangle honors ANGBASE & ANGDIR; getorient ignores them (MockCadBridge::get_point returns [10,20,0])
+        let raw_ang = 20.0_f64.atan2(10.0).rem_euclid(std::f64::consts::TAU);
+        let expected_ga = (std::f64::consts::FRAC_PI_2 - 20.0_f64.atan2(10.0)).rem_euclid(std::f64::consts::TAU);
+        let ga = match eval_str("(getangle '(0.0 0.0 0.0))", &mut env).unwrap() {
+            Value::Real(r) => r,
+            other => panic!("expected Real, got {other}"),
+        };
+        assert!((ga - expected_ga).abs() < 1e-9, "got {ga}, expected {expected_ga}");
+        let go = match eval_str("(getorient '(0.0 0.0 0.0))", &mut env).unwrap() {
+            Value::Real(r) => r,
+            other => panic!("expected Real, got {other}"),
+        };
+        assert!((go - raw_ang).abs() < 1e-9, "getorient should ignore ANGBASE/ANGDIR, got {go}, expected {raw_ang}");
+
+        // M-18: vlax-curve-* on RAY and XLINE
+        let ray_res = eval_str(
+            r#"
+            (setq r (entmakex '((0 . "RAY") (10 1.0 2.0 0.0) (11 3.0 4.0 0.0))))
+            (setq x (entmakex '((0 . "XLINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+            (list
+              (vlax-curve-getPointAtParam r 5.0)
+              (vlax-curve-getFirstDeriv r 1.0)
+              (vlax-curve-getPointAtParam x -3.0)
+              (vlax-curve-getClosestPointTo r '(0.0 0.0 0.0)))
+            "#,
+            &mut env,
+        )
+        .unwrap()
+        .to_vec()
+        .unwrap();
+        assert_eq!(
+            ray_res[0].to_vec().unwrap(),
+            vec![Value::Real(4.0), Value::Real(6.0), Value::Real(0.0)]
+        );
+        assert_eq!(
+            ray_res[1].to_vec().unwrap(),
+            vec![Value::Real(0.6), Value::Real(0.8), Value::Real(0.0)]
+        );
+        assert_eq!(
+            ray_res[2].to_vec().unwrap(),
+            vec![Value::Real(-3.0), Value::Real(0.0), Value::Real(0.0)]
+        );
+        assert_eq!(
+            ray_res[3].to_vec().unwrap(),
+            vec![Value::Real(1.0), Value::Real(2.0), Value::Real(0.0)]
+        );
+
+        // M-22: dxf handle groups 330..=369, i16 check, numeric-only points
+        let lisp_rec = dxf::dxf_to_lisp(&[(345, DxfValue::Handle(0x55)), (365, DxfValue::Handle(0x66))]);
+        assert_eq!(
+            lisp_rec.to_vec().unwrap(),
+            vec![
+                Value::cons(Value::Int(345), Value::Ename(0x55)),
+                Value::cons(Value::Int(365), Value::Ename(0x66)),
+            ]
+        );
+        assert!(dxf::lisp_to_dxf(&eval_str("'((100000 . 1))", &mut env).unwrap()).is_err());
+        let non_num_pt = dxf::lisp_to_dxf(&eval_str(r#"'((10 "bad" "pt"))"#, &mut env).unwrap()).unwrap();
+        assert!(!matches!(non_num_pt[0].1, DxfValue::Point(_)));
+
+        // L-01 & M-15: DCL adjacent strings & set_tile return value
+        let parsed_dcl = crate::dcl::parser::parse_dcl_str(
+            r#"d : dialog { label = "Hello " "DCL"; : edit_box { key = "eb"; } ok_only; }"#,
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            parsed_dcl.definitions[0].attrs[0].1,
+            crate::dcl::parser::DclValue::Str("Hello DCL".into())
+        );
+
+        // M-21: reactors register without leak and reset CURRENT after callback error
+        let r_res = eval_str(
+            r#"
+            (defun bad-cb (r d) (error "boom"))
+            (setq rx (vlr-command-reactor nil '((:vlr-commandWillStart . bad-cb))))
+            (vlr-type rx)
+            "#,
+            &mut env,
+        )
+        .unwrap();
+        assert_eq!(r_res, Value::Sym(lisp_core::Symbol::new(":VLR-COMMAND-REACTOR")));
+    }
 }
 
 

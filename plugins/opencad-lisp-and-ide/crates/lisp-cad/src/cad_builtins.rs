@@ -49,6 +49,18 @@ fn parse_point_list(val: &Value) -> Option<Vec<[f64; 3]>> {
     Some(pts)
 }
 
+fn format_command_real(r: f64) -> String {
+    if !r.is_finite() {
+        return r.to_string();
+    }
+    let s4 = format!("{:.4}", r);
+    if s4.parse::<f64>().ok() == Some(r) {
+        s4
+    } else {
+        r.to_string()
+    }
+}
+
 fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<String> {
     let mut tokens = Vec::new();
     for arg in args {
@@ -61,7 +73,7 @@ fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<S
                 }
             }
             Value::Int(n) => tokens.push(n.to_string()),
-            Value::Real(r) => tokens.push(format!("{:.4}", r)),
+            Value::Real(r) => tokens.push(format_command_real(*r)),
             Value::Sym(s) => tokens.push(s.to_string()),
             Value::Cons(_) => {
                 if let Some(items) = arg.to_vec() {
@@ -72,8 +84,8 @@ fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<S
                         let formatted: Vec<String> = items
                             .iter()
                             .map(|c| match c {
-                                Value::Real(r) => format!("{:.4}", r),
-                                Value::Int(n) => format!("{:.4}", *n as f64),
+                                Value::Real(r) => format_command_real(*r),
+                                Value::Int(n) => format_command_real(*n as f64),
                                 other => other.to_string(),
                             })
                             .collect();
@@ -581,8 +593,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         if !is_symbol_table(tbl_name) {
             return Err(bad_table_args(&args[0], args.get(1)));
         }
-        let br = b.lock().unwrap_or_else(|e| e.into_inner());
-        match br.tbl_search(tbl_name, sym_name) {
+        let set_next = args.get(2).is_some_and(|v| !v.is_nil());
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        match br.tbl_search_setnext(tbl_name, sym_name, set_next) {
             Some(records) => Ok(crate::dxf::dxf_to_lisp(&records)),
             None => Ok(Value::Nil),
         }
@@ -822,16 +835,33 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "pickset", actual: other.to_string() }),
         };
         // As in the reference, a real index is cut to its whole part, and a
-        // negative one names no entity.
+        // negative one names no entity; non-finite floats are rejected.
         let idx = match &args[1] {
-            Value::Int(n) => *n as f64,
-            Value::Real(r) => r.trunc(),
+            Value::Int(n) => {
+                if *n < 0 {
+                    return Ok(Value::Nil);
+                }
+                usize::try_from(*n).ok()
+            }
+            Value::Real(r) => {
+                if !r.is_finite() {
+                    return Err(LispError::Eval(format!("bad argument value: non-finite index {r}")));
+                }
+                let t = r.trunc();
+                if t < 0.0 {
+                    return Ok(Value::Nil);
+                }
+                if t >= usize::MAX as f64 {
+                    None
+                } else {
+                    Some(t as usize)
+                }
+            }
             other => return Err(LispError::TypeError { expected: "number index", actual: other.to_string() }),
         };
-        if idx < 0.0 {
+        let Some(idx) = idx else {
             return Ok(Value::Nil);
-        }
-        let idx = idx as usize;
+        };
 
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.ss_name(ss, idx) {
@@ -1083,13 +1113,27 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
 
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let angbase = match br.get_var("ANGBASE") {
+            Ok(DxfValue::Real(r)) if r.is_finite() => r,
+            Ok(DxfValue::Int(n)) => n as f64,
+            _ => 0.0,
+        };
+        let angdir = match br.get_var("ANGDIR") {
+            Ok(DxfValue::Int(n)) => n,
+            Ok(DxfValue::Real(r)) => r as i64,
+            _ => 0,
+        };
         match br.get_point(base_pt, prompt).map_err(LispError::Cad)? {
             Some(pt) => {
                 let origin = base_pt.unwrap_or([0.0, 0.0, 0.0]);
                 let dx = pt[0] - origin[0];
                 let dy = pt[1] - origin[1];
-                let mut ang = dy.atan2(dx);
-                if ang < 0.0 { ang += 2.0 * std::f64::consts::PI; }
+                let raw = dy.atan2(dx);
+                let ang = if angdir != 0 {
+                    (angbase - raw).rem_euclid(std::f64::consts::TAU)
+                } else {
+                    (raw - angbase).rem_euclid(std::f64::consts::TAU)
+                };
                 Ok(Value::Real(ang))
             }
             None => Ok(Value::Nil),
@@ -1122,8 +1166,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 let origin = base_pt.unwrap_or([0.0, 0.0, 0.0]);
                 let dx = pt[0] - origin[0];
                 let dy = pt[1] - origin[1];
-                let mut ang = dy.atan2(dx);
-                if ang < 0.0 { ang += 2.0 * std::f64::consts::PI; }
+                let ang = dy.atan2(dx).rem_euclid(std::f64::consts::TAU);
                 Ok(Value::Real(ang))
             }
             None => Ok(Value::Nil),
@@ -2651,18 +2694,21 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             return Err(LispError::WrongArgCount { expected: "1 (4x4-list)", actual: args.len() });
         }
         let mat = parse_4x4_matrix(&args[0])?;
-        let rows: Vec<Value> = mat
-            .iter()
-            .map(|r| {
-                Value::from_slice(&[
-                    Value::Real(r[0]),
-                    Value::Real(r[1]),
-                    Value::Real(r[2]),
-                    Value::Real(r[3]),
-                ])
-            })
-            .collect();
-        Ok(Value::from_slice(&rows))
+        let mut flat = Vec::with_capacity(16);
+        for row in &mat {
+            for &cell in row {
+                flat.push(Value::Real(cell));
+            }
+        }
+        let arr = Value::SafeArray(std::rc::Rc::new(lisp_core::SafeArray {
+            vt: 5,
+            bounds: vec![(0, 3), (0, 3)],
+            items: std::cell::RefCell::new(flat),
+        }));
+        Ok(Value::Variant(std::rc::Rc::new(lisp_core::Variant {
+            vt: 8197,
+            value: arr,
+        })))
     });
 
     // ── 12. Textbox, File Dialog, Registry, Express Helpers & Dictionaries ─────
@@ -3472,7 +3518,10 @@ fn collect_osnap_candidates(
                         pts.push(crate::curve::curve_closest_point_to(&info, query));
                     }
                 }
-                crate::curve::CurveGeometry::Empty | crate::curve::CurveGeometry::Parametric(_) => {}
+                crate::curve::CurveGeometry::Empty
+                | crate::curve::CurveGeometry::Parametric(_)
+                | crate::curve::CurveGeometry::Ray { .. }
+                | crate::curve::CurveGeometry::XLine { .. } => {}
             }
         }
         _ => {}

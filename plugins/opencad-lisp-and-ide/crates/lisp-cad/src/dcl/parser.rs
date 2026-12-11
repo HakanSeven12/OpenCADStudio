@@ -135,7 +135,18 @@ impl<'a> Parser<'a> {
             Some(Token {
                 kind: TokenKind::Str(s),
                 ..
-            }) => Ok(DclValue::Str(s.clone())),
+            }) => {
+                let mut combined = s.clone();
+                while let Some(Token {
+                    kind: TokenKind::Str(next),
+                    ..
+                }) = self.peek()
+                {
+                    combined.push_str(next);
+                    self.bump();
+                }
+                Ok(DclValue::Str(combined))
+            }
             Some(Token {
                 kind: TokenKind::Int(i),
                 ..

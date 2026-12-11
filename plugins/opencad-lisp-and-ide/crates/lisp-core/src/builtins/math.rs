@@ -14,7 +14,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         sum_real += *n as f64;
                     } else {
-                        sum_int = sum_int.wrapping_add(*n);
+                        sum_int = wrap32(sum_int.wrapping_add(*n));
                     }
                 }
                 Value::Real(r) => {
@@ -46,7 +46,7 @@ pub fn register(env: &mut Env) {
 
         let mut is_real = false;
         let mut acc_int = match &args[0] {
-            Value::Int(n) => *n,
+            Value::Int(n) => wrap32(*n),
             Value::Real(_r) => { is_real = true; 0 },
             other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         };
@@ -61,7 +61,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         acc_real -= *n as f64;
                     } else {
-                        acc_int = acc_int.wrapping_sub(*n);
+                        acc_int = wrap32(acc_int.wrapping_sub(*n));
                     }
                 }
                 Value::Real(r) => {
@@ -93,7 +93,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         prod_real *= *n as f64;
                     } else {
-                        prod_int = prod_int.wrapping_mul(*n);
+                        prod_int = wrap32(prod_int.wrapping_mul(*n));
                     }
                 }
                 Value::Real(r) => {
@@ -118,14 +118,15 @@ pub fn register(env: &mut Env) {
         }
         if args.len() == 1 {
             return match &args[0] {
-                n @ (Value::Int(_) | Value::Real(_)) => Ok(n.clone()),
+                Value::Int(n) => Ok(Value::Int(wrap32(*n))),
+                n @ Value::Real(_) => Ok(n.clone()),
                 other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
             };
         }
 
         let mut is_real = false;
         let mut acc_int = match &args[0] {
-            Value::Int(n) => *n,
+            Value::Int(n) => wrap32(*n),
             Value::Real(_r) => { is_real = true; 0 },
             other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         };
@@ -142,7 +143,7 @@ pub fn register(env: &mut Env) {
                     if is_real {
                         acc_real /= *n as f64;
                     } else {
-                        acc_int = acc_int.wrapping_div(*n);
+                        acc_int = wrap32(acc_int.wrapping_div(*n));
                     }
                 }
                 Value::Real(r) => {
@@ -222,14 +223,15 @@ pub fn register(env: &mut Env) {
     env.def_subr("REM", |args, _| {
         let Some(first) = args.first() else { return Ok(Value::Int(0)) };
         let mut acc = match first {
-            n @ (Value::Int(_) | Value::Real(_)) => n.clone(),
+            Value::Int(n) => Value::Int(wrap32(*n)),
+            Value::Real(r) => Value::Real(*r),
             other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         };
         for arg in &args[1..] {
             acc = match (&acc, arg) {
                 (Value::Int(a), Value::Int(b)) => {
                     if *b == 0 { return Err(LispError::DivisionByZero); }
-                    Value::Int(a.wrapping_rem(*b))
+                    Value::Int(wrap32(a.wrapping_rem(*b)))
                 }
                 (a, b) => {
                     let af = to_float(a)?;

@@ -227,7 +227,7 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Int(n) => if *n == 0 { Ok(Value::T) } else { Ok(Value::Nil) },
-            Value::Real(r) => if r.abs() < 1e-12 { Ok(Value::T) } else { Ok(Value::Nil) },
+            Value::Real(r) => if *r == 0.0 { Ok(Value::T) } else { Ok(Value::Nil) },
             other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
         }
     });
@@ -300,9 +300,9 @@ fn values_eq_op(a: &Value, b: &Value) -> bool {
             (Value::Nil, Value::Nil) => true,
             (Value::T, Value::T) => true,
             (Value::Int(x), Value::Int(y)) => x == y,
-            (Value::Real(x), Value::Real(y)) => (x - y).abs() <= 1e-12,
-            (Value::Int(x), Value::Real(y)) => ((*x as f64) - y).abs() <= 1e-12,
-            (Value::Real(x), Value::Int(y)) => (x - (*y as f64)).abs() <= 1e-12,
+            (Value::Real(x), Value::Real(y)) => x == y,
+            (Value::Int(x), Value::Real(y)) => (*x as f64) == *y,
+            (Value::Real(x), Value::Int(y)) => *x == (*y as f64),
             (Value::Str(x), Value::Str(y)) => x == y,
             (Value::Sym(x), Value::Sym(y)) => x == y,
             (Value::Ename(x), Value::Ename(y)) => x == y,

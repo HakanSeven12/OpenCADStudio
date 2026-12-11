@@ -7528,6 +7528,51 @@ impl CadBridge for OpenCadRustBridge {
         })
     }
 
+    fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
+        let found = self.tbl_search(table, symbol);
+        if set_next && found.is_some() {
+            let tbl_upper = table.to_ascii_uppercase();
+            let sym = symbol.to_string();
+            let registered = &self.registered_apps;
+            let pos = crate::context::with_host(|h| {
+                let doc = h.document();
+                match tbl_upper.as_str() {
+                    "LAYER" => doc.layers.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "LTYPE" => doc
+                        .line_types
+                        .iter()
+                        .filter(|lt| !lt.name.eq_ignore_ascii_case("ByBlock") && !lt.name.eq_ignore_ascii_case("ByLayer"))
+                        .position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "STYLE" => doc.text_styles.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "BLOCK" => doc
+                        .block_records
+                        .iter()
+                        .filter(|b| !is_layout_block(&b.name))
+                        .position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "DIMSTYLE" => doc.dim_styles.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "APPID" => {
+                        let pending = registered.iter().filter(|n| !doc.app_ids.contains(n));
+                        doc.app_ids
+                            .iter()
+                            .map(|a| a.name.as_str())
+                            .chain(pending.map(|s| s.as_str()))
+                            .position(|n| n.eq_ignore_ascii_case(&sym))
+                    }
+                    "VIEW" => doc.views.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "VPORT" => doc.vports.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "UCS" => doc.ucss.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    _ => None,
+                }
+            })
+            .ok()
+            .flatten();
+            if let Some(idx) = pos {
+                self.table_cursors.insert(tbl_upper, idx + 1);
+            }
+        }
+        found
+    }
+
     fn tbl_next(&mut self, table: &str, rewind: bool) -> Option<Vec<(i16, DxfValue)>> {
         self.flush_host_writes_now();
         let tbl_upper = table.to_ascii_uppercase();

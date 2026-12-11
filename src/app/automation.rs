@@ -2442,6 +2442,8 @@ impl OpenCADStudio {
         // `task` already deferred goes on at once (#3650).
         let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
         self.on_plugin_frame_drawn();
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = iced::Task::batch([task, self.take_plugin_embed_picture_tasks()]);
         let driven = self.drive_headless_task_to_end(task);
         self.plugins.plugin_frame_pass = pass;
         driven

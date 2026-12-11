@@ -304,25 +304,42 @@ impl<'a> HostSession<'a> {
                 if layer.as_ref().is_some_and(|name| name.trim().is_empty()) {
                     return Err("layer name is empty".into());
                 }
-                let picture =
-                    crate::io::ole_embed::EmbeddedImage::from_file(std::path::Path::new(&path))
-                        .map_err(|error| format!("cannot read the picture {path:?}: {error}"))?;
-                let (upper_left, lower_right) = crate::io::ole_embed::corners_from_placement(
-                    document::types::Vector3::new(origin[0], origin[1], origin[2]),
-                    width,
-                    picture.aspect(),
-                );
-                let mut frame =
-                    crate::io::ole_embed::build_embedded_ole(&picture, upper_left, lower_right);
-                if let Some(layer) = layer {
-                    frame.common.layer = layer;
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = path;
+                    return Err("embedding picture files by path is not supported on the web".into());
                 }
-                self.push_undo("Embed picture");
-                let handle = self.add_entity(EntityType::Ole2Frame(Box::new(frame)));
-                if handle.is_null() {
-                    return Err("the picture frame could not be added".into());
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let (upper_left, lower_right) = crate::io::ole_embed::corners_from_placement(
+                        document::types::Vector3::new(origin[0], origin[1], origin[2]),
+                        width,
+                        1.0,
+                    );
+                    let mut frame =
+                        crate::io::ole_embed::build_placeholder_ole(upper_left, lower_right);
+                    if let Some(layer) = layer {
+                        frame.common.layer = layer;
+                    }
+                    self.push_undo("Embed picture");
+                    let handle = self.add_entity(EntityType::Ole2Frame(Box::new(frame)));
+                    if handle.is_null() {
+                        return Err("the picture frame could not be added".into());
+                    }
+                    self.app.plugins.pending_embed_pictures.push(
+                        crate::app::PendingPluginEmbedPicture {
+                            tab_id: self.app.tabs[self.tab].id,
+                            generation: self.app.tabs[self.tab].document_generation,
+                            handle,
+                            path,
+                            origin,
+                            width,
+                            placeholder_upper_left: upper_left,
+                            placeholder_lower_right: lower_right,
+                        },
+                    );
+                    Ok(handle)
                 }
-                Ok(handle)
             }
             SolidOperation::Boolean {
                 first,

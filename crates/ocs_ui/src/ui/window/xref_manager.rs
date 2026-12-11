@@ -2733,6 +2733,8 @@ mod tests {
 pub struct XrefUi {
     /// Working copy of the Attach External Reference dialog; None while closed.
     pub xref_attach: Option<crate::ui::window::xref_attach::XrefAttachState>,
+    /// What the Attach dialog opens with: the choices of its last Apply.
+    pub xref_attach_defaults: Option<crate::ui::window::xref_attach::XrefAttachDefaults>,
     /// Reference-table column currently being width-resized (column index),
     /// with the last pointer position. Mirrors the Layers Name-column drag.
     pub xref_col_drag: Option<usize>,

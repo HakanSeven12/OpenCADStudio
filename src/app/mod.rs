@@ -3267,6 +3267,7 @@ impl OpenCADStudio {
             ifc_inspections:Default::default(),
             xref_ui: Box::new(XrefUi {
                 xref_attach: None,
+                xref_attach_defaults: None,
                 xref_manager: Default::default(),
                 ifc_method_review: None,
                 xref_col_drag: None,

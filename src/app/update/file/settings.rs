@@ -154,6 +154,7 @@ impl OpenCADStudio {
             block_recent: self.block_dialogs.block_palette.recent.clone(),
             block_favorites: self.block_dialogs.block_palette.favorites.clone(),
             block_libraries: self.block_dialogs.block_palette.libraries.clone(),
+            xref_attach: self.xref_ui.xref_attach_defaults.clone(),
             block_palette_view: self.block_dialogs.block_palette.view as u8,
             block_palette_tab: self.block_dialogs.block_palette.tab.index(),
             block_library_folder: self
@@ -422,6 +423,7 @@ impl OpenCADStudio {
         self.block_dialogs.block_palette.recent = s.block_recent.clone();
         self.block_dialogs.block_palette.favorites = s.block_favorites.clone();
         self.block_dialogs.block_palette.libraries = s.block_libraries.clone();
+        self.xref_ui.xref_attach_defaults = s.xref_attach.clone();
         self.block_dialogs.block_palette.view =
             crate::ui::window::block_palette::ViewMode::from_u8(s.block_palette_view);
         self.block_dialogs.block_palette.tab =

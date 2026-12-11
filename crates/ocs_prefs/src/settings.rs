@@ -771,6 +771,9 @@ pub struct UserSettings {
     /// Blocks palette: library folders or drawings, last used first.
     #[serde(default)]
     pub block_libraries: Vec<String>,
+    /// The Attach External Reference dialog's choices at its last Apply.
+    #[serde(default)]
+    pub xref_attach: Option<crate::ui::window::xref_attach::XrefAttachDefaults>,
     /// Blocks palette view: 0 extra large, 1 large, 2 medium, 3 small icons,
     /// 4 details, 5 list.
     #[serde(default = "default_block_view")]
@@ -1173,6 +1176,7 @@ impl Default for UserSettings {
             block_recent: Vec::new(),
             block_favorites: Vec::new(),
             block_libraries: Vec::new(),
+            xref_attach: None,
             block_palette_view: 1,
             block_palette_tab: 0,
             block_library_folder: String::new(),

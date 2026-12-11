@@ -663,6 +663,9 @@ impl OpenCADStudio {
             .map(|br| (br.name.clone(), br.xref_path.clone()))
             .collect();
         let mut state = XrefAttachState::new(existing);
+        if let Some(defaults) = &self.xref_ui.xref_attach_defaults {
+            state.apply_defaults(defaults);
+        }
         let task = self.load_xref_attach_file(&mut state, &path.to_string_lossy());
         self.xref_ui.xref_attach = Some(state);
         self.active_modal = Some(crate::app::ModalKind::XrefAttach);
@@ -1014,6 +1017,7 @@ impl OpenCADStudio {
                     path_type: state.path_type.0,
                     ignore_units: state.ignore_units,
                 };
+                self.xref_ui.xref_attach_defaults = Some(state.defaults());
                 self.active_modal = None;
                 let i = self.active_tab;
                 return self.start_xref_attach(i, request, placement, "XATTACH");

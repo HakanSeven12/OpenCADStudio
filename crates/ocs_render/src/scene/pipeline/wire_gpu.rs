@@ -1498,7 +1498,7 @@ impl BlockWireGpu {
         let mut emitted_segments = 0usize;
         // Definitions are resolved in order (the cache is mutable), then their
         // placements, which are independent of one another, are built across
-        // the cores before being packed in that same order.
+        // the cores. They are packed in `pack_order`'s order.
         let mut prepared: Vec<(
             bool,
             Vec<BlockRef<'_>>,
@@ -1582,13 +1582,22 @@ impl BlockWireGpu {
                 .collect()
         };
         block_mark("placed");
-        let mut tracked: Option<Vec<(document::Handle, BlockSlot)>> = track.then(Vec::new);
+        // The slots of each definition, kept in the order the definitions
+        // were first seen rather than the order they are packed in: line by
+        // line, each line copy by copy. A copy mostly lists its lines in that
+        // same order, and an in-place patch looks for each line's slot from
+        // the shape after the one it found last
+        // (`analytic_slots::plan_reference`), so the search stays short.
+        let mut tracked: Option<Vec<Vec<(document::Handle, BlockSlot)>>> =
+            track.then(|| prepared.iter().map(|_| Vec::new()).collect());
         let mut shapes: Vec<Vec<[f32; 3]>> = Vec::new();
         let mut previous: Option<BlockDraw<'_, '_>> = None;
         // Definitions packed, joined ones included: fewer batches than that
         // are drawn.
         let mut definitions = 0usize;
-        for ((mesh_edge, group, base, geometry), instances) in prepared.iter().zip(placed.iter()) {
+        for index in pack_order(&prepared, &placed) {
+            let (mesh_edge, group, base, geometry) = &prepared[index];
+            let instances = &placed[index];
             if instances.is_empty() {
                 continue;
             }
@@ -1605,13 +1614,14 @@ impl BlockWireGpu {
             previous = Some(draw);
             let landed = arena.push(geometry, instances, *mesh_edge, join);
             definitions += 1;
-            let Some(list) = tracked.as_mut() else {
+            let Some(lists) = tracked.as_mut() else {
                 continue;
             };
             let Some((chunk, first)) = landed.filter(|_| instances.len() == group.len()) else {
                 tracked = None;
                 continue;
             };
+            let list = &mut lists[index];
             let group_index = shapes.len() as u32;
             shapes.push(
                 group
@@ -1664,7 +1674,8 @@ segments={} bytes={} bytes_if_per_definition={} emitted={}",
                 emitted_segments,
             );
         }
-        let tracking = tracked.map(|slots| {
+        let tracking = tracked.map(|lists| {
+            let slots = lists.into_iter().flatten().collect();
             // One arena per chunk, in chunk order: the batches name them in turn.
             let mut buffers: Vec<wgpu::Buffer> = Vec::new();
             let mut last: Option<*const BlockArena> = None;
@@ -1703,12 +1714,14 @@ impl BlockDraw<'_, '_> {
     /// and the same placements of the same references in the same order and
     /// at the same draw depths. Lines of one block definition usually are, so
     /// a block drawn many times would otherwise cost a draw per line of its
-    /// definition in every viewport. Only neighbours join. A joined draw goes
-    /// copy by copy where separate draws went line by line. Its lines look
-    /// alike, so that only shows where copies overlap: depth still decides
-    /// which opaque line covers which, but their antialiased edges can blend
-    /// in another order. The lines of a copy share its placement record,
-    /// which an in-place move or hide writes once
+    /// definition in every viewport. Only neighbours join, and
+    /// [`pack_order`] puts next to each other the lines of one look the block
+    /// draws one after another. A joined draw goes copy by copy where
+    /// separate draws went line by line. Its lines look alike, so that only
+    /// shows where copies overlap: depth still
+    /// decides which opaque line covers which, but their antialiased edges can
+    /// blend in another order. The lines of a copy share its placement
+    /// record, which an in-place move or hide writes once
     /// (`analytic_slots::plan_reference`). That is why the base must match
     /// too: the lines of a nested block drawn from its own expansion sit
     /// elsewhere, and a placement measured from there rounds apart from one
@@ -2114,6 +2127,91 @@ pub fn new_blocks(
 /// rank keeps the difference in its placement's base depth.
 fn group_rank(group: &[BlockRef<'_>], mesh_edge: bool) -> f32 {
     group.first().map_or(0.0, |first| first.rank(mesh_edge))
+}
+
+/// The order to pack `prepared` in, `placed` holding each one's placements.
+///
+/// The definitions one set of copies draws come out of their expansion one
+/// after another, in the order of the block cache's style map, which follows
+/// neither their look nor the block's draw order. Each such stretch is packed
+/// in the block's draw order: its 3D mesh edges first, which draw at depth 0,
+/// behind its lines, then its lines by rank, those of one rank grouped by
+/// look and base. The lines of one look the block draws one after another
+/// become neighbours, which share a draw ([`BlockDraw::shares_draw_with`]),
+/// and a line the block draws between two of another look keeps its place
+/// between them. A stretch ends where the copies change, or at a line whose
+/// placements hold other depths than the stretch's first line: ranks over
+/// other depths do not compare as the depths they draw at. That order decides
+/// where depth does not: in previews drawn without it, where depths tie, and
+/// where antialiased edges or transparent lines overlap. Elsewhere depth,
+/// which every record carries, decides which line covers which.
+fn pack_order(
+    prepared: &[(
+        bool,
+        Vec<BlockRef<'_>>,
+        crate::scene::model::instance_model::RenderInstance,
+        std::sync::Arc<BlockGeometryRecords>,
+    )],
+    placed: &[Vec<BlockWireInstance>],
+) -> Vec<usize> {
+    let same_copies = |a: usize, b: usize| {
+        let ((_, group_a, ..), (_, group_b, ..)) = (&prepared[a], &prepared[b]);
+        group_a.len() == group_b.len()
+            && group_a
+                .iter()
+                .zip(group_b)
+                .all(|(x, y)| x.named().name == y.named().name)
+    };
+    // The placements' translations may differ: a nested block drawn from its
+    // own expansion measures its placements from another base.
+    let same_depths = |a: usize, b: usize| {
+        placed[a].len() == placed[b].len()
+            && placed[a]
+                .iter()
+                .zip(&placed[b])
+                .all(|(x, y)| x.depth == y.depth)
+    };
+    let mesh_edge = |index: usize| prepared[index].0;
+    // What lines of the same copies and of one rank are grouped by: what
+    // they must share to share a draw.
+    let look = |index: usize| {
+        let (_, _, base, geometry) = &prepared[index];
+        (
+            bytemuck::bytes_of(&geometry.constant),
+            base.translation.map(f64::to_bits),
+        )
+    };
+    let rank = |index: usize| {
+        let (mesh_edge, group, ..) = &prepared[index];
+        group_rank(group, *mesh_edge)
+    };
+    let mut order = Vec::with_capacity(prepared.len());
+    let mut start = 0;
+    while start < prepared.len() {
+        // A mesh edge draws at depth 0 in every copy, whatever its stretch.
+        let mut first_line = None;
+        let mut end = start;
+        while end < prepared.len() && same_copies(start, end) {
+            if !mesh_edge(end) {
+                match first_line {
+                    None => first_line = Some(end),
+                    Some(first) if !same_depths(first, end) => break,
+                    Some(_) => {}
+                }
+            }
+            end += 1;
+        }
+        let mut stretch: Vec<usize> = (start..end).collect();
+        stretch.sort_by(|&a, &b| {
+            mesh_edge(b)
+                .cmp(&mesh_edge(a))
+                .then_with(|| rank(a).total_cmp(&rank(b)))
+                .then_with(|| look(a).cmp(&look(b)))
+        });
+        order.extend(stretch);
+        start = end;
+    }
+    order
 }
 
 /// Placements and draw depths relative to the group's first instance.
@@ -2764,6 +2862,190 @@ mod block_draw_tests {
             false,
             [5.0, 0.0, 0.0]
         ));
+    }
+
+    /// Lines of reference "1", each given as (look, base, rank, placements),
+    /// as (look, base, rank) in the order `pack_order` packs them. The look
+    /// is the red channel of the colour, the base an x.
+    fn packed(lines: &[(f32, f64, f32, &[BlockWireInstance])]) -> Vec<(f32, f64, f32)> {
+        let lines: Vec<_> = lines.iter().map(|&line| (line, "1", false)).collect();
+        packed_as(&lines)
+    }
+
+    /// [`packed`] for lines each given with the reference that draws it and
+    /// whether it is a 3D mesh edge.
+    fn packed_as(
+        lines: &[((f32, f64, f32, &[BlockWireInstance]), &str, bool)],
+    ) -> Vec<(f32, f64, f32)> {
+        use crate::scene::model::instance_model::RenderInstance;
+        let wires: Vec<WireModel> = lines
+            .iter()
+            .map(|&((_, _, rank, _), reference, _)| {
+                let mut wire = line_of(reference);
+                wire.depth_override = Some(rank);
+                wire
+            })
+            .collect();
+        let prepared: Vec<_> = lines
+            .iter()
+            .zip(&wires)
+            .enumerate()
+            .map(|(source_id, (&((look, base, ..), _, mesh_edge), wire))| {
+                let geometry = super::BlockGeometryRecords {
+                    constant: constant(look),
+                    records: Vec::new(),
+                };
+                let base = RenderInstance {
+                    source_id: source_id as u64,
+                    translation: [base, 0.0, 0.0],
+                };
+                (
+                    mesh_edge,
+                    vec![BlockRef::from(wire)],
+                    base,
+                    std::sync::Arc::new(geometry),
+                )
+            })
+            .collect();
+        let placed: Vec<Vec<BlockWireInstance>> =
+            lines.iter().map(|&((.., at), ..)| at.to_vec()).collect();
+        super::pack_order(&prepared, &placed)
+            .into_iter()
+            .map(|index| {
+                let ((look, base, rank, _), ..) = lines[index];
+                (look, base, rank)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn lines_go_in_the_draw_order_of_the_block() {
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
+        // The block draws its looks in turn, and lists the line it draws
+        // last first.
+        assert_eq!(
+            packed(&[
+                (0.0, 0.0, 3.0, at),
+                (1.0, 0.0, 2.0, at),
+                (0.0, 0.0, 1.0, at),
+                (1.0, 0.0, 0.0, at),
+            ]),
+            vec![
+                (1.0, 0.0, 0.0),
+                (0.0, 0.0, 1.0),
+                (1.0, 0.0, 2.0),
+                (0.0, 0.0, 3.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_of_one_look_the_block_draws_one_after_another_are_neighbours() {
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
+        assert_eq!(
+            packed(&[
+                (0.0, 0.0, 2.0, at),
+                (1.0, 0.0, 1.0, at),
+                (0.0, 0.0, 3.0, at),
+                (1.0, 0.0, 0.0, at),
+            ]),
+            vec![
+                (1.0, 0.0, 0.0),
+                (1.0, 0.0, 1.0),
+                (0.0, 0.0, 2.0),
+                (0.0, 0.0, 3.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_of_one_rank_go_together_by_look_and_base() {
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5)];
+        assert_eq!(
+            packed(&[
+                (1.0, 0.0, 0.0, at),
+                (0.0, 0.0, 0.0, at),
+                (1.0, 5.0, 0.0, at),
+                (1.0, 0.0, 0.0, at),
+            ]),
+            vec![
+                (0.0, 0.0, 0.0),
+                (1.0, 0.0, 0.0),
+                (1.0, 0.0, 0.0),
+                (1.0, 5.0, 0.0)
+            ],
+            "the two lines that can share a draw are neighbours"
+        );
+    }
+
+    #[test]
+    fn a_line_of_other_copies_keeps_its_place() {
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5)];
+        assert_eq!(
+            packed_as(&[
+                ((1.0, 0.0, 2.0, at), "1", false),
+                ((0.0, 0.0, 1.0, at), "2", false),
+                ((1.0, 0.0, 0.0, at), "1", false),
+            ]),
+            vec![(1.0, 0.0, 2.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)],
+            "lines are only reordered among neighbours drawn by the same copies"
+        );
+    }
+
+    #[test]
+    fn a_line_whose_placements_hold_other_depths_keeps_its_place() {
+        // The second copy holds the middle line at another rank than the
+        // first copy does, and keeps the difference in its base: that line's
+        // rank no longer compares with the others' as their depths do.
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
+        let apart: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.9)];
+        assert_eq!(
+            packed(&[
+                (1.0, 0.0, 2.0, at),
+                (0.0, 0.0, 1.0, apart),
+                (1.0, 0.0, 0.0, at)
+            ]),
+            vec![(1.0, 0.0, 2.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)]
+        );
+    }
+
+    #[test]
+    fn a_line_measured_from_another_base_still_goes_in_draw_order() {
+        // A nested block drawn from its own expansion measures the same
+        // placements from another base.
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
+        let measured_apart: &[BlockWireInstance] = &[placement(-5.0, 0.5), placement(5.0, 0.5)];
+        assert_eq!(
+            packed(&[
+                (1.0, 0.0, 2.0, at),
+                (0.0, 5.0, 1.0, measured_apart),
+                (1.0, 0.0, 0.0, at)
+            ]),
+            vec![(1.0, 0.0, 0.0), (0.0, 5.0, 1.0), (1.0, 0.0, 2.0)]
+        );
+    }
+
+    #[test]
+    fn the_mesh_edges_of_a_stretch_go_first() {
+        // A 3D mesh edge draws at depth 0, behind the lines of its block:
+        // listed among them, it neither ends their stretch nor keeps its
+        // place in it.
+        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
+        let edge: &[BlockWireInstance] = &[placement(0.0, 0.0), placement(10.0, 0.0)];
+        assert_eq!(
+            packed_as(&[
+                ((1.0, 0.0, 2.0, at), "1", false),
+                ((0.5, 0.0, 0.0, edge), "1", true),
+                ((1.0, 0.0, 0.0, at), "1", false),
+                ((0.0, 0.0, 1.0, at), "1", false),
+            ]),
+            vec![
+                (0.5, 0.0, 0.0),
+                (1.0, 0.0, 0.0),
+                (0.0, 0.0, 1.0),
+                (1.0, 0.0, 2.0)
+            ]
+        );
     }
 }
 

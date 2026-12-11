@@ -1106,6 +1106,50 @@ mod tests {
         server.join().unwrap();
     }
 
+    #[test]
+    fn refresh_prunes_clients_whose_editor_is_gone() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let live_port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream
+                .write_all(b"{\"ok\":true,\"status\":\"completed\",\"document_id\":1,\"revision\":2}\n")
+                .unwrap();
+        });
+        // A port with nothing listening: bind then drop to reserve-then-free.
+        let dead_port = {
+            let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            probe.local_addr().unwrap().port()
+        };
+        let stub = |session_id: &str, port: u16| GuiClient {
+            descriptor: Descriptor {
+                session_id: session_id.into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({"document_id": 1, "revision": 1}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        let mut clients = HashMap::new();
+        clients.insert("live".to_string(), stub("live", live_port));
+        clients.insert("dead".to_string(), stub("dead", dead_port));
+        refresh_client_states(&mut clients);
+        assert!(clients.contains_key("live"), "answering editor stays");
+        assert!(!clients.contains_key("dead"), "silent editor is pruned");
+        assert_eq!(clients["live"].state["revision"], 2, "live state adopted");
+        drop(clients);
+        server.join().unwrap();
+    }
+
     fn modern_params() -> Value {
         json!({"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}})
     }

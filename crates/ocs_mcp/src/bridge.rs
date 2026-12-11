@@ -1062,17 +1062,30 @@ pub(crate) fn stale_before_first_step(batch: &BatchExecution, response: &Value) 
 /// A fresh `state` for each held connection, so an idle one is not left stale.
 /// A connection whose active document changed keeps its state: the bridge
 /// must not silently retarget its next edit.
+/// Refresh each connected client's cached state from its editor. A
+/// client whose editor no longer answers is dropped: its descriptor may
+/// point at a dead port (or a restarted editor on a new one), and the
+/// next use reconnects through discovery, which re-probes live sessions.
+/// A merely busy editor can lose this race too — reconnecting is cheap
+/// and re-fetches state at connect, so correctness is preserved.
 pub(crate) fn refresh_client_states(clients: &mut HashMap<String, GuiClient>) {
-    for client in clients.values_mut() {
-        if let Ok(state) = exchange(
+    let mut dead = Vec::new();
+    for (session_id, client) in clients.iter_mut() {
+        match exchange(
             &client.descriptor,
             json!({"op":"state"}),
             Duration::from_secs(5),
         ) {
-            if adopt_refreshed_state(&client.state, &state) {
-                client.state = state;
+            Ok(state) => {
+                if adopt_refreshed_state(&client.state, &state) {
+                    client.state = state;
+                }
             }
+            Err(_) => dead.push(session_id.clone()),
         }
+    }
+    for session_id in dead {
+        clients.remove(&session_id);
     }
 }
 

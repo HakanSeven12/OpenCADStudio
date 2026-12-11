@@ -40,6 +40,8 @@ pub mod hatch_gpu;
 mod hatch_tone_tests;
 #[cfg(test)]
 mod hatch_visual_style_tests;
+#[cfg(test)]
+mod idle_release_tests;
 pub mod image_gpu;
 pub mod mesh_gpu;
 #[cfg(test)]
@@ -356,6 +358,11 @@ pub struct Pipeline {
     /// textures every frame. Recreation is what hangs the ANGLE → D3D11 path
     /// on Windows-Firefox (issue #191); grow-only bucketing makes it rare.
     alloc_size: Size<u32>,
+    /// The slot gave back only its render targets and kept its uploads
+    /// ([`Pipeline::release_render_targets`]): it can hold neither targets
+    /// nor an arena and still hold memory. Cleared by
+    /// [`Pipeline::release_heavy_resources`].
+    pub(in crate::scene) targets_released: bool,
     depth_view: wgpu::TextureView,
     /// 4× MSAA color buffer for the main drawing passes.
     msaa_view: wgpu::TextureView,
@@ -4880,13 +4887,6 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.silhouette_source_groups.clear();
         self.clip_boundary = None;
 
-        // A cold slot's shadow target goes back too. `shadow_enabled` is left
-        // alone, so `sync_shadow_target` reallocates on the next frame that
-        // still wants shadows.
-        if self.shadow_full.take().is_some() {
-            self.rebuild_frame_bind_group(device);
-        }
-
         self.text_atlas_gpu = None;
         self.text_atlas_revision = 0;
         self.text_gpu.clear();
@@ -4897,6 +4897,56 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.text_highlight_gpu.clear();
         self.text_preview_gpu.clear();
 
+        self.give_back_render_targets(device);
+        self.targets_released = false;
+    }
+
+    /// Give back only what drawing a frame needs, and keep every upload with
+    /// the key that describes it: the slot of a viewport the zoom or a pan left
+    /// off the canvas of the layout on screen, which comes back with the next
+    /// zoom or pan (see [`MultiPipeline::release_idle_slots`]).
+    pub fn release_render_targets(&mut self, device: &wgpu::Device) {
+        // The new resolve texture is empty: back at the very same placement,
+        // the viewport must draw again, not blit it (its signature matches).
+        self.render_sig = u64::MAX;
+        if self.wire_borrowed {
+            self.forget_arena_ranges();
+        }
+        self.give_back_render_targets(device);
+        self.targets_released = true;
+    }
+
+    /// Forget the draw and highlight ranges this slot holds over an arena it
+    /// does not own: the arena of the slot it borrows from, or the one it has
+    /// just handed over. Kept, they would keep that arena alive after its
+    /// owner rebuilt it. The next frame that draws this viewport culls and
+    /// tints them again, as a camera change and a new selection do.
+    pub(in crate::scene) fn forget_arena_ranges(&mut self) {
+        self.gpu_wires = std::sync::Arc::new(Vec::new());
+        self.wire_arena_fallback = std::sync::Arc::new(Vec::new());
+        self.wire_arena_fallback_kind = None;
+        self.wire_arena_fallback_handles.clear();
+        self.wire_cull_key = (u64::MAX, u64::MAX, 0, 0);
+        self.wire_cull_view = None;
+        // Selection and hover tinted through the arena (`highlight_dense`),
+        // with the const buffers that mirror its consts.
+        self.gpu_selected_wires.clear();
+        self.selected_highlight_gpu_cache = None;
+        self.dense_highlight_consts.clear();
+        self.cached_selection = (u64::MAX, u64::MAX);
+        self.cached_hover_generation = None;
+    }
+
+    /// The render, halo and shadow targets back to their smallest size.
+    fn give_back_render_targets(&mut self, device: &wgpu::Device) {
+        // `ensure_depth_texture` drops the halo targets only when the rounded
+        // size changes.
+        self.wire_highlight_target = None;
+        // `shadow_enabled` is left alone, so `sync_shadow_target` reallocates
+        // on the next frame that still wants shadows.
+        if self.shadow_full.take().is_some() {
+            self.rebuild_frame_bind_group(device);
+        }
         // Back to the smallest allocation the rounding allows (128x128, about
         // 0.6 MiB against the ~70 MiB a full-canvas slot holds). Going through
         // `ensure_depth_texture` rather than reaching for the textures directly
@@ -5506,6 +5556,58 @@ impl Pipeline {
     }
 }
 
+/// Rendered frames a slot nobody draws keeps what it holds.
+const SLOT_IDLE_FRAMES: u64 = 64;
+/// The same under memory pressure.
+const URGENT_IDLE_FRAMES: u64 = 2;
+
+/// What an idle slot gives back ([`idle_release`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdleRelease {
+    Keep,
+    /// Its render targets ([`Pipeline::release_render_targets`]).
+    Targets,
+    /// Everything ([`Pipeline::release_heavy_resources`]).
+    Everything,
+}
+
+/// What a slot nobody drew for `idle` rendered frames gives back.
+///
+/// A viewport of the layout on screen that the zoom or a pan left off the
+/// canvas comes back with the next zoom or pan, and rebuilding what it draws
+/// took 0.56-0.77 s a viewport on a sheet of nine. While the device is healthy
+/// it gives back only its render targets; under memory pressure, or once no
+/// layout on screen has left it off the canvas for [`SLOT_IDLE_FRAMES`], it
+/// goes like any other slot.
+fn idle_release(
+    idle: u64,
+    urgent: bool,
+    off_canvas: bool,
+    holds_targets: bool,
+    holds_uploads: bool,
+) -> IdleRelease {
+    let after = if urgent {
+        URGENT_IDLE_FRAMES
+    } else {
+        SLOT_IDLE_FRAMES
+    };
+    if idle < after {
+        IdleRelease::Keep
+    } else if off_canvas && !urgent {
+        if holds_targets {
+            IdleRelease::Targets
+        } else {
+            IdleRelease::Keep
+        }
+    } else if holds_targets || holds_uploads {
+        IdleRelease::Everything
+    } else {
+        // Nothing to give back: releasing again would only churn the render
+        // targets it just rebuilt at their smallest size.
+        IdleRelease::Keep
+    }
+}
+
 impl MultiPipeline {
     /// After a panic in `prepare` the caches can be half written: forget
     /// them, so that the next draw builds them again.
@@ -5549,13 +5651,15 @@ impl MultiPipeline {
 
     /// Release cold slots after 64 frames, or two frames under memory pressure.
     /// Current and previous frame slots remain reserved for sibling widgets.
+    /// While the device is healthy, a viewport of the layout on screen that is
+    /// off the canvas gives back only its render targets ([`idle_release`]),
+    /// unless it holds one of the kept-arena seats such viewports have.
     pub fn release_idle_slots(
         &mut self,
         device: &wgpu::Device,
         reserved: &[usize],
         urgent: bool,
     ) -> usize {
-        const IDLE_FRAMES: u64 = 64;
         // Other shader widgets may prepare later in this frame. Keep every
         // slot used in this or the previous frame, even under memory pressure.
         // Idle slots still owning a wire arena (another layout's, or the
@@ -5563,41 +5667,70 @@ impl MultiPipeline {
         // recently used: going back to them then needs no rebuild of the
         // drawing on the GPU (~200 ms for a million segments). Viewports
         // showing the same content share one arena, so few slots own one.
+        // Off-canvas viewports of the layout on screen have as many seats of
+        // their own: ranked with the others, four of them would push out the
+        // slot that lends its arena to the viewports on the canvas.
         const KEPT_IDLE_ARENAS: usize = 4;
-        let idle_frames = if urgent { 2 } else { IDLE_FRAMES };
+        let now = self.slot_clock;
+        // Read-only low-memory viewing keeps nothing it does not draw.
+        let keep_off_canvas = !crate::scene::Scene::low_memory_viewing();
+        let off_canvas: Vec<bool> = self
+            .slot_last_off_canvas
+            .iter()
+            .map(|&last| {
+                keep_off_canvas && last != 0 && now.saturating_sub(last) < SLOT_IDLE_FRAMES
+            })
+            .collect();
         let kept_arenas: Vec<usize> = if urgent {
             Vec::new()
         } else {
-            let mut owners: Vec<usize> = (0..self.inners.len())
-                .filter(|index| !reserved.contains(index))
-                .filter(|&index| {
-                    self.inners[index].wire_arena.is_some() || self.inners[index].wire_arena_mesh.is_some()
-                })
-                .collect();
-            owners.sort_unstable_by_key(|&index| std::cmp::Reverse(self.slot_last_used[index]));
-            owners.truncate(KEPT_IDLE_ARENAS);
-            owners
+            let seats = |off: bool| {
+                let mut owners: Vec<usize> = (0..self.inners.len())
+                    .filter(|&index| !reserved.contains(&index) && off_canvas[index] == off)
+                    .filter(|&index| {
+                        let inner = &self.inners[index];
+                        inner.wire_arena.is_some() || inner.wire_arena_mesh.is_some()
+                    })
+                    .collect();
+                owners.sort_unstable_by_key(|&index| std::cmp::Reverse(self.slot_last_used[index]));
+                owners.truncate(KEPT_IDLE_ARENAS);
+                owners
+            };
+            let mut kept = seats(false);
+            kept.extend(seats(true));
+            kept
         };
-        let mut released = 0;
+        let (mut released, mut parked) = (0, 0);
         for index in 0..self.inners.len() {
             if reserved.contains(&index) || kept_arenas.contains(&index) {
                 continue;
             }
-            let idle = self.slot_clock.saturating_sub(self.slot_last_used[index]);
-            if idle < idle_frames {
-                continue;
+            let inner = &self.inners[index];
+            let holds_targets = inner.alloc_size != Size::new(0, 0) || inner.shadow_full.is_some();
+            let holds_uploads = inner.targets_released
+                || inner.wire_arena.is_some()
+                || inner.wire_arena_mesh.is_some();
+            let idle = now.saturating_sub(self.slot_last_used[index]);
+            match idle_release(
+                idle,
+                urgent,
+                off_canvas[index],
+                holds_targets,
+                holds_uploads,
+            ) {
+                IdleRelease::Keep => {}
+                IdleRelease::Targets => {
+                    self.inners[index].release_render_targets(device);
+                    parked += 1;
+                }
+                IdleRelease::Everything => {
+                    self.inners[index].release_heavy_resources(device);
+                    released += 1;
+                }
             }
-            // Nothing to give back — releasing again would only churn the
-            // render targets it just rebuilt at their smallest size.
-            if self.inners[index].wire_arena.is_none()
-                && self.inners[index].wire_arena_mesh.is_none()
-                && self.inners[index].shadow_full.is_none()
-                && self.inners[index].alloc_size == Size::new(0, 0)
-            {
-                continue;
-            }
-            self.inners[index].release_heavy_resources(device);
-            released += 1;
+        }
+        if parked > 0 && crate::perf::enabled() {
+            crate::perf_record!("[perf] slots-parked n={parked} slots={}", self.inners.len());
         }
         if released > 0 {
             self.prune_shared_resources();
@@ -5833,6 +5966,13 @@ pub struct MultiPipeline {
     /// tab switches and only recycle genuinely cold slots.
     pub slot_by_instance: rustc_hash::FxHashMap<u64, usize>,
     slot_last_used: Vec<u64>,
+    /// The `slot_clock` of the last frame that left this slot's viewport off
+    /// the canvas of the layout on screen ([`Self::note_off_canvas`]); 0 =
+    /// never.
+    slot_last_off_canvas: Vec<u64>,
+    /// The scene's geometry epoch when this slot was last drawn; `u64::MAX` =
+    /// never.
+    slot_drawn_epoch: Vec<u64>,
     slot_clock: u64,
     pub frame_rendered: std::sync::atomic::AtomicBool,
     /// The frames whose draw panicked, so that their data is not drawn again.
@@ -6013,6 +6153,8 @@ impl MultiPipeline {
             let started = crate::perf::enabled().then(iced::time::Instant::now);
             self.inners.push(Pipeline::new(device, queue, self.format));
             self.slot_last_used.push(0);
+            self.slot_last_off_canvas.push(0);
+            self.slot_drawn_epoch.push(u64::MAX);
             if let Some(started) = started {
                 crate::perf_record!(
                     "[perf] pipeline-slot-new {:.1}ms slots={}",
@@ -6099,6 +6241,26 @@ impl MultiPipeline {
             slots.push(slot);
         }
         slots
+    }
+
+    /// The slots this frame draws, at the scene's `geometry_epoch`, and the
+    /// viewports of the layout on screen that it leaves off the canvas: their
+    /// slots keep their uploads while the device is healthy (see
+    /// [`Self::release_idle_slots`]), as long as the drawing has not changed
+    /// since they were drawn. After an edit, whose changes they would rebuild
+    /// when they come back anyway, they go as before. A viewport never drawn
+    /// has no slot.
+    pub fn note_off_canvas(&mut self, drawn: &[usize], instance_ids: &[u64], geometry_epoch: u64) {
+        for &slot in drawn {
+            self.slot_drawn_epoch[slot] = geometry_epoch;
+        }
+        for id in instance_ids {
+            if let Some(&slot) = self.slot_by_instance.get(id) {
+                if self.slot_drawn_epoch[slot] == geometry_epoch {
+                    self.slot_last_off_canvas[slot] = self.slot_clock;
+                }
+            }
+        }
     }
 }
 
@@ -6332,6 +6494,8 @@ impl MultiPipeline {
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),
             slot_last_used: vec![0],
+            slot_last_off_canvas: vec![0],
+            slot_drawn_epoch: vec![u64::MAX],
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             draw_faults: Default::default(),
@@ -6355,6 +6519,8 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),
             slot_last_used: vec![0],
+            slot_last_off_canvas: vec![0],
+            slot_drawn_epoch: vec![u64::MAX],
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             draw_faults: Default::default(),

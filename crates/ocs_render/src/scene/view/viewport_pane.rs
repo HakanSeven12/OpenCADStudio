@@ -160,6 +160,7 @@ impl<Msg> shader::Program<Msg> for ReleaseClosedViewports {
             nav_perf: None,
             geometry_epoch: 0,
             display_scale: None,
+            off_canvas: Vec::new(),
         }
     }
 }

@@ -1472,3 +1472,479 @@ fn block_fills_share_their_gpu_buffers() {
         assert!(u64::from(chunk.vertices().end) * vertex_size <= chunk.vertex_buffer.size());
     }
 }
+
+/// Instance ids of two viewports of one sheet: a zoom leaves the second off
+/// the canvas and keeps the first on it.
+const SHEET_ON_CANVAS: u64 = 10;
+const SHEET_OFF_CANVAS: u64 = 20;
+/// The scene's geometry epoch every frame of these tests is built at.
+const SHEET_EPOCH: u64 = 1;
+
+/// A device, requested as the other GPU tests here request one.
+fn test_device() -> (wgpu::Device, wgpu::Queue) {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device")
+}
+
+/// The slots of the view's shader widget, built as that widget builds them.
+fn test_multi_pipeline(device: &wgpu::Device, queue: &wgpu::Queue) -> MultiPipeline {
+    <MultiPipeline as iced::widget::shader::Pipeline>::new(
+        device,
+        queue,
+        wgpu::TextureFormat::Bgra8UnormSrgb,
+    )
+}
+
+/// Give viewports their slots as the view's prepare does: `resolve_slots`,
+/// then each slot takes its viewport's id and is drawn at `SHEET_EPOCH`.
+fn claim_slots(
+    pipeline: &mut MultiPipeline,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    ids: &[u64],
+) -> Vec<usize> {
+    let slots = pipeline.resolve_slots(device, queue, ids);
+    for (&slot, &id) in slots.iter().zip(ids) {
+        pipeline.inners[slot].slot_id = id;
+    }
+    pipeline.note_off_canvas(&slots, &[], SHEET_EPOCH);
+    slots
+}
+
+/// One frame as the slot release sees it: the frame before was rendered,
+/// `drawn` are this frame's viewports, and `off_canvas` the viewports of the
+/// shown layout it leaves off the canvas, noted right after `resolve_slots`
+/// as the view's prepare notes them. Returns how many slots were released in
+/// full.
+fn idle_frame(
+    pipeline: &mut MultiPipeline,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    drawn: &[u64],
+    off_canvas: &[u64],
+    urgent: bool,
+) -> usize {
+    pipeline
+        .frame_rendered
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let slots = pipeline.resolve_slots(device, queue, drawn);
+    pipeline.note_off_canvas(&slots, off_canvas, SHEET_EPOCH);
+    pipeline.release_idle_slots(device, &slots, urgent)
+}
+
+/// Two viewports of one sheet, each slot with 512x512 render targets. The one
+/// a zoom leaves off the canvas draws ranges of another slot's arena, as a
+/// sheet viewport does. It also holds a shadow map, a text upload and block
+/// uploads of its own, as a viewport that freezes a layer does. The test keeps
+/// a handle on each upload to tell it from a new one.
+struct SheetViewports {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    validation: wgpu::ErrorScopeGuard,
+    pipeline: MultiPipeline,
+    on_canvas: usize,
+    off_canvas: usize,
+    /// Draw ranges over the lending slot's arena buffers.
+    lent: std::sync::Arc<Vec<WireGpu>>,
+    /// The lending slot's chunked fallback, shared with it.
+    fallback: std::sync::Arc<Vec<WireGpu>>,
+    /// Block uploads of its own.
+    kept: std::sync::Arc<Vec<BlockWireGpu>>,
+    text: std::sync::Arc<Vec<text_gpu::TextVertex>>,
+}
+
+impl SheetViewports {
+    fn new() -> Self {
+        let (device, queue) = test_device();
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline = test_multi_pipeline(&device, &queue);
+        let slots = claim_slots(
+            &mut pipeline,
+            &device,
+            &queue,
+            &[SHEET_ON_CANVAS, SHEET_OFF_CANVAS],
+        );
+        for &slot in &slots {
+            pipeline.inners[slot].ensure_depth_texture(&device, Size::new(512, 512));
+        }
+        let (on_canvas, off_canvas) = (slots[0], slots[1]);
+
+        let depth: rustc_hash::FxHashMap<u64, [f32; 2]> = rustc_hash::FxHashMap::default();
+        let line = WireModel::solid(
+            "1".to_string(),
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            [1.0; 4],
+            false,
+        );
+        let const_bgl = pipeline.inners[off_canvas].wire_const_bgl.clone();
+        let ranges = || {
+            std::sync::Arc::new(WireGpu::from_run(
+                &device,
+                &queue,
+                std::slice::from_ref(&line),
+                &depth,
+                false,
+                const_bgl.as_ref(),
+            ))
+        };
+        let (lent, fallback) = (ranges(), ranges());
+        let block = WireModel {
+            name: "2".to_string().into(),
+            render_instance: Some(crate::scene::model::instance_model::RenderInstance {
+                source_id: 1,
+                translation: [10.0, 0.0, 0.0],
+            }),
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points: vec![[10.0, 0.0, 0.0], [11.0, 0.0, 0.0]],
+                ..crate::scene::WireGeom::default()
+            }),
+            ..Default::default()
+        };
+        let mut block_geometry = wire_gpu::BlockGeometryCache::default();
+        let kept = std::sync::Arc::new(pipeline.inners[off_canvas].upload_block_wires(
+            &device,
+            &queue,
+            &[(&block).into()],
+            &depth,
+            &mut block_geometry,
+        ));
+        let text: std::sync::Arc<Vec<text_gpu::TextVertex>> = std::sync::Arc::new(Vec::new());
+        assert!(
+            !lent.is_empty() && !kept.is_empty(),
+            "real uploads to keep or give back"
+        );
+
+        let camera = crate::scene::view::camera::Camera::default();
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(64.0, 64.0));
+        let mut shadows = Uniforms::new(&camera, bounds, false);
+        shadows.shadow_params[0] = 1.0;
+        let projection =
+            glam::camera::rh::proj::directx::orthographic(-50.0, 50.0, -50.0, 50.0, 0.1, 1000.0);
+        let eye = glam::DVec3::new(0.0, 0.0, 100.0);
+        let slot = &mut pipeline.inners[off_canvas];
+        slot.upload_uniforms(&device, &queue, &shadows);
+        // A device error anywhere in this process skips the allocation: run
+        // the test alone if this fails.
+        assert!(slot.shadow_full.is_some(), "a shadow map to give back");
+        slot.wire_borrowed = true;
+        slot.cached_arena_id = 5;
+        slot.gpu_wires = std::sync::Arc::clone(&lent);
+        slot.wire_arena_fallback = std::sync::Arc::clone(&fallback);
+        slot.wire_arena_fallback_kind = Some(false);
+        // A selection tinted through the lending slot's arena.
+        slot.gpu_selected_wires = lent.iter().cloned().collect();
+        slot.cached_selection = (5, 1);
+        slot.cached_hover_generation = Some(1);
+        slot.wire_cull_key = (1, 2, 3, 4);
+        slot.wire_cull_view = Some(wire_arena::WireCullView::new(projection, eye, 512, 512));
+        slot.gpu_block_wires = std::sync::Arc::clone(&kept);
+        slot.analytic_key = 7;
+        slot.analytic_own = true;
+        slot.cached_text_source = Some(std::sync::Arc::clone(&text));
+        slot.render_sig = 99;
+        Self {
+            device,
+            queue,
+            validation,
+            pipeline,
+            on_canvas,
+            off_canvas,
+            lent,
+            fallback,
+            kept,
+            text,
+        }
+    }
+
+    /// One frame that draws the first viewport and names `listed` off the
+    /// canvas.
+    fn frame(&mut self, listed: &[u64], urgent: bool) -> usize {
+        idle_frame(
+            &mut self.pipeline,
+            &self.device,
+            &self.queue,
+            &[SHEET_ON_CANVAS],
+            listed,
+            urgent,
+        )
+    }
+
+    fn on_canvas_slot(&self) -> &Pipeline {
+        &self.pipeline.inners[self.on_canvas]
+    }
+
+    fn off_canvas_slot(&self) -> &Pipeline {
+        &self.pipeline.inners[self.off_canvas]
+    }
+
+    /// Wait for the device, then fail on any validation error since `new`.
+    fn assert_no_validation_errors(self) {
+        let Self {
+            device,
+            queue,
+            validation,
+            ..
+        } = self;
+        queue.submit([]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}
+
+/// A viewport that a zoom or a pan leaves off the shown sheet comes back with
+/// the next zoom or pan, and rebuilding what it draws cost 0.56-0.77 s. Idle
+/// for `SLOT_IDLE_FRAMES`, its slot gives back only what drawing needs and
+/// keeps its uploads with the keys that describe them. Once no frame lists it
+/// for `SLOT_IDLE_FRAMES`, it goes as any cold slot does.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn an_off_canvas_slot_gives_back_only_its_targets_until_its_layout_is_left() {
+    let mut sheet = SheetViewports::new();
+    for frame in 1..=SLOT_IDLE_FRAMES + 6 {
+        assert_eq!(
+            sheet.frame(&[SHEET_OFF_CANVAS], false),
+            0,
+            "frame {frame}: no viewport of the shown sheet is released"
+        );
+        assert_eq!(
+            sheet.off_canvas_slot().targets_released,
+            frame >= SLOT_IDLE_FRAMES,
+            "frame {frame}: its targets go after SLOT_IDLE_FRAMES idle frames"
+        );
+    }
+    let slot = sheet.off_canvas_slot();
+    assert_eq!(
+        slot.alloc_size,
+        Size::new(0, 0),
+        "render targets given back"
+    );
+    assert!(slot.shadow_full.is_none(), "shadow map given back");
+    assert_eq!(
+        slot.render_sig,
+        u64::MAX,
+        "the return draws, not blits an empty target"
+    );
+    assert!(!std::sync::Arc::ptr_eq(&slot.gpu_wires, &sheet.lent));
+    assert_eq!(
+        std::sync::Arc::strong_count(&sheet.lent),
+        1,
+        "borrowed ranges given back: they kept the lender's buffers alive"
+    );
+    assert_eq!(
+        std::sync::Arc::strong_count(&sheet.fallback),
+        1,
+        "the borrowed fallback too"
+    );
+    assert_eq!(
+        slot.wire_cull_key,
+        (u64::MAX, u64::MAX, 0, 0),
+        "the return culls again"
+    );
+    assert!(slot.wire_cull_view.is_none());
+    assert_eq!(
+        slot.wire_arena_fallback_kind, None,
+        "no fallback without its ranges"
+    );
+    assert!(
+        slot.gpu_selected_wires.is_empty(),
+        "the selection tinted through the lender's arena is given back"
+    );
+    assert_eq!(
+        (slot.cached_selection, slot.cached_hover_generation),
+        ((u64::MAX, u64::MAX), None),
+        "and tinted again on the return"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&slot.gpu_block_wires, &sheet.kept),
+        "its own block uploads stay"
+    );
+    assert_eq!(
+        (slot.analytic_key, slot.analytic_own),
+        (7, true),
+        "with the key that describes them"
+    );
+    assert!(
+        slot.cached_text_source
+            .as_ref()
+            .is_some_and(|text| std::sync::Arc::ptr_eq(text, &sheet.text)),
+        "its text upload stays"
+    );
+    assert!(
+        slot.wire_borrowed && slot.cached_arena_id == 5,
+        "the borrow keys stay"
+    );
+    assert_eq!(slot.slot_id, SHEET_OFF_CANVAS);
+    assert_eq!(
+        sheet.pipeline.slot_by_instance.get(&SHEET_OFF_CANVAS),
+        Some(&sheet.off_canvas),
+        "the viewport keeps its slot"
+    );
+    assert_eq!(sheet.on_canvas_slot().alloc_size, Size::new(512, 512));
+
+    // From here no frame lists it, as when its layout is no longer shown.
+    let released: Vec<usize> = (1..=SLOT_IDLE_FRAMES + 6)
+        .map(|_| sheet.frame(&[], false))
+        .collect();
+    let expected: Vec<usize> = (1..=SLOT_IDLE_FRAMES + 6)
+        .map(|frame| usize::from(frame == SLOT_IDLE_FRAMES))
+        .collect();
+    assert_eq!(
+        released, expected,
+        "released once, SLOT_IDLE_FRAMES frames after a frame last listed it"
+    );
+    let slot = sheet.off_canvas_slot();
+    assert!(!std::sync::Arc::ptr_eq(&slot.gpu_block_wires, &sheet.kept));
+    assert_eq!(
+        std::sync::Arc::strong_count(&sheet.kept),
+        1,
+        "its uploads are gone"
+    );
+    assert_eq!((slot.analytic_key, slot.analytic_own), (u64::MAX, false));
+    assert!(slot.cached_text_source.is_none());
+    assert_eq!(slot.cached_arena_id, u64::MAX);
+    assert!(!slot.targets_released, "a released slot holds nothing");
+    assert_eq!(sheet.on_canvas_slot().alloc_size, Size::new(512, 512));
+    sheet.assert_no_validation_errors();
+}
+
+/// Memory pressure takes everything from an off-canvas slot, as it does from
+/// any slot nobody draws (#1017): even from a parked one, which holds no
+/// arena and no target but still holds uploads.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn memory_pressure_still_takes_everything_from_off_canvas_slots() {
+    let mut sheet = SheetViewports::new();
+    for _ in 0..SLOT_IDLE_FRAMES {
+        sheet.frame(&[SHEET_OFF_CANVAS], false);
+    }
+    let slot = sheet.off_canvas_slot();
+    assert!(
+        slot.targets_released && slot.alloc_size == Size::new(0, 0),
+        "parked"
+    );
+    assert!(std::sync::Arc::ptr_eq(&slot.gpu_block_wires, &sheet.kept));
+
+    assert_eq!(
+        sheet.frame(&[SHEET_OFF_CANVAS], true),
+        1,
+        "under memory pressure the frame's off-canvas list keeps nothing"
+    );
+    let slot = sheet.off_canvas_slot();
+    assert!(!std::sync::Arc::ptr_eq(&slot.gpu_block_wires, &sheet.kept));
+    assert_eq!(
+        std::sync::Arc::strong_count(&sheet.kept),
+        1,
+        "its uploads are gone"
+    );
+    assert!(slot.cached_text_source.is_none());
+    assert!(!slot.targets_released);
+    assert_eq!(
+        sheet.on_canvas_slot().alloc_size,
+        Size::new(512, 512),
+        "the drawn viewport stays reserved under pressure"
+    );
+    sheet.assert_no_validation_errors();
+}
+
+/// Parked owners keep their arenas. Ranked with the other slots for the
+/// kept-arena seats, four of them would take every seat from the slot that
+/// lends its arena to the sheet's drawn viewports (the Model view's while a
+/// sheet is shown): that slot would be released, and the first viewport drawn
+/// would build the arena again (~200 ms) for the others to borrow. They have
+/// as many seats of their own: the four used last keep their render targets
+/// too, as a seat keeps any idle slot whole, and only the others give them
+/// back.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn off_canvas_owners_have_kept_arena_seats_of_their_own() {
+    const DRAWN: u64 = 10;
+    const LENDER: u64 = 20;
+    const OLDEST: u64 = 30;
+    const OWNERS: [u64; 4] = [31, 32, 33, 34];
+    let (device, queue) = test_device();
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline = test_multi_pipeline(&device, &queue);
+    // The lender is drawn once, two owners one frame later, the oldest owner
+    // one frame after them and the four others one frame after that: the
+    // oldest is neither the first nor the last of their slots, so only the
+    // order of use tells it from the others.
+    let lender = claim_slots(&mut pipeline, &device, &queue, &[DRAWN, LENDER])[1];
+    pipeline
+        .frame_rendered
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    claim_slots(
+        &mut pipeline,
+        &device,
+        &queue,
+        &[DRAWN, OWNERS[0], OWNERS[1]],
+    );
+    pipeline
+        .frame_rendered
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let oldest = claim_slots(&mut pipeline, &device, &queue, &[DRAWN, OLDEST])[1];
+    pipeline
+        .frame_rendered
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let ids: Vec<u64> = std::iter::once(DRAWN).chain(OWNERS).collect();
+    let owners = claim_slots(&mut pipeline, &device, &queue, &ids)[1..].to_vec();
+    let line = WireModel::solid(
+        "1".to_string(),
+        vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        [1.0; 4],
+        false,
+    );
+    let depth: rustc_hash::FxHashMap<u64, [f32; 2]> = rustc_hash::FxHashMap::default();
+    for &slot in [lender, oldest].iter().chain(&owners) {
+        let arena =
+            wire_arena::PersistentWireArena::build(&device, &queue, &[&line], &depth, None, false);
+        pipeline.inners[slot].wire_arena = Some(arena.expect("an arena of one line"));
+    }
+    for &slot in std::iter::once(&oldest).chain(&owners) {
+        pipeline.inners[slot].ensure_depth_texture(&device, Size::new(512, 512));
+    }
+
+    let listed: Vec<u64> = std::iter::once(OLDEST).chain(OWNERS).collect();
+    for frame in 1..=SLOT_IDLE_FRAMES + 6 {
+        assert_eq!(
+            idle_frame(&mut pipeline, &device, &queue, &[DRAWN], &listed, false),
+            0,
+            "frame {frame}: nothing is released while the sheet is navigated"
+        );
+    }
+    assert!(
+        pipeline.inners[lender].wire_arena.is_some(),
+        "the lending slot keeps its seat and its arena"
+    );
+    for &slot in &owners {
+        let owner = &pipeline.inners[slot];
+        assert!(
+            owner.wire_arena.is_some(),
+            "an off-canvas owner keeps its arena"
+        );
+        assert!(
+            !owner.targets_released && owner.alloc_size == Size::new(512, 512),
+            "the four used last keep their targets too: a pan back makes nothing again"
+        );
+    }
+    let oldest = &pipeline.inners[oldest];
+    assert!(oldest.wire_arena.is_some(), "the fifth keeps its arena");
+    assert!(
+        oldest.targets_released && oldest.alloc_size == Size::new(0, 0),
+        "and gives back only its targets"
+    );
+    queue.submit([]);
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(
+        block_on(validation.pop()).is_none(),
+        "GPU validation failed"
+    );
+}

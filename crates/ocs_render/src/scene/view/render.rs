@@ -355,6 +355,12 @@ pub struct Primitive {
     pub(in crate::scene) geometry_epoch: u64,
     /// Shared display scale factor slot updated by `prepare_inner`.
     pub(in crate::scene) display_scale: Option<std::sync::Arc<std::sync::atomic::AtomicU32>>,
+    /// Slot keys of the content viewports of the layout on screen that this
+    /// frame leaves off the canvas (`viewport_data_for` drops a viewport with
+    /// less than a pixel on it). Their slots keep their uploads while the
+    /// device is healthy and the drawing unchanged: see
+    /// `MultiPipeline::note_off_canvas`.
+    pub(in crate::scene) off_canvas: Vec<u64>,
 }
 
 /// Flags the render pipeline consumes, derived from
@@ -632,6 +638,9 @@ impl Primitive {
         let instance_ids: Vec<u64> = self.viewports.iter().map(|vp| vp.instance_id).collect();
         let slots_started = crate::perf::enabled().then(iced::time::Instant::now);
         let slots = pipeline.resolve_slots(device, queue, &instance_ids);
+        if !headless {
+            pipeline.note_off_canvas(&slots, &self.off_canvas, self.geometry_epoch);
+        }
         if let Some(started) = slots_started.filter(|started| started.elapsed().as_secs_f64() > 0.005) {
             crate::perf_record!("[perf] prepare-slots {:.1}ms", started.elapsed().as_secs_f64() * 1000.0);
         }
@@ -747,7 +756,10 @@ impl Primitive {
                         source.cached_arena_id = u64::MAX;
                         source.cached_wire_id = u64::MAX;
                         source.analytic_key = u64::MAX;
-                        source.wire_cull_key = (u64::MAX, 0, 0, 0);
+                        // Its ranges over the arena would keep it alive after
+                        // the new owner rebuilds it, as long as the donor
+                        // keeps its uploads off the canvas.
+                        source.forget_arena_ranges();
                         let target = &mut pipeline.inners[slot];
                         target.wire_arena = arena;
                         target.wire_arena_mesh = mesh;
@@ -5836,18 +5848,25 @@ impl Scene {
         // stays at alpha=0, so the alpha-blended blit reveals the container
         // background (model bg, or the desk colour in a paper layout).
         let bg_color = [0.0, 0.0, 0.0, 0.0];
+        // A content viewport left out has less than a pixel on the canvas:
+        // `viewport_screen_rect` never makes one smaller than that.
+        let mut off_canvas = Vec::new();
         let viewports: Vec<ViewportData> = instances
             .iter()
             .filter_map(|inst| {
                 let force = self.refresh_consume(self.instance_id_for(inst));
-                self.viewport_data_for(
+                let data = self.viewport_data_for(
                     inst,
                     canvas,
                     hover_region,
                     show_viewcube,
                     show_interaction,
                     force,
-                )
+                );
+                if data.is_none() && inst.tile_idx.is_none() && !inst.paper_sheet {
+                    off_canvas.push(self.render_instance_id(inst));
+                }
+                data
             })
             .collect();
         // Empty viewports → blit nothing; the container background (model bg
@@ -5869,6 +5888,7 @@ impl Scene {
             selection_widen: self.display_settings.selection_widen,
             selection_halo: self.display_settings.selection_halo,
             nav_perf: perf_nav,
+            off_canvas,
         }
     }
 
@@ -6090,6 +6110,7 @@ impl Scene {
             selection_widen: self.display_settings.selection_widen,
             selection_halo: self.display_settings.selection_halo,
             nav_perf: None,
+            off_canvas: Vec::new(),
         }
     }
 
@@ -6128,6 +6149,7 @@ impl Scene {
                 selection_widen: self.display_settings.selection_widen,
                 selection_halo: self.display_settings.selection_halo,
                 nav_perf: None,
+                off_canvas: Vec::new(),
             };
         };
         let active = self.view_state.active_model_tile.get();
@@ -6197,6 +6219,8 @@ impl Scene {
             selection_widen: self.display_settings.selection_widen,
             selection_halo: self.display_settings.selection_halo,
             nav_perf: perf_nav,
+            // A Model pane fills its own widget: no viewport of it is off.
+            off_canvas: Vec::new(),
         }
     }
 
@@ -7943,3 +7967,7 @@ impl Scene {
 fn opaque([r, g, b, _]: [f32; 4]) -> [f32; 4] {
     [r, g, b, 1.0]
 }
+
+#[cfg(test)]
+#[path = "off_canvas_slot_tests.rs"]
+mod off_canvas_slot_tests;

@@ -2302,6 +2302,7 @@ impl Pipeline {
             // (0, 0) forces the first `ensure_depth_texture` to allocate at the
             // real rounded size — the constructor textures above are placeholders.
             alloc_size: Size::new(0, 0),
+            targets_released: false,
             depth_view,
             msaa_view,
             resolve_view,

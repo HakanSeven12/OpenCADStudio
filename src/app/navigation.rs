@@ -294,6 +294,18 @@ impl OpenCADStudio {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            let path = std::path::Path::new("/Applications/3DconnexionSettings.app");
+            if path.is_dir() {
+                return Task::perform(
+                    async move {
+                        let _ = std::process::Command::new("open").arg(path).spawn();
+                    },
+                    |_| Message::SpaceMouse(crate::ui::messages::SpaceMouseMsg::Wake),
+                );
+            }
+        }
         let url = if cfg!(target_os = "linux") {
             "https://spacenav.sourceforge.net/"
         } else {

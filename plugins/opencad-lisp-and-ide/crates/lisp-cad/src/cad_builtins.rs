@@ -1325,8 +1325,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     // ── 7. Object Model Emulation: (vlax-*) ────────────────────────────────────
 
-    env.def_subr("VLAX-ENAME->VLA-OBJECT", |args, _| {
+    let b = bridge.clone();
+    env.def_subr("VLAX-ENAME->VLA-OBJECT", move |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         match &args[0] {
             Value::Ename(h) => {
                 crate::activex::mark_vla_alive(*h);
@@ -1394,6 +1396,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::VlaObject(h) => *h,
             other => return Err(LispError::TypeError { expected: "vla-object collection", actual: other.to_string() }),
         };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         let items = crate::activex::vlax_collection_items(&mut *br, handle)?;
         Ok(Value::from_slice(&items))
@@ -1416,6 +1419,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let Value::VlaObject(handle) = &args[0] else {
             return Err(LispError::TypeError { expected: "vla-object collection", actual: args[0].to_string() });
         };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         // the function may call the host itself: release the bridge first
         let items = crate::activex::vlax_collection_items(&mut *b.lock().unwrap_or_else(|e| e.into_inner()), *handle)?;
         for item in items {
@@ -1438,6 +1442,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "property symbol or string", actual: other.to_string() }),
         };
 
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         crate::activex::vlax_get_property(&mut *br, handle, &prop_name)
     });
@@ -1456,6 +1461,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "property symbol", actual: other.to_string() }),
         };
 
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         crate::activex::vlax_put_property(&mut *br, handle, &prop_name, &args[2])
     });
@@ -1474,6 +1480,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "method symbol", actual: other.to_string() }),
         };
 
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         crate::activex::vlax_invoke_method(&mut *br, handle, &method_name, &args[2..], env_rc)
     });
@@ -1615,6 +1622,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Str(s) => s.to_ascii_uppercase(),
             _ => return Ok(Value::Nil),
         };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         Ok(if crate::activex::vlax_method_applicable_p(&*br, handle, &method) {
             Value::T
@@ -1638,6 +1646,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             _ => return Ok(Value::Nil),
         };
         let check_writable = args.get(2).is_some_and(|v| v.is_truthy());
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         Ok(if crate::activex::vlax_property_available_p(&*br, handle, &prop, check_writable) {
             Value::T
@@ -1868,6 +1877,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                     })
                 }
             };
+            let _scope = crate::activex::ScopeGuard::for_bridge(&b_get);
             let mut br = b_get.lock().unwrap_or_else(|e| e.into_inner());
             crate::activex::vlax_get_property(&mut *br, handle, prop)
         });
@@ -1889,6 +1899,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                     })
                 }
             };
+            let _scope = crate::activex::ScopeGuard::for_bridge(&b_put);
             let mut br = b_put.lock().unwrap_or_else(|e| e.into_inner());
             crate::activex::vlax_put_property(&mut *br, handle, prop, &args[1])
         });
@@ -1955,6 +1966,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                     })
                 }
             };
+            let _scope = crate::activex::ScopeGuard::for_bridge(&b_meth);
             let mut br = b_meth.lock().unwrap_or_else(|e| e.into_inner());
             crate::activex::vlax_invoke_method(&mut *br, handle, method, &args[1..], env_rc)
         });
@@ -2313,17 +2325,23 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     // ── 10. Root Application and Undo Markers: (vlax-get-acad-object, vla-*) ───
 
-    env.def_subr("VLAX-GET-ACAD-OBJECT", |args, _| {
+    let b = bridge.clone();
+    env.def_subr("VLAX-GET-ACAD-OBJECT", move |args, _| {
         if !args.is_empty() {
             return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
         }
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        crate::activex::mark_vla_alive(crate::activex::VLA_APP);
         Ok(Value::VlaObject(crate::activex::VLA_APP))
     });
 
-    env.def_subr("VLA-GET-ACTIVEDOCUMENT", |args, _| {
+    let b = bridge.clone();
+    env.def_subr("VLA-GET-ACTIVEDOCUMENT", move |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (acad-obj)", actual: args.len() });
         }
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
+        crate::activex::mark_vla_alive(crate::activex::VLA_DOC);
         Ok(Value::VlaObject(crate::activex::VLA_DOC))
     });
 
@@ -2582,14 +2600,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::VlaObject(h) | Value::Ename(h) => *h,
             other => return Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
         };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         Ok(if crate::activex::is_vla_erased(&*br, handle) { Value::T } else { Value::Nil })
     });
 
-    env.def_subr("VLAX-RELEASE-OBJECT", |args, _| {
+    let b = bridge.clone();
+    env.def_subr("VLAX-RELEASE-OBJECT", move |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
         }
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         match &args[0] {
             Value::VlaObject(h) => {
                 crate::activex::mark_vla_released(*h);
@@ -2599,10 +2620,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     });
 
-    env.def_subr("VLAX-OBJECT-RELEASED-P", |args, _| {
+    let b = bridge.clone();
+    env.def_subr("VLAX-OBJECT-RELEASED-P", move |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
         }
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         match &args[0] {
             Value::VlaObject(h) => Ok(if crate::activex::is_vla_released(*h) { Value::T } else { Value::Nil }),
             other => Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
@@ -2618,6 +2641,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::VlaObject(h) | Value::Ename(h) => *h,
             other => return Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
         };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         Ok(if crate::activex::is_vla_write_enabled(&*br, handle) { Value::T } else { Value::Nil })
     });
@@ -3031,6 +3055,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::VlaObject(h) | Value::Ename(h) => *h,
             _ => return Ok(Value::Nil),
         };
+        let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         Ok(if crate::activex::is_vla_read_enabled(&*br, handle) {
             Value::T

@@ -1854,16 +1854,36 @@ fn set_control_defaults(
     }
 }
 
-static CURRENT_SELECTION: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+static TAB_SELECTIONS: Mutex<std::collections::BTreeMap<u64, Vec<u64>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+pub fn update_selection_for_tab(tab_id: u64, handles: Vec<u64>) {
+    let mut map = TAB_SELECTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    map.insert(tab_id, handles);
+}
+
+pub fn get_cached_selection_for_tab(tab_id: u64) -> Vec<u64> {
+    TAB_SELECTIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&tab_id)
+        .cloned()
+        .unwrap_or_default()
+}
+
+pub fn clear_selection_for_tab(tab_id: u64) {
+    TAB_SELECTIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&tab_id);
+}
 
 pub fn update_selection(handles: Vec<u64>) {
-    if let Ok(mut sel) = CURRENT_SELECTION.lock() {
-        *sel = handles;
-    }
+    update_selection_for_tab(crate::context::get_active_tab_id(), handles);
 }
 
 pub fn get_cached_selection() -> Vec<u64> {
-    CURRENT_SELECTION.lock().map(|s| s.clone()).unwrap_or_default()
+    get_cached_selection_for_tab(crate::context::get_active_tab_id())
 }
 
 #[cfg(test)]

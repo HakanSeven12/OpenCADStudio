@@ -40,7 +40,11 @@ const DRAFTING: &[(&str, Kind)] = &[
 ];
 
 thread_local! {
-    static SET: RefCell<HashMap<&'static str, Value>> = RefCell::new(HashMap::new());
+    static SET: RefCell<HashMap<(u64, &'static str), Value>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) fn drop_scope(scope: u64) {
+    SET.with(|s| s.borrow_mut().retain(|(sc, _), _| *sc != scope));
 }
 
 pub fn is_prefs(handle: u64) -> bool {
@@ -76,7 +80,8 @@ pub fn get_property(handle: u64, prop: &str) -> Result<Value, LispError> {
     }
     if handle == VLA_PREF_DRAFTING {
         if let Some((name, kind)) = drafting(prop) {
-            let set = SET.with(|s| s.borrow().get(name).cloned());
+            let scope = crate::activex::current_scope();
+            let set = SET.with(|s| s.borrow().get(&(scope, name)).cloned());
             return Ok(set.unwrap_or(match kind {
                 Kind::Bool(on) => vlax_bool(on),
                 Kind::Int(v, _, _) => Value::Int(v),
@@ -130,6 +135,7 @@ pub fn put_property(handle: u64, prop: &str, val: &Value) -> Result<Value, LispE
             })
         }
     };
-    SET.with(|s| s.borrow_mut().insert(name, value));
+    let scope = crate::activex::current_scope();
+    SET.with(|s| s.borrow_mut().insert((scope, name), value));
     Ok(Value::Nil)
 }

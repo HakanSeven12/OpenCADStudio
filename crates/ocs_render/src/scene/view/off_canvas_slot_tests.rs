@@ -435,3 +435,139 @@ fn a_viewport_freezing_a_layer_keeps_its_own_block_uploads_off_the_sheet() {
     kept(&gpu.pipeline.inners[slot], "back on the canvas");
     gpu.finish();
 }
+
+/// A frame of a layout names, by the key of their GPU slots, the content
+/// viewports it leaves off the canvas: the slots that keep their uploads.
+#[test]
+fn a_frame_names_the_viewports_it_leaves_off_the_canvas() {
+    let (mut scene, right) = two_viewports_side_by_side();
+    let key = slot_key(&scene, right);
+    let frame_of = |scene: &Scene| {
+        let frame = build_frame(scene);
+        (frame.viewports.len(), frame.off_canvas.clone())
+    };
+
+    show_both(&scene);
+    assert_eq!(
+        frame_of(&scene),
+        (3, Vec::new()),
+        "the sheet and both viewports, none left off"
+    );
+
+    zoom_to_left(&scene);
+    assert_eq!(
+        frame_of(&scene),
+        (2, vec![key]),
+        "the sheet and the left viewport; the right one is left off"
+    );
+
+    // The Model shows no layout viewport to leave off.
+    scene.set_current_layout("Model".to_string());
+    let (_, off_canvas) = frame_of(&scene);
+    assert!(off_canvas.is_empty(), "{off_canvas:x?}");
+}
+
+/// Zoomed in on the right viewport: paper 10..50 x -10..10 over the canvas.
+/// The left viewport ends at x = (-10 - 10) * 20 = -400 px, off the canvas.
+fn zoom_to_right(scene: &Scene) {
+    scene.view_state.camera.borrow_mut().fit_to_bounds(
+        glam::Vec3::new(10.0, -10.0, 0.0),
+        glam::Vec3::new(50.0, 10.0, 0.0),
+        2.0,
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_viewport_off_the_sheet_that_hands_its_arena_over_keeps_no_range_over_it() {
+    let mut gpu = Gpu::new();
+    let (mut scene, freezing) = a_plain_and_a_freezing_viewport();
+    // A model line to erase later, added before any frame is drawn.
+    scene.set_current_layout("Model".to_string());
+    let erased = scene.add_entity(line_on("0", 3.0));
+    scene.set_current_layout("Sheet".to_string());
+    let plain = scene
+        .active_viewports(CANVAS.width, CANVAS.height, ViewportRenderMode::Wireframe2D)
+        .into_iter()
+        .find(|instance| !instance.paper_sheet && instance.handle != freezing)
+        .expect("the plain viewport is on the sheet")
+        .handle;
+    let (owner_key, borrower_key) = (slot_key(&scene, plain), slot_key(&scene, freezing));
+
+    show_both(&scene);
+    gpu.frame(&scene);
+    gpu.frame(&scene);
+    let owner = gpu.pipeline.slot_by_instance[&owner_key];
+    let borrower = gpu.pipeline.slot_by_instance[&borrower_key];
+    assert!(
+        gpu.pipeline.inners[borrower].wire_borrowed,
+        "the freezing viewport draws the plain one's base arena"
+    );
+
+    // Zoomed in on the freezing viewport, it goes on drawing that arena from
+    // the plain viewport's slot, which keeps it off the canvas.
+    zoom_to_right(&scene);
+    for _ in 0..PAST_THE_IDLE_LIMIT {
+        gpu.frame(&scene);
+    }
+    assert!(
+        gpu.pipeline.inners[owner].wire_arena.is_some(),
+        "the plain viewport's slot keeps its arena"
+    );
+
+    // An edit patches the base: the freezing viewport's slot takes the arena
+    // over from the slot no frame draws, and patches it forward.
+    scene.erase_entities(&[erased]);
+    gpu.frame(&scene);
+    let taken = &gpu.pipeline.inners[borrower];
+    assert!(
+        taken.wire_arena.is_some() && !taken.wire_borrowed,
+        "the freezing viewport's slot owns the arena now"
+    );
+    let donor = &gpu.pipeline.inners[owner];
+    assert!(donor.wire_arena.is_none(), "the arena was handed over");
+    // Its ranges over that arena would keep it on the device as long as the
+    // plain viewport stays off the canvas, after the new owner rebuilds it.
+    assert!(
+        donor.gpu_wires.is_empty(),
+        "the slot that handed its arena over keeps no range over it"
+    );
+    gpu.finish();
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn after_an_edit_a_viewport_off_the_sheet_goes_as_before() {
+    let mut gpu = Gpu::new();
+    let (mut scene, right) = two_viewports_side_by_side();
+    // A model line to erase later, added before any frame is drawn.
+    scene.set_current_layout("Model".to_string());
+    let erased = scene.add_entity(line_on("0", 3.0));
+    scene.set_current_layout("Sheet".to_string());
+    let key = slot_key(&scene, right);
+
+    show_both(&scene);
+    gpu.frame(&scene);
+    gpu.frame(&scene);
+    let slot = gpu.pipeline.slot_by_instance[&key];
+    zoom_to_left(&scene);
+    for _ in 0..PAST_THE_IDLE_LIMIT {
+        gpu.frame(&scene);
+    }
+    assert!(
+        gpu.pipeline.inners[slot].cached_text_source.is_some(),
+        "off the canvas, the right viewport keeps its uploads"
+    );
+
+    // After an edit, whose changes it would rebuild when it comes back anyway,
+    // it goes 64 frames later, as when it was on no layout.
+    scene.erase_entities(&[erased]);
+    for _ in 0..PAST_THE_IDLE_LIMIT {
+        gpu.frame(&scene);
+    }
+    assert!(
+        gpu.pipeline.inners[slot].cached_text_source.is_none(),
+        "after an edit, a viewport off the canvas gives its uploads back"
+    );
+    gpu.finish();
+}

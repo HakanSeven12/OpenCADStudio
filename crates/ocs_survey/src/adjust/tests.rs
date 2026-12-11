@@ -31,6 +31,7 @@ fn obs(from: &str, to: &str, kind: Kind, sd: f64) -> Observation {
         sd,
         centring: Centring::default(),
         record: None,
+        file: None,
     }
 }
 
@@ -1189,6 +1190,156 @@ mod from_a_job {
                 assert!(value == 100.0 || value == 50.0, "{value}");
             }
         }
+    }
+
+    /// A second day: the instrument on C (the file spells it `c`),
+    /// backsighting A and shooting a new point D, 80 m due north of C. Its
+    /// record, setup, orientation and target ids are the first day's own.
+    fn second_day() -> (SurveyJob, Observations) {
+        let (_, mut o) = job();
+        let mut keyed = job_point("A", 1000.0, 2000.0, 10.0);
+        keyed.source = PointSource::KeyedIn;
+        let job = SurveyJob {
+            points: vec![
+                keyed,
+                job_point("c", 1050.01, 2000.0, 10.0),
+                job_point("D", 1050.0, 2080.02, 10.0),
+            ],
+            ..SurveyJob::default()
+        };
+        o.stations.get_mut("S1").unwrap().name = "c".into();
+        o.orientations.remove("O2");
+        let back = o.orientations.get_mut("O1").unwrap();
+        back.station = "c".into();
+        back.backsight = Some("A".into());
+        let d = |m: f64| m + 0.0304;
+        // From C, A is at 270° and D at 0°: circle 0 on A puts D at 90.
+        o.observations = vec![
+            shot("01", "A", 0.0, 90.0, d(50.0), "O1", false),
+            shot("02", "D", 90.0, 90.0, d(80.0), "O1", false),
+            shot("03", "A", 180.0, 270.0, d(50.0), "O1", false),
+            shot("04", "D", 270.0, 270.0, d(80.0), "O1", false),
+        ];
+        (job, o)
+    }
+
+    #[test]
+    fn two_files_adjust_as_one_network() {
+        let (job1, obs1) = job();
+        let (job2, obs2) = second_day();
+        let parts = [
+            build::Part {
+                file: "day one.jxl",
+                job: &job1,
+                obs: &obs1,
+            },
+            build::Part {
+                file: "day two.jxl",
+                job: &job2,
+                obs: &obs2,
+            },
+        ];
+        let built = build::networks(&parts, &options(true)).unwrap();
+        // One point per name, spelled as the first file spells it, starting
+        // from the first file's C (both measured: the first file's stands).
+        let names: Vec<&str> = built
+            .network
+            .points
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(names, ["A", "B", "C", "D"]);
+        assert_eq!(built.network.points[2].east, 1050.0);
+        // Each observation names its file; each file keeps its own
+        // orientations though their ids are the same.
+        let from = |f: &str| {
+            built
+                .network
+                .observations
+                .iter()
+                .filter(|o| o.file.as_deref() == Some(f))
+                .count()
+        };
+        assert_eq!(from("day one.jxl"), 9);
+        assert_eq!(from("day two.jxl"), 12);
+        let sets: std::collections::HashSet<_> = built
+            .network
+            .observations
+            .iter()
+            .filter_map(|o| match &o.kind {
+                Kind::Direction { set, .. } => Some(set.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sets.len(), 3, "{sets:?}");
+        assert!(built
+            .network
+            .observations
+            .iter()
+            .any(|o| o.from == "C" && o.to == "D"));
+        // The held azimuth is added once, for the joined network.
+        assert_eq!(
+            built
+                .network
+                .observations
+                .iter()
+                .filter(|o| matches!(o.kind, Kind::Azimuth { .. }))
+                .count(),
+            1
+        );
+
+        let a = adjust(&built.network, &built.settings).unwrap();
+        assert!(a.converged);
+        let d = a.point("D").unwrap();
+        near(d.east, 1050.0, 1e-6, "D east");
+        near(d.north, 2080.0, 1e-6, "D north");
+        let html = report::html(&built.network, &a);
+        assert!(
+            html.contains("<th>File</th>"),
+            "the report has a File column"
+        );
+        assert!(html.contains("day two.jxl"));
+        assert!(built.skipped.iter().all(|(r, _)| r.starts_with("day ")));
+
+        // Files on different grids are refused.
+        let mut other = obs2.clone();
+        other.coordinate_system.scale_only = Some(0.9996);
+        let parts = [
+            parts[0],
+            build::Part {
+                obs: &other,
+                ..parts[1]
+            },
+        ];
+        assert_eq!(
+            build::networks(&parts, &options(true)).map(|_| ()),
+            Err(build::BuildError::DifferentGrids("day two.jxl".into()))
+        );
+    }
+
+    #[test]
+    fn joined_jobs_keep_the_strongest_coordinates() {
+        let mut control = job_point("CP1", 1.0, 1.0, 1.0);
+        control.classification = Some("Control".into());
+        let mut keyed = job_point("CP2", 2.0, 2.0, 2.0);
+        keyed.source = PointSource::KeyedIn;
+        let first = SurveyJob {
+            points: vec![job_point("CP1", 1.1, 1.1, 1.1), keyed],
+            ..SurveyJob::default()
+        };
+        let second = SurveyJob {
+            points: vec![control, job_point("cp2", 2.2, 2.2, 2.2)],
+            ..SurveyJob::default()
+        };
+        let joined = build::join_jobs(&[&first, &second]);
+        let got: Vec<(&str, f64)> = joined
+            .points
+            .iter()
+            .map(|p| (p.name.as_str(), p.east))
+            .collect();
+        // Control from the second day replaces a measured CP1; a measured
+        // cp2 does not replace the keyed-in CP2.
+        assert_eq!(got, [("CP1", 1.0), ("CP2", 2.0)]);
     }
 
     #[test]

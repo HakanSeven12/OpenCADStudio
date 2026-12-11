@@ -10,9 +10,10 @@ use document::types::Vector3;
 use iced::Task;
 use ocs_survey::PointSource;
 
+use super::point_status::{self, Status};
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 fn start_importjobxml(
     app: &mut OpenCADStudio,
@@ -117,9 +118,43 @@ fn add_group(
     Err(last)
 }
 
+/// A drawing point a file's point of the same name lands on.
+#[derive(Debug, Clone)]
+struct Known {
+    number: u32,
+    handle: document::Handle,
+    status: Option<Status>,
+    position: Vector3,
+    description: Option<String>,
+}
+
+/// How a point is known by name: its name, or for a point without one
+/// (IMPORTJOBXML's numbered shots) its number; case ignored.
+fn identity(name: Option<&str>, number: u32) -> String {
+    name.map_or_else(|| number.to_string(), str::to_lowercase)
+}
+
+/// At most `max` names, then how many more.
+fn listed(names: &[String], max: usize) -> String {
+    let mut s = names
+        .iter()
+        .take(max)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > max {
+        s.push_str(&crate::tf!(" and {} more", names.len() - max));
+    }
+    s
+}
+
 impl OpenCADStudio {
     /// The reduced points of the JobXML file at `path` as COGO points on
-    /// the point creation layer, in measurement order.
+    /// the point creation layer, in measurement order. A point whose name
+    /// the drawing has already (another day's file, or this file imported
+    /// again) is updated, not duplicated, when the file's coordinates are
+    /// as good or better by coordinate status (Control, Adjusted,
+    /// Surveyed, Keyed in); otherwise the drawing's are kept.
     pub(crate) fn import_jobxml(&mut self, i: usize, path: &str) {
         let Some(bytes) = crate::scene::model::pdf_raster::source_bytes(path) else {
             self.command_line
@@ -145,103 +180,229 @@ impl OpenCADStudio {
             &self.tabs[i].scene.session.document,
             self.tabs[i].active_layer.clone(),
         );
+        let file = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_string(), |f| f.to_string_lossy().into_owned());
         let scene = &mut self.tabs[i].scene;
-        let existing = c3d::cogo_points(&scene.session.document);
+        // The status property first, so the drawing's statuses can be read.
+        let status_key = point_status::ensure(&mut scene.session.document);
+        let source_key = point_status::ensure_source(&mut scene.session.document);
+        for e in [&status_key, &source_key]
+            .into_iter()
+            .filter_map(|k| k.as_ref().err())
+        {
+            self.command_line.push_error(e);
+        }
+        let status_key = status_key.ok();
+        let source_key = source_key.ok();
+
+        // The drawing's points by name (a named point wins over an unnamed
+        // one numbered the same).
+        let doc = &scene.session.document;
+        let existing = c3d::cogo_points(doc);
+        let handles: HashMap<u32, document::Handle> = doc
+            .entities()
+            .filter_map(|e| {
+                Some((
+                    crate::modules::civil::traverse_pick::cogo_number(e)?,
+                    e.common().handle,
+                ))
+            })
+            .collect();
+        let mut known: HashMap<String, Known> = HashMap::new();
+        let mut by_name: Vec<&c3d::CogoPoint> = existing.iter().collect();
+        by_name.sort_by_key(|p| p.name.is_some());
+        for p in by_name {
+            let Some(&handle) = handles.get(&p.number) else {
+                continue;
+            };
+            known.insert(
+                identity(p.name.as_deref(), p.number),
+                Known {
+                    number: p.number,
+                    handle,
+                    status: status_key.as_deref().and_then(|k| point_status::of(p, k)),
+                    position: p.position,
+                    description: p.description.clone(),
+                },
+            );
+        }
+
+        // Numbers for the names the drawing does not have yet, each once.
         let numbers: HashSet<u32> = existing.iter().map(|p| p.number).collect();
         let used_names: HashSet<String> = existing
             .iter()
             .filter_map(|p| p.name.as_ref())
             .map(|n| n.to_lowercase())
             .collect();
-        let names: Vec<&str> = job.points.iter().map(|p| p.name.as_str()).collect();
-        let numbering = numbering(&names, &numbers, &used_names);
-        let renamed = numbering
+        let mut seen = HashSet::new();
+        let fresh: Vec<&str> = job
+            .points
             .iter()
-            .zip(&names)
-            .filter(|((n, _), name)| name.parse::<u32>().ok() != Some(*n))
+            .map(|p| p.name.as_str())
+            .filter(|n| !known.contains_key(&n.to_lowercase()) && seen.insert(n.to_lowercase()))
+            .collect();
+        let numbering: HashMap<String, (u32, Option<String>)> = fresh
+            .iter()
+            .map(|n| n.to_lowercase())
+            .zip(numbering(&fresh, &numbers, &used_names))
+            .collect();
+        let renamed = fresh
+            .iter()
+            .filter(|n| {
+                let (number, _) = numbering[&n.to_lowercase()];
+                n.parse::<u32>().ok() != Some(number)
+            })
             .count();
-        let mut added = Vec::new();
-        let mut statuses = Vec::new();
-        let mut numbers_added = Vec::new();
-        for (p, (number, name)) in job.points.iter().zip(numbering) {
+
+        let mut changes = Vec::new();
+        let mut created = 0;
+        let mut updated: Vec<String> = Vec::new();
+        let mut unchanged = 0;
+        let mut kept: Vec<String> = Vec::new();
+        let mut group_numbers: Vec<u32> = Vec::new();
+        for p in &job.points {
             let doc = &mut scene.session.document;
-            let at = Vector3::new(p.east, p.north, p.elevation.unwrap_or(c3d::NO_ELEVATION));
+            let status = Status::of_job_point(p);
             let description = Some(p.code.as_str()).filter(|c| !c.is_empty());
-            let handle =
-                match c3d::add_cogo_point(doc, Some(number), at, description, None, Some(&layer)) {
-                    Ok(h) => h,
-                    Err(e) => {
-                        self.command_line.push_error(&e.to_string());
-                        break;
+            let id = p.name.to_lowercase();
+            let handle = match known.get(&id).cloned() {
+                Some(old) => {
+                    if !group_numbers.contains(&old.number) {
+                        group_numbers.push(old.number);
                     }
-                };
-            if let Some(name) = name {
-                if let Err(e) = c3d::set_cogo_point_name(doc, handle, Some(&name)) {
-                    self.command_line.push_error(&e.to_string());
+                    if !point_status::replaces(old.status, status) {
+                        kept.push(format!(
+                            "{} ({})",
+                            p.name,
+                            old.status.map_or("", Status::label)
+                        ));
+                        continue;
+                    }
+                    // A 2D record keeps the drawing's elevation.
+                    let at = Vector3::new(p.east, p.north, p.elevation.unwrap_or(old.position.z));
+                    let description = description.map(str::to_string).or(old.description.clone());
+                    let same = at == old.position
+                        && description == old.description
+                        && (status.is_none() || status == old.status);
+                    if same {
+                        unchanged += 1;
+                        continue;
+                    }
+                    if let Err(e) =
+                        c3d::set_cogo_point(doc, old.handle, old.number, at, description.as_deref())
+                    {
+                        self.command_line.push_error(&e.to_string());
+                        continue;
+                    }
+                    known.insert(
+                        id,
+                        Known {
+                            status: status.or(old.status),
+                            position: at,
+                            description,
+                            ..old.clone()
+                        },
+                    );
+                    if !updated.contains(&p.name) {
+                        updated.push(p.name.clone());
+                    }
+                    changes.push((old.handle, crate::scene::ChangeKind::Modified));
+                    old.handle
                 }
-            }
-            numbers_added.push(number);
-            if let Some(status) = super::point_status::Status::of_job_point(p) {
-                statuses.push((handle, status));
-            }
-            added.push((handle, crate::scene::ChangeKind::Added));
-        }
-        // The file the points came from: a point property on each, and a
-        // point group named after the file.
-        let file = std::path::Path::new(path)
-            .file_name()
-            .map_or_else(|| path.to_string(), |f| f.to_string_lossy().into_owned());
-        let mut group = None;
-        if !added.is_empty() {
-            let doc = &mut scene.session.document;
-            match super::point_status::ensure_source(doc) {
-                Ok(key) => {
-                    for (handle, _) in &added {
-                        if let Err(e) = super::point_status::set_source(doc, *handle, &key, &file) {
-                            self.command_line.push_error(&e);
+                None => {
+                    let (number, name) = numbering[&id].clone();
+                    let at =
+                        Vector3::new(p.east, p.north, p.elevation.unwrap_or(c3d::NO_ELEVATION));
+                    let handle = match c3d::add_cogo_point(
+                        doc,
+                        Some(number),
+                        at,
+                        description,
+                        None,
+                        Some(&layer),
+                    ) {
+                        Ok(h) => h,
+                        Err(e) => {
+                            self.command_line.push_error(&e.to_string());
                             break;
                         }
+                    };
+                    if let Some(name) = name {
+                        if let Err(e) = c3d::set_cogo_point_name(doc, handle, Some(&name)) {
+                            self.command_line.push_error(&e.to_string());
+                        }
                     }
+                    known.insert(
+                        id,
+                        Known {
+                            number,
+                            handle,
+                            status,
+                            position: at,
+                            description: description.map(str::to_string),
+                        },
+                    );
+                    created += 1;
+                    group_numbers.push(number);
+                    changes.push((handle, crate::scene::ChangeKind::Added));
+                    handle
                 }
-                Err(e) => self.command_line.push_error(&e),
+            };
+            // Where the point's coordinates now come from.
+            if let (Some(key), Some(status)) = (&status_key, status) {
+                if let Err(e) = point_status::set(doc, handle, key, status) {
+                    self.command_line.push_error(&e);
+                }
             }
+            if let Some(key) = &source_key {
+                if let Err(e) = point_status::set_source(doc, handle, key, &file) {
+                    self.command_line.push_error(&e);
+                }
+            }
+        }
+        // A point group named after the file holds all its points: those
+        // it created, updated, or found better in the drawing.
+        let mut group = None;
+        if !group_numbers.is_empty() {
             let stem = std::path::Path::new(&file)
                 .file_stem()
                 .map_or_else(|| file.clone(), |s| s.to_string_lossy().into_owned());
-            match add_group(doc, &stem, &file, &numbers_added) {
+            match add_group(&mut scene.session.document, &stem, &file, &group_numbers) {
                 Ok(name) => group = Some(name),
                 Err(e) => self.command_line.push_error(&e),
             }
         }
-        // Where each point's coordinates come from, as a point property.
-        if !statuses.is_empty() {
-            let doc = &mut scene.session.document;
-            match super::point_status::ensure(doc) {
-                Ok(key) => {
-                    for (handle, status) in &statuses {
-                        if let Err(e) = super::point_status::set(doc, *handle, &key, *status) {
-                            self.command_line.push_error(&e);
-                            break;
-                        }
-                    }
-                }
-                Err(e) => self.command_line.push_error(&e),
-            }
-        }
-        scene.bump_entities(&added);
-        self.tabs[i].dirty |= !added.is_empty();
+        scene.bump_entities(&changes);
+        self.tabs[i].dirty = true;
         self.command_line.push_info(&crate::tf!(
-            "IMPORTJOBXML: {} point(s) created ({} GNSS, {} total station, {} keyed in or copied), {} given a new number (name kept), {} deleted point(s) left out.",
-            added.len(),
+            "IMPORTJOBXML: {} point(s) in the file ({} GNSS, {} total station, {} keyed in or copied): {} created, {} updated, {} already in the drawing unchanged, {} kept (the drawing's are better); {} given a new number (name kept), {} deleted point(s) left out.",
+            job.points.len(),
             job.count(PointSource::Gnss),
             job.count(PointSource::TotalStation),
             job.count(PointSource::KeyedIn) + job.count(PointSource::Copied),
+            created,
+            updated.len(),
+            unchanged,
+            kept.len(),
             renamed,
             job.deleted
         ));
+        if !updated.is_empty() {
+            self.command_line.push_info(&crate::tf!(
+                "IMPORTJOBXML: updated with this file's coordinates: {}",
+                listed(&updated, 20)
+            ));
+        }
+        if !kept.is_empty() {
+            self.command_line.push_info(&crate::tf!(
+                "IMPORTJOBXML: kept, the drawing's coordinates have a better status: {}",
+                listed(&kept, 20)
+            ));
+        }
         if let Some(group) = group {
             self.command_line.push_info(&crate::tf!(
-                "IMPORTJOBXML: point group {} holds the imported points.",
+                "IMPORTJOBXML: point group {} holds the file's points.",
                 group
             ));
         }
@@ -299,18 +460,23 @@ mod tests {
         );
     }
 
+    /// `text` written to a file `name` in a folder of `test`'s own.
+    fn job_file(test: &str, name: &str, text: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ocs_jobxml_{test}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        file
+    }
+
+    const DAY1: &str = include_str!("../../../crates/ocs_survey/tests/data/synthetic_topo.jxl");
+    const DAY2: &str = include_str!("../../../crates/ocs_survey/tests/data/synthetic_day2.jxl");
+
     /// A new drawing with the synthetic JobXML job imported.
     fn app_with_job() -> (OpenCADStudio, usize) {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let dir = std::env::temp_dir().join(format!("ocs_jobxml_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("synthetic_topo.jxl");
-        std::fs::write(
-            &file,
-            include_str!("../../../crates/ocs_survey/tests/data/synthetic_topo.jxl"),
-        )
-        .unwrap();
+        let file = job_file("one", "synthetic_topo.jxl", DAY1);
         let i = app.active_tab;
         let _ = start_importjobxml(&mut app, &format!("IMPORTJOBXML {}", file.display()), i);
         (app, i)
@@ -357,13 +523,13 @@ mod tests {
             .iter()
             .map(|e| format!("{}\n", e.text))
             .collect();
-        assert!(log.contains("6 point(s) created (2 GNSS, 2 total station, 2 keyed in or copied), 2 given a new number (name kept), 2 deleted point(s) left out"), "{log}");
+        assert!(log.contains("6 point(s) in the file (2 GNSS, 2 total station, 2 keyed in or copied): 6 created, 0 updated, 0 already in the drawing unchanged, 0 kept (the drawing's are better); 2 given a new number (name kept), 2 deleted point(s) left out"), "{log}");
         assert!(
             log.contains("points without coordinates left out: NOGRID"),
             "{log}"
         );
         assert!(
-            log.contains("point group synthetic_topo holds the imported points"),
+            log.contains("point group synthetic_topo holds the file's points"),
             "{log}"
         );
 
@@ -420,6 +586,140 @@ mod tests {
             c3d::cogo_points(&app.tabs[i].scene.session.document).is_empty(),
             "one undo takes back every point"
         );
+    }
+
+    fn log(app: &OpenCADStudio) -> String {
+        app.command_line
+            .history
+            .iter()
+            .map(|e| format!("{}\n", e.text))
+            .collect()
+    }
+
+    /// Number, name, east, status and source file of a drawing point.
+    type Row = (u32, Option<String>, f64, Option<Status>, Option<String>);
+
+    /// (number, name, east, status, source file) of each drawing point.
+    fn points_of(app: &OpenCADStudio, i: usize) -> Vec<Row> {
+        let doc = &app.tabs[i].scene.session.document;
+        let status = point_status::key(doc).unwrap();
+        let source = point_status::source_key(doc).unwrap();
+        c3d::cogo_points(doc)
+            .iter()
+            .map(|p| {
+                let file = p.properties.iter().find_map(|(k, v)| match v {
+                    c3d::PropertyValue::Text(t) if *k == source => Some(t.clone()),
+                    _ => None,
+                });
+                (
+                    p.number,
+                    p.name.clone(),
+                    p.position.x,
+                    point_status::of(p, &status),
+                    file,
+                )
+            })
+            .collect()
+    }
+
+    /// Two days sharing control: the second updates the points it has
+    /// better or equal coordinates for, keeps the drawing's Control, adds
+    /// its new point, and duplicates nothing; then the first day imported
+    /// again changes no count and cannot take back the Control.
+    #[test]
+    fn a_second_day_updates_by_name_and_status() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let day1 = job_file("two", "synthetic_topo.jxl", DAY1);
+        let day2 = job_file("two", "synthetic_day2.jxl", DAY2);
+        app.import_jobxml(i, &day1.to_string_lossy());
+        let first = points_of(&app, i);
+        assert_eq!(first.len(), 6);
+
+        app.import_jobxml(i, &day2.to_string_lossy());
+        assert_eq!(app.command_line.last_error, None, "{}", log(&app));
+        let text = log(&app);
+        assert!(
+            text.contains("5 point(s) in the file (3 GNSS, 0 total station, 2 keyed in or copied): 1 created, 2 updated, 1 already in the drawing unchanged, 1 kept (the drawing's are better)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("updated with this file's coordinates: CP1, 1"),
+            "{text}"
+        );
+        assert!(
+            text.contains("kept, the drawing's coordinates have a better status: stn1 (Control)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("point group synthetic_day2 holds the file's points"),
+            "{text}"
+        );
+        let second = points_of(&app, i);
+        assert_eq!(second.len(), 7, "only 200 is new: {second:?}");
+        let find = |v: &[Row], n: u32| v.iter().find(|p| p.0 == n).cloned().unwrap();
+        let day = |s: &str| Some(s.to_string());
+        // STN1 (101) stays the first day's Control.
+        assert_eq!(
+            find(&second, 101),
+            (
+                101,
+                day("STN1"),
+                500_000.0,
+                Some(Status::Control),
+                day("synthetic_topo.jxl")
+            )
+        );
+        // CP1 (102) becomes the second day's keyed-in Control.
+        assert_eq!(
+            find(&second, 102),
+            (
+                102,
+                day("CP1"),
+                500_025.985,
+                Some(Status::Control),
+                day("synthetic_day2.jxl")
+            )
+        );
+        // Point 1 measured again: the newer coordinates.
+        assert_eq!(find(&second, 1).2, 500_010.004);
+        assert_eq!(find(&second, 1).4, day("synthetic_day2.jxl"));
+        assert_eq!(
+            find(&second, 200),
+            (
+                200,
+                None,
+                500_200.0,
+                Some(Status::Surveyed),
+                day("synthetic_day2.jxl")
+            )
+        );
+
+        // The first day again: nothing new, CP1 stays Control, point 1
+        // takes the first day's coordinates back.
+        app.import_jobxml(i, &day1.to_string_lossy());
+        assert_eq!(app.command_line.last_error, None, "{}", log(&app));
+        let third = points_of(&app, i);
+        assert_eq!(third.len(), 7, "re-importing duplicates nothing");
+        assert_eq!(find(&third, 102).2, 500_025.985);
+        assert_eq!(find(&third, 102).3, Some(Status::Control));
+        assert_eq!(find(&third, 1).2, 500_010.0);
+        let text = log(&app);
+        assert!(
+            text.contains("0 created, 1 updated, 4 already in the drawing unchanged, 1 kept"),
+            "{text}"
+        );
+        assert!(
+            text.contains("point group synthetic_topo (2) holds the file's points"),
+            "{text}"
+        );
+
+        // Each import is one undo step.
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+        assert_eq!(points_of(&app, i), second);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+        assert_eq!(points_of(&app, i), first);
     }
 
     #[test]

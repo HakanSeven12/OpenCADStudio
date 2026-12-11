@@ -205,6 +205,8 @@ pub struct Observation {
     pub centring: Centring,
     /// The controller record it came from, so the shot can be found.
     pub record: Option<String>,
+    /// The field file the record is in, when the network joins several.
+    pub file: Option<String>,
 }
 
 /// A network to adjust: its points and what was measured between them.

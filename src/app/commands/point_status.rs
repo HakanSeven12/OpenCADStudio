@@ -39,6 +39,11 @@ impl Status {
         ALL.iter().position(|s| *s == self).unwrap_or(0) as u32
     }
 
+    /// The status as Properties shows it.
+    pub(crate) fn label(self) -> &'static str {
+        CHOICES[self.index() as usize]
+    }
+
     /// The status of a JobXML point: the controller's Control class wins,
     /// then how it was made. Copied and other points get none: the file
     /// does not say where their coordinates come from.
@@ -57,6 +62,20 @@ impl Status {
             ocs_survey::PointSource::Copied | ocs_survey::PointSource::Other => None,
         }
     }
+}
+
+/// How good coordinates of a status are: Control, then Adjusted, then
+/// Surveyed, then Keyed in, then none (a point drawn by hand or copied).
+fn rank(s: Option<Status>) -> u8 {
+    s.map_or(0, |s| s.index() as u8 + 1)
+}
+
+/// Whether coordinates with status `incoming` replace a point's with
+/// status `existing`: only when they are as good or better, so a Control
+/// or Adjusted point is never overwritten by a lower status. At the same
+/// status the newer coordinates win.
+pub(crate) fn replaces(existing: Option<Status>, incoming: Option<Status>) -> bool {
+    rank(incoming) >= rank(existing)
 }
 
 /// The key of the drawing's coordinate status property, if it has one.
@@ -203,5 +222,24 @@ mod tests {
             .properties
             .contains(&(s.clone(), PropertyValue::Text("day one.jxl".into()))));
         assert_eq!(of(p, &k), Some(Status::Adjusted));
+    }
+
+    #[test]
+    fn better_coordinates_win() {
+        use Status::*;
+        let order = [
+            None,
+            Some(KeyedIn),
+            Some(Surveyed),
+            Some(Adjusted),
+            Some(Control),
+        ];
+        for (i, a) in order.iter().enumerate() {
+            for (j, b) in order.iter().enumerate() {
+                assert_eq!(replaces(*a, *b), j >= i, "{a:?} by {b:?}");
+            }
+        }
+        assert_eq!(Control.label(), "Control");
+        assert_eq!(KeyedIn.label(), "Keyed in");
     }
 }

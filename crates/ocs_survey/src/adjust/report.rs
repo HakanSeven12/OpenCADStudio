@@ -111,7 +111,8 @@ line. <b>Elevation</b>: the vertical error at the same confidence.</p>";
 
 const HELP_FLAGGED: &str = "\
 <p>The observations most likely to be blunders: their standardized residual is beyond the \
-critical tau value. Use the <b>From</b>, <b>To</b> and <b>Record</b> columns to find the \
+critical tau value. Use the <b>From</b>, <b>To</b> and <b>Record</b> columns (and <b>File</b>, when \
+the network joins several field files) to find the \
 shot in the field file (the record is the controller's record id).</p>\
 <p>Look at the worst one first: a wrong target height, the wrong prism, a mis-named point, \
 a knocked tripod. Fix or remove that one observation and adjust again, one at a time: a \
@@ -135,6 +136,7 @@ twice if they matter.</p>";
 struct Row {
     from: String,
     to: String,
+    file: String,
     record: String,
     what: String,
     observed: String,
@@ -162,7 +164,7 @@ fn rows(network: &Network, a: &Adjustment) -> Vec<Row> {
                     format!("{x:.4}")
                 }
             };
-            let (from, to, record, what) = match r.source {
+            let (from, to, file, record, what) = match r.source {
                 Source::Observation { index, component } => {
                     let o = &network.observations[index];
                     let what = match &o.kind {
@@ -177,6 +179,7 @@ fn rows(network: &Network, a: &Adjustment) -> Vec<Row> {
                     (
                         o.from.clone(),
                         o.to.clone(),
+                        o.file.clone().unwrap_or_default(),
                         o.record.clone().unwrap_or_default(),
                         what,
                     )
@@ -187,6 +190,7 @@ fn rows(network: &Network, a: &Adjustment) -> Vec<Row> {
                         name.clone(),
                         name,
                         String::new(),
+                        String::new(),
                         format!("Control {}", ["east", "north", "elevation"][component]),
                     )
                 }
@@ -194,6 +198,7 @@ fn rows(network: &Network, a: &Adjustment) -> Vec<Row> {
             Row {
                 from,
                 to,
+                file,
                 record,
                 what,
                 observed: value(r.observed),
@@ -424,7 +429,9 @@ fn tables(network: &Network, a: &Adjustment) -> (Vec<(String, String)>, Vec<Tabl
             .collect(),
     });
     let all = rows(network, a);
-    let head = vec![
+    // A network joined from several field files names each record's file.
+    let files = network.observations.iter().any(|o| o.file.is_some());
+    let mut head = vec![
         "From",
         "To",
         "Record",
@@ -435,8 +442,11 @@ fn tables(network: &Network, a: &Adjustment) -> (Vec<(String, String)>, Vec<Tabl
         "Standardized residual",
         "Flag",
     ];
+    if files {
+        head.insert(2, "File");
+    }
     let line = |r: &Row| {
-        vec![
+        let mut v = vec![
             r.from.clone(),
             r.to.clone(),
             r.record.clone(),
@@ -450,7 +460,11 @@ fn tables(network: &Network, a: &Adjustment) -> (Vec<(String, String)>, Vec<Tabl
             } else {
                 String::new()
             },
-        ]
+        ];
+        if files {
+            v.insert(2, r.file.clone());
+        }
+        v
     };
     out.push(Table {
         title: "Flagged observations".into(),

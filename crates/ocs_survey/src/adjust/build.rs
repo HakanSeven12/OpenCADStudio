@@ -120,6 +120,9 @@ pub enum BuildError {
     NotAPlainGrid,
     /// No observation could be used.
     NoObservations,
+    /// This file's grid is not the first file's: files joined into one
+    /// network must share their coordinate system.
+    DifferentGrids(String),
 }
 
 impl std::fmt::Display for BuildError {
@@ -130,6 +133,10 @@ impl std::fmt::Display for BuildError {
                 "the job's coordinate system has a site calibration or no projection"
             ),
             BuildError::NoObservations => write!(f, "the job has no usable observations"),
+            BuildError::DifferentGrids(file) => write!(
+                f,
+                "{file} uses a different coordinate system from the first file"
+            ),
         }
     }
 }
@@ -320,6 +327,7 @@ pub fn network(
                         height: centring.height * scalar,
                     },
                     record: Some(o.record_id.clone()),
+                    file: None,
                 };
                 if options.dimension != Dimension::Vertical {
                     let circle = direction_of(obs, shot, face2);
@@ -440,6 +448,7 @@ pub fn network(
                         height: d.gnss_centring.height * k,
                     },
                     record: Some(o.record_id.clone()),
+                    file: None,
                 });
             }
         }
@@ -447,23 +456,7 @@ pub fn network(
     if out.is_empty() {
         return Err(BuildError::NoObservations);
     }
-    for (from, to) in &options.held_azimuths {
-        let (Some(&a), Some(&b)) = (index.get(from), index.get(to)) else {
-            continue;
-        };
-        let (a, b) = (&points[a], &points[b]);
-        out.push(Observation {
-            from: from.clone(),
-            to: to.clone(),
-            kind: Kind::Azimuth {
-                value: (b.east - a.east).atan2(b.north - a.north),
-            },
-            // TBC holds a "fixed" azimuth to 0.001".
-            sd: (0.001_f64 / 3600.0).to_radians(),
-            centring: Centring::default(),
-            record: None,
-        });
-    }
+    out.extend(held_azimuths(&points, &options.held_azimuths));
     let (curve, refraction) = curvature.unwrap_or((true, 0.13));
     let radius = projection.map_or(GRS80.a, |tm| {
         let p = &points[0];
@@ -483,6 +476,176 @@ pub fn network(
         },
         skipped,
     })
+}
+
+/// The azimuths held at their starting value, from one point of `points`
+/// to another (pairs naming a point it lacks are left out).
+fn held_azimuths(points: &[NetworkPoint], held: &[(String, String)]) -> Vec<Observation> {
+    let find = |name: &str| points.iter().find(|p| p.name == name);
+    held.iter()
+        .filter_map(|(from, to)| {
+            let (a, b) = (find(from)?, find(to)?);
+            Some(Observation {
+                from: from.clone(),
+                to: to.clone(),
+                kind: Kind::Azimuth {
+                    value: (b.east - a.east).atan2(b.north - a.north),
+                },
+                // TBC holds a "fixed" azimuth to 0.001".
+                sd: (0.001_f64 / 3600.0).to_radians(),
+                centring: Centring::default(),
+                record: None,
+                file: None,
+            })
+        })
+        .collect()
+}
+
+/// One field file of a network joined from several: its name (for the
+/// report), its reduced points and its raw observations.
+#[derive(Debug, Clone, Copy)]
+pub struct Part<'a> {
+    pub file: &'a str,
+    pub job: &'a SurveyJob,
+    pub obs: &'a Observations,
+}
+
+/// How strongly a point's coordinates are trusted as a starting point:
+/// the controller's Control class, then keyed in, then anything else.
+fn rank(p: &crate::model::SurveyPoint) -> u8 {
+    if p.classification
+        .as_deref()
+        .is_some_and(|c| c.eq_ignore_ascii_case("Control"))
+    {
+        2
+    } else if p.source == crate::model::PointSource::KeyedIn {
+        1
+    } else {
+        0
+    }
+}
+
+/// The points of several jobs as one job, joined by name (case as the
+/// first file spells it): one point per name, in the order the names first
+/// appear. Within a file its last record of a name wins, as in one job; a
+/// later file replaces an earlier file's point only with a stronger one
+/// (Control over keyed in over measured), so the control a day was
+/// measured from is the control the joined network starts from.
+pub fn join_jobs(jobs: &[&SurveyJob]) -> SurveyJob {
+    let mut points: Vec<(usize, crate::model::SurveyPoint)> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for (k, job) in jobs.iter().enumerate() {
+        for p in &job.points {
+            match index.get(&p.name.to_lowercase()) {
+                Some(&i) => {
+                    let (file, old) = &points[i];
+                    if *file == k || rank(p) > rank(old) {
+                        let name = old.name.clone();
+                        points[i] = (k, crate::model::SurveyPoint { name, ..p.clone() });
+                    }
+                }
+                None => {
+                    index.insert(p.name.to_lowercase(), points.len());
+                    points.push((k, p.clone()));
+                }
+            }
+        }
+    }
+    SurveyJob {
+        name: None,
+        points: points.into_iter().map(|(_, p)| p).collect(),
+        deleted: jobs.iter().map(|j| j.deleted).sum(),
+        skipped: jobs.iter().flat_map(|j| j.skipped.clone()).collect(),
+    }
+}
+
+/// One network from several field files (a GNSS day and a total station
+/// day, say), joined by point name. The starting coordinates are the
+/// files' points joined by [`join_jobs`]; each file keeps its own setups,
+/// orientations (a direction set is named after its file) and targets,
+/// and each observation names its file. The files must share one grid.
+pub fn networks(parts: &[Part], options: &Options) -> Result<Built, BuildError> {
+    let Some(first) = parts.first() else {
+        return Err(BuildError::NoObservations);
+    };
+    let grid = |o: &Observations| {
+        (
+            o.coordinate_system.projection,
+            o.coordinate_system.scale_only,
+        )
+    };
+    if let Some(other) = parts.iter().find(|p| grid(p.obs) != grid(first.obs)) {
+        return Err(BuildError::DifferentGrids(other.file.to_string()));
+    }
+    // Names as the joined job spells them, so a file that writes `cp1`
+    // joins the point the first file calls `CP1`.
+    let jobs: Vec<&SurveyJob> = parts.iter().map(|p| p.job).collect();
+    let joined = join_jobs(&jobs);
+    let spelled: HashMap<String, String> = joined
+        .points
+        .iter()
+        .map(|p| (p.name.to_lowercase(), p.name.clone()))
+        .collect();
+    let spell = |n: &str| {
+        spelled
+            .get(&n.to_lowercase())
+            .cloned()
+            .unwrap_or_else(|| n.to_string())
+    };
+    let each = Options {
+        held_azimuths: Vec::new(),
+        ..options.clone()
+    };
+    let mut joined_network: Option<Built> = None;
+    for part in parts {
+        let mut obs = part.obs.clone();
+        for o in &mut obs.observations {
+            o.point = spell(&o.point);
+            if let Measurement::Gnss(v) = &mut o.measurement {
+                v.base = spell(&v.base);
+            }
+        }
+        for s in obs.stations.values_mut() {
+            s.name = spell(&s.name);
+        }
+        let built = match network(&joined, &obs, &each) {
+            Ok(b) => b,
+            Err(BuildError::NoObservations) => continue,
+            Err(e) => return Err(e),
+        };
+        let file = part.file.to_string();
+        let observations = built.network.observations.into_iter().map(|mut o| {
+            if let Kind::Direction { set, .. } = &mut o.kind {
+                *set = format!("{file}: {set}");
+            }
+            o.file = Some(file.clone());
+            o
+        });
+        let skipped = built
+            .skipped
+            .into_iter()
+            .map(|(r, why)| (format!("{file}: {r}"), why));
+        match &mut joined_network {
+            None => {
+                joined_network = Some(Built {
+                    network: Network {
+                        points: built.network.points,
+                        observations: observations.collect(),
+                    },
+                    settings: built.settings,
+                    skipped: skipped.collect(),
+                })
+            }
+            Some(all) => {
+                all.network.observations.extend(observations);
+                all.skipped.extend(skipped);
+            }
+        }
+    }
+    let mut all = joined_network.ok_or(BuildError::NoObservations)?;
+    let azimuths = held_azimuths(&all.network.points, &options.held_azimuths);
+    all.network.observations.extend(azimuths);
+    Ok(all)
 }
 
 /// The circle reading of `shot` in face 1 terms (degrees); for a

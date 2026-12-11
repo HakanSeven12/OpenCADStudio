@@ -7,8 +7,11 @@
 //! drawing only gets the coordinates, and the report (HTML) is saved next
 //! to the file.
 //!
-//! `ADJUSTNETWORK "<file>" [3D|2D|1D] HOLD <a,b,...>` holds the named points
-//! fixed. `FREE` adjusts a free network (inner constraints); `FREE <a>,<b>`
+//! `ADJUSTNETWORK "<file>" ["<file>" ...] [3D|2D|1D] HOLD <a,b,...>` holds
+//! the named points fixed. Several files (a GNSS day and a total station
+//! day, say) adjust as one network, joined by point name; each keeps its
+//! own setups and orientations, and the report names each observation's
+//! file. `FREE` adjusts a free network (inner constraints); `FREE <a>,<b>`
 //! holds point `a` and the azimuth from `a` to `b`, TBC's minimally
 //! constrained adjustment. Without a hold the command asks for one.
 
@@ -39,7 +42,8 @@ enum Held {
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Request {
-    path: String,
+    /// The field files, one or more.
+    paths: Vec<String>,
     dimension: Option<Dimension>,
     held: Option<Held>,
 }
@@ -76,29 +80,36 @@ fn names(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The request in `command_text` (`ADJUSTNETWORK "<file>" [3D|2D|1D]
-/// [HOLD a,b | FREE [a,b]]`). The file name may be quoted; unquoted, it
-/// runs to the first keyword.
+/// The request in `command_text` (`ADJUSTNETWORK "<file>" ["<file>" ...]
+/// [3D|2D|1D] [HOLD a,b | FREE [a,b]]`). File names may be quoted, and
+/// several must be; one unquoted runs to the first keyword.
 fn parse(command_text: &str) -> Result<Request, String> {
-    let rest = command_text
+    let mut rest = command_text
         .trim_start()
         .split_once(char::is_whitespace)
-        .map_or("", |(_, r)| r.trim());
-    let (path, rest) = if let Some(quoted) = rest.strip_prefix('"') {
-        match quoted.split_once('"') {
-            Some((path, rest)) => (path.to_string(), rest.trim().to_string()),
-            None => (quoted.to_string(), String::new()),
+        .map_or("", |(_, r)| r.trim())
+        .to_string();
+    let mut paths = Vec::new();
+    while let Some(quoted) = rest.strip_prefix('"') {
+        let (path, after) = quoted.split_once('"').unwrap_or((quoted, ""));
+        if !path.trim().is_empty() {
+            paths.push(path.to_string());
         }
-    } else {
+        rest = after.trim().to_string();
+    }
+    if paths.is_empty() {
         let words: Vec<&str> = rest.split_whitespace().collect();
         let end = words
             .iter()
             .position(|w| is_keyword(w))
             .unwrap_or(words.len());
-        (words[..end].join(" "), words[end..].join(" "))
-    };
+        if end > 0 {
+            paths.push(words[..end].join(" "));
+        }
+        rest = words[end..].join(" ");
+    }
     let mut request = Request {
-        path,
+        paths,
         ..Request::default()
     };
     let words: Vec<&str> = rest.split_whitespace().collect();
@@ -147,13 +158,18 @@ fn parse(command_text: &str) -> Result<Request, String> {
 }
 
 /// The command line of a complete request.
-fn command_line(path: &str, dimension: Dimension, held: &Held) -> String {
+fn command_line(paths: &[String], dimension: Dimension, held: &Held) -> String {
     let held = match held {
         Held::Points(p) => format!("HOLD {}", p.join(",")),
         Held::Free(None) => "FREE".to_string(),
         Held::Free(Some((a, b))) => format!("FREE {a},{b}"),
     };
-    format!("{NAME} \"{path}\" {} {held}", dimension_text(dimension))
+    let files: Vec<String> = paths.iter().map(|p| format!("\"{p}\"")).collect();
+    format!(
+        "{NAME} {} {} {held}",
+        files.join(" "),
+        dimension_text(dimension)
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -165,8 +181,8 @@ enum Step {
 
 /// The questions after the file: what to adjust and what to hold.
 struct AdjustPrompt {
-    path: String,
-    /// The file's keyed-in points: the hold offered at Enter.
+    paths: Vec<String>,
+    /// The files' keyed-in points: the hold offered at Enter.
     control: Vec<String>,
     dimension: Dimension,
     step: Step,
@@ -174,7 +190,7 @@ struct AdjustPrompt {
 
 impl AdjustPrompt {
     fn finish(&self, held: Held) -> CmdResult {
-        CmdResult::Dispatch(command_line(&self.path, self.dimension, &held))
+        CmdResult::Dispatch(command_line(&self.paths, self.dimension, &held))
     }
 }
 
@@ -272,15 +288,15 @@ fn start_adjustnetwork(
         }
     };
     let bare = command_text.split_whitespace().count() <= 1;
-    if request.path.is_empty() && !bare {
+    if request.paths.is_empty() && !bare {
         // A bare Enter at the file name step ends the command.
         return Some(Task::none());
     }
-    if request.path.is_empty() {
+    if request.paths.is_empty() {
         if !crate::sys::file_dia() {
             let command = crate::command::FreeTextValuePromptCommand::new(
                 "ADJUSTNETWORK",
-                "Enter JobXML file name:",
+                "Enter JobXML file name (several in quotes):",
             );
             app.command_line.push_info(&command.prompt());
             app.tabs[i].active_cmd = Some(Box::new(command));
@@ -291,27 +307,32 @@ fn start_adjustnetwork(
             vec!["jxl".to_string(), "xml".to_string()],
         )];
         let title = crate::t!("Adjust Network").into_owned();
-        return Some(Task::perform(
-            super::dgn_import::pick(title, filters),
-            |path| match path {
-                Some(path) => Message::Command(format!("ADJUSTNETWORK \"{path}\"")),
-                None => Message::Noop,
-            },
-        ));
+        return Some(Task::perform(pick_files(title, filters), |paths| {
+            if paths.is_empty() {
+                return Message::Noop;
+            }
+            let files: Vec<String> = paths.iter().map(|p| format!("\"{p}\"")).collect();
+            Message::Command(format!("ADJUSTNETWORK {}", files.join(" ")))
+        }));
     }
     match request.held {
         Some(held) => {
             let dimension = request.dimension.unwrap_or(Dimension::Full);
-            app.adjust_network(i, &request.path, dimension, &held);
+            app.adjust_network(i, &request.paths, dimension, &held);
             Some(Task::none())
         }
         None => {
-            let Some(job) = read_job(app, &request.path) else {
-                return Some(Task::none());
-            };
+            let mut jobs = Vec::new();
+            for path in &request.paths {
+                let Some(job) = read_job(app, path) else {
+                    return Some(Task::none());
+                };
+                jobs.push(job);
+            }
+            let job = build::join_jobs(&jobs.iter().collect::<Vec<_>>());
             let control = control_of(app, i, &job);
             let command = AdjustPrompt {
-                path: request.path,
+                paths: request.paths,
                 control,
                 dimension: request.dimension.unwrap_or(Dimension::Full),
                 step: if request.dimension.is_some() {
@@ -327,8 +348,27 @@ fn start_adjustnetwork(
     }
 }
 
-/// The hold offered at Enter: the drawing's Control points that the file
-/// has, else the file's control (classed Control, or keyed in).
+/// Several JobXML files picked at once (one or more).
+async fn pick_files(title: String, filters: Vec<(String, Vec<String>)>) -> Vec<String> {
+    let mut dialog = crate::sys::file_dialog().set_title(title.as_str());
+    for (name, extensions) in &filters {
+        let extensions: Vec<&str> = extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(name.as_str(), &extensions);
+    }
+    let mut paths = Vec::new();
+    for handle in dialog.pick_files().await.unwrap_or_default() {
+        let path = crate::sys::handle_path(&handle)
+            .to_string_lossy()
+            .into_owned();
+        let bytes = handle.read().await;
+        crate::scene::model::pdf_raster::register_source(&path, std::sync::Arc::new(bytes));
+        paths.push(path);
+    }
+    paths
+}
+
+/// The hold offered at Enter: the drawing's Control points that the files
+/// have, else the files' control (classed Control, or keyed in).
 fn control_of(app: &OpenCADStudio, i: usize, job: &ocs_survey::SurveyJob) -> Vec<String> {
     fn push(names: &mut Vec<String>, n: &str) {
         if !names.iter().any(|m| m.eq_ignore_ascii_case(n)) {
@@ -386,14 +426,24 @@ fn read_job(app: &mut OpenCADStudio, path: &str) -> Option<ocs_survey::SurveyJob
     }
 }
 
-/// The report's file: next to the job, `<job> adjustment.html`.
-fn report_path(path: &str) -> std::path::PathBuf {
-    let p = std::path::Path::new(path);
+/// The report's file: next to the (first) job, `<job> adjustment.html`,
+/// or `<first job> joined adjustment.html` for several files.
+fn report_path(paths: &[String]) -> std::path::PathBuf {
+    let first = paths.first().map_or("network", String::as_str);
+    let p = std::path::Path::new(first);
     let stem = p.file_stem().map_or_else(
         || "network".to_string(),
         |s| s.to_string_lossy().into_owned(),
     );
-    p.with_file_name(format!("{stem} adjustment.html"))
+    let joined = if paths.len() > 1 { " joined" } else { "" };
+    p.with_file_name(format!("{stem}{joined} adjustment.html"))
+}
+
+/// A file's name without its folders, for the report and messages.
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map_or_else(|| path.to_string(), |f| f.to_string_lossy().into_owned())
 }
 
 /// Where an adjusted point goes in the drawing: its new position, keeping
@@ -413,21 +463,36 @@ fn moved_to(old: Vector3, p: &adjust::AdjustedPoint, d: Dimension) -> Vector3 {
 }
 
 impl OpenCADStudio {
-    /// Adjust the network of the JobXML file at `path` and move the
-    /// drawing's COGO points to the adjusted coordinates.
-    fn adjust_network(&mut self, i: usize, path: &str, dimension: Dimension, held: &Held) {
-        let Some(text) = read_text(self, path) else {
-            return;
-        };
-        let (job, obs) = match (
-            ocs_survey::jobxml::read(&text),
-            ocs_survey::jobxml::read_observations(&text),
-        ) {
-            (Ok(job), Ok(obs)) => (job, obs),
-            (Err(e), _) | (_, Err(e)) => {
-                self.command_line
-                    .push_error(&crate::tf!("Unable to read the JobXML file: {}", e));
+    /// Adjust the network of the JobXML files at `paths` (joined by point
+    /// name when several) and move the drawing's COGO points to the
+    /// adjusted coordinates.
+    fn adjust_network(&mut self, i: usize, paths: &[String], dimension: Dimension, held: &Held) {
+        let mut files = Vec::new();
+        for path in paths {
+            let Some(text) = read_text(self, path) else {
                 return;
+            };
+            match (
+                ocs_survey::jobxml::read(&text),
+                ocs_survey::jobxml::read_observations(&text),
+            ) {
+                (Ok(job), Ok(obs)) => files.push((file_name(path), job, obs)),
+                (Err(e), _) | (_, Err(e)) => {
+                    self.command_line.push_error(&crate::tf!(
+                        "Unable to read the JobXML file {}: {}",
+                        path,
+                        e
+                    ));
+                    return;
+                }
+            }
+        }
+        let joined;
+        let job = match files.as_slice() {
+            [(_, job, _)] => job,
+            _ => {
+                joined = build::join_jobs(&files.iter().map(|(_, j, _)| j).collect::<Vec<_>>());
+                &joined
             }
         };
         // The names as the file spells them, case ignored.
@@ -459,7 +524,7 @@ impl OpenCADStudio {
         };
         if !unknown.is_empty() {
             self.command_line.push_error(&crate::tf!(
-                "ADJUSTNETWORK: the file has no point called: {}",
+                "ADJUSTNETWORK: the file(s) have no point called: {}",
                 unknown.join(", ")
             ));
             return;
@@ -474,7 +539,17 @@ impl OpenCADStudio {
             held_azimuths,
             use_means: true,
         };
-        let built = match build::network(&job, &obs, &options) {
+        let built = match files.as_slice() {
+            [(_, job, obs)] => build::network(job, obs, &options),
+            _ => {
+                let parts: Vec<build::Part> = files
+                    .iter()
+                    .map(|(file, job, obs)| build::Part { file, job, obs })
+                    .collect();
+                build::networks(&parts, &options)
+            }
+        };
+        let built = match built {
             Ok(b) => b,
             Err(e) => {
                 self.command_line
@@ -526,7 +601,7 @@ impl OpenCADStudio {
             return;
         }
 
-        let report = report_path(path);
+        let report = report_path(paths);
         let saved = std::fs::write(&report, adjust::report::html(&built.network, &result));
 
         // The drawing's points by name (case ignored), then by number for
@@ -649,10 +724,11 @@ impl OpenCADStudio {
             .map(|o| match o.source {
                 Source::Observation { index, .. } => {
                     let ob = &built.network.observations[index];
-                    let record = ob
-                        .record
-                        .as_deref()
-                        .map_or(String::new(), |r| format!(" ({r})"));
+                    let record = match (ob.file.as_deref(), ob.record.as_deref()) {
+                        (Some(f), Some(r)) => format!(" ({f} {r})"),
+                        (None, Some(r)) => format!(" ({r})"),
+                        _ => String::new(),
+                    };
                     format!("{} → {} {}{}", ob.from, ob.to, ob.kind.label(), record)
                 }
                 Source::Control { point, .. } => built.network.points[point].name.clone(),
@@ -749,7 +825,7 @@ mod tests {
         assert_eq!(
             parse(r#"ADJUSTNETWORK "C:\a b\job.jxl" 2D HOLD CP1, CP2"#),
             Ok(Request {
-                path: r"C:\a b\job.jxl".into(),
+                paths: vec![r"C:\a b\job.jxl".into()],
                 dimension: Some(Dimension::Horizontal),
                 held: Some(Held::Points(vec!["CP1".into(), "CP2".into()])),
             })
@@ -757,23 +833,31 @@ mod tests {
         assert_eq!(
             parse("adjustnetwork job.jxl free A,B"),
             Ok(Request {
-                path: "job.jxl".into(),
+                paths: vec!["job.jxl".into()],
                 dimension: None,
                 held: Some(Held::Free(Some(("A".into(), "B".into())))),
             })
         );
         assert_eq!(
-            parse("ADJUSTNETWORK my job.jxl FREE").map(|r| (r.path, r.held)),
-            Ok(("my job.jxl".into(), Some(Held::Free(None))))
+            parse("ADJUSTNETWORK my job.jxl FREE").map(|r| (r.paths, r.held)),
+            Ok((vec!["my job.jxl".into()], Some(Held::Free(None))))
         );
-        assert_eq!(parse("ADJUSTNETWORK").map(|r| r.path), Ok(String::new()));
+        assert_eq!(parse("ADJUSTNETWORK").map(|r| r.paths), Ok(Vec::new()));
+        assert_eq!(
+            parse(r#"ADJUSTNETWORK "a b.jxl" "c.jxl" 2D FREE"#).map(|r| r.paths),
+            Ok(vec!["a b.jxl".to_string(), "c.jxl".to_string()])
+        );
         assert!(parse("ADJUSTNETWORK x.jxl FREE A").is_err());
         assert!(parse("ADJUSTNETWORK x.jxl HOLD").is_err());
         let held = Held::Points(vec!["A".into(), "B".into()]);
         assert_eq!(
-            parse(&command_line(r"C:\j\x y.jxl", Dimension::Vertical, &held)),
+            parse(&command_line(
+                &[r"C:\j\x y.jxl".into(), "z.jxl".into()],
+                Dimension::Vertical,
+                &held
+            )),
             Ok(Request {
-                path: r"C:\j\x y.jxl".into(),
+                paths: vec![r"C:\j\x y.jxl".into(), "z.jxl".into()],
                 dimension: Some(Dimension::Vertical),
                 held: Some(held),
             })
@@ -783,7 +867,7 @@ mod tests {
     #[test]
     fn the_prompt_asks_then_dispatches() {
         let mut p = AdjustPrompt {
-            path: "j.jxl".into(),
+            paths: vec!["j.jxl".into()],
             control: vec!["CP1".into(), "CP2".into()],
             dimension: Dimension::Full,
             step: Step::Dimension,
@@ -936,11 +1020,97 @@ mod tests {
         assert_eq!(positions(&app, i), before);
     }
 
+    /// The synthetic raw job split in two field files that share the
+    /// control STN1 and BS1 and the same setup records: the GNSS work and
+    /// the first shots in one, the later shots (T3, the backsight's faces
+    /// and mean) in the other. Joined, they adjust as one network.
+    #[test]
+    fn two_files_adjust_as_one_network() {
+        let raw = include_str!("../../../crates/ocs_survey/tests/data/synthetic_raw.jxl");
+        let at = |marker: &str| raw.find(marker).unwrap();
+        let (setup, first, later, end) = (
+            at(r#"    <PointRecord ID="00000020""#),
+            at(r#"    <PointRecord ID="00000027""#),
+            at(r#"    <PointRecord ID="0000002A""#),
+            at("  </FieldBook>"),
+        );
+        let gnss = at(r#"    <PointRecord ID="00000010""#);
+        let one = [&raw[..later], &raw[end..]].concat();
+        // The second day also reduced T3 (its face 1 shot's coordinates).
+        let t3 = "    <Point>\n      <ID>0000002C</ID>\n      <Name>T3</Name>\n      <Code>TK02</Code>\n      <SurveyMethod>Fix</SurveyMethod>\n      <Classification>Normal</Classification>\n      <Grid>\n        <North>6969541.796874359</North>\n        <East>501157.0485148577</East>\n        <Elevation>8.903703470821856</Elevation>\n      </Grid>\n    </Point>\n";
+        let two = [&raw[..gnss], &raw[setup..first], &raw[later..]]
+            .concat()
+            .replace("  </Reductions>", &format!("{t3}  </Reductions>"));
+        let has = |text: &str, id: &str| text.contains(&format!(r#"<PointRecord ID="{id}""#));
+        assert!(has(&one, "00000028") && !has(&one, "0000002C"));
+        assert!(has(&two, "0000002C") && !has(&two, "00000028"));
+        assert!(!has(&two, "00000015"), "no GNSS in the second file");
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let dir = std::env::temp_dir().join(format!("ocs_adjust_two_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("day one.jxl"), dir.join("day two.jxl"));
+        std::fs::write(&a, &one).unwrap();
+        std::fs::write(&b, &two).unwrap();
+        let i = app.active_tab;
+        app.import_jobxml(i, &a.to_string_lossy());
+        app.import_jobxml(i, &b.to_string_lossy());
+        let before = positions(&app, i);
+        assert_eq!(
+            before.len(),
+            7,
+            "the second file adds nothing twice: {before:?}"
+        );
+
+        let _ = start_adjustnetwork(
+            &mut app,
+            &format!(
+                "ADJUSTNETWORK \"{}\" \"{}\" 3D HOLD STN1,BS1",
+                a.display(),
+                b.display()
+            ),
+            i,
+        );
+        assert_eq!(app.command_line.last_error, None, "{}", log(&app));
+        let text = log(&app);
+        assert!(text.contains("ADJUSTNETWORK: 3D "), "{text}");
+        assert!(text.contains("point(s) moved in the drawing"), "{text}");
+        let report = dir.join("day one joined adjustment.html");
+        assert!(text.contains(&report.display().to_string()), "{text}");
+        let html = std::fs::read_to_string(&report).unwrap();
+        assert!(html.contains("<th>File</th>"));
+        assert!(html.contains("day one.jxl") && html.contains("day two.jxl"));
+
+        // Shots from both files are adjusted; the control is held.
+        let doc = &app.tabs[i].scene.session.document;
+        let key = point_status::key(doc).unwrap();
+        let status = |name: &str| {
+            c3d::cogo_points(doc)
+                .iter()
+                .find(|p| p.name.as_deref() == Some(name))
+                .and_then(|p| point_status::of(p, &key))
+        };
+        // T1 (day one) is shot once, so nothing checks it and it stays;
+        // T3, measured only on day two, is adjusted into the drawing.
+        assert_eq!(status("T1"), Some(Status::Surveyed), "{text}");
+        assert_eq!(status("T3"), Some(Status::Adjusted), "{text}");
+        assert!(!text.contains("not in the drawing"), "{text}");
+        assert_eq!(status("STN1"), Some(Status::Control));
+
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+        assert_eq!(positions(&app, i), before, "one undo takes the move back");
+    }
+
     #[test]
     fn the_report_goes_next_to_the_job() {
         assert_eq!(
-            report_path(r"C:\jobs\day one.jxl"),
+            report_path(&[r"C:\jobs\day one.jxl".into()]),
             std::path::PathBuf::from(r"C:\jobs\day one adjustment.html")
+        );
+        assert_eq!(
+            report_path(&[r"C:\jobs\day one.jxl".into(), r"C:\jobs\day two.jxl".into()]),
+            std::path::PathBuf::from(r"C:\jobs\day one joined adjustment.html")
         );
     }
 }

@@ -7819,6 +7819,12 @@ impl Scene {
         all_wires: &Arc<Vec<WireModel>>,
         view_content: u64,
     ) -> Option<ArenaBase> {
+        // The Block Editor's view draws the edited block, not the model: the
+        // model base under it showed model space in the editor once the
+        // drawing held an annotative object (#4704).
+        if inst.tile_idx.is_some() && self.block_edit.block_edit_block.is_some() {
+            return None;
+        }
         // First: it rebuilds a dropped dependency index the hidden set needs.
         let (base, gen, reached) = self.model_base_wires(None)?;
         let mut frozen_view = None;

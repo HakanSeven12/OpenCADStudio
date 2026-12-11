@@ -103,4 +103,78 @@ impl TaskStore {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resources::ResourceStore;
+    use crate::util::iso8601_now;
+    use serde_json::json;
+    #[test]
+    fn task_store_evicts_tasks_past_their_advertised_ttl() {
+        let mk = |id: &str| McpTask {
+            id: id.into(),
+            name: "ocs_execute".into(),
+            arguments: json!({}),
+            created_at: iso8601_now(),
+            last_updated_at: iso8601_now(),
+            result: None,
+            error: None,
+            cancelled: false,
+            progress_token: None,
+            polls: 0,
+        };
+        let t0 = Instant::now();
+        let mut store = TaskStore::default();
+        store.insert_at(mk("first"), t0);
 
+        let within_ttl = t0 + Duration::from_millis(TASK_TTL_MS) - Duration::from_secs(1);
+        assert!(store.get_mut_at("first", within_ttl).is_some());
+
+        let past_ttl = t0 + Duration::from_millis(TASK_TTL_MS) + Duration::from_secs(1);
+        assert!(store.get_mut_at("first", past_ttl).is_none());
+
+        store.insert_at(mk("first"), t0);
+        store.insert_at(mk("second"), past_ttl);
+        assert_eq!(store.tasks.len(), 1);
+        assert!(store.get_mut_at("second", past_ttl).is_some());
+    }
+
+    #[test]
+    fn tasks_batches_and_captures_stay_with_their_client() {
+        let mut tasks = TaskStore::default();
+        tasks.insert_for(
+            "client-a",
+            McpTask {
+                id: "t-1".into(),
+                name: "ocs_inspect".into(),
+                arguments: json!({}),
+                created_at: iso8601_now(),
+                last_updated_at: iso8601_now(),
+                result: None,
+                error: None,
+                cancelled: false,
+                progress_token: None,
+                polls: 0,
+            },
+        );
+        assert!(tasks.get_mut_for("client-a", "t-1").is_some());
+        assert!(tasks.get_mut_for("client-b", "t-1").is_none());
+
+        let mut resources = ResourceStore::default();
+        let uri = resources.for_client("client-a").insert(
+            "s1",
+            "aaaa111122223333",
+            "AAAA".into(),
+            3,
+            json!({}),
+        );
+        assert!(resources.get_by_uri("client-a", &uri).is_some());
+        assert!(resources.get_by_uri("client-b", &uri).is_none());
+        assert!(resources
+            .find_snapshot("client-a", "aaaa1111", Some("s1"))
+            .is_ok());
+        assert!(resources
+            .find_snapshot("client-b", "aaaa1111", Some("s1"))
+            .is_err());
+    }
+}

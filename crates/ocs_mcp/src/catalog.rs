@@ -386,4 +386,459 @@ pub(crate) fn tool_schema_digest() -> String {
         .clone()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::refuse_retired_capture_parameters;
+    use crate::mcp_ops::MAX_BATCH_STEPS;
+    #[test]
+    fn advertises_the_shared_tools() {
+        let tools = tool_definitions();
+        let names: Vec<_> = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            &names[..4],
+            ["ocs_sessions", "ocs_read", "ocs_execute", "ocs_capture"]
+        );
+        assert_eq!(names.len(), 22);
+        // The build announcement must live in the entry-point tool
+        // description: global instructions don't reliably reach agents.
+        assert!(
+            tools[0]["description"]
+                .as_str()
+                .unwrap()
+                .contains("`bridge`"),
+            "ocs_sessions description must point at the bridge build identity"
+        );
+        assert_eq!(tools[0]["annotations"]["readOnlyHint"], false);
+        for tool in [&tools[1], &tools[2], &tools[3]] {
+            assert!(
+                tool["inputSchema"]["properties"]
+                    .get("session_id")
+                    .is_none()
+            );
+            assert!(
+                tool["inputSchema"]["properties"]
+                    .get("ocs_session_id")
+                    .is_some()
+            );
+        }
+        let read_schema = &tools[1]["inputSchema"];
+        for op in ["guide", "entity_schema", "validate", "state"] {
+            ocs_base::schema_validation::validate_shape(read_schema, &json!({"op":op}), "").unwrap();
+        }
+        assert_eq!(
+            tools[2]["inputSchema"]["properties"]["request"]["required"],
+            json!(["op", "request_id"])
+        );
+        let request_variants = tools[2]["inputSchema"]["properties"]["request"]["anyOf"]
+            .as_array()
+            .unwrap();
+        assert_eq!(request_variants.len(), EXECUTE_OPS.len());
+        assert_eq!(
+            tools[2]["inputSchema"]["properties"]["request"]["properties"]["steps"]["maxItems"],
+            MAX_BATCH_STEPS
+        );
+        assert_eq!(
+            tools[2]["inputSchema"]["properties"]["response_detail"]["default"],
+            "compact"
+        );
+        assert_eq!(
+            tools[3]["inputSchema"]["properties"]["scope"]["default"],
+            "viewport"
+        );
+        assert_eq!(
+            tools[3]["inputSchema"]["properties"]["delivery"]["default"],
+            "inline"
+        );
+        let find_variant = |op_name: &str| {
+            request_variants
+                .iter()
+                .map(|v| {
+                    tools[2]["inputSchema"]
+                        .pointer(v["$ref"].as_str().unwrap().strip_prefix('#').unwrap())
+                        .expect("operation reference resolves")
+                })
+                .find(|v| v["properties"]["op"]["enum"][0] == op_name)
+                .cloned()
+                .unwrap_or_else(|| panic!("variant for {op_name} exists"))
+        };
+        let run_var = find_variant("run");
+        assert_eq!(run_var["properties"]["cmd"]["type"], "string");
+        assert!(READ_OPS.contains(&"capabilities"));
+        assert!(READ_OPS.contains(&"blocks"));
+        assert!(READ_OPS.contains(&"records"));
+        assert!(READ_OPS.contains(&"record_schema"));
+        assert!(READ_OPS.contains(&"audit"));
+        assert!(READ_OPS.contains(&"text_search"));
+        assert!(READ_OPS.contains(&"text_audit"));
+        assert!(EXECUTE_OPS.contains(&"set_properties"));
+        assert!(EXECUTE_OPS.contains(&"save_verified"));
+        assert!(EXECUTE_OPS.contains(&"text_replace"));
+        assert!(crate::mcp_ops::find_op("text_replace").unwrap().batchable);
+        let save_var = find_variant("save_verified");
+        assert_eq!(save_var["properties"]["target_version"]["enum"][0], "R14");
+        assert_eq!(
+            tools[1]["inputSchema"]["properties"]["parameters"]["properties"]["where"]["items"]["properties"]
+                ["op"]["enum"],
+            json!([
+                "eq",
+                "ne",
+                "lt",
+                "lte",
+                "gt",
+                "gte",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "in",
+                "exists",
+                "not_exists"
+            ])
+        );
+        let set_props_var = find_variant("set_properties");
+        assert_eq!(
+            set_props_var["properties"]["updates"]["items"]["required"],
+            json!(["path", "value"])
+        );
+        assert!(tools[0].get("outputSchema").is_some());
+        assert!(tools[1].get("outputSchema").is_some());
+        assert!(tools[2].get("outputSchema").is_some());
+    }
 
+    #[test]
+    fn tool_titles_are_top_level_and_annotations_allowlisted() {
+        // Title lives top-level (2026-07-28 Tool shape), not nested.
+        let tools = tool_definitions();
+        for tool in tools.as_array().unwrap() {
+            assert!(tool["title"].as_str().is_some());
+            assert!(tool["annotations"].get("title").is_none());
+            let annotations = tool["annotations"].as_object().unwrap();
+            for key in annotations.keys() {
+                assert!(
+                    [
+                        "readOnlyHint",
+                        "destructiveHint",
+                        "idempotentHint",
+                        "openWorldHint"
+                    ]
+                    .contains(&key.as_str()),
+                    "unexpected annotation key: {key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn schema_size_and_defs_structure() {
+        let schema = execute_request_schema();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        assert!(schema["$defs"]["handle"].is_object());
+        assert!(schema["$defs"]["point"].is_object());
+        assert!(schema["$defs"]["window"].is_object());
+        assert!(schema["$defs"]["batch_step"].is_object());
+        let json_str = schema.to_string();
+        // Generates cleanly without exponential blowup: compact schema budget
+        // accounts for the execute ops (including records_create, script_run,
+        // command) and batch read-step schema without duplicating $defs.
+        // The declared-command run `plugin_command` (api v47, S07) joined the
+        // execute facade, so the budget follows it.
+        assert!(
+            json_str.len() < 57_500,
+            "schema size is {} bytes",
+            json_str.len()
+        );
+    }
+
+    #[test]
+    fn execute_schema_shares_operations_and_resolves_local_references() {
+        fn check_refs(value: &Value, root: &Value) {
+            match value {
+                Value::Object(object) => {
+                    if let Some(reference) = object.get("$ref") {
+                        let pointer = reference.as_str().unwrap().strip_prefix('#').unwrap();
+                        assert!(root.pointer(pointer).is_some(), "unresolved {reference}");
+                    }
+                    for child in object.values() {
+                        check_refs(child, root);
+                    }
+                }
+                Value::Array(array) => {
+                    for child in array {
+                        check_refs(child, root);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let schema = execute_input_schema();
+        check_refs(&schema, &schema);
+        let standalone = execute_request_schema();
+        check_refs(&standalone, &standalone);
+        assert!(schema["properties"]["request"].get("$defs").is_none());
+        let variants = schema["properties"]["request"]["anyOf"].as_array().unwrap();
+        let batch = schema["$defs"]["batch_step"]["anyOf"].as_array().unwrap();
+        for (op, variant) in crate::mcp_ops::OPS.iter().zip(variants) {
+            assert_eq!(variant, &json!({"$ref":format!("#/$defs/op_{}", op.name)}));
+            assert_eq!(batch.contains(variant), op.batchable);
+            assert_eq!(
+                schema["$defs"][format!("op_{}", op.name)],
+                crate::mcp_ops::op_schema(op)
+            );
+        }
+
+        // Reconstruct the old duplicated layout using the same operation
+        // definitions, so the size comparison stays meaningful as ops evolve.
+        let mut old = standalone.clone();
+        old["anyOf"] = json!(
+            crate::mcp_ops::OPS
+                .iter()
+                .map(|op| crate::mcp_ops::op_schema(op))
+                .collect::<Vec<_>>()
+        );
+        old["$defs"]["batch_step"]["anyOf"] = json!(
+            crate::mcp_ops::OPS
+                .iter()
+                .filter(|op| op.batchable)
+                .map(|op| crate::mcp_ops::op_schema(op))
+                .collect::<Vec<_>>()
+        );
+        old["$defs"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|key, _| !key.starts_with("op_"));
+        let before = old.to_string().len();
+        let after = standalone.to_string().len();
+        eprintln!("Execute request schema: {before} -> {after} bytes");
+        assert!(after * 100 < before * 70, "expected at least 30% reduction");
+    }
+
+    #[test]
+    fn tool_schema_digest_is_pinned() {
+        // If this fails, the MCP tool surface changed: review the diff, then
+        // update TOOL_SCHEMA_DIGEST deliberately (never blindly).
+        assert_eq!(tool_schema_digest(), TOOL_SCHEMA_DIGEST);
+    }
+
+    /// Release 1 coverage (S12a): every operation of the host's registry
+    /// must name the bridge call that reaches it, so an operation added to
+    /// `builtin_ops()` without a bridge path fails here before it ships.
+    /// The bridge pins its tool surface, so a path rides an existing tool:
+    /// the two catalog reads are served directly by `ocs_read` ops, and
+    /// every other operation is reached through the declared-command run
+    /// `plugin_command` (`ocs_execute`), which forwards the operation frame
+    /// under the declaring plugin's identity once the plugin declares a
+    /// HostOp command that names the operation. The declaration each
+    /// operation needs is checked with the host's own command parser, so a
+    /// registry operation the validation refuses also fails here.
+    #[test]
+    fn every_registry_operation_has_a_bridge_path() {
+        // (operation, ocs_read op): the host answers both reads from the
+        // same registry the operation catalog read serves a plugin.
+        const DIRECT_READS: &[(&str, &str)] = &[
+            (ocs_plugin_api::ops::OP_CATALOG, "plugin_ops"),
+            (ocs_plugin_api::ops::OP_COMMANDS, "plugin_commands"),
+        ];
+        const COMMAND_RUN: &str = "plugin_command";
+        assert!(
+            EXECUTE_OPS.contains(&COMMAND_RUN),
+            "the declared-command run {COMMAND_RUN} left the execute facade"
+        );
+        for read_op in ["plugin_ops", "plugin_commands"] {
+            assert!(
+                READ_OPS.contains(&read_op),
+                "the bridge read {read_op} left the read facade"
+            );
+        }
+        let ops = ocs_plugin_api::ops::builtin_ops();
+        for op in ops {
+            if let Some((_, read_op)) =
+                DIRECT_READS.iter().find(|(op_id, _)| *op_id == op.op_id)
+            {
+                assert!(
+                    READ_OPS.contains(read_op),
+                    "operation {} names the bridge read {read_op}, which the \
+                     bridge does not serve",
+                    op.op_id
+                );
+                continue;
+            }
+            // The path runs through `plugin_command`, and the run takes
+            // only an operation a plugin may declare as a HostOp command;
+            // the host's own parser is the gate the declaration passes.
+            let id = format!(
+                "bridge_path_{}",
+                op.op_id.replace(['.', '@'], "_")
+            );
+            let declarations = serde_json::json!({
+                "commands": [{
+                    "id": id,
+                    "title": "Coverage: the bridge path of one operation",
+                    "kind": "HostOp",
+                    "op": op.op_id,
+                    "input_schema": { "type": "object" },
+                    "undo_label": "Coverage",
+                }]
+            });
+            let known = |_: &str| true;
+            let (commands, problems) = ocs_plugin_api::ops::parse_declared_commands(
+                &declarations,
+                &ocs_plugin_api::ops::DeclaredCommandGate::kinds_only(
+                    ocs_plugin_api::manifest::API_VERSION,
+                    &known,
+                ),
+            );
+            assert!(
+                problems.is_empty(),
+                "operation {} cannot be declared for the bridge run: {}",
+                op.op_id,
+                problems.join("; ")
+            );
+            assert_eq!(commands.len(), 1, "operation {}", op.op_id);
+            assert_eq!(
+                commands[0].op.as_deref(),
+                Some(op.op_id),
+                "operation {}",
+                op.op_id
+            );
+        }
+    }
+
+    #[test]
+    fn all_op_examples_pass_pre_dispatch_validation() {
+        for op in crate::mcp_ops::OPS {
+            let mut req: Value = serde_json::from_str(op.example)
+                .unwrap_or_else(|e| panic!("invalid json example for {}: {e}", op.name));
+            if let Some(obj) = req.as_object_mut() {
+                obj.insert("request_id".into(), Value::String("example-id".into()));
+            }
+            let res = crate::mcp_ops::validate_request(&req, false);
+            assert!(
+                res.is_ok(),
+                "example for op '{}' failed validation: {:?}",
+                op.name,
+                res.err()
+            );
+
+            if op.batchable {
+                let mut batch_req: Value = serde_json::from_str(op.example).unwrap();
+                if let Some(obj) = batch_req.as_object_mut() {
+                    obj.remove("request_id");
+                }
+                let b_res = crate::mcp_ops::validate_request(&batch_req, true);
+                assert!(
+                    b_res.is_ok(),
+                    "batch example for op '{}' failed validation: {:?}",
+                    op.name,
+                    b_res.err()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn capture_accepts_optional_request_id() {
+        // Strict clients insist on sending request_id even though capture
+        // is not idempotency-keyed: declare it optional so they can.
+        let tools = tool_definitions();
+        let capture = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "ocs_capture")
+            .unwrap();
+        let prop = &capture["inputSchema"]["properties"]["request_id"];
+        assert_eq!(prop["type"], "string");
+        assert!(
+            !capture["inputSchema"]
+                .get("required")
+                .and_then(Value::as_array)
+                .is_some_and(|req| req.contains(&json!("request_id")))
+        );
+    }
+
+    #[test]
+    fn capture_does_not_advertise_a_visual_diff() {
+        let tools = tool_definitions();
+        let capture_tool = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "ocs_capture")
+            .expect("ocs_capture tool exists");
+        let props = &capture_tool["inputSchema"]["properties"];
+        for retired in ["diff", "diff_mode", "reset_diff_baseline"] {
+            assert!(
+                props.get(retired).is_none(),
+                "ocs_capture still advertises '{retired}'"
+            );
+        }
+        assert_eq!(props["delivery"]["type"], "string");
+
+        for retired in ["diff", "diff_mode", "reset_diff_baseline"] {
+            let mut arguments = json!({"ocs_session_id": "s1"});
+            arguments[retired] = json!(true);
+            let error = refuse_retired_capture_parameters(&arguments)
+                .expect_err("the retired parameter must be refused, not ignored");
+            assert!(
+                error.contains(retired),
+                "'{retired}' must be named in the refusal: {error}"
+            );
+        }
+        assert!(refuse_retired_capture_parameters(&json!({"ocs_session_id": "s1"})).is_ok());
+    }
+
+    #[test]
+    fn capture_schema_exposes_layout_and_aspect_fit() {
+        let schema = capture_input_schema();
+        let props = schema["properties"].as_object().unwrap();
+        assert_eq!(props["layout"]["type"], "string");
+        assert_eq!(props["layout"]["minLength"], 1);
+        assert_eq!(props["aspect_fit"]["type"], "boolean");
+        assert_eq!(props["aspect_fit"]["default"], false);
+        assert_eq!(props["renderer"]["type"], "string");
+        assert_eq!(props["renderer"]["enum"], json!(["auto", "gpu", "cpu"]));
+        assert_eq!(props["renderer"]["default"], "auto");
+        assert_eq!(props["document_id"]["type"], "integer");
+        assert_eq!(props["document_id"]["minimum"], 0);
+
+        let required = schema
+            .get("required")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert!(!required.contains(&json!("layout")));
+        assert!(!required.contains(&json!("aspect_fit")));
+        assert!(!required.contains(&json!("renderer")));
+        assert!(!required.contains(&json!("document_id")));
+        assert!(!required.contains(&json!("ocs_session_id")));
+    }
+
+    #[test]
+    fn find_text_accepts_text_alias_and_audit_accepts_document_id() {
+        let tools = tool_definitions();
+        let list = tools.as_array().unwrap();
+        let find_text = list.iter().find(|t| t["name"] == "ocs_find_text").unwrap();
+        ocs_base::schema_validation::validate_shape(
+            &find_text["inputSchema"],
+            &json!({"text":"DOOR","layout":"Layout1"}),
+            "",
+        )
+        .expect("ocs_find_text accepts text alias and layout");
+
+        let audit = list.iter().find(|t| t["name"] == "ocs_audit").unwrap();
+        ocs_base::schema_validation::validate_shape(
+            &audit["inputSchema"],
+            &json!({"document_id": 1, "target_format": "dwg"}),
+            "",
+        )
+        .expect("ocs_audit accepts optional document_id");
+    }
+}

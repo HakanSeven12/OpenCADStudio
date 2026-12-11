@@ -1,8 +1,8 @@
 //! Tool dispatch: the four facades (`ocs_sessions`, `ocs_read`,
 //! `ocs_execute`, `ocs_capture`) plus the intent-tool fallback, and the
-//! `resources/read` serving path. Local (non-editor) read ops —
+//! `resources/read` serving path. Local (non-editor) read ops â€”
 //! `entity_schema`, `validate`, `guide`, `hatch_patterns`,
-//! `compare_captures`, `tools`, `batch_result` — are handled here;
+//! `compare_captures`, `tools`, `batch_result` â€” are handled here;
 //! everything else forwards to the editor through `bridge::GuiClient`.
 
 use crate::bridge::{
@@ -945,5 +945,479 @@ pub(crate) fn call_tool_for(
                 mcp_id,
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::{BatchExecution, Descriptor};
+    use crate::tasks::TaskStore;
+    use std::collections::VecDeque;
+    use crate::bridge::{batch_result, trim_batches};
+    use crate::catalog::read_output_schema;
+    use crate::guides::GUIDES;
+    use crate::protocol::handle_message;
+    use crate::testsupport::*;
+    #[test]
+    fn every_intent_dispatches_through_its_existing_facade() {
+        for descriptor in crate::mcp_intent::DESCRIPTORS {
+            let mut arguments = descriptor
+                .op
+                .map(|op| {
+                    let example: Value = serde_json::from_str(op.example).unwrap();
+                    let mut example = example.as_object().unwrap().clone();
+                    example.remove("op");
+                    for alias in descriptor.aliases {
+                        if let Some(value) = example.remove(alias.backing) {
+                            example.insert(alias.public.to_string(), value);
+                        }
+                    }
+                    Value::Object(example)
+                })
+                .unwrap_or_else(|| json!({}));
+            arguments["ocs_session_id"] = json!("offline");
+            if descriptor.kind == crate::mcp_intent::IntentKind::Execute {
+                arguments["request_id"] = json!("caller-id");
+            }
+            let error = call_tool(
+                descriptor.name,
+                &arguments,
+                &mut HashMap::new(),
+                &mut ResourceStore::default(),
+                &mut detached_pump(),
+                None,
+            )
+            .unwrap_err();
+            assert!(
+                matches!(error, CallError::Infra(_)),
+                "{} did not reach its facade: {error:?}",
+                descriptor.name
+            );
+        }
+    }
+
+    #[test]
+    fn intent_execute_keeps_facade_request_id_validation() {
+        let error = call_tool(
+            "ocs_run",
+            &json!({"ocs_session_id":"offline","command":"LINE","request_id":""}),
+            &mut HashMap::new(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+            None,
+        )
+        .unwrap_err();
+        assert!(matches!(error, CallError::Tool(message) if message == "Missing request_id"));
+    }
+
+    #[test]
+    fn infrastructure_failures_are_marked_infra() {
+        // A session id matching no live GUI is bridge/GUI infrastructure,
+        // not a tool-domain error: must route to -32603, not isError text.
+        let mut clients = HashMap::new();
+        let mut resources = ResourceStore::default();
+        let err = call_tool(
+            "ocs_read",
+            &json!({"ocs_session_id":"00000000","op":"state"}),
+            &mut clients,
+            &mut resources,
+            &mut detached_pump(),
+            None,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CallError::Infra(_)), "got {err:?}");
+    }
+
+    #[test]
+    fn entity_schemas_and_preflight_are_local_and_never_dispatch() {
+        let mut clients = HashMap::new();
+        let mut resources = ResourceStore::default();
+        let mut call = |op: &str, parameters: Value| {
+            call_tool(
+                "ocs_read",
+                &json!({"op":op,"parameters":parameters}),
+                &mut clients,
+                &mut resources,
+                &mut detached_pump(),
+                None,
+            )
+            .unwrap()
+        };
+        let catalog = call("entity_schema", json!({}));
+        assert_eq!(
+            catalog["types"].as_array().unwrap().len(),
+            ocs_commands::entity_creation::TYPES.len()
+        );
+        assert!(catalog.get("schema").is_none());
+        let circle = call("entity_schema", json!({"type":"Circle"}));
+        assert_eq!(
+            circle["schema"]["required"],
+            json!(["type", "center", "radius"])
+        );
+        let request = json!({"op":"entities_create","entities":[{"type":"Circle","center":[0,0],"radius":2}]});
+        let validated = call("validate", json!({"request":request}));
+        assert_eq!(validated["valid"], true);
+        assert_eq!(validated["executed"], false);
+        assert_eq!(validated["scope"], "static");
+        ocs_base::schema_validation::validate_shape(&read_output_schema(), &validated, "").unwrap();
+        let invalid = call(
+            "validate",
+            json!({"request":{"op":"entities_create","entities":[{"type":"Circle","center":["bad",0],"radius":2}]}}),
+        );
+        assert_eq!(invalid["valid"], false);
+        assert!(
+            invalid["error"]
+                .as_str()
+                .unwrap()
+                .contains("/entities/0/center/0")
+        );
+        assert!(clients.is_empty());
+        assert!(resources.clients.values().all(|r| r.latest.is_empty()));
+        let rejected = call_tool(
+            "ocs_execute",
+            &json!({"ocs_session_id":"offline","request":{"op":"entities_create","request_id":"invalid","entities":[{"type":"Circle","center":[0,0],"radius":-1}]}}),
+            &mut clients,
+            &mut resources,
+            &mut detached_pump(),
+            None,
+        );
+        assert!(rejected.is_err());
+        assert!(clients.is_empty());
+    }
+
+    #[test]
+    fn preflight_checks_nested_data_envelopes_and_deferred_bindings() {
+        let malformed = json!({"op":"set_properties","collection":"entities","handle":"A","updates":[{"path":123,"value":"Walls"}]});
+        let error = preflight_request(&malformed);
+        assert_eq!(error["valid"], false);
+        assert!(error["error"].as_str().unwrap().contains("/updates/0/path"));
+        for request in [
+            json!({"op":"run","cmd":"LINE","document_id":-1}),
+            json!({"op":"run","cmd":"LINE","request_id":""}),
+            json!({"op":"run","cmd":"LINE","selection":[42]}),
+            json!({"op":"not_an_operation"}),
+        ] {
+            assert_eq!(preflight_request(&request)["valid"], false);
+        }
+        let batch = json!({"op":"batch","steps":[{"op":"run","cmd":"LINE"},{"op":"group_create","name":"Walls","bindings":{"handles":{"step":0,"path":"/result/handles"}}}]});
+        let validated = preflight_request(&batch);
+        assert_eq!(validated["valid"], true);
+        assert_eq!(validated["deferred_bindings"][0]["step"], 1);
+        assert!(!validated["not_checked"].as_array().unwrap().is_empty());
+        let mut invalid = batch;
+        invalid["steps"][1]["bindings"]["handles"]["step"] = json!(1);
+        assert_eq!(preflight_request(&invalid)["valid"], false);
+    }
+
+    #[test]
+    fn read_tool_rejects_mutations_before_connecting() {
+        let mut clients = HashMap::new();
+        let called = handle_message(
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ocs_read","arguments":{"ocs_session_id":"missing","op":"save"}}}),
+            &mut clients,
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(called["result"]["isError"], true);
+    }
+
+    #[test]
+    fn read_op_capture_points_at_the_capture_tool() {
+        // ocs_read advertises "capture" but the GUI op needs a file path;
+        // agents hitting it bare get guidance, not a cryptic failure.
+        let guided = call_tool(
+            "ocs_read",
+            &json!({"ocs_session_id":"s","op":"capture"}),
+            &mut HashMap::new(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(guided["ok"], false);
+        assert!(guided["error"].as_str().unwrap().contains("ocs_capture"));
+    }
+
+    #[test]
+    fn execute_requires_a_visible_request_id() {
+        let mut clients = HashMap::new();
+        let called = handle_message(
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ocs_execute","arguments":{"ocs_session_id":"missing","request":{"op":"undo"}}}}),
+            &mut clients,
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(called["result"]["isError"], true);
+        assert!(called["result"].get("structuredContent").is_none());
+        assert!(
+            called["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("request_id")
+        );
+    }
+
+    #[test]
+    fn execute_errors_explain_missing_operation_fields() {
+        let mut clients = HashMap::new();
+        let called = handle_message(
+            json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ocs_execute","arguments":{"ocs_session_id":"missing","request":{"op":"run","request_id":"run-1"}}}}),
+            &mut clients,
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(called["result"]["isError"], true);
+        assert!(called["result"].get("structuredContent").is_none());
+        let error = called["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(error.contains("Missing cmd"), "{error}");
+        assert!(error.contains("LINE 0,0 10,10"), "{error}");
+    }
+
+    #[test]
+    fn guides_are_discoverable_without_a_gui_session() {
+        assert!(INSTRUCTIONS.len() < 1200);
+        assert!(INSTRUCTIONS.contains("state.command.accepts"));
+        assert!(INSTRUCTIONS.contains("never replay a mutation"));
+        let mut clients = HashMap::new();
+        let mut resources = ResourceStore::default();
+        let listed = handle_message(
+            json!({"jsonrpc":"2.0","id":1,"method":"resources/list"}),
+            &mut clients,
+            &mut TaskStore::default(),
+            &mut resources,
+            &mut detached_pump(),
+        )
+        .unwrap();
+        let tool_list = call_tool(
+            "ocs_read",
+            &json!({"ocs_session_id":"offline","op":"guide"}),
+            &mut clients,
+            &mut resources,
+            &mut detached_pump(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(tool_list["guides"].as_array().unwrap().len(), GUIDES.len());
+        for (name, _, text) in GUIDES {
+            let uri = format!("cad://guides/{name}");
+            assert!(
+                listed["result"]["resources"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["uri"] == uri)
+            );
+            let resource = read_resource(
+                "stdio",
+                &uri,
+                &mut clients,
+                &mut resources,
+                &mut detached_pump(),
+                None,
+            )
+            .unwrap();
+            assert_eq!(resource["contents"][0]["text"], *text);
+            let tool = call_tool(
+                "ocs_read",
+                &json!({"ocs_session_id":"offline","op":"guide","parameters":{"name":name}}),
+                &mut clients,
+                &mut resources,
+                &mut detached_pump(),
+                None,
+            )
+            .unwrap();
+            assert_eq!(tool["contents"], resource["contents"]);
+            assert_eq!(tool["ok"], true);
+            assert_eq!(tool_list["ok"], true);
+        }
+        assert!(
+            read_resource(
+                "stdio",
+                "cad://guides/missing",
+                &mut clients,
+                &mut resources,
+                &mut detached_pump(),
+                None
+            )
+            .is_err()
+        );
+        assert!(clients.is_empty());
+    }
+
+    #[test]
+    fn read_op_tools_returns_current_schemas_and_instructions() {
+        let mut clients = HashMap::new();
+        let mut resources = ResourceStore::default();
+        let req = json!({
+            "name": "ocs_read",
+            "arguments": {
+                "ocs_session_id": "test_session",
+                "op": "tools"
+            }
+        });
+        let result = call_tool(
+            "ocs_read",
+            &req["arguments"],
+            &mut clients,
+            &mut resources,
+            &mut detached_pump(),
+            None,
+        )
+        .expect("ocs_read op: tools must succeed");
+        assert_eq!(result["ok"], true);
+        assert!(result["tools"].is_array());
+        assert!(result["instructions"].is_string());
+    }
+
+    #[test]
+    fn validates_batch_steps_and_compacts_state() {
+        let batch = json!({
+            "op":"batch",
+            "request_id":"draw",
+            "steps":[{"op":"run","cmd":"LINE 0,0 10,0"},{"op":"run","cmd":"CIRCLE 5,5 2"}]
+        });
+        assert!(validate_execute_request(&batch, "batch").is_ok());
+        let invalid = json!({
+            "op":"batch",
+            "request_id":"draw",
+            "steps":[{"op":"run","request_id":"nested","cmd":"LINE 0,0 10,0"}]
+        });
+        assert!(
+            validate_execute_request(&invalid, "batch")
+                .unwrap_err()
+                .contains("omit request_id")
+        );
+
+        let compact = compact_state(&json!({
+            "session_id":"s","document_id":3,"revision":4,"geometry_revision":5,
+            "camera_revision":6,"selection":[],"command":null,"documents":[1,2,3],
+            "camera":{"distance":100.0},"event_cursor":7
+        }));
+        assert_eq!(compact["revision"], 4);
+        assert!(compact.get("camera").is_none());
+        assert!(compact.get("documents").is_none());
+    }
+
+    #[test]
+    fn batch_details_are_read_only_session_scoped_and_expire() {
+        let batch = BatchExecution {
+            client: "stdio".into(),
+            id: "b1".into(),
+            request: json!({"op":"batch","request_id":"b1","steps":[{"op":"run","cmd":"LINE 0,0 1,1"}]}),
+            steps: vec![json!({"op":"run","cmd":"LINE 0,0 1,1"})],
+            next: 0,
+            active: Some("step1".into()),
+            pending: Some(
+                json!({"step":0,"op":"run","status":"running","result":{"prompt":"Pick point"},"warnings":["notice"]}),
+            ),
+            results: vec![],
+            changes: vec![],
+            state: Some(json!({"revision":4,"command":{"accepts":["point"]}})),
+            terminal: None,
+        };
+        let running = batch_result(&batch, "running", true);
+        let summary = summarize_batch_response(running.clone(), "s1");
+        assert_eq!(summary["active_step"], running["active_step"]);
+        assert_eq!(summary["state"]["command"]["accepts"], json!(["point"]));
+        let mut clients = HashMap::new();
+        clients.insert(
+            "s1".into(),
+            GuiClient {
+                descriptor: Descriptor {
+                    session_id: "s1".into(),
+                    port: 0,
+                    token: String::new(),
+                    pid: None,
+                },
+                state: json!({}),
+                client_id: "test".into(),
+                batches: VecDeque::new(),
+                inflight: HashMap::new(),
+                dismissed: VecDeque::new(),
+                conn: None,
+            },
+        );
+        clients.get_mut("s1").unwrap().batches.push_back(batch);
+        assert_eq!(cached_batch_result("stdio", &clients, "s1", "b1").unwrap(), running);
+        assert_eq!(clients["s1"].batches[0].next, 0);
+        let mut batch = clients.get_mut("s1").unwrap().batches.pop_front().unwrap();
+        batch.next = 1;
+        batch.active = None;
+        batch.pending = None;
+        batch.results = vec![
+            json!({"step":0,"op":"run","ok":true,"status":"completed","result":{"handles":["A"]}}),
+        ];
+        let full = batch_result(&batch, "completed", true);
+        for detail in ["compact", "full"] {
+            let response = shape_execute_response(
+                full.clone(),
+                detail,
+                clients.get_mut("s1").unwrap(),
+                &mut detached_pump(),
+            )
+            .unwrap();
+            assert_eq!(response["results"], full["results"]);
+            assert_eq!(response["changes"], full["changes"]);
+        }
+        batch.terminal = Some(full.clone());
+        clients.get_mut("s1").unwrap().batches.push_back(batch);
+        let summary = summarize_batch_response(full.clone(), "s1");
+        let read = |clients: &mut HashMap<String, GuiClient>, args: &Value| {
+            call_tool(
+                "ocs_read",
+                args,
+                clients,
+                &mut ResourceStore::default(),
+                &mut detached_pump(),
+                None,
+            )
+        };
+        assert_eq!(
+            read(&mut clients, &summary["details"]["arguments"]).unwrap(),
+            full
+        );
+        assert_eq!(clients["s1"].batches[0].terminal, Some(full.clone()));
+        let mut wrong_session = summary["details"]["arguments"].clone();
+        wrong_session["ocs_session_id"] = json!("s2");
+        assert!(read(&mut clients, &wrong_session).is_err());
+        assert_eq!(clients.len(), 1);
+        // Idempotent replay still returns the complete cached result.
+        let request = clients["s1"].batches[0].request.clone();
+        assert_eq!(
+            clients
+                .get_mut("s1")
+                .unwrap()
+                .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 0.0, &mut detached_pump(), None)
+                .unwrap(),
+            full
+        );
+        for i in 0..64 {
+            clients
+                .get_mut("s1")
+                .unwrap()
+                .batches
+                .push_back(BatchExecution {
+                    client: "stdio".into(),
+                    id: format!("other-{i}"),
+                    request: json!({}),
+                    steps: vec![],
+                    next: 0,
+                    active: None,
+                    pending: None,
+                    results: vec![],
+                    changes: vec![],
+                    state: None,
+                    terminal: None,
+                });
+        }
+        trim_batches(&mut clients.get_mut("s1").unwrap().batches);
+        assert!(read(&mut clients, &summary["details"]["arguments"]).is_err());
     }
 }

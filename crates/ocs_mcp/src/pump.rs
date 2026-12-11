@@ -327,4 +327,113 @@ pub(crate) fn interactive_timeout(wait_seconds: f64) -> bool {
     wait_seconds >= INTERACTIVE_MAX_WAIT.as_secs_f64()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::answer_without_state;
+    use serde_json::json;
+    use crate::testsupport::*;
+    #[test]
+    fn outbox_routes_http_notifications_to_the_hub() {
+        let hub = NotificationHub::new();
+        let (_stream_id, events) = hub.register("http-1");
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump {
+            rx,
+            backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
+            hub: hub.clone(),
+            expired_clients: crate::pump::expired_clients_queue(),
+        };
+        pump.notify("http-1", json!({"n": 1}));
+        pump.notify("stdio", json!({"n": 2}));
+        assert_eq!(pump.drain_outbox(), vec![json!({"n": 2})]);
+        let (id, value) = events.recv().unwrap();
+        assert_eq!(id, 1);
+        assert_eq!(value, json!({"n": 1}));
+        assert_eq!(hub.replay("http-1", 0), vec![(1, json!({"n": 1}))]);
+        assert!(hub.replay("http-1", 1).is_empty());
+    }
 
+    #[test]
+    fn outbox_drains_stdio_notifications_and_drops_http_ones() {
+        let mut pump = detached_pump();
+        pump.notify("stdio", json!({"n": 1}));
+        pump.notify("http-session", json!({"n": 2}));
+        pump.notify("stdio", json!({"n": 3}));
+        assert_eq!(pump.drain_outbox(), vec![json!({"n": 1}), json!({"n": 3})]);
+        assert!(pump.drain_outbox().is_empty());
+    }
+
+    #[test]
+    fn cancel_matching_and_wait_deadlines() {
+        // Only a cancel naming our in-flight MCP id counts; anything else
+        // (other ids, pings, results) is ignored by the wait, not eaten.
+        assert!(is_cancel_for(
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#,
+            "7"
+        ));
+        assert!(!is_cancel_for(
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":8}}"#,
+            "7"
+        ));
+        assert!(!is_cancel_for(
+            r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#,
+            "7"
+        ));
+        assert!(!is_cancel_for("not json at all", "7"));
+        // String ids compare as strings: 7 != "7".
+        assert!(!is_cancel_for(
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#,
+            "\"7\""
+        ));
+        // Interactive picks may legitimately take minutes; everything else
+        // keeps the 60 s clamp.
+        assert_eq!(
+            wait_deadline("user_select", 3600.0),
+            Duration::from_secs(600)
+        );
+        assert_eq!(wait_deadline("getpoint", 5.0), Duration::from_secs(5));
+        assert_eq!(wait_deadline("run", 3600.0), Duration::from_secs(60));
+        assert_eq!(wait_deadline("run", 5.0), Duration::from_secs(5));
+        // The ceiling dismisses; anything below returns running for re-poll.
+        assert!(!interactive_timeout(5.0));
+        assert!(!interactive_timeout(599.0));
+        assert!(interactive_timeout(600.0));
+        assert!(interactive_timeout(3600.0));
+    }
+
+    #[test]
+    fn stateless_requests_are_answered_from_the_wait() {
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":1,"method":"ping"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":3,"method":"server/discover"})).is_some());
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ocs_inspect","arguments":{}}})).is_none());
+        // A notification has no id and stays for the main loop.
+        assert!(answer_without_state(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
+    }
+
+    #[test]
+    fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new(), hub: NotificationHub::new(), expired_clients: crate::pump::expired_clients_queue() };
+        let (reply, answered) = std::sync::mpsc::channel();
+        tx.send(Ok(Inbound {
+            line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),
+            reply: Some(reply),
+            client: "c1".into(),
+        }))
+        .unwrap();
+        tx.send(Ok(Inbound {
+            line: r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"ocs_inspect","arguments":{}}}"#.into(),
+            reply: None,
+            client: "c1".into(),
+        }))
+        .unwrap();
+        assert!(matches!(pump.wait_line(Duration::from_millis(10), None), PumpEvent::Quiet));
+        let answer = answered.try_recv().expect("ping answered during the wait");
+        assert_eq!(answer.unwrap()["id"], 9);
+        assert_eq!(pump.backlog.len(), 1, "the stateful request waits its turn");
+        assert!(pump.backlog[0].line.contains("tools/call"));
+    }
+}

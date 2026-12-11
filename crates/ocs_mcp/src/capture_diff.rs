@@ -358,6 +358,7 @@ pub(crate) fn compare_cached_captures(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resources::ResourceStore;
 
     fn entry(bytes: u64) -> (Arc<image::RgbaImage>, u64) {
         (Arc::new(image::RgbaImage::new(1, 1)), bytes)
@@ -389,6 +390,113 @@ mod tests {
         assert!(cache.1.is_empty());
         assert_eq!(cache.2, 0);
     }
+    #[test]
+    fn compare_captures_reports_changed_pixels_and_regions() {
+        let encode_png = |img: &image::RgbaImage| -> (String, usize) {
+            let mut buf = Vec::new();
+            image::DynamicImage::ImageRgba8(img.clone())
+                .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+                .unwrap();
+            let len = buf.len();
+            (BASE64.encode(&buf), len)
+        };
+
+        let img_a = image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 255, 255, 255]));
+        let mut img_b = img_a.clone();
+        // Region 1: 4x4 red square at (4, 6) -> 16 pixels
+        for y in 6..10 {
+            for x in 4..8 {
+                img_b.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+        // Region 2: 6x5 blue rectangle at (40, 44) -> 30 pixels
+        for y in 44..49 {
+            for x in 40..46 {
+                img_b.put_pixel(x, y, image::Rgba([0, 0, 255, 255]));
+            }
+        }
+        let img_c = image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 255, 255, 255]));
+
+        let (b64_a, len_a) = encode_png(&img_a);
+        let (b64_b, len_b) = encode_png(&img_b);
+        let (b64_c, len_c) = encode_png(&img_c);
+
+        let mut resources = ResourceStore::default();
+        resources.insert("s1", "aaaa111122223333", b64_a, len_a, json!({}));
+        resources.insert("s1", "bbbb444455556666", b64_b, len_b, json!({}));
+        resources.insert("s1", "cccc777788889999", b64_c, len_c, json!({}));
+
+        // Diff two different captures using short prefixes + diff overlay PNG
+        let snap_a = resources.find_snapshot("stdio", "aaaa1111", Some("s1")).unwrap();
+        let snap_b = resources.find_snapshot("stdio", "bbbb4444", Some("s1")).unwrap();
+        let (diff, diff_png) = compare_cached_captures(
+            snap_a,
+            snap_b,
+            CompareCapturesOptions {
+                threshold: 0,
+                merge_distance: 4,
+                max_regions: 16,
+                include_diff_image: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(diff["ok"], true);
+        assert_eq!(diff["identical"], false);
+        assert_eq!(diff["changed_pixels"], 46);
+        assert_eq!(diff["changed_bounds"], json!({"x": 4, "y": 6, "width": 42, "height": 43}));
+        let regions = diff["changed_regions"].as_array().unwrap();
+        assert_eq!(regions.len(), 2);
+        // Sorted by changed_pixels descending: 30-px box first, 16-px box second
+        assert_eq!(regions[0], json!({"x": 40, "y": 44, "width": 6, "height": 5, "changed_pixels": 30}));
+        assert_eq!(regions[1], json!({"x": 4, "y": 6, "width": 4, "height": 4, "changed_pixels": 16}));
+        let (diff_hash, png_bytes) = diff_png.expect("diff overlay PNG");
+        assert!(!diff_hash.is_empty());
+        let decoded = image::load_from_memory_with_format(&png_bytes, image::ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(decoded.dimensions(), (64, 64));
+        // Changed pixel is vivid magenta; unchanged white pixel is dimmed neutral gray
+        assert_eq!(decoded.get_pixel(4, 6).0, [255, 0, 200, 255]);
+        let bg = decoded.get_pixel(0, 0).0;
+        assert_eq!(bg[0], bg[1]);
+        assert_eq!(bg[1], bg[2]);
+        assert!(bg[0] < 200 && bg[0] > 140);
+
+        // Identical fast path
+        let (same, same_png) = compare_cached_captures(
+            snap_a,
+            snap_a,
+            CompareCapturesOptions {
+                threshold: 0,
+                merge_distance: 8,
+                max_regions: 16,
+                include_diff_image: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(same["identical"], true);
+        assert_eq!(same["changed_pixels"], 0);
+        assert!(same_png.is_none());
+
+        // Dimension mismatch
+        let snap_c = resources.find_snapshot("stdio", "cccc7777", Some("s1")).unwrap();
+        let (mismatch, mismatch_png) = compare_cached_captures(
+            snap_a,
+            snap_c,
+            CompareCapturesOptions {
+                threshold: 0,
+                merge_distance: 8,
+                max_regions: 16,
+                include_diff_image: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(mismatch["dimension_mismatch"], true);
+        assert_eq!(mismatch["width_a"], 64);
+        assert_eq!(mismatch["width_b"], 32);
+        assert!(mismatch_png.is_none());
+    }
+
 }
 
 

@@ -2809,6 +2809,7 @@ pub fn validate_execute_request(request: &Value, op: &str) -> Result<ValidationR
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bridge::resolve_batch_step;
 
     /// The hand-kept indexes must name ops the catalog knows. Read ops live
     /// in `mcp::READ_OPS` (served by the read tool) even when they have no
@@ -2832,4 +2833,190 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn pre_dispatch_validator_catches_unknown_parameters_as_warnings() {
+        let req = json!({
+            "op": "run",
+            "request_id": "r1",
+            "cmd": "LINE 0,0 10,0",
+            "extra_param": 123
+        });
+        let res = crate::mcp_ops::validate_request(&req, false).expect("validation passes");
+        assert_eq!(res.warnings.len(), 1);
+        assert!(res.warnings[0].contains("unknown parameter 'extra_param' ignored for op 'run'"));
+
+        // Batch step warnings propagation
+        let batch = json!({
+            "op": "batch",
+            "request_id": "b1",
+            "steps": [
+                {"op": "run", "cmd": "LINE 0,0 10,0", "stray": true}
+            ]
+        });
+        let batch_res = validate_execute_request(&batch, "batch").expect("batch passes");
+        assert_eq!(batch_res.warnings.len(), 1);
+        assert!(
+            batch_res.warnings[0]
+                .contains("batch step 0: unknown parameter 'stray' ignored for op 'run'")
+        );
+    }
+
+    #[test]
+    fn entities_set_rejects_unknown_fields_without_changing_legacy_warnings() {
+        let request = json!({
+            "op":"entities_set",
+            "handles":["2A"],
+            "layer":"Walls",
+            "colour":"ByLayer"
+        });
+        let error = crate::mcp_ops::validate_request(&request, false).unwrap_err();
+        assert!(error.contains("unknown parameter 'colour'"), "{error}");
+
+        let bound_batch = json!({
+            "op":"batch",
+            "request_id":"entities-set-bound",
+            "steps":[
+                {"op":"entities_create","entities":[{"type":"Point","location":[0,0]}]},
+                {"op":"entities_set","color":"ByLayer","bindings":{
+                    "handles":{"step":0,"path":"/result/handles"}
+                }}
+            ]
+        });
+        validate_execute_request(&bound_batch, "batch").expect("bound entities_set batch");
+    }
+
+    #[test]
+    fn xref_operations_reject_unknown_fields_and_require_a_path_choice() {
+        for op in [
+            "xref_reload",
+            "xref_unload",
+            "xref_detach",
+            "xref_bind",
+            "xref_set_path",
+            "xref_set_type",
+        ] {
+            let mut request = json!({"op":op,"id":"2A","stray":true});
+            if op == "xref_set_path" {
+                request["path"] = json!("site.dwg");
+            } else if op == "xref_set_type" {
+                request["reference_type"] = json!("overlay");
+            }
+            let error = crate::mcp_ops::validate_request(&request, false).unwrap_err();
+            assert!(error.contains("unknown parameter 'stray'"), "{op}: {error}");
+        }
+        let error =
+            crate::mcp_ops::validate_request(&json!({"op":"xref_set_path","id":"2A"}), false)
+                .unwrap_err();
+        assert!(
+            error.contains("Supply exactly one of path, path_type for xref_set_path"),
+            "{error}"
+        );
+        let error = crate::mcp_ops::validate_request(
+            &json!({"op":"xref_set_path","id":"2A","path":"site.dwg","path_type":"full"}),
+            false,
+        )
+        .unwrap_err();
+        assert!(error.contains("Supply exactly one"), "{error}");
+        for request in [
+            json!({"op":"xref_set_path","id":"2A","path":null}),
+            json!({"op":"xref_set_path","id":"2A","path":null,"path_type":"full"}),
+            json!({"op":"xref_set_path","id":"2A","path":"site.dwg","path_type":null}),
+        ] {
+            let error = crate::mcp_ops::validate_request(&request, false).unwrap_err();
+            assert!(error.contains("Supply exactly one"), "{request}: {error}");
+        }
+        let schema = crate::mcp_ops::op_schema(
+            crate::mcp_ops::find_op("xref_set_path").expect("xref_set_path schema"),
+        );
+        assert_eq!(schema["oneOf"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn pre_dispatch_validator_enforces_required_fields_and_rules() {
+        // Missing required field
+        let missing_cmd = json!({"op": "run", "request_id": "r1"});
+        let err = crate::mcp_ops::validate_request(&missing_cmd, false).unwrap_err();
+        assert!(
+            err.contains("Missing cmd for run. Example request:"),
+            "{err}"
+        );
+
+        // Required-when rule (scale requires factor)
+        let scale_missing_factor = json!({
+            "op": "entities_transform",
+            "request_id": "r2",
+            "handles": ["2A"],
+            "action": "scale"
+        });
+        let err2 = crate::mcp_ops::validate_request(&scale_missing_factor, false).unwrap_err();
+        assert!(
+            err2.contains("Missing factor for entities_transform. Example request:"),
+            "{err2}"
+        );
+
+        // Hex handle enforcement
+        let invalid_handle = json!({
+            "op": "entities_delete",
+            "request_id": "r3",
+            "handles": ["NOT_A_HEX_HANDLE!"]
+        });
+        let err3 = crate::mcp_ops::validate_request(&invalid_handle, false).unwrap_err();
+        assert!(err3.contains("hexadecimal handle strings"), "{err3}");
+
+        // Non-batchable op rejected in batch
+        let stop_in_batch = json!({"op": "stop"});
+        let err4 = crate::mcp_ops::validate_request(&stop_in_batch, true).unwrap_err();
+        assert!(
+            err4.contains("operation 'stop' cannot be used in a batch step"),
+            "{err4}"
+        );
+    }
+
+    #[test]
+    fn batch_bindings_validate_and_preserve_types() {
+        let step = json!({"op":"group_create","name":"walls","bindings":{"handles":{"step":0,"path":"/result/a~1b~0c"}}});
+        let request = json!({"op":"batch","steps":[{"op":"run","cmd":"LINE 0,0 1,1"},step]});
+        assert!(
+            validate_execute_request(&request, "batch")
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+        let results = vec![json!({"ok":true,"status":"completed","result":{"a/b~c":["A","B"]}})];
+        let resolved = resolve_batch_step(&step, 1, &results).unwrap();
+        assert_eq!(resolved["handles"], json!(["A", "B"]));
+        assert!(resolved.get("bindings").is_none());
+        assert!(
+            resolve_batch_step(
+                &step,
+                1,
+                &[json!({"status":"completed","result":{"a/b~c":42}})]
+            )
+            .is_err()
+        );
+        assert!(resolve_batch_step(&step, 1, &[json!({"status":"running"})]).is_err());
+        assert!(resolve_batch_step(&step, 1, &[json!({"status":"completed"})]).is_err());
+        for binding in [
+            json!({"step":1,"path":"/result"}),
+            json!({"step":2,"path":"/result"}),
+            json!({"step":0,"path":"/bad~2"}),
+            json!({"step":0,"path":"result"}),
+            json!({"step":0,"path":"","extra":true}),
+        ] {
+            let mut invalid = request.clone();
+            invalid["steps"][1]["bindings"]["handles"] = binding;
+            assert!(validate_execute_request(&invalid, "batch").is_err());
+        }
+        for key in ["op", "request_id", "revision", "unknown"] {
+            let invalid = json!({"op":"group_create","name":"walls","bindings":{key:{"step":0,"path":"/result"}}});
+            assert!(batch_bindings(&invalid, 1).is_err());
+        }
+        let mut conflict = step.clone();
+        conflict["handles"] = json!(["A"]);
+        assert!(batch_bindings(&conflict, 1).is_err());
+        let mut missing = request.clone();
+        missing["steps"][1].as_object_mut().unwrap().remove("name");
+        assert!(validate_execute_request(&missing, "batch").is_err());
+    }
+
 }

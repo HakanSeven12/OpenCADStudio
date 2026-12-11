@@ -401,4 +401,49 @@ pub(crate) fn resolve_tile_base_bounds(
     Ok(DEFAULT_BOUNDS)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::execute_input_schema;
+    use crate::testsupport::*;
+    #[test]
+    fn private_capture_dir_and_input_schema_work_cleanly() {
+        let dir = private_capture_dir().expect("private capture dir");
+        assert!(dir.is_dir());
+        let file = dir.join(format!("test-{}.png", random_id().unwrap()));
+        std::fs::write(&file, b"png").unwrap();
+        assert_eq!(read_private_capture(&file).unwrap(), b"png");
+        let _ = std::fs::remove_file(&file);
 
+        let schema = execute_input_schema();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        assert!(schema["$defs"].is_object());
+        assert!(schema["properties"]["request"].get("$defs").is_none());
+    }
+
+    #[test]
+    fn the_tile_subpath_parser_never_panics_and_round_trips() {
+        let mut rng = Lcg(11);
+        for _ in 0..2000 {
+            let raw = rng.text(32);
+            if let Some((level, x, y, is_json)) = parse_tile_subpath(&raw) {
+                let rebuilt = format!(
+                    "{level}/{x}/{y}{}",
+                    if is_json { ".json" } else { ".png" }
+                );
+                assert_eq!(
+                    parse_tile_subpath(&rebuilt),
+                    Some((level, x, y, is_json)),
+                    "{raw:?}"
+                );
+            }
+        }
+        assert_eq!(parse_tile_subpath("1/2/3"), Some((1, 2, 3, false)));
+        assert_eq!(parse_tile_subpath("1/2/3.json"), Some((1, 2, 3, true)));
+        assert_eq!(parse_tile_subpath("1/2"), None);
+        assert_eq!(parse_tile_subpath("4294967296/0/0"), None);
+    }
+}

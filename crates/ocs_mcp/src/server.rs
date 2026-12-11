@@ -243,3 +243,50 @@ pub(crate) fn serve_messages(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use crate::testsupport::*;
+    use serial_test::serial;
+    #[test]
+    fn server_evicts_an_expired_clients_state() {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let mut server = Server::new(
+            rx,
+            NotificationHub::new(),
+            McpConfig::snapshot(),
+            crate::pump::expired_clients_queue(),
+        );
+        server.tasks.insert_for("http-1", stub_task("t1"));
+        server.tasks.insert_for("stdio", stub_task("t2"));
+        server
+            .resources
+            .for_client("http-1")
+            .insert("s1", "h1", "eA==".into(), 2, json!({}));
+        server
+            .resources
+            .for_client("stdio")
+            .insert("s1", "h2", "eA==".into(), 2, json!({}));
+        server.pump.notify("http-1", json!({"n": 1}));
+        server.pump.notify("stdio", json!({"n": 2}));
+
+        server.evict_client("http-1");
+
+        assert!(server.tasks.get_mut_for("http-1", "t1").is_none());
+        assert!(server.tasks.get_mut_for("stdio", "t2").is_some());
+        assert!(server.resources.of_client("http-1").is_none());
+        assert!(server.resources.of_client("stdio").is_some());
+        assert_eq!(server.pump.drain_outbox(), vec![json!({"n": 2})]);
+    }
+
+    #[test]
+    #[serial]
+    fn schema_sync_respects_opt_out() {
+        std::env::set_var("OCS_SKIP_SCHEMA_SYNC", "1");
+        assert!(!schema_sync_enabled());
+        std::env::remove_var("OCS_SKIP_SCHEMA_SYNC");
+        assert!(schema_sync_enabled());
+    }
+}

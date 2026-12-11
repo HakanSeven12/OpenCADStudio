@@ -48,3 +48,31 @@ pub fn sync_agent_tool_schemas() -> bool {
     let _ = std::fs::write(instructions_path, INSTRUCTIONS);
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn export_agent_tool_schemas() {
+        let synced = sync_agent_tool_schemas();
+        let home = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_default();
+        let base_dir = std::path::PathBuf::from(home)
+            .join(".gemini")
+            .join("antigravity")
+            .join("mcp")
+            .join("opencadstudio");
+        if base_dir.exists() {
+            assert!(
+                synced,
+                "sync_agent_tool_schemas must succeed when directory exists"
+            );
+            assert!(base_dir.join("ocs_capture.json").exists());
+            assert!(base_dir.join("ocs_execute.json").exists());
+            assert!(base_dir.join("ocs_read.json").exists());
+            assert!(base_dir.join("ocs_sessions.json").exists());
+            assert!(base_dir.join("instructions.md").exists());
+        }
+    }
+}

@@ -1346,4 +1346,513 @@ pub(crate) fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) 
     Ok(resolved)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{task_arguments, tool_result_era};
+    use crate::testsupport::*;
+    #[test]
+    fn intent_session_selection_prefers_an_explicit_non_empty_id() {
+        let selected = select_session_candidate(
+            Some("explicit"),
+            &["connected".to_string()],
+            &["discovered".to_string()],
+        )
+        .unwrap();
+        assert_eq!(selected.as_deref(), Some("explicit"));
 
+        let selected = select_session_candidate(
+            Some(""),
+            &["connected".to_string()],
+            &["discovered".to_string()],
+        )
+        .unwrap();
+        assert_eq!(selected.as_deref(), Some("connected"));
+    }
+
+    #[test]
+    fn intent_session_selection_uses_the_sole_connected_or_discovered_session() {
+        let connected = select_session_candidate(
+            None,
+            &["connected".to_string()],
+            &["discovered-1".to_string(), "discovered-2".to_string()],
+        )
+        .unwrap();
+        assert_eq!(connected.as_deref(), Some("connected"));
+
+        let discovered = select_session_candidate(None, &[], &["discovered".to_string()]).unwrap();
+        assert_eq!(discovered.as_deref(), Some("discovered"));
+        assert_eq!(select_session_candidate(None, &[], &[]).unwrap(), None);
+    }
+
+    #[test]
+    fn intent_session_selection_rejects_multiple_candidates() {
+        for (connected, discovered) in [
+            (vec!["one".to_string(), "two".to_string()], vec![]),
+            (vec![], vec!["one".to_string(), "two".to_string()]),
+        ] {
+            let error = select_session_candidate(None, &connected, &discovered).unwrap_err();
+            assert!(error.contains("Multiple"), "{error}");
+            assert!(error.contains("ocs_session_id"), "{error}");
+        }
+    }
+
+    #[test]
+    fn intent_task_redispatch_reuses_the_request_and_implicit_session() {
+        let client = |session_id: &str| GuiClient {
+            descriptor: Descriptor {
+                session_id: session_id.into(),
+                port: 0,
+                token: String::new(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        let mut clients = HashMap::new();
+        clients.insert("session-1".into(), client("session-1"));
+
+        let normalized =
+            normalize_intent_arguments("ocs_run", &json!({"command":"LINE"}), &clients, &McpConfig::snapshot()).unwrap();
+        assert_eq!(normalized["ocs_session_id"], "session-1");
+        let request_id = normalized["request_id"].as_str().unwrap();
+        let descriptor = crate::mcp_intent::find_descriptor("ocs_run").unwrap();
+        let (facade, initial) =
+            crate::mcp_intent::facade_arguments(descriptor, &normalized, "session-1", None);
+        assert_eq!(facade, "ocs_execute");
+        assert_eq!(
+            initial["request"],
+            json!({"op":"run","cmd":"LINE","request_id":request_id})
+        );
+
+        let retained = task_arguments(
+            "ocs_run",
+            &normalized,
+            &json!({"status":"running","request_id":request_id}),
+        );
+        clients.insert("session-2".into(), client("session-2"));
+        let mut poll = normalize_intent_arguments("ocs_run", &retained, &clients, &McpConfig::snapshot()).unwrap();
+        poll["wait_seconds"] = json!(0);
+        let (_, polled) = crate::mcp_intent::facade_arguments(
+            descriptor,
+            &poll,
+            poll["ocs_session_id"].as_str().unwrap(),
+            None,
+        );
+
+        let mut expected = initial;
+        expected["wait_seconds"] = json!(0);
+        assert_eq!(polled, expected);
+        assert_eq!(polled["ocs_session_id"], "session-1");
+        assert_eq!(polled["request"]["request_id"], request_id);
+        assert!(polled["request"].get("wait_seconds").is_none());
+    }
+
+    #[test]
+    fn a_refresh_never_retargets_another_document() {
+        let current = json!({"document_id":2,"revision":1});
+        assert!(adopt_refreshed_state(
+            &current,
+            &json!({"ok":true,"document_id":2,"revision":9})
+        ));
+        assert!(!adopt_refreshed_state(
+            &current,
+            &json!({"ok":true,"document_id":3,"revision":9})
+        ));
+        assert!(!adopt_refreshed_state(&current, &json!({"ok":false})));
+    }
+
+    #[test]
+    fn refresh_prunes_clients_whose_editor_is_gone() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let live_port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream
+                .write_all(b"{\"ok\":true,\"status\":\"completed\",\"document_id\":1,\"revision\":2}\n")
+                .unwrap();
+        });
+        // A port with nothing listening: bind then drop to reserve-then-free.
+        let dead_port = {
+            let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            probe.local_addr().unwrap().port()
+        };
+        let stub = |session_id: &str, port: u16| GuiClient {
+            descriptor: Descriptor {
+                session_id: session_id.into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({"document_id": 1, "revision": 1}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        let mut clients = HashMap::new();
+        clients.insert("live".to_string(), stub("live", live_port));
+        clients.insert("dead".to_string(), stub("dead", dead_port));
+        refresh_client_states(&mut clients);
+        assert!(clients.contains_key("live"), "answering editor stays");
+        assert!(!clients.contains_key("dead"), "silent editor is pruned");
+        assert_eq!(clients["live"].state["revision"], 2, "live state adopted");
+        drop(clients);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn gui_client_reuses_one_connection_across_requests() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = accepted_tx.send(());
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                stream
+                    .write_all(b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":1}}\n")
+                    .unwrap();
+            }
+        });
+        let mut gui = GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        for _ in 0..2 {
+            let reply = gui
+                .request(json!({"op": "state"}), 0.0, &mut detached_pump(), None)
+                .unwrap();
+            assert_eq!(reply["status"], "completed");
+        }
+        // One accepted connection served both requests.
+        accepted_rx.recv().unwrap();
+        assert!(accepted_rx.try_recv().is_err());
+        drop(gui);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn gui_client_reconnects_when_the_editor_closes_the_connection() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            // Each connection answers exactly one request, then closes —
+            // the pre-persistence editor shape.
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = accepted_tx.send(());
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                stream
+                    .write_all(b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":1}}\n")
+                    .unwrap();
+            }
+        });
+        let mut gui = GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        for _ in 0..2 {
+            let reply = gui
+                .request(json!({"op": "state"}), 0.0, &mut detached_pump(), None)
+                .unwrap();
+            assert_eq!(reply["status"], "completed");
+        }
+        assert!(accepted_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert!(accepted_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        drop(gui);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn startup_lock_serializes_concurrent_launches() {
+        // A fresh lock held by a live pid means another GUI is already
+        // starting: the second caller must wait, never spawn.
+        let dir = std::env::temp_dir().join(format!(
+            "ocs-startup-lock-test-{}-{}",
+            std::process::id(),
+            random_id().unwrap()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // No lock yet: first caller claims it and may spawn.
+        assert!(try_claim_startup_lock(&dir, std::process::id() as u64));
+        // Second caller sees the fresh live claim and must wait.
+        assert!(!try_claim_startup_lock(&dir, u64::MAX - 1));
+
+        // A stale lock (previous boot left it behind) is reclaimable.
+        let stale = now_unix_secs().saturating_sub(STARTUP_LOCK_TTL_SECS + 60);
+        write_startup_lock_at(&dir, 12345, stale).unwrap();
+        assert!(try_claim_startup_lock(&dir, std::process::id() as u64));
+
+        // A fresh lock from a dead pid is reclaimable (crashed starter).
+        let fresh = now_unix_secs();
+        write_startup_lock_at(&dir, u64::MAX - 2, fresh).unwrap();
+        assert!(try_claim_startup_lock(&dir, std::process::id() as u64));
+
+        release_startup_lock(&dir);
+        assert!(!startup_lock_path_for(&dir).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_headless_launch_can_be_read_only() {
+        assert_eq!(launch_args(false, true), ["--new-instance"]);
+        assert_eq!(launch_args(true, false), ["--headless-session"]);
+        assert_eq!(launch_args(true, true), ["--headless-session", "--read-only"]);
+    }
+
+    #[test]
+    fn only_a_first_step_stale_state_is_retryable() {
+        let stale = json!({"ok":false,"code":"stale_state"});
+        let batch = |next| BatchExecution {
+            client: "stdio".into(),
+            id: "b".into(),
+            request: json!({}),
+            steps: Vec::new(),
+            next,
+            active: None,
+            pending: None,
+            results: Vec::new(),
+            changes: Vec::new(),
+            state: None,
+            terminal: None,
+        };
+        assert!(stale_before_first_step(&batch(1), &stale));
+        assert!(!stale_before_first_step(&batch(2), &stale), "step 0 ran");
+        assert!(!stale_before_first_step(
+            &batch(1),
+            &json!({"ok":false,"code":"command_busy"})
+        ));
+    }
+
+    #[test]
+    fn batch_binding_failure_is_cached_without_dispatch() {
+        let step = json!({"op":"group_create","name":"walls","bindings":{"handles":{"step":0,"path":"/missing"}}});
+        let request = json!({"op":"batch","request_id":"binding-test","steps":[{"op":"run","cmd":"LINE"},step]});
+        let mut client = GuiClient {
+            descriptor: Descriptor {
+                session_id: "test".into(),
+                port: 0,
+                token: String::new(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+            batches: VecDeque::from([BatchExecution {
+                client: "stdio".into(),
+                id: "binding-test".into(),
+                request: request.clone(),
+                steps: request["steps"].as_array().unwrap().clone(),
+                next: 1,
+                active: None,
+                pending: None,
+                results: vec![json!({"ok":true,"status":"completed"})],
+                changes: vec![],
+                state: None,
+                terminal: None,
+            }]),
+        };
+        let failed = client
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request.clone(), 0.0, &mut detached_pump(), None)
+            .unwrap();
+        assert_eq!(failed["status"], "failed");
+        assert_eq!(failed["results"][1]["code"], "invalid_batch_binding");
+        assert_eq!(
+            client
+                .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 0.0, &mut detached_pump(), None)
+                .unwrap(),
+            failed
+        );
+    }
+
+    #[test]
+    fn batch_allows_read_steps_and_resolves_read_bindings() {
+        let batch_req = json!({
+            "op": "batch",
+            "request_id": "rb-1",
+            "steps": [
+                {"op": "query", "layer": "WALLS"},
+                {
+                    "op": "set_properties",
+                    "collection": "entities",
+                    "bindings": {
+                        "handle": {"step": 0, "path": "/entities/0/handle"}
+                    },
+                    "updates": [{"path": "/common/color", "value": 1}]
+                }
+            ]
+        });
+        assert!(
+            validate_execute_request(&batch_req, "batch").is_ok(),
+            "batch containing read step + bound mutation must validate"
+        );
+
+        let read_reply = json!({
+            "ok": true,
+            "step": 0,
+            "op": "query",
+            "entities": [{"handle": "2A", "type": "Line"}]
+        });
+        let resolved = resolve_batch_step(&batch_req["steps"][1], 1, &[read_reply])
+            .expect("binding from read step must resolve");
+        assert_eq!(resolved["handle"], json!("2A"));
+    }
+
+    #[test]
+    fn batch_steps_file_hydrates_array_and_object_payloads() {
+        let dir = std::env::temp_dir().join(format!("ocs-steps-file-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let arr_path = dir.join("steps_arr.json");
+        let obj_path = dir.join("steps_obj.json");
+        std::fs::write(&arr_path, r#"[{"op":"run","cmd":"LINE 0,0 1,1"}]"#).unwrap();
+        std::fs::write(
+            &obj_path,
+            r#"{"steps":[{"op":"entities_create","entities_file":"x.json"}]}"#,
+        )
+        .unwrap();
+
+        let mut req1 = json!({
+            "op": "batch",
+            "request_id": "bf-1",
+            "steps_file": arr_path.display().to_string(),
+        });
+        hydrate_batch_steps_file(&mut req1).expect("array steps_file hydrates");
+        assert!(req1.get("steps_file").is_none());
+        assert_eq!(req1["steps"].as_array().unwrap().len(), 1);
+        validate_execute_request(&req1, "batch").expect("hydrated batch validates");
+
+        let mut req2 = json!({
+            "op": "batch",
+            "request_id": "bf-2",
+            "steps_file": obj_path.display().to_string(),
+        });
+        hydrate_batch_steps_file(&mut req2).expect("object steps_file hydrates");
+        validate_execute_request(&req2, "batch").expect("hydrated batch with entities_file validates");
+
+        let mut both = json!({
+            "op": "batch",
+            "request_id": "bf-3",
+            "steps": [{"op":"run","cmd":"LINE 0,0 1,1"}],
+            "steps_file": arr_path.display().to_string(),
+        });
+        assert!(hydrate_batch_steps_file(&mut both).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_summary_is_small_and_keeps_actionable_information() {
+        let full = json!({
+            "ok":true,"status":"completed","request_id":"b1",
+            "completed_steps":64,"total_steps":64,"next_step":null,
+            "results":(0..64).map(|i| json!({
+                "step":i,"op":"run","ok":true,"status":"completed",
+                "result":{"payload":"x".repeat(1000)}
+            })).collect::<Vec<_>>(),
+            "changes":(0..64).map(|i| json!({"step":i,"handle":format!("{i:X}")})).collect::<Vec<_>>(),
+            "warnings":["top-level warning"],
+            "state":{"document_id":7,"revision":65,"selection":[],"command":null,"documents":[{"large":"payload"}]}
+        });
+        let summary = summarize_batch_response(full.clone(), "s1");
+        assert!(summary.get("results").is_none());
+        assert!(summary.get("changes").is_none());
+        assert_eq!(summary["change_count"], 64);
+        assert_eq!(summary["failed_steps"], 0);
+        assert_eq!(summary["completed_steps"], 64);
+        assert_eq!(summary["warnings"], full["warnings"]);
+        assert_eq!(summary["state"]["revision"], 65);
+        assert!(summary.to_string().len() * 10 < full.to_string().len());
+        assert_eq!(
+            summary["details"]["arguments"]["parameters"]["request_id"],
+            "b1"
+        );
+        let mut resolved = full.clone();
+        resolved["results"] = json!([
+            {"step":0,"status":"waiting_input"},
+            {"step":1,"status":"completed"}
+        ]);
+        assert_eq!(
+            summarize_batch_response(resolved, "s1")["attention"],
+            json!([])
+        );
+        let early = summarize_batch_response(
+            json!({
+                "ok":true,"status":"running","request_id":"early","state":null
+            }),
+            "s1",
+        );
+        assert!(tool_result_era(early, false)["structuredContent"]["state"].is_object());
+
+        for status in ["failed", "cancelled", "waiting_input"] {
+            let step = json!({"step":1,"op":"run","status":status,
+                "ok":status == "waiting_input", "code":"needs_attention",
+                "error":"reason", "result":{"input_example":"10,20"}});
+            let state = json!({"revision":3,"command":{"accepts":["point"],"input_example":"10,20"},"modal":{"title":"Input"}});
+            let mut detailed = full.clone();
+            detailed["status"] = json!(status);
+            detailed["ok"] = json!(status == "waiting_input");
+            detailed["state"] = state.clone();
+            detailed["results"] = json!([
+                {"step":0,"op":"run","ok":true,"status":"completed","warnings":["approximation"],"result":{"big":"x".repeat(1000)}},
+                step.clone()
+            ]);
+            let summary = summarize_batch_response(detailed.clone(), "s1");
+            assert_eq!(summary["ok"], detailed["ok"]);
+            assert_eq!(summary["status"], status);
+            assert_eq!(
+                summary["failed_steps"],
+                if status == "waiting_input" { 0 } else { 1 }
+            );
+            assert_eq!(
+                summary["attention"][0]["warnings"],
+                json!(["approximation"])
+            );
+            assert!(summary["attention"][0].get("result").is_none());
+            assert_eq!(summary["attention"][1], step);
+            assert_eq!(summary["state"], state);
+        }
+    }
+}

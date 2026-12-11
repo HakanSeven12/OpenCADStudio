@@ -314,4 +314,49 @@ pub(crate) fn private_descriptor(_: &Path) -> bool {
     false
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn private_descriptor_rejects_symlinks_and_group_readable_modes() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!(
+            "ocs-priv-desc-{}-{}",
+            std::process::id(),
+            random_id().unwrap()
+        ));
+        let dir = root.join("0700");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
 
+        let good = dir.join("good.json");
+        std::fs::write(&good, b"{}").unwrap();
+        std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(private_descriptor(&good));
+
+        let leaky = dir.join("leaky.json");
+        std::fs::write(&leaky, b"{}").unwrap();
+        std::fs::set_permissions(&leaky, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(!private_descriptor(&leaky));
+
+        let sym = dir.join("sym.json");
+        std::os::unix::fs::symlink(&good, &sym).unwrap();
+        assert!(!private_descriptor(&sym));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stale_snapshots_never_delete_fresh_descriptors() {
+        // Regression: a cached PID snapshot predates a GUI spawn, so the
+        // newborn pid is "missing" from it. Deletion must still wait until
+        // the file is older than the grace period (slow starters write
+        // late); unknown snapshot state never deletes either.
+        assert!(!stale_snapshot_may_delete(true, Duration::from_secs(0)));
+        assert!(!stale_snapshot_may_delete(true, Duration::from_secs(59)));
+        assert!(stale_snapshot_may_delete(true, Duration::from_secs(120)));
+        assert!(stale_snapshot_may_delete(true, Duration::from_secs(3600)));
+        assert!(!stale_snapshot_may_delete(false, Duration::from_secs(3600)));
+    }
+}

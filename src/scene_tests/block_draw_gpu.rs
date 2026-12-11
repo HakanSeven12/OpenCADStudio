@@ -1,6 +1,7 @@
 //! Copies of a block through the real block-wire pipelines, storage and
-//! packed: the lines of one definition that share their copies, their look
-//! and their draw order are drawn together, and every copy still shows.
+//! packed: the lines of a block that share their copies and their look, and
+//! that the block draws one after another, are drawn together, and every
+//! copy still shows.
 use crate::display::wire_model::WireModel;
 use crate::scene::model::instance_model::RenderInstance;
 use crate::scene::pipeline::*;
@@ -67,6 +68,32 @@ fn three_copies_of_one_reference(dx: f32) -> Vec<WireModel> {
         }
     }
     wires
+}
+
+/// One copy of a block, reference `1`, that draws a red line, then the same
+/// white line twice over it, at ranks 1 and 2, moved `dx` to the right. They
+/// are listed second white line, red line, first white line: not the block's
+/// draw order, in which the two white lines follow one another.
+fn a_line_drawn_twice(dx: f32) -> Vec<WireModel> {
+    let (y, red) = (row_middle(128), column_middle(192));
+    let lines = [
+        (12, 2.0, [[-0.8, y], [0.8, y]], WHITE),
+        (11, 0.0, [[red, 0.6], [red, 0.2]], RED),
+        (10, 1.0, [[-0.8, y], [0.8, y]], WHITE),
+    ];
+    lines
+        .into_iter()
+        .map(|(source, rank, ends, color)| {
+            let points = ends.iter().map(|[x, y]| [x + dx, *y, 0.5]).collect();
+            let mut line = WireModel::solid("1".into(), points, color, false);
+            line.render_instance = Some(RenderInstance {
+                source_id: source,
+                translation: [f64::from(dx), 0.0, 0.0],
+            });
+            line.depth_override = Some(rank);
+            line
+        })
+        .collect()
 }
 
 /// Two copies of a block holding two thin dashed lines of one look, the
@@ -169,6 +196,92 @@ fn plotted_dashes(line: &WireModel) -> Vec<[f32; 2]> {
     .collect()
 }
 
+/// Two copies of a block that draws two white lines, along rows 128 and 179,
+/// then two red lines over them, down columns 192 and 320. Both red lines
+/// cross both white ones. They are listed white, red, white, red, as the
+/// block cache's style map may list them: not the block's draw order.
+fn copies_listed_out_of_draw_order() -> (Vec<WireModel>, rustc_hash::FxHashMap<u64, [f32; 2]>) {
+    let (first, second) = (row_middle(128), row_middle(179));
+    let (a, b) = (column_middle(192), column_middle(320));
+    let mut wires = Vec::new();
+    for (copy, insert) in [(0, 1), (1, 3)] {
+        let drop = 0.5 * copy as f32;
+        let lines = [
+            (10, 0.0, [[-0.8, first], [0.8, first]], WHITE),
+            (11, 2.0, [[a, 0.6], [a, 0.2]], RED),
+            (12, 1.0, [[-0.8, second], [0.8, second]], WHITE),
+            (13, 3.0, [[b, 0.6], [b, 0.2]], RED),
+        ];
+        for (source, rank, ends, color) in lines {
+            let points = ends.iter().map(|[x, y]| [*x, y - drop, 0.5]).collect();
+            let mut line = WireModel::solid(insert.to_string(), points, color, false);
+            line.render_instance = Some(RenderInstance {
+                source_id: source,
+                translation: [0.0, -f64::from(drop), 0.0],
+            });
+            line.depth_override = Some(rank);
+            wires.push(line);
+        }
+    }
+    let depths = [(1, [0.2, 0.1]), (3, [0.6, 0.1])].into_iter().collect();
+    (wires, depths)
+}
+
+/// One copy of a block, reference `1`, that draws a white line along row
+/// 128, a red line down column 192 over it, and a white line over the red
+/// one, along the edge between rows 178 and 179, so that its antialiased
+/// edge lights both rows about halfway. They are listed both white lines
+/// first, as the block cache's style map may list them.
+fn a_white_line_over_a_red_one() -> Vec<WireModel> {
+    let (first, edge) = (row_middle(128), 1.0 - 179.0 / (0.5 * SIZE as f32));
+    let red = column_middle(192);
+    let lines = [
+        (10, 0.0, [[-0.8, first], [0.8, first]], WHITE),
+        (12, 2.0, [[-0.8, edge], [0.8, edge]], WHITE),
+        (11, 1.0, [[red, 0.6], [red, 0.2]], RED),
+    ];
+    lines
+        .into_iter()
+        .map(|(source, rank, ends, color)| {
+            let points = ends.iter().map(|[x, y]| [*x, *y, 0.5]).collect();
+            let mut line = WireModel::solid("1".into(), points, color, false);
+            line.render_instance = Some(RenderInstance {
+                source_id: source,
+                translation: [0.0; 3],
+            });
+            line.depth_override = Some(rank);
+            line
+        })
+        .collect()
+}
+
+/// [`a_white_line_over_a_red_one`] listed as the block cache may list a copy
+/// that also holds the edge of a 3D face, at the left of the view: the last
+/// white line, the edge, the first white line, the red line.
+fn a_white_line_over_a_red_one_and_a_mesh_edge() -> Vec<WireModel> {
+    let mut edge = WireModel::solid(
+        "1".into(),
+        vec![[-0.9, 0.6, 0.5], [-0.9, 0.4, 0.5], [-0.85, 0.4, 0.5]],
+        WHITE,
+        false,
+    );
+    edge.fill_is_3d = true;
+    edge.render_instance = Some(RenderInstance {
+        source_id: 14,
+        translation: [0.0; 3],
+    });
+    let mut lines = a_white_line_over_a_red_one();
+    let (red, last) = (lines.pop().unwrap(), lines.pop().unwrap());
+    let first = lines.pop().unwrap();
+    vec![last, edge, first, red]
+}
+
+/// The pixel at `column`, `row`.
+fn pixel(bytes: &[u8], column: usize, row: usize) -> [u8; 3] {
+    let at = (row * SIZE as usize + column) * 4;
+    [bytes[at], bytes[at + 1], bytes[at + 2]]
+}
+
 struct Drawn {
     batches: Vec<(u32, u32)>,
     bytes: Vec<u8>,
@@ -204,12 +317,12 @@ fn draw_and_move_in_place(
     queue: &wgpu::Queue,
     wires: &[WireModel],
     moved: &[WireModel],
+    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
 ) -> (Drawn, Result<usize, &'static str>) {
     use crate::scene::{ChangeKind, WireGpuPatch};
     use document::Handle;
     use std::sync::Arc;
     let (mut pipeline, bounds) = viewport(device, queue);
-    let depths = rustc_hash::FxHashMap::default();
     let mut placements = Vec::new();
     for wire in wires {
         wire_gpu::push_block_refs(wire, &mut placements);
@@ -219,7 +332,7 @@ fn draw_and_move_in_place(
         device,
         queue,
         &placements,
-        &depths,
+        depths,
         &mut block_geometry,
     );
     let batches = batches(&blocks);
@@ -240,7 +353,7 @@ fn draw_and_move_in_place(
         text_pass_changed: false,
         rebuild_handle_index: false,
     };
-    let patched = pipeline.patch_analytic_in_place(queue, &patch, &depths, 0);
+    let patched = pipeline.patch_analytic_in_place(queue, &patch, depths, 0);
     let bytes = pixels(&mut pipeline, device, queue, bounds);
     (Drawn { batches, bytes }, patched)
 }
@@ -523,6 +636,131 @@ fn lines_of_a_block_in_their_own_draw_order_are_one_draw() {
 
 #[test]
 #[ignore = "requires a GPU adapter"]
+fn lines_of_one_look_the_block_draws_one_after_another_are_one_draw() {
+    on_both_modes(|device, queue, mode| {
+        let (wires, depths) = copies_listed_out_of_draw_order();
+        // Where the lines of a copy tie in depth, the order they are drawn
+        // in alone decides which covers which.
+        let tied = [(1, [0.2, 0.0]), (3, [0.6, 0.0])].into_iter().collect();
+        for (depths, how) in [(depths, "ranked"), (tied, "tied")] {
+            check_white_then_red(device, queue, mode, how, &wires, &depths);
+        }
+    });
+}
+
+/// Draw `wires`, [`copies_listed_out_of_draw_order`], at `depths`, and check
+/// that the white lines are one draw, the red ones another, and that both
+/// red lines cover both white ones in both copies.
+fn check_white_then_red(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mode: &str,
+    how: &str,
+    wires: &[WireModel],
+    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+) {
+    let drawn = draw_in_order(device, queue, wires, depths);
+    assert_eq!(
+        drawn.batches,
+        vec![(2, 2), (2, 2)],
+        "{mode}, {how}: the white lines are one draw and the red ones another"
+    );
+    let (a, b) = (column_middle(192), column_middle(320));
+    for drop in [0.0, 0.5] {
+        let (first, second) = (row_middle(128) - drop, row_middle(179) - drop);
+        for (x, y, what, why) in [
+            (-0.5, first, "white", "the first white line"),
+            (-0.5, second, "white", "the second white line"),
+            (a, 0.55 - drop, "red", "the first red line"),
+            (b, 0.55 - drop, "red", "the second red line"),
+            (
+                a,
+                first,
+                "red",
+                "the first red line covers the first white one",
+            ),
+            (
+                a,
+                second,
+                "red",
+                "the first red line covers the second white one",
+            ),
+            (
+                b,
+                first,
+                "red",
+                "the second red line covers the first white one",
+            ),
+            (
+                b,
+                second,
+                "red",
+                "the second red line covers the second white one",
+            ),
+        ] {
+            assert_eq!(
+                seen(&drawn.bytes, x, y),
+                what,
+                "{mode}, {how}, drop {drop}: {why}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_line_drawn_between_two_of_another_look_keeps_its_place() {
+    on_both_modes(|device, queue, mode| {
+        let depths = [(1, [0.2, 0.1])].into_iter().collect();
+        let drawn = draw_in_order(device, queue, &a_white_line_over_a_red_one(), &depths);
+        // Where the edge of the last white line crosses the red line, it
+        // blends over the red line drawn before it.
+        for row in [178, 179] {
+            let [r, g, b] = pixel(&drawn.bytes, 192, row);
+            assert!(
+                r > 230 && g == b && (40..=215).contains(&g),
+                "{mode}: the edge of the white line over the red one at row {row} is {:?}",
+                [r, g, b]
+            );
+        }
+        assert_eq!(
+            drawn.batches,
+            vec![(1, 1), (1, 1), (1, 1)],
+            "{mode}: the red line keeps its draw between the white ones"
+        );
+        assert_eq!(
+            seen(&drawn.bytes, column_middle(192), row_middle(128)),
+            "red",
+            "{mode}: the red line covers the first white one"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_mesh_edge_listed_among_the_lines_of_its_copy_leaves_them_in_draw_order() {
+    on_both_modes(|device, queue, mode| {
+        let depths = [(1, [0.2, 0.1])].into_iter().collect();
+        let wires = a_white_line_over_a_red_one_and_a_mesh_edge();
+        let drawn = draw_in_order(device, queue, &wires, &depths);
+        for row in [178, 179] {
+            let [r, g, b] = pixel(&drawn.bytes, 192, row);
+            assert!(
+                r > 230 && g == b && (40..=215).contains(&g),
+                "{mode}: the edge of the white line over the red one at row {row} is {:?}",
+                [r, g, b]
+            );
+        }
+        assert_eq!(
+            drawn.batches,
+            vec![(2, 1), (1, 1), (1, 1), (1, 1)],
+            "{mode}: the mesh edge, behind the lines, first; then the lines in the block's draw order"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
 fn copies_whose_lines_share_a_draw_all_move_in_place() {
     on_both_modes(|device, queue, mode| {
         let (drawn, patched) = draw_and_move_in_place(
@@ -530,6 +768,7 @@ fn copies_whose_lines_share_a_draw_all_move_in_place() {
             queue,
             &three_copies_of_one_reference(0.0),
             &three_copies_of_one_reference(0.1),
+            &Default::default(),
         );
         assert_eq!(
             drawn.batches,
@@ -553,6 +792,46 @@ fn copies_whose_lines_share_a_draw_all_move_in_place() {
                     "{mode}: copy {drop} at x {x}, line at {y}"
                 );
             }
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_line_a_block_holds_twice_moves_in_place() {
+    on_both_modes(|device, queue, mode| {
+        let dx = 32.0 / (0.5 * SIZE as f32);
+        // The edit lists the lines in another order than the upload did, so
+        // each white line has to find the slot of its own rank.
+        let mut moved = a_line_drawn_twice(dx);
+        moved.reverse();
+        let (drawn, patched) = draw_and_move_in_place(
+            device,
+            queue,
+            &a_line_drawn_twice(0.0),
+            &moved,
+            &[(1, [0.2, 0.1])].into_iter().collect(),
+        );
+        let mut batches = drawn.batches.clone();
+        batches.sort();
+        assert_eq!(
+            batches,
+            vec![(1, 1), (2, 1)],
+            "{mode}: the white line and its double are one draw"
+        );
+        assert!(
+            patched.is_ok(),
+            "{mode}: the move is patched in place: {patched:?}"
+        );
+        let (y, red) = (row_middle(128), column_middle(192) + dx);
+        for (x, y, what, why) in [
+            (0.85, y, "white", "the white line moved right"),
+            (-0.75, y, "nothing", "the white line left its old start"),
+            (red, 0.55, "red", "the red line moved right"),
+            (red - dx, 0.55, "nothing", "the red line left its old place"),
+            (red, y, "white", "the white lines cover the red one"),
+        ] {
+            assert_eq!(seen(&drawn.bytes, x, y), what, "{mode}: {why}");
         }
     });
 }

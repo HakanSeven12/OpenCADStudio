@@ -314,6 +314,10 @@ pub struct CommandLine {
     /// means the first match is pre-selected (highlighted) before keyboard
     /// navigation begins. Reset when input changes.
     pub autocomplete_cursor: Option<usize>,
+    /// The text typed before the arrows wrote a highlighted command into
+    /// the input: the list stays the one for it while the cursor is set
+    /// (#4695).
+    autocomplete_needle: String,
     /// Suggestions supplied by the active CAD command. When non-empty these
     /// replace normal command-name autocomplete, allowing commands to offer
     /// drawing-specific values such as layers, blocks or styles.
@@ -401,6 +405,7 @@ impl Default for CommandLine {
             suggest_commands: true,
             content_matches: Vec::new(),
             content_input: String::new(),
+            autocomplete_needle: String::new(),
             dynamic_commands: Vec::new(),
             command_names: &[],
             registered_commands: Vec::new(),
@@ -1039,7 +1044,7 @@ impl CommandLine {
     pub fn content_rows(&self) -> &[ContentMatch] {
         if !self.suggest_commands
             || !self.contextual_suggestions.is_empty()
-            || self.content_input != self.input.trim()
+            || self.content_input != self.list_input()
         {
             return &[];
         }
@@ -1062,25 +1067,52 @@ impl CommandLine {
         self.autocomplete_matches().len() + self.content_rows().len()
     }
 
+    /// The text the suggestion list is for: what was typed, not the
+    /// highlighted name the arrows wrote into the input.
+    fn list_input(&self) -> &str {
+        if self.autocomplete_cursor.is_some() && !self.autocomplete_needle.is_empty() {
+            &self.autocomplete_needle
+        } else {
+            self.input.trim()
+        }
+    }
+
     /// Move the autocomplete highlight up one entry. Wraps to the last match.
     pub fn autocomplete_prev(&mut self) -> bool {
-        let len = self.row_count();
-        if len == 0 {
-            return false;
-        }
-        let current = self.autocomplete_cursor.unwrap_or(0).min(len - 1);
-        self.autocomplete_cursor = Some(if current == 0 { len - 1 } else { current - 1 });
-        true
+        self.autocomplete_step(false)
     }
 
     /// Move the autocomplete highlight down one entry. Wraps to the first match.
     pub fn autocomplete_next(&mut self) -> bool {
+        self.autocomplete_step(true)
+    }
+
+    /// Move the highlight; a highlighted command name goes into the input,
+    /// so Enter runs what the field shows (#4695). A drawing-name row puts
+    /// back the typed text. A running command's own values stay as they are.
+    fn autocomplete_step(&mut self, forward: bool) -> bool {
+        if self.autocomplete_cursor.is_none() {
+            self.autocomplete_needle = self.input.trim().to_string();
+        }
         let len = self.row_count();
         if len == 0 {
             return false;
         }
         let current = self.autocomplete_cursor.unwrap_or(0).min(len - 1);
-        self.autocomplete_cursor = Some(if current + 1 < len { current + 1 } else { 0 });
+        let next = match (forward, current) {
+            (true, c) if c + 1 < len => c + 1,
+            (true, _) => 0,
+            (false, 0) => len - 1,
+            (false, c) => c - 1,
+        };
+        self.autocomplete_cursor = Some(next);
+        if self.contextual_suggestions.is_empty() && !self.autocomplete_needle.is_empty() {
+            self.input = self
+                .autocomplete_matches()
+                .get(next)
+                .cloned()
+                .unwrap_or_else(|| self.autocomplete_needle.clone());
+        }
         true
     }
 
@@ -1114,7 +1146,7 @@ impl CommandLine {
             return Vec::new();
         }
 
-        self.ranked(self.input.trim())
+        self.ranked(self.list_input())
     }
 
     /// [`ranked_matches`] for `needle` with the commands this session ran
@@ -2457,6 +2489,21 @@ mod tests {
             "got {:?}",
             line.autocomplete_matches()
         );
+    }
+
+    #[test]
+    fn arrows_write_the_highlighted_command_into_the_input() {
+        let mut line = CommandLine::new().with_command_names(&["LINE", "LINETYPE", "LIST"]);
+        line.clear_history();
+        line.input = "LIN".to_string();
+        let list = line.autocomplete_matches();
+        assert!(list.len() > 1, "got {list:?}");
+        assert!(line.autocomplete_next());
+        assert_eq!(line.input, list[1]);
+        assert_eq!(line.autocomplete_matches(), list, "the list stays the typed one");
+        assert_eq!(line.selected_suggestion().as_deref(), Some(list[1].as_str()));
+        assert!(line.autocomplete_prev());
+        assert_eq!(line.input, list[0]);
     }
 
     #[test]

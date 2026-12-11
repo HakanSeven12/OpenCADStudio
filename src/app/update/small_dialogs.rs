@@ -984,6 +984,27 @@ impl OpenCADStudio {
                     iced::clipboard::read_text().map(|result| {
                         Message::Table(TableMsg::CellsPaste(result.ok().map(|text| (*text).clone())))
                     })
+                } else if let (false, Some(copied)) =
+                    (self.copied.clipboard.is_empty(), self.copied.system_clipboard_hash)
+                {
+                    // Text copied in another program since the drawing's own
+                    // copy is what the user means to paste. (#4687)
+                    let decide = move |text: Option<String>| match text {
+                        Some(text) if !text.is_empty() && Self::clipboard_text_hash(&text) != copied => {
+                            if focus == PasteFocus::CommandLine {
+                                Message::Noop
+                            } else {
+                                Message::Clipboard(ClipboardMsg::SystemClipboardPaste(
+                                    super::super::SystemClipboardText::Text(text),
+                                ))
+                            }
+                        }
+                        _ => Message::Command("PASTECLIP".to_string()),
+                    };
+                    #[cfg(target_arch = "wasm32")]
+                    return Task::perform(crate::sys::read_clipboard_text(), decide);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    iced::clipboard::read_text().map(move |text| decide(text.ok().map(|text| (*text).clone())))
                 } else if !self.copied.clipboard.is_empty() {
                     self.update(Message::Command("PASTECLIP".to_string()))
                 } else if focus == PasteFocus::CommandLine

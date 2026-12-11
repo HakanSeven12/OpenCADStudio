@@ -1408,6 +1408,10 @@ pub(crate) struct ClipboardState {
     /// The document (tab id) the clipboard was copied from: only a paste back
     /// into it can give a pasted associative array an array of its own.
     clipboard_source_tab: Option<u64>,
+    /// The text the last copy put on the system clipboard, hashed. Text
+    /// there that differs was copied in another program since, so Ctrl+V
+    /// pastes that text rather than the drawing's own copy (#4687).
+    system_clipboard_hash: Option<u64>,
 }
 
 
@@ -3041,6 +3045,7 @@ impl OpenCADStudio {
                 clipboard_base: glam::DVec3::ZERO,
                 clipboard_deps: ClipboardDeps::default(),
                 clipboard_source_tab: None,
+                system_clipboard_hash: None,
             },
             plugin_ui: PluginUi {
                 suppress_plugin_dispatch: false,

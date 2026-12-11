@@ -112,10 +112,21 @@ impl OpenCADStudio {
         }
     }
 
+    /// A clipboard text's hash, line ends aside: Windows hands text back
+    /// with CRLF.
+    pub(in crate::app) fn clipboard_text_hash(text: &str) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for c in text.chars().filter(|&c| c != '\r') {
+            c.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// The selection as SVG on the system clipboard, so other programs
     /// paste it as editable paths; OCS itself pastes from its own copy.
     pub(in crate::app) fn copy_svg_to_system_clipboard(
-        &self,
+        &mut self,
         i: usize,
         handles: &[document::Handle],
     ) -> Task<Message> {
@@ -123,6 +134,7 @@ impl OpenCADStudio {
         let Some(svg) = crate::output::svg_clipboard::strokes_svg(&strokes) else {
             return Task::none();
         };
+        self.copied.system_clipboard_hash = Some(Self::clipboard_text_hash(&svg));
         #[cfg(target_arch = "wasm32")]
         {
             crate::sys::write_clipboard_text(&svg);
@@ -158,6 +170,7 @@ impl OpenCADStudio {
         self.copied.clipboard = entities;
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
+        self.copied.system_clipboard_hash = None;
         count
     }
 

@@ -2029,6 +2029,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = curve_info(&records, handle)?;
+        if matches!(info.geometry, crate::curve::CurveGeometry::XLine { .. }) {
+            return Ok(Value::Nil);
+        }
         let pt = crate::curve::curve_start_point(&info);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -2045,6 +2048,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = curve_info(&records, handle)?;
+        if matches!(
+            info.geometry,
+            crate::curve::CurveGeometry::Ray { .. } | crate::curve::CurveGeometry::XLine { .. }
+        ) {
+            return Ok(Value::Nil);
+        }
         let pt = crate::curve::curve_end_point(&info);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -2061,6 +2070,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = curve_info(&records, handle)?;
+        if matches!(info.geometry, crate::curve::CurveGeometry::XLine { .. }) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_start_param(&info)))
     });
 
@@ -2076,6 +2088,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = curve_info(&records, handle)?;
+        if matches!(
+            info.geometry,
+            crate::curve::CurveGeometry::Ray { .. } | crate::curve::CurveGeometry::XLine { .. }
+        ) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_end_param(&info)))
     });
 

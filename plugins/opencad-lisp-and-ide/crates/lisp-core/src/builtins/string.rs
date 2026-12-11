@@ -281,10 +281,7 @@ pub(crate) fn wcmatch_with_case(text: &str, pattern: &str, fold: bool) -> bool {
     }
     split_wc_patterns(pattern)
         .iter()
-        .any(|pat| match pat.strip_prefix('~') {
-            Some(rest) if !rest.is_empty() => !wc_single(text, rest, fold),
-            _ => wc_single(text, pat, fold),
-        })
+        .any(|pat| wc_single(text, pat, fold))
 }
 
 pub(crate) fn wcmatch(text: &str, pattern: &str) -> bool {
@@ -492,6 +489,8 @@ mod wcmatch_tests {
         assert!(wcmatch("x", "a*,x"));
         assert!(!wcmatch("abc", "~a*"));
         assert!(wcmatch("xbc", "~a*"));
+        assert!(!wcmatch("XY", "*A*,~*B*"), "non-leading ~ is literal, not an OR-negation");
+        assert!(wcmatch("~B", "A,~B"));
         assert!(wcmatch("test.dwg", "*.dwg"), "`.` matches the dot");
         assert!(wcmatch("LINE123", "LINE*"));
         assert!(wcmatch("", "*"));

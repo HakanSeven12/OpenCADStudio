@@ -670,6 +670,18 @@ mod tests {
             ray_res[3].to_vec().unwrap(),
             vec![Value::Real(1.0), Value::Real(2.0), Value::Real(0.0)]
         );
+        // Unbounded RAY has start but no end; XLINE has neither start nor end.
+        assert_eq!(eval_str("(vlax-curve-getStartParam r)", &mut env).unwrap(), Value::Real(0.0));
+        assert_eq!(
+            eval_str("(vlax-curve-getStartPoint r)", &mut env).unwrap().to_vec().unwrap(),
+            vec![Value::Real(1.0), Value::Real(2.0), Value::Real(0.0)]
+        );
+        assert_eq!(eval_str("(vlax-curve-getEndParam r)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(vlax-curve-getEndPoint r)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(vlax-curve-getStartParam x)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(vlax-curve-getStartPoint x)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(vlax-curve-getEndParam x)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(vlax-curve-getEndPoint x)", &mut env).unwrap(), Value::Nil);
 
         // M-22: dxf handle groups 330..=369, i16 check, numeric-only points
         let lisp_rec = dxf::dxf_to_lisp(&[(345, DxfValue::Handle(0x55)), (365, DxfValue::Handle(0x66))]);

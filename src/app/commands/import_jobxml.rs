@@ -93,6 +93,30 @@ fn numbering(
         .collect()
 }
 
+/// A point group of `numbers` named `name`, or `name (2)`, `name (3)` ...
+/// when the drawing has that name (the same file imported again).
+fn add_group(
+    doc: &mut document::Document,
+    name: &str,
+    file: &str,
+    numbers: &[u32],
+) -> Result<String, String> {
+    let description = crate::tf!("Points imported from {}", file);
+    let mut last = String::new();
+    for k in 1..=99 {
+        let candidate = if k == 1 {
+            name.to_string()
+        } else {
+            format!("{name} ({k})")
+        };
+        match c3d::add_point_group(doc, &candidate, Some(&description), numbers) {
+            Ok(_) => return Ok(candidate),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
+}
+
 impl OpenCADStudio {
     /// The reduced points of the JobXML file at `path` as COGO points on
     /// the point creation layer, in measurement order.
@@ -137,6 +161,8 @@ impl OpenCADStudio {
             .filter(|((n, _), name)| name.parse::<u32>().ok() != Some(*n))
             .count();
         let mut added = Vec::new();
+        let mut statuses = Vec::new();
+        let mut numbers_added = Vec::new();
         for (p, (number, name)) in job.points.iter().zip(numbering) {
             let doc = &mut scene.session.document;
             let at = Vector3::new(p.east, p.north, p.elevation.unwrap_or(c3d::NO_ELEVATION));
@@ -154,7 +180,53 @@ impl OpenCADStudio {
                     self.command_line.push_error(&e.to_string());
                 }
             }
+            numbers_added.push(number);
+            if let Some(status) = super::point_status::Status::of_job_point(p) {
+                statuses.push((handle, status));
+            }
             added.push((handle, crate::scene::ChangeKind::Added));
+        }
+        // The file the points came from: a point property on each, and a
+        // point group named after the file.
+        let file = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_string(), |f| f.to_string_lossy().into_owned());
+        let mut group = None;
+        if !added.is_empty() {
+            let doc = &mut scene.session.document;
+            match super::point_status::ensure_source(doc) {
+                Ok(key) => {
+                    for (handle, _) in &added {
+                        if let Err(e) = super::point_status::set_source(doc, *handle, &key, &file) {
+                            self.command_line.push_error(&e);
+                            break;
+                        }
+                    }
+                }
+                Err(e) => self.command_line.push_error(&e),
+            }
+            let stem = std::path::Path::new(&file)
+                .file_stem()
+                .map_or_else(|| file.clone(), |s| s.to_string_lossy().into_owned());
+            match add_group(doc, &stem, &file, &numbers_added) {
+                Ok(name) => group = Some(name),
+                Err(e) => self.command_line.push_error(&e),
+            }
+        }
+        // Where each point's coordinates come from, as a point property.
+        if !statuses.is_empty() {
+            let doc = &mut scene.session.document;
+            match super::point_status::ensure(doc) {
+                Ok(key) => {
+                    for (handle, status) in &statuses {
+                        if let Err(e) = super::point_status::set(doc, *handle, &key, *status) {
+                            self.command_line.push_error(&e);
+                            break;
+                        }
+                    }
+                }
+                Err(e) => self.command_line.push_error(&e),
+            }
         }
         scene.bump_entities(&added);
         self.tabs[i].dirty |= !added.is_empty();
@@ -167,6 +239,12 @@ impl OpenCADStudio {
             renamed,
             job.deleted
         ));
+        if let Some(group) = group {
+            self.command_line.push_info(&crate::tf!(
+                "IMPORTJOBXML: point group {} holds the imported points.",
+                group
+            ));
+        }
         if !job.skipped.is_empty() {
             self.command_line.push_info(&crate::tf!(
                 "IMPORTJOBXML: points without coordinates left out: {}",
@@ -283,6 +361,24 @@ mod tests {
         assert!(
             log.contains("points without coordinates left out: NOGRID"),
             "{log}"
+        );
+        assert!(
+            log.contains("point group synthetic_topo holds the imported points"),
+            "{log}"
+        );
+
+        // Each point knows its file and, where the file says, its status.
+        let doc = &app.tabs[i].scene.session.document;
+        let source = super::super::point_status::source_key(doc).expect("source property");
+        assert!(points.iter().all(|p| p.properties.contains(&(
+            source.clone(),
+            c3d::PropertyValue::Text("synthetic_topo.jxl".into())
+        ))));
+        let status = super::super::point_status::key(doc).expect("status property");
+        assert_eq!(
+            super::super::point_status::of(&points[0], &status),
+            Some(super::super::point_status::Status::Control),
+            "STN1 is classed Control"
         );
 
         // The codes join into the kerb line in measurement order.

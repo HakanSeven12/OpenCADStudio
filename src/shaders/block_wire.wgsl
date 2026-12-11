@@ -118,6 +118,8 @@ struct VertexIn {
     @location(3) pos_b_low: vec3<f32>,
     @location(4) distances: vec2<f32>,
     @location(5) taper_bits: vec2<i32>,
+    // The line's rank in its block: it draws at `depth.x + rank * depth.y`.
+    @location(9) rank: f32,
     @location(6) translation: vec3<f32>,
     @location(7) translation_low: vec3<f32>,
     @location(8) depth: vec2<f32>,
@@ -289,6 +291,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
     var out_dot: vec2<f32>;
 
     let taper_ratio = vec2<f32>(in.taper_bits) / 32767.0;
+    let order = in.depth.x + in.rank * in.depth.y;
     if is_world {
         // Wide polylines have physical world-unit width (world_half_width or taper > 0).
         // Expand the quad in 3D world space on the entity's plane (perpendicular to
@@ -332,7 +335,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
         let world_pos = pos_rel + perp_world * (eff_hw * side) + world_dir * along;
         var clip_pos = u.view_rot * vec4<f32>(world_pos, 1.0);
         raw_depth = clip_pos.zw;
-        clip_pos = apply_draw_order(clip_pos, in.depth.x);
+        clip_pos = apply_draw_order(clip_pos, order);
 
         final_clip = clip_pos;
         out_dist = mix(in.distances.x, in.distances.y, which_end) + along * (in.distances.y - in.distances.x) / max(world_len, 1e-6);
@@ -372,7 +375,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut 
         let ndc_offset = offset_px / (u.viewport_size * 0.5);
         var clip_pos_out = clip_position + vec4<f32>(ndc_offset * clip_position.w, 0.0, 0.0);
         raw_depth = clip_pos_out.zw;
-        clip_pos_out = apply_draw_order(clip_pos_out, in.depth.x);
+        clip_pos_out = apply_draw_order(clip_pos_out, order);
 
         final_clip = clip_pos_out;
         out_dist = mix(in.distances.x, in.distances.y, mix(t_a, 1.0 - t_b, which_end))

@@ -84,6 +84,10 @@ Viewports on sheets are a different thing; see [Layouts and Viewports](Layouts-a
 
 A 3D mouse (6-axis navigation device) works through its vendor driver: 3DxWare on Windows and macOS, spacenavd on Linux. On macOS it moves 3D views only; 2D views and the pan-only and pan-and-zoom modes do not move with it yet. Choose its behaviour under **Options › User Preferences** or with `SPACEMOUSE`: follow the context, pan only, pan and zoom, or full 3D navigation.
 
+## 2D lock
+
+If you draw only in 2D, lock the model view to the drafting plane: click the lock in the lower-right corner of the ViewCube, or set [`PLANLOCK`](PLANLOCK-System-Variable) to 1. The view stays a plan view. An orbit gesture of the mouse pans instead, and a 3D mouse only pans and zooms. A command or a ViewCube click that would tilt the view asks first: allow it once, or unlock.
+
 ## Several drawings
 
 Each open drawing has a tab above the drawing area. **Ctrl+Tab** and **Ctrl+Shift+Tab** move between them.

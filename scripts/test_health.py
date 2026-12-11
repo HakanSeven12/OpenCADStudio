@@ -781,6 +781,33 @@ class Page(unittest.TestCase):
         self.assertIn("crates/ocs_io/src/io/a.rs#L1", tasks)
         self.assertNotIn("ifc_plan", tasks)
 
+    def test_cleanup_tasks_list_file_reads_by_file_most_first(self):
+        root = tree({"app/a.rs": "fn f() { fs::read(p); }\n",
+                     "app/b.rs": "fn g() {}\nfn h() { File::open(p); }\nfn i() { fs::read(q); }\n",
+                     "app/tests.rs": "fn t() { fs::read(p); }\n"})
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+        tasks = code_health.cleanup_tasks(cur, cur["commit"])
+        start = tasks.index("### Move a file read to a worker")
+        self.assertTrue(tasks[start + 2].startswith("3 direct file reads in production code."))
+        self.assertTrue(tasks[start + 4].startswith("- [`src/app/b.rs:2`]("))
+        self.assertTrue(tasks[start + 4].endswith("/src/app/b.rs#L2): 2 reads"))
+        self.assertTrue(tasks[start + 5].endswith("/src/app/a.rs#L1): 1 read"))
+        self.assertEqual(tasks[start + 6], "")
+        self.assertNotIn("tests.rs", "\n".join(tasks))
+
+    def test_cleanup_tasks_show_ten_read_files_and_count_the_rest(self):
+        def tasks(files):
+            root = tree({f"app/f{n:02}.rs": "fn f() { fs::read(p); }\n" for n in range(files)})
+            cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+            return "\n".join(code_health.cleanup_tasks(cur, cur["commit"]))
+        self.assertEqual(tasks(10).count(": 1 read\n"), 10)
+        self.assertNotIn("more file", tasks(10))
+        self.assertEqual(tasks(11).count(": 1 read\n"), 10)
+        self.assertIn("- …and 1 more file (`python3 scripts/health.py measure` lists them all)", tasks(11))
+        self.assertIn("- …and 2 more files (", tasks(12))
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(tree({"app/a.rs": "fn f() {}\n"}))))}
+        self.assertNotIn("Move a file read", "\n".join(code_health.cleanup_tasks(cur, cur["commit"])))
+
     def test_rebuilding_a_release_replaces_its_history_entry(self):
         wiki = Path(tempfile.mkdtemp())
         root = tree({"io/a.rs": "fn f() {}\n"})

@@ -2591,7 +2591,7 @@ common =
     .data-link-name = 資料連結名稱
     .data-rows = 資料列
     .define-data-source = 定義資料源
-    .display-quick-properties-palette-on-selection = 選取時顯示快捷性質面板
+    .display-quick-properties-palette-on-selection = 選取時顯示快速性質面板
     .display-selection-cycling-list-box = 顯示預覽循環選取清單方塊
     .display-coordinate-input-near-crosshairs = 在十字游標附近顯示座標輸入
     .display-grid-beyond-limits = 顯示超出圖限的網格
@@ -7164,9 +7164,9 @@ ui =
         極座標角度
         按一下以選取
     .property = 性質：
-    .quick-properties = 快捷性質
+    .quick-properties = 快速性質
     .quick-properties-floating-panel-on-selection =
-        快捷性質
+        快速性質
         選取時顯示浮動面板
     .quick-select-title-case = 快速選取
     .qselect-update-condition = 更新條件

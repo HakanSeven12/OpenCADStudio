@@ -114,7 +114,12 @@ impl Api {
     }
 }
 
+// NavLib result codes carry the C runtime's errno value, and ENODATA is not
+// the same number on Windows (120) and macOS (96). EINVAL is 22 on both.
+#[cfg(windows)]
 const NO_DATA: c_long = 0x80040078_u32 as c_long;
+#[cfg(target_os = "macos")]
+const NO_DATA: c_long = 0x80040060_u32 as c_long;
 const INVALID: c_long = 0x80040016_u32 as c_long;
 
 unsafe extern "C" fn get(param: u64, name: *const c_char, out: *mut Value) -> c_long {

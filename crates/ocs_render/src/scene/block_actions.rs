@@ -2401,6 +2401,18 @@ fn evaluate_impl(
         }
         Ok(())
     };
+    // Definition members present before this evaluation, for array
+    // publishing to skip copies the authoring CAD already materialized.
+    let preexisting: Vec<_> = baseline_members
+        .iter()
+        .filter_map(|h| baseline.get_entity(*h))
+        .map(|e| {
+            (
+                std::mem::discriminant(e),
+                e.as_entity().bounding_box(),
+            )
+        })
+        .collect();
     for h in affected {
         let mut entity = baseline
             .get_entity(h)
@@ -2463,7 +2475,7 @@ fn evaluate_impl(
             .get_entity_mut(h)
             .ok_or("An action target was removed.")? = entity;
         for copy in copies {
-            array::publish(staged, definition, copy.entity, Some(copy.id))?;
+            array::publish(staged, definition, copy.entity, Some(copy.id), &preexisting)?;
         }
     }
     for (index, (action_handle, _, kind, _)) in all.iter().enumerate() {
@@ -2480,7 +2492,7 @@ fn evaluate_impl(
                     .as_mut()
                     .expect("array plans have a tag allocator")
                     .legacy(source, *action_handle, cell);
-                array::publish(staged, definition, copy, id)?;
+                array::publish(staged, definition, copy, id, &preexisting)?;
             }
         }
     }

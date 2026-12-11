@@ -251,7 +251,25 @@ pub(super) fn publish(
     definition: Handle,
     mut copy: EntityType,
     id: Option<i32>,
+    preexisting: &[(std::mem::Discriminant<EntityType>, document::types::BoundingBox3D)],
 ) -> Result<(), &'static str> {
+    // Some authoring CADs materialize array results as definition members
+    // already. Publishing the regenerated copy would duplicate such a
+    // member in the representation, so skip copies that match a member
+    // present before this evaluation began. Copies generated during the
+    // same evaluation are never matched, so legitimately coincident
+    // nested-array copies are kept.
+    let copy_box = copy.as_entity().bounding_box();
+    let duplicate = preexisting.iter().any(|(kind, bounds)| {
+        *kind == std::mem::discriminant(&copy)
+            && (bounds.min.x - copy_box.min.x).abs() <= 1e-6
+            && (bounds.min.y - copy_box.min.y).abs() <= 1e-6
+            && (bounds.max.x - copy_box.max.x).abs() <= 1e-6
+            && (bounds.max.y - copy_box.max.y).abs() <= 1e-6
+    });
+    if duplicate {
+        return Ok(());
+    }
     let handle = doc.allocate_handle();
     copy.common_mut().handle = handle;
     copy.common_mut().owner_handle = definition;

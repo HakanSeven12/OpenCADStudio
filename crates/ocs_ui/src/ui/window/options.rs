@@ -106,6 +106,8 @@ pub struct AppPrefs {
     pub hatch_associative: bool,
     /// ZOOMWHEEL: reverse the mouse-wheel zoom direction.
     pub zoom_wheel_reversed: bool,
+    /// PLANLOCK: the model view stays on the drafting plane.
+    pub plan_lock: bool,
     /// Which mouse gestures pan and orbit the model view.
     pub navigation_style: crate::ui::prefs::NavigationStyle,
     /// Scroll pans and Ctrl+scroll zooms (touchpads).
@@ -1453,7 +1455,14 @@ pub fn view_window<'a>(
                     ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
                     .on_select(|v0| Message::Options(OptionsMsg::NavigationStyleChanged(v0)))
                     .width(CONTROL_WIDTH),
-                )],
+                ),
+                Setting::new(
+                    crate::t!("Lock the model view to the drafting plane"),
+                    switch(prefs.plan_lock)
+                        .on_toggle(|v0| Message::Options(OptionsMsg::PlanLockChanged(v0))),
+                )
+                .desc(crate::t!("Orbit gestures pan instead, and a command that tilts the view asks first.").into_owned())
+                .var("PLANLOCK")],
             ),
             Section::new(
                 crate::t!("Zoom"),
@@ -2530,6 +2539,8 @@ pub enum OptionsMsg {
     ClipromptLinesChanged(i32),
     /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
     ZoomWheelReversedChanged(bool),
+    /// Toggle the lock of the model view to the drafting plane (PLANLOCK).
+    PlanLockChanged(bool),
     NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
     TouchpadPanChanged(bool),
     /// Options: the keypad decimal key always types a point.

@@ -151,6 +151,7 @@ impl OpenCADStudio {
                                 if matches!(
                                     name.as_str(),
                                     "ZOOMWHEEL"
+                                        | "PLANLOCK"
                                         | "MBUTTONPAN"
                                         | "ZOOMFACTOR"
                                         | "SHORTCUTMENU"

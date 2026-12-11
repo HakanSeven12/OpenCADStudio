@@ -394,6 +394,7 @@ impl OpenCADStudio {
                             ribbon_wheel_tabs: self.ribbon.layout().wheel_switches_tabs,
                             hatch_associative: self.prefs.hatch_associative,
                             zoom_wheel_reversed: self.prefs.zoom_wheel_reversed,
+                            plan_lock: self.prefs.plan_lock,
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
                             keypad_decimal_point: self.prefs.keypad_decimal_point,

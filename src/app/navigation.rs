@@ -148,7 +148,7 @@ impl OpenCADStudio {
                 rotate: self
                     .prefs.spacemouse
                     .mode
-                    .allows_rotation(self.spacemouse_sheet()),
+                    .allows_rotation(self.spacemouse_sheet() || self.plan_locked(self.active_tab)),
                 zoom: self.prefs.spacemouse.mode.allows_zoom(),
                 motion_enabled: !self.space_mouse.spacemouse_paused && !scene.session.navigation_locked(),
                 units_to_meters: super::properties::insunits_to_mm(

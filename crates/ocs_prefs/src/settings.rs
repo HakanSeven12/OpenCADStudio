@@ -271,6 +271,9 @@ pub struct UserSettings {
     pub polar: bool,
     pub polar_increment_deg: f32,
     pub zoom_wheel_reversed: bool,
+    /// PLANLOCK: the model view stays on the drafting plane. A command that
+    /// tilts it asks first; orbit gestures pan instead.
+    pub plan_lock: bool,
     /// MBUTTONPAN: the middle button pans (on) or a middle click opens the
     /// snap override menu at the cursor (off).
     pub mbutton_pan: bool,
@@ -987,6 +990,7 @@ impl Default for UserSettings {
             polar: false,
             polar_increment_deg: 45.0,
             zoom_wheel_reversed: false,
+            plan_lock: false,
             mbutton_pan: true,
             navigation_style: NavigationStyle::Cad,
             dynamic_ucs: true,

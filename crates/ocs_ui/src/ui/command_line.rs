@@ -2414,6 +2414,20 @@ pub fn ranked_matches_used(
     aliases: &rustc_hash::FxHashMap<String, String>,
     used: &[String],
 ) -> Vec<String> {
+    let mut matches = ranked_all(needle, names, dynamic, aliases, used);
+    matches.truncate(AUTOCOMPLETE_LIMIT);
+    matches
+}
+
+/// Every command and system variable that matches `needle`, in the order
+/// [`ranked_matches_used`] lists them, before the list is cut.
+fn ranked_all(
+    needle: &str,
+    names: &[&str],
+    dynamic: &[String],
+    aliases: &rustc_hash::FxHashMap<String, String>,
+    used: &[String],
+) -> Vec<String> {
     let needle = needle.trim().to_uppercase();
     if needle.is_empty() || needle.starts_with('(') || needle.starts_with('>') {
         return Vec::new();
@@ -2460,7 +2474,6 @@ pub fn ranked_matches_used(
         matches.retain(|m| m != target);
         matches.insert(0, target.clone());
     }
-    matches.truncate(AUTOCOMPLETE_LIMIT);
     matches
 }
 
@@ -2474,48 +2487,13 @@ fn ranked_commands_and_variables(
     aliases: &rustc_hash::FxHashMap<String, String>,
     used: &[String],
 ) -> (Vec<String>, Vec<String>) {
-    let needle = needle.trim().to_uppercase();
-    if needle.is_empty() || needle.starts_with('(') || needle.starts_with('>') {
-        return (Vec::new(), Vec::new());
-    }
-    let mut matches: Vec<String> = names
-        .iter()
-        .map(|cmd| cmd.to_string())
-        .chain(dynamic.iter().map(|cmd| cmd.to_uppercase()))
-        .chain(crate::ui::user_commands::names())
-        .filter(|cmd| cmd.contains(&needle) && !aliases.contains_key(cmd))
-        .collect();
-    matches.sort();
-    matches.dedup();
     let variables = system_variable_set();
-    let runs = |name: &str| {
-        used.iter()
-            .filter(|run| {
-                run.split_whitespace()
-                    .next()
-                    .is_some_and(|verb| verb.eq_ignore_ascii_case(name))
-            })
-            .count()
-    };
-    matches.sort_by_cached_key(|name| {
-        (
-            *name != needle,
-            !name.starts_with(&needle),
-            std::cmp::Reverse(runs(name)),
-            name.clone(),
-        )
-    });
-    let (mut commands, mut sysvars): (Vec<String>, Vec<String>) = matches
-        .into_iter()
-        .partition(|name| !variables.contains(name));
+    let (mut commands, mut sysvars): (Vec<String>, Vec<String>) =
+        ranked_all(needle, names, dynamic, aliases, used)
+            .into_iter()
+            .partition(|name| !variables.contains(name));
     commands.truncate(AUTOCOMPLETE_LIMIT);
     sysvars.truncate(AUTOCOMPLETE_LIMIT);
-    if let Some(target) = aliases.get(&needle) {
-        commands.retain(|m| m != target);
-        sysvars.retain(|m| m != target);
-        commands.insert(0, target.clone());
-        commands.truncate(AUTOCOMPLETE_LIMIT);
-    }
     (commands, sysvars)
 }
 

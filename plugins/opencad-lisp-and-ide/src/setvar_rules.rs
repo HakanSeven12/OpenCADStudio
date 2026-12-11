@@ -7,7 +7,8 @@ use lisp_cad::bridge::DxfValue;
 /// Variables a script can read but not set.
 const READ_ONLY: &[&str] = &[
     "TDCREATE", "TDUPDATE", "TDINDWG", "TDUCREATE", "TDUUPDATE", "DWGNAME", "DWGPREFIX", "DWGTITLED",
-    "ACADVER", "MILLISECS",
+    "ACADVER", "MILLISECS", "DATE", "CDATE", "CMDACTIVE", "WORLDUCS", "PLATFORM", "LOGINNAME",
+    "TEMPPREFIX", "EXTMIN", "EXTMAX",
 ];
 
 /// Integer variables and the values they take.
@@ -165,6 +166,15 @@ G=" (try "USERI1" 2.0)))
             ("INSBASE", point, Int(1)),
             ("SNAPUNIT", point, Point([0.0, 0.0, 0.0])),
             ("TDCREATE", real, Real(1.0)),
+            ("DATE", real, Real(2460000.0)),
+            ("CDATE", real, Real(20260101.0)),
+            ("CMDACTIVE", int, Int(1)),
+            ("WORLDUCS", int, Int(0)),
+            ("PLATFORM", text, Str("Linux".into())),
+            ("LOGINNAME", text, Str("nobody".into())),
+            ("TEMPPREFIX", text, Str("/tmp".into())),
+            ("EXTMIN", point, Point([0.0, 0.0, 0.0])),
+            ("EXTMAX", point, Point([1.0, 1.0, 0.0])),
         ] {
             assert!(refused(key, current, &val), "{key} {val:?}");
         }

@@ -341,10 +341,6 @@ impl ApploadCommand {
                 }
 
                 if let Some(lf) = load_file {
-                    let lf_path = crate::paths::expand_home(&lf);
-                    if lf_path.is_file() {
-                        let _ = crate::rust_lisp::load_lisp_file_headless(&lf_path);
-                    }
                     CommandStep::Dispatch(format!("APPLOAD \"{lf}\""))
                 } else {
                     CommandStep::Done

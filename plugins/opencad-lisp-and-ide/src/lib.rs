@@ -45,8 +45,9 @@ impl BuiltinPlugin for OpenCadLispPlugin {
         if let Some(sender) = host.plugin_request_sender() {
             context::set_global_sender(Some(std::sync::Arc::from(sender)));
         }
-        let handles = interactive::get_cached_selection();
-        interactive::update_selection(handles);
+        let tab_id = host.tab_id();
+        let handles = interactive::get_cached_selection_for_tab(tab_id);
+        interactive::update_selection_for_tab(tab_id, handles);
         dispatcher::dispatch_command(host, cmd)
     }
 
@@ -61,7 +62,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 context::set_active_tab_id(tab_id);
                 reactor_events::selection_changed(tab_id);
                 let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
-                interactive::update_selection(u64s.clone());
+                interactive::update_selection_for_tab(tab_id, u64s.clone());
                 ide::server::ide_selection_changed(u64s);
             }
             HostNotification::DocumentOpened { tab_id } => {

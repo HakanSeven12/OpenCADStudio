@@ -366,55 +366,64 @@ impl MlineEditCommand {
         if !valid || sine.abs() <= 1.0e-6 {
             return None;
         }
-        let divisor = sine.abs();
-        let first_gap = style_width(&second_target.style, second.scale_factor) * 0.5 / divisor;
-        let second_gap = style_width(&first_target.style, first.scale_factor) * 0.5 / divisor;
+        let first_edges = outer_edges(&first, first_segment, &first_target.style);
+        let second_edges = outer_edges(&second, second_segment, &second_target.style);
 
         match tool {
+            // The first multiline breaks across the second; the second
+            // stays whole.
             Tool::ClosedCross => {
-                gap_elements(&mut first, first_segment, intersection, first_gap, None);
+                gap_elements(&mut first, first_segment, &second_edges, None);
             }
+            // The first breaks whole, the second only its outer lines.
             Tool::OpenCross => {
-                gap_elements(&mut first, first_segment, intersection, first_gap, None);
+                gap_elements(&mut first, first_segment, &second_edges, None);
                 gap_elements(
                     &mut second,
                     second_segment,
-                    intersection,
-                    second_gap,
+                    &first_edges,
                     Some(outer_element_indices(&second_target.style)),
                 );
             }
+            // Both break their outer lines; the inner lines cross.
             Tool::MergedCross => {
                 gap_elements(
                     &mut first,
                     first_segment,
-                    intersection,
-                    first_gap,
-                    Some(inner_element_indices(&first_target.style)),
+                    &second_edges,
+                    Some(outer_element_indices(&first_target.style)),
                 );
                 gap_elements(
                     &mut second,
                     second_segment,
-                    intersection,
-                    second_gap,
-                    Some(inner_element_indices(&second_target.style)),
+                    &first_edges,
+                    Some(outer_element_indices(&second_target.style)),
                 );
             }
+            // The first ends on the second's near outer line (its inner lines
+            // run on to the second's middle for a merged tee); an open or
+            // merged tee opens that near line across the first.
             Tool::ClosedTee | Tool::OpenTee | Tool::MergedTee => {
-                move_closest_end(&mut first, &first_target.style, first_end?, intersection);
-                let elements = match tool {
-                    Tool::ClosedTee => None,
-                    Tool::OpenTee => Some(outer_element_indices(&second_target.style)),
-                    Tool::MergedTee => Some(inner_element_indices(&second_target.style)),
-                    _ => unreachable!(),
+                let end = first_end?;
+                let far = if end == 0 {
+                    first.vertices.last()?.position
+                } else {
+                    first.vertices.first()?.position
                 };
-                gap_elements(
-                    &mut second,
-                    second_segment,
-                    intersection,
-                    second_gap,
-                    elements,
-                );
+                let far = DVec3::new(far.x, far.y, far.z);
+                let near = near_outer_element(&second, second_segment, &second_target.style, far)?;
+                let near_line = element_segment(&second, second_segment, near)?;
+                move_closest_end(&mut first, &first_target.style, end, intersection);
+                let outer = outer_element_indices(&first_target.style);
+                let trimmed: Vec<usize> = (0..first.style_element_count)
+                    .filter(|element| tool != Tool::MergedTee || outer.contains(element))
+                    .collect();
+                trim_end_at(&mut first, end, near_line, &trimmed);
+                if tool != Tool::ClosedTee {
+                    let end_segment = if end == 0 { 0 } else { end - 1 };
+                    let stem_edges = outer_edges(&first, end_segment, &first_target.style);
+                    gap_elements(&mut second, second_segment, &stem_edges, Some(vec![near]));
+                }
             }
             Tool::CornerJoint => {
                 move_closest_end(&mut first, &first_target.style, first_end?, intersection);
@@ -945,24 +954,6 @@ fn shift_ranges(
         .collect()
 }
 
-fn style_width(style: &MLineStyle, scale: f64) -> f64 {
-    let low = style
-        .elements
-        .iter()
-        .map(|element| element.offset)
-        .fold(f64::INFINITY, f64::min);
-    let high = style
-        .elements
-        .iter()
-        .map(|element| element.offset)
-        .fold(f64::NEG_INFINITY, f64::max);
-    if low.is_finite() && high.is_finite() {
-        (high - low).abs() * scale.abs()
-    } else {
-        scale.abs()
-    }
-}
-
 fn outer_element_indices(style: &MLineStyle) -> Vec<usize> {
     if style.elements.is_empty() {
         return Vec::new();
@@ -988,47 +979,96 @@ fn outer_element_indices(style: &MLineStyle) -> Vec<usize> {
     }
 }
 
-fn inner_element_indices(style: &MLineStyle) -> Vec<usize> {
-    let outer = outer_element_indices(style);
-    let inner: Vec<usize> = (0..style.elements.len())
-        .filter(|index| !outer.contains(index))
-        .collect();
-    if inner.is_empty() {
-        outer.into_iter().take(1).collect()
-    } else {
-        inner
-    }
+/// The lines of a multiline's outermost elements on `segment`: what another
+/// multiline is cut back to.
+fn outer_edges(mline: &MLine, segment: usize, style: &MLineStyle) -> Vec<(DVec3, DVec3)> {
+    outer_element_indices(style)
+        .into_iter()
+        .filter_map(|element| element_segment(mline, segment, element))
+        .collect()
 }
 
+/// Break `elements` of `segment` between the places where they cross `edges`
+/// (the outer lines of the multiline that cuts them), so the gap follows the
+/// cutter's real width at any angle and justification.
 fn gap_elements(
     mline: &mut MLine,
     segment: usize,
-    intersection: DVec3,
-    half_gap: f64,
+    edges: &[(DVec3, DVec3)],
     elements: Option<Vec<usize>>,
 ) {
+    let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
     let elements = elements.unwrap_or_else(|| (0..mline.style_element_count).collect());
     for element in elements {
         let Some((a, b)) = element_segment(mline, segment, element) else {
             continue;
         };
-        let Some(curve) = segment_curve(
-            a,
-            b,
-            DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z),
-        ) else {
+        let length = a.distance(b);
+        let crossings: Vec<f64> = edges
+            .iter()
+            .filter_map(|edge| {
+                let (_, t, _, sine) = segment_intersection((a, b), *edge, normal)?;
+                (sine.abs() > 1.0e-6).then(|| (t * length).clamp(0.0, length))
+            })
+            .collect();
+        if crossings.len() < 2 {
             continue;
-        };
-        let length = curve.length();
+        }
+        let low = crossings.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = crossings.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if let Some(element) = mline.vertices[segment].segments.get_mut(element) {
-            let Some(fraction) = curve.parameter_at(intersection.to_array()) else {
-                continue;
-            };
-            let at = fraction.clamp(0.0, 1.0) * length;
-            let low = (at - half_gap).max(0.0);
-            let high = (at + half_gap).min(length);
             remove_drawn_range(&mut element.parameters, length, low, high);
             add_cut_range(&mut element.area_fill_parameters, length, low, high);
+        }
+    }
+}
+
+/// The outer element of `segment` on the side of `toward`.
+fn near_outer_element(
+    mline: &MLine,
+    segment: usize,
+    style: &MLineStyle,
+    toward: DVec3,
+) -> Option<usize> {
+    outer_element_indices(style)
+        .into_iter()
+        .filter_map(|element| {
+            let (a, b) = element_segment(mline, segment, element)?;
+            let direction = (b - a).normalize_or_zero();
+            Some((element, (toward - a).cross(direction).length()))
+        })
+        .min_by(|left, right| left.1.total_cmp(&right.1))
+        .map(|(element, _)| element)
+}
+
+/// Stop `elements` of the segment ending at vertex `end` where they cross
+/// `edge`, dropping the part beyond it.
+fn trim_end_at(mline: &mut MLine, end: usize, edge: (DVec3, DVec3), elements: &[usize]) {
+    let segment = if end == 0 { 0 } else { end - 1 };
+    let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
+    for &element in elements {
+        let Some((a, b)) = element_segment(mline, segment, element) else {
+            continue;
+        };
+        let Some((_, t, _, sine)) = segment_intersection((a, b), edge, normal) else {
+            continue;
+        };
+        if sine.abs() <= 1.0e-6 {
+            continue;
+        }
+        let length = a.distance(b);
+        let at = (t * length).clamp(0.0, length);
+        let Some(item) = mline
+            .vertices
+            .get_mut(segment)
+            .and_then(|vertex| vertex.segments.get_mut(element))
+        else {
+            continue;
+        };
+        if end == 0 {
+            remove_drawn_range(&mut item.parameters, length, 0.0, at);
+        } else {
+            remove_drawn_range(&mut item.parameters, length, at, length);
         }
     }
 }
@@ -1049,7 +1089,7 @@ fn move_closest_end(mline: &mut MLine, style: &MLineStyle, index: usize, interse
     let peripheral_segment = if index == 0 {
         (mline.vertices.len() > 2).then_some(1)
     } else {
-        (mline.vertices.len() > 2).then_some(last_index - 2)
+        (mline.vertices.len() > 2).then(|| last_index - 2)
     };
     let peripheral = peripheral_segment.and_then(|segment| {
         snapshot_segment_data(mline, segment, normal).map(|data| (segment, data))

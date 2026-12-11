@@ -503,6 +503,9 @@ impl OpenCADStudio {
                     // Echo the line like a single word; a variable answered on
                     // it is restated to its name when its prompt takes the value.
                     self.command_line.push_command(raw.trim());
+                    if self.refuse_typed_internal_step(&raw) {
+                        return Task::none();
+                    }
                     return self.run_command_line(&raw);
                 }
             }

@@ -14,5 +14,6 @@ You can also give the path directly: `SCRIPT "C:\scripts\setup.scr"`.
 - Each row is fed to the command line as if you typed it.
 - Rows that start with `#` or `;` are comments and are skipped.
 - A blank row presses Enter for the running command.
+- A script that names a step that other commands and buttons use does not run. The command line answers "Unknown command" before the first row.
 - While a script runs, file commands such as [`SAVEAS`](SAVEAS-Command) and [`OPEN`](OPEN-Command) ask at the command line instead of opening a dialog.
 - The program can also run a script at startup or in batch mode from its own command-line flags (desktop only).

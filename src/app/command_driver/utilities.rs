@@ -1520,6 +1520,9 @@ impl OpenCADStudio {
         };
         let raw_verb = normalize_script_verb(raw_token);
         check_denied_script_verb(&raw_verb)?;
+        if let Some(cmd) = self.typed_internal_step(line) {
+            return Err(crate::tf!("Unknown command: {cmd}").to_string());
+        }
 
         let stripped = raw_token.trim_start_matches(['\'', '_', '.']);
         let base = stripped.split(':').next().unwrap_or(stripped);

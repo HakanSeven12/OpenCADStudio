@@ -4071,6 +4071,22 @@ impl OpenCADStudio {
         crate::ui::title_bar::drawn()
     }
 
+    /// The startup command script (`--script`): if files were passed to
+    /// open, its lines wait until the document finishes opening; otherwise
+    /// they run on the new drawing tab. Native only, as [`Self::boot`].
+    #[cfg(not(target_arch = "wasm32"))]
+    fn startup_script(&mut self, lines: Vec<String>, has_files: bool) -> Task<Message> {
+        if lines.is_empty() || self.refuse_internal_script_rows(&lines) {
+            Task::none()
+        } else if has_files {
+            self.pending.pending_startup_script_lines = lines;
+            Task::none()
+        } else {
+            self.scripts.script_queue.extend(lines);
+            Task::done(Message::Script(ScriptMsg::Pump))
+        }
+    }
+
     /// Boot function for `iced::daemon`: returns initial state plus a task that
     /// opens the primary application window. Native only — the web build uses
     /// [`Self::boot_web`].
@@ -4164,19 +4180,8 @@ impl OpenCADStudio {
         } else {
             Task::none()
         };
-        // Startup command script: if files were passed to open, defer the
-        // script lines until the document finishes opening. Otherwise, dispatch
-        // them on the newly created drawing tab.
         let has_script = !cfg.script_lines.is_empty();
-        let script: Task<Message> = if cfg.script_lines.is_empty() {
-            Task::none()
-        } else if has_files {
-            s.pending.pending_startup_script_lines = cfg.script_lines;
-            Task::none()
-        } else {
-            s.scripts.script_queue.extend(cfg.script_lines);
-            Task::done(Message::Script(ScriptMsg::Pump))
-        };
+        let script = s.startup_script(cfg.script_lines, has_files);
         // Unsaved drawings a crashed session left behind.
         #[cfg(not(target_arch = "wasm32"))]
         s.recover_ended_session_autosaves();

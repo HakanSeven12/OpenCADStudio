@@ -49,12 +49,23 @@ impl OpenCADStudio {
         dir
     }
 
+    /// A script that names an internal step does not run, as a typed line
+    /// that names one is refused: the step is for the command or button that
+    /// sends it. The rows are checked before the first runs; one that answers
+    /// a prompt with the name of a step is refused too.
+    pub(in crate::app) fn refuse_internal_script_rows(&mut self, rows: &[String]) -> bool {
+        rows.iter().any(|row| self.refuse_typed_internal_step(row))
+    }
+
     /// Announce a script and feed its rows to the same runner the `--script`
     /// startup flag uses — shared by the native `SCRIPT <path>` read and the
     /// web picker's `ScriptFilePicked`.
     pub(in crate::app) fn run_script(&mut self, path: &str, text: &str) -> Task<Message> {
         let p = path;
         let lines = script_command_lines(text);
+        if self.refuse_internal_script_rows(&lines) {
+            return Task::none();
+        }
         self.command_line.push_output(
             crate::tf!("SCRIPT: running {} command(s) from {p}.", lines.len()).as_ref(),
         );
@@ -69,6 +80,9 @@ impl OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn run_batch(&mut self, text: &str, files: &[std::path::PathBuf]) -> i32 {
         let lines = script_command_lines(text);
+        if self.refuse_internal_script_rows(&lines) {
+            return 1;
+        }
         let errors = self.command_line.error_revision;
         if files.is_empty() {
             self.run_batch_rows(lines.clone());

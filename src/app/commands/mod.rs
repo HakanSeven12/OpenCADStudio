@@ -218,6 +218,26 @@ pub(crate) fn command_names() -> &'static [&'static str] {
     })
 }
 
+/// Whether `name` is a step that another command or a button sends: a start
+/// registration marked internal. Typed input and scripts refuse it.
+pub(crate) fn is_internal_step(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            let commands = inventory::iter::<crate::command::CommandStart>
+                .into_iter()
+                .filter(|start| start.internal)
+                .flat_map(|start| start.names.iter().copied());
+            let app_commands = inventory::iter::<AppCommandStart>
+                .into_iter()
+                .filter(|start| start.internal)
+                .flat_map(|start| start.names.iter().copied());
+            commands.chain(app_commands).collect()
+        })
+        .iter()
+        .any(|step| step.eq_ignore_ascii_case(name))
+}
+
 /// An application command written with its arguments on the line, such as
 /// `VSCURRENT FLAT` or `DRAWORDER FRONT`: registered by the text it starts
 /// with, and started like an [`AppCommandStart`] with the whole line.
@@ -464,10 +484,44 @@ impl OpenCADStudio {
     /// callers (ribbon, plugins, headless automation) use `dispatch_command`
     /// and never get silent substitution.
     pub(super) fn dispatch_command_or_suggest(&mut self, cmd: &str) -> Task<Message> {
+        if self.refuse_typed_internal_step(cmd) {
+            return Task::none();
+        }
         let task = self.dispatch_command_inner(cmd, true);
         self.ask_annotation_scale_if_first();
         self.clear_idle_tool_highlight();
         task
+    }
+
+    /// The internal step that the typed line `line` names, if any: its first
+    /// word, also without the `'`, `_` and `.` prefixes (dispatch tries a name
+    /// without them when it does not know it), or the command its alias
+    /// stands for.
+    pub(in crate::app) fn typed_internal_step(&self, line: &str) -> Option<String> {
+        let word = line.split_whitespace().next()?;
+        let bare = word.trim_start_matches('\'');
+        let names_step = |name: &str| {
+            is_internal_step(name) || is_internal_step(name.trim_start_matches(['_', '.']))
+        };
+        let alias_names_step = || {
+            self.resolve_alias(bare)
+                .as_deref()
+                .and_then(|command| command.split_whitespace().next())
+                .is_some_and(names_step)
+        };
+        (names_step(bare) || alias_names_step()).then(|| word.to_uppercase())
+    }
+
+    /// Refuse a typed line that names an internal step, as an unknown
+    /// command: the step is for the command or button that sends it.
+    pub(in crate::app) fn refuse_typed_internal_step(&mut self, line: &str) -> bool {
+        let Some(cmd) = self.typed_internal_step(line) else {
+            return false;
+        };
+        self.command_line
+            .push_error(crate::tf!("Unknown command: {cmd}").as_ref());
+        self.stop_user_commands();
+        true
     }
 
     fn dispatch_command_inner(&mut self, cmd: &str, allow_suggest: bool) -> Task<Message> {

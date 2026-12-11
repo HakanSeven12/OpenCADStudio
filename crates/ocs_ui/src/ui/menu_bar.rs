@@ -323,8 +323,6 @@ const MENUS: &[(&str, &[Entry])] = &[
                 &[
                     Cmd("Ribbon", "WSCURRENT RIBBON", ""),
                     Cmd("Classic", "WSCURRENT CLASSIC", ""),
-                    Sep,
-                    Cmd("Customize...", "CUI", ""),
                 ],
             ),
             Sub(
@@ -412,6 +410,8 @@ const MENUS: &[(&str, &[Entry])] = &[
                 "Customize",
                 &[
                     Cmd("Interface...", "CUI", ""),
+                    Cmd("Command Aliases", "ALIASEDIT", ""),
+                    Cmd("Keyboard Shortcuts", "SHORTCUTS", ""),
                     Cmd("Tool Palettes...", "CUSTOMIZE", ""),
                     Cmd("Edit Program Parameters (ocad.pgp)", "AI_EDITCUSTFILE", ""),
                 ],

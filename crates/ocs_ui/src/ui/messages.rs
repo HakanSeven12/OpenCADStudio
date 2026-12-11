@@ -46,6 +46,9 @@ pub enum ColorPickTarget {
     PlotStyle,
     /// Selected entities' colour (left properties panel).
     Properties,
+    /// A plugin window's drawing colour field (api v61): the open dialog's
+    /// (`panel` `None`) or a dock panel's.
+    PluginControl { panel: Option<String>, id: String },
     /// The MTEXT editor's background mask colour.
     MTextMask,
     /// Selected entities' background colour (hatch / MTEXT background row).

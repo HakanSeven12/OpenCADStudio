@@ -21,8 +21,9 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, SearchChoices, apply_control_value_updates, collect_svg_handles,
-    fill_table_column, find_choice_option_in_controls, format_slider_value,
+    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices,
+    apply_control_value_updates, collect_svg_handles, current_cad_color, fill_table_column,
+    find_choice_option_in_controls, format_slider_value, host_color_field, host_name_field,
     is_listbox_multi_select, search_field, styled_text, svg_image, typed_table_cell,
 };
 
@@ -73,6 +74,9 @@ pub struct PluginPanelState {
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
     pub search_choices: SearchChoices,
+    /// The drawing's names and the open colour list of the host pickers
+    /// (api v61).
+    pub host_pickers: HostPickers,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -180,6 +184,12 @@ impl PluginPanelState {
                 DialogControl::Color { id, default, .. } => {
                     clrv.insert(id.clone(), *default);
                 }
+                DialogControl::HostPicker { id, default, .. } => {
+                    tv.insert(id.clone(), default.clone());
+                }
+                DialogControl::CadColorPicker { id, default, .. } => {
+                    tv.insert(id.clone(), default.to_string());
+                }
                 DialogControl::FilePicker {
                     id, default_path, ..
                 }
@@ -276,6 +286,7 @@ impl PluginPanelState {
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
+            host_pickers: HostPickers::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -525,6 +536,25 @@ impl PluginPanelState {
                             } else {
                                 errors.push(format!("missing listbox value for control id '{id}'"));
                             }
+                        }
+                    }
+                    // A host picker's name and a drawing colour (api v61)
+                    // are kept as text.
+                    DialogControl::HostPicker { id, .. } => {
+                        declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
+                        if let Some(name) = state.text_values.get(id) {
+                            values.insert(id.clone(), DialogValue::Text(name.clone()));
+                        } else {
+                            errors.push(format!("missing name value for control id '{id}'"));
+                        }
+                    }
+                    DialogControl::CadColorPicker { id, .. } => {
+                        declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
+                        match state.text_values.get(id).map(|text| text.parse()) {
+                            Some(Ok(color)) => {
+                                values.insert(id.clone(), DialogValue::CadColor(color));
+                            }
+                            _ => errors.push(format!("missing colour value for control id '{id}'")),
                         }
                     }
                     DialogControl::Color { id, .. } => {
@@ -798,6 +828,7 @@ impl PluginPanelState {
                 hidden_controls: &self.hidden_controls,
                 dynamic_choice_options: &self.dynamic_choice_options,
                 search_choices: &self.search_choices,
+                host_pickers: &self.host_pickers,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1091,6 +1122,15 @@ impl PluginPanelState {
                 pages,
                 default_index,
             } => self.palette_tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::HostPicker {
+                id,
+                label,
+                table,
+                default,
+            } => self.palette_host_picker(id, label, *table, default, is_disabled),
+            DialogControl::CadColorPicker { id, label, default } => {
+                self.palette_cad_color(id, label, *default, is_disabled)
+            }
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..
@@ -2050,6 +2090,13 @@ pub enum PluginPanelMsg {
     TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
+    /// A host name picker's list opens in a panel (api v61): the
+    /// application reads the drawing's names of the table.
+    HostPickerOpen(String, ocs_plugin_api::dialog::HostTable),
+    /// Opens or closes a panel's drawing colour list (api v61).
+    CadColorToggle(String, String),
+    /// A drawing colour picked in a panel (api v61).
+    CadColorPick(String, String, ocs_plugin_api::dialog::CadColor),
     /// A press on a table row (API v58): panel, table, row index in the
     /// rows the plugin sent. The application tells a click from a double
     /// click.
@@ -2122,6 +2169,7 @@ pub enum PluginPanelMsg {
     HostTableFetchNext(String, String),
 }
 
+mod host_pickers;
 mod search_choice;
 mod tabs;
 mod tooltips;
@@ -2179,6 +2227,26 @@ pub fn edit_panels(
                 panel.choice_values.insert(control_id.clone(), index);
             }
             event(panel_id, control_id, "change", Some(DialogValue::Choice { index, text }))
+        }
+        PluginPanelMsg::CadColorToggle(panel_id, control_id) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.host_pickers.toggle_color(&control_id);
+            }
+            Ok(None)
+        }
+        PluginPanelMsg::CadColorPick(panel_id, control_id, color) => {
+            if let Some(panel) = panels.get_mut(&panel_id) {
+                panel.host_pickers.close_color();
+                panel
+                    .text_values
+                    .insert(control_id.clone(), color.to_string());
+            }
+            event(
+                panel_id,
+                control_id,
+                "change",
+                Some(DialogValue::CadColor(color)),
+            )
         }
         PluginPanelMsg::SliderChange(panel_id, control_id, val) => {
             if let Some(panel) = panels.get_mut(&panel_id) {

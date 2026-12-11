@@ -133,6 +133,10 @@ pub fn apply_control_value_updates(
             DialogValue::Color(c) => {
                 color_values.insert(k, c);
             }
+            // A drawing colour (api v61) is kept in its text form.
+            DialogValue::CadColor(c) => {
+                text_values.insert(k, c.to_string());
+            }
             DialogValue::FilePath(f) => {
                 file_values.insert(k, f);
             }

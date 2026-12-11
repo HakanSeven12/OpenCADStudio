@@ -18,6 +18,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 mod controls;
 mod form_view;
+mod host_pickers;
 mod search_choice;
 mod tabs;
 mod tooltips;
@@ -26,6 +27,10 @@ pub(crate) use tabs::tab_style;
 
 pub use controls::*;
 pub use form_view::*;
+pub use host_pickers::{HostPickers, acad_color, cad_color};
+pub(crate) use host_pickers::{
+    PickerMessages, current_cad_color, host_color_field, host_name_field,
+};
 pub use search_choice::SearchChoices;
 pub(crate) use search_choice::search_field;
 
@@ -49,6 +54,9 @@ pub struct PluginDialogState {
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
     pub search_choices: SearchChoices,
+    /// The drawing's names and the open colour list of the host pickers
+    /// (api v61).
+    pub host_pickers: HostPickers,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -140,6 +148,12 @@ impl PluginDialogState {
                 }
                 DialogControl::Color { id, default, .. } => {
                     color_values.insert(id.clone(), *default);
+                }
+                DialogControl::HostPicker { id, default, .. } => {
+                    text_values.insert(id.clone(), default.clone());
+                }
+                DialogControl::CadColorPicker { id, default, .. } => {
+                    text_values.insert(id.clone(), default.to_string());
                 }
                 DialogControl::FilePicker {
                     id, default_path, ..
@@ -243,6 +257,7 @@ impl PluginDialogState {
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
+            host_pickers: HostPickers::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -443,6 +458,14 @@ impl PluginDialogState {
             DialogControl::Color { id, default, .. } => {
                 let val = self.color_values.get(id).copied().unwrap_or(*default);
                 Some((id.clone(), DialogValue::Color(val)))
+            }
+            DialogControl::HostPicker { id, default, .. } => {
+                let val = self.text_values.get(id).unwrap_or(default).clone();
+                Some((id.clone(), DialogValue::Text(val)))
+            }
+            DialogControl::CadColorPicker { id, default, .. } => {
+                let val = current_cad_color(&self.text_values, id, *default);
+                Some((id.clone(), DialogValue::CadColor(val)))
             }
             DialogControl::FilePicker {
                 id, default_path, ..
@@ -680,6 +703,7 @@ impl PluginDialogState {
             hidden_controls: &self.hidden_controls,
             dynamic_choice_options: &self.dynamic_choice_options,
             search_choices: &self.search_choices,
+            host_pickers: &self.host_pickers,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -720,6 +744,13 @@ pub enum PluginDialogMsg {
     TableAddRow(String),
     /// Remove a row from a table in a plugin modal dialog.
     TableRemoveRow(String, usize),
+    /// A host name picker's list opens (api v61): the application reads
+    /// the drawing's names of the table.
+    HostPickerOpen(ocs_plugin_api::dialog::HostTable),
+    /// Opens or closes a drawing colour field's list (api v61).
+    CadColorToggle(String),
+    /// A drawing colour picked in a colour field (api v61).
+    CadColorPick(String, ocs_plugin_api::dialog::CadColor),
     /// A press on a table row (API v58): table, row index in the rows the
     /// plugin sent. The application tells a click from a double click.
     TableRowClick(String, usize),
@@ -742,6 +773,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
         .filter(|value| value.is_finite())
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod host_pickers_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -787,6 +820,15 @@ impl PluginDialogState {
             PluginDialogMsg::ColorChange(id, rgb) => {
                 self.color_values.insert(id.clone(), rgb);
                 (id, "change", Some(DialogValue::Color(rgb)))
+            }
+            PluginDialogMsg::CadColorToggle(id) => {
+                self.host_pickers.toggle_color(&id);
+                return Ok(None);
+            }
+            PluginDialogMsg::CadColorPick(id, color) => {
+                self.host_pickers.close_color();
+                self.text_values.insert(id.clone(), color.to_string());
+                (id, "change", Some(DialogValue::CadColor(color)))
             }
             PluginDialogMsg::TableCellChange(id, row, col, val) => {
                 if let Some(cell) = self

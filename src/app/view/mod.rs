@@ -2820,22 +2820,24 @@ bg={bg_ms:.1}ms n={view_count}"
                 .unwrap_or("")
                 .trim();
             let prompt = format!("{prompt} {}", self.command_line.input).trim().to_owned();
+            let inline_suffix = self
+                .autocomplete_allowed()
+                .then(|| self.command_line.inline_completion())
+                .flatten();
             // The first matches for what is typed, as the command line lists them.
             // Five rows, scrolled so the highlighted match stays in them.
-            let cursor = self.command_line.autocomplete_cursor.unwrap_or(0);
-            let first = cursor.saturating_sub(4);
-            let suggestions: Vec<String> = if self.command_line.input.trim().is_empty()
+            let (suggestions, highlighted) = if self.command_line.input.trim().is_empty()
                 || self.input_search_pending()
             {
-                Vec::new()
+                (Vec::new(), 0)
             } else {
-                self.command_line.autocomplete_matches().into_iter().skip(first).take(5).collect()
+                self.command_line.dynamic_prompt_rows()
             };
-            let highlighted = cursor - first;
             (!prompt.is_empty()).then(|| {
                 crate::ui::overlay::dynamic_prompt_overlay(
                     tab.last_cursor_screen,
                     prompt,
+                    inline_suffix,
                     suggestions,
                     highlighted,
                 )
@@ -3864,7 +3866,8 @@ bg={bg_ms:.1}ms n={view_count}"
         // collecting its own input. A pending Lengthen / Radius / Arc Length
         // value is numeric input, not the prefix of a new command (for example,
         // `3` must not open the 3DALIGN / 3DARRAY suggestions).
-        let allow_autocomplete = self.autocomplete_allowed() && !self.input_search_pending();
+        let inline_allowed = self.autocomplete_allowed();
+        let allow_autocomplete = inline_allowed && !self.input_search_pending();
         let dyn_capturing = self.dyn_capturing();
         // The workspace row is: left edge stack, viewport, right edge stack.
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
@@ -3921,6 +3924,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let command_line = self.command_line.view(
             (band > 0.0).then_some(1),
             allow_autocomplete && !suggest_below,
+            inline_allowed,
             dyn_capturing,
             &self.command_line_ui.history_content,
             self.win_size.1,

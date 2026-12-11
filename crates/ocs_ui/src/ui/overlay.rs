@@ -5495,6 +5495,7 @@ pub fn dynamic_input_overlay<'a>(
         boxes,
         prompt,
         tracking_hint,
+        inline_completion: None,
         suggestions: Vec::new(),
         highlighted: 0,
     })
@@ -5508,6 +5509,7 @@ pub fn dynamic_input_overlay<'a>(
 pub fn dynamic_prompt_overlay<'a>(
     cursor_screen: Point,
     prompt: String,
+    inline_completion: Option<String>,
     suggestions: Vec<String>,
     highlighted: usize,
 ) -> Element<'a, Message> {
@@ -5520,6 +5522,7 @@ pub fn dynamic_prompt_overlay<'a>(
         boxes: Vec::new(),
         prompt,
         tracking_hint: None,
+        inline_completion,
         suggestions,
         highlighted,
     })
@@ -5543,6 +5546,8 @@ struct DynInputCanvas {
     prompt: String,
     /// Active tracking-reference label.
     tracking_hint: Option<String>,
+    /// Inline completion suffix shown right after `prompt` (#4695).
+    inline_completion: Option<String>,
     /// Command matches listed under the prompt, and the highlighted one.
     suggestions: Vec<String>,
     highlighted: usize,
@@ -5680,15 +5685,21 @@ impl DynInputCanvas {
     /// The prompt pill's width, measured with the font it is drawn in.
     fn prompt_width(&self) -> f32 {
         let font = iced::Font::default();
-        crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font) + DYN_PAD * 2.0
+        let base_w = crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font);
+        let inline_w = self
+            .inline_completion
+            .as_deref()
+            .map_or(0.0, |s| crate::ui::ribbon::text_width(s, DYN_FONT, font));
+        base_w + inline_w + DYN_PAD * 2.0
     }
 
     /// Prompt pill at `pos`.
     fn draw_prompt(&self, frame: &mut canvas::Frame, pos: Point, theme: &Theme) {
-        if self.prompt.is_empty() {
+        if self.prompt.is_empty() && self.inline_completion.is_none() {
             return;
         }
         let palette = theme.palette();
+        let font = iced::Font::default();
         let pw = self.prompt_width();
         let rect = canvas::Path::rectangle(
             pos,
@@ -5704,6 +5715,7 @@ impl DynInputCanvas {
                 .with_color(palette.primary.base.color.scale_alpha(0.9))
                 .with_width(1.0),
         );
+        let base_w = crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font);
         frame.fill_text(canvas::Text {
             content: self.prompt.clone(),
             position: snap_point(Point {
@@ -5715,6 +5727,31 @@ impl DynInputCanvas {
             shaping: DYN_SHAPING,
             ..Default::default()
         });
+        if let Some(suffix) = &self.inline_completion {
+            let suffix_w = crate::ui::ribbon::text_width(suffix, DYN_FONT, font);
+            frame.fill_rectangle(
+                Point {
+                    x: pos.x + DYN_PAD + base_w,
+                    y: pos.y + 2.0,
+                },
+                Size {
+                    width: suffix_w,
+                    height: (DYN_BOX_H - 4.0).max(1.0),
+                },
+                palette.primary.base.color.scale_alpha(0.28),
+            );
+            frame.fill_text(canvas::Text {
+                content: suffix.clone(),
+                position: snap_point(Point {
+                    x: pos.x + DYN_PAD + base_w,
+                    y: pos.y + DYN_PAD,
+                }),
+                color: palette.background.strong.text.scale_alpha(0.75),
+                size: iced::Pixels(DYN_FONT),
+                shaping: DYN_SHAPING,
+                ..Default::default()
+            });
+        }
     }
 
     /// The command matches, one row each, from `pos` down.

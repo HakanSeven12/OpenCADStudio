@@ -43,9 +43,10 @@ fn long_suggestion_descriptions_wrap_inside_the_command_bar() {
     ] {
         line.input = command.into();
         let summary = crate::command::command_summary(command).unwrap();
-        let view =
-            container(line.view(None, true, false, &history, 600.0, false, false, false, false))
-                .width(width);
+        let view = container(
+            line.view(None, true, true, false, &history, 600.0, false, false, false, false),
+        )
+        .width(width);
         let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
         let name_bounds = ui.find(command).expect("the command name").bounds();
         let text_bounds = ui.find(summary).expect("the command description").bounds();
@@ -91,4 +92,40 @@ fn long_suggestion_descriptions_wrap_inside_the_command_bar() {
             );
         }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn inline_completion_and_collapsible_groups_render_in_command_bar() {
+    use iced::widget::{container, text_editor};
+    use iced_test::simulator::Simulator;
+
+    let mut line = CommandLine::new().with_command_names(crate::app::commands::command_names());
+    line.clear_history();
+    line.command_aliases.clear();
+    line.input = "ha".to_string();
+    let history = text_editor::Content::new();
+
+    {
+        let view = container(
+            line.view(None, true, true, false, &history, 600.0, false, false, false, false),
+        )
+        .width(720.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
+        ui.find("TCH").expect("inline completion suffix");
+        ui.find("HATCH").expect("top matching command");
+        assert!(
+            ui.find("HALOGAP").is_err(),
+            "system variables should start collapsed when commands match"
+        );
+    }
+
+    line.toggle_suggestion_group(crate::ui::command_line::SuggestionGroup::SystemVariable, false);
+    let view = container(
+        line.view(None, true, true, false, &history, 600.0, false, false, false, false),
+    )
+    .width(720.0);
+    let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
+    ui.find("HALOGAP")
+        .expect("system variable appears once group is expanded");
 }

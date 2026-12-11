@@ -1529,6 +1529,20 @@ RECT,control,,rectangle,
     }
 
     #[test]
+    fn a_sweep_a_hair_over_whole_chords_adds_no_chord() {
+        // 90° plus rounding noise must give the same 18 chords as 90°.
+        let bulge = ((90.0_f64 + 1e-12).to_radians() / 4.0).tan();
+        let v = [
+            Vertex {
+                at: [5.0, 0.0, 0.0],
+                bulge,
+            },
+            straight([0.0, 5.0, 0.0]),
+        ];
+        assert_eq!(densify(&v, false, ARC_STEP_DEG).len(), 2 + 17);
+    }
+
+    #[test]
     fn tangent_arc_leaves_along_the_previous_segment() {
         // Heading east at (0,0), the arc to (5,5) is a quarter circle round (0,5), anticlockwise.
         let shots = vec![

@@ -2766,6 +2766,77 @@ fn block_stretch_keeps_a_hatch_line_boundary_closed() {
 }
 
 #[test]
+fn block_stretch_moves_an_associative_hatch_with_its_boundary() {
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, LineEdge, LwPolyline};
+    use document::types::Vector2;
+
+    let mut scene = Scene::new();
+    let mut poly = LwPolyline::from_points(vec![
+        Vector2::new(0., 0.),
+        Vector2::new(2., 0.),
+        Vector2::new(2., 5.),
+        Vector2::new(0., 5.),
+    ]);
+    poly.is_closed = true;
+    scene.define_block_raw(
+        "ASSOC_HATCH",
+        Vector3::ZERO,
+        vec![EntityType::LwPolyline(poly)],
+    );
+    let br = scene.session.document.block_records.get("ASSOC_HATCH").unwrap();
+    let (definition, boundary) = (br.handle, br.entity_handles[0]);
+    let mut doc = scene.session.document;
+    let corners = [
+        Vector2::new(0., 0.),
+        Vector2::new(2., 0.),
+        Vector2::new(2., 5.),
+        Vector2::new(0., 5.),
+    ];
+    let mut path = BoundaryPath::external();
+    for (start, end) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+        path.add_edge(BoundaryEdge::Line(LineEdge {
+            start: *start,
+            end: *end,
+        }));
+    }
+    path.add_boundary_handle(boundary);
+    let mut hatch = Hatch::solid();
+    hatch.paths.push(path);
+    let mut hatch_entity = EntityType::Hatch(Box::new(hatch));
+    hatch_entity.common_mut().owner_handle = definition;
+    let hatch_handle = doc.add_entity(hatch_entity).unwrap();
+    let parameter = linear(&mut doc, definition);
+    create_with_frame(
+        &mut doc,
+        definition,
+        Kind::Stretch,
+        parameter,
+        &[boundary],
+        DVec3::ZERO,
+        Some([DVec3::new(1.5, -1., 0.), DVec3::new(2.5, 6., 0.)]),
+    )
+    .unwrap();
+    let baseline = doc.clone();
+    evaluate(
+        &mut doc,
+        &baseline,
+        definition,
+        parameter,
+        DVec3::new(13., 0., 0.),
+    )
+    .unwrap();
+    assert_eq!(
+        stretch::control_points(doc.get_entity(hatch_handle).unwrap()).unwrap(),
+        [
+            DVec3::ZERO,
+            DVec3::new(5., 0., 0.),
+            DVec3::new(5., 5., 0.),
+            DVec3::new(0., 5., 0.),
+        ]
+    );
+}
+
+#[test]
 fn block_stretch_accepts_point_parameters_and_freezes_endpoint_membership() {
     let (mut doc, definition, targets) = fixture();
     let parameter = point::create(&mut doc, definition, Vector3::ZERO, Vector3::UNIT_Y).unwrap();

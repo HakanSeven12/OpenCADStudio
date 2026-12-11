@@ -142,6 +142,28 @@ pub(super) fn geometry(
         // The current per-reference parameter frame already determines its own
         // grips. Keep the native link without transforming definition objects.
     }
+    // An associative Hatch follows its boundary objects: when a stretched
+    // boundary is a dependency here, the hatch is a stretch target too,
+    // even when the action lists only the boundary itself.
+    if kind == Kind::Stretch {
+        for member in authoring::members(doc, definition) {
+            if geometric.contains(&member) {
+                continue;
+            }
+            let follows = matches!(
+                doc.get_entity(member),
+                Some(EntityType::Hatch(hatch))
+                    if hatch.paths.iter().any(|path| {
+                        path.boundary_handles
+                            .iter()
+                            .any(|handle| geometric.contains(handle))
+                    })
+            );
+            if follows {
+                geometric.push(member);
+            }
+        }
+    }
     Ok(geometric)
 }
 

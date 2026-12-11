@@ -2429,7 +2429,16 @@ fn evaluate_impl(
         let mut copies: Vec<array::Copy> = Vec::new();
         for &index in &order {
             let (action_handle, a, kind, _) = all[index];
-            if !a.dependencies.contains(&h) {
+            // An associative Hatch follows a stretched boundary object even
+            // when the action does not list the hatch itself.
+            let associated = kind == Kind::Stretch
+                && matches!(&entity, EntityType::Hatch(hatch)
+                    if hatch.paths.iter().any(|path| {
+                        path.boundary_handles
+                            .iter()
+                            .any(|handle| a.dependencies.contains(handle))
+                    }));
+            if !a.dependencies.contains(&h) && !associated {
                 continue;
             }
             if kind == Kind::Array {

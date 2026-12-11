@@ -78,6 +78,8 @@ The project is under active development. Keep backups of important production dr
 | --- | --- |
 | DWG | Read and write; versioned save targets from R14 through 2018 |
 | DXF | Read and write; versioned save targets from R14 through 2018 |
+| IFC | Generate 2D floor plans (`IFC2PLAN`) or attach them as reloadable external references |
+| IFCCAD | Open and save CAD drawings (`.ifccad`) |
 | BAK / SV$ | Open drawing backups and autosave files |
 | OBJ | Import polygon meshes |
 | SVG / SVGZ | Import vector shapes as a block (`SVGIN`, or `IMPORT`) |

@@ -21,10 +21,11 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices,
+    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, TextAreas,
     apply_control_value_updates, collect_svg_handles, current_cad_color, fill_table_column,
     find_choice_option_in_controls, format_slider_value, host_color_field, host_name_field,
-    is_listbox_multi_select, search_field, styled_text, svg_image, typed_table_cell,
+    is_listbox_multi_select, search_field, styled_text, svg_image, text_area_field,
+    typed_table_cell,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -77,6 +78,8 @@ pub struct PluginPanelState {
     /// The drawing's names and the open colour list of the host pickers
     /// (api v61).
     pub host_pickers: HostPickers,
+    /// The editor of each text area (api v62).
+    pub text_areas: TextAreas,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -184,7 +187,8 @@ impl PluginPanelState {
                 DialogControl::Color { id, default, .. } => {
                     clrv.insert(id.clone(), *default);
                 }
-                DialogControl::HostPicker { id, default, .. } => {
+                DialogControl::HostPicker { id, default, .. }
+                | DialogControl::TextArea { id, default, .. } => {
                     tv.insert(id.clone(), default.clone());
                 }
                 DialogControl::CadColorPicker { id, default, .. } => {
@@ -266,6 +270,7 @@ impl PluginPanelState {
         let disabled_controls = def.disabled.iter().cloned().collect();
         let search_choices =
             SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
+        let text_areas = TextAreas::build([def.controls.as_slice()], &text_values);
 
         Self {
             def,
@@ -287,6 +292,7 @@ impl PluginPanelState {
             dynamic_choice_options: HashMap::new(),
             search_choices,
             host_pickers: HostPickers::default(),
+            text_areas,
             svg_handles,
             open_calendar: None,
         }
@@ -323,6 +329,7 @@ impl PluginPanelState {
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
         );
+        self.text_areas.sync(&self.text_values);
         self.search_choices.refresh(
             [self.def.controls.as_slice()],
             &self.def.searchable,
@@ -540,7 +547,7 @@ impl PluginPanelState {
                     }
                     // A host picker's name and a drawing colour (api v61)
                     // are kept as text.
-                    DialogControl::HostPicker { id, .. } => {
+                    DialogControl::HostPicker { id, .. } | DialogControl::TextArea { id, .. } => {
                         declare_control(id, Some(SnapshotValueKind::Text), ids, expected, errors);
                         if let Some(name) = state.text_values.get(id) {
                             values.insert(id.clone(), DialogValue::Text(name.clone()));
@@ -829,6 +836,7 @@ impl PluginPanelState {
                 dynamic_choice_options: &self.dynamic_choice_options,
                 search_choices: &self.search_choices,
                 host_pickers: &self.host_pickers,
+                text_areas: &self.text_areas,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1131,6 +1139,9 @@ impl PluginPanelState {
             DialogControl::CadColorPicker { id, label, default } => {
                 self.palette_cad_color(id, label, *default, is_disabled)
             }
+            DialogControl::TextArea {
+                id, label, lines, ..
+            } => self.palette_text_area(id, label, *lines, is_disabled),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..
@@ -2097,6 +2108,9 @@ pub enum PluginPanelMsg {
     CadColorToggle(String, String),
     /// A drawing colour picked in a panel (api v61).
     CadColorPick(String, String, ocs_plugin_api::dialog::CadColor),
+    /// The user's typing, cursor move or selection in a panel's text area
+    /// (api v62).
+    TextAreaAction(String, String, iced::widget::text_editor::Action),
     /// A press on a table row (API v58): panel, table, row index in the
     /// rows the plugin sent. The application tells a click from a double
     /// click.
@@ -2172,6 +2186,7 @@ pub enum PluginPanelMsg {
 mod host_pickers;
 mod search_choice;
 mod tabs;
+mod text_area;
 mod tooltips;
 
 #[cfg(test)]
@@ -2227,6 +2242,16 @@ pub fn edit_panels(
                 panel.choice_values.insert(control_id.clone(), index);
             }
             event(panel_id, control_id, "change", Some(DialogValue::Choice { index, text }))
+        }
+        PluginPanelMsg::TextAreaAction(panel_id, control_id, action) => {
+            let Some(panel) = panels.get_mut(&panel_id) else {
+                return Ok(None);
+            };
+            let Some(text) = panel.text_areas.perform(&control_id, action) else {
+                return Ok(None);
+            };
+            panel.text_values.insert(control_id.clone(), text.clone());
+            event(panel_id, control_id, "change", Some(DialogValue::Text(text)))
         }
         PluginPanelMsg::CadColorToggle(panel_id, control_id) => {
             if let Some(panel) = panels.get_mut(&panel_id) {

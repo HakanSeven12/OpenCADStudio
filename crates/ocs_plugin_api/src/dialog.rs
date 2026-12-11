@@ -552,6 +552,18 @@ pub enum DialogControl {
         label: String,
         default: CadColor,
     },
+    /// A text field of several lines (API v62), `lines` tall (at least
+    /// one); a longer text scrolls. Its value is a [`DialogValue::Text`],
+    /// lines joined with `\n`; each edit reports `"change"`, like a
+    /// [`DialogControl::Text`], and a `Text` update replaces the text. A
+    /// hint (`placeholders`) shows while it is empty. Appended at the wire
+    /// tail (tag 28): a plugin that sends it declares v62.
+    TextArea {
+        id: String,
+        label: String,
+        default: String,
+        lines: u16,
+    },
 }
 
 /// The drawing's named table a [`DialogControl::HostPicker`] lists (API v61).
@@ -859,6 +871,7 @@ impl DialogControl {
             | Self::Tabs { id, .. }
             | Self::HostPicker { id, .. }
             | Self::CadColorPicker { id, .. }
+            | Self::TextArea { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -2190,6 +2203,27 @@ mod tests {
         }
         assert!("8,8".parse::<CadColor>().is_err());
         assert!("256".parse::<CadColor>().is_err());
+    }
+
+    /// API v62: the multi-line text field appends at the wire tail (tag 28)
+    /// and round-trips over bincode.
+    #[cfg(feature = "host")]
+    #[test]
+    fn text_area_v62_wire_tail_is_pinned() {
+        let area = DialogControl::TextArea {
+            id: "note".to_owned(),
+            label: "Note".to_owned(),
+            default: "First line\nSecond line".to_owned(),
+            lines: 4,
+        };
+        let bytes = bincode::serialize(&area).expect("serialize control");
+        assert_eq!(
+            u32::from_le_bytes(bytes[..4].try_into().expect("variant tag")),
+            28
+        );
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, area);
+        assert_eq!(back.id(), Some("note"));
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

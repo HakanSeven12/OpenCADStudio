@@ -354,7 +354,10 @@
 /// `CadColorPicker` (a by-layer, by-block, index or true colour), and the
 /// `CadColor` value at the value wire tail. A plugin that sends them
 /// declares v61.
-pub const API_VERSION: u32 = 61;
+///
+/// v62 appends `TextArea`, a text field of several lines, at the control
+/// wire tail (tag 28); a plugin that sends it declares v62.
+pub const API_VERSION: u32 = 62;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

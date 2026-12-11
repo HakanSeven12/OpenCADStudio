@@ -1670,6 +1670,16 @@ impl OpenCADStudio {
                                     pick_wcs
                                 }
                             })
+                    } else if self.tabs[i]
+                        .active_cmd
+                        .as_ref()
+                        .is_some_and(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
+                    {
+                        // A dimension pick measures the part of the object
+                        // under the cursor: a snap that pulled the point onto
+                        // a polyline corner would make the two segments there
+                        // a tie, and the first one won (#4672).
+                        self.cursor_model_point(i, &edit_cam, p, bounds)
                     } else {
                         pick_wcs
                     };

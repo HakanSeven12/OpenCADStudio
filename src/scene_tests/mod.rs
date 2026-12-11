@@ -4,6 +4,7 @@
 mod block_base_point;
 mod block_construction;
 mod block_definition_handles;
+mod block_draw_gpu;
 mod circle_gpu;
 mod dash_gpu;
 mod explode;

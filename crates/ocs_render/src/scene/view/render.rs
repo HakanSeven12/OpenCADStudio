@@ -7943,3 +7943,7 @@ impl Scene {
 fn opaque([r, g, b, _]: [f32; 4]) -> [f32; 4] {
     [r, g, b, 1.0]
 }
+
+#[cfg(test)]
+#[path = "off_canvas_slot_tests.rs"]
+mod off_canvas_slot_tests;

@@ -969,7 +969,10 @@ class _Document:
     def embed_picture(self, path, origin=(0, 0, 0), width=1, layer=None):
         """Embed a picture file (PNG, JPEG, BMP or another format re-encoded as
         PNG) as an OLE frame. `origin` is the bottom-left corner and `width`
-        the frame width; the height follows the picture's aspect ratio."""
+        the frame width; the height follows the picture's aspect ratio.
+
+        Returns the placeholder frame at once; the host reads and decodes the
+        picture on a worker thread and fills the frame after the call returns."""
         handle = ocs.embed_picture(str(path), [float(v) for v in origin], float(width), layer)
         return self.entities[handle]
 

@@ -615,6 +615,12 @@ pub enum SolidOperation {
     /// `origin`, `width` drawing units wide, keeping the picture's aspect.
     /// PNG, JPEG and BMP are stored as read; other formats are re-encoded as
     /// PNG. The frame goes on `layer` (layer `0` when `None`).
+    ///
+    /// Returns the handle of an empty placeholder frame at once; the host
+    /// reads and decodes the picture on a worker thread and fills the frame
+    /// (updating its height to match the picture's aspect unless its corners
+    /// were already edited) after the call returns. If reading fails, the
+    /// error is reported on the command line and the empty frame remains.
     EmbedPicture {
         path: String,
         origin: [f64; 3],

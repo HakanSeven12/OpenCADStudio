@@ -1569,6 +1569,8 @@ impl OpenCADStudio {
         // layer or an object changed.
         self.refresh_named_selections_palette();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);
         // Let V4 plugins observe selection changes that happened while handling
         // this message (picking, window select, QSELECT, SELECTALL, grip edits,
         // and plugin request draining).

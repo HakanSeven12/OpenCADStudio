@@ -727,6 +727,23 @@ pub type EmbedImageRead = (
     Result<crate::io::ole_embed::EmbeddedImage, String>,
 );
 
+/// What a plugin `SolidOperation::EmbedPicture` worker read gives back: the
+/// target drawing, its generation, the placeholder handle, placement inputs,
+/// and the decoded picture (or why it cannot be read).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub struct PluginEmbedPictureRead {
+    pub tab_id: u64,
+    pub generation: u64,
+    pub handle: document::Handle,
+    pub path: String,
+    pub origin: [f64; 3],
+    pub width: f64,
+    pub placeholder_upper_left: document::types::Vector3,
+    pub placeholder_lower_right: document::types::Vector3,
+    pub result: Result<crate::io::ole_embed::EmbeddedImage, String>,
+}
+
 /// Which version of a file a read is for: its modification time and size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
@@ -2369,6 +2386,10 @@ pub enum BackgroundMsg {
     /// read.
     #[cfg(not(target_arch = "wasm32"))]
     EmbedImageRead(u64, u64, Box<EmbedImageRead>),
+    /// The end of the worker that read a plugin `SolidOperation::EmbedPicture`
+    /// picture: the target drawing, placeholder handle, and decoded image.
+    #[cfg(not(target_arch = "wasm32"))]
+    PluginEmbedPictureRead(Box<PluginEmbedPictureRead>),
     BackgroundTaskFailed {
         /// Which operation the worker was running (e.g. "STL export").
         context: String,

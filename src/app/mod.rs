@@ -2640,6 +2640,27 @@ pub(crate) struct PluginHost {
     /// The running plugin command's requests are being served: commands
     /// they run are not refused.
     pub(super) plugin_serving: bool,
+    /// Queued `SolidOperation::EmbedPicture` reads to spawn on worker threads
+    /// at the end of the current update/dispatch pass.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) pending_embed_pictures: Vec<PendingPluginEmbedPicture>,
+    /// Reader/decoder for `SolidOperation::EmbedPicture`; overridable in tests.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) embed_picture_reader: fn(&str) -> Result<crate::io::ole_embed::EmbeddedImage, String>,
+}
+
+/// Queued `SolidOperation::EmbedPicture` read waiting to be spawned on a worker.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub(super) struct PendingPluginEmbedPicture {
+    pub(super) tab_id: u64,
+    pub(super) generation: u64,
+    pub(super) handle: document::Handle,
+    pub(super) path: String,
+    pub(super) origin: [f64; 3],
+    pub(super) width: f64,
+    pub(super) placeholder_upper_left: document::types::Vector3,
+    pub(super) placeholder_lower_right: document::types::Vector3,
 }
 
 
@@ -3608,6 +3629,10 @@ impl OpenCADStudio {
                 plugin_frame_pass: false,
                 plugin_run: None,
                 plugin_serving: false,
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_embed_pictures: Vec::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                embed_picture_reader: plugin_host::read_plugin_embed_picture,
             }),
             control: control::State::new(),
             tabs: vec![start_tab],

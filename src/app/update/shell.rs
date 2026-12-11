@@ -1306,6 +1306,11 @@ impl OpenCADStudio {
                 self.finish_control_embed_image(tab_id, generation, *read);
                 Task::none()
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            BackgroundMsg::PluginEmbedPictureRead(read) => {
+                self.finish_plugin_embed_picture(*read);
+                Task::none()
+            }
 
             // ── Print to system printer ───────────────────────────────────────
         }

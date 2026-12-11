@@ -4,13 +4,13 @@ use rustc_hash::FxHashMap;
 fn preselected_top_suggestion_is_returned_without_navigation() {
     // The popup highlights the first match before any arrow-key navigation
     // (`unwrap_or(0)` in `view`); Enter must run that same entry. Typing
-    // `LT` with no alias table highlights `LTSCALE`, so the pre-selection
+    // `LTS` with no alias table highlights `LTSCALE`, so the pre-selection
     // must be `LTSCALE` — not `None` (which would fall through to alias /
     // closest-match resolution and could run a different command).
-    let mut line = CommandLine::new();
+    let mut line = CommandLine::new().with_command_names(crate::app::commands::command_names());
     line.clear_history();
     line.command_aliases = FxHashMap::default();
-    line.input = "LT".to_string();
+    line.input = "LTS".to_string();
     line.autocomplete_cursor = None;
     let matches = line.autocomplete_matches();
     assert_eq!(
@@ -31,7 +31,7 @@ fn long_suggestion_descriptions_wrap_inside_the_command_bar() {
     use iced::widget::{container, text_editor};
     use iced_test::simulator::Simulator;
 
-    let mut line = CommandLine::new();
+    let mut line = CommandLine::new().with_command_names(crate::app::commands::command_names());
     line.clear_history();
     line.command_aliases.clear();
     let history = text_editor::Content::new();

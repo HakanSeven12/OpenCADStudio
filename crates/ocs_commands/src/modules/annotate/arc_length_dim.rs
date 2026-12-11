@@ -556,10 +556,9 @@ impl crate::command::EntityPickOptions for ArcLengthDimensionCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMARC"],
-    start: || Box::new(ArcLengthDimensionCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMARC"], || Box::new(
+    ArcLengthDimensionCommand::new()
+)));
 
 impl crate::command::TextEditing for ArcLengthDimensionCommand {
     fn on_editor_text(&mut self, value: String) {

@@ -92,7 +92,7 @@ impl OpenCADStudio {
 
     /// Replace each of `handles` by what `change` makes of it, as one undo
     /// step; returns how many changed.
-    fn replace_texts(
+    pub(super) fn replace_texts(
         &mut self,
         i: usize,
         label: &str,

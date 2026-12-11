@@ -1194,10 +1194,10 @@ impl crate::command::HoverEntity for ArrayPathCommand {
                     pts.iter()
                         .map(|p| [p.x as f32, p.y as f32, p.z as f32])
                         .collect(),
-                    WireModel::HOVER,
+                    WireModel::hover(),
                     false,
                 )
-                .into_halo(WireModel::HOVER)];
+                .into_halo(WireModel::hover())];
             }
         }
         vec![]

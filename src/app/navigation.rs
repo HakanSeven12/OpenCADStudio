@@ -306,7 +306,7 @@ impl OpenCADStudio {
 pub(super) fn actions() -> Vec<Action> {
     use crate::modules::IconKind;
     use std::collections::BTreeMap;
-    let mut names = crate::command::all_registered_command_names();
+    let mut names = crate::app::commands::command_names().to_vec();
     names.extend([
         "UNDO",
         "REDO",

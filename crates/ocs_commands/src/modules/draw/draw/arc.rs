@@ -5335,57 +5335,55 @@ mod acad_flow_tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC"],
-    start: || Box::new(ArcCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["ARC"], || Box::new(
+    ArcCommand::new()
+)));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_3P"],
-    start: || Box::new(Arc3PCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["ARC_3P"], || Box::new(
+    Arc3PCommand::new()
+)));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_CSE"],
-    start: || Box::new(ArcCSECommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_CSE"],
+    || Box::new(ArcCSECommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_SCE"],
-    start: || Box::new(ArcSCECommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_SCE"],
+    || Box::new(ArcSCECommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_SCA"],
-    start: || Box::new(ArcSCACommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_SCA"],
+    || Box::new(ArcSCACommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_SCL"],
-    start: || Box::new(ArcSCLCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_SCL"],
+    || Box::new(ArcSCLCommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_SEA"],
-    start: || Box::new(ArcSEACommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_SEA"],
+    || Box::new(ArcSEACommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_SER"],
-    start: || Box::new(ArcSERCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_SER"],
+    || Box::new(ArcSERCommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_SED"],
-    start: || Box::new(ArcSEDCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_SED"],
+    || Box::new(ArcSEDCommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_CSA"],
-    start: || Box::new(ArcCSACommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_CSA"],
+    || Box::new(ArcCSACommand::new())
+));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ARC_CSL"],
-    start: || Box::new(ArcCSLCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["ARC_CSL"],
+    || Box::new(ArcCSLCommand::new())
+));

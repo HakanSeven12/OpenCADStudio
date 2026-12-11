@@ -11,12 +11,14 @@
 //! both without changing this layer's shapes.
 
 use crate::catalog::{INSTRUCTIONS, available_tool_names, tool_definitions_cached, tool_schema_digest};
+use crate::config::McpConfig;
 use crate::error::CallError;
 use crate::bridge::{client, resolve_intent_session};
 use crate::guides::{GUIDES, guide_prompt, guide_prompts, guide_resources};
 use crate::mcp::{GuiClient, call_tool_for, descriptors, normalize_intent_arguments, read_resource};
 use crate::pump::CancelPump;
 use crate::resources::ResourceStore;
+use crate::tools::shape_execute_response;
 use crate::tasks::{McpTask, TASK_TTL_MS, TaskStore};
 use crate::util::{iso8601_now, random_id};
 use serde_json::{Value, json};
@@ -217,6 +219,7 @@ pub(crate) fn poll_task(
     task: &mut McpTask,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
+    config: &McpConfig,
     pump: &mut CancelPump,
 ) -> Value {
     if task.cancelled {
@@ -244,14 +247,37 @@ pub(crate) fn poll_task(
     // means "stop polling".
     let polled: Result<Value, CallError> = match task_operation_request(task) {
         Some((request_id, document_id)) => {
-            match resolve_intent_session(&task.arguments, clients) {
+            match resolve_intent_session(&task.arguments, clients, config) {
                 Ok(session_id) => {
                     let mut request = json!({"op": "operation", "request_id": request_id});
                     if let Some(document_id) = document_id {
                         request["document_id"] = document_id;
                     }
                     match client(clients, &session_id) {
-                        Ok(gui) => gui.request(request, 0.0, pump, None),
+                        Ok(gui) => {
+                            let raw = gui.request(request, 0.0, pump, None);
+                            // A finished operation gets the same result
+                            // shaping an immediate completion gets,
+                            // at the detail the caller originally asked
+                            // for; a still-running poll stays raw (its
+                            // value is discarded for the working reply).
+                            match raw {
+                                Ok(response)
+                                    if !matches!(
+                                        response["status"].as_str(),
+                                        Some("accepted" | "running")
+                                    ) =>
+                                {
+                                    let detail = task
+                                        .arguments["response_detail"]
+                                        .as_str()
+                                        .unwrap_or("compact");
+                                    shape_execute_response(response, detail, gui, pump)
+                                        .map_err(CallError::from)
+                                }
+                                other => other,
+                            }
+                        }
                         Err(error) => Err(error),
                     }
                 }
@@ -261,7 +287,7 @@ pub(crate) fn poll_task(
         None => {
             let mut arguments = task.arguments.clone();
             arguments["wait_seconds"] = Value::from(0);
-            call_tool_for(client_id, &task.name, &arguments, clients, resources, pump, None)
+            call_tool_for(client_id, &task.name, &arguments, clients, resources, config, pump, None)
         }
     };
     let value = match polled {
@@ -363,7 +389,15 @@ pub(crate) fn handle_message(
     resources: &mut ResourceStore,
     pump: &mut CancelPump,
 ) -> Option<Value> {
-    handle_message_for("stdio", message, clients, tasks, resources, pump)
+    handle_message_for(
+        "stdio",
+        message,
+        clients,
+        tasks,
+        resources,
+        &McpConfig::snapshot(),
+        pump,
+    )
 }
 
 /// Answers that need no session state: the handshake, the catalog and ping.
@@ -399,6 +433,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "capabilities":{
                         "tools":{"listChanged":false},
                         "prompts":{"listChanged":false},
+                        "completions":{},
                         "logging":{},
                         "resources":{"subscribe":false,"listChanged":false},
                         "experimental":{"opencadstudio.build":bridge_identity()}
@@ -416,6 +451,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                     "capabilities":{
                         "tools":{},
                         "prompts":{},
+                        "completions":{},
                         "logging":{},
                         "resources":{},
                         "extensions":{"io.modelcontextprotocol/tasks":{}}
@@ -533,6 +569,7 @@ pub(crate) fn handle_message_for(
     clients: &mut HashMap<String, GuiClient>,
     tasks: &mut TaskStore,
     resources: &mut ResourceStore,
+    config: &McpConfig,
     pump: &mut CancelPump,
 ) -> Option<Value> {
     // Non-object input (batches included: the spec defines no batch
@@ -590,9 +627,15 @@ pub(crate) fn handle_message_for(
                     .filter_map(|entry| entry["uri"].as_str().map(str::to_string))
                     .collect(),
                 // Prompt argument values: `focus` is free text; anything
-                // else completes guide (prompt) names.
+                // else completes guide (prompt) names. The argument
+                // being completed is named by `argument.name` in a
+                // standard request; `ref.argumentName` is accepted as a
+                // fallback for clients that send it there instead.
                 Some("ref/prompt") => {
-                    if params["ref"]["argumentName"].as_str() == Some("focus") {
+                    let argument_name = params["argument"]["name"]
+                        .as_str()
+                        .or_else(|| params["ref"]["argumentName"].as_str());
+                    if argument_name == Some("focus") {
                         Vec::new()
                     } else {
                         GUIDES.iter().map(|(name, _, _)| name.to_string()).collect()
@@ -644,10 +687,10 @@ pub(crate) fn handle_message_for(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let called = match normalize_intent_arguments(name, &arguments, clients) {
+            let called = match normalize_intent_arguments(name, &arguments, clients, config) {
                 Ok(normalized) => {
                     arguments = normalized;
-                    call_tool_for(client_id, name, &arguments, clients, resources, pump, Some(&id))
+                    call_tool_for(client_id, name, &arguments, clients, resources, config, pump, Some(&id))
                 }
                 Err(error) => Err(error),
             };
@@ -712,7 +755,7 @@ pub(crate) fn handle_message_for(
             };
             response(
                 id,
-                protocol_result(poll_task(client_id, task, clients, resources, pump), true, None),
+                protocol_result(poll_task(client_id, task, clients, resources, config, pump), true, None),
             )
         }
         "tasks/update" if modern && supports_tasks(&params) => {

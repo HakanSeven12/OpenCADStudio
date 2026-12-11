@@ -266,6 +266,110 @@ fn scale_table(rows: &[(String, f64, f64)]) -> Vec<String> {
     lines
 }
 
+inventory::submit!(super::AppTransparentFamily {
+    dispatch: |app, cmd, i| app.dispatch_anno_scaling(cmd, i),
+});
+
+// The panel's commands. Each ends a running command, as a command does;
+// only the variables and the prompt answers above answer inside one.
+inventory::submit!(super::AppCommandStart::new(
+    &["AIOBJECTSCALEADD"],
+    |app, _, i| { Some(app.anno_select(i, "AIOBJECTSCALEADD", "_ANNOSCALEADD_APPLY", true)) }
+));
+inventory::submit!(super::AppCommandStart::new(
+    &["AIOBJECTSCALEREMOVE"],
+    |app, _, i| { Some(app.anno_select(i, "AIOBJECTSCALEREMOVE", "_ANNOSCALEREMOVE_APPLY", true)) }
+));
+// The second word in any letter case: a script line keeps its case.
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("OBJECTSCALE ADD"),
+    start: |app, _, i| Some(app.anno_select(i, "AIOBJECTSCALEADD", "_ANNOSCALEADD_APPLY", true)),
+});
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("OBJECTSCALE DELETE"),
+    start: |app, _, i| {
+        Some(app.anno_select(i, "AIOBJECTSCALEREMOVE", "_ANNOSCALEREMOVE_APPLY", true))
+    },
+});
+inventory::submit!(super::AppCommandStart::new(
+    &["OBJECTSCALE"],
+    |app, _, i| { Some(app.anno_select(i, "OBJECTSCALE", "_ANNOSCALEDLG_APPLY", true)) }
+));
+inventory::submit!(super::AppCommandStart::new(
+    &["-OBJECTSCALE"],
+    |app, _, i| {
+        app.tabs[i].scene.session.deselect_all();
+        Some(app.anno_scale_prompt_with(
+            Session {
+                step: Step::ObjOption,
+                handles: Vec::new(),
+                snapped: false,
+            },
+            i,
+            Some(trs!("anno-scale-cmd", "select-annotative")),
+        ))
+    }
+));
+inventory::submit!(super::AppCommandStart::new(&["ANNORESET"], |app, _, i| {
+    app.command_line
+        .push_output(&trs!("anno-scale-cmd", "reset-intro"));
+    Some(app.anno_select(i, "ANNORESET", "_ANNORESET_APPLY", false))
+}));
+inventory::submit!(super::AppCommandStart::new(&["ANNOUPDATE"], |app, _, i| {
+    Some(app.anno_select(i, "ANNOUPDATE", "_ANNOUPDATE_APPLY", false))
+}));
+inventory::submit!(super::AppCommandStart::new(
+    &["SCALELISTEDIT"],
+    |_, _, _| { Some(Task::done(Message::ScaleManager(ScaleManagerMsg::Open))) }
+));
+inventory::submit!(super::AppCommandStart::new(
+    &["-SCALELISTEDIT"],
+    |app, _, i| {
+        Some(app.anno_scale_prompt(
+            Session {
+                step: Step::ListOption,
+                handles: Vec::new(),
+                snapped: false,
+            },
+            i,
+        ))
+    }
+));
+
+// The steps the commands send when their objects are chosen.
+inventory::submit!(super::AppCommandStart::internal(
+    &["_ANNOSCALEADD_APPLY"],
+    |app, _, i| {
+        let handles = app.anno_selected(i);
+        Some(app.anno_add(i, &handles))
+    }
+));
+inventory::submit!(super::AppCommandStart::internal(
+    &["_ANNOSCALEREMOVE_APPLY"],
+    |app, _, i| {
+        let handles = app.anno_selected(i);
+        Some(app.anno_remove(i, &handles))
+    }
+));
+inventory::submit!(super::AppCommandStart::internal(
+    &["_ANNOSCALEDLG_APPLY"],
+    |_, _, _| { Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen))) }
+));
+inventory::submit!(super::AppCommandStart::internal(
+    &["_ANNORESET_APPLY"],
+    |app, _, i| {
+        let handles = app.anno_selected(i);
+        Some(app.anno_reset(i, &handles))
+    }
+));
+inventory::submit!(super::AppCommandStart::internal(
+    &["_ANNOUPDATE_APPLY"],
+    |app, _, i| {
+        let handles = app.anno_selected(i);
+        Some(app.anno_update(i, &handles))
+    }
+));
+
 impl OpenCADStudio {
     /// SELECTIONANNODISPLAY, a profile setting every drawing's scene follows.
     pub(crate) fn set_selection_anno_display(&mut self, value: i16) {
@@ -320,8 +424,9 @@ impl OpenCADStudio {
         }
     }
 
-    /// Route the panel's commands and variables. Returns `None` for every
-    /// other command.
+    /// Answer the panel's variables (also as `SETVAR NAME`) and the answers
+    /// of its prompts, inside a running command. Returns `None` for every
+    /// other line; the panel's commands have start registrations below.
     pub(super) fn dispatch_anno_scaling(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         let trimmed = cmd.trim().trim_start_matches(['_', '.']);
         if let Some(rest) = trimmed.strip_prefix("ANNOSCALEANS ") {
@@ -346,70 +451,7 @@ impl OpenCADStudio {
         if is_anno_variable(&verb) {
             return Some(self.anno_variable(i, &verb, arg));
         }
-        match verb.as_str() {
-            "AIOBJECTSCALEADD" => {
-                Some(self.anno_select(i, "AIOBJECTSCALEADD", "_ANNOSCALEADD_APPLY", true))
-            }
-            "AIOBJECTSCALEREMOVE" => {
-                Some(self.anno_select(i, "AIOBJECTSCALEREMOVE", "_ANNOSCALEREMOVE_APPLY", true))
-            }
-            "ANNOSCALEADD_APPLY" => {
-                let handles = self.anno_selected(i);
-                Some(self.anno_add(i, &handles))
-            }
-            "ANNOSCALEREMOVE_APPLY" => {
-                let handles = self.anno_selected(i);
-                Some(self.anno_remove(i, &handles))
-            }
-            "-OBJECTSCALE" => {
-                self.tabs[i].scene.session.deselect_all();
-                Some(self.anno_scale_prompt_with(
-                    Session {
-                        step: Step::ObjOption,
-                        handles: Vec::new(),
-                        snapped: false,
-                    },
-                    i,
-                    Some(trs!("anno-scale-cmd", "select-annotative")),
-                ))
-            }
-            "OBJECTSCALE" if arg.is_some_and(|arg| arg.eq_ignore_ascii_case("ADD")) => {
-                Some(self.anno_select(i, "AIOBJECTSCALEADD", "_ANNOSCALEADD_APPLY", true))
-            }
-            "OBJECTSCALE" if arg.is_some_and(|arg| arg.eq_ignore_ascii_case("DELETE")) => {
-                Some(self.anno_select(i, "AIOBJECTSCALEREMOVE", "_ANNOSCALEREMOVE_APPLY", true))
-            }
-            "OBJECTSCALE" if arg.is_none() => {
-                Some(self.anno_select(i, "OBJECTSCALE", "_ANNOSCALEDLG_APPLY", true))
-            }
-            "ANNOSCALEDLG_APPLY" => Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen))),
-            "ANNORESET" => {
-                self.command_line
-                    .push_output(&trs!("anno-scale-cmd", "reset-intro"));
-                Some(self.anno_select(i, "ANNORESET", "_ANNORESET_APPLY", false))
-            }
-            "ANNORESET_APPLY" => {
-                let handles = self.anno_selected(i);
-                Some(self.anno_reset(i, &handles))
-            }
-            "ANNOUPDATE" if arg.is_none() => {
-                Some(self.anno_select(i, "ANNOUPDATE", "_ANNOUPDATE_APPLY", false))
-            }
-            "ANNOUPDATE_APPLY" => {
-                let handles = self.anno_selected(i);
-                Some(self.anno_update(i, &handles))
-            }
-            "-SCALELISTEDIT" => Some(self.anno_scale_prompt(
-                Session {
-                    step: Step::ListOption,
-                    handles: Vec::new(),
-                    snapped: false,
-                },
-                i,
-            )),
-            "SCALELISTEDIT" if arg.is_none() => Some(Task::done(Message::ScaleManager(ScaleManagerMsg::Open))),
-            _ => None,
-        }
+        None
     }
 
     fn anno_selected(&mut self, i: usize) -> Vec<Handle> {

@@ -159,10 +159,10 @@ impl CadCommand for Solid2dCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["SOLID", "SOLID2D"],
-    start: || Box::new(Solid2dCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["SOLID", "SOLID2D"],
+    || Box::new(Solid2dCommand::new())
+));
 
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration {

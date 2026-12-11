@@ -576,6 +576,8 @@ impl<'a> HostSession<'a> {
                 if edited == **layout {
                     return Ok(handle);
                 }
+                // The DXF writer repeats the plot groups a layout was read with.
+                edited.raw_plot_settings_codes = None;
                 self.push_undo("Layout page setup");
                 for object in self.document_mut().objects.values_mut() {
                     if let ObjectType::Layout(layout) = object {
@@ -584,6 +586,11 @@ impl<'a> HostSession<'a> {
                             break;
                         }
                     }
+                }
+                // A page set on a never-opened layout opens it, as PAGESETUP does.
+                let scene = &mut self.app.tabs[self.tab].scene;
+                if scene.layout_setup.unopened_layouts.remove(&name) {
+                    scene.initialize_layout_default_viewport(&name);
                 }
                 self.app.tabs[self.tab]
                     .scene
@@ -678,7 +685,13 @@ impl<'a> HostSession<'a> {
                     layout.max_limits = (x, y);
                     layout.min_extents = (0.0, 0.0, 0.0);
                     layout.max_extents = (x, y, 0.0);
+                    layout.raw_plot_settings_codes = None;
                     break;
+                }
+                // A page set on a never-opened layout opens it, as PAGESETUP does.
+                let scene = &mut self.app.tabs[self.tab].scene;
+                if scene.layout_setup.unopened_layouts.remove(&name) {
+                    scene.initialize_layout_default_viewport(&name);
                 }
                 self.app.tabs[self.tab]
                     .scene

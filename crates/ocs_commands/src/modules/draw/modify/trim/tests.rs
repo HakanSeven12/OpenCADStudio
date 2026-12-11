@@ -2957,7 +2957,8 @@ fn arc_tangent_line_precision_sweep() {
 
 /// A fence that crosses one self-crossing polyline twice removes only the two
 /// pieces it touches: the crossing of the polyline with itself stays a cut
-/// after the first piece is gone (#3505).
+/// after the first piece is gone, and a piece stops at the corners of the
+/// segments the polyline crosses itself on (#3505).
 #[test]
 fn fence_keeps_the_self_crossing_cut_of_a_polyline() {
     let mut poly = LwPolyline::new();
@@ -2981,13 +2982,19 @@ fn fence_keeps_the_self_crossing_cut_of_a_polyline() {
         .iter()
         .find(|(handle, _)| *handle == Handle::new(1))
         .expect("the polyline is trimmed");
-    assert_eq!(pieces.len(), 1, "{pieces:?}");
-    let EntityType::LwPolyline(kept) = &pieces[0] else {
-        panic!("expected a polyline piece, got {:?}", pieces[0]);
-    };
-    let ends = [kept.vertices[0].location, kept.vertices[kept.vertices.len() - 1].location];
-    let near = |p: document::types::Vector2, x: f64, y: f64| (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6;
-    assert!(near(ends[0], 5.0, 5.0) && near(ends[1], 0.0, 10.0), "{ends:?}");
+    let ends: Vec<_> = pieces
+        .iter()
+        .map(|piece| {
+            let EntityType::LwPolyline(kept) = piece else {
+                panic!("expected a polyline piece, got {piece:?}");
+            };
+            let (a, b) = (kept.vertices[0].location, kept.vertices[kept.vertices.len() - 1].location);
+            [(a.x, a.y), (b.x, b.y)]
+        })
+        .collect();
+    // (5,5) -> (10,10) -> (10,0) stays: the piece crossed at (8,2) stops at
+    // the corner (10,0).
+    assert_eq!(ends, vec![[(5.0, 5.0), (10.0, 0.0)], [(5.0, 5.0), (0.0, 10.0)]]);
 }
 
 /// #3504: a TRIM preview marks only the removed part. On an arc sampled

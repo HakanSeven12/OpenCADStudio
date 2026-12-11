@@ -362,7 +362,7 @@ impl OpenCADStudio {
             pgp::decode(bytes)
         };
         let parsed = pgp::parse(&text);
-        let known = crate::command::all_registered_command_names();
+        let known = crate::app::commands::command_names();
         let mut rows: FxHashMap<String, String> = self
             .alias_editor.alias_editor_rows
             .iter()
@@ -382,8 +382,8 @@ impl OpenCADStudio {
         }
         if imported > 0 {
             self.alias_editor.alias_editor_rows = rows.into_iter().collect();
-            self.alias_editor.alias_editor_rows.sort_by(|a, b| a.0.cmp(&b.0));
             self.alias_editor.alias_pending_add = false;
+            self.alias_editor.sort_rows();
             self.alias_editor.alias_reset_confirm = false;
             self.alias_editor.alias_close_confirm = false;
         }
@@ -461,8 +461,9 @@ impl OpenCADStudio {
     /// Whether `name` is a command in its own right, built in or a plugin's.
     fn is_command_name(&self, name: &str) -> bool {
         let bare = name.trim_start_matches('-');
-        crate::command::all_registered_command_names()
-            .into_iter()
+        crate::app::commands::command_names()
+            .iter()
+            .copied()
             .chain(self.command_line.dynamic_commands.iter().map(String::as_str))
             .any(|command| {
                 command.eq_ignore_ascii_case(name) || command.eq_ignore_ascii_case(bare)

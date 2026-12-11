@@ -32,6 +32,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_zoomwheel,
     },
     AppVar {
+        names: &["MBUTTONPAN"],
+        run: setvar_mbuttonpan,
+    },
+    AppVar {
         names: &["ZOOMFACTOR"],
         run: setvar_zoomfactor,
     },
@@ -380,6 +384,27 @@ fn setvar_zoomwheel(
         },
         None => Ok((
             format!("ZOOMWHEEL = {}", app.prefs.zoom_wheel_reversed as i32),
+            false,
+        )),
+    }
+}
+
+fn setvar_mbuttonpan(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(pan) => {
+                app.prefs.mbutton_pan = pan;
+                Ok((format!("MBUTTONPAN = {}", pan as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((
+            format!("MBUTTONPAN = {}", app.prefs.mbutton_pan as i32),
             false,
         )),
     }

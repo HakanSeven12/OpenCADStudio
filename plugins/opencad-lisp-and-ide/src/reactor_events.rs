@@ -67,11 +67,11 @@ pub fn selection_changed(tab_id: u64) {
     }
 }
 
-/// Changed (`modified`) and erased (`deleted`) objects, for object reactors.
-/// `all` when the host cannot list them.
-pub fn document_changed(tab_id: u64, modified: Vec<u64>, deleted: Vec<u64>, all: bool) {
+/// Appended (`added`), changed (`modified`) and erased (`deleted`) objects, for
+/// object and database reactors. `all` when the host cannot list them.
+pub fn document_changed(tab_id: u64, added: Vec<u64>, modified: Vec<u64>, deleted: Vec<u64>, all: bool) {
     if lisp_cad::reactors::in_use() {
-        rust_lisp::queue_object_changes(tab_id, modified, deleted, all);
+        rust_lisp::queue_object_changes(tab_id, added, modified, deleted, all);
     }
 }
 

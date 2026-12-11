@@ -424,10 +424,9 @@ impl crate::command::TangentInput for LineCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["LINE"],
-    start: || Box::new(LineCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["LINE"], || Box::new(
+    LineCommand::new()
+)));
 
 // ── Tangent geometry (f64) ────────────────────────────────────────────────
 

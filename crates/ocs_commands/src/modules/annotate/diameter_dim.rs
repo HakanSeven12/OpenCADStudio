@@ -310,10 +310,9 @@ impl crate::command::EntityPickOptions for DiameterDimensionCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMDIAMETER"],
-    start: || Box::new(DiameterDimensionCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMDIAMETER"], || {
+    Box::new(DiameterDimensionCommand::new())
+}));
 
 impl crate::command::TextEditing for DiameterDimensionCommand {
     fn on_editor_text(&mut self, value: String) {

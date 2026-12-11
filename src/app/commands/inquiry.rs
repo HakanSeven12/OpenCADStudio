@@ -952,10 +952,10 @@ fn start_3dorbit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["3DORBIT"],
-    start: start_3dorbit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["3DORBIT"],
+    start_3dorbit
+));
 
 fn start_deselect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].scene.session.deselect_all();
@@ -965,10 +965,10 @@ fn start_deselect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DESELECT", "DESELALL"],
-    start: start_deselect,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DESELECT", "DESELALL"],
+    start_deselect
+));
 
 fn start_selectprevious(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     match app.tabs[i].scene.select_previous() {
@@ -983,10 +983,10 @@ fn start_selectprevious(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SELECTPREVIOUS"],
-    start: start_selectprevious,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SELECTPREVIOUS"],
+    start_selectprevious
+));
 
 /// ADDSELECTED — draw a new object of the same type as the selected
 /// one, inheriting its general properties. (#239)
@@ -994,10 +994,10 @@ fn start_addselected(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> 
     Some(app.cmd_add_selected(i))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ADDSELECTED"],
-    start: start_addselected,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ADDSELECTED"],
+    start_addselected
+));
 
 /// QSELECT builds a selection set from one or a few conditions;
 /// FILTER is the advanced one, with groups and NOT (#2611).
@@ -1005,10 +1005,10 @@ fn start_qselect(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
     Some(Task::done(Message::QSelect(QSelectMsg::Open)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["QSELECT"],
-    start: start_qselect,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["QSELECT"],
+    start_qselect
+));
 
 /// COMMANDHISTORY (and TEXTSCR, the text window) shows or hides the
 /// Command History pallet.
@@ -1021,10 +1021,10 @@ fn start_commandhistory(app: &mut OpenCADStudio, _command_text: &str, _i: usize)
     Some(app.dock_set_open(id, open))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["COMMANDHISTORY", "TEXTSCR"],
-    start: start_commandhistory,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["COMMANDHISTORY", "TEXTSCR"],
+    start_commandhistory
+));
 
 /// SELHANDLES — report the current selection for diagnostics: the
 /// active space (Model / which paper layout), a per-type and
@@ -1083,10 +1083,10 @@ fn start_selhandles(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SELHANDLES", "SELH"],
-    start: start_selhandles,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SELHANDLES", "SELH"],
+    start_selhandles
+));
 
 /// DBLIST — list data for every entity in the drawing (LIST over the
 /// whole database rather than the current selection).
@@ -1143,10 +1143,10 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DBLIST"],
-    start: start_dblist,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DBLIST"],
+    start_dblist
+));
 
 /// ── Break / Join ─────────────────────────────────────────────────
 fn start_join(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1171,10 +1171,10 @@ fn start_join(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["JOIN"],
-    start: start_join,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["JOIN"],
+    start_join
+));
 
 fn start_pedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::pedit::{PeditCommand, PeditTarget};
@@ -1238,10 +1238,10 @@ fn start_pedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["PEDIT"],
-    start: start_pedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["PEDIT"],
+    start_pedit
+));
 
 fn start_mledit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::mledit::{MlineEditCommand, MlineEditTarget};
@@ -1270,10 +1270,10 @@ fn start_mledit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MLEDIT"],
-    start: start_mledit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MLEDIT"],
+    start_mledit
+));
 
 fn start_splinedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::splinedit::SplineditCommand;
@@ -1296,10 +1296,10 @@ fn start_splinedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SPLINEDIT"],
-    start: start_splinedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SPLINEDIT"],
+    start_splinedit
+));
 
 /// Bare ATTEDIT (and the ATE/EATTEDIT forms) open the attribute
 /// editor dialog. If a single block with attributes is already
@@ -1310,10 +1310,10 @@ fn start_eattedit(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["EATTEDIT"],
-    start: start_eattedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["EATTEDIT"],
+    start_eattedit
+));
 
 /// ATTEDIT edits the values in the attribute value form.
 fn start_attedit(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -1324,10 +1324,10 @@ fn start_attedit(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTEDIT"],
-    start: start_attedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTEDIT"],
+    start_attedit
+));
 
 fn start_eattedit_value(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].active_cmd = None;
@@ -1335,10 +1335,10 @@ fn start_eattedit_value(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_EATTEDIT_VALUE"],
-    start: start_eattedit_value,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_EATTEDIT_VALUE"],
+    start_eattedit_value
+));
 
 fn start_attedit_form_value(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].active_cmd = None;
@@ -1346,10 +1346,10 @@ fn start_attedit_form_value(app: &mut OpenCADStudio, command_text: &str, i: usiz
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_ATTEDIT_FORM_VALUE"],
-    start: start_attedit_form_value,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_ATTEDIT_FORM_VALUE"],
+    start_attedit_form_value
+));
 
 fn start_bedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.tabs[i].refedit_session.is_some() {
@@ -1375,10 +1375,10 @@ fn start_bedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BEDIT"],
-    start: start_bedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BEDIT"],
+    start_bedit
+));
 
 fn start_bsave(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     // The saved block reaches the recovery copy now rather than at
@@ -1403,10 +1403,10 @@ fn start_bsave(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BSAVE"],
-    start: start_bsave,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BSAVE"],
+    start_bsave
+));
 
 fn start_bclose(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.tabs[i].active_block_edit.is_none() {
@@ -1421,10 +1421,10 @@ fn start_bclose(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BCLOSE"],
-    start: start_bclose,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BCLOSE"],
+    start_bclose
+));
 
 fn start_bedit_save(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.save_block_edit(i) {
@@ -1433,10 +1433,10 @@ fn start_bedit_save(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BEDIT_SAVE"],
-    start: start_bedit_save,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BEDIT_SAVE"],
+    start_bedit_save
+));
 
 fn start_bedit_discard(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.tabs[i].active_block_edit.is_none() {
@@ -1448,10 +1448,10 @@ fn start_bedit_discard(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BEDIT_DISCARD"],
-    start: start_bedit_discard,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BEDIT_DISCARD"],
+    start_bedit_discard
+));
 
 fn start_alignleft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1459,10 +1459,17 @@ fn start_alignleft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ALIGNLEFT", "ALIGNHCENTER", "ALIGNRIGHT", "ALIGNTOP", "ALIGNVCENTER", "ALIGNBOTTOM"],
-    start: start_alignleft,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &[
+        "ALIGNLEFT",
+        "ALIGNHCENTER",
+        "ALIGNRIGHT",
+        "ALIGNTOP",
+        "ALIGNVCENTER",
+        "ALIGNBOTTOM"
+    ],
+    start_alignleft
+));
 
 fn start_divide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::inquiry::divide::DivideCommand;
@@ -1472,10 +1479,10 @@ fn start_divide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DIVIDE"],
-    start: start_divide,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DIVIDE"],
+    start_divide
+));
 
 fn start_measure(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::inquiry::divide::MeasureCommand;
@@ -1486,10 +1493,10 @@ fn start_measure(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MEASURE"],
-    start: start_measure,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MEASURE"],
+    start_measure
+));
 
 /// ── FLATTEN — move selected (or all) entities to Z=0 ─────────────
 fn start_flatten(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1541,10 +1548,10 @@ fn start_flatten(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["FLATTEN"],
-    start: start_flatten,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["FLATTEN"],
+    start_flatten
+));
 
 /// -DATAEXTRACTION: run a saved extraction from the command line.
 fn start_dataextraction(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1560,20 +1567,20 @@ fn start_dataextraction(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["-DATAEXTRACTION"],
-    start: start_dataextraction,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-DATAEXTRACTION"],
+    start_dataextraction
+));
 
 fn start_find_objects_gathered(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.find_objects_gathered(i);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["FIND_OBJECTS_GATHERED"],
-    start: start_find_objects_gathered,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["FIND_OBJECTS_GATHERED"],
+    start_find_objects_gathered
+));
 
 /// FILTER <name>: a saved filter, applied without the dialog.
 fn start_filter_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -1854,10 +1861,10 @@ fn start_selectsimilar_settings(app: &mut OpenCADStudio, command_text: &str, _i:
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SELECTSIMILAR SETTINGS", "SELECTSIMILAR SE"],
-    start: start_selectsimilar_settings,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SELECTSIMILAR SETTINGS", "SELECTSIMILAR SE"],
+    start_selectsimilar_settings
+));
 
 fn start_selectsimilar(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.tabs[i].scene.session.selection_set.selected.is_empty() {
@@ -1885,10 +1892,10 @@ fn start_selectsimilar(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SELECTSIMILAR", "SELSIM"],
-    start: start_selectsimilar,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SELECTSIMILAR", "SELSIM"],
+    start_selectsimilar
+));
 
 fn start_filter(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::FilterDialog(
@@ -1896,20 +1903,20 @@ fn start_filter(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     )))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["FILTER"],
-    start: start_filter,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["FILTER"],
+    start_filter
+));
 
 fn start_bsaveas(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.open_block_save_as_dialog(i);
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BSAVEAS"],
-    start: start_bsaveas,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BSAVEAS"],
+    start_bsaveas
+));
 
 /// ── MASSPROP — area, perimeter, centroid of selected entities ────
 fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2033,20 +2040,20 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     ]))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["MASSPROP"],
-    start: start_massprop,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["MASSPROP"],
+    start_massprop
+));
 
 fn start_dataextraction_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_data_extraction();
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DATAEXTRACTION", "EATTEXT"],
-    start: start_dataextraction_2,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DATAEXTRACTION", "EATTEXT"],
+    start_dataextraction_2
+));
 
 /// ATTEXT works on an unsaved drawing: it keeps its settings in memory
 /// instead of writing a `.dxex` file next to the drawing.
@@ -2055,10 +2062,10 @@ fn start_attext(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTEXT"],
-    start: start_attext,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTEXT"],
+    start_attext
+));
 
 fn start_findall(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     use crate::command::ValuePromptCommand;
@@ -2071,10 +2078,10 @@ fn start_findall(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["FINDALL"],
-    start: start_findall,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["FINDALL"],
+    start_findall
+));
 
 /// ── QSELECT — quick-select entities by property ───────────────────
 /// QSELECT TYPE <type>            — select all entities of a type
@@ -2131,10 +2138,10 @@ fn start_selectall(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
     Some(app.unfocus_widgets())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SELECTALL"],
-    start: start_selectall,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SELECTALL"],
+    start_selectall
+));
 
 /// ── SELECT — a selection set for the next command ─────────────
 /// Objects already selected are taken as they are; otherwise the
@@ -2163,10 +2170,14 @@ fn start_select(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["SELECT", "PSELECT", "_SELECT_DONE"],
-    start: start_select,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SELECT", "PSELECT"],
+    start_select
+));
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_SELECT_DONE"],
+    start_select
+));
 
 /// ── LIST — entity info ────────────────────────────────────────
 fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2217,10 +2228,10 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["LIST"],
-    start: start_list,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LIST"],
+    start_list
+));
 
 fn start_align(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::align::AlignCommand;
@@ -2235,10 +2246,10 @@ fn start_align(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ALIGN"],
-    start: start_align,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGN"],
+    start_align
+));
 
 fn start_fit_transform(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::fit_transform::FitTransformCommand;
@@ -2251,10 +2262,10 @@ fn start_fit_transform(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["TRANSFORM"],
-    start: start_fit_transform,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["TRANSFORM"],
+    start_fit_transform
+));
 
 /// ── Find / Replace ────────────────────────────────────────────────
 /// FIND <search>              — list all Text/MText/Dimension containing <search>
@@ -2264,10 +2275,10 @@ fn start_find(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
     Some(Task::done(Message::Find(FindMsg::Open)))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["FIND"],
-    start: start_find,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["FIND"],
+    start_find
+));
 
 fn start_cal(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     use crate::command::FreeTextValuePromptCommand;
@@ -2277,10 +2288,10 @@ fn start_cal(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<T
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["CAL"],
-    start: start_cal,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CAL"],
+    start_cal
+));
 
 /// CAL <expression> — evaluate an expression on the
 /// shared calculator engine (`calc`): arithmetic, points,
@@ -2291,38 +2302,38 @@ fn start_quickcalc(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> O
     Some(app.toggle_quick_calc())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["QUICKCALC", "QC"],
-    start: start_quickcalc,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["QUICKCALC", "QC"],
+    start_quickcalc
+));
 
 /// ASSISTANT shows or hides the Assistant pallet.
 fn start_assistant(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(app.toggle_assistant())
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ASSISTANT"],
-    start: start_assistant,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ASSISTANT"],
+    start_assistant
+));
 
 fn start_btestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     Some(app.open_block_test(i))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BTESTBLOCK"],
-    start: start_btestblock,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BTESTBLOCK"],
+    start_btestblock
+));
 
 fn start_bclosetestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     Some(app.close_block_test(i))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BCLOSETESTBLOCK"],
-    start: start_bclosetestblock,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BCLOSETESTBLOCK"],
+    start_bclosetestblock
+));
 
 fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;

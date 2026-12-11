@@ -116,6 +116,11 @@ impl ResourceStore {
             .is_some_and(|resources| resources.pyramid_manifests.contains_key(session_id))
     }
 
+    /// Drop everything retained for `client` (its HTTP session expired).
+    pub(crate) fn remove_client(&mut self, client: &str) {
+        self.clients.remove(client);
+    }
+
     pub(crate) fn list_resources(&self, client: &str, active_session_ids: &[String]) -> Vec<Value> {
         self.of_client(client)
             .map(|resources| resources.list_resources(active_session_ids))

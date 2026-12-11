@@ -478,10 +478,12 @@ fn block_attribute_definitions(
         .unwrap_or_default()
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ATTREDEF"],
-    start: || Box::new(crate::command::FreeTextValuePromptCommand::new("ATTREDEF", "ATTREDEF  Enter name of block to redefine:")),
-});
+inventory::submit!(crate::command::CommandStart::new(&["ATTREDEF"], || {
+    Box::new(crate::command::FreeTextValuePromptCommand::new(
+        "ATTREDEF",
+        "ATTREDEF  Enter name of block to redefine:",
+    ))
+}));
 
 fn start_block(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let preselected: Vec<_> = app.tabs[i]
@@ -499,10 +501,10 @@ fn start_block(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["-BLOCK", "-BMAKE"],
-    start: start_block,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-BLOCK", "-BMAKE"],
+    start_block
+));
 
 fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.lifecycle.read_only {
@@ -524,10 +526,10 @@ fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["-WBLOCK", "-WB"],
-    start: start_wblock,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-WBLOCK", "-WB"],
+    start_wblock
+));
 
 fn start_bedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.tabs[i].refedit_session.is_some() {
@@ -541,10 +543,10 @@ fn start_bedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["-BEDIT"],
-    start: start_bedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-BEDIT"],
+    start_bedit
+));
 
 /// BLOCKREPLACE — retarget references of one block to another and
 /// rebuild their attributes from the new definition.
@@ -557,10 +559,10 @@ fn start_blockreplace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["BLOCKREPLACE"],
-    start: start_blockreplace,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["BLOCKREPLACE"],
+    start_blockreplace
+));
 
 fn start_insbase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let base = app.current_insertion_base(i);
@@ -569,10 +571,10 @@ fn start_insbase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["INSBASE"],
-    start: start_insbase,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["INSBASE"],
+    start_insbase
+));
 
 fn start_wblockfile_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -725,10 +727,10 @@ fn start_attman_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
     Some(app.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_ATTMAN_PICK"],
-    start: start_attman_pick_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_ATTMAN_PICK"],
+    start_attman_pick_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_ATTMAN_PICK ",
@@ -760,10 +762,10 @@ fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTSYNC"],
-    start: start_attsync,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTSYNC"],
+    start_attsync
+));
 
 fn start_attman_args(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     if BlockTable::of(&app.tabs[i].scene.session.document)
@@ -778,10 +780,10 @@ fn start_attman_args(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> 
     Some(app.open_attman(i, &preselected))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["ATTMAN", "BATTMAN"],
-    start: start_attman_args,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ATTMAN", "BATTMAN"],
+    start_attman_args
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "ATTMAN ",

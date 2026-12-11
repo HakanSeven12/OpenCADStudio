@@ -1247,7 +1247,7 @@ impl crate::command::Presspull for PresspullCommand {
                         .map(|point| plane.point_at(point))
                         .collect::<Vec<_>>();
                     // The face or profile under the cursor, in the hover halo.
-                    (points.len() >= 2).then(|| WireModel::halo("PRESSPULL-BOUNDARY-HOVER", points, WireModel::HOVER))
+                    (points.len() >= 2).then(|| WireModel::halo("PRESSPULL-BOUNDARY-HOVER", points, WireModel::hover()))
                 })
                 .collect();
         }

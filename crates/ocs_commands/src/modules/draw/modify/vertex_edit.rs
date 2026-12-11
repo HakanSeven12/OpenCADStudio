@@ -447,12 +447,10 @@ impl crate::command::DocumentFeedback for DelVertexCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["ADDVERTEX"],
-    start: || Box::new(AddVertexCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["ADDVERTEX"], || {
+    Box::new(AddVertexCommand::new())
+}));
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DELVERTEX"],
-    start: || Box::new(DelVertexCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DELVERTEX"], || {
+    Box::new(DelVertexCommand::new())
+}));

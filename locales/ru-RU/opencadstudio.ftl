@@ -1104,6 +1104,8 @@ common =
     .middleleft = Средний слева
     .middleright = Средний правый
     .mid-between-2-points-m2p = Середина между 2 точками (M2P)
+    .temporary-track-point-tt = Временная точка отслеживания (TT)
+    .tracking-tk = Отслеживание (TK)
     .midpoint = Средняя точка
     .mtp-needs-an-active-point-prompt = Для MTP требуется активный запрос точки.
     .miles = Майлз
@@ -2058,6 +2060,7 @@ common =
     .window-selection-color = { common.selection }: { common.window }: { common.color }
     .crossing-selection-color = { common.selection }: { common.crossing }: { common.color }
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
+    .hover-highlight-color = { common.hover }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
     .selection-halo-width = Selection halo width
@@ -12422,6 +12425,24 @@ parcel-cmd =
     .style-win-preview-type = Preview type
     .style-win-detail-hint = The magnifier button opens Style Detail.
     .style-win-fields-hint = Property fields (+ adds)
+    .style-win-desc-name = The name the style is listed under in the drawing.
+    .style-win-desc-description = Free notes kept with the style.
+    .style-win-desc-created-by = The user who made the style.
+    .style-win-desc-created = When the style was made.
+    .style-win-desc-modified-by = The user who last changed the style.
+    .style-win-desc-modified = When the style was last changed.
+    .style-win-desc-observe = Whether the area fill covers only a band along the parcel boundary.
+    .style-win-desc-fill-distance = How wide the filled band along the boundary is, in drawing units.
+    .style-win-desc-template = The property fields and text new parcels of this style are named from.
+    .style-win-desc-leader-stops = Whether a leader pointing at the marker ends at its edge instead of its centre.
+    .style-win-desc-rotation = How far the marker is turned from its upright position.
+    .style-win-desc-pdmode = The point display code of the custom marker: its glyph, plus 32 for a circle and 64 for a square.
+    .style-win-desc-size = The marker's size in drawing units.
+    .style-win-desc-size-type = How the size is measured: by drawing scale, a share of the screen, absolute units or a fixed scale.
+    .style-win-desc-type = What draws the marker: a point, the custom marker, a block or a vertical line.
+    .style-win-desc-fixed-scale = The X, Y and Z factors used when the size type is a fixed scale.
+    .style-win-desc-orientation = Whether the marker keeps to world coordinates or turns with the view.
+    .style-win-desc-block = The block drawn when the marker type is a block.
     .marker-sum-wcs = World Coordinate System
     .marker-style-custom = Custom marker
     .marker-style-custom-style = Custom marker style
@@ -12477,6 +12498,7 @@ parcel-cmd =
     .parcel-expects-point-last-pick = Expects a point or Last/Pick]:
     .parcel-expects-point-last-filter = Expects a point or Last/FIlter
     .parcel-no-solution-found = No solution found.
+    .parcel-frontage-too-short = The distance selected is less than the minimum frontage of __ocs_fmt_0__.
     .parcel-unable-to-delete-pi = Unable to delete PI.
     .parcel-parcel-has-no-site = The parcel has no site.
 
@@ -12529,3 +12551,26 @@ ifc-xref =
     .next-source-details = Source inspected for the next reload
     .diagnostics-truncated = Additional diagnostic details were omitted to keep the saved report bounded.
     .snap-advice = Automatic following supports endpoint and midpoint snaps. Other snaps may need reassociation after reloading.
+
+bscale =
+    .mode = Specify type of scaling [Absolute (final)/Relative (multiply)] <Absolute>:
+    .uniform = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale or [XYZ] <1>:
+    .x = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale <1>:
+    .y = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Y scale <use X scale>:
+    .z = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Z scale <use X scale>:
+    .invalid-keyword = Invalid option keyword.
+    .nonzero = Value must be nonzero.
+    .number = Requires a number or option keyword.
+    .changed = { $count } block references changed

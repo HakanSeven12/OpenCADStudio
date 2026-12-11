@@ -86,6 +86,23 @@ impl fmt::Display for PathTypeChoice {
     }
 }
 
+/// The dialog's choices the next attach starts from: those of the last
+/// Apply, kept in the settings. The file and its name are not among them.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct XrefAttachDefaults {
+    pub overlay: bool,
+    pub insert_on_screen: bool,
+    pub insert: [String; 3],
+    pub scale_on_screen: bool,
+    pub scale: [String; 3],
+    pub uniform: bool,
+    pub rotation_on_screen: bool,
+    pub rotation: String,
+    /// 0 full, 1 relative, 2 no path.
+    pub path_type: u8,
+    pub ignore_units: bool,
+}
+
 /// The dialog's working copy.
 #[derive(Clone)]
 pub struct XrefAttachState {
@@ -141,6 +158,42 @@ impl XrefAttachState {
             details: false,
             preview: None,
         }
+    }
+
+    pub fn defaults(&self) -> XrefAttachDefaults {
+        XrefAttachDefaults {
+            overlay: self.overlay,
+            insert_on_screen: self.insert_on_screen,
+            insert: self.insert.clone(),
+            scale_on_screen: self.scale_on_screen,
+            scale: self.scale.clone(),
+            uniform: self.uniform,
+            rotation_on_screen: self.rotation_on_screen,
+            rotation: self.rotation.clone(),
+            path_type: match self.path_type.0 {
+                Pathtype::Full => 0,
+                Pathtype::Relative => 1,
+                Pathtype::None => 2,
+            },
+            ignore_units: self.ignore_units,
+        }
+    }
+
+    pub fn apply_defaults(&mut self, d: &XrefAttachDefaults) {
+        self.overlay = d.overlay;
+        self.insert_on_screen = d.insert_on_screen;
+        self.insert = d.insert.clone();
+        self.scale_on_screen = d.scale_on_screen;
+        self.scale = d.scale.clone();
+        self.uniform = d.uniform;
+        self.rotation_on_screen = d.rotation_on_screen;
+        self.rotation = d.rotation.clone();
+        self.path_type = PathTypeChoice(match d.path_type {
+            0 => Pathtype::Full,
+            2 => Pathtype::None,
+            _ => Pathtype::Relative,
+        });
+        self.ignore_units = d.ignore_units;
     }
 
     /// Parsed X/Y/Z scale; a uniform scale takes X for all three.

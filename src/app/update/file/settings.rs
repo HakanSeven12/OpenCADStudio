@@ -154,6 +154,7 @@ impl OpenCADStudio {
             block_recent: self.block_dialogs.block_palette.recent.clone(),
             block_favorites: self.block_dialogs.block_palette.favorites.clone(),
             block_libraries: self.block_dialogs.block_palette.libraries.clone(),
+            xref_attach: self.xref_ui.xref_attach_defaults.clone(),
             block_palette_view: self.block_dialogs.block_palette.view as u8,
             block_palette_tab: self.block_dialogs.block_palette.tab.index(),
             block_library_folder: self
@@ -422,6 +423,7 @@ impl OpenCADStudio {
         self.block_dialogs.block_palette.recent = s.block_recent.clone();
         self.block_dialogs.block_palette.favorites = s.block_favorites.clone();
         self.block_dialogs.block_palette.libraries = s.block_libraries.clone();
+        self.xref_ui.xref_attach_defaults = s.xref_attach.clone();
         self.block_dialogs.block_palette.view =
             crate::ui::window::block_palette::ViewMode::from_u8(s.block_palette_view);
         self.block_dialogs.block_palette.tab =
@@ -587,6 +589,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.model_lineweight_scale = self.prefs.lineweight_display_scale as f32 / 100.0;
         tab.scene.display_settings.line_smoothing = self.prefs.line_smoothing;
         tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
+        ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
         tab.scene.display_settings.selection_halo = f32::from(self.theme.model_space.selection_halo_width.clamp(1, 14));
@@ -1030,6 +1033,7 @@ impl OpenCADStudio {
         let paper_bg = self.theme.model_space.resolve_paper_bg();
         let desk_bg = self.theme.model_space.resolve_desk_bg();
         let sel_color = self.theme.model_space.resolve_selection_color();
+        ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
         let sel_effect = self.theme.model_space.selection_effect;
         let sel_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
         let sel_halo = f32::from(self.theme.model_space.selection_halo_width.clamp(1, 14));

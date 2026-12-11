@@ -15,8 +15,9 @@ use iced::{Background, Element, Length, Theme};
 use crate::ui::messages::ShortcutsPanelMsg;
 
 /// Which column of an alias row a text edit targets.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AliasField {
+    #[default]
     Alias,
     Command,
 }
@@ -362,6 +363,8 @@ pub enum AliasMsg {
     EditorImported(Option<Result<Vec<u8>, String>>),
     /// Search text: shows only the rows whose alias or command contains it.
     EditorFilter(String),
+    /// Sort the rows A to Z by this column (a column header was clicked).
+    EditorSort(AliasField),
     /// Live edit of the alias or command in row `idx`.
     EditorInput {
         idx: usize,
@@ -412,6 +415,8 @@ pub struct AliasEditor {
     pub alias_import_report: String,
     /// Search text; filters the displayed rows only.
     pub alias_filter: String,
+    /// The column the rows are sorted by, A to Z.
+    pub alias_sort: AliasField,
 }
 
 
@@ -440,6 +445,20 @@ pub enum AliasEffect {
 }
 
 impl AliasEditor {
+    /// Sort the rows A to Z by `alias_sort`, the other column breaking ties.
+    /// A draft row stays on top.
+    pub fn sort_rows(&mut self) {
+        let skip = usize::from(self.alias_pending_add).min(self.alias_editor_rows.len());
+        let by_command = self.alias_sort == AliasField::Command;
+        self.alias_editor_rows[skip..].sort_by(|a, b| {
+            if by_command {
+                (&a.1, &a.0).cmp(&(&b.1, &b.0))
+            } else {
+                a.cmp(b)
+            }
+        });
+    }
+
     /// Apply `msg` to the editor's working rows and confirmations; returns
     /// what the application has to do around them.
     pub fn update(&mut self, msg: AliasMsg) -> AliasEffect {
@@ -463,6 +482,11 @@ impl AliasEditor {
             }
             AliasMsg::EditorFilter(value) => {
                 self.alias_filter = value;
+                AliasEffect::None
+            }
+            AliasMsg::EditorSort(field) => {
+                self.alias_sort = field;
+                self.sort_rows();
                 AliasEffect::None
             }
             AliasMsg::EditorImport => AliasEffect::PickImport,
@@ -532,6 +556,24 @@ pub struct AliasView<'a> {
     pub import_report: &'a str,
     /// The rows differ from the aliases in use.
     pub dirty: bool,
+    /// The column the rows are sorted by.
+    pub sort: AliasField,
+}
+
+/// A column header: a click sorts the rows by it; the sorted one has an arrow.
+fn sort_head<'a>(label: String, field: AliasField, sorted: AliasField) -> Element<'a, Message> {
+    use crate::ui::style::panel_look as pl;
+    let mut content = row![text(label).size(13).color(pl::MUTED())]
+        .spacing(4)
+        .align_y(iced::Center);
+    if field == sorted {
+        content = content.push(crate::ui::icons::themed_arrow_up(10.0));
+    }
+    button(content)
+        .on_press(Message::Alias(AliasMsg::EditorSort(field)))
+        .padding(0)
+        .style(|_: &Theme, _| button::Style::default())
+        .into()
 }
 
 /// Rows of `rows` the search `filter` keeps (alias or command contains it);
@@ -638,8 +680,9 @@ pub fn page<'a>(view: &AliasView<'a>) -> Element<'a, Message> {
     .spacing(8)
     .align_y(iced::Center);
     let head = row![
-        container(pl::label(t!("Alias").into_owned())).width(Length::Fixed(164.0)),
-        pl::label(t!("Command").into_owned()),
+        container(sort_head(t!("Alias").into_owned(), AliasField::Alias, view.sort))
+            .width(Length::Fixed(164.0)),
+        sort_head(t!("Command").into_owned(), AliasField::Command, view.sort),
     ]
     .padding([0, 10]);
     let count = view.rows.iter().filter(|(a, c)| !a.trim().is_empty() && !c.trim().is_empty()).count();

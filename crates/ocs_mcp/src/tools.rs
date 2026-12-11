@@ -16,6 +16,7 @@ use crate::capture::{
 };
 use crate::capture_diff::{CompareCapturesOptions, compare_cached_captures};
 use crate::catalog::{EXECUTE_OPS, INSTRUCTIONS, READ_OPS, tool_definitions};
+use crate::config::McpConfig;
 use crate::error::CallError;
 use crate::guides::{guide_resource, guide_resources};
 use crate::mcp_ops::{MAX_BATCH_STEPS, validate_execute_request};
@@ -403,22 +404,33 @@ pub(crate) fn call_tool(
     pump: &mut CancelPump,
     mcp_id: Option<&Value>,
 ) -> Result<Value, CallError> {
-    call_tool_for("stdio", name, arguments, clients, resources, pump, mcp_id)
+    call_tool_for(
+        "stdio",
+        name,
+        arguments,
+        clients,
+        resources,
+        &McpConfig::snapshot(),
+        pump,
+        mcp_id,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn call_tool_for(
     client_id: &str,
     name: &str,
     arguments: &Value,
     clients: &mut HashMap<String, GuiClient>,
     resources: &mut ResourceStore,
+    config: &McpConfig,
     pump: &mut CancelPump,
     mcp_id: Option<&Value>,
 ) -> Result<Value, CallError> {
     match name {
         "ocs_sessions" => {
             let launch = arguments["launch_if_none"].as_bool().unwrap_or(true);
-            let listed = sessions(launch).map_err(CallError::Infra)?;
+            let listed = sessions(launch, config).map_err(CallError::Infra)?;
             refresh_client_states(clients);
             Ok(Value::Array(listed))
         }
@@ -500,7 +512,7 @@ pub(crate) fn call_tool_for(
                 }
                 return Ok(response);
             }
-            let session_id = resolve_intent_session(arguments, clients)?;
+            let session_id = resolve_intent_session(arguments, clients, config)?;
             let session_id = session_id.as_str();
             if op == "batch_result" {
                 let request_id = required_string(&arguments["parameters"], "request_id")?;
@@ -531,7 +543,7 @@ pub(crate) fn call_tool_for(
                 .unwrap_or_default();
             request.insert("op".into(), Value::String(op.into()));
             let gui = client(clients, session_id)?;
-            gui.guard(&mut request, pump)?;
+            gui.guard(&config.managed, &mut request, pump)?;
             let response = gui.request(Value::Object(request), 30.0, pump, mcp_id)?;
             if matches!(op, "hello" | "capabilities") {
                 Ok(with_bridge_identity(response))
@@ -540,7 +552,7 @@ pub(crate) fn call_tool_for(
             }
         }
         "ocs_execute" => {
-            let session_id = resolve_intent_session(arguments, clients)?;
+            let session_id = resolve_intent_session(arguments, clients, config)?;
             let session_id = session_id.as_str();
             let mut request = arguments["request"]
                 .as_object()
@@ -558,10 +570,9 @@ pub(crate) fn call_tool_for(
             if op == "batch" {
                 // Managed mode confines a file of steps before the adapter
                 // reads it; the steps are checked one by one as they run.
-                let mode = crate::mcp_managed::Mode::from_env();
-                if mode.managed() {
+                if config.managed.managed() {
                     let object = request.as_object_mut().expect("request is an object");
-                    crate::mcp_managed::confine_field(&mode, object, "steps_file")
+                    crate::mcp_managed::confine_field(&config.managed, object, "steps_file")
                         .map_err(|error| CallError::Tool(format!("managed mode: {error}")))?;
                 }
                 hydrate_batch_steps_file(&mut request).map_err(CallError::Tool)?;
@@ -571,9 +582,13 @@ pub(crate) fn call_tool_for(
             let wait = arguments["wait_seconds"].as_f64().unwrap_or(30.0);
             let detail = arguments["response_detail"].as_str().unwrap_or("compact");
             let gui = client(clients, session_id)?;
-            gui.guard(request.as_object_mut().expect("request is an object"), pump)?;
+            gui.guard(
+                &config.managed,
+                request.as_object_mut().expect("request is an object"),
+                pump,
+            )?;
             let mut response = if is_batch {
-                gui.execute_batch(client_id, request, wait, pump, mcp_id)?
+                gui.execute_batch(&config.managed, client_id, request, wait, pump, mcp_id)?
             } else {
                 gui.request(request, wait, pump, mcp_id)?
             };
@@ -592,7 +607,7 @@ pub(crate) fn call_tool_for(
             }
         }
         "ocs_capture" => {
-            let session_id = resolve_intent_session(arguments, clients)?;
+            let session_id = resolve_intent_session(arguments, clients, config)?;
             let session_id = session_id.as_str();
             let path = private_capture_dir()?.join(format!("ocs-capture-{}.png", random_id()?));
             let _capture_guard = TempCaptureFile(path.clone());
@@ -913,13 +928,22 @@ pub(crate) fn call_tool_for(
                 // Backstop: the dispatcher rejects unknown names first with -32602.
                 return Err(CallError::Tool(format!("Unknown tool: {name}")));
             };
-            let normalized = normalize_intent_arguments(name, arguments, clients)?;
+            let normalized = normalize_intent_arguments(name, arguments, clients, config)?;
             let session_id = normalized["ocs_session_id"]
                 .as_str()
                 .ok_or_else(|| CallError::Tool("missing normalized ocs_session_id".to_string()))?;
             let (facade, facade_arguments) =
                 crate::mcp_intent::facade_arguments(descriptor, &normalized, session_id, None);
-            call_tool_for(client_id, facade, &facade_arguments, clients, resources, pump, mcp_id)
+            call_tool_for(
+                client_id,
+                facade,
+                &facade_arguments,
+                clients,
+                resources,
+                config,
+                pump,
+                mcp_id,
+            )
         }
     }
 }

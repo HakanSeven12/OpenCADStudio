@@ -1087,6 +1087,8 @@ common =
     .middleleft = Orta sol
     .middleright = Orta sağ
     .mid-between-2-points-m2p = 2 Nokta Arasındaki Orta Nokta (M2P)
+    .temporary-track-point-tt = Geçici izleme noktası (TT)
+    .tracking-tk = İzleme (TK)
     .midpoint = Orta Nokta
     .mtp-needs-an-active-point-prompt = MTP için etkin bir nokta istemi gerekir.
     .miles = Mil
@@ -2041,6 +2043,7 @@ common =
     .window-selection-color = { common.selection }: { common.window }: { common.color }
     .crossing-selection-color = { common.selection }: { common.crossing }: { common.color }
     .selection-highlight-color = { common.selection }: { common.highlight }: { common.color }
+    .hover-highlight-color = { common.hover }: { common.highlight }: { common.color }
     .selection-highlight-opacity = Selection highlight opacity
     .selection-highlight-extra-width = Selection highlight extra width
     .selection-halo-width = Selection halo width
@@ -12337,6 +12340,24 @@ parcel-cmd =
     .style-win-preview-type = Önizleme türü
     .style-win-detail-hint = Büyüteç düğmesi Stil Ayrıntısı penceresini açar.
     .style-win-fields-hint = Özellik alanları (+ ekler)
+    .style-win-desc-name = Stilin çizimdeki listelerde görünen adı.
+    .style-win-desc-description = Stille birlikte saklanan serbest notlar.
+    .style-win-desc-created-by = Stili oluşturan kullanıcı.
+    .style-win-desc-created = Stilin oluşturulduğu tarih ve saat.
+    .style-win-desc-modified-by = Stili en son değiştiren kullanıcı.
+    .style-win-desc-modified = Stilin en son değiştirildiği tarih ve saat.
+    .style-win-desc-observe = Alan dolgusunun yalnız parsel sınırı boyunca bir şeride çizilip çizilmeyeceği.
+    .style-win-desc-fill-distance = Sınır boyunca dolgulanan şeridin çizim birimindeki genişliği.
+    .style-win-desc-template = Bu stildeki yeni parsellerin adını oluşturan özellik alanları ve metin.
+    .style-win-desc-leader-stops = İşaretleyiciyi gösteren kılavuzun merkezde değil kenarında bitip bitmeyeceği.
+    .style-win-desc-rotation = İşaretleyicinin dik konumundan döndürüldüğü açı.
+    .style-win-desc-pdmode = Özel işaretleyicinin nokta görünüm kodu: simgesi, daire için +32, kare için +64.
+    .style-win-desc-size = İşaretleyicinin çizim birimindeki boyutu.
+    .style-win-desc-size-type = Boyutun neye göre ölçüldüğü: çizim ölçeği, ekran payı, mutlak birim veya sabit ölçek.
+    .style-win-desc-type = İşaretleyiciyi neyin çizdiği: nokta, özel işaretleyici, blok veya dikey çizgi.
+    .style-win-desc-fixed-scale = Boyut türü sabit ölçek olduğunda kullanılan X, Y ve Z çarpanları.
+    .style-win-desc-orientation = İşaretleyicinin dünya koordinatlarına göre mi durduğu, görünüşle mi döndüğü.
+    .style-win-desc-block = İşaretleyici türü blok olduğunda çizilen blok.
     .marker-sum-wcs = Dünya Koordinat Sistemi
     .marker-style-custom = Özel işaretleyici
     .marker-style-custom-style = Özel işaretleyici stili
@@ -12392,6 +12413,7 @@ parcel-cmd =
     .parcel-expects-point-last-pick = Bir nokta veya Son/Seç] bekleniyor:
     .parcel-expects-point-last-filter = Bir nokta veya Son/Süzgeç bekleniyor
     .parcel-no-solution-found = Çözüm bulunamadı.
+    .parcel-frontage-too-short = Seçilen uzaklık en küçük cephe olan __ocs_fmt_0__ değerinden küçük.
     .parcel-unable-to-delete-pi = PI silinemedi.
     .parcel-parcel-has-no-site = Parselin sitesi yok.
 
@@ -12444,3 +12466,26 @@ ifc-xref =
     .next-source-details = Source inspected for the next reload
     .diagnostics-truncated = Additional diagnostic details were omitted to keep the saved report bounded.
     .snap-advice = Automatic following supports endpoint and midpoint snaps. Other snaps may need reassociation after reloading.
+
+bscale =
+    .mode = Ölçekleme türünü belirtin [Mutlak (son değer)/Göreli (çarpan)] <Mutlak>:
+    .uniform = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } X ölçeği veya [XYZ] <1>:
+    .x = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } X ölçeği <1>:
+    .y = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } Y ölçeği <X ölçeğini kullan>:
+    .z = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } Z ölçeği <X ölçeğini kullan>:
+    .invalid-keyword = Geçersiz seçenek anahtar sözcüğü.
+    .nonzero = Değer sıfırdan farklı olmalı.
+    .number = Bir sayı veya seçenek anahtar sözcüğü gerekli.
+    .changed = { $count } blok referansı değişti

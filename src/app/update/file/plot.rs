@@ -3751,6 +3751,10 @@ impl OpenCADStudio {
             .set_layout_plot_settings(layout_name, &ps)
         {
             self.tabs[i].dirty = true;
+            // A page set on a never-opened layout opens it, as PAGESETUP does.
+            if self.tabs[i].scene.layout_setup.unopened_layouts.remove(layout_name) {
+                self.tabs[i].scene.initialize_layout_default_viewport(layout_name);
+            }
 
             if self.tabs[i].scene.session.current_layout == layout_name {
                 self.tabs[i].scene.bump_geometry_no_blocks();

@@ -324,10 +324,10 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMTED", "DIMTEDIT"]
 });
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMTEDIT", "DIMTED"],
-    start: || Box::new(DimTeditCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["DIMTEDIT", "DIMTED"],
+    || Box::new(DimTeditCommand::new())
+));
 
 #[cfg(test)]
 mod typed_unit_tests {

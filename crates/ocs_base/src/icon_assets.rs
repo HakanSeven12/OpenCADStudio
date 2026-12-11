@@ -233,6 +233,13 @@ pub fn from_icon() -> &'static [u8] {
 </svg>"##
 }
 
+/// Dashed tracking path through two points for the TRACKING point modifier.
+pub fn tracking_icon() -> &'static [u8] {
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#B4B6B9" stroke-width="1.5">
+<path d="M5 19V5h14" stroke-dasharray="2.5 2"/><path d="M3 17l4 4M7 17l-4 4M17 3l4 4M21 3l-4 4"/>
+</svg>"##
+}
+
 pub fn undo_icon() -> &'static [u8] {
     UNDO
 }

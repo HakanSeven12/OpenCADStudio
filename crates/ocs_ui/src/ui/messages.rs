@@ -1215,6 +1215,8 @@ pub enum SelectionMsg {
     CrossingColorChanged(u8),
     /// Change Selection Highlight color ACI index (0 = Theme Primary, 1..=255 = ACI).
     HighlightColorChanged(u8),
+    /// Change the hover (rollover) highlight color ACI index (0 = default orange).
+    HoverColorChanged(u8),
     /// Toggle the solid selection highlight (SELECTIONEFFECT).
     EffectToggled(bool),
     /// Toggle rollover preview while no command is running (SELECTIONPREVIEW bit 1).
@@ -1437,6 +1439,10 @@ pub enum SnapMsg {
     /// the active point prompt.
     OverrideMtp,
     OverrideFrom,
+    /// Tracking (TK) from the snap menu: a chain of tracked points.
+    OverrideTracking,
+    /// Temporary track point (TT) from the snap menu.
+    OverrideTemporaryTracking,
     /// Snap Overrides ▸ None: the next pick ignores object snaps.
     OverrideNone,
     /// Close the one-shot snap override menu without picking.

@@ -288,7 +288,6 @@ mod tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["DIMJOGLINE"],
-    start: || Box::new(DimJogLineCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["DIMJOGLINE"], || {
+    Box::new(DimJogLineCommand::new())
+}));

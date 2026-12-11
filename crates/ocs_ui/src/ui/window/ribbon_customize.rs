@@ -752,10 +752,11 @@ fn delete_popup<'a>(
 /// alias offers the command it stands for), cut to a few rows.
 pub fn suggestions(
     typed: &str,
+    names: &[&str],
     dynamic: &[String],
     aliases: &rustc_hash::FxHashMap<String, String>,
 ) -> Vec<String> {
-    let mut found = crate::ui::command_line::ranked_matches(typed, dynamic, aliases);
+    let mut found = crate::ui::command_line::ranked_matches(typed, names, dynamic, aliases);
     found.truncate(SUGGESTION_ROWS);
     found
 }

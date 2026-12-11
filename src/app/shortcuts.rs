@@ -633,6 +633,7 @@ mod suggestion_tests {
     fn offered(app: &OpenCADStudio, typed: &str) -> Vec<String> {
         suggestions(
             typed,
+            app.command_line.command_names,
             &app.command_line.dynamic_commands,
             &app.command_aliases,
         )
@@ -661,6 +662,7 @@ mod suggestion_tests {
         // A name nothing else contains has nothing left to offer.
         let only = crate::ui::command_line::ranked_matches(
             "LINETYPE",
+            app.command_line.command_names,
             &app.command_line.dynamic_commands,
             &app.command_aliases,
         );

@@ -767,10 +767,9 @@ mod tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["LENGTHEN"],
-    start: || Box::new(LengthenCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["LENGTHEN"], || {
+    Box::new(LengthenCommand::new())
+}));
 
 #[cfg(test)]
 mod typed_unit_tests {

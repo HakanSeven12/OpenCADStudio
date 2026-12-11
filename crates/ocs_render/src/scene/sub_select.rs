@@ -212,7 +212,7 @@ impl Scene {
     /// The `part` of `handle` nearest `point` (a surface point for a solid),
     /// as a hover halo: what a part-picking command is about to take.
     pub fn part_hover_halo(&mut self, handle: Handle, point: DVec3, part: PartPick) -> Vec<crate::scene::WireModel> {
-        self.part_halo(handle, point, part, crate::scene::WireModel::HOVER)
+        self.part_halo(handle, point, part, crate::scene::WireModel::hover())
     }
 
     /// How near an edge, in world units, a pick takes the edge.

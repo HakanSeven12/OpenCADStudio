@@ -16,7 +16,7 @@
 #![allow(unused_imports)]
 
 pub use crate::agent_sync::sync_agent_tool_schemas;
-pub use crate::bridge::{set_headless, set_headless_read_only};
+pub use crate::config::{set_headless, set_headless_read_only};
 pub use crate::catalog::{INSTRUCTIONS, tool_definitions};
 pub use crate::server::run;
 
@@ -47,7 +47,7 @@ pub(crate) use crate::platform::pid_alive;
 #[cfg(test)]
 pub(crate) use crate::bridge::{
     BatchExecution, Descriptor, MAX_REQUEST, MAX_RESPONSE, adopt_refreshed_state,
-    batch_result, cached_batch_result, claim_pid_alive, exchange, headless,
+    batch_result, cached_batch_result, claim_pid_alive, exchange,
     hydrate_batch_steps_file, insert_default, launch_args, log_file, now_unix_secs,
     read_startup_lock_at, refresh_client_states, release_startup_lock,
     resolve_batch_step, resolve_intent_session, select_session_candidate, sessions,
@@ -62,6 +62,7 @@ pub(crate) use crate::capture::{
     spatial_world_bounds,
 };
 #[cfg(test)]
+pub(crate) use crate::config::McpConfig;
 pub(crate) use crate::capture_diff::{
     CompareCapturesOptions, compare_cached_captures, decode_cached_rgba,
 };
@@ -96,8 +97,8 @@ pub(crate) use crate::protocol::{
 pub(crate) use crate::protocol::handle_message;
 #[cfg(test)]
 pub(crate) use crate::pump::{
-    CancelPump, PumpEvent, interactive_timeout, is_cancel_for, mcp_key, wait_deadline,
-    write_stdout_line,
+    CancelPump, NotificationHub, PumpEvent, interactive_timeout, is_cancel_for, mcp_key,
+    wait_deadline, write_stdout_line,
 };
 #[cfg(test)]
 pub(crate) use crate::resources::{
@@ -128,6 +129,8 @@ mod tests {
             rx,
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
+            hub: NotificationHub::new(),
+            expired_clients: crate::pump::expired_clients_queue(),
         }
     }
 
@@ -577,12 +580,13 @@ mod tests {
             batches: VecDeque::new(),
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
+            conn: None,
         };
         let mut clients = HashMap::new();
         clients.insert("session-1".into(), client("session-1"));
 
         let normalized =
-            normalize_intent_arguments("ocs_run", &json!({"command":"LINE"}), &clients).unwrap();
+            normalize_intent_arguments("ocs_run", &json!({"command":"LINE"}), &clients, &McpConfig::snapshot()).unwrap();
         assert_eq!(normalized["ocs_session_id"], "session-1");
         let request_id = normalized["request_id"].as_str().unwrap();
         let descriptor = crate::mcp_intent::find_descriptor("ocs_run").unwrap();
@@ -600,7 +604,7 @@ mod tests {
             &json!({"status":"running","request_id":request_id}),
         );
         clients.insert("session-2".into(), client("session-2"));
-        let mut poll = normalize_intent_arguments("ocs_run", &retained, &clients).unwrap();
+        let mut poll = normalize_intent_arguments("ocs_run", &retained, &clients, &McpConfig::snapshot()).unwrap();
         poll["wait_seconds"] = json!(0);
         let (_, polled) = crate::mcp_intent::facade_arguments(
             descriptor,
@@ -840,6 +844,28 @@ mod tests {
     }
 
     #[test]
+    fn outbox_routes_http_notifications_to_the_hub() {
+        let hub = NotificationHub::new();
+        let (_stream_id, events) = hub.register("http-1");
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let mut pump = CancelPump {
+            rx,
+            backlog: VecDeque::new(),
+            outbox: VecDeque::new(),
+            hub: hub.clone(),
+            expired_clients: crate::pump::expired_clients_queue(),
+        };
+        pump.notify("http-1", json!({"n": 1}));
+        pump.notify("stdio", json!({"n": 2}));
+        assert_eq!(pump.drain_outbox(), vec![json!({"n": 2})]);
+        let (id, value) = events.recv().unwrap();
+        assert_eq!(id, 1);
+        assert_eq!(value, json!({"n": 1}));
+        assert_eq!(hub.replay("http-1", 0), vec![(1, json!({"n": 1}))]);
+        assert!(hub.replay("http-1", 1).is_empty());
+    }
+
+    #[test]
     fn outbox_drains_stdio_notifications_and_drops_http_ones() {
         let mut pump = detached_pump();
         pump.notify("stdio", json!({"n": 1}));
@@ -879,6 +905,7 @@ mod tests {
                 batches: VecDeque::new(),
                 inflight: HashMap::new(),
                 dismissed: VecDeque::new(),
+                conn: None,
             },
         );
         let mut task = stub_task("t-progress");
@@ -894,6 +921,7 @@ mod tests {
             &mut task,
             &mut clients,
             &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
             &mut pump,
         );
         assert_eq!(polled["status"], "working");
@@ -917,6 +945,7 @@ mod tests {
         )
         .unwrap();
         assert!(initialized["result"]["capabilities"]["logging"].is_object());
+        assert!(initialized["result"]["capabilities"]["completions"].is_object());
 
         let discovered = handle_message(
             json!({"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}),
@@ -927,6 +956,7 @@ mod tests {
         )
         .unwrap();
         assert!(discovered["result"]["capabilities"]["logging"].is_object());
+        assert!(discovered["result"]["capabilities"]["completions"].is_object());
 
         let shaped = log_notification("error", "boom");
         assert_eq!(shaped["method"], "notifications/message");
@@ -940,6 +970,8 @@ mod tests {
             rx,
             backlog: VecDeque::new(),
             outbox: VecDeque::new(),
+            hub: NotificationHub::new(),
+            expired_clients: crate::pump::expired_clients_queue(),
         };
         tx.send(Err("boom".to_string())).unwrap();
         assert!(pump.next().is_none());
@@ -948,6 +980,130 @@ mod tests {
         assert_eq!(drained[0]["method"], "notifications/message");
         assert_eq!(drained[0]["params"]["level"], "error");
         assert!(drained[0]["params"]["data"].as_str().unwrap().contains("boom"));
+    }
+
+    #[test]
+    fn server_evicts_an_expired_clients_state() {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let mut server = Server::new(
+            rx,
+            NotificationHub::new(),
+            McpConfig::snapshot(),
+            crate::pump::expired_clients_queue(),
+        );
+        server.tasks.insert_for("http-1", stub_task("t1"));
+        server.tasks.insert_for("stdio", stub_task("t2"));
+        server
+            .resources
+            .for_client("http-1")
+            .insert("s1", "h1", "eA==".into(), 2, json!({}));
+        server
+            .resources
+            .for_client("stdio")
+            .insert("s1", "h2", "eA==".into(), 2, json!({}));
+        server.pump.notify("http-1", json!({"n": 1}));
+        server.pump.notify("stdio", json!({"n": 2}));
+
+        server.evict_client("http-1");
+
+        assert!(server.tasks.get_mut_for("http-1", "t1").is_none());
+        assert!(server.tasks.get_mut_for("stdio", "t2").is_some());
+        assert!(server.resources.of_client("http-1").is_none());
+        assert!(server.resources.of_client("stdio").is_some());
+        assert_eq!(server.pump.drain_outbox(), vec![json!({"n": 2})]);
+    }
+
+    #[test]
+    fn gui_client_reuses_one_connection_across_requests() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = accepted_tx.send(());
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                stream
+                    .write_all(b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":1}}\n")
+                    .unwrap();
+            }
+        });
+        let mut gui = GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        for _ in 0..2 {
+            let reply = gui
+                .request(json!({"op": "state"}), 0.0, &mut detached_pump(), None)
+                .unwrap();
+            assert_eq!(reply["status"], "completed");
+        }
+        // One accepted connection served both requests.
+        accepted_rx.recv().unwrap();
+        assert!(accepted_rx.try_recv().is_err());
+        drop(gui);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn gui_client_reconnects_when_the_editor_closes_the_connection() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            // Each connection answers exactly one request, then closes —
+            // the pre-persistence editor shape.
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = accepted_tx.send(());
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                stream
+                    .write_all(b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":1}}\n")
+                    .unwrap();
+            }
+        });
+        let mut gui = GuiClient {
+            descriptor: Descriptor {
+                session_id: "s1".into(),
+                port,
+                token: "t".into(),
+                pid: None,
+            },
+            state: json!({}),
+            client_id: "test".into(),
+            batches: VecDeque::new(),
+            inflight: HashMap::new(),
+            dismissed: VecDeque::new(),
+            conn: None,
+        };
+        for _ in 0..2 {
+            let reply = gui
+                .request(json!({"op": "state"}), 0.0, &mut detached_pump(), None)
+                .unwrap();
+            assert_eq!(reply["status"], "completed");
+        }
+        assert!(accepted_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert!(accepted_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        drop(gui);
+        server.join().unwrap();
     }
 
     fn modern_params() -> Value {
@@ -1021,6 +1177,7 @@ mod tests {
             &mut task,
             &mut HashMap::new(),
             &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
             &mut detached_pump(),
         );
         assert_eq!(failed["status"], "failed");
@@ -1102,12 +1259,21 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            stream
-                .write_all(b"{\"ok\":true,\"status\":\"completed\",\"request_id\":\"r1\",\"result\":{\"handles\":[\"2A\"]},\"state\":{\"document_id\":1,\"revision\":2}}\n")
-                .unwrap();
-            line
+            let mut lines = Vec::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                let reply = if line.contains(r#""query""#) {
+                    b"{\"ok\":true,\"status\":\"completed\",\"entities\":[{\"handle\":\"2A\",\"type\":\"Line\"}]}\n".as_slice()
+                } else {
+                    b"{\"ok\":true,\"status\":\"completed\",\"request_id\":\"r1\",\"result\":{\"handles\":[\"2A\"]},\"changes\":[{\"handle\":\"2A\"}],\"state\":{\"document_id\":1,\"revision\":2,\"huge\":\"x\"}}\n".as_slice()
+                };
+                stream.write_all(reply).unwrap();
+                lines.push(line);
+            }
+            lines
         });
         let mut clients = HashMap::new();
         clients.insert(
@@ -1124,6 +1290,7 @@ mod tests {
                 batches: VecDeque::new(),
                 inflight: HashMap::new(),
                 dismissed: VecDeque::new(),
+                conn: None,
             },
         );
         let mut task = stub_task("t-fast");
@@ -1138,6 +1305,7 @@ mod tests {
             &mut task,
             &mut clients,
             &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
             &mut detached_pump(),
         );
         assert_eq!(polled["status"], "completed");
@@ -1145,7 +1313,40 @@ mod tests {
             task.result.as_ref().unwrap()["structuredContent"]["result"]["handles"],
             json!(["2A"])
         );
-        let sent: Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        // Shaping ran: the compact default stripped the state's
+        // non-whitelisted keys from the stored result.
+        let stored = task.result.as_ref().unwrap();
+        assert_eq!(stored["structuredContent"]["state"]["document_id"], 1);
+        assert!(stored["structuredContent"]["state"].get("huge").is_none());
+
+        // A changed_entities task gets its geometry fetched at finish,
+        // exactly like an immediate completion would.
+        let mut task2 = stub_task("t-fast-2");
+        task2.name = "ocs_execute".into();
+        task2.arguments = json!({
+            "ocs_session_id": "s1",
+            "response_detail": "changed_entities",
+            "request": {"op": "run", "request_id": "r1", "document_id": 1, "cmd": "LINE 0,0 1,1"},
+        });
+        let polled2 = poll_task(
+            "stdio",
+            &mut task2,
+            &mut clients,
+            &mut ResourceStore::default(),
+            &McpConfig::snapshot(),
+            &mut detached_pump(),
+        );
+        assert_eq!(polled2["status"], "completed");
+        let stored2 = task2.result.as_ref().unwrap();
+        assert_eq!(
+            stored2["structuredContent"]["changed_entities"],
+            json!([{"handle": "2A", "type": "Line"}])
+        );
+        assert!(stored2["structuredContent"]["state"].get("huge").is_none());
+
+        drop(clients);
+        let sent_lines = server.join().unwrap();
+        let sent: Value = serde_json::from_str(&sent_lines[0]).unwrap();
         assert_eq!(sent["op"], "operation", "poll must not re-issue the run");
         assert_eq!(sent["request_id"], "r1");
         assert_eq!(sent["document_id"], 1);
@@ -1239,7 +1440,7 @@ mod tests {
         assert_eq!(guides["result"]["completion"]["hasMore"], false);
 
         let names = complete(json!({
-            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "name"},
+            "ref": {"type": "ref/prompt", "name": "workflow"},
             "argument": {"name": "name", "value": "arch"},
         }));
         assert_eq!(
@@ -1247,8 +1448,10 @@ mod tests {
             json!(["architecture"])
         );
 
+        // Standard shape only (no ref.argumentName): the argument being
+        // completed is named by argument.name.
         let free_text = complete(json!({
-            "ref": {"type": "ref/prompt", "name": "workflow", "argumentName": "focus"},
+            "ref": {"type": "ref/prompt", "name": "workflow"},
             "argument": {"name": "focus", "value": ""},
         }));
         assert_eq!(free_text["result"]["completion"]["total"], 0);
@@ -2479,6 +2682,7 @@ mod tests {
             client_id: "test".into(),
             inflight: HashMap::new(),
             dismissed: VecDeque::new(),
+            conn: None,
             batches: VecDeque::from([BatchExecution {
                 client: "stdio".into(),
                 id: "binding-test".into(),
@@ -2494,13 +2698,13 @@ mod tests {
             }]),
         };
         let failed = client
-            .execute_batch("stdio", request.clone(), 0.0, &mut detached_pump(), None)
+            .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request.clone(), 0.0, &mut detached_pump(), None)
             .unwrap();
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["results"][1]["code"], "invalid_batch_binding");
         assert_eq!(
             client
-                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
+                .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             failed
         );
@@ -2615,6 +2819,7 @@ mod tests {
                 batches: VecDeque::new(),
                 inflight: HashMap::new(),
                 dismissed: VecDeque::new(),
+                conn: None,
             },
         );
         clients.get_mut("s1").unwrap().batches.push_back(batch);
@@ -2667,7 +2872,7 @@ mod tests {
             clients
                 .get_mut("s1")
                 .unwrap()
-                .execute_batch("stdio", request, 0.0, &mut detached_pump(), None)
+                .execute_batch(&crate::mcp_managed::Mode::Free, "stdio", request, 0.0, &mut detached_pump(), None)
                 .unwrap(),
             full
         );
@@ -3297,7 +3502,7 @@ mod dispatcher_tests {
     #[test]
     fn a_wait_serves_ping_and_keeps_the_rest_in_order() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new() };
+        let mut pump = CancelPump { rx, backlog: VecDeque::new(), outbox: VecDeque::new(), hub: NotificationHub::new(), expired_clients: crate::pump::expired_clients_queue() };
         let (reply, answered) = std::sync::mpsc::channel();
         tx.send(Ok(Inbound {
             line: r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.into(),

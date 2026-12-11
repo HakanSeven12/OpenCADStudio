@@ -3486,13 +3486,16 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 // Where it was dropped, held where its bar was pressed.
                 let kept = app.dock_ui.dock.detached[&PanelId::QuickCalc];
                 let s = PALLET_WINDOW_SCALE;
-                assert_eq!(
-                    (kept.x, kept.y),
-                    (
-                        PALLET_WINDOW_AT.x + (to.x - BAR_GRAB.x) * s,
-                        PALLET_WINDOW_AT.y + (to.y - BAR_GRAB.y) * s
-                    ),
-                    "{case}"
+                let expected = (
+                    PALLET_WINDOW_AT.x + (to.x - BAR_GRAB.x) * s,
+                    PALLET_WINDOW_AT.y + (to.y - BAR_GRAB.y) * s,
+                );
+                // Logical and physical pixels round-trip through the scale,
+                // which is not exact in f32 on every platform.
+                assert!(
+                    (kept.x - expected.0).abs() < 1e-3 && (kept.y - expected.1).abs() < 1e-3,
+                    "{case}: {:?} != {expected:?}",
+                    (kept.x, kept.y)
                 );
                 continue;
             }

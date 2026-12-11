@@ -291,10 +291,16 @@ impl OpenCADStudio {
 
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["POINTCLOUDSTYLIZE"],
-    start: || Box::new(crate::modules::draw::select::SelectObjectsCommand::with_prompt("POINTCLOUDSTYLIZE", "_PCSTYLIZE", "Select point cloud objects:")),
-});
+inventory::submit!(crate::command::CommandStart::new(
+    &["POINTCLOUDSTYLIZE"],
+    || Box::new(
+        crate::modules::draw::select::SelectObjectsCommand::with_prompt(
+            "POINTCLOUDSTYLIZE",
+            "_PCSTYLIZE",
+            "Select point cloud objects:"
+        )
+    )
+));
 
 fn start_pdfulmono(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let on = !app
@@ -305,10 +311,10 @@ fn start_pdfulmono(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PDFULMONO"],
-    start: start_pdfulmono,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PDFULMONO"],
+    start_pdfulmono
+));
 
 fn start_pdfulshow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let on = !app
@@ -319,10 +325,10 @@ fn start_pdfulshow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PDFULSHOW"],
-    start: start_pdfulshow,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PDFULSHOW"],
+    start_pdfulshow
+));
 
 /// Enable Snap switches PDFOSNAP, DWFOSNAP or DGNOSNAP.
 fn start_pdfulsnap(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -337,10 +343,10 @@ fn start_pdfulsnap(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PDFULSNAP"],
-    start: start_pdfulsnap,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PDFULSNAP"],
+    start_pdfulsnap
+));
 
 /// External Reference tab: the selected xrefs.
 fn start_xrefedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -358,10 +364,10 @@ fn start_xrefedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.dispatch_command(command))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_XREFEDIT", "_XREFOPEN"],
-    start: start_xrefedit,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_XREFEDIT", "_XREFOPEN"],
+    start_xrefedit
+));
 
 fn start_xrefclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::command::CadCommand;
@@ -387,10 +393,10 @@ fn start_xrefclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_XREFCLIP"],
-    start: start_xrefclip,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_XREFCLIP"],
+    start_xrefclip
+));
 
 fn start_xrefunclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let inserts = app.selected_xrefs(i);
@@ -404,10 +410,10 @@ fn start_xrefunclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_XREFUNCLIP"],
-    start: start_xrefunclip,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_XREFUNCLIP"],
+    start_xrefunclip
+));
 
 /// The chosen objects' point clouds, then the option.
 fn start_pcstylize(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -430,10 +436,10 @@ fn start_pcstylize(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PCSTYLIZE"],
-    start: start_pcstylize,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCSTYLIZE"],
+    start_pcstylize
+));
 
 fn start_pccropshow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let on = !app
@@ -446,10 +452,10 @@ fn start_pccropshow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PCCROPSHOW"],
-    start: start_pccropshow,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCCROPSHOW"],
+    start_pccropshow
+));
 
 /// The Point Cloud Manager docks on the right like External
 /// References and opens expanded.
@@ -461,10 +467,10 @@ fn start_pointcloudmanager(app: &mut OpenCADStudio, command_text: &str, _i: usiz
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["POINTCLOUDMANAGER"],
-    start: start_pointcloudmanager,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["POINTCLOUDMANAGER"],
+    start_pointcloudmanager
+));
 
 fn start_pointcloudmanagerclose(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.palettes.pc_manager.show = false;
@@ -472,10 +478,10 @@ fn start_pointcloudmanagerclose(app: &mut OpenCADStudio, command_text: &str, _i:
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["POINTCLOUDMANAGERCLOSE"],
-    start: start_pointcloudmanagerclose,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["POINTCLOUDMANAGERCLOSE"],
+    start_pointcloudmanagerclose
+));
 
 fn start_pdfulunclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.edit_selected_underlays(i, "PDFCLIP", |u| {
@@ -486,10 +492,10 @@ fn start_pdfulunclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PDFULUNCLIP"],
-    start: start_pdfulunclip,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PDFULUNCLIP"],
+    start_pdfulunclip
+));
 
 fn start_pdfulclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::command::CadCommand;
@@ -511,10 +517,10 @@ fn start_pdfulclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PDFULCLIP"],
-    start: start_pdfulclip,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PDFULCLIP"],
+    start_pdfulclip
+));
 
 fn start_pdfulimport(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::command::CadCommand;
@@ -528,10 +534,10 @@ fn start_pdfulimport(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PDFULIMPORT"],
-    start: start_pdfulimport,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PDFULIMPORT"],
+    start_pdfulimport
+));
 
 fn start_pcstylizeapply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let c = command_text;
@@ -579,10 +585,10 @@ fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PCCROPRECT", "_PCCROPPOLY", "_PCCROPCIRC"],
-    start: start_pccroprect,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCCROPRECT", "_PCCROPPOLY", "_PCCROPCIRC"],
+    start_pccroprect
+));
 
 fn start_pccropinvert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
@@ -593,10 +599,10 @@ fn start_pccropinvert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PCCROPINVERT"],
-    start: start_pccropinvert,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCCROPINVERT"],
+    start_pccropinvert
+));
 
 fn start_pcuncrop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app
@@ -604,7 +610,7 @@ fn start_pcuncrop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     Some(app.finish_dispatch(command_text))
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["_PCUNCROP"],
-    start: start_pcuncrop,
-});
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCUNCROP"],
+    start_pcuncrop
+));

@@ -1131,7 +1131,7 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
         }
         (Some(d), 2) => {
             let chip = |label: &'static str, action: StyleAction, on: bool| crate::ui::window::pdf_dialogs::chip_enabled(t!(label).into_owned(), false, msg(ParcelDialogMsg::StyleAction(StyleList::Marker, action)), on);
-            column![
+            let mut c = column![
                 card(
                     t!("Section components").into_owned(),
                     column![
@@ -1155,7 +1155,11 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                         ),
                     ],
                 ),
-                card(
+            ]
+            .spacing(10);
+            // The edit button's menu, while it is open.
+            if d.marker_menu {
+                c = c.push(card(
                     t!("Edit menu").into_owned(),
                     column![
                         row![
@@ -1170,10 +1174,9 @@ fn view_style_edit<'a>(state: &'a StyleEditWindow, sizing: crate::ui::modal::Mod
                         small(t!("The magnifier button opens Style Detail.").into_owned()).style(muted_style),
                     ]
                     .spacing(8),
-                ),
-            ]
-            .spacing(10)
-            .into()
+                ));
+            }
+            c.into()
         }
         (Some(d), 3) => {
             let views: Vec<String> = d.views.iter().map(|v| t!(*v).into_owned()).collect();
@@ -1316,11 +1319,38 @@ fn summary_page<'a>(state: &'a StyleEditWindow, d: &'a StyleDesign) -> Element<'
         button(cell(t!("Collapse all").into_owned())).on_press(msg(ParcelDialogMsg::StyleSummaryAll(false))).style(button_style(false)).padding([4, 10]),
     ]
     .spacing(6);
-    let mut c = column![all, plain_card(table)].spacing(10);
-    if let Some((label, value)) = picked {
-        c = c.push(plain_card(cell(format!("{}: {}", t!(label), if value.is_empty() { "—".to_string() } else { value })).style(muted_style)));
+    // The row picked, explained over the table so a long page keeps it in
+    // sight.
+    let mut c = column![all].spacing(10);
+    if let Some((label, _)) = picked {
+        c = c.push(plain_card(row![small(t!(label).into_owned()), small(t!(summary_note(label)).into_owned()).style(muted_style)].spacing(8).wrap()));
     }
-    c.into()
+    c.push(plain_card(table)).into()
+}
+
+/// What a Summary row stands for (shown under the table for the row
+/// picked).
+fn summary_note(label: &str) -> &'static str {
+    match label {
+        "Name" => "The name the style is listed under in the drawing.",
+        "Description" => "Free notes kept with the style.",
+        "Created by" => "The user who made the style.",
+        "Date created" => "When the style was made.",
+        "Last modified by" => "The user who last changed the style.",
+        "Date modified" => "When the style was last changed.",
+        "Observe fill distance" => "Whether the area fill covers only a band along the parcel boundary.",
+        "Fill distance" => "How wide the filled band along the boundary is, in drawing units.",
+        "Parcel name template" => "The property fields and text new parcels of this style are named from.",
+        "Leader stops at marker" => "Whether a leader pointing at the marker ends at its edge instead of its centre.",
+        "Marker Rotation angle" => "How far the marker is turned from its upright position.",
+        "Marker PDMode" => "The point display code of the custom marker: its glyph, plus 32 for a circle and 64 for a square.",
+        "Marker Size" => "The marker's size in drawing units.",
+        "Marker Size Type" => "How the size is measured: by drawing scale, a share of the screen, absolute units or a fixed scale.",
+        "Marker Type" => "What draws the marker: a point, the custom marker, a block or a vertical line.",
+        "Marker Fixed Scale" => "The X, Y and Z factors used when the size type is a fixed scale.",
+        "Marker Orientation" => "Whether the marker keeps to world coordinates or turns with the view.",
+        _ => "The block drawn when the marker type is a block.",
+    }
 }
 
 /// Name Template of a parcel style (measured: the property fields without

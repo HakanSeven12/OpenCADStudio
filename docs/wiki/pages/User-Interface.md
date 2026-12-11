@@ -45,7 +45,7 @@ To hide the ribbon, use `RIBBONCLOSE`; `RIBBON` brings it back. `CLEANSCREEN` (*
 
 Everything in the program is a command, and every command can be typed. The command line:
 
-- **Suggests** matching commands and system variables as you type, each with a one-line description. Arrow keys move through the list; Enter runs the highlighted one.
+- **Suggests** matching commands and system variables as you type, each with a one-line description. Arrow keys move through the list; Enter runs the highlighted one. Every command that runs when you type its name is in the list. The steps that other commands and buttons use are not, and if you type the name of a step, the command line answers "Unknown command".
 - **Accepts aliases**: `L` for `LINE`, `C` for `CIRCLE`, `TR` for `TRIM` and so on. See the [Command Reference](Command-Reference) and [Customization](Customization#command-aliases).
 - **Shows options** in square brackets, for example `[Polyline/Radius]`. Type the capital letter of an option, or click it.
 - **Repeats the last command** when you press Enter or Space at an empty prompt.

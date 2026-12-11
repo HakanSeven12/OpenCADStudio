@@ -591,7 +591,6 @@ mod measurement_tests {
     }
 }
 
-inventory::submit!(crate::command::CommandStart {
-    names: &["AREA"],
-    start: || Box::new(AreaCommand::new()),
-});
+inventory::submit!(crate::command::CommandStart::new(&["AREA"], || Box::new(
+    AreaCommand::new()
+)));

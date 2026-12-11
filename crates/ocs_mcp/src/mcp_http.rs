@@ -2,11 +2,15 @@
 //!
 //! For the OpenAEC SuperCloud, where the MCP client is another process in or
 //! beside the container. Every `POST /mcp` carries one JSON-RPC message and
-//! gets one JSON answer, without server-sent events (MCP 2025-06-18,
-//! basic/transports): a notification or a client's response is answered
-//! `202 Accepted` with no body. The messages go to the same loop as stdio
-//! ([`crate::mcp::serve_messages`]), one at a time in arrival order, so a
-//! `notifications/cancelled` posted while a request waits still cancels it.
+//! gets one JSON answer (MCP 2025-06-18, basic/transports): a notification
+//! or a client's response is answered `202 Accepted` with no body. A
+//! `GET /mcp` with `Accept: text/event-stream` opens the server-to-client
+//! stream: queued notifications arrive as SSE frames with per-session
+//! event ids, retained in a bounded history so a reconnect carrying
+//! `Last-Event-ID` replays what it missed. The messages go to the same
+//! loop as stdio ([`crate::mcp::serve_messages`]), one at a time in
+//! arrival order, so a `notifications/cancelled` posted while a request
+//! waits still cancels it.
 //!
 //! The MCP specification asks a server to validate Origin, to bind only to
 //! localhost when it runs locally, and to authenticate its connections
@@ -28,10 +32,12 @@
 //!   cross-site form or "simple" request cannot send without a CORS preflight.
 
 use crate::mcp::Inbound;
+use crate::pump::{ExpiredClients, NotificationHub, expired_clients_queue};
 use ocs_io::http::{IDLE_TIMEOUT, MAX_BODY};
 use ocs_io::io::connection_workers::ConnectionWorkers;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -50,6 +56,10 @@ const MAX_CONNECTIONS: usize = 8;
 /// authenticated request renews it). Expired ids are pruned lazily in
 /// [`session_for`], bounding the session set of a long-lived server.
 const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Idle SSE streams emit a comment frame this often so proxies and
+/// clients never mistake the connection for dead.
+const SSE_KEEPALIVE: Duration = Duration::from_secs(15);
 
 /// Serve MCP over HTTP until the process ends. Returns an exit code: 2 when
 /// the address may not be used, 1 when it cannot be bound.
@@ -99,11 +109,22 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
     eprintln!("OpenCADStudio MCP on http://{shown}:{port}/mcp");
     let (inbox, messages) = std::sync::mpsc::channel();
     let sessions: Arc<Mutex<HashMap<String, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
+    let hub = NotificationHub::new();
+    let expired_clients = expired_clients_queue();
+    let hub_thread = hub.clone();
+    let expired_thread = expired_clients.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (gate, inbox, sessions) =
-                (Arc::clone(&gate), inbox.clone(), Arc::clone(&sessions));
-            workers.try_execute(move || serve_connection(stream, &gate, &inbox, &sessions));
+            let (gate, inbox, sessions, hub, expired) = (
+                Arc::clone(&gate),
+                inbox.clone(),
+                Arc::clone(&sessions),
+                hub_thread.clone(),
+                expired_thread.clone(),
+            );
+            workers.try_execute(move || {
+                serve_connection(stream, &gate, &inbox, &sessions, &hub, &expired)
+            });
         }
     });
     crate::mcp::serve_messages(
@@ -112,6 +133,8 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
             exit_on_rebuild: false,
             schema_sync: true,
         },
+        hub,
+        expired_clients,
     );
     0
 }
@@ -250,6 +273,8 @@ fn serve_connection(
     gate: &Gate,
     inbox: &Sender<Result<Inbound, String>>,
     sessions: &Mutex<HashMap<String, Instant>>,
+    hub: &NotificationHub,
+    expired_clients: &ExpiredClients,
 ) {
     let _ = stream.set_write_timeout(Some(IDLE_TIMEOUT));
     let request = match read_request(&mut stream) {
@@ -260,12 +285,18 @@ fn serve_connection(
             return;
         }
     };
-    // A request that carries a message needs an MCP session; the others (a
-    // bare GET, say) are answered without one.
+    // GET opens the server-to-client event stream (or is refused there);
+    // it never carries a message for the loop.
+    if request.method == "GET" {
+        serve_sse(stream, gate, &request, sessions, hub, expired_clients);
+        return;
+    }
+    // A request that carries a message needs an MCP session; the others
+    // (a bare POST, say) are answered without one.
     let session = if request.body.is_empty() {
         String::new()
     } else {
-        match session_for(&request, sessions) {
+        match session_for(&request, sessions, hub, expired_clients) {
             Ok(session) => session,
             Err((status, reason)) => {
                 let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
@@ -281,19 +312,121 @@ fn serve_connection(
     let _ = write_response(&mut stream, status, &body, &headers);
 }
 
+/// Serve one SSE stream: notifications queued for the session arrive as
+/// `message` frames with per-session event ids; a `Last-Event-ID` header
+/// replays the retained events after it before going live. The stream
+/// ends when the client disconnects (a write fails), the session is
+/// forgotten, or a newer stream replaces this one.
+fn serve_sse(
+    mut stream: TcpStream,
+    gate: &Gate,
+    request: &HttpRequest,
+    sessions: &Mutex<HashMap<String, Instant>>,
+    hub: &NotificationHub,
+    expired_clients: &ExpiredClients,
+) {
+    if let Some((status, reason)) = gate.refusal(request) {
+        let extra = if status == 401 { ASK_BEARER } else { NO_HEADERS };
+        let _ = write_response(&mut stream, status, &json!({"error": reason}), extra);
+        return;
+    }
+    let accepts_sse = request
+        .headers("accept")
+        .iter()
+        .any(|value| value.to_ascii_lowercase().contains("text/event-stream"));
+    if !accepts_sse {
+        let _ = write_response(
+            &mut stream,
+            405,
+            &json!({"error": "GET requires Accept: text/event-stream"}),
+            ALLOW_POST,
+        );
+        return;
+    }
+    if !matches!(request.path.trim_end_matches('/'), "" | "/mcp") {
+        let _ = write_response(&mut stream, 404, &json!({"error": "not found"}), NO_HEADERS);
+        return;
+    }
+    let session = match session_for(request, sessions, hub, expired_clients) {
+        Ok(session) => session,
+        Err((status, reason)) => {
+            let _ = write_response(&mut stream, status, &json!({"error": reason}), NO_HEADERS);
+            return;
+        }
+    };
+    let (stream_id, events) = hub.register(&session);
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nMcp-Session-Id: {session}\r\n\r\n"
+    );
+    if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
+        hub.detach(&session, stream_id);
+        return;
+    }
+    if let Some(after) = request
+        .headers("last-event-id")
+        .first()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        for (id, notification) in hub.replay(&session, after) {
+            if write_sse_frame(&mut stream, id, &notification).is_err() {
+                hub.detach(&session, stream_id);
+                return;
+            }
+        }
+    }
+    loop {
+        match events.recv_timeout(SSE_KEEPALIVE) {
+            Ok((id, notification)) => {
+                if write_sse_frame(&mut stream, id, &notification).is_err() {
+                    break;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if stream.write_all(b": keepalive\n\n").is_err() {
+                    break;
+                }
+                let _ = stream.flush();
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    hub.detach(&session, stream_id);
+}
+
+/// One SSE frame: event id, `message` event type, JSON notification.
+fn write_sse_frame(stream: &mut TcpStream, id: u64, notification: &Value) -> std::io::Result<()> {
+    stream.write_all(format!("id: {id}\nevent: message\ndata: {notification}\n\n").as_bytes())?;
+    stream.flush()
+}
+
 /// The MCP session a request belongs to: the `Mcp-Session-Id` header of an
 /// established one, or a fresh id for an `initialize` request. Tasks, batches
 /// and resources are scoped by it, so one client never reads another's.
 fn session_for(
     request: &HttpRequest,
     sessions: &Mutex<HashMap<String, Instant>>,
+    hub: &NotificationHub,
+    expired_clients: &ExpiredClients,
 ) -> Result<String, (u16, &'static str)> {
     let now = Instant::now();
-    // Prune expired ids so a long-lived server does not accumulate them.
-    sessions
-        .lock()
-        .unwrap()
-        .retain(|_, seen| now.duration_since(*seen) < SESSION_TTL);
+    // Prune expired ids so a long-lived server does not accumulate them,
+    // cascade the pruning to retained notification history, and queue
+    // the ids for the loop to evict the clients' tasks/resources.
+    {
+        let mut sessions = sessions.lock().unwrap();
+        let mut expired = Vec::new();
+        sessions.retain(|id, seen| {
+            let live = now.duration_since(*seen) < SESSION_TTL;
+            if !live {
+                expired.push(id.clone());
+            }
+            live
+        });
+        let keep: HashSet<String> = sessions.keys().cloned().collect();
+        hub.retain(&keep);
+        drop(sessions);
+        expired_clients.lock().unwrap().extend(expired);
+    }
     if let Some(id) = request.headers("mcp-session-id").first() {
         let mut sessions = sessions.lock().unwrap();
         return match sessions.get_mut(*id) {
@@ -428,7 +561,7 @@ fn answer(
     if request.method != "POST" {
         return (
             405,
-            json!({"error":"no server-sent events; POST JSON-RPC to /mcp"}),
+            json!({"error":"POST JSON-RPC to /mcp; GET opens the event stream"}),
             ALLOW_POST,
         );
     }
@@ -537,13 +670,22 @@ mod tests {
         let sessions = Mutex::new(HashMap::from([("test-session".to_string(), Instant::now())]));
         let raw = raw.replacen("\r\n", "\r\nMcp-Session-Id: test-session\r\n", 1);
         client.write_all(raw.as_bytes()).unwrap();
-        serve_connection(server, gate, &inbox, &sessions);
+        let hub = NotificationHub::new();
+        let expired = expired_clients_queue();
+        serve_connection(server, gate, &inbox, &sessions, &hub, &expired);
         drop(inbox);
-        let mut answer = String::new();
+        let mut answer = Vec::new();
         client
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        client.read_to_string(&mut answer).unwrap();
+        // Windows can report the server's close as a reset after the whole
+        // answer has arrived; the answer is what the tests check.
+        match client.read_to_end(&mut answer) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset && !answer.is_empty() => {}
+            Err(e) => panic!("reading the answer: {e}"),
+        }
+        let answer = String::from_utf8(answer).unwrap();
         (answer, loop_thread.join().unwrap())
     }
 
@@ -588,6 +730,104 @@ mod tests {
             answer.ends_with("Content-Length: 0\r\nConnection: close\r\n\r\n"),
             "{answer}"
         );
+    }
+
+    #[test]
+    fn sse_stream_delivers_and_replays_notifications() {
+        use std::io::{BufRead, BufReader};
+        let hub = NotificationHub::new();
+        let sessions = Arc::new(Mutex::new(HashMap::from([(
+            "test-session".to_string(),
+            Instant::now(),
+        )])));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (inbox, _messages) = std::sync::mpsc::channel::<Result<Inbound, String>>();
+        let gate = Arc::new(gate(None));
+        let (handles_tx, handles_rx) = std::sync::mpsc::channel();
+        let accept_hub = hub.clone();
+        let expired = expired_clients_queue();
+        let accept_expired = expired.clone();
+        let acceptor = std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (gate, inbox, sessions, hub, expired) = (
+                    Arc::clone(&gate),
+                    inbox.clone(),
+                    Arc::clone(&sessions),
+                    accept_hub.clone(),
+                    accept_expired.clone(),
+                );
+                let _ = handles_tx.send(std::thread::spawn(move || {
+                    serve_connection(stream, &gate, &inbox, &sessions, &hub, &expired)
+                }));
+            }
+        });
+
+        fn connect(addr: std::net::SocketAddr, last_event_id: Option<u64>) -> BufReader<TcpStream> {
+            let mut client = TcpStream::connect(addr).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let last = last_event_id
+                .map(|id| format!("Last-Event-ID: {id}\r\n"))
+                .unwrap_or_default();
+            client
+                .write_all(
+                    format!(
+                        "GET /mcp HTTP/1.1\r\nHost: localhost\r\nAccept: text/event-stream\r\nMcp-Session-Id: test-session\r\n{last}\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            let mut reader = BufReader::new(client);
+            let mut head = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                head.push_str(&line);
+                if line == "\r\n" || line == "\n" {
+                    break;
+                }
+            }
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            assert!(head.contains("text/event-stream"), "{head}");
+            reader
+        }
+        fn read_frame(reader: &mut BufReader<TcpStream>) -> (String, String) {
+            let mut id = String::new();
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0, "stream ended early");
+                let line = line.trim_end();
+                if let Some(rest) = line.strip_prefix("id: ") {
+                    id = rest.to_string();
+                }
+                if let Some(data) = line.strip_prefix("data: ") {
+                    return (id, data.to_string());
+                }
+            }
+        }
+
+        let mut first = connect(addr, None);
+        hub.route("test-session", json!({"n": 1}));
+        assert_eq!(read_frame(&mut first), ("1".to_string(), "{\"n\":1}".to_string()));
+        hub.route("test-session", json!({"n": 2}));
+        assert_eq!(read_frame(&mut first), ("2".to_string(), "{\"n\":2}".to_string()));
+
+        // Reconnecting with Last-Event-ID replays only what followed it;
+        // the new stream replaces the first (its thread then ends).
+        let mut second = connect(addr, Some(1));
+        assert_eq!(read_frame(&mut second), ("2".to_string(), "{\"n\":2}".to_string()));
+        hub.route("test-session", json!({"n": 3}));
+        assert_eq!(read_frame(&mut second), ("3".to_string(), "{\"n\":3}".to_string()));
+
+        hub.forget("test-session");
+        drop(first);
+        drop(second);
+        drop(acceptor);
+        while let Ok(handle) = handles_rx.try_recv() {
+            handle.join().unwrap();
+        }
     }
 
     #[test]
@@ -817,30 +1057,37 @@ mod parser_properties {
     #[test]
     fn a_session_is_issued_on_initialize_and_required_after() {
         let sessions = Mutex::new(HashMap::new());
+        let hub = NotificationHub::new();
+        let expired = expired_clients_queue();
         let initialize = request_with(&[], r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
-        let id = session_for(&initialize, &sessions).expect("initialize gets a session");
+        let id = session_for(&initialize, &sessions, &hub, &expired).expect("initialize gets a session");
         assert_eq!(id.len(), 32);
 
         let again = request_with(
             &[("mcp-session-id", id.as_str())],
             r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#,
         );
-        assert_eq!(session_for(&again, &sessions).unwrap(), id);
+        assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap(), id);
 
         let bare = request_with(&[], r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#);
-        assert_eq!(session_for(&bare, &sessions).unwrap_err().0, 400);
+        assert_eq!(session_for(&bare, &sessions, &hub, &expired).unwrap_err().0, 400);
 
         let unknown = request_with(
             &[("mcp-session-id", "never-issued")],
             r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#,
         );
-        assert_eq!(session_for(&unknown, &sessions).unwrap_err().0, 404);
+        assert_eq!(session_for(&unknown, &sessions, &hub, &expired).unwrap_err().0, 404);
 
         // An id idle past the TTL is pruned and no longer accepted.
         sessions
             .lock()
             .unwrap()
             .insert(id.clone(), Instant::now() - SESSION_TTL - Duration::from_secs(1));
-        assert_eq!(session_for(&again, &sessions).unwrap_err().0, 404);
+        assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap_err().0, 404);
+        // The expired id was queued for the loop's state eviction.
+        assert_eq!(
+            expired.lock().unwrap().iter().cloned().collect::<Vec<_>>(),
+            vec![id.clone()]
+        );
     }
 }

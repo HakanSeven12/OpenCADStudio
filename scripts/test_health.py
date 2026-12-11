@@ -550,6 +550,63 @@ def lcov(records):
     return "\n".join(out) + "\n"
 
 
+class DirectFileReads(unittest.TestCase):
+    def test_counts_each_read_call_in_production_code(self):
+        v, d = health.measure_source(tree({"app/a.rs": textwrap.dedent("""\
+            fn f(p: &Path) {
+                let a = std::fs::read(p);
+                let b = fs::read_to_string(p);
+                let c = std::fs::File::open(p);
+                let d = image::open(p);
+                let e = ImageReader::open(p);
+                let f = unsafe { Mmap::map(&c) };
+                let g = fs :: read (p);
+                let h = fs::read_dir(p);
+                let i = fs::read_link(p);
+                let j = OpenOptions::new().read(true).open(p);
+                let k = fs::write(p, b"x");
+            }
+            """)}))
+        self.assertEqual(v["direct_file_reads"], 7)
+        self.assertEqual([x["line"] for x in d["direct_file_reads"]], [2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(d["direct_file_reads"][0], {"file": "src/app/a.rs", "line": 2, "text": "let a = std::fs::read(p);"})
+
+    def test_skips_comments_strings_and_test_code(self):
+        v = values({
+            "app/a.rs": '// fs::read(p)\nconst S: &str = "File::open(p)";\n/// image::open(p)\nfn f() {}\n',
+            "app/tests.rs": "fn t() { fs::read(p); }\n",
+            "app/b.rs": "#[cfg(test)]\nmod t { fn x() { File::open(p); } }\n",
+        })
+        self.assertEqual(v["direct_file_reads"], 0)
+
+    def test_a_new_read_is_listed_and_a_removed_one_thanked(self):
+        base = tree({"app/a.rs": "fn f() {\n    fs::read(p);\n}\n"})
+        head = tree({"app/a.rs": "fn f() {\n    fs::read(p);\n}\nfn g() {\n    File::open(q);\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("**Made worse**", out)
+        self.assertIn("direct file reads (fs::read, File::open, ...): 1 → 2", out)
+        self.assertIn("New direct file reads (1)", out)
+        self.assertIn("- `src/app/a.rs:5`", out)
+        self.assertNotIn("`src/app/a.rs:2`", out)
+        _, out = run_in(base, ["diff", str(head), "--markdown"])
+        self.assertIn("Thank you: this pull request improves", out)
+        self.assertIn("direct file reads (fs::read, File::open, ...): 2 → 1", out)
+        self.assertNotIn("New direct file reads", out)
+
+    def test_a_moved_read_is_not_new(self):
+        base = tree({"app/a.rs": "fn f() {\n    fs::read(p);\n}\n"})
+        head = tree({"app/a.rs": "\n\nfn f() {\n    fs::read(p);\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("No change to the source measures.", out)
+        self.assertNotIn("New direct file reads", out)
+
+    def test_annotation_in_github_actions(self):
+        base = tree({"app/a.rs": "fn f() {}\n"})
+        head = tree({"app/a.rs": "fn f() {}\nfn g() { std::fs::read_to_string(p); }\n"})
+        _, out = run_in(head, ["diff", str(base)], github_actions=True)
+        self.assertIn("::warning file=src/app/a.rs,line=2,title=Direct file read::", out)
+
+
 class Coverage(unittest.TestCase):
     cfg = {"layers": {0, 1, 2, 3, 4}, "exclude": ["src/perf.rs"]}
 
@@ -724,6 +781,33 @@ class Page(unittest.TestCase):
         self.assertIn("crates/ocs_io/src/io/a.rs#L1", tasks)
         self.assertNotIn("ifc_plan", tasks)
 
+    def test_cleanup_tasks_list_file_reads_by_file_most_first(self):
+        root = tree({"app/a.rs": "fn f() { fs::read(p); }\n",
+                     "app/b.rs": "fn g() {}\nfn h() { File::open(p); }\nfn i() { fs::read(q); }\n",
+                     "app/tests.rs": "fn t() { fs::read(p); }\n"})
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+        tasks = code_health.cleanup_tasks(cur, cur["commit"])
+        start = tasks.index("### Move a file read to a worker")
+        self.assertTrue(tasks[start + 2].startswith("3 direct file reads in production code."))
+        self.assertTrue(tasks[start + 4].startswith("- [`src/app/b.rs:2`]("))
+        self.assertTrue(tasks[start + 4].endswith("/src/app/b.rs#L2): 2 reads"))
+        self.assertTrue(tasks[start + 5].endswith("/src/app/a.rs#L1): 1 read"))
+        self.assertEqual(tasks[start + 6], "")
+        self.assertNotIn("tests.rs", "\n".join(tasks))
+
+    def test_cleanup_tasks_show_ten_read_files_and_count_the_rest(self):
+        def tasks(files):
+            root = tree({f"app/f{n:02}.rs": "fn f() { fs::read(p); }\n" for n in range(files)})
+            cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(root)))}
+            return "\n".join(code_health.cleanup_tasks(cur, cur["commit"]))
+        self.assertEqual(tasks(10).count(": 1 read\n"), 10)
+        self.assertNotIn("more file", tasks(10))
+        self.assertEqual(tasks(11).count(": 1 read\n"), 10)
+        self.assertIn("- …and 1 more file (`python3 scripts/health.py measure` lists them all)", tasks(11))
+        self.assertIn("- …and 2 more files (", tasks(12))
+        cur = {"commit": "a" * 40, **dict(zip(("values", "details"), health.measure_source(tree({"app/a.rs": "fn f() {}\n"}))))}
+        self.assertNotIn("Move a file read", "\n".join(code_health.cleanup_tasks(cur, cur["commit"])))
+
     def test_rebuilding_a_release_replaces_its_history_entry(self):
         wiki = Path(tempfile.mkdtemp())
         root = tree({"io/a.rs": "fn f() {}\n"})
@@ -821,6 +905,54 @@ class Page(unittest.TestCase):
     def test_goals_file_covers_every_source_measure(self):
         ids = {g["id"] for g in json.loads(code_health.GOALS.read_text())["measures"]}
         self.assertTrue(set(health.SOURCE_MEASURES) <= ids)
+
+
+class StringArms(unittest.TestCase):
+    ARMS = textwrap.dedent("""\
+        fn f(cmd: &str, x: u8) -> u8 {
+            match cmd {
+                "ZOOM" | "Z" => 1,
+                "PAN"
+                | "P" => 2,
+                "REGEN" if x > 0 => 3,
+                _ => 0,
+            }
+        }
+        fn g() -> &'static str {
+            // "COMMENT" => 9,
+            let s = "\\"QUOTED\\" => 9";
+            "TEXT"
+        }
+        #[cfg(test)]
+        mod tests {
+            fn t(c: &str) -> u8 {
+                match c {
+                    "TEST" => 1,
+                    _ => 0,
+                }
+            }
+        }
+        """)
+
+    def test_string_arms_are_counted_in_the_command_dispatch_only(self):
+        v, d = health.measure_source(tree({
+            "app/commands/a.rs": self.ARMS,
+            "app/other.rs": "fn h(c: &str) -> u8 {\n    match c {\n        \"ELSEWHERE\" => 1,\n        _ => 0,\n    }\n}\n",
+        }))
+        self.assertEqual(v["string_arms"], 3)
+        self.assertEqual([(x["file"], x["line"]) for x in d["string_arms"]],
+                         [("src/app/commands/a.rs", 3), ("src/app/commands/a.rs", 5), ("src/app/commands/a.rs", 6)])
+
+    def test_a_new_string_arm_is_listed_and_a_removed_one_thanked(self):
+        base = tree({"app/commands/a.rs": "fn f(c: &str) -> u8 {\n    match c {\n        \"A\" => 1,\n        _ => 0,\n    }\n}\n"})
+        head = tree({"app/commands/a.rs": "fn f(c: &str) -> u8 {\n    match c {\n        \"A\" => 1,\n        \"B\" => 2,\n        _ => 0,\n    }\n}\n"})
+        _, out = run_in(head, ["diff", str(base), "--markdown"])
+        self.assertIn("string match arms in src/app/commands: 1 → 2", out)
+        self.assertIn("New string match arms in src/app/commands (1)", out)
+        self.assertIn("- `src/app/commands/a.rs:4`", out)
+        _, out = run_in(base, ["diff", str(head), "--markdown"])
+        self.assertIn("Thank you: this pull request improves", out)
+        self.assertIn("string match arms in src/app/commands: 2 → 1", out)
 
 
 if __name__ == "__main__":

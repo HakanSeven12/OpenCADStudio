@@ -2627,8 +2627,8 @@ impl crate::command::HoverEntity for FilletCommand {
                 });
                 if let Some(pts) = pts {
                     wires.push(
-                        WireModel::solid("fillet_candidate".into(), pts, WireModel::HOVER, false)
-                            .into_halo(WireModel::HOVER),
+                        WireModel::solid("fillet_candidate".into(), pts, WireModel::hover(), false)
+                            .into_halo(WireModel::hover()),
                     );
                 }
             }
@@ -2693,8 +2693,8 @@ impl FilletCommand {
                                 .map(|fe| entity_pts(&fe.to_entity_type())),
                         });
                 if let Some(pts) = pts {
-                    vec![WireModel::solid("fillet_hover".into(), pts, WireModel::HOVER, false)
-                        .into_halo(WireModel::HOVER)]
+                    vec![WireModel::solid("fillet_hover".into(), pts, WireModel::hover(), false)
+                        .into_halo(WireModel::hover())]
                 } else {
                     vec![]
                 }
@@ -3451,8 +3451,8 @@ impl crate::command::HoverEntity for ChamferCommand {
                 });
                 if let Some(pts) = pts {
                     wires.push(
-                        WireModel::solid("chamfer_candidate".into(), pts, WireModel::HOVER, false)
-                            .into_halo(WireModel::HOVER),
+                        WireModel::solid("chamfer_candidate".into(), pts, WireModel::hover(), false)
+                            .into_halo(WireModel::hover()),
                     );
                 }
             }
@@ -3507,8 +3507,8 @@ impl ChamferCommand {
                         other => line_or_infinite(other).map(|l| line_pts(&l)),
                     });
                 if let Some(pts) = pts {
-                    vec![WireModel::solid("chamfer_hover".into(), pts, WireModel::HOVER, false)
-                        .into_halo(WireModel::HOVER)]
+                    vec![WireModel::solid("chamfer_hover".into(), pts, WireModel::hover(), false)
+                        .into_halo(WireModel::hover())]
                 } else {
                     vec![]
                 }

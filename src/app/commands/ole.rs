@@ -1759,10 +1759,10 @@ inventory::submit!(crate::command::CommandRegistration {
     ]
 });
 
-inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["OLEOPEN", "OLEEXPORT", "OLETOTABLE"],
-    start: |app, cmd, i| app.dispatch_ole(cmd, i),
-});
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["OLEOPEN", "OLEEXPORT", "OLETOTABLE"],
+    |app, cmd, i| app.dispatch_ole(cmd, i)
+));
 
 inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 260,

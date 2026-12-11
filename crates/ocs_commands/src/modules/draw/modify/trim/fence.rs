@@ -148,9 +148,11 @@ fn trim_lwpolyline_where(
     let total = seg_count as f64;
 
     // Cuts along the whole polyline as global parameters (segment index +
-    // local parameter), as a single pick finds them: vertices are not cuts,
+    // local parameter), as a single pick finds them: vertices are not cuts
+    // except on a segment the polyline crosses itself on,
     // and an open polyline's own ends are not either (#2130).
     let mut cuts = lwpoly_self_cut_params(poly, geos);
+    cuts.extend(lwpoly_self_cut_vertices(poly, &cuts));
     for i in 0..seg_count {
         let (a, b) = (&poly.vertices[i % n], &poly.vertices[(i + 1) % n]);
         cuts.extend(

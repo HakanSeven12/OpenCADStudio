@@ -245,6 +245,10 @@ pub enum LayoutMark {
     Start(DVec3),
     /// The frontage's end, pointing along the direction.
     End(DVec3, DVec3),
+    /// A stretch of the frontage offset line (measured: the line at the
+    /// frontage offset runs the whole frontage, from where the boundary
+    /// behind the start leaves the first leg's line).
+    Guide(DVec3, DVec3),
 }
 
 impl ParcelLayoutCommand {
@@ -597,6 +601,7 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
         const MEASURE: [f32; 3] = [0.15, 0.8, 0.85];
         const CHECK: [f32; 3] = [0.95, 0.35, 0.85];
         const FRONTAGE: [f32; 3] = [0.9, 0.95, 1.0];
+        const GUIDE: [f32; 3] = [0.55, 0.6, 0.68];
         let mut wires = vec![wire("parcel_layout_solution", self.preview.iter().map(|l| l.to_vec()).collect(), SOLUTION, 3.0)];
         // Without a view scale, a hundredth of the solution's extent.
         let px = if self.world_per_pixel > 0.0 {
@@ -604,7 +609,7 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
         } else {
             self.preview.iter().map(|[a, b]| a.distance(*b)).fold(0.0, f64::max) / 1000.0
         };
-        let (mut lines, mut heads, mut checks, mut ends) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut lines, mut heads, mut checks, mut ends, mut guides) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         // A chevron 10 px long and 12 px wide.
         let head = |tip: DVec3, d: DVec3| {
             let d = d.normalize_or_zero();
@@ -629,6 +634,19 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
                     let r = 7.0 * px;
                     ends.push(vec![c + DVec3::X * r, c + DVec3::Y * r, c - DVec3::X * r, c - DVec3::Y * r, c + DVec3::X * r]);
                 }
+                LayoutMark::Guide(a, b) => {
+                    // Dots 2 px long every 8 px, OpenCAD's own.
+                    let len = a.distance(b);
+                    let step = 8.0 * px;
+                    if len > 1e-12 && step > 0.0 {
+                        let d = (b - a) / len;
+                        let mut t = 0.0;
+                        while t < len {
+                            guides.push(vec![a + d * t, a + d * (t + 2.0 * px).min(len)]);
+                            t += step;
+                        }
+                    }
+                }
                 LayoutMark::End(tip, d) => {
                     // A closed triangle on the frontage's end.
                     let d = d.normalize_or_zero();
@@ -638,6 +656,7 @@ impl crate::command::PreviewExtras for ParcelLayoutCommand {
                 }
             }
         }
+        wires.push(wire("parcel_layout_guide", guides, GUIDE, 2.0));
         wires.push(wire("parcel_layout_measures", lines, MEASURE, 2.0));
         wires.push(wire("parcel_layout_heads", heads, MEASURE, 2.0));
         wires.push(wire("parcel_layout_checks", checks, CHECK, 2.5));

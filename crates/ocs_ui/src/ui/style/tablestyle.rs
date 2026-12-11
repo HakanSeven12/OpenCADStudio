@@ -99,7 +99,7 @@ pub struct TableStyleView<'a> {
     pub rename_active: Option<&'a str>,
     pub rename_buf: &'a str,
     pub color_open: Option<&'static str>,
-    /// The cell style's data format with a sample ("General · 845.3479").
+    /// The cell style's data format with a sample ("General · 316.0625").
     pub format_sample: String,
     /// A table of the style uses the cell style Manage Cell Styles shows.
     pub manage_in_use: bool,

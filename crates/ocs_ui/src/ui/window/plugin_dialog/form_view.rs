@@ -166,6 +166,8 @@ pub struct FormControlView<'a> {
     pub column_widths: &'a HashMap<String, Vec<u16>>,
     /// The tables the user may sort by a header click (api v63).
     pub sortable_tables: &'a [String],
+    /// The drawings the plugin sent its sketches (api v64).
+    pub sketches: &'a Sketches,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -524,6 +526,12 @@ impl<'a> FormControlView<'a> {
             DialogControl::TextArea {
                 id, label, lines, ..
             } => self.text_area(id, label, *lines, is_disabled),
+            DialogControl::Sketch {
+                id,
+                width,
+                height,
+                items,
+            } => sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height),
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..

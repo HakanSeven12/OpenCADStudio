@@ -564,6 +564,71 @@ pub enum DialogControl {
         default: String,
         lines: u16,
     },
+    /// A small drawing (API v64): `width` by `height` logical pixels of
+    /// lines, polylines, arcs and text the host draws from the list alone,
+    /// with no call back to the plugin while it shows. A
+    /// [`DialogValue::Sketch`] update replaces the whole drawing. It is
+    /// display, no form value. Appended at the wire tail (tag 29): a plugin
+    /// that sends it declares v64.
+    Sketch {
+        id: String,
+        width: f32,
+        height: f32,
+        #[serde(deserialize_with = "budgeted_sketch_items")]
+        items: Vec<SketchItem>,
+    },
+}
+
+/// Most marks one [`DialogControl::Sketch`] holds: a payload past it
+/// refuses at the decoder.
+pub const MAX_SKETCH_ITEMS: usize = 4096;
+
+/// One mark of a [`DialogControl::Sketch`] (API v64), in the drawing's own
+/// units: logical pixels from its top-left corner, y down. A colour of
+/// `None` is the window's text colour, so the drawing reads in light and
+/// dark themes alike.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum SketchItem {
+    Line {
+        from: [f32; 2],
+        to: [f32; 2],
+        color: Option<[u8; 3]>,
+    },
+    Polyline {
+        points: Vec<[f32; 2]>,
+        closed: bool,
+        color: Option<[u8; 3]>,
+    },
+    /// From `start` to `end`, in degrees counter-clockwise from the +x
+    /// direction as seen on screen, as a drawing measures angles.
+    Arc {
+        center: [f32; 2],
+        radius: f32,
+        start: f32,
+        end: f32,
+        color: Option<[u8; 3]>,
+    },
+    /// `text` with its top-left corner at `at`, `size` pixels tall.
+    Text {
+        at: [f32; 2],
+        text: String,
+        size: f32,
+        color: Option<[u8; 3]>,
+    },
+}
+
+/// Bounded deserialize helper for a sketch's marks: a list past
+/// [`MAX_SKETCH_ITEMS`] refuses.
+fn budgeted_sketch_items<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<SketchItem>, D::Error> {
+    let items = Vec::<SketchItem>::deserialize(deserializer)?;
+    if items.len() > MAX_SKETCH_ITEMS {
+        return Err(serde::de::Error::custom(format!(
+            "a sketch holds at most {MAX_SKETCH_ITEMS} items"
+        )));
+    }
+    Ok(items)
 }
 
 /// The drawing's named table a [`DialogControl::HostPicker`] lists (API v61).
@@ -872,6 +937,7 @@ impl DialogControl {
             | Self::HostPicker { id, .. }
             | Self::CadColorPicker { id, .. }
             | Self::TextArea { id, .. }
+            | Self::Sketch { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1359,6 +1425,9 @@ pub enum DialogValue {
     /// The colour of a [`DialogControl::CadColorPicker`] (API v61, wire
     /// tag 12).
     CadColor(CadColor),
+    /// A new drawing for a [`DialogControl::Sketch`] (API v64, wire tag
+    /// 13), replacing the one it shows.
+    Sketch(#[serde(deserialize_with = "budgeted_sketch_items")] Vec<SketchItem>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2292,6 +2361,68 @@ mod tests {
         let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
         assert_eq!(back, area);
         assert_eq!(back.id(), Some("note"));
+    }
+
+    /// API v64: the sketch appends at the control wire tail (tag 29), its
+    /// update at the value tail (tag 13); both round-trip over bincode, and
+    /// a drawing past the item cap is refused.
+    #[cfg(feature = "host")]
+    #[test]
+    fn sketch_v64_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        let items = vec![
+            SketchItem::Line {
+                from: [0.0, 0.0],
+                to: [40.0, 20.0],
+                color: None,
+            },
+            SketchItem::Polyline {
+                points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+                closed: true,
+                color: Some([255, 0, 0]),
+            },
+            SketchItem::Arc {
+                center: [20.0, 20.0],
+                radius: 5.0,
+                start: 0.0,
+                end: 90.0,
+                color: None,
+            },
+            SketchItem::Text {
+                at: [2.0, 2.0],
+                text: "DN25".to_owned(),
+                size: 12.0,
+                color: None,
+            },
+        ];
+        let sketch = DialogControl::Sketch {
+            id: "riser".to_owned(),
+            width: 120.0,
+            height: 80.0,
+            items: items.clone(),
+        };
+        let bytes = bincode::serialize(&sketch).expect("serialize control");
+        assert_eq!(tag(&bytes), 29);
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, sketch);
+        assert_eq!(back.id(), Some("riser"));
+
+        let value = DialogValue::Sketch(items);
+        let bytes = bincode::serialize(&value).expect("serialize value");
+        assert_eq!(tag(&bytes), 13);
+        assert_eq!(
+            bincode::deserialize::<DialogValue>(&bytes).expect("deserialize value"),
+            value
+        );
+
+        let line = SketchItem::Line {
+            from: [0.0, 0.0],
+            to: [1.0, 1.0],
+            color: None,
+        };
+        let too_many = DialogValue::Sketch(vec![line; MAX_SKETCH_ITEMS + 1]);
+        let bytes = bincode::serialize(&too_many).expect("serialize value");
+        assert!(bincode::deserialize::<DialogValue>(&bytes).is_err());
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

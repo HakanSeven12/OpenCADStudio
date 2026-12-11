@@ -135,7 +135,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=5dc5c6c06044574681f76afb4304b209883e667b#5dc5c6c06044574681f76afb4304b209883e667b"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=c9939d331cb9fe8d88d443b5fbb305994c47f471#c9939d331cb9fe8d88d443b5fbb305994c47f471"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -3292,8 +3292,8 @@ dependencies = [
 
 [[package]]
 name = "ifccad"
-version = "2026.48.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=d9bc5b2da2d48d587d351cdb2575fdb71ba28610#d9bc5b2da2d48d587d351cdb2575fdb71ba28610"
+version = "2026.50.0"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=09cbd01eda99254665c714afe252366483751b2d#09cbd01eda99254665c714afe252366483751b2d"
 dependencies = [
  "base64 0.22.1",
  "fpmath",
@@ -5312,7 +5312,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=def3ebf3ee8da55578233f18ef2c4e818d7124f6#def3ebf3ee8da55578233f18ef2c4e818d7124f6"
+source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=a735cb624a676542b747e8870b29c962cb058d46#a735cb624a676542b747e8870b29c962cb058d46"
 dependencies = [
  "acadrust",
  "ifccad",
@@ -5321,6 +5321,8 @@ dependencies = [
  "rmp-serde",
  "serde",
  "serde_ignored",
+ "serde_json",
+ "sha2 0.11.1",
  "web-time",
 ]
 

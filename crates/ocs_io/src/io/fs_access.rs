@@ -110,6 +110,8 @@ pub fn is_cancel_error_name(name: &str) -> bool {
 fn accept_mime(ext: &str) -> &'static str {
     if ext.eq_ignore_ascii_case("dxf") {
         "application/dxf"
+    } else if ext.eq_ignore_ascii_case("cbor") {
+        "application/cbor"
     } else {
         "application/acad"
     }
@@ -377,8 +379,8 @@ mod browser {
             &type_entry,
             "description",
             &JsValue::from_str(
-                if ext.eq_ignore_ascii_case("ifccad") || ext.eq_ignore_ascii_case("ifcx") {
-                    "IFCCAD"
+                if let Some(format) = ocs_save::external_format(ext) {
+                    ocs_save::external_format_label(format)
                 } else if ext.eq_ignore_ascii_case("dxf") {
                     "DXF Drawing"
                 } else {

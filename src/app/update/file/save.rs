@@ -2523,7 +2523,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn needs_ifccad_alpha_consent(&self, i: usize, ext: &str) -> bool {
         (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some())
-            && (ext.eq_ignore_ascii_case("ifccad") || ext.eq_ignore_ascii_case("ifcx"))
+            && ocs_save::is_ifccad_extension(ext)
             && !self.tabs[i].ifccad_alpha_acknowledged
     }
 

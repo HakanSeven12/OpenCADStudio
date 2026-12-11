@@ -924,6 +924,14 @@ impl HostApi for HostSession<'_> {
         }
         true
     }
+
+    /// API v65: a refresh asked by a plugin reaches only a panel it owns.
+    fn refresh_table_for_plugin(&mut self, plugin_id: &str, panel_id: &str) -> bool {
+        let Some(panel_id) = self.owned_panel_id(plugin_id, panel_id) else {
+            return false;
+        };
+        self.refresh_table(&panel_id)
+    }
 }
 
 /// The session surface the op registry uses: the reads read the document
@@ -1110,5 +1118,4 @@ impl<'a> HostSession<'a> {
         self.publish_document_view();
         self.refresh_grips_of_active_tab();
     }
-
 }

@@ -2291,6 +2291,12 @@ pub trait HostApi {
         false
     }
 
+    /// [`Self::refresh_table`] for a panel owned by the authenticated caller
+    /// only (API v65).
+    fn refresh_table_for_plugin(&mut self, _plugin_id: &str, panel_id: &str) -> bool {
+        self.refresh_table(panel_id)
+    }
+
     /// Acquire the calling plugin's read grant for the drawing the call is
     /// made for (API v65): `entity.read_grant@1` through [`Self::op_invoke`].
     /// `Err` says why none came: the host refused, or did not run the frame.

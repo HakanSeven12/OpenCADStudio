@@ -72,6 +72,10 @@ fn a_table_refresh_loads_the_first_page_again() {
     assert_eq!(rows.len(), 2, "the table shows the drawing now");
     assert_eq!(rows[1].cells[1], "30.0");
     assert!(!crate::app::plugin_host::HostSession::new(&mut app, 0).refresh_table("no-such-panel"));
+    // Another plugin cannot reload a panel it does not own.
+    let mut session = crate::app::plugin_host::HostSession::new(&mut app, 0);
+    assert!(!session.refresh_table_for_plugin("other.plugin", "survey"));
+    assert!(session.refresh_table_for_plugin("acme.points", "survey"));
 }
 
 /// A commit of a column that reads one element of the position at an index

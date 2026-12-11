@@ -87,12 +87,18 @@ FILE_LOAD = {"io"}
 STATIC_ITEM = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?static[ \t]+(mut[ \t]+)?([A-Za-z_]\w*)[ \t]*:([^=;]*)", re.M)
 MUTABLE_TYPE = re.compile(r"\b(?:Atomic\w+|Mutex|RwLock|OnceLock|OnceCell|Cell|RefCell|UnsafeCell|Condvar)\b")
 THREAD_LOCAL = re.compile(r"\bthread_local!\s*[{(]")
+# A match arm on a string (HEALTH.md#string-arms): a line of blanked code
+# that starts with a string pattern, or `|` and one, before `=>`, `|` or
+# `if`. Strings are `""` after blanking. Counted in the command dispatch
+# (STRING_ARMS_IN), where each verb should move to a registration.
+STRING_ARM = re.compile(r'^[ \t]*(?:\|[ \t]*)?""(?:[ \t]*\|[ \t]*"")*[ \t]*(?:=>|\||if\b)', re.M)
+STRING_ARMS_IN = "src/app/commands/"
 
 # Source measures: fast, per pull request, credited to the pull request.
 SOURCE_MEASURES = [
     "upward_pairs", "upward_files", "mutual_pairs", "large_files", "long_functions",
     "message_variants", "panic_sites", "panic_sites_file_load", "unsafe_undocumented",
-    "process_statics", "thread_local_blocks", "test_functions",
+    "process_statics", "thread_local_blocks", "string_arms", "test_functions",
 ]
 # Measures where a higher number is better; every other measure should fall.
 UP_MEASURES = {"test_functions", "tests", "coverage_core", "coverage_all"}
@@ -290,6 +296,14 @@ def group_end(code: str, start: int) -> int:
 
 
 @cached
+def arm_findings(code: str, raw: str):
+    """One file's string match arms (STRING_ARM), each as (line, text)."""
+    raw_lines = raw.split("\n")
+    lines = (line_of(code, m.start()) for m in STRING_ARM.finditer(code))
+    return tuple((line, raw_lines[line - 1].strip()[:160]) for line in lines)
+
+
+@cached
 def state_findings(code: str, raw: str):
     """One file's process-wide state: the mutable statics as (line, name,
     text) and the thread_local! blocks as (line, text). A static inside a
@@ -319,6 +333,7 @@ def measure_source(root: Path):
 
     large, long_fns, panics, unsafe_undoc, skipped = {}, [], [], [], []
     statics, thread_locals, state = [], [], defaultdict(lambda: {"statics": 0, "thread_local_blocks": 0})
+    arms = []
     for p in sorted(p for base in source_roots(root) for p in (root / base).rglob("*.rs")):
         text = p.read_text(encoding="utf-8", errors="replace")
         key = p.relative_to(root).as_posix()
@@ -341,6 +356,8 @@ def measure_source(root: Path):
         if mod in FILE_LOAD:
             file_load += found
         unsafe_undoc += [{"file": key, "line": line, "text": text} for line, text in file_unsafe]
+        if key.startswith(STRING_ARMS_IN):
+            arms += [{"file": key, "line": line, "text": text} for line, text in arm_findings(code, raw)]
         file_statics, file_blocks = state_findings(code, raw)
         owner = mod or key
         statics += [{"file": key, "line": line, "name": name, "text": text, "module": owner}
@@ -363,6 +380,7 @@ def measure_source(root: Path):
         "unsafe_undocumented": len(unsafe_undoc),
         "process_statics": len(statics),
         "thread_local_blocks": len(thread_locals),
+        "string_arms": len(arms),
         "test_functions": sum(test_fns.values()),
     }
     details = {
@@ -380,6 +398,7 @@ def measure_source(root: Path):
         "thread_local_blocks": thread_locals,
         # {top module: {"statics": n, "thread_local_blocks": n}}, most first.
         "process_state": dict(sorted(state.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))),
+        "string_arms": arms,
         "test_functions": test_fns,
     }
     return values, details
@@ -673,6 +692,7 @@ LABELS = {
     "panic_sites_file_load": "unwrap/expect/panic! in file import and export (io module)",
     "unsafe_undocumented": "unsafe without a SAFETY comment",
     "process_statics": "process-wide mutable statics", "thread_local_blocks": "thread_local! blocks",
+    "string_arms": "string match arms in src/app/commands",
     "test_functions": "test functions (#[test])",
 }
 
@@ -703,6 +723,7 @@ def compare(base, head):
         "unsafe_undocumented": new_lines(bd["unsafe_undocumented"], hd["unsafe_undocumented"]),
         "process_statics": new_lines(bd["process_statics"], hd["process_statics"], key=lambda x: (x["file"], x["name"])),
         "thread_local_blocks": new_lines(bd["thread_local_blocks"], hd["thread_local_blocks"]),
+        "string_arms": new_lines(bd["string_arms"], hd["string_arms"]),
         # Only functions that crossed the limit: one that was already long and
         # grew is the existing debt, not this change's.
         "long_functions": new_lines(bd["long_functions"], hd["long_functions"],
@@ -765,6 +786,7 @@ def diff(base_dir: str, markdown: bool, untested_file=None) -> int:
             ("New unsafe without a SAFETY comment", [f"`{x['file']}:{x['line']}`" for x in added["unsafe_undocumented"]]),
             ("New process-wide mutable statics", [f"`{x['file']}:{x['line']}` `{x['name']}`" for x in added["process_statics"]]),
             ("New thread_local! blocks", [f"`{x['file']}:{x['line']}`" for x in added["thread_local_blocks"]]),
+            ("New string match arms in src/app/commands", [f"`{x['file']}:{x['line']}`" for x in added["string_arms"]]),
             ("Functions now over 150 lines", [f"`{x['file']}:{x['line']}` `{x['name']}` ({x['lines']} lines)" for x in added["long_functions"]]),
             ("Files now over 3,000 lines", [f"`{f}` ({head['details']['large_files'][f]:,} lines)" for f in added["large_files"]]),
             ("Modules that now use each other", [f"`{a}` and `{b}`" for a, b in added["mutual_pairs"]]),

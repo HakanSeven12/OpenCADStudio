@@ -399,6 +399,14 @@ fn write_sse_frame(stream: &mut TcpStream, id: u64, notification: &Value) -> std
     stream.flush()
 }
 
+/// Whether a session last seen at `seen` is expired at `now`. Saturating:
+/// a future-dated stamp counts as just-seen instead of panicking on
+/// subtraction the way `Instant - Duration` does on a young monotonic
+/// clock (whose origin may be less than [`SESSION_TTL`] in the past).
+fn session_expired(seen: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(seen) >= SESSION_TTL
+}
+
 /// The MCP session a request belongs to: the `Mcp-Session-Id` header of an
 /// established one, or a fresh id for an `initialize` request. Tasks, batches
 /// and resources are scoped by it, so one client never reads another's.
@@ -416,7 +424,7 @@ fn session_for(
         let mut sessions = sessions.lock().unwrap();
         let mut expired = Vec::new();
         sessions.retain(|id, seen| {
-            let live = now.duration_since(*seen) < SESSION_TTL;
+            let live = !session_expired(*seen, now);
             if !live {
                 expired.push(id.clone());
             }
@@ -1078,16 +1086,27 @@ mod parser_properties {
         );
         assert_eq!(session_for(&unknown, &sessions, &hub, &expired).unwrap_err().0, 404);
 
-        // An id idle past the TTL is pruned and no longer accepted.
-        sessions
-            .lock()
-            .unwrap()
-            .insert(id.clone(), Instant::now() - SESSION_TTL - Duration::from_secs(1));
-        assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap_err().0, 404);
-        // The expired id was queued for the loop's state eviction.
-        assert_eq!(
-            expired.lock().unwrap().iter().cloned().collect::<Vec<_>>(),
-            vec![id.clone()]
-        );
+        // An id idle past the TTL is pruned and no longer accepted. (On a
+        // monotonic clock younger than the TTL the backdate below cannot
+        // be constructed; the predicate assertions after it still cover
+        // the expiry rule itself.)
+        match Instant::now().checked_sub(SESSION_TTL + Duration::from_secs(1)) {
+            Some(past) => {
+                sessions.lock().unwrap().insert(id.clone(), past);
+                assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap_err().0, 404);
+                // The expired id was queued for the loop's state eviction.
+                assert_eq!(
+                    expired.lock().unwrap().iter().cloned().collect::<Vec<_>>(),
+                    vec![id.clone()]
+                );
+            }
+            None => {}
+        }
+        let seen = Instant::now();
+        assert!(!session_expired(seen, seen));
+        assert!(session_expired(
+            seen,
+            seen + SESSION_TTL + Duration::from_secs(1)
+        ));
     }
 }

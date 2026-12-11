@@ -5,6 +5,13 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["BCYCLEORDER"]
 });
 
+// Answered before a running command ends: BCYCLEORDER leaves it running.
+inventory::submit!(crate::app::commands::AppTransparentFamily {
+    dispatch: |app, cmd, _| {
+        (cmd.trim_start_matches(['_', '.']) == "BCYCLEORDER").then(|| app.open_block_cycle_order())
+    },
+});
+
 impl OpenCADStudio {
     pub(in crate::app) fn open_block_cycle_order(&mut self) -> Task<Message> {
         let tab = &self.tabs[self.active_tab];

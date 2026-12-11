@@ -358,3 +358,34 @@ fn automation_refuses_an_internal_step() {
         assert_eq!(entities, 0, "{request}: a row ran");
     }
 }
+
+/// A setting or a Block Editor command typed while a command runs is
+/// answered by its transparent family and leaves the command running.
+#[test]
+fn a_transparent_family_leaves_the_running_command_running() {
+    for name in [
+        "BACTIONBARMODE",
+        "CANNOSCALE",
+        "BGRIPSET",
+        "_BGRIPSET",
+        "BCONSTRUCTION SHOW",
+        "BCYCLEORDER",
+    ] {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.dispatch_command("LINE");
+        let start = app.command_line.history.len();
+        let _ = app.dispatch_command(name);
+        let running = app.tabs[app.active_tab]
+            .active_cmd
+            .as_ref()
+            .map(|command| command.name().to_string());
+        assert_eq!(running.as_deref(), Some("LINE"), "{name}");
+        assert!(
+            !app.command_line.history[start..]
+                .iter()
+                .any(|line| line.text.contains("Unknown command")),
+            "{name}"
+        );
+    }
+}

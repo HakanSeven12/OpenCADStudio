@@ -4,6 +4,19 @@ use crate::modules::block_editor::construction::{ConstructionCommand, Operation}
 use iced::Task;
 use crate::command::result::DocumentEdit;
 
+// Answered before a running command ends: BCONSTRUCTION leaves it running.
+// `BCONSTRUCTION Convert` (or `Revert`, `Show`, `Hide`) has its option on the
+// line.
+inventory::submit!(crate::app::commands::AppTransparentFamily {
+    dispatch: |app, cmd, _| {
+        let option = cmd
+            .trim_start_matches(['_', '.'])
+            .strip_prefix("BCONSTRUCTION")?;
+        (option.is_empty() || option.starts_with(' '))
+            .then(|| app.start_block_construction(option.trim()))
+    },
+});
+
 impl OpenCADStudio {
     pub(in crate::app) fn start_block_construction(&mut self, args: &str) -> Task<Message> {
         let i = self.active_tab;

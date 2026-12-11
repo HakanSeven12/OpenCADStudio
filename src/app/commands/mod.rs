@@ -269,6 +269,18 @@ pub(crate) struct AppCommandFamily {
 
 inventory::collect!(AppCommandFamily);
 
+/// A family answered inside a running command: a setting or a command that
+/// must not end the command it is typed in (the annotation scaling and Block
+/// Editor variables; BCONSTRUCTION, which outside the Block Editor only says
+/// why). Tried before the running command ends and before the registered
+/// names; answers `None` for a line that is not its own. The families do not
+/// share a name, so their order does not matter.
+pub(crate) struct AppTransparentFamily {
+    pub dispatch: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppTransparentFamily);
+
 /// Retain archive units whose application-command inventory is otherwise only
 /// reachable through their constructors on Wasm.
 #[cfg(target_arch = "wasm32")]
@@ -665,23 +677,12 @@ impl OpenCADStudio {
         }
         let resolved = self.resolve_alias(cmd);
         let cmd = resolved.as_deref().unwrap_or(cmd);
-        if let Some(task) = self.dispatch_anno_scaling(cmd, i) {
-            return Some(task);
-        }
-        if let Some(task) = self.dispatch_block_editor_vars(cmd, i) {
-            return Some(task);
-        }
-        if cmd.trim_start_matches(['_', '.']) == "BGRIPSET" {
-            return Some(self.start_block_grip_set());
-        }
-        let construction = cmd.trim_start_matches(['_', '.']);
-        if construction == "BCONSTRUCTION" || construction.starts_with("BCONSTRUCTION ") {
-            return Some(self.start_block_construction(
-                construction.strip_prefix("BCONSTRUCTION").unwrap().trim(),
-            ));
-        }
-        if cmd.trim_start_matches(['_', '.']) == "BCYCLEORDER" {
-            return Some(self.open_block_cycle_order());
+        // A transparent family answers before anything below can end the
+        // running command.
+        for family in inventory::iter::<AppTransparentFamily> {
+            if let Some(task) = (family.dispatch)(self, cmd, i) {
+                return Some(task);
+            }
         }
         let verb = cmd
             .split([' ', ':'])

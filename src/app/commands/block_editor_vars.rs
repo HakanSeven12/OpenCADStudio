@@ -25,6 +25,9 @@ inventory::submit!(crate::command::CommandRegistration { names: NAMES });
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BESETTINGS"]
 });
+inventory::submit!(super::AppTransparentFamily {
+    dispatch: |app, cmd, i| app.dispatch_block_editor_vars(cmd, i),
+});
 
 impl OpenCADStudio {
     pub(in crate::app) fn block_editor_session_variable(&self, name: &str, i: usize) -> Option<u8> {

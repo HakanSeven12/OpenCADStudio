@@ -3,11 +3,11 @@
 //! thread falls behind. new: sync_channel(8) + try_send, inline drop when full.
 //! Metric: peak queued batches while a throttled consumer drains 200 batches.
 //!
-//! Paired measurement: the "old" side runs the logic as it was before
-//! the optimization (copied from the production code named above); the
-//! "new" side runs the optimized logic. Both run over the same workload
-//! and their results are asserted identical. Prints median nanoseconds
-//! per operation plus allocation calls and bytes (counting allocator).
+//! Metric: peak queued batches (and retained bytes derived from the
+//! peak) while a consumer throttled to 200us per batch drains 200
+//! batches; asserts the bounded side peaks at most 10 batches. No
+//! result-equality assert: the two sides intentionally deliver
+//! different batch counts (inline drops on the bounded side).
 //!
 //! Run: cargo bench --bench history_drop_queue_bound
 

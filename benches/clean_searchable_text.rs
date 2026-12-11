@@ -2,11 +2,10 @@
 //! Times the PRODUCTION fn: run before the fix (two-pass) and after (fast path).
 //! Workload: plain labels (fast-path eligible) + control-laden MTEXT strings.
 //!
-//! Paired measurement: the "old" side runs the logic as it was before
-//! the optimization (copied from the production code named above); the
-//! "new" side runs the optimized logic. Both run over the same workload
-//! and their results are asserted identical. Prints median nanoseconds
-//! per operation plus allocation calls and bytes (counting allocator).
+//! Times the production function directly (no replicas): run this bench
+//! at the bench commit for the before numbers and at the optimization
+//! commit for the after numbers. Prints median nanoseconds per
+//! operation plus allocation calls and bytes (counting allocator).
 //!
 //! Run: cargo bench --bench clean_searchable_text
 

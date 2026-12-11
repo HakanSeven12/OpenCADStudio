@@ -4,11 +4,12 @@
 //! production; scaled to 8MiB here). Metric: retained bytes after 1000
 //! registrations of 256KiB each.
 //!
-//! Paired measurement: the "old" side runs the logic as it was before
-//! the optimization (copied from the production code named above); the
-//! "new" side runs the optimized logic. Both run over the same workload
-//! and their results are asserted identical. Prints median nanoseconds
-//! per operation plus allocation calls and bytes (counting allocator).
+//! Metric: retained bytes after 1000 registrations of 256KiB sources;
+//! asserts the new side stays within the 8MiB budget. Time and
+//! allocation figures are the insert/evict loop cost on both sides
+//! (allocations are dominated by the registered payloads themselves).
+//! Prints median nanoseconds per operation plus allocation calls and
+//! bytes (counting allocator).
 //!
 //! Run: cargo bench --bench source_registry_retention
 

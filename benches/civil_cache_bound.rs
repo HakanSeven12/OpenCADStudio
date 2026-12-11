@@ -2,11 +2,11 @@
 //! old: never-evicting HashMap (the file's own ponytail comment says so).
 //! new: LruCache capped at 256 entries + FxHasher key hash.
 //!
-//! Paired measurement: the "old" side runs the logic as it was before
-//! the optimization (copied from the production code named above); the
-//! "new" side runs the optimized logic. Both run over the same workload
-//! and their results are asserted identical. Prints median nanoseconds
-//! per operation plus allocation calls and bytes (counting allocator).
+//! Measurement: inserts 100,000 entries over 97,000 distinct keys
+//! (handle mod 1000 x tag mod 97) into an unbounded HashMap (old) and
+//! an LruCache capped at 256 (new); asserts retained entries == 256.
+//! Prints median nanoseconds per operation plus allocation calls
+//! and bytes (counting allocator).
 //!
 //! Run: cargo bench --bench civil_cache_bound
 

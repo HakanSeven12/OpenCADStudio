@@ -2,11 +2,12 @@
 //! Proxy: hidden-set build = collect 200 frozen handles into a set + a name-map probe.
 //! old: built twice per content viewport per frame. new: built once, passed in.
 //!
-//! Paired measurement: the "old" side runs the logic as it was before
-//! the optimization (copied from the production code named above); the
-//! "new" side runs the optimized logic. Both run over the same workload
-//! and their results are asserted identical. Prints median nanoseconds
-//! per operation plus allocation calls and bytes (counting allocator).
+//! Proxy measurement: one hidden-set build (collecting 200 handles into
+//! a set plus a name-map probe) is timed; old builds it twice per call,
+//! new once. The production saving is structural (one build per
+//! content viewport per frame instead of two identical builds), not
+//! measured end-to-end here. Prints median nanoseconds per operation
+//! plus allocation calls and bytes (counting allocator).
 //!
 //! Run: cargo bench --bench viewport_hidden_handles_once
 

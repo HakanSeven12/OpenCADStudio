@@ -2,11 +2,11 @@
 //! old: unbounded HashMap retains every PDF page's vectors forever.
 //! new: BudgetedRasterCache (64MiB default budget).
 //!
-//! Paired measurement: the "old" side runs the logic as it was before
-//! the optimization (copied from the production code named above); the
-//! "new" side runs the optimized logic. Both run over the same workload
-//! and their results are asserted identical. Prints median nanoseconds
-//! per operation plus allocation calls and bytes (counting allocator).
+//! Measurement: inserts the same entries into an unbounded HashMap (old)
+//! and a BudgetedRasterCache (new), asserting the new side stays within
+//! budget. Retained figures are payload sums / the cache byte
+//! accounting, not live process bytes. Prints median nanoseconds per
+//! operation plus allocation calls and bytes (counting allocator).
 //!
 //! Run: cargo bench --bench pdf_vector_cache_budget
 
@@ -133,12 +133,13 @@ fn case_pdf_vector_cache_budget() {
         }
         cache.bytes as u64
     };
+    let retained_old = old_one();
     let retained_new = new_one();
     assert!(retained_new <= budget as u64 + 1024 * 1024, "retained {retained_new}");
     let iters = 5;
     let old = measure(iters, || old_one());
     let new = measure(iters, || new_one());
-    println!("CASE pdf_vector_cache_budget retained_old=104857600 retained_new={retained_new}");
+    println!("CASE pdf_vector_cache_budget retained_old={retained_old} retained_new={retained_new}");
     report("pdf_vector_cache_budget", old, new);
 }
 

@@ -1548,8 +1548,7 @@ mod upgrade_tests {
                     iced::futures::executor::block_on(crate::loader::open_path_with_phase(
                         path.clone(),
                         progress,
-                        [0., 0., 0., 1.],
-                        [1., 1., 1., 1.],
+                        Some(([0., 0., 0., 1.], [1., 1., 1., 1.])),
                     ))
                     .unwrap();
                 assert_eq!(caches.xrefs[0].status, xref::XrefStatus::Loaded);

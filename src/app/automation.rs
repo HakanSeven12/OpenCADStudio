@@ -1050,6 +1050,7 @@ impl OpenCADStudio {
     pub(crate) fn new_headless(read_only: bool) -> Self {
         let mut app = Self::new();
         app.lifecycle.read_only = read_only;
+        app.lifecycle.headless = true;
         app.control.enabled = true;
         app
     }

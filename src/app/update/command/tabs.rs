@@ -51,6 +51,8 @@ impl OpenCADStudio {
         }
         let prev_active_id = self.tabs.get(self.active_tab).map(|tab| tab.id);
         let closing_id = self.tabs[idx].id;
+        #[cfg(windows)]
+        let closing_document = !self.tabs[idx].is_start;
         let closing_was_active = idx == self.active_tab;
 
         self.cancel_attr_editor();
@@ -147,6 +149,13 @@ impl OpenCADStudio {
         v4_support::on_tab_closed(closing_id);
         #[cfg(target_arch = "wasm32")]
         self.persist_web_session();
+        #[cfg(windows)]
+        if closing_document {
+            // The tab has been dropped. An idle editor may not allocate
+            // again soon enough for mimalloc's delayed arena purge.
+            // SAFETY: This is mimalloc's thread-safe collection entry point.
+            unsafe { libmimalloc_sys::mi_collect(true) };
+        }
     }
 
     pub(in crate::app) fn on_tab_close(&mut self, idx: usize) -> Task<Message> {

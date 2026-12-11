@@ -635,7 +635,6 @@ fn the_handed_over_draw_depth_map_matches_a_recompute() {
         handle_index: None,
         insert_hatches: None,
         tess_complex_lt: 0,
-        sheet_job: None,
         sheet_ready: None,
     });
     assert_eq!(
@@ -699,8 +698,7 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
     assert_eq!(scene.tessellation.resident_patch_hits.get(), hits + 1);
 }
 
-/// The layer/style lookup an open prepares on a thread of its own, from a
-/// copy of the drawing, is the one the scene builds from the drawing itself.
+/// The layer/style lookup prepared on open matches the scene’s own lookup.
 #[test]
 fn the_prepared_dependency_index_is_the_scenes() {
     use document::entities::{Insert, Line, Text};

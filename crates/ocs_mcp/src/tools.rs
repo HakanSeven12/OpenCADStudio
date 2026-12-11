@@ -274,6 +274,7 @@ pub(crate) fn read_resource(
                 resources
                     .for_client(client_id)
                     .insert_pyramid_manifest(session_id, manifest_val.clone());
+                pump.notify_resources_changed(client_id);
                 let text = serde_json::to_string_pretty(&manifest_val)
                     .unwrap_or_else(|_| manifest_val.to_string());
                 return Ok(json!({
@@ -603,6 +604,7 @@ pub(crate) fn call_tool_for(
                         diff_meta,
                         false,
                     );
+                    pump.notify_resources_changed(client_id);
                     response["diff_uri"] = json!(diff_uri);
                     response["diff_hash"] = json!(diff_hash);
                     response["diff_bytes"] = json!(diff_bytes);
@@ -885,6 +887,7 @@ pub(crate) fn call_tool_for(
                 meta.clone(),
                 !targets_other_doc,
             );
+            pump.notify_resources_changed(client_id);
             if let Some(obj) = meta.as_object_mut() {
                 obj.insert("uri".into(), Value::String(uri.clone()));
                 if !targets_other_doc {
@@ -1645,5 +1648,55 @@ mod dynamic_catalog_tests {
         Catalog::shared().replace_dynamic(Vec::new(), HashMap::new());
         drop(clients);
         server.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod resources_changed_tests {
+    use super::*;
+    use crate::protocol::handle_message;
+    use crate::tasks::TaskStore;
+    use crate::testsupport::*;
+    use std::io::Cursor;
+
+    fn png_b64(pixels: &[[u8; 4]], width: u32, height: u32) -> String {
+        let mut img = image::RgbaImage::new(width, height);
+        for (index, pixel) in pixels.iter().enumerate() {
+            img.put_pixel(
+                index as u32 % width,
+                index as u32 / width,
+                image::Rgba(*pixel),
+            );
+        }
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        BASE64.encode(&bytes)
+    }
+
+    #[test]
+    fn compare_diff_insert_notifies_resources_changed() {
+        let mut resources = ResourceStore::default();
+        let a = png_b64(&[[0, 0, 0, 255]; 64], 8, 8);
+        let mut changed = vec![[0u8, 0, 0, 255]; 64];
+        changed[0] = [255, 0, 0, 255];
+        let b = png_b64(&changed, 8, 8);
+        resources.insert("s1", "aaaa111122223333", a, 10, json!({}));
+        resources.insert("s1", "bbbb444455556666", b, 10, json!({}));
+        let mut pump = detached_pump();
+        let called = handle_message(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ocs_read", "arguments": {"op": "compare_captures", "parameters": {"hash_a": "aaaa111122223333", "hash_b": "bbbb444455556666", "include_diff_image": true}}}}),
+            &mut HashMap::new(),
+            &mut TaskStore::default(),
+            &mut resources,
+            &mut pump,
+        )
+        .unwrap();
+        assert_eq!(called["result"]["structuredContent"]["ok"], true, "{called}");
+        assert!(called["result"]["structuredContent"]["diff_uri"].as_str().is_some());
+        let drained = pump.drain_outbox();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0]["method"], "notifications/resources/list_changed");
     }
 }

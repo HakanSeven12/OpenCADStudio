@@ -435,7 +435,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                         "prompts":{"listChanged":false},
                         "completions":{},
                         "logging":{},
-                        "resources":{"subscribe":false,"listChanged":false},
+                        "resources":{"subscribe":false,"listChanged":true},
                         "experimental":{"opencadstudio.build":bridge_identity()}
                     },
                     "serverInfo":server_info(),
@@ -453,7 +453,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                         "prompts":{},
                         "completions":{},
                         "logging":{},
-                        "resources":{},
+                        "resources":{"listChanged":true},
                         "extensions":{"io.modelcontextprotocol/tasks":{}}
                     },
                     "instructions":INSTRUCTIONS
@@ -1547,6 +1547,10 @@ mod tests {
         .unwrap();
         assert!(initialized["result"]["capabilities"]["logging"].is_object());
         assert!(initialized["result"]["capabilities"]["completions"].is_object());
+        assert_eq!(
+            initialized["result"]["capabilities"]["resources"]["listChanged"],
+            true
+        );
 
         let discovered = handle_message(
             json!({"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}),
@@ -1558,6 +1562,10 @@ mod tests {
         .unwrap();
         assert!(discovered["result"]["capabilities"]["logging"].is_object());
         assert!(discovered["result"]["capabilities"]["completions"].is_object());
+        assert_eq!(
+            discovered["result"]["capabilities"]["resources"]["listChanged"],
+            true
+        );
 
         let shaped = log_notification("error", "boom");
         assert_eq!(shaped["method"], "notifications/message");

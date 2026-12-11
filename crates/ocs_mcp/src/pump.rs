@@ -14,7 +14,7 @@
 //! reconnecting client can replay what it missed (`Last-Event-ID`).
 
 use crate::error::INTERACTIVE_MAX_WAIT;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, mpsc::{Receiver, Sender}};
@@ -177,6 +177,20 @@ impl CancelPump {
     /// session id, or `"stdio"`).
     pub(crate) fn notify(&mut self, client: &str, notification: Value) {
         self.outbox.push_back((client.to_string(), notification));
+    }
+
+    /// Queue `notifications/resources/list_changed` for `client`: call
+    /// after a cache mutation (capture inserted, tile cached, diff
+    /// stored) so the client re-lists resources instead of polling.
+    pub(crate) fn notify_resources_changed(&mut self, client: &str) {
+        self.notify(
+            client,
+            json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/resources/list_changed",
+                "params": {}
+            }),
+        );
     }
 
     /// Take the queued notifications: stdio ones are returned in order

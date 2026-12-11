@@ -232,6 +232,7 @@ pub(crate) fn serve_tile_resource(
         bytes_len,
         meta.clone(),
     );
+    pump.notify_resources_changed(client_id);
     if is_json {
         let meta_text = serde_json::to_string_pretty(&meta).unwrap_or_else(|_| meta.to_string());
         return Ok(json!({

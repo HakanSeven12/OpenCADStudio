@@ -11,6 +11,7 @@ mod attout;
 mod attman;
 mod block_cmdline;
 mod blocks;
+mod bscale;
 pub(crate) mod blockvars;
 #[cfg(test)]
 mod celweight_tests;
@@ -1788,6 +1789,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "SAVEAS",
         "DXFOUT",
         "SCALETEXT",
+        // Set or multiply the X, Y and Z scale of block references.
+        "BSCALE",
         "SELECTALL",
         "SELECTSIMILAR",
         "SELSIM",

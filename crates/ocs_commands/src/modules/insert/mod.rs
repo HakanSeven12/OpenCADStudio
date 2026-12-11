@@ -5,6 +5,7 @@ pub mod attedit;
 pub mod attman;
 pub mod base_point;
 pub mod block_cmdline;
+pub mod bscale;
 pub mod content_browser;
 pub mod create_block;
 pub mod design_center;

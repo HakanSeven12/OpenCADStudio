@@ -12538,3 +12538,26 @@ ifc-xref =
     .next-source-details = Source inspected for the next reload
     .diagnostics-truncated = Additional diagnostic details were omitted to keep the saved report bounded.
     .snap-advice = Automatic following supports endpoint and midpoint snaps. Other snaps may need reassociation after reloading.
+
+bscale =
+    .mode = Specify type of scaling [Absolute (final)/Relative (multiply)] <Absolute>:
+    .uniform = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale or [XYZ] <1>:
+    .x = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale <1>:
+    .y = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Y scale <use X scale>:
+    .z = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Z scale <use X scale>:
+    .invalid-keyword = Invalid option keyword.
+    .nonzero = Value must be nonzero.
+    .number = Requires a number or option keyword.
+    .changed = { $count } block references changed

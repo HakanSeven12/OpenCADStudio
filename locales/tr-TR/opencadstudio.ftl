@@ -12458,3 +12458,26 @@ ifc-xref =
     .next-source-details = Source inspected for the next reload
     .diagnostics-truncated = Additional diagnostic details were omitted to keep the saved report bounded.
     .snap-advice = Automatic following supports endpoint and midpoint snaps. Other snaps may need reassociation after reloading.
+
+bscale =
+    .mode = Ölçekleme türünü belirtin [Mutlak (son değer)/Göreli (çarpan)] <Mutlak>:
+    .uniform = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } X ölçeği veya [XYZ] <1>:
+    .x = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } X ölçeği <1>:
+    .y = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } Y ölçeği <X ölçeğini kullan>:
+    .z = { $mode ->
+        [relative] Göreli
+       *[absolute] Mutlak
+    } Z ölçeği <X ölçeğini kullan>:
+    .invalid-keyword = Geçersiz seçenek anahtar sözcüğü.
+    .nonzero = Değer sıfırdan farklı olmalı.
+    .number = Bir sayı veya seçenek anahtar sözcüğü gerekli.
+    .changed = { $count } blok referansı değişti

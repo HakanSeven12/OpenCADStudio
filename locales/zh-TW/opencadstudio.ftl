@@ -12524,3 +12524,26 @@ parcel-cmd =
     .parcel-frontage-too-short = The distance selected is less than the minimum frontage of __ocs_fmt_0__.
     .parcel-unable-to-delete-pi = 無法刪除 PI。
     .parcel-parcel-has-no-site = 此宗地沒有工址。
+
+bscale =
+    .mode = Specify type of scaling [Absolute (final)/Relative (multiply)] <Absolute>:
+    .uniform = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale or [XYZ] <1>:
+    .x = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale <1>:
+    .y = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Y scale <use X scale>:
+    .z = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Z scale <use X scale>:
+    .invalid-keyword = Invalid option keyword.
+    .nonzero = Value must be nonzero.
+    .number = Requires a number or option keyword.
+    .changed = { $count } block references changed

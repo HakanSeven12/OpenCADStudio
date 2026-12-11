@@ -12537,3 +12537,26 @@ ifc-xref =
     .next-source-details = Bron gecontroleerd voor de volgende herlaadactie
     .diagnostics-truncated = Aanvullende details zijn weggelaten om het opgeslagen verslag begrensd te houden.
     .snap-advice = Automatisch volgen ondersteunt eindpunten en middelpunten. Andere snaps kunnen na herladen opnieuw koppelen vereisen.
+
+bscale =
+    .mode = Specify type of scaling [Absolute (final)/Relative (multiply)] <Absolute>:
+    .uniform = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale or [XYZ] <1>:
+    .x = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } X scale <1>:
+    .y = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Y scale <use X scale>:
+    .z = { $mode ->
+        [relative] Relative
+       *[absolute] Absolute
+    } Z scale <use X scale>:
+    .invalid-keyword = Invalid option keyword.
+    .nonzero = Value must be nonzero.
+    .number = Requires a number or option keyword.
+    .changed = { $count } block references changed

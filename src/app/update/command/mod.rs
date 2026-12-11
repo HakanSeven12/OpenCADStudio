@@ -77,7 +77,7 @@ impl OpenCADStudio {
             // See #35.
             if s == "," && self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
                 self.dyn_comma_advance();
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
             }
@@ -95,7 +95,7 @@ impl OpenCADStudio {
             {
                 self.dyn_set_coordinate_mode(s != "@");
                 self.dyn_ui.dyn_coord_wcs = s == "*";
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
             }
@@ -200,7 +200,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         self.focus_cmd_input()
     }
 
@@ -331,7 +331,7 @@ impl OpenCADStudio {
             }
         }
         self.command_line.input.pop();
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         self.command_line.cancel_history_navigation();
         // Live incremental search for INSERT/MINSERT
         {
@@ -873,7 +873,7 @@ impl OpenCADStudio {
         // (cancel command / exit viewport / deselect).
         if !self.command_line.input.is_empty() {
             self.command_line.input.clear();
-            self.command_line.autocomplete_cursor = None;
+            self.command_line.reset_autocomplete();
             self.command_line.close_history();
             return Task::none();
         }

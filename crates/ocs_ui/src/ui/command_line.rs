@@ -107,6 +107,85 @@ pub struct ContentMatch {
     pub color: Option<document::types::Color>,
 }
 
+/// Collapsible autocomplete category shown under matching commands (#4695).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SuggestionGroup {
+    SystemVariable,
+    Layer,
+    Block,
+    HatchPattern,
+    View,
+    TextStyle,
+    DimStyle,
+    VisualStyle,
+}
+
+impl SuggestionGroup {
+    const ALL: [Self; 8] = [
+        Self::SystemVariable,
+        Self::Layer,
+        Self::Block,
+        Self::HatchPattern,
+        Self::View,
+        Self::TextStyle,
+        Self::DimStyle,
+        Self::VisualStyle,
+    ];
+
+    fn from_content_kind(kind: ContentKind) -> Self {
+        match kind {
+            ContentKind::Layer => Self::Layer,
+            ContentKind::Block => Self::Block,
+            ContentKind::HatchPattern => Self::HatchPattern,
+            ContentKind::View => Self::View,
+            ContentKind::TextStyle => Self::TextStyle,
+            ContentKind::DimStyle => Self::DimStyle,
+            ContentKind::VisualStyle => Self::VisualStyle,
+        }
+    }
+
+    fn icon_command(self) -> &'static str {
+        match self {
+            Self::SystemVariable => "SETVAR",
+            Self::Layer => ContentKind::Layer.icon_command(),
+            Self::Block => ContentKind::Block.icon_command(),
+            Self::HatchPattern => ContentKind::HatchPattern.icon_command(),
+            Self::View => ContentKind::View.icon_command(),
+            Self::TextStyle => ContentKind::TextStyle.icon_command(),
+            Self::DimStyle => ContentKind::DimStyle.icon_command(),
+            Self::VisualStyle => ContentKind::VisualStyle.icon_command(),
+        }
+    }
+
+    fn label(self) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::SystemVariable => t!("System Variables"),
+            Self::Layer => t!("Layers"),
+            Self::Block => t!("Blocks"),
+            Self::HatchPattern => t!("Hatch Patterns"),
+            Self::View => t!("Named Views"),
+            Self::TextStyle => t!("Text Styles"),
+            Self::DimStyle => t!("Dimension Styles"),
+            Self::VisualStyle => t!("Visual Styles"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum PopupRow {
+    Command {
+        name: String,
+        contextual_index: Option<usize>,
+    },
+    GroupHeader {
+        group: SuggestionGroup,
+        count: usize,
+        expanded: bool,
+    },
+    SystemVariable(String),
+    Content(ContentMatch),
+}
+
 // ── The bar's sizes ────────────────────────────────────────────────────────
 /// A history line's padding, and a suggestion row's.
 const LINE_PAD: [f32; 2] = [km::LINE, km::GRID_INSET_L];
@@ -318,6 +397,10 @@ pub struct CommandLine {
     /// the input: the list stays the one for it while the cursor is set
     /// (#4695).
     autocomplete_needle: String,
+    /// Non-command suggestion groups explicitly expanded by the user.
+    expanded_groups: rustc_hash::FxHashSet<SuggestionGroup>,
+    /// Auto-expanded groups explicitly collapsed during the current query.
+    collapsed_this_query: rustc_hash::FxHashSet<SuggestionGroup>,
     /// Suggestions supplied by the active CAD command. When non-empty these
     /// replace normal command-name autocomplete, allowing commands to offer
     /// drawing-specific values such as layers, blocks or styles.
@@ -401,6 +484,8 @@ impl Default for CommandLine {
             claimed: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
+            expanded_groups: rustc_hash::FxHashSet::default(),
+            collapsed_this_query: rustc_hash::FxHashSet::default(),
             contextual_suggestions: Vec::new(),
             suggest_commands: true,
             content_matches: Vec::new(),
@@ -582,6 +667,7 @@ impl CommandLine {
         };
         self.push_command(&self.input.clone());
         self.input.clear();
+        self.reset_autocomplete();
         Some(cmd)
     }
 
@@ -827,7 +913,7 @@ impl CommandLine {
     /// AUTOCOMPLETEMODE: whether typing lists matching command names.
     pub fn set_suggest_commands(&mut self, on: bool) {
         self.suggest_commands = on;
-        self.autocomplete_cursor = None;
+        self.reset_autocomplete();
     }
 
     pub fn set_cliprompt_lines(&mut self, n: u8) {
@@ -1019,13 +1105,36 @@ impl CommandLine {
         self.contextual_suggestions = suggestions;
 
         if changed {
-            self.autocomplete_cursor = None;
+            self.reset_autocomplete();
         }
     }
 
     pub fn clear_contextual_suggestions(&mut self) {
         self.contextual_suggestions.clear();
+        self.reset_autocomplete();
+    }
+
+    /// Clear transient autocomplete navigation state (cursor, preserved typed
+    /// query, and per-query collapse overrides) when the user edits the input.
+    pub fn reset_autocomplete(&mut self) {
         self.autocomplete_cursor = None;
+        self.autocomplete_needle.clear();
+        self.collapsed_this_query.clear();
+    }
+
+    /// The text the suggestion list is for: what was typed, not the
+    /// highlighted name the arrows wrote into the input.
+    fn list_input(&self) -> &str {
+        if self.autocomplete_cursor.is_some() && !self.autocomplete_needle.is_empty() {
+            &self.autocomplete_needle
+        } else {
+            self.input.trim()
+        }
+    }
+
+    /// The query string currently driving autocomplete matching.
+    pub fn active_autocomplete_query(&self) -> &str {
+        self.list_input()
     }
 
     pub fn has_contextual_suggestions(&self) -> bool {
@@ -1051,102 +1160,327 @@ impl CommandLine {
         &self.content_matches
     }
 
-    /// The highlighted drawing name, when the highlight is on one.
-    pub fn selected_content(&self) -> Option<ContentMatch> {
-        let commands = self.autocomplete_matches().len();
-        let rows = self.content_rows();
-        let index = self.autocomplete_cursor.unwrap_or(0);
-        index
-            .checked_sub(commands)
-            .and_then(|index| rows.get(index))
-            .cloned()
-    }
-
-    /// Command rows and drawing-name rows together.
-    fn row_count(&self) -> usize {
-        self.autocomplete_matches().len() + self.content_rows().len()
-    }
-
-    /// The text the suggestion list is for: what was typed, not the
-    /// highlighted name the arrows wrote into the input.
-    fn list_input(&self) -> &str {
-        if self.autocomplete_cursor.is_some() && !self.autocomplete_needle.is_empty() {
-            &self.autocomplete_needle
-        } else {
-            self.input.trim()
-        }
-    }
-
-    /// Move the autocomplete highlight up one entry. Wraps to the last match.
-    pub fn autocomplete_prev(&mut self) -> bool {
-        self.autocomplete_step(false)
-    }
-
-    /// Move the autocomplete highlight down one entry. Wraps to the first match.
-    pub fn autocomplete_next(&mut self) -> bool {
-        self.autocomplete_step(true)
-    }
-
-    /// Move the highlight; a highlighted command name goes into the input,
-    /// so Enter runs what the field shows (#4695). A drawing-name row puts
-    /// back the typed text. A running command's own values stay as they are.
-    fn autocomplete_step(&mut self, forward: bool) -> bool {
-        if self.autocomplete_cursor.is_none() {
-            self.autocomplete_needle = self.input.trim().to_string();
-        }
-        let len = self.row_count();
-        if len == 0 {
-            return false;
-        }
-        let current = self.autocomplete_cursor.unwrap_or(0).min(len - 1);
-        let next = match (forward, current) {
-            (true, c) if c + 1 < len => c + 1,
-            (true, _) => 0,
-            (false, 0) => len - 1,
-            (false, c) => c - 1,
-        };
-        self.autocomplete_cursor = Some(next);
-        if self.contextual_suggestions.is_empty() && !self.autocomplete_needle.is_empty() {
-            self.input = self
-                .autocomplete_matches()
-                .get(next)
-                .cloned()
-                .unwrap_or_else(|| self.autocomplete_needle.clone());
-        }
-        true
-    }
-
-    /// The command name highlighted in the autocomplete popup. Before any
-    /// arrow-key navigation the first match is pre-selected (the popup renders
-    /// `autocomplete_cursor.unwrap_or(0)` as highlighted), so Enter runs that
-    /// entry — never a different command resolved through another path.
-    pub fn selected_suggestion(&self) -> Option<String> {
-        let matches = self.autocomplete_matches();
-        if matches.is_empty() {
-            return None;
-        }
-        let index = self.autocomplete_cursor.unwrap_or(0);
-        if index >= matches.len() && !self.content_rows().is_empty() {
-            return None;
-        }
-        matches.get(index.min(matches.len() - 1)).cloned()
-    }
-
-    /// Autocomplete suggestions for the current input — see
-    /// [`ranked_matches`]. Includes loaded plugins' commands (#272).
-    pub fn autocomplete_matches(&self) -> Vec<String> {
+    fn popup_rows(&self) -> Vec<PopupRow> {
         if !self.contextual_suggestions.is_empty() {
             return self
                 .contextual_suggestions
                 .iter()
-                .map(|entry| entry.value.clone())
+                .enumerate()
+                .map(|(idx, entry)| PopupRow::Command {
+                    name: entry.value.clone(),
+                    contextual_index: Some(idx),
+                })
                 .collect();
         }
         if !self.suggest_commands {
             return Vec::new();
         }
 
-        self.ranked(self.list_input())
+        let needle = self.list_input();
+        let (commands, sysvars) = ranked_commands_and_variables(
+            needle,
+            self.command_names,
+            &self.dynamic_commands,
+            &self.command_aliases,
+            &self.recent_commands,
+        );
+        let content = self.content_rows();
+
+        let group_count = |group: SuggestionGroup| -> usize {
+            match group {
+                SuggestionGroup::SystemVariable => sysvars.len(),
+                _ => content
+                    .iter()
+                    .filter(|item| SuggestionGroup::from_content_kind(item.kind) == group)
+                    .count(),
+            }
+        };
+        let first_non_empty_group = SuggestionGroup::ALL
+            .iter()
+            .copied()
+            .find(|&group| group_count(group) > 0);
+
+        let mut rows = Vec::with_capacity(commands.len() + sysvars.len() + content.len() + 4);
+        for name in &commands {
+            rows.push(PopupRow::Command {
+                name: name.clone(),
+                contextual_index: None,
+            });
+        }
+
+        for group in SuggestionGroup::ALL {
+            let count = group_count(group);
+            if count == 0 {
+                continue;
+            }
+            let expanded = self.expanded_groups.contains(&group)
+                || (commands.is_empty()
+                    && first_non_empty_group == Some(group)
+                    && !self.collapsed_this_query.contains(&group));
+            rows.push(PopupRow::GroupHeader {
+                group,
+                count,
+                expanded,
+            });
+            if expanded {
+                match group {
+                    SuggestionGroup::SystemVariable => {
+                        for var in &sysvars {
+                            rows.push(PopupRow::SystemVariable(var.clone()));
+                        }
+                    }
+                    _ => {
+                        for item in content
+                            .iter()
+                            .filter(|item| SuggestionGroup::from_content_kind(item.kind) == group)
+                        {
+                            rows.push(PopupRow::Content(item.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        rows
+    }
+
+    fn default_cursor(rows: &[PopupRow]) -> Option<usize> {
+        if rows.is_empty() {
+            return None;
+        }
+        rows.iter()
+            .position(|row| !matches!(row, PopupRow::GroupHeader { .. }))
+            .or(Some(0))
+    }
+
+    fn active_cursor(&self, rows: &[PopupRow]) -> Option<usize> {
+        if rows.is_empty() {
+            return None;
+        }
+        self.autocomplete_cursor
+            .map(|c| c.min(rows.len() - 1))
+            .or_else(|| Self::default_cursor(rows))
+    }
+
+    fn sync_input_to_row(&mut self, row: &PopupRow) {
+        if !self.contextual_suggestions.is_empty() || self.autocomplete_needle.is_empty() {
+            return;
+        }
+        match row {
+            PopupRow::Command {
+                name,
+                contextual_index: None,
+            }
+            | PopupRow::SystemVariable(name) => {
+                self.input = name.clone();
+            }
+            PopupRow::Content(_)
+            | PopupRow::GroupHeader { .. }
+            | PopupRow::Command {
+                contextual_index: Some(_),
+                ..
+            } => {
+                self.input = self.autocomplete_needle.clone();
+            }
+        }
+    }
+
+    /// Expand or collapse a suggestion group (#4695). When `select_first_child`
+    /// is true (e.g. pressing Enter on a collapsed header), expanding also
+    /// highlights the group's first item and writes it into `self.input`.
+    pub fn toggle_suggestion_group(&mut self, group: SuggestionGroup, select_first_child: bool) {
+        let rows = self.popup_rows();
+        let old_len = rows.len();
+        let old_header_idx = rows.iter().position(|row| {
+            matches!(row, PopupRow::GroupHeader { group: g, .. } if *g == group)
+        });
+        let was_expanded = old_header_idx.is_some_and(|idx| {
+            matches!(rows[idx], PopupRow::GroupHeader { expanded: true, .. })
+        });
+        if was_expanded {
+            self.expanded_groups.remove(&group);
+            self.collapsed_this_query.insert(group);
+            let new_rows = self.popup_rows();
+            if let (Some(cursor), Some(old_idx)) = (self.autocomplete_cursor, old_header_idx) {
+                if cursor >= old_idx {
+                    if let Some(header_idx) = new_rows.iter().position(|row| {
+                        matches!(row, PopupRow::GroupHeader { group: g, .. } if *g == group)
+                    }) {
+                        self.autocomplete_cursor = Some(header_idx);
+                        self.sync_input_to_row(&new_rows[header_idx]);
+                    } else {
+                        self.reset_autocomplete();
+                    }
+                }
+            }
+        } else {
+            self.collapsed_this_query.remove(&group);
+            self.expanded_groups.insert(group);
+            let new_rows = self.popup_rows();
+            let header_idx = new_rows.iter().position(|row| {
+                matches!(row, PopupRow::GroupHeader { group: g, .. } if *g == group)
+            });
+            if select_first_child {
+                if let Some(header_idx) = header_idx {
+                    let child_idx = header_idx + 1;
+                    if child_idx < new_rows.len()
+                        && !matches!(new_rows[child_idx], PopupRow::GroupHeader { .. })
+                    {
+                        if self.autocomplete_cursor.is_none() {
+                            self.autocomplete_needle = self.input.trim().to_string();
+                        }
+                        self.autocomplete_cursor = Some(child_idx);
+                        self.sync_input_to_row(&new_rows[child_idx]);
+                    }
+                }
+            } else if let (Some(cursor), Some(old_idx)) = (self.autocomplete_cursor, old_header_idx) {
+                if cursor > old_idx {
+                    let inserted = new_rows.len().saturating_sub(old_len);
+                    self.autocomplete_cursor = Some((cursor + inserted).min(new_rows.len().saturating_sub(1)));
+                }
+            }
+        }
+    }
+
+    /// The highlighted drawing name, when the highlight is on one.
+    pub fn selected_content(&self) -> Option<ContentMatch> {
+        let rows = self.popup_rows();
+        let index = self.active_cursor(&rows)?;
+        match rows.get(index) {
+            Some(PopupRow::Content(item)) => Some(item.clone()),
+            _ => None,
+        }
+    }
+
+    /// The highlighted group header, when keyboard navigation rests on one.
+    pub fn selected_group_header(&self) -> Option<SuggestionGroup> {
+        let rows = self.popup_rows();
+        let index = self.active_cursor(&rows)?;
+        match rows.get(index) {
+            Some(PopupRow::GroupHeader { group, .. }) => Some(*group),
+            _ => None,
+        }
+    }
+
+    fn step_autocomplete(&mut self, forward: bool) -> bool {
+        if self.autocomplete_cursor.is_none() {
+            self.autocomplete_needle = self.input.trim().to_string();
+        }
+        let rows = self.popup_rows();
+        let len = rows.len();
+        if len == 0 {
+            return false;
+        }
+        let current = self.active_cursor(&rows).unwrap_or(0);
+        let next = if forward {
+            if current + 1 < len { current + 1 } else { 0 }
+        } else if current == 0 {
+            len - 1
+        } else {
+            current - 1
+        };
+        self.autocomplete_cursor = Some(next);
+        self.sync_input_to_row(&rows[next]);
+        true
+    }
+
+    /// Move the autocomplete highlight up one entry and reflect it in `input`.
+    /// Wraps to the last match.
+    pub fn autocomplete_prev(&mut self) -> bool {
+        self.step_autocomplete(false)
+    }
+
+    /// Move the autocomplete highlight down one entry and reflect it in `input`.
+    /// Wraps to the first match.
+    pub fn autocomplete_next(&mut self) -> bool {
+        self.step_autocomplete(true)
+    }
+
+    /// The command or system-variable name highlighted in the autocomplete
+    /// popup. Before any arrow-key navigation the first selectable match is
+    /// pre-selected, so Enter runs that entry — never a different command
+    /// resolved through another path.
+    pub fn selected_suggestion(&self) -> Option<String> {
+        let rows = self.popup_rows();
+        let index = self.active_cursor(&rows)?;
+        match rows.get(index) {
+            Some(PopupRow::Command { name, .. } | PopupRow::SystemVariable(name)) => {
+                Some(name.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Visible command and system-variable suggestions for the current query.
+    /// Includes loaded plugins' commands (#272).
+    pub fn autocomplete_matches(&self) -> Vec<String> {
+        self.popup_rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                PopupRow::Command { name, .. } | PopupRow::SystemVariable(name) => Some(name),
+                PopupRow::GroupHeader { .. } | PopupRow::Content(_) => None,
+            })
+            .collect()
+    }
+
+    /// Up to 5 visible row labels windowed around the active cursor for the
+    /// cursor-anchored dynamic prompt overlay, plus the highlighted offset.
+    pub fn dynamic_prompt_rows(&self) -> (Vec<String>, usize) {
+        let rows = self.popup_rows();
+        if rows.is_empty() {
+            return (Vec::new(), 0);
+        }
+        let cursor = self.active_cursor(&rows).unwrap_or(0);
+        let first = cursor.saturating_sub(4);
+        let labels = rows
+            .into_iter()
+            .skip(first)
+            .take(5)
+            .map(|row| match row {
+                PopupRow::Command { name, .. } | PopupRow::SystemVariable(name) => name,
+                PopupRow::Content(item) => item.name,
+                PopupRow::GroupHeader {
+                    group,
+                    count,
+                    expanded,
+                } => {
+                    let arrow = if expanded { "▾" } else { "▸" };
+                    format!("{arrow} {} ({count})", group.label())
+                }
+            })
+            .collect();
+        (labels, cursor - first)
+    }
+
+    /// Inline completion tail shown after the user's typed prefix in the
+    /// command-line input (#4695). Returns `None` while navigating with arrows
+    /// (since `input` already holds the highlighted name) or when nothing
+    /// completes the current prefix.
+    pub fn inline_completion(&self) -> Option<String> {
+        if self.autocomplete_cursor.is_some()
+            || self.history_navigation_active()
+            || self.input.is_empty()
+            || self.input.starts_with(char::is_whitespace)
+        {
+            return None;
+        }
+        let top = self
+            .selected_suggestion()
+            .or_else(|| self.selected_content().map(|item| item.name))?;
+        if let Some(suffix) = completion_suffix(&self.input, &top) {
+            return Some(suffix.to_string());
+        }
+        if self.contextual_suggestions.is_empty() {
+            let trimmed = self.input.trim();
+            if !top.eq_ignore_ascii_case(trimmed)
+                && self
+                    .command_aliases
+                    .get(&trimmed.to_uppercase())
+                    .is_some_and(|target| target == &top)
+            {
+                return Some(format!(" ({top})"));
+            }
+        }
+        None
     }
 
     /// [`ranked_matches`] for `needle` with the commands this session ran
@@ -1233,24 +1567,40 @@ impl CommandLine {
     }
 
     /// The suggestion list: command names that match the typed prefix and
-    /// the drawing names under them. Each row is a button that runs or
-    /// fills its name. The caller places it above the input row, or under
-    /// it while the command line floats in the upper half of the drawing.
+    /// collapsible groups of system variables and drawing names under them.
+    /// Each row is a button that runs, fills or toggles its group. The caller
+    /// places it above the input row, or under it while the command line
+    /// floats in the upper half of the drawing.
     pub fn suggestions(&self, show_autocomplete: bool) -> Element<'_, Message> {
-        if show_autocomplete {
-            let matches = self.autocomplete_matches();
-            let content = self.content_rows();
-            if matches.is_empty() && content.is_empty() {
-                container(column![]).height(0).into()
-            } else {
-                let cursor = self.autocomplete_cursor.unwrap_or(0);
-                let mut col = column![].spacing(0).width(Length::Fill);
-                for (idx, cmd) in matches.iter().enumerate() {
-                    let is_selected = idx == cursor;
-                    let details = self.contextual_suggestions.get(idx);
+        if !show_autocomplete {
+            return container(column![]).height(0).into();
+        }
+        let rows = self.popup_rows();
+        if rows.is_empty() {
+            return container(column![]).height(0).into();
+        }
+        let cursor = self.active_cursor(&rows);
+        let row_count = rows.len();
+        let mut col = column![].spacing(0).width(Length::Fill);
+        let mut saw_command = false;
+        let mut saw_group = false;
+        let indented_pad = Padding {
+            top: ROW_PAD[0],
+            right: ROW_PAD[1],
+            bottom: ROW_PAD[0],
+            left: ROW_PAD[1] + 14.0,
+        };
 
+        for (idx, row_item) in rows.into_iter().enumerate() {
+            let is_selected = cursor == Some(idx);
+            match row_item {
+                PopupRow::Command {
+                    name,
+                    contextual_index,
+                } => {
+                    saw_command = true;
+                    let details = contextual_index.and_then(|i| self.contextual_suggestions.get(i));
                     let mut label = row![].spacing(ITEM_GAP).align_y(iced::Center);
-
                     if let Some(details) = details {
                         if let Some(visible) = details.visible {
                             label = label.push(crate::ui::icons::semantic(
@@ -1258,47 +1608,41 @@ impl CommandLine {
                                 14.0,
                             ));
                         }
-
                         if let Some(frozen) = details.frozen {
                             label = label.push(crate::ui::icons::semantic(
                                 crate::ui::icons::layer_freeze(frozen),
                                 14.0,
                             ));
                         }
-
                         if let Some(locked) = details.locked {
                             label = label.push(crate::ui::icons::semantic(
                                 crate::ui::icons::layer_lock(locked),
                                 14.0,
                             ));
                         }
-
                         if let Some(color) = details.color {
                             label = label.push(suggestion_swatch(&color));
                         }
                     } else {
-                        // Normal command autocomplete keeps its existing command icon,
-                        // falling back to the target command's icon for aliases.
-                        let icon_bytes = crate::modules::registry::command_icon(cmd)
+                        let icon_bytes = crate::modules::registry::command_icon(&name)
                             .or_else(|| {
-                                self.command_aliases.get(cmd.as_str()).and_then(|target| {
+                                self.command_aliases.get(name.as_str()).and_then(|target| {
                                     crate::modules::registry::command_icon(target)
                                 })
                             })
-                            .or_else(|| crate::ui::user_commands::face(cmd).map(|(_, icon)| icon));
+                            .or_else(|| crate::ui::user_commands::face(&name).map(|(_, icon)| icon));
                         let icon: Element<'_, Message> = match icon_bytes {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
                             None => Space::new().width(ICON_SLOT).into(),
                         };
-
                         label = label.push(icon);
                     }
 
-                    label = label.push(text(cmd.clone()).size(ui_text::UI));
+                    label = label.push(text(name.clone()).size(ui_text::UI));
                     if details.is_none() {
-                        let target = self.command_aliases.get(cmd.as_str()).map(String::as_str);
+                        let target = self.command_aliases.get(name.as_str()).map(String::as_str);
                         if let Some(summary) =
-                            crate::command::command_summary(target.unwrap_or(cmd))
+                            crate::command::command_summary(target.unwrap_or(&name))
                         {
                             label = label
                                 .align_y(iced::Top)
@@ -1306,20 +1650,81 @@ impl CommandLine {
                         }
                     }
 
-                    let row = button(label)
-                        .on_press(Message::CommandLine(CommandLineMsg::SuggestionPick(cmd.clone())))
+                    let row_btn = button(label)
+                        .on_press(Message::CommandLine(CommandLineMsg::SuggestionPick(name)))
                         .width(Length::Fill)
                         .clip(true)
                         .padding(ROW_PAD)
                         .style(move |theme: &Theme, status| {
                             suggestion_row_style(theme, status, is_selected)
                         });
-                    col = col.push(row);
+                    col = col.push(row_btn);
                 }
-                // Drawing names, under the commands: the icon of the command
-                // that uses the name, a layer's colour, the name and its kind.
-                for (offset, item) in content.iter().enumerate() {
-                    let is_selected = matches.len() + offset == cursor;
+                PopupRow::GroupHeader {
+                    group,
+                    count,
+                    expanded,
+                } => {
+                    if saw_command && !saw_group {
+                        col = col.push(rule::horizontal(1));
+                    }
+                    saw_group = true;
+                    let chevron = if expanded {
+                        crate::ui::icons::themed_arrow_down(10.0)
+                    } else {
+                        crate::ui::icons::themed_arrow_right(10.0)
+                    };
+                    let icon: Element<'_, Message> =
+                        match crate::modules::registry::command_icon(group.icon_command()) {
+                            Some(bytes) => crate::ui::icons::semantic(bytes, 13.0),
+                            None => Space::new().width(ICON_SLOT).into(),
+                        };
+                    let header = row![
+                        chevron,
+                        icon,
+                        text(format!("{} ({count})", group.label())).size(ui_text::UI),
+                    ]
+                    .spacing(ITEM_GAP)
+                    .align_y(iced::Center);
+                    let header_btn = button(header)
+                        .on_press(Message::CommandLine(CommandLineMsg::ToggleSuggestionGroup(
+                            group,
+                        )))
+                        .width(Length::Fill)
+                        .clip(true)
+                        .padding(ROW_PAD)
+                        .style(move |theme: &Theme, status| {
+                            suggestion_group_header_style(theme, status, is_selected)
+                        });
+                    col = col.push(header_btn);
+                }
+                PopupRow::SystemVariable(var) => {
+                    let icon: Element<'_, Message> =
+                        match crate::modules::registry::command_icon(&var)
+                            .or_else(|| crate::modules::registry::command_icon("SETVAR"))
+                        {
+                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
+                            None => Space::new().width(ICON_SLOT).into(),
+                        };
+                    let mut label = row![icon, text(var.clone()).size(ui_text::UI)]
+                        .spacing(ITEM_GAP)
+                        .align_y(iced::Center);
+                    if let Some(summary) = crate::command::command_summary(&var) {
+                        label = label
+                            .align_y(iced::Top)
+                            .push(suggestion_summary(summary, is_selected));
+                    }
+                    let row_btn = button(label)
+                        .on_press(Message::CommandLine(CommandLineMsg::SuggestionPick(var)))
+                        .width(Length::Fill)
+                        .clip(true)
+                        .padding(indented_pad)
+                        .style(move |theme: &Theme, status| {
+                            suggestion_row_style(theme, status, is_selected)
+                        });
+                    col = col.push(row_btn);
+                }
+                PopupRow::Content(item) => {
                     let icon: Element<'_, Message> =
                         match crate::modules::registry::command_icon(item.kind.icon_command()) {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
@@ -1332,34 +1737,50 @@ impl CommandLine {
                     label = label
                         .push(text(item.name.clone()).size(ui_text::UI))
                         .push(suggestion_summary(item.kind.label(), is_selected));
-                    let row = button(label)
-                        .on_press(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(item.clone())))
+                    let row_btn = button(label)
+                        .on_press(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(
+                            item,
+                        )))
                         .width(Length::Fill)
-                        .padding(ROW_PAD)
+                        .padding(indented_pad)
                         .style(move |theme: &Theme, status| {
                             suggestion_row_style(theme, status, is_selected)
                         });
-                    col = col.push(row);
+                    col = col.push(row_btn);
                 }
-                // A right-click on the list is Enter, as it is on the drawing
-                // under it: the list never swallows the click that confirms.
-                iced::widget::mouse_area(
-                    container(col)
-                        .style(container::bordered_box)
-                        .width(Length::Fill),
-                )
-                .on_right_press(Message::CommandLine(CommandLineMsg::Submit))
-                .into()
             }
-        } else {
-            container(column![]).height(0).into()
         }
+
+        let body: Element<'_, Message> = if row_count > 12 {
+            scrollable(col)
+                .height(Length::Fixed(300.0))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(km::SCROLLBAR_W)
+                        .scroller_width(km::SCROLL_THUMB_W)
+                        .margin(0),
+                ))
+                .style(crate::ui::kit::scroll_style)
+                .into()
+        } else {
+            col.into()
+        };
+        let box_container = container(body)
+            .style(container::bordered_box)
+            .width(Length::Fill);
+
+        // A right-click on the list is Enter, as it is on the drawing
+        // under it: the list never swallows the click that confirms.
+        iced::widget::mouse_area(box_container)
+            .on_right_press(Message::CommandLine(CommandLineMsg::Submit))
+            .into()
     }
 
     pub fn view<'a>(
         &'a self,
         max_prompt_lines: Option<usize>,
         show_autocomplete: bool,
+        show_inline_completion: bool,
         dyn_capturing: bool,
         history_content: &'a text_editor::Content,
         window_height: f32,
@@ -1599,15 +2020,59 @@ impl CommandLine {
             .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
             .style(button::text)
             .padding(LIST_PAD);
-        let input_with_history = stack![
-            input,
-            container(dropdown_btn)
+        let inline_overlay = (show_inline_completion && !dyn_capturing)
+            .then(|| self.inline_completion())
+            .flatten()
+            .map(|suffix| {
+                let typed_w = crate::ui::ribbon::text_width(&self.input, self.font_size, self.font);
+                let suffix_pill = container(
+                    text(suffix)
+                        .size(self.font_size)
+                        .font(self.font)
+                        .shaping(iced::widget::text::Shaping::Advanced)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .style(|theme: &Theme| iced::widget::text::Style {
+                            color: Some(text_color(theme).scale_alpha(0.75)),
+                        }),
+                )
+                .style(|theme: &Theme| container::Style {
+                    background: Some(Background::Color(
+                        crate::ui::style::chrome::accent(theme).scale_alpha(0.28),
+                    )),
+                    border: Border {
+                        radius: 2.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                });
+                container(
+                    row![Space::new().width(Length::Fixed(typed_w)), suffix_pill]
+                        .align_y(iced::Center),
+                )
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .align_y(iced::alignment::Vertical::Center),
-        ]
-        .width(Length::Fill);
+                .align_y(iced::alignment::Vertical::Center)
+                .clip(true)
+                .padding(Padding {
+                    top: 4.0,
+                    right: 30.0,
+                    bottom: 4.0,
+                    left: 6.0,
+                })
+            });
+        let mut input_layers = stack![input];
+        if let Some(overlay) = inline_overlay {
+            input_layers = input_layers.push(overlay);
+        }
+        let input_with_history = input_layers
+            .push(
+                container(dropdown_btn)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(iced::alignment::Horizontal::Right)
+                    .align_y(iced::alignment::Vertical::Center),
+            )
+            .width(Length::Fill);
         let (mcp_tooltip, mcp_color) = mcp_status(control_enabled, control_busy, pick_pending);
         let mcp_btn = button(text("MCP").size(ui_text::UI))
             .on_press(Message::Control(ControlMsg::Toggle))
@@ -1999,6 +2464,82 @@ pub fn ranked_matches_used(
     matches
 }
 
+/// Rank matching commands and system variables into two independent lists so
+/// matching commands can list at the top while system variables sit in their
+/// own collapsible group below (#4695).
+fn ranked_commands_and_variables(
+    needle: &str,
+    names: &[&str],
+    dynamic: &[String],
+    aliases: &rustc_hash::FxHashMap<String, String>,
+    used: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let needle = needle.trim().to_uppercase();
+    if needle.is_empty() || needle.starts_with('(') || needle.starts_with('>') {
+        return (Vec::new(), Vec::new());
+    }
+    let mut matches: Vec<String> = names
+        .iter()
+        .map(|cmd| cmd.to_string())
+        .chain(dynamic.iter().map(|cmd| cmd.to_uppercase()))
+        .chain(crate::ui::user_commands::names())
+        .filter(|cmd| cmd.contains(&needle) && !aliases.contains_key(cmd))
+        .collect();
+    matches.sort();
+    matches.dedup();
+    let variables = system_variable_set();
+    let runs = |name: &str| {
+        used.iter()
+            .filter(|run| {
+                run.split_whitespace()
+                    .next()
+                    .is_some_and(|verb| verb.eq_ignore_ascii_case(name))
+            })
+            .count()
+    };
+    matches.sort_by_cached_key(|name| {
+        (
+            *name != needle,
+            !name.starts_with(&needle),
+            std::cmp::Reverse(runs(name)),
+            name.clone(),
+        )
+    });
+    let (mut commands, mut sysvars): (Vec<String>, Vec<String>) = matches
+        .into_iter()
+        .partition(|name| !variables.contains(name));
+    commands.truncate(AUTOCOMPLETE_LIMIT);
+    sysvars.truncate(AUTOCOMPLETE_LIMIT);
+    if let Some(target) = aliases.get(&needle) {
+        commands.retain(|m| m != target);
+        sysvars.retain(|m| m != target);
+        commands.insert(0, target.clone());
+        commands.truncate(AUTOCOMPLETE_LIMIT);
+    }
+    (commands, sysvars)
+}
+
+/// Case-insensitive prefix completion tail for `typed` against `candidate`.
+fn completion_suffix<'a>(typed: &str, candidate: &'a str) -> Option<&'a str> {
+    if typed.is_empty() {
+        return None;
+    }
+    let mut typed_chars = typed.chars();
+    let mut cand_indices = candidate.char_indices();
+    loop {
+        match (typed_chars.next(), cand_indices.next()) {
+            (None, Some((byte_idx, _))) => return Some(&candidate[byte_idx..]),
+            (None, None) => return None,
+            (Some(_), None) => return None,
+            (Some(tc), Some((_, cc))) => {
+                if !tc.to_lowercase().eq(cc.to_lowercase()) {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
 /// A layer colour's square in a suggestion row.
 fn suggestion_swatch<'a>(color: &document::types::Color) -> Element<'a, Message> {
     let swatch_color = crate::ui::window::layers::iced_color_from_acad(color);
@@ -2066,10 +2607,40 @@ fn suggestion_row_style(theme: &Theme, status: button::Status, is_selected: bool
     }
 }
 
+/// A collapsible group header row in the suggestion popup (#4695).
+fn suggestion_group_header_style(
+    theme: &Theme,
+    status: button::Status,
+    is_selected: bool,
+) -> button::Style {
+    let pair = if is_selected {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::lit(theme),
+            crate::ui::style::chrome::strong(theme),
+        )
+    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::hover(theme),
+            crate::ui::style::chrome::strong(theme),
+        )
+    } else {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::surface_raised(theme),
+            crate::ui::style::chrome::text(theme),
+        )
+    };
+    button::Style {
+        background: Some(Background::Color(pair.color)),
+        text_color: pair.text,
+        border: Border::default(),
+        ..Default::default()
+    }
+}
+
 /// The drawing names that contain `needle`, ignoring case, for the
 /// suggestion popup: names that start with it first, then by kind (layers,
-/// blocks, hatch patterns, views, text, dimension and visual styles) and name; at most [`CONTENT_LIMIT`]. An
-/// AutoLISP line (`(`...) finds none.
+/// blocks, hatch patterns, views, text, dimension and visual styles) and name;
+/// at most [`CONTENT_LIMIT`] per kind. An AutoLISP line (`(`...) finds none.
 pub fn ranked_content<'a>(
     needle: &str,
     names: impl IntoIterator<Item = (ContentKind, &'a str, Option<document::types::Color>)>,
@@ -2093,8 +2664,27 @@ pub fn ranked_content<'a>(
         })
         .collect();
     found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
-    found.truncate(CONTENT_LIMIT);
-    found.into_iter().map(|(_, _, _, item)| item).collect()
+    let mut per_kind = [0usize; 7];
+    found
+        .into_iter()
+        .filter(|(_, kind, _, _)| {
+            let slot = match kind {
+                ContentKind::Layer => 0,
+                ContentKind::Block => 1,
+                ContentKind::HatchPattern => 2,
+                ContentKind::View => 3,
+                ContentKind::TextStyle => 4,
+                ContentKind::DimStyle => 5,
+                ContentKind::VisualStyle => 6,
+            };
+            if per_kind[slot] >= CONTENT_LIMIT {
+                return false;
+            }
+            per_kind[slot] += 1;
+            true
+        })
+        .map(|(_, _, _, item)| item)
+        .collect()
 }
 
 /// Flat button style for the history dropdown's Copy / Clear strip: a subtle
@@ -2254,6 +2844,8 @@ pub enum CommandLineMsg {
     /// User clicked a drawing name in the suggestions: make the layer
     /// current, insert the block, hatch with the pattern or restore the view.
     ContentSuggestionPick(ContentMatch),
+    /// User clicked a collapsible suggestion group header (#4695).
+    ToggleSuggestionGroup(SuggestionGroup),
     /// User clicked a command-line option button — feed its keyword to the
     /// active command as if typed (empty keyword = Enter). (#304)
     OptionPick(String),
@@ -2723,7 +3315,8 @@ mod tests {
 
     #[test]
     fn the_highlight_moves_from_the_commands_onto_the_drawing_names() {
-        // `LTGRAY` is no command, so the layer is the only row: Enter takes it.
+        // `LTGRAY` is no command, so the Layers group auto-expands and its
+        // item is pre-selected: Enter takes it.
         let line = line_with_content("LTGRAY");
         assert_eq!(line.selected_suggestion(), None);
         assert_eq!(
@@ -2732,7 +3325,8 @@ mod tests {
         );
 
         // `LT` matches commands: the first command keeps the highlight, and
-        // the arrow keys reach the layer after the last command and wrap.
+        // the arrow keys reach the collapsed Layers header after the last
+        // command, expand it to reach the layer, and wrap back to row 0.
         let mut line = line_with_content("LT");
         let commands = line.autocomplete_matches().len();
         assert!(commands > 0);
@@ -2741,12 +3335,153 @@ mod tests {
         for _ in 0..commands {
             line.autocomplete_next();
         }
+        assert_eq!(
+            line.selected_group_header(),
+            Some(super::SuggestionGroup::Layer)
+        );
+        line.toggle_suggestion_group(super::SuggestionGroup::Layer, true);
         assert_eq!(line.selected_suggestion(), None);
         assert!(line.selected_content().is_some());
         line.autocomplete_next();
         assert_eq!(line.autocomplete_cursor, Some(0));
         line.autocomplete_prev();
         assert!(line.selected_content().is_some());
+    }
+
+    #[test]
+    fn inline_completion_handles_prefixes_aliases_variables_and_content() {
+        let mut line = CommandLine::new().with_command_names(&["AREA", "HATCH", "HATCHEDIT", "HALOGAP", "LIST"]);
+        line.clear_history();
+        line.command_aliases = aliases(&[("AA", "AREA"), ("H", "HATCH"), ("LI", "LIST")]);
+
+        // Prefix match completes the tail.
+        line.input = "ha".to_string();
+        assert_eq!(line.inline_completion().as_deref(), Some("TCH"));
+
+        // Prefix alias completes its target.
+        line.input = "h".to_string();
+        assert_eq!(line.inline_completion().as_deref(), Some("ATCH"));
+        line.input = "li".to_string();
+        assert_eq!(line.inline_completion().as_deref(), Some("ST"));
+
+        // Non-prefix exact alias shows `(TARGET)`.
+        line.input = "aa".to_string();
+        assert_eq!(line.inline_completion().as_deref(), Some(" (AREA)"));
+
+        // Exact match needs no inline suffix.
+        line.input = "HATCH".to_string();
+        assert_eq!(line.inline_completion(), None);
+
+        // System-variable-only prefix auto-expands and completes inline.
+        line.input = "halog".to_string();
+        assert_eq!(line.inline_completion().as_deref(), Some("AP"));
+
+        // Content-only prefix auto-expands and completes inline.
+        line.input = "ansi".to_string();
+        line.set_content_matches(
+            "ansi",
+            vec![super::ContentMatch {
+                kind: super::ContentKind::HatchPattern,
+                name: "ANSI31".to_string(),
+                color: None,
+            }],
+        );
+        assert_eq!(line.inline_completion().as_deref(), Some("31"));
+
+        // Mid-string match does not fabricate a prefix suffix.
+        line.content_matches.clear();
+        line.input = "EDIT".to_string();
+        assert_eq!(line.inline_completion(), None);
+
+        // AUTOCOMPLETEMODE off disables inline completion.
+        line.input = "ha".to_string();
+        line.set_suggest_commands(false);
+        assert_eq!(line.inline_completion(), None);
+    }
+
+    #[test]
+    fn arrow_navigation_writes_highlighted_item_into_input_without_losing_query() {
+        let mut line = CommandLine::new().with_command_names(&["HALOGAP", "HATCH", "HATCHEDIT"]);
+        line.clear_history();
+        line.command_aliases = FxHashMap::default();
+        line.input = "ha".to_string();
+
+        // First Down arrow moves from preselected `HATCH` to `HATCHEDIT` and writes it to `input`.
+        assert!(line.autocomplete_next());
+        assert_eq!(line.input, "HATCHEDIT");
+        assert_eq!(line.active_autocomplete_query(), "ha");
+        assert_eq!(line.inline_completion(), None);
+        assert_eq!(line.autocomplete_matches(), ["HATCH", "HATCHEDIT"]);
+
+        // Moving onto the collapsed System Variables header restores the typed query `ha`.
+        assert!(line.autocomplete_next());
+        assert_eq!(
+            line.selected_group_header(),
+            Some(super::SuggestionGroup::SystemVariable)
+        );
+        assert_eq!(line.input, "ha");
+
+        // Expanding the header highlights `HALOGAP` and writes it into `input`.
+        line.toggle_suggestion_group(super::SuggestionGroup::SystemVariable, true);
+        assert_eq!(line.selected_suggestion().as_deref(), Some("HALOGAP"));
+        assert_eq!(line.input, "HALOGAP");
+
+        // Up arrow walks back to `HATCHEDIT` (via header) and `HATCH`.
+        assert!(line.autocomplete_prev());
+        assert_eq!(
+            line.selected_group_header(),
+            Some(super::SuggestionGroup::SystemVariable)
+        );
+        assert!(line.autocomplete_prev());
+        assert_eq!(line.input, "HATCHEDIT");
+        assert!(line.autocomplete_prev());
+        assert_eq!(line.input, "HATCH");
+    }
+
+    #[test]
+    fn system_variables_and_content_are_grouped_and_capped_per_kind() {
+        use super::ContentKind::{HatchPattern, VisualStyle};
+        use super::SuggestionGroup;
+
+        let mut line = CommandLine::new().with_command_names(&["HALOGAP", "HATCH", "HATCHEDIT"]);
+        line.clear_history();
+        line.command_aliases = FxHashMap::default();
+        line.input = "ha".to_string();
+        let content = super::ranked_content(
+            "ha",
+            [
+                (HatchPattern, "HA_PAT1", None),
+                (HatchPattern, "HA_PAT2", None),
+                (HatchPattern, "HA_PAT3", None),
+                (HatchPattern, "HA_PAT4", None),
+                (HatchPattern, "HA_PAT5", None),
+                (VisualStyle, "Shaded (HA)", None),
+            ],
+        );
+        // 4 HatchPatterns + 1 VisualStyle: per-kind cap keeps VisualStyle visible.
+        assert_eq!(content.len(), 5);
+        line.set_content_matches("ha", content);
+
+        // Commands are flat; sysvars and content are collapsed while commands match.
+        assert_eq!(line.autocomplete_matches(), ["HATCH", "HATCHEDIT"]);
+        assert_eq!(line.selected_suggestion().as_deref(), Some("HATCH"));
+
+        // Expanding SystemVariable surfaces HALOGAP in autocomplete_matches.
+        line.toggle_suggestion_group(SuggestionGroup::SystemVariable, false);
+        assert_eq!(
+            line.autocomplete_matches(),
+            ["HATCH", "HATCHEDIT", "HALOGAP"]
+        );
+
+        // Collapsing it hides HALOGAP again.
+        line.toggle_suggestion_group(SuggestionGroup::SystemVariable, false);
+        assert_eq!(line.autocomplete_matches(), ["HATCH", "HATCHEDIT"]);
+
+        // Query with no matching commands auto-expands the first non-empty group.
+        line.reset_autocomplete();
+        line.input = "halog".to_string();
+        assert_eq!(line.autocomplete_matches(), ["HALOGAP"]);
+        assert_eq!(line.selected_suggestion().as_deref(), Some("HALOGAP"));
     }
 
     #[test]

@@ -341,7 +341,7 @@ impl OpenCADStudio {
                     self.tabs[i].dyn_fields[a].buffer =
                         (!live_input.is_empty()).then_some(live_input.clone());
                 }
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.cancel_history_navigation();
                 // Live incremental search for INSERT/MINSERT: update picker on each keystroke
                 // without requiring Enter. Performance-first: uses upper/lower caches

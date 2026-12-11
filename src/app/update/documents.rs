@@ -1831,7 +1831,7 @@ impl OpenCADStudio {
                     "XREF Path Find ".to_string()
                 };
                 self.command_line.input = prefill;
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.cancel_history_navigation();
                 self.command_line.push_info(
                     crate::t!("Specify replacement path: XREF Path Find <old> <new>").as_ref(),
@@ -1842,7 +1842,7 @@ impl OpenCADStudio {
                 // No fields in the panel: prefill the command line so the
                 // existing `XREF Path Find <old> <new>` parsing runs it.
                 self.command_line.input = "XREF Path Find ".to_string();
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.cancel_history_navigation();
                 self.focus_cmd_input()
             }

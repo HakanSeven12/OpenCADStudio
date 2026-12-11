@@ -464,3 +464,87 @@ fn a_visual_style_that_ocs_cannot_draw_is_not_suggested() {
     let _ = app.update(Message::CommandInput("blueprint".to_string()));
     assert!(app.command_line.content_rows().is_empty());
 }
+
+#[test]
+fn arrow_keys_update_input_and_enter_runs_highlighted_command() {
+    use crate::ui::command_line::CommandHistoryMsg;
+
+    let mut app = fresh_app();
+    let _ = app.update(Message::CommandInput("ha".to_string()));
+    assert_eq!(app.command_line.inline_completion().as_deref(), Some("TCH"));
+
+    // Down arrow writes the next command into `input` so Enter runs it.
+    let _ = app.update(Message::CommandHistory(CommandHistoryMsg::Next));
+    let selected = app.command_line.input.clone();
+    assert_ne!(selected, "ha");
+    assert_ne!(selected, "HATCH");
+    assert_eq!(
+        app.command_line.selected_suggestion().as_deref(),
+        Some(selected.as_str())
+    );
+
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    assert_eq!(active_command(&app), Some(selected.as_str()));
+}
+
+#[test]
+fn enter_on_collapsed_system_variables_header_expands_and_selects_first_variable() {
+    use crate::ui::command_line::{CommandHistoryMsg, SuggestionGroup};
+
+    let mut app = fresh_app();
+    let _ = app.update(Message::CommandInput("ha".to_string()));
+    let command_count = app.command_line.autocomplete_matches().len();
+    assert!(command_count > 0);
+
+    for _ in 0..command_count {
+        let _ = app.update(Message::CommandHistory(CommandHistoryMsg::Next));
+    }
+    assert_eq!(
+        app.command_line.selected_group_header(),
+        Some(SuggestionGroup::SystemVariable)
+    );
+    assert_eq!(app.command_line.input, "ha");
+
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    let var_name = app.command_line.input.clone();
+    assert_ne!(var_name, "ha");
+    assert_eq!(
+        app.command_line.selected_suggestion().as_deref(),
+        Some(var_name.as_str())
+    );
+}
+
+#[test]
+fn toggling_group_header_keeps_typed_input_and_autocompletemode_zero_disables_inline() {
+    use crate::ui::command_line::SuggestionGroup;
+
+    let mut app = fresh_app();
+    let _ = app.update(Message::CommandInput("ansi".to_string()));
+    assert_eq!(app.command_line.inline_completion().as_deref(), Some("31"));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::ToggleSuggestionGroup(
+        SuggestionGroup::HatchPattern,
+    )));
+    assert_eq!(app.command_line.input, "ansi");
+
+    let _ = app.run_command_line("AUTOCOMPLETEMODE 0");
+    let _ = app.update(Message::CommandInput("ha".to_string()));
+    assert_eq!(app.command_line.inline_completion(), None);
+    assert!(app.command_line.autocomplete_matches().is_empty());
+}
+
+#[test]
+fn space_runs_inline_top_match_and_arrow_selected_command() {
+    use crate::ui::command_line::CommandHistoryMsg;
+
+    let mut app = fresh_app();
+    let _ = app.update(Message::CommandInput("ha ".to_string()));
+    assert_eq!(active_command(&app), Some("HATCH"));
+
+    let mut app = fresh_app();
+    let _ = app.update(Message::CommandInput("ha".to_string()));
+    let _ = app.update(Message::CommandHistory(CommandHistoryMsg::Next));
+    let selected = app.command_line.input.clone();
+    assert_ne!(selected, "HATCH");
+    let _ = app.update(Message::CommandInput(format!("{selected} ")));
+    assert_eq!(active_command(&app), Some(selected.as_str()));
+}

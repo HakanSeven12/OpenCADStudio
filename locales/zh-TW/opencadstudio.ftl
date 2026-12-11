@@ -9658,22 +9658,22 @@ wipeout-cmd =
 
 quad-menu =
     .label = QUAD
-    .menu = 四方游標功能表
+    .menu = 四向游標選單
     .pill-tip =
-        四方游標功能表
-        按一下以切換開啟/關閉
+        四向游標選單
+        按一下可切換開啟/關閉
     .options-tip =
-        四方顯示選項
-        按一下以選取
-    .show = 顯示四方游標功能表（Shift+F12, QUAD）
-    .on-hover = 游標懸停於物件：提供其指令
-    .on-select = 選取物件後提供共用指令
-    .on-void = 在空白處按滑鼠右鍵：建立指令
-    .suppress-hover = 存在選取集時隱藏懸停四方功能表
-    .hover-delay = 懸停延遲
-    .width = 四方寬度
-    .launch = 在物件上按滑鼠右鍵可直接啟動其預設指令（QUADCOMMANDLAUNCH）
-    .about = 四方游標功能表會顯示在游標處：指向物件時顯示預設指令，否則顯示最近使用的指令與建立指令（QUAD, QUADWIDTH）。
+        四向顯示選項
+        按一下進行選擇
+    .show = 顯示四向游標選單 (Shift+F12, QUAD)
+    .on-hover = 游標停留在物件上時：提供其指令
+    .on-select = 選取集提供其共用指令
+    .on-void = 在空白處按右鍵：建立指令
+    .suppress-hover = 存在選取集時隱藏停留在物件上的四向選單
+    .hover-delay = 停留延遲
+    .width = 四向選單寬度
+    .launch = 在物件上方按右鍵可直接啟動其預設指令 (QUADCOMMANDLAUNCH)
+    .about = 四向游標選單會出現在游標位置：指向物件時提供預設指令，否則提供最近使用與建立指令 (QUAD, QUADWIDTH)。
 
 block-flip-frame-feedback =
     .unavailable = 圖塊參數座標框無法使用。

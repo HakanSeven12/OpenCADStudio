@@ -3293,7 +3293,7 @@ dependencies = [
 [[package]]
 name = "ifccad"
 version = "2026.50.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=60c42c4375a60e569feb8c9b30d1fc809f5a64d6#60c42c4375a60e569feb8c9b30d1fc809f5a64d6"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=22b3ea80c6b03f37eb5ffacbfe35c829a532eefe#22b3ea80c6b03f37eb5ffacbfe35c829a532eefe"
 dependencies = [
  "base64 0.22.1",
  "fpmath",
@@ -5311,7 +5311,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=5c7f1b6767e8055ad2255cfa4d98772d647d14bb#5c7f1b6767e8055ad2255cfa4d98772d647d14bb"
+source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=2093d11061b5e35b937fee22882cfef6941c0118#2093d11061b5e35b937fee22882cfef6941c0118"
 dependencies = [
  "acadrust",
  "ifccad",

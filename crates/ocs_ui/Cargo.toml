@@ -33,7 +33,7 @@ iced_aw = { git = "https://github.com/HakanSeven12/iced_aw.git", rev = "cf24e649
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/BjornFidder/opencaddocument.git", rev = "f3d7c8e33df861a65f20973dbe4c3b8aab6f872d", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/BjornFidder/opencaddocument.git", rev = "d3555b8ab8d7e761d0a07061df3a4187e85cab15", features = ["serde", "mline-pilot"] }
 ocs_geom = { path = "../ocs_geom" }
 graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/opencadgraph.git", rev = "5e4dc20c50d1280bed312598fb757ecf71513b54" }
 dwg-thumbnailer = { path = "../dwg-thumbnailer" }

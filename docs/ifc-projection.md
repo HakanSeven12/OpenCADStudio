@@ -2,7 +2,7 @@
 
 IFC preparation and projection come from the Git-pinned `bim-drawing-ifc` and
 `bim-drawing` crates in [open-bim-drawing](https://github.com/OpenAEC-Foundation/open-bim-drawing),
-at immutable main commit `7ef39f6da9a2d0b1cd3e31373306b756f226474a`.
+at immutable main commit `1eba9527445fcf8c36b33e0b5654c9170dae3003`.
 OCS's `ocs_ifc` adapter materializes millimetre CAD lines, layers and IFC XDATA.
 OCS owns document persistence, handles, dimensions, undo and synchronization UI.
 No IFCCAD intermediate document is required for IFC2PLAN or an IFC XREF.

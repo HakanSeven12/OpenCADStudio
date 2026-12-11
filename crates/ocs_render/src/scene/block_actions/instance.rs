@@ -1312,6 +1312,12 @@ fn evaluate_input(
     let mut result = materialize(doc, insert, def, &evaluated)?;
     save_resolved_frames(&mut result, &parameters, insert, &resolved_frames)?;
     save_action_bases(&mut result, insert, def, &action_bases)?;
+    // Newly generated representation members (array copies) inherit the
+    // definition's first-state invisibility; reapply this reference's
+    // visibility state, as refresh does.
+    if let Some(state) = super::representation::visibility_state(doc, doc, def, insert) {
+        super::representation::apply_visibility(&mut result, def, insert, state)?;
+    }
     if let Value::Point(end) = value {
         if plan.as_ref().is_some_and(|p| p.contains(parameter)) {
             return Ok(Some(result));
@@ -1483,6 +1489,12 @@ pub fn evaluate_test_value(
     };
     let name = reference.block_name.clone();
     super::sync_representation(&mut staged, definition, &name)?;
+    // Newly generated representation members (array copies) inherit the
+    // definition's first-state invisibility; reapply this reference's
+    // visibility state, as refresh does.
+    if let Some(state) = super::representation::visibility_state(doc, doc, definition, insert) {
+        super::representation::apply_visibility(&mut staged, definition, insert, state)?;
+    }
     Ok(Some(staged))
 }
 

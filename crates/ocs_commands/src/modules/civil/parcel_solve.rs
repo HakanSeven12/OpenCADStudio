@@ -363,7 +363,7 @@ fn margins(piece: &[DVec2], f: &Frontage, s0: f64, frontage: f64, s: &Sizing) ->
             }
         }
     }
-    let mut m =vec![area(piece) - s.min_area, width - need, depth - s.min_depth];
+    let mut m = vec![area(piece) - s.min_area, width - need, depth - s.min_depth];
     if !s.frontage_at_offset {
         m.push(frontage - s.min_frontage);
     }
@@ -455,7 +455,12 @@ fn slide(f: &Frontage, s: &Sizing, dir_at: &dyn Fn(f64) -> DVec2) -> Vec<(DVec2,
     let mut out = Vec::new();
     let mut from: Option<Cut> = None;
     while let Some(c) = solve(f, from, s, dir_at) {
-        if c.s >= f.len() - 1e-9 || !remainder_fits(f, c, s) {
+        // The first cut's rest is checked only on a frontage that turns a
+        // corner past it (measured there); on a straight frontage a slanted
+        // cut leaves a rest with no depth at its start, and the measured
+        // 60-degree cut on a frontage of 200 keeps its one parcel.
+        let turns = f.dir(c.s).angle_to(f.dir(f.len() - 1e-6)).abs() > 1e-9;
+        if c.s >= f.len() - 1e-9 || ((!out.is_empty() || turns) && !remainder_fits(f, c, s)) {
             break;
         }
         out.push((f.at(c.s), f.at(c.u)));

@@ -2,7 +2,7 @@
 
 IFC preparation and projection come from the Git-pinned `bim-drawing-ifc` and
 `bim-drawing` crates in [open-bim-drawing](https://github.com/OpenAEC-Foundation/open-bim-drawing),
-at immutable main commit `fe5e12bdb50207835126463fd2459e51c337f3f0`.
+at immutable main commit `7ef39f6da9a2d0b1cd3e31373306b756f226474a`.
 OCS's `ocs_ifc` adapter materializes millimetre CAD lines, layers and IFC XDATA.
 OCS owns document persistence, handles, dimensions, undo and synchronization UI.
 No IFCCAD intermediate document is required for IFC2PLAN or an IFC XREF.
@@ -14,10 +14,16 @@ or a filter solely on IFC storey membership.
 
 ## Drawing methods and the XREF panel
 
-New IFC2PLAN drawings and IFC references use `ObjectScopedV3`
-(`bim-drawing:downward-plan/3`). Object-scoped adjacency prevents edges of
-different objects from cancelling each other. Silhouettes, cut regions,
-architectural joins and a replacement visibility algorithm are outside this change.
+New IFC2PLAN drawings and IFC references use `ProjectionProfile::Current`
+(`bim-drawing:downward-plan/4`). This keeps object-scoped adjacency and adds
+view-dependent mesh silhouettes and point-depth triangle-grid visibility.
+Visibility transitions remain sampled, not an exact hidden-line proof. Cut regions
+and architectural join rules remain outside this change.
+
+Tracked /3 references retain their saved snapshot as the comparison baseline and
+regenerate with /4 on reload, without another legacy-method choice. The /3
+generator is not retained. Only qualified correspondences keep their source keys;
+newly visible, split or reclassified strokes receive fresh keys.
 
 Existing references retain their saved method on ordinary opening. An explicit
 XRELOAD of an old reference with no recorded choice leaves it unchanged and
@@ -78,8 +84,9 @@ Automatic text positions refresh when the dimension actually changes; manual
 text placement and unchanged cached appearance retain their existing policy.
 
 Both algorithm changes and a revised IFC model use this comparison path.
-Unqualified but usable results can regenerate with fresh handles and visible
-warnings, leaving unproven bindings unresolved. Globally unlocalized geometry
+Usable preparation-warning results can regenerate with fresh handles and visible
+warnings, leaving unproven bindings unresolved. A topology-partial or failed
+projection cannot replace an accepted XREF, its snapshot or its attachments. Globally unlocalized geometry
 failures conservatively prevent automatic reuse. More general physical-feature
 tracking or interactive conflict resolution is not implemented.
 
@@ -97,8 +104,11 @@ crate versions and DWG/DXF format versions are separate identifiers.
 
 The named-object dictionary `OPENAEC_IFC_XREF_CONTINUITY` stores a block-bound
 packet in ordered UTF-8-safe XRecord chunks. Readers support packet schemas 1,
-2 and 3; current writers use schema 3 for feature evidence and bounded saved
-diagnostics. Older packets receive no fabricated feature history. The instance
+2, 3 and 4; current writers use schema 4 for feature evidence and bounded saved
+diagnostics. Schemas 1-3 describe output/snapshot contract 1 and generations /2 or
+/3; schema 4 describes output/snapshot contract 2 and generation /4. Unknown or
+mixed combinations are rejected. The actual accepted /3 or /4 generation is
+stored separately from the current engine selector. Older packets receive no fabricated feature history. The instance
 XDATA record `OPENAEC_IFC_XREF_RELOAD` stores the explicit old/current choice.
 Conflicting choices among instances are rejected.
 
@@ -119,7 +129,9 @@ Source bytes/path and relevant drawing/association state are checked again at
 Apply. Stale results cannot overwrite another drawing, later edits or newer
 IFC bytes. Failed reloads preserve accepted geometry, unload flags and status.
 Native and web opening refresh dimensions after resolving successfully loaded
-tracked IFC geometry; native execution is tested, latest web execution is pending.
+tracked IFC geometry. See the [V4 qualification record](verification/ifc-projection-v4.md)
+for this candidate's actual native/web status; older acceptance does not qualify
+a newer dependency graph.
 
 ## Boundaries
 

@@ -393,7 +393,7 @@ pub fn tracked_view(
     depth: f64,
 ) -> Result<View, String> {
     View::new(model, storey, cut, depth)?
-        .tracked(ProjectionProfile::ObjectScopedV3, &fresh_token()?)
+        .tracked(ProjectionProfile::Current, &fresh_token()?)
 }
 
 #[cfg(test)]

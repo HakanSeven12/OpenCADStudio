@@ -121,7 +121,7 @@ fn tracked_ifc_reload_survives_fresh_dwg_dxf_and_unrelated_ifc_additions() {
     std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
     let (doc, block, insert) = attached(&path, true);
     let packet = storage::read_snapshot(&doc, block).unwrap().unwrap();
-    assert_eq!(packet.view.context.generation.semantics.revision, "3");
+    assert_eq!(packet.view.context.generation.semantics.revision, "4");
     let mut doc = doc;
     let (copy, key) = source_keys(&doc, block)
         .unwrap()
@@ -313,7 +313,7 @@ fn tracked_ifc_does_not_overwrite_manually_changed_body_or_clear_invalid_chains(
 }
 
 #[test]
-fn explicit_v2_reload_keeps_legacy_nearest_references_and_cannot_downgrade_v3() {
+fn explicit_v2_reload_keeps_legacy_nearest_references_and_cannot_downgrade_current() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("building.ifc");
     std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
@@ -669,7 +669,7 @@ fn warning_model_keeps_current_generation_and_roundtrips_with_its_actual_quality
     let local = dir.path().join("building.ifc");
     std::fs::write(&local, &bytes).unwrap();
     let ready = prepare_attachment(&model, &local, &view).unwrap();
-    assert_eq!(ready.view.profile, ProjectionProfile::ObjectScopedV3);
+    assert_eq!(ready.view.profile, ProjectionProfile::Current);
     assert!(ready.view.token.is_some());
     let pending = ready.read.ifc_reload.as_ref().unwrap();
     assert_eq!(
@@ -719,7 +719,7 @@ fn warning_model_keeps_current_generation_and_roundtrips_with_its_actual_quality
             infos[0].diagnostics
         );
         let packet = storage::read_snapshot(&fresh, block).unwrap().unwrap();
-        assert_eq!(packet.view.context.generation.semantics.revision, "3");
+        assert_eq!(packet.view.context.generation.semantics.revision, "4");
         assert_eq!(packet.view.preparation, quality);
         let (infos, upgrades) = reload(&mut fresh, &local, block);
         assert!(upgrades.is_empty());
@@ -781,7 +781,7 @@ fn ifc_continuity_snapshot_measurements() {
             "measurement.ifc",
             view.elevation(&model).unwrap(),
             1.5,
-            ProjectionProfile::ObjectScopedV3,
+            ProjectionProfile::Current,
             previous.token.as_str(),
         )
         .unwrap();
@@ -861,7 +861,7 @@ fn overview_method_choice_is_transactional_and_current_reload_does_not_ask_again
             .generation
             .semantics
             .revision,
-        "3"
+        "4"
     );
     let (infos, upgrades) = reload(&mut doc, &path, block);
     assert!(upgrades.is_empty());
@@ -1023,7 +1023,7 @@ fn explicit_v1_current_method_is_a_fresh_regeneration_with_unproven_bindings_ret
         .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
         .unwrap();
     let new = storage::read_snapshot(&doc, block).unwrap().unwrap();
-    assert_eq!(new.view.context.generation.semantics.revision, "3");
+    assert_eq!(new.view.context.generation.semantics.revision, "4");
     assert!(!new.source_handles.contains(&key));
     assert!(new.issued_handles.contains(&key.value()));
     assert!(!reference(&doc, assoc).xref_paths.is_empty());
@@ -1099,4 +1099,270 @@ fn review_accepted_source_warning_survives_offline_dwg_dxf_reopen() {
         let payload:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
         assert!(payload.get("diagnostics").is_some_and(|d|d.to_string().contains("ifc.review_warning")),"accepted warning must be available without rereading the IFC");
     }
+}
+
+
+#[test]
+fn v4_real_saved_v3_xref_reloads_without_choice_and_preserves_dimensions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(
+        &path,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/ifc-xref/saved-v3-source.ifc"
+        )),
+    )
+    .unwrap();
+    let bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/ifc-xref/saved-v3-xref.dxf"
+    ));
+    let (original, loss) = document::Dxf.read(bytes).unwrap();
+    assert!(loss.is_empty(), "{loss:?}");
+    let block = original
+        .block_records
+        .iter()
+        .find(|b| b.flags.is_xref && b.xref_path.ends_with(".ifc"))
+        .unwrap()
+        .handle;
+    assert_eq!(
+        storage::read_snapshot(&original, block)
+            .unwrap()
+            .unwrap()
+            .view
+            .context
+            .generation
+            .semantics
+            .revision,
+        "3"
+    );
+    // Compare persistent source keys and anchor semantics. Host-copy handles and
+    // stored xref_paths necessarily change when a stripped drawing is resolved.
+    let associations = |doc: &Document| {
+        let keys = source_keys(doc, block).unwrap_or_default();
+        let mut rows = doc
+            .objects
+            .iter()
+            .filter_map(|(h, o)| {
+                let ObjectType::Associative(a) = o else {
+                    return None;
+                };
+                let AssociativeData::DimensionAssociation(d) = &a.data else {
+                    return None;
+                };
+                let refs = d
+                    .references
+                    .iter()
+                    .map(|slot| {
+                        slot.iter()
+                            .map(|r| {
+                                let key = r
+                                    .xref_paths
+                                    .first()
+                                    .and_then(|v| u64::from_str_radix(v, 16).ok())
+                                    .or_else(|| {
+                                        r.xrefs.last().and_then(|h| keys.get(h).map(|v| v.value()))
+                                    });
+                                (
+                                    key,
+                                    r.class_name.clone(),
+                                    r.osnap_type,
+                                    r.main_subent_type,
+                                    r.main_gs_marker,
+                                    r.osnap_distance,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>();
+                Some((*h, refs))
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by_key(|r| r.0);
+        rows
+    };
+    for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
+        let mut saved = original.clone();
+        host::strip_resolved_xref_content(&mut saved);
+        let (bytes, loss) = format.write(&saved).unwrap();
+        assert!(loss.is_empty(), "{loss:?}");
+        let (mut doc, loss) = format.read(&bytes).unwrap();
+        assert!(loss.is_empty(), "{loss:?}");
+        let old = storage::read_snapshot(&doc, block).unwrap().unwrap();
+        let dimensions = associations(&doc);
+        assert!(!dimensions.is_empty());
+        for _ in 0..2 {
+            let (infos, upgrades) = reload(&mut doc, &path, block);
+            assert!(
+                upgrades.is_empty(),
+                "tracked V3/current must not request the legacy choice"
+            );
+            assert_eq!(
+                infos[0].status,
+                XrefStatus::Loaded,
+                "{:?}",
+                infos[0].diagnostics
+            );
+            let now = storage::read_snapshot(&doc, block).unwrap().unwrap();
+            assert_eq!(now.schema, 4);
+            assert_eq!(now.view.context.generation.semantics.revision, "4");
+            assert_eq!(now.view.snapshot_contract_version, 2);
+            assert_eq!(
+                now.source_handles
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::BTreeSet<_>>(),
+                old.source_handles
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::BTreeSet<_>>()
+            );
+            assert_eq!(associations(&doc), dimensions);
+            assert!(unresolved_dimensions(&doc, Some(block)).is_empty());
+        }
+        let (bytes, loss) = format.write(&doc).unwrap();
+        assert!(loss.is_empty());
+        let (doc, loss) = format.read(&bytes).unwrap();
+        assert!(loss.is_empty());
+        assert_eq!(
+            storage::read_snapshot(&doc, block).unwrap().unwrap().schema,
+            4
+        );
+        assert_eq!(views(&doc)[&block].accepted_generation, Some(4));
+    }
+}
+
+#[test]
+fn v4_partial_topology_reload_keeps_accepted_document_and_attachments() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, true);
+    let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    let point = line.start;
+    association(&mut doc, insert, copy, point);
+    super::reload_policy::set_choice(&mut doc, block, super::reload_policy::Choice::Current)
+        .unwrap();
+    let before = doc.clone();
+    std::fs::write(
+        &path,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/ifc-xref/ambiguous-edge.ifc"
+        )),
+    )
+    .unwrap();
+    let (infos, upgrades) = reload(&mut doc, &path, block);
+    assert!(upgrades.is_empty());
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Failed,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    assert!(format!("{:?}", infos[0].diagnostics).contains("incomplete projection"));
+    assert_eq!(
+        doc, before,
+        "Partial must preserve the baseline, choice, dimensions and history"
+    );
+}
+
+#[test]
+fn v4_v1_partial_upgrade_preserves_accepted_document_and_method_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, false);
+    let model = ifc_plan::load_model(ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let mut old_view = View::new(&model, 0, 1.2, 1.5).unwrap();
+    old_view.profile = ProjectionProfile::OcsLegacyV1;
+    let EntityType::Insert(i) = doc.get_entity_mut(insert).unwrap() else {
+        panic!()
+    };
+    old_view.set_on_insert(i);
+    let read = from_model(&model, &path, &old_view).unwrap();
+    let mut infos = vec![];
+    host::merge_xref_reads(
+        &mut doc,
+        vec![("IFC".into(), path.to_string_lossy().into(), block, read)],
+        &mut infos,
+        None,
+    );
+    assert_eq!(infos[0].status, XrefStatus::Loaded);
+    let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    let point = line.start;
+    association(&mut doc, insert, copy, point);
+    super::reload_policy::set_choice(&mut doc, block, super::reload_policy::Choice::Legacy)
+        .unwrap();
+    let before = doc.clone();
+    std::fs::write(
+        &path,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/ifc-xref/ambiguous-edge.ifc"
+        )),
+    )
+    .unwrap();
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    let result = review.apply(&mut doc, dir.path(), super::reload_policy::Choice::Current);
+    assert!(
+        result.is_err(),
+        "V1 accepted topology-Partial as its new drawing"
+    );
+    assert_eq!(
+        doc, before,
+        "failed V1 upgrade changed accepted body, dimensions, choice or history"
+    );
+}
+
+#[test]
+fn v4_first_attach_can_keep_honest_partial_quality_without_replacing_old_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    let bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/ifc-xref/ambiguous-edge.ifc"
+    ));
+    std::fs::write(&path, bytes).unwrap();
+    let model = ifc_plan::load_model(bytes).unwrap();
+    let view = tracked_view(&model, 0, 1.2, 1.5).unwrap();
+    let read = from_model(&model, &path, &view).unwrap();
+    let mut doc = Document::new();
+    let mut record = document::tables::BlockRecord::new("IFC");
+    record.handle = doc.allocate_handle();
+    record.flags.is_xref = true;
+    record.xref_path = path.to_string_lossy().into();
+    let block = record.handle;
+    doc.block_records.add(record).unwrap();
+    host::ensure_block_entities(&mut doc, "IFC");
+    let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
+    view.set_on_insert(&mut insert);
+    doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let mut infos = vec![];
+    host::merge_xref_reads(
+        &mut doc,
+        vec![("IFC".into(), path.to_string_lossy().into(), block, read)],
+        &mut infos,
+        None,
+    );
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Loaded,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    let packet = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert_eq!(packet.schema, 4);
+    assert_eq!(
+        packet.view.completion,
+        bim_drawing::output::Completion::Partial
+    );
+    assert!(packet.diagnostics.unwrap().geometry_warning);
 }

@@ -29,7 +29,7 @@ fn policy() -> ComparisonPolicy {
         revision: revision.into(),
     };
     // These are the explicitly qualified OCS consumer pairs; no wildcard.
-    for (a, b) in [("2", "3"), ("3", "3")] {
+    for (a, b) in [("2", "3"), ("3", "3"), ("2", "4"), ("3", "4"), ("4", "4")] {
         policy.allowed_generation_pairs.push(GenerationPair {
             previous: sem(a),
             current: sem(b),
@@ -63,6 +63,11 @@ fn stage_feature_lines(
     // cannot be compared. A valid changed view may regenerate with fresh keys;
     // corrupt source bindings must never take that fallback.
     validate_snapshot(&current).map_err(|e| e.to_string())?;
+    // A topology-partial generation must not retire accepted geometry or anchors.
+    // Usable IFClite preparation warnings remain a separate fresh-key policy.
+    if current.completion != Completion::Complete {
+        return Err("Cannot replace an accepted IFC XREF with an incomplete projection".into());
+    }
     for (view, evidence) in [
         (&previous.view, previous.features.as_ref()),
         (&current, features.as_ref()),
@@ -146,9 +151,13 @@ fn stage_feature_lines(
         assigned.push(handle);
     }
     let packet = SavedIfcXrefSnapshotV1 {
-        diagnostics:None,
+        diagnostics: None,
         features,
-        schema: 2,
+        schema: if current.snapshot_contract_version == 2 {
+            4
+        } else {
+            2
+        },
         token: previous.token.clone(),
         view: current,
         source_handles: assigned,
@@ -259,7 +268,11 @@ pub fn initial_packet(
     let packet = SavedIfcXrefSnapshotV1 {
         diagnostics: None,
         features: None,
-        schema: 1,
+        schema: if view.snapshot_contract_version == 2 {
+            4
+        } else {
+            1
+        },
         token: token.into(),
         view,
         source_handles,
@@ -281,7 +294,9 @@ pub fn stage_initial(
     let mut packet = initial_packet(view, digest, token, occupied)?;
     packet.features =
         Some(ocs_ifc::comparison::capture_features(slice).map_err(|e| e.to_string())?);
-    packet.schema = 2;
+    if packet.schema < 2 {
+        packet.schema = 2;
+    }
     wire::encode_packet(&packet)?;
     let cad = bind_cad(slice, &packet, &BTreeSet::new())?;
     Ok(StagedInitial { packet, cad })

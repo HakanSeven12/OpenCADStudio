@@ -69,7 +69,7 @@ fn near_coincident_materialization_does_not_invent_full_span_support() {
 }
 
 #[test]
-fn actual_v2_v3_generation_pair_preserves_only_unchanged_supported_strokes() {
+fn actual_v2_v4_generation_pair_preserves_only_unchanged_supported_strokes() {
     let model = input();
     let old = project_cad_slice(
         &model,
@@ -85,7 +85,7 @@ fn actual_v2_v3_generation_pair_preserves_only_unchanged_supported_strokes() {
         "house.ifc",
         1.2,
         3.,
-        ProjectionProfile::ObjectScopedV3,
+        ProjectionProfile::Current,
         "scope",
     )
     .unwrap();

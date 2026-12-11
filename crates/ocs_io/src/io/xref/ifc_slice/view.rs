@@ -13,6 +13,8 @@ pub struct View {
     pub(super) depth: f64,
     pub(super) profile: ProjectionProfile,
     pub(super) token: Option<String>,
+    /// Generation of the saved baseline, independent of the current engine.
+    pub(super) accepted_generation: Option<u32>,
 }
 
 impl View {
@@ -47,6 +49,7 @@ impl View {
             depth,
             profile: ProjectionProfile::SharedV2,
             token: None,
+            accepted_generation: None,
         })
     }
 
@@ -58,7 +61,7 @@ impl View {
             match self.profile {
                 ProjectionProfile::OcsLegacyV1 => "v1",
                 ProjectionProfile::SharedV2 => "v2",
-                ProjectionProfile::ObjectScopedV3 => "v3",
+                ProjectionProfile::Current => "v4",
             }
         };
         for value in [
@@ -71,11 +74,13 @@ impl View {
             record.add_value(XDataValue::String(value));
         }
         if self.profile != ProjectionProfile::OcsLegacyV1 {
-            let revision = if self.profile == ProjectionProfile::SharedV2 {
-                2
-            } else {
-                3
-            };
+            let revision = self.accepted_generation.unwrap_or(
+                if self.profile == ProjectionProfile::SharedV2 {
+                    2
+                } else {
+                    4
+                },
+            );
             record.add_value(XDataValue::String(format!(
                 "bim-drawing.downward-plan/{revision}"
             )));
@@ -88,26 +93,33 @@ impl View {
 
     pub(super) fn from_insert(insert: &document::entities::Insert) -> Option<Self> {
         let record = insert.common.extended_data.get_record(VIEW_APP)?;
-        let (values, profile, token) = match record.values.as_slice() {
+        let (values, profile, token, accepted_generation) = match record.values.as_slice() {
             [XDataValue::String(version), ..] if version == "v1" && record.values.len() == 5 => (
                 record.values.as_slice(),
                 ProjectionProfile::OcsLegacyV1,
+                None,
                 None,
             ),
             [XDataValue::String(version), _, _, _, _, XDataValue::String(profile)]
                 if version == "v2" && profile == "bim-drawing.downward-plan/2" =>
             {
-                (&record.values[..5], ProjectionProfile::SharedV2, None)
+                (&record.values[..5], ProjectionProfile::SharedV2, None, None)
             }
             [XDataValue::String(version), _, _, _, _, XDataValue::String(profile), XDataValue::String(token)]
                 if version == "tracked-v1" && valid_token(token) =>
             {
-                let profile = match profile.as_str() {
-                    "bim-drawing.downward-plan/2" => ProjectionProfile::SharedV2,
-                    "bim-drawing.downward-plan/3" => ProjectionProfile::ObjectScopedV3,
+                let (profile, generation) = match profile.as_str() {
+                    "bim-drawing.downward-plan/2" => (ProjectionProfile::SharedV2, 2),
+                    "bim-drawing.downward-plan/3" => (ProjectionProfile::Current, 3),
+                    "bim-drawing.downward-plan/4" => (ProjectionProfile::Current, 4),
                     _ => return None,
                 };
-                (&record.values[..5], profile, Some(token.clone()))
+                (
+                    &record.values[..5],
+                    profile,
+                    Some(token.clone()),
+                    Some(generation),
+                )
             }
             _ => return None,
         };
@@ -123,6 +135,7 @@ impl View {
             depth: depth.parse().ok()?,
             profile,
             token,
+            accepted_generation,
         })
     }
 
@@ -156,6 +169,11 @@ impl View {
         let mut view = self.clone();
         view.profile = profile;
         view.token = Some(token.into());
+        view.accepted_generation = Some(if profile == ProjectionProfile::SharedV2 {
+            2
+        } else {
+            4
+        });
         Ok(view)
     }
 }

@@ -1436,12 +1436,25 @@ impl OpenCADStudio {
             // unconsumed instead of starting the next command. The MCP
             // adapter sends it in managed mode (`ocs_mcp::mcp_managed`).
             "run" if req["chain"].as_bool() == Some(false) => {
-                self.run_one_command_line(string(req, "cmd")?)
+                let cmd = string(req, "cmd")?;
+                self.refuse_internal_start(cmd)?;
+                self.run_one_command_line(cmd)
             }
-            "run" => self.run_command_line(string(req, "cmd")?),
+            "run" => {
+                let cmd = string(req, "cmd")?;
+                self.refuse_internal_start(cmd)?;
+                self.run_command_line(cmd)
+            }
             "script_run" => self.control_script_run(req)?,
-            "command" => self.control_command(req)?,
-            "start" => self.dispatch_command(string(req, "cmd")?),
+            "command" => {
+                self.refuse_internal_step(string(req, "name")?)?;
+                self.control_command(req)?
+            }
+            "start" => {
+                let cmd = string(req, "cmd")?;
+                self.refuse_internal_step(cmd)?;
+                self.dispatch_command(cmd)
+            }
             "input" => {
                 if self.tabs[i].active_cmd.is_none() {
                     return Err(failure("no_command", "No command waiting for input"));
@@ -2985,6 +2998,27 @@ impl OpenCADStudio {
 
     /// `script_run` — execute a multi-line CAD command script synchronously
     /// inside a single collapsed undo step and return created handles + output.
+    /// A request that starts the command `cmd` names refuses an internal
+    /// step, as typed input does.
+    fn refuse_internal_step(&self, cmd: &str) -> Result<(), Value> {
+        match self.typed_internal_step(cmd) {
+            Some(name) => Err(failure(
+                "unknown_command",
+                format!("Unknown command: {name}"),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// `refuse_internal_step` for a line that starts a command only when none
+    /// runs: else it answers the running command.
+    fn refuse_internal_start(&self, line: &str) -> Result<(), Value> {
+        if self.tabs[self.active_tab].active_cmd.is_some() {
+            return Ok(());
+        }
+        self.refuse_internal_step(line)
+    }
+
     fn control_script_run(&mut self, req: &Value) -> Result<Task<Message>, Value> {
         let has_lines = req.get("lines").is_some_and(|v| !v.is_null());
         let has_script = req.get("script").is_some_and(|v| !v.is_null());
@@ -3057,6 +3091,9 @@ impl OpenCADStudio {
                 "script_empty",
                 "Script contains no executable command lines",
             ));
+        }
+        for line in &lines {
+            self.refuse_internal_step(line)?;
         }
 
         let stop_on_error = req["stop_on_error"].as_bool().unwrap_or(true);

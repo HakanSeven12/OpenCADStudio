@@ -579,13 +579,14 @@ pub fn placed(
             .collect()
     };
     // The points shown: POINTCLOUDDENSITY per cent of POINTCLOUDPOINTMAX,
-    // in tenths by POINTCLOUDLOD, every n-th point of a larger cloud.
+    // in tenths by POINTCLOUDLOD, every n-th point of a larger cloud. The
+    // n counts only the points the crops and scans leave, so a crop shows
+    // its part denser (#4705).
     let shown = |name| setting(name).map_or(0, |s| setting_value(document, s));
     let limit = (shown("POINTCLOUDPOINTMAX") * shown("POINTCLOUDDENSITY") / 100
         * shown("POINTCLOUDLOD")
         / 10)
         .max(1) as usize;
-    let step = cloud.positions.len().div_ceil(limit).max(1);
     let style = Stylization::of(document, data, object_color);
     let mut origin = data.ucs_origin;
     let mut axes = [
@@ -625,7 +626,7 @@ pub fn placed(
             .for_each(|v| v.hash(&mut h));
         (crop.inside, crop.inverted).hash(&mut h);
     }
-    step.hash(&mut h);
+    limit.hash(&mut h);
     style.hash(&mut h);
     skipped.hash(&mut h);
     let key = h.finish();
@@ -722,9 +723,28 @@ pub fn placed(
         };
         Some([r, g, b, 255])
     };
-    let mut instances = Vec::with_capacity(cloud.positions.len() / step + 1);
-    for (i, p) in cloud.positions.iter().enumerate().step_by(step) {
-        if skipped.iter().any(|r| r.contains(&i)) || !crops.iter().all(|crop| keeps(crop, p)) {
+    let kept = |i: usize, p: &[f64; 3]| {
+        !skipped.iter().any(|r| r.contains(&i)) && crops.iter().all(|crop| keeps(crop, p))
+    };
+    let kept_count = if skipped.is_empty() && crops.is_empty() {
+        cloud.positions.len()
+    } else {
+        cloud
+            .positions
+            .iter()
+            .enumerate()
+            .filter(|&(i, p)| kept(i, p))
+            .count()
+    };
+    let step = kept_count.div_ceil(limit).max(1);
+    let mut instances = Vec::with_capacity(kept_count / step + 1);
+    let mut nth = 0usize;
+    for (i, p) in cloud.positions.iter().enumerate() {
+        if !kept(i, p) {
+            continue;
+        }
+        nth += 1;
+        if (nth - 1) % step != 0 {
             continue;
         }
         let w = world(p);

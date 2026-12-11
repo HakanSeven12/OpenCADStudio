@@ -104,17 +104,30 @@ fn lcg_series(n: usize, seed: u64) -> Vec<u64> {
 }
 
 fn case_grip_list_slice() {
+    // Sized to match production GripDef (112 bytes), and the projection
+    // below does representative per-grip float work on both sides, so the
+    // clone fraction is comparable to production (an earlier version used
+    // a 136-byte replica and a handle+id sum, inflating the speedup).
     #[derive(Clone, Copy)]
     struct GripDef {
         handle: u64,
         id: u32,
         world: [f64; 3],
-        extra: [u64; 12],
+        extra: [u64; 9],
     }
+    assert_eq!(std::mem::size_of::<GripDef>(), 112);
     let grips: Vec<GripDef> = (0..4096)
-        .map(|i| GripDef { handle: i, id: i as u32, world: [i as f64, 0.0, 0.0], extra: [0; 12] })
+        .map(|i| GripDef { handle: i, id: i as u32, world: [i as f64, 0.0, 0.0], extra: [0; 9] })
         .collect();
-    let project = |list: &[GripDef]| -> u64 { list.iter().map(|g| g.handle + g.id as u64).sum() };
+    let project = |list: &[GripDef]| -> u64 {
+        list.iter()
+            .map(|g| {
+                let sx = g.world[0] * 1.5 - g.world[1] * 0.25 + 800.0;
+                let sy = g.world[1] * 1.5 + g.world[2] * 0.25 + 600.0;
+                (sx.to_bits() ^ sy.to_bits()) + g.handle + g.id as u64
+            })
+            .sum()
+    };
     let old_one = |grips: &[GripDef]| {
         let list = grips.to_vec();
         project(&list)

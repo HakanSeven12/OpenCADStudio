@@ -2079,11 +2079,7 @@ fn evaluate_impl(
                 let mut c = q.clone();
                 c.base += transported_off.0;
                 c.end += transported_off.1;
-                let own_base = if q.handle == parameter && !force {
-                    base
-                } else {
-                    c.base
-                };
+                let own_base = c.base;
                 let own_end = own_base + (end - base);
                 (c, own_base, own_end)
             } else {

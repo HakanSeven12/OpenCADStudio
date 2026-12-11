@@ -10,4 +10,5 @@ publish = false
 workspace = true
 
 [dependencies]
+nalgebra = "0.35"
 roxmltree = "0.21"

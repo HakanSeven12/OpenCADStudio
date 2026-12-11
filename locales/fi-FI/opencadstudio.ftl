@@ -7513,6 +7513,7 @@ style-manager =
     .on-apply = Käytettäessä
     .sample-text = Mallikirjoitus
     .where-used = Missä käytetään
+    .current-badge = current
     .kind-single-line-text = Yksirivinen teksti
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Määritteiden määritelmät
@@ -9364,6 +9365,11 @@ table-style-cells =
     .preview-item-2 = Aluslevy
     .preview-item-3 = Mutteri
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9444,7 +9450,6 @@ table-style-cells =
     .table-direction = Taulukon suunta
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Solun reunat
     .contents-title = Solun sisältö
     .line = Viiva

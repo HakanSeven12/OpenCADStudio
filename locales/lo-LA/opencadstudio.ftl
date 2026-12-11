@@ -7517,6 +7517,7 @@ style-manager =
     .on-apply = ເມື່ອນຳໃຊ້
     .sample-text = ຂໍ້ຄວາມຕົວຢ່າງ
     .where-used = ໃຊ້ຢູ່ໃສ
+    .current-badge = current
     .kind-single-line-text = ຂໍ້ຄວາມແຖວດຽວ
     .kind-mtext = MTEXT
     .kind-attribute-definitions = ນິຍາມແອັດທຣິບິວ
@@ -9358,6 +9359,11 @@ table-style-cells =
     .preview-item-2 = ແຫວນຮອງ
     .preview-item-3 = ນັອດ
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9438,7 +9444,6 @@ table-style-cells =
     .table-direction = ທິດທາງຕາຕະລາງ
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = ເສັ້ນຂອບຫ້ອງ
     .contents-title = ເນື້ອໃນຫ້ອງ
     .line = ເສັ້ນ

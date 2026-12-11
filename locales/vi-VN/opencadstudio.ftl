@@ -7523,6 +7523,7 @@ style-manager =
     .on-apply = Khi áp dụng
     .sample-text = Chữ mẫu
     .where-used = Nơi sử dụng
+    .current-badge = current
     .kind-single-line-text = Chữ một dòng
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Định nghĩa thuộc tính
@@ -9364,6 +9365,11 @@ table-style-cells =
     .preview-item-2 = Vòng đệm
     .preview-item-3 = Đai ốc
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9444,7 +9450,6 @@ table-style-cells =
     .table-direction = Hướng bảng
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Viền ô
     .contents-title = Nội dung ô
     .line = Đường

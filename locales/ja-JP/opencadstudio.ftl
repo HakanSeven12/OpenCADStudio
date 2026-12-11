@@ -7504,6 +7504,7 @@ style-manager =
     .on-apply = 適用時
     .sample-text = サンプル文字
     .where-used = 使用箇所
+    .current-badge = current
     .kind-single-line-text = 一行文字
     .kind-mtext = MTEXT
     .kind-attribute-definitions = 属性定義
@@ -9345,6 +9346,11 @@ table-style-cells =
     .preview-item-2 = ワッシャー
     .preview-item-3 = ナット
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9425,7 +9431,6 @@ table-style-cells =
     .table-direction = 表の方向
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = セルの枠線
     .contents-title = セルの内容
     .line = 線

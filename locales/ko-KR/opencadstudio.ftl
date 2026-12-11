@@ -7515,6 +7515,7 @@ style-manager =
     .on-apply = 적용 시
     .sample-text = 샘플 문자
     .where-used = 사용 위치
+    .current-badge = current
     .kind-single-line-text = 한 줄 문자
     .kind-mtext = MTEXT
     .kind-attribute-definitions = 속성 정의
@@ -9356,6 +9357,11 @@ table-style-cells =
     .preview-item-2 = 와셔
     .preview-item-3 = 너트
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9436,7 +9442,6 @@ table-style-cells =
     .table-direction = 테이블 방향
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = 셀 테두리
     .contents-title = 셀 내용
     .line = 선

@@ -7494,6 +7494,7 @@ style-manager =
     .on-apply = Alkalmazáskor változik
     .sample-text = Mintaszöveg
     .where-used = A stílust használó szövegek
+    .current-badge = current
     .kind-single-line-text = Egysoros szöveg
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Attribútumdefiníciók
@@ -9345,6 +9346,11 @@ table-style-cells =
     .preview-item-2 = Alátét
     .preview-item-3 = Anya
     .table-styles = Táblázatstílusok
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cellastílus
     .change = Módosítás…
     .fill-alignment = Kitöltés és igazítás
@@ -9425,7 +9431,6 @@ table-style-cells =
     .table-direction = Táblázat iránya
 
 table-cells =
-    .use-current = Aktuális egységek és pontosság használata
     .borders-title = Cella szegélyei
     .contents-title = Cella tartalma
     .line = Vonal

@@ -7518,6 +7518,7 @@ style-manager =
     .on-apply = Při použití
     .sample-text = Ukázkový text
     .where-used = Kde se používá
+    .current-badge = current
     .kind-single-line-text = Jednořádkový text
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Definice atributů
@@ -9373,6 +9374,11 @@ table-style-cells =
     .preview-item-2 = Podložka
     .preview-item-3 = Matice
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9453,7 +9459,6 @@ table-style-cells =
     .table-direction = Směr tabulky
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Ohraničení buněk
     .contents-title = Obsah buňky
     .line = Čára

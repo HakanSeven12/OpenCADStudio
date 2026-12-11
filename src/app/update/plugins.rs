@@ -769,6 +769,7 @@ impl OpenCADStudio {
                 self.on_plugin_dialog_submit()
             }
             PluginDialogMsg::Cancel => self.on_plugin_dialog_cancel(),
+            PluginDialogMsg::TableRowClick(id, row) => self.table_row_pressed(None, id, row),
             // `PluginDialogState::edit` applied the rest, or no dialog is open.
             _ => Task::none(),
         }
@@ -876,6 +877,9 @@ impl OpenCADStudio {
                     None,
                 );
                 Task::none()
+            }
+            PluginPanelMsg::TableRowClick(panel_id, control_id, row) => {
+                self.table_row_pressed(Some(panel_id), control_id, row)
             }
             PluginPanelMsg::ListSelect(panel_id, control_id, idx) => {
                 let is_double_click = self.list_double_click(format!("{panel_id}:{control_id}"), idx);
@@ -1126,6 +1130,51 @@ fn toggle_row(rows: &mut Vec<usize>, idx: usize) {
 }
 
 impl OpenCADStudio {
+    /// A press on row `row` of the plugin table `table` (API v58), in the
+    /// open dialog or, with `panel`, in that dock panel: the owner hears a
+    /// `select` action, or `activate` for the second press on the row within
+    /// the double-click window, as a host-paged table reports its rows. The
+    /// value names the row by its index in the rows the plugin sent.
+    pub(crate) fn table_row_pressed(
+        &mut self,
+        panel: Option<String>,
+        table: String,
+        row: usize,
+    ) -> Task<Message> {
+        use crate::ui::window::plugin_dialog::table_row_value;
+        let key = format!("table:{}:{table}", panel.as_deref().unwrap_or(""));
+        let action = if self.list_double_click(key, row) {
+            "activate"
+        } else {
+            "select"
+        };
+        match panel {
+            Some(panel) => {
+                let rows = self
+                    .plugin_panels
+                    .get(&panel)
+                    .and_then(|p| p.table_values.get(&table));
+                let value = table_row_value(rows, row);
+                crate::plugin::v4_support::publish_panel_action(
+                    panel,
+                    table,
+                    action.to_string(),
+                    value,
+                );
+                Task::none()
+            }
+            None => {
+                let rows = self
+                    .plugins
+                    .plugin_dialog_state
+                    .as_ref()
+                    .and_then(|state| state.table_values.get(&table));
+                let value = table_row_value(rows, row);
+                self.dispatch_plugin_dialog_action(table, action.to_string(), value)
+            }
+        }
+    }
+
     /// Records a plugin list-box row click; true when it is the second click
     /// on the same row of the same control within 400 ms (a double click).
     pub(crate) fn list_double_click(&mut self, key: String, idx: usize) -> bool {

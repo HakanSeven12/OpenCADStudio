@@ -701,6 +701,9 @@ pub enum PluginDialogMsg {
     TableAddRow(String),
     /// Remove a row from a table in a plugin modal dialog.
     TableRemoveRow(String, usize),
+    /// A press on a table row (API v58): table, row index in the rows the
+    /// plugin sent. The application tells a click from a double click.
+    TableRowClick(String, usize),
     /// Collapse / expand toggle for a property fields section.
     SectionToggle(String),
     /// Submit / OK clicked in a plugin modal dialog.
@@ -722,6 +725,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod row_click_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tabs_tests;
 

@@ -5,8 +5,8 @@
 //! and data tables, integrated with OpenCADStudio's docking system.
 
 use iced::widget::{
-    Space, button, checkbox, column, container, pick_list, row, scrollable, slider, text,
-    text_input,
+    Space, button, checkbox, column, container, mouse_area, pick_list, row, scrollable, slider,
+    text, text_input,
 };
 use iced::{Element, Fill, Length, Padding, Theme};
 use ocs_plugin_api::dialog::{
@@ -1564,7 +1564,10 @@ impl PluginPanelState {
                             .style(kit::flat_button_style(false));
                             r_widget = r_widget.push(body_cell(del_btn, Length::Shrink));
                         }
-                        rows_list = rows_list.push(r_widget);
+                        rows_list =
+                            rows_list.push(mouse_area(r_widget).on_press(Message::PluginPanel(
+                                PluginPanelMsg::TableRowClick(panel_id.clone(), id.clone(), r_idx),
+                            )));
                     }
                 }
 
@@ -2030,6 +2033,10 @@ pub enum PluginPanelMsg {
     TableFillColumn(String, String, usize, usize),
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
+    /// A press on a table row (API v58): panel, table, row index in the
+    /// rows the plugin sent. The application tells a click from a double
+    /// click.
+    TableRowClick(String, String, usize),
     SectionToggle(String, String),
     /// Raw pointer transition on a plugin scene surface (api v29): the
     /// canvas resolved the scene-space position and the topmost element;

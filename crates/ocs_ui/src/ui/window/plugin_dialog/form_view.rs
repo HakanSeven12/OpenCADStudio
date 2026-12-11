@@ -59,6 +59,29 @@ fn table_fill_column(panel_id: &Option<String>, id: &str, row: usize, col: usize
     }
 }
 
+/// The message a press on table row `row` sends (API v58), from a dialog
+/// (`panel_id` `None`) or a form panel.
+fn table_row_click(panel_id: &Option<String>, id: &str, row: usize) -> Message {
+    match panel_id {
+        Some(p) => Message::PluginPanel(PluginPanelMsg::TableRowClick(
+            p.clone(),
+            id.to_string(),
+            row,
+        )),
+        None => Message::PluginDialog(PluginDialogMsg::TableRowClick(id.to_string(), row)),
+    }
+}
+
+/// The value a table row press reports (API v58): the row's index in the
+/// rows the plugin sent and its first cell, as a list box reports a row.
+pub fn table_row_value(rows: Option<&Vec<Vec<String>>>, row: usize) -> Option<DialogValue> {
+    let cells = rows?.get(row)?;
+    Some(DialogValue::Choice {
+        index: row,
+        text: cells.first().cloned().unwrap_or_default(),
+    })
+}
+
 /// Sets every row's cell in column `col` to the value of row `row`'s cell.
 /// Nothing changes when that cell does not exist.
 pub(crate) fn fill_table_column(rows: &mut [Vec<String>], row: usize, col: usize) {
@@ -1354,7 +1377,10 @@ impl<'a> FormControlView<'a> {
                                 }
                             });
 
-                        rows_list = rows_list.push(row_container);
+                        rows_list = rows_list.push(
+                            mouse_area(row_container)
+                                .on_press(table_row_click(&panel_id, id, r_idx)),
+                        );
                     }
                 }
 

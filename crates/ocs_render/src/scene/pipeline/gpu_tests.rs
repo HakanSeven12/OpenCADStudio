@@ -688,6 +688,326 @@ fn urgent_release_preserves_visible_panes_and_frees_cold_slots() {
     assert_eq!(pipeline.inners[second].alloc_size, Size::new(512, 512));
 }
 
+/// The side, in pixels, of the frames `draw_offscreen` draws.
+const OFFSCREEN_SIDE: u32 = 256;
+
+/// Prepare and draw `frame` off screen, as the headless capture does, and
+/// read its pixels back (RGBA, `OFFSCREEN_SIDE` pixels square).
+fn draw_offscreen(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &mut MultiPipeline,
+    frame: &crate::scene::view::render::Primitive,
+) -> Vec<u8> {
+    const SIDE: u32 = OFFSCREEN_SIDE;
+    let extent = wgpu::Extent3d {
+        width: SIDE,
+        height: SIDE,
+        depth_or_array_layers: 1,
+    };
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("offscreen frame"),
+        size: extent,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let bounds = iced::Rectangle::with_size(iced::Size::new(SIDE as f32, SIDE as f32));
+    frame.prepare_offscreen(pipeline, device, queue, &bounds);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+    }
+    let clip = iced::Rectangle {
+        x: 0,
+        y: 0,
+        width: SIDE,
+        height: SIDE,
+    };
+    frame.render_offscreen(pipeline, &mut encoder, &view, &clip);
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("offscreen readback"),
+        size: u64::from(SIDE * SIDE * 4),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: &target,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SIDE * 4),
+                rows_per_image: Some(SIDE),
+            },
+        },
+        extent,
+    );
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            tx.send(result).unwrap();
+        });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+    let pixels = readback.slice(..).get_mapped_range().to_vec();
+    readback.unmap();
+    pixels
+}
+
+/// A slot released whole (`release_heavy_resources`: the slot of a viewport
+/// no frame drew for 64 frames, of any idle one under memory pressure, of a
+/// closed drawing) kept the fill and edge buffers of its 3D faces until it
+/// drew again. It gives them back, and the next frame that draws it uploads
+/// them again and draws what it drew before.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_released_slot_keeps_no_3d_faces_and_draws_them_again() {
+    use document::entities::{Face3D, ViewportRenderMode};
+    use document::types::Vector3;
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline =
+        MultiPipeline::new_headless(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+
+    // A surface of 4 x 4 faces, 10 units a side, rising 5 units a column to
+    // the east, in the middle half of the view.
+    let mut scene = crate::scene::Scene::new();
+    let height = |x: f64| x * 0.5;
+    for column in 0..4 {
+        for row in 0..4 {
+            let (x, y) = (f64::from(column) * 10.0, f64::from(row) * 10.0);
+            scene.add_entity(document::EntityType::Face3D(Face3D::new(
+                Vector3::new(x, y, height(x)),
+                Vector3::new(x + 10.0, y, height(x + 10.0)),
+                Vector3::new(x + 10.0, y + 10.0, height(x + 10.0)),
+                Vector3::new(x, y + 10.0, height(x)),
+            )));
+        }
+    }
+    scene.view_state.camera.borrow_mut().fit_to_bounds(
+        glam::Vec3::new(-20.0, -20.0, 0.0),
+        glam::Vec3::new(60.0, 60.0, 20.0),
+        1.0,
+    );
+    let side = OFFSCREEN_SIDE as f32;
+    let frame = || {
+        scene.build_viewports(
+            iced::Rectangle::with_size(iced::Size::new(side, side)),
+            ViewportRenderMode::GouraudShadedWithEdges,
+            None,
+            false,
+            false,
+            [1.0; 4],
+        )
+    };
+    let faces = |pipeline: &MultiPipeline, slot: usize| {
+        let inner = &pipeline.inners[slot];
+        (
+            inner.gpu_face3d_fill.is_some(),
+            !inner.gpu_face3d_edges.is_empty(),
+        )
+    };
+
+    let shown = frame();
+    let before = draw_offscreen(&device, &queue, &mut pipeline, &shown);
+    let slot = pipeline.slot_by_instance[&shown.viewports[0].instance_id];
+    assert_eq!(
+        faces(&pipeline, slot),
+        (true, true),
+        "the frame uploads the faces' fill and edges"
+    );
+    let pixel = |pixels: &[u8], x: u32, y: u32| {
+        let at = ((y * OFFSCREEN_SIDE + x) * 4) as usize;
+        pixels[at..at + 4].to_vec()
+    };
+    let middle = OFFSCREEN_SIDE / 2;
+    assert_ne!(
+        pixel(&before, middle, middle),
+        pixel(&before, 2, 2),
+        "the faces show over the background"
+    );
+
+    pipeline.inners[slot].release_heavy_resources(&device);
+    let released = &pipeline.inners[slot];
+    assert!(
+        released.gpu_face3d_fill.is_none(),
+        "a released slot keeps no 3D face fill"
+    );
+    assert!(
+        released.gpu_face3d_edges.is_empty(),
+        "a released slot keeps no 3D face edges"
+    );
+
+    // Back on screen: the same drawing and view.
+    let back = frame();
+    let after = draw_offscreen(&device, &queue, &mut pipeline, &back);
+    assert_eq!(
+        pipeline.slot_by_instance[&back.viewports[0].instance_id],
+        slot
+    );
+    assert_eq!(
+        faces(&pipeline, slot),
+        (true, true),
+        "coming back uploads them again"
+    );
+    let differing = before
+        .chunks_exact(4)
+        .zip(after.chunks_exact(4))
+        .filter(|(was, is)| was != is)
+        .count();
+    assert_eq!(differing, 0, "coming back draws what it drew before");
+
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(
+        block_on(validation.pop()).is_none(),
+        "GPU validation failed"
+    );
+}
+
+/// The same for a point cloud: a released slot gives back the instance
+/// buffers of its points, and the next upload of the same set, by the frame
+/// that draws the slot again, makes them resident again.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_released_slot_keeps_no_point_cloud() {
+    use crate::scene::model::point_cloud::{PlacedCloud, PointCloudSet, PointInstance};
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+
+    let instances = (0..1000u16)
+        .map(|i| PointInstance {
+            pos: [f32::from(i), 0.0, 0.0],
+            pos_low: [0.0; 3],
+            color: [255, 0, 0, 255],
+            normal: [0; 4],
+        })
+        .collect();
+    let set = PointCloudSet {
+        point_size: 2.0,
+        clouds: vec![std::sync::Arc::new(PlacedCloud { key: 7, instances })],
+    };
+    pipeline.upload_point_clouds(&device, &queue, &set);
+    assert!(
+        !pipeline.gpu_point_clouds.is_empty(),
+        "the cloud is uploaded"
+    );
+
+    pipeline.release_heavy_resources(&device);
+    assert!(
+        pipeline.gpu_point_clouds.is_empty(),
+        "a released slot keeps no point cloud"
+    );
+
+    pipeline.upload_point_clouds(&device, &queue, &set);
+    assert!(
+        !pipeline.gpu_point_clouds.is_empty(),
+        "coming back uploads it again"
+    );
+
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(
+        block_on(validation.pop()).is_none(),
+        "GPU validation failed"
+    );
+}
+
+/// The same for an image background and an environment map: a released slot
+/// goes back to 1 x 1 textures, as a new slot starts, and the next frame that
+/// draws it uploads the images again.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_released_slot_keeps_no_background_image() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+
+    let image = |width: u32, height: u32| crate::scene::model::image_model::DecodedImage {
+        pixels: std::sync::Arc::new(vec![200; (width * height * 4) as usize]),
+        width,
+        height,
+        source_width: width,
+        source_height: height,
+    };
+    let (background, environment) = (image(512, 256), image(256, 128));
+    let sizes = |pipeline: &Pipeline| {
+        [&pipeline.background_texture, &pipeline.environment_texture]
+            .map(|texture| (texture.width(), texture.height()))
+    };
+    pipeline.upload_background_images(&device, &queue, Some(&background), Some(&environment));
+    assert_eq!(
+        sizes(&pipeline),
+        [(512, 256), (256, 128)],
+        "the images are uploaded"
+    );
+
+    pipeline.release_heavy_resources(&device);
+    assert_eq!(
+        sizes(&pipeline),
+        [(1, 1), (1, 1)],
+        "a released slot keeps no background image"
+    );
+
+    pipeline.upload_background_images(&device, &queue, Some(&background), Some(&environment));
+    assert_eq!(
+        sizes(&pipeline),
+        [(512, 256), (256, 128)],
+        "coming back uploads them again"
+    );
+
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(
+        block_on(validation.pop()).is_none(),
+        "GPU validation failed"
+    );
+}
+
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn late_device_errors_invalidate_uploaded_content_and_targets() {

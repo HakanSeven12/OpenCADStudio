@@ -1,7 +1,6 @@
 # IFC projection V4: candidate qualification
 
-Status: focused adapter, host and actual application IFC checks qualified; desktop executable/runtime pending.
-No OCS PR publication or completed desktop acceptance is claimed here.
+Status: focused IFC tests and Windows desktop review completed. Current-head browser runtime and upstream CI are separate checks.
 
 ## Source and behavior
 
@@ -28,8 +27,8 @@ warnings remain distinct from projection failure.
 | Host IFC controls before the final replacement guard | 33 passed, expected V1 Partial regression failed, 2 ignored |
 | Final focused host controls after the guard | 35 passed, 2 ignored |
 | Joint application/IO IFC gate | 33 app + 35 IO passed, 2 IO ignored |
-| Native desktop build and runtime review |Pending |
-| New-head web runtime |Not executed |
+| Native desktop build and runtime review | Passed on `4ece7c447d45`; saved-V3 reload and cylinder confirmed |
+| New-head web runtime | Not executed |
 
 The host controls already passed actual saved-V3 -> 4 DWG/DXF reload, repeated
 reload, unchanged source-key/anchor semantics, translations/box extensions,
@@ -63,6 +62,15 @@ These are coordinated low-priority wall times, not an exclusive benchmark or a
 per-crate memory measurement. The next app/IO gate uses the full app feature
 context; its targeted Cargo-tree preflight matches the intended desktop context.
 The executed joint gate reported Solidcore-kernel as Fresh. Headless IFC tests remain separate. Existing cache paths/profile/flags are retained.
+
+The local Windows desktop build at `4ece7c447d45` finished with exit 0 and
+confirmed job drain. The exact executable opened the saved V3 DXF, ran
+`XRELOAD`, saved as V4, reopened and reloaded again. Both dimensions kept their
+extension origins on the unchanged IFC. The visible desktop review confirmed
+that the previously saved V3 XREF reloads without a legacy-method prompt and
+that the IFC XREF of the horizontal cylinder shows both long silhouettes with
+the entire cylinder below the cut plane. The live web comparison used the
+older released OCS build and does not qualify the V4 browser runtime.
 
 ## Manual acceptance
 

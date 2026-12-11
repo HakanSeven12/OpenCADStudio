@@ -971,7 +971,10 @@ pub fn densify(vertices: &[Vertex], closed: bool, step_deg: f64) -> Vec<[f64; 3]
         let (cx, cy) = (mx + nx * h, my + ny * h);
         let r = (p[0] - cx).hypot(p[1] - cy);
         let a0 = (p[1] - cy).atan2(p[0] - cx);
-        let steps = ((sweep.abs().to_degrees() / step_deg).ceil() as usize).max(2);
+        // A quarter circle can come out a hair over 90° (tan and atan round
+        // differently in each C math library), and ceil would then add a
+        // chord on one platform only.
+        let steps = ((sweep.abs().to_degrees() / step_deg - 1e-9).ceil() as usize).max(2);
         for s in 1..steps {
             let f = s as f64 / steps as f64;
             let a = a0 + sweep * f;
@@ -1523,6 +1526,20 @@ RECT,control,,rectangle,
         let w = process(&shots, &table());
         assert_eq!(w.lines[0].vertices.len(), 3);
         assert_eq!(w.warnings[0].point, 1);
+    }
+
+    #[test]
+    fn a_sweep_a_hair_over_whole_chords_adds_no_chord() {
+        // 90° plus rounding noise must give the same 18 chords as 90°.
+        let bulge = ((90.0_f64 + 1e-12).to_radians() / 4.0).tan();
+        let v = [
+            Vertex {
+                at: [5.0, 0.0, 0.0],
+                bulge,
+            },
+            straight([0.0, 5.0, 0.0]),
+        ];
+        assert_eq!(densify(&v, false, ARC_STEP_DEG).len(), 2 + 17);
     }
 
     #[test]

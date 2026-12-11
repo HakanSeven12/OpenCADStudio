@@ -3165,6 +3165,40 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.environment_source_id = environment_id;
     }
 
+    /// Put 1 x 1 textures in place of a background or an environment image.
+    ///
+    /// The frame bind group samples them, so it is rebuilt to let the images
+    /// go. Nothing samples the new ones: the reset ids make the next
+    /// `upload_background_images` upload the images, or the 1 x 1 fallbacks,
+    /// before a frame draws this slot again.
+    fn release_background_images(&mut self, device: &wgpu::Device) {
+        let one_texel = |texture: &wgpu::Texture| texture.width() == 1 && texture.height() == 1;
+        if one_texel(&self.background_texture) && one_texel(&self.environment_texture) {
+            return;
+        }
+        let placeholder = |label: &'static str| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        self.background_texture = placeholder("background.placeholder");
+        self.environment_texture = placeholder("environment.placeholder");
+        self.rebuild_frame_bind_group(device);
+        self.background_source_id = usize::MAX;
+        self.environment_source_id = usize::MAX;
+    }
+
     /// Write the blit shader's UV crop uniform. Call in `prepare` (the only
     /// place with a `&Queue`) — `render` then just submits the draw call.
     pub fn upload_blit_uv(&self, queue: &wgpu::Queue, uv_offset: [f32; 2], uv_scale: [f32; 2]) {
@@ -4868,6 +4902,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_wipeouts.clear();
         self.wipeout_skip_flags.clear();
         self.gpu_images.clear();
+        self.gpu_point_clouds.clear();
+        self.release_background_images(device);
         self.gpu_mesh_batch = Default::default();
         self.gpu_mesh_dynamic.clear();
         self.mesh_disabled_chunks.clear();
@@ -4876,6 +4912,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.mesh_lod_levels.clear();
         self.mesh_lod_draws.clear();
         self.mesh_highlight_draws.clear();
+        // The 3D faces' fill, which holds the 2-D fills and the faces of
+        // polyface and polygon meshes as well, and their edges.
+        self.gpu_face3d_fill = None;
+        self.gpu_face3d_edges.clear();
         self.silhouette_chunks.clear();
         self.silhouette_source_groups.clear();
         self.clip_boundary = None;

@@ -321,6 +321,7 @@ OpenCADStudio --mcp --http 0.0.0.0:8765         # off loopback: token required
 | Variable | Meaning |
 |---|---|
 | `OCS_MCP_TOKEN` | Shared secret. Clients send `Authorization: Bearer <token>`. Required, at least 32 characters, to listen off loopback; when set it is required on every address. |
+| `OCS_MCP_TOKEN_FILE` | Path to a file holding the token instead (takes precedence); re-read when its mtime changes, so the secret rotates without a restart — handy with a secrets manager. A file that becomes unreadable keeps the last good token. |
 | `OCS_MCP_HOSTS` | Comma-separated host names a request's `Host` header may carry besides the defaults (`cad.example` or `cad.example:443`). |
 | `OCS_MCP_ORIGINS` | Comma-separated browser origins that may call (`https://app.example`). |
 

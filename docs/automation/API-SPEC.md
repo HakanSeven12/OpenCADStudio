@@ -192,7 +192,7 @@ session.
 | A bare `PORT` (or host `localhost`) listens on `127.0.0.1`. Another address needs `OCS_MCP_TOKEN` of at least 32 characters. | The server does not start (exit code 2). |
 | `Host` must be exactly one of `localhost`, `127.0.0.1`, `::1`, the listen address (not `0.0.0.0`/`::`) or a name in `OCS_MCP_HOSTS` (comma-separated). | `403` |
 | An `Origin` header must name an origin in `OCS_MCP_ORIGINS` (comma-separated). | `403` |
-| When `OCS_MCP_TOKEN` is set, on any address: exactly one `Authorization: Bearer <token>`, compared in constant time. | `401` with `WWW-Authenticate: Bearer` |
+| When `OCS_MCP_TOKEN` is set, on any address: exactly one `Authorization: Bearer <token>`, compared in constant time. `OCS_MCP_TOKEN_FILE` names a file holding the token instead (takes precedence), re-read on mtime change so the secret rotates without a restart. | `401` with `WWW-Authenticate: Bearer` |
 | Method `POST` (or `GET` with `Accept: text/event-stream` for the event stream); path `/mcp` (or `/`). | `405` with `Allow: POST`; `404` |
 | `Content-Type: application/json`; one `Content-Length`, no chunked body, at most 16 MiB. | `415`; `411`; `413` |
 | The body is JSON. | `400` with a JSON-RPC parse error (`-32700`) |

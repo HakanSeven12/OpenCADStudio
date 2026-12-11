@@ -20,7 +20,9 @@
 //!   (`OCS_MCP_TOKEN`, at least [`MIN_TOKEN`] characters); without one the
 //!   server does not start. When the token is set it is required on every
 //!   address, as `Authorization: Bearer <token>`, and compared in constant
-//!   time; a missing or wrong token gets 401.
+//!   time; a missing or wrong token gets 401. With `OCS_MCP_TOKEN_FILE`
+//!   naming a file holding the token instead, the file is re-read when
+//!   its mtime changes, so the secret rotates without a restart.
 //! - Host must name this server: localhost, 127.0.0.1, ::1, the address it
 //!   listens on, or a name in `OCS_MCP_HOSTS` (comma-separated). That stops
 //!   DNS rebinding, where a web page points its own host name at 127.0.0.1.
@@ -41,7 +43,7 @@ use std::io::Write;
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Shortest token accepted off loopback, in characters.
 pub const MIN_TOKEN: usize = 32;
@@ -64,16 +66,27 @@ const SSE_KEEPALIVE: Duration = Duration::from_secs(15);
 /// Serve MCP over HTTP until the process ends. Returns an exit code: 2 when
 /// the address may not be used, 1 when it cannot be bound.
 pub fn run(host: Option<&str>, port: u16) -> i32 {
+    // A token file wins over the env secret and can be rotated in place
+    // (see TokenSource); the env secret is the static fallback.
     let token = std::env::var("OCS_MCP_TOKEN")
         .ok()
         .map(|token| token.trim().to_string())
         .filter(|token| !token.is_empty());
+    let token_file = std::env::var("OCS_MCP_TOKEN_FILE")
+        .ok()
+        .map(|path| path.trim().to_string())
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from);
     let host = match host.map(str::trim) {
         None | Some("") => "127.0.0.1".to_string(),
         Some(name) if name.eq_ignore_ascii_case("localhost") => "127.0.0.1".to_string(),
         Some(name) => name.to_string(),
     };
-    if let Err(message) = may_listen(&host, token.as_deref()) {
+    let initial_token = match &token_file {
+        Some(path) => read_token_file(path),
+        None => token.clone(),
+    };
+    if let Err(message) = may_listen(&host, initial_token.as_deref()) {
         eprintln!("OpenCADStudio --mcp --http: {message}");
         return 2;
     }
@@ -87,12 +100,20 @@ pub fn run(host: Option<&str>, port: u16) -> i32 {
     let bound = listener.local_addr().ok();
     let mut listen = vec![host.clone()];
     listen.extend(bound.map(|address| address.ip().to_string()));
-    let gate = Arc::new(Gate::new(
-        token,
-        &listen,
-        &env_list("OCS_MCP_HOSTS"),
-        &env_list("OCS_MCP_ORIGINS"),
-    ));
+    let gate = Arc::new(match token_file {
+        Some(path) => Gate::new_with_token_file(
+            path,
+            &listen,
+            &env_list("OCS_MCP_HOSTS"),
+            &env_list("OCS_MCP_ORIGINS"),
+        ),
+        None => Gate::new(
+            token,
+            &listen,
+            &env_list("OCS_MCP_HOSTS"),
+            &env_list("OCS_MCP_ORIGINS"),
+        ),
+    });
     let workers = match ConnectionWorkers::new("ocs-mcp-http", MAX_CONNECTIONS) {
         Ok(workers) => workers,
         Err(error) => {
@@ -145,7 +166,7 @@ fn may_listen(host: &str, token: Option<&str>) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "will not listen on {host}: off loopback every client must authenticate. Set OCS_MCP_TOKEN to a random secret of at least {MIN_TOKEN} characters (e.g. `export OCS_MCP_TOKEN=$(openssl rand -hex 32)`), or listen on loopback only (--http PORT)."
+        "will not listen on {host}: off loopback every client must authenticate. Set OCS_MCP_TOKEN to a random secret of at least {MIN_TOKEN} characters (e.g. `export OCS_MCP_TOKEN=$(openssl rand -hex 32)`), or set OCS_MCP_TOKEN_FILE to a file holding one, or listen on loopback only (--http PORT)."
     ))
 }
 
@@ -158,13 +179,31 @@ fn is_loopback(host: &str) -> bool {
         || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
+/// Where the bearer token comes from. `File` is re-read when its mtime
+/// changes, so an operator can rotate the secret by rewriting the file
+/// (e.g. from a secrets manager) without restarting the server; a file
+/// that becomes unreadable keeps the last good token rather than
+/// silently dropping authentication.
+enum TokenSource {
+    Static(Option<String>),
+    File(std::path::PathBuf, Mutex<(Option<SystemTime>, Option<String>)>),
+}
+
 /// What a request must show before its message is handled.
 struct Gate {
-    token: Option<String>,
+    token_source: TokenSource,
     /// Host names a request may use, lowercase, without port.
     hosts: Vec<String>,
     /// Allowed browser origins, lowercase, without a trailing slash.
     origins: Vec<String>,
+}
+
+/// Read a token file: contents trimmed, empty counts as no token.
+fn read_token_file(path: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|contents| contents.trim().to_string())
+        .filter(|token| !token.is_empty())
 }
 
 impl Gate {
@@ -172,6 +211,31 @@ impl Gate {
     /// (`0.0.0.0`, `::`) names no host. `hosts` and `origins` come from
     /// `OCS_MCP_HOSTS` and `OCS_MCP_ORIGINS`.
     fn new(token: Option<String>, listen: &[String], hosts: &[String], origins: &[String]) -> Gate {
+        Gate::with_source(TokenSource::Static(token), listen, hosts, origins)
+    }
+
+    /// A gate whose token is re-read from `path` whenever the file's
+    /// mtime changes (rotation without restart; see [`TokenSource`]).
+    fn new_with_token_file(
+        path: std::path::PathBuf,
+        listen: &[String],
+        hosts: &[String],
+        origins: &[String],
+    ) -> Gate {
+        Gate::with_source(
+            TokenSource::File(path, Mutex::new((None, None))),
+            listen,
+            hosts,
+            origins,
+        )
+    }
+
+    fn with_source(
+        token_source: TokenSource,
+        listen: &[String],
+        hosts: &[String],
+        origins: &[String],
+    ) -> Gate {
         let mut names: Vec<String> = LOOPBACK_NAMES.iter().map(|name| name.to_string()).collect();
         names.extend(hosts.iter().map(|name| hostname(name)));
         for name in listen {
@@ -181,9 +245,30 @@ impl Gate {
         }
         names.retain(|name| !name.is_empty());
         Gate {
-            token,
+            token_source,
             hosts: names,
             origins: origins.iter().map(|value| origin(value)).collect(),
+        }
+    }
+
+    /// The token a request must currently present, if any.
+    fn current_token(&self) -> Option<String> {
+        match &self.token_source {
+            TokenSource::Static(token) => token.clone(),
+            TokenSource::File(path, cache) => {
+                let mtime = std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+                let mut cache = cache.lock().unwrap();
+                if cache.0 != mtime {
+                    // Only a successful non-empty read replaces the
+                    // cached token; a vanished/emptied file must not
+                    // silently drop authentication.
+                    if let Some(fresh) = read_token_file(path) {
+                        cache.1 = Some(fresh);
+                    }
+                    cache.0 = mtime;
+                }
+                cache.1.clone()
+            }
         }
     }
 
@@ -203,9 +288,9 @@ impl Gate {
                 "Origin not allowed (add the origin to OCS_MCP_ORIGINS)",
             ));
         }
-        if let Some(token) = &self.token {
+        if let Some(token) = self.current_token() {
             let given = request.headers("authorization");
-            if given.len() != 1 || !bearer_matches(given[0], token) {
+            if given.len() != 1 || !bearer_matches(given[0], &token) {
                 return Some((401, "unauthorized"));
             }
         }
@@ -836,6 +921,48 @@ mod tests {
         while let Ok(handle) = handles_rx.try_recv() {
             handle.join().unwrap();
         }
+    }
+
+    #[test]
+    fn token_file_rotation_takes_effect_without_restart() {
+        let dir = std::env::temp_dir().join(format!("ocs-mcp-token-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("token.txt");
+        std::fs::write(&path, "token-one-token-one-token-one-1").unwrap();
+        let gate = Gate::new_with_token_file(
+            path.clone(),
+            &["10.1.2.3".to_string()],
+            &[],
+            &[],
+        );
+        let json = "Host: localhost\r\nContent-Type: application/json\r\n";
+        let attempt = |gate: &Gate, token: &str| {
+            let (answer, seen) = exchange(
+                gate,
+                &post(&format!("{json}Authorization: Bearer {token}\r\n"), PING),
+                Some(json!({})),
+            );
+            (status(&answer).to_string(), seen.len())
+        };
+        assert_eq!(
+            attempt(&gate, "token-one-token-one-token-one-1"),
+            ("200".to_string(), 1)
+        );
+        // Rotate: rewrite the file and bump its mtime past any coarse
+        // filesystem timestamp granularity.
+        std::fs::write(&path, "token-two-token-two-token-two-2").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(attempt(&gate, "token-one-token-one-token-one-1").0, "401");
+        assert_eq!(
+            attempt(&gate, "token-two-token-two-token-two-2"),
+            ("200".to_string(), 1)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

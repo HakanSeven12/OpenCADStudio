@@ -1,4 +1,4 @@
-//! Windows NavLib adapter. Loads the user's installed 3DxWare runtime; neither
+//! NavLib adapter. Loads the user's installed 3DxWare runtime; neither
 //! SDK binaries nor SDK source files are bundled with Open CAD Studio.
 //!
 //! ABI reference: 3DxWare SDK v4 navlib.h, navlib_types.h, siappcmd_types.h.
@@ -98,12 +98,7 @@ struct Api {
 }
 impl Api {
     fn load() -> Result<Self, String> {
-        // Search only the Windows system directory, never a drawing's folder.
-        let library: libloading::Library = unsafe {
-            libloading::os::windows::Library::load_with_flags("TDxNavLib.dll", 0x00000800)
-        }
-        .map_err(|_| "Install or start 3DxWare, then reconnect your SpaceMouse.".to_owned())?
-        .into();
+        let library = super::host::load_library()?;
         unsafe {
             Ok(Self {
                 create: *library.get(b"NlCreate\0").map_err(|e| e.to_string())?,
@@ -676,7 +671,7 @@ impl Drop for Connection {
 
 struct Stop(
     Arc<AtomicBool>,
-    super::worker::Wake,
+    super::host::Wake,
     Option<std::thread::JoinHandle<()>>,
 );
 impl Drop for Stop {
@@ -694,7 +689,7 @@ impl Drop for Stop {
 pub(super) fn subscription(service: &Service) -> impl Stream<Item = ()> + use<> {
     let shared = service.0.clone();
     iced::stream::channel(1, move |output: Sender<()>| async move {
-        let wake = match super::worker::Wake::new() {
+        let wake = match super::host::Wake::new() {
             Ok(wake) => wake,
             Err(error) => {
                 publish_status(
@@ -706,7 +701,7 @@ pub(super) fn subscription(service: &Service) -> impl Stream<Item = ()> + use<> 
         };
         let stop = Arc::new(AtomicBool::new(false));
         let mut stop_guard = Stop(stop.clone(), wake.clone(), None);
-        let _raw_input = super::raw_input::Listener::start(shared.clone());
+        let _axis_reader = super::host::start_axis_reader(shared.clone());
         {
             let mut bridge = shared.lock().unwrap();
             bridge.wake = Some(output);
@@ -730,7 +725,7 @@ pub(super) fn subscription(service: &Service) -> impl Stream<Item = ()> + use<> 
                                     }) {
                                         last_check = Some(std::time::Instant::now());
                                         let status = match connection.present() {
-                                            Ok(true) => match super::raw_input::connected() {
+                                            Ok(true) => match super::host::connected() {
                                                 Ok(true) => Status::Ready,
                                                 Ok(false) => Status::Disconnected,
                                                 // Device enumeration can race hotplug. Keep the SDK's

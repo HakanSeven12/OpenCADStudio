@@ -13,6 +13,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
+#[path = "host_windows.rs"]
+mod host;
+#[cfg(windows)]
 mod navlib;
 mod pan;
 #[cfg(windows)]
@@ -292,7 +295,7 @@ struct Bridge {
     ever_connected: bool,
     wake: Option<iced::futures::channel::mpsc::Sender<()>>,
     #[cfg(windows)]
-    control: Option<worker::Wake>,
+    control: Option<host::Wake>,
 }
 impl Bridge {
     fn wake(&mut self) {

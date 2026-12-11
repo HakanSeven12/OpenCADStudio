@@ -87,6 +87,9 @@ pub struct SurveyPoint {
     pub precision: Option<Precision>,
     /// When the point was stored, as written in the file.
     pub time_stamp: Option<String>,
+    /// Its geodetic position (GDA2020 or the job's global datum), when the
+    /// file has it: with the grid elevation it gives the geoid separation.
+    pub geodetic: Option<crate::observations::Geodetic>,
 }
 
 /// The reduced points of one controller job, in measurement order.

@@ -9,7 +9,10 @@
 //! ([`jobxml::read`]). Raw observations, the least squares adjustment and
 //! its report come in later stages.
 
+pub mod geodesy;
 pub mod jobxml;
 pub mod model;
+pub mod observations;
+pub mod reduce;
 
 pub use model::{Attribute, Feature, PointSource, Precision, SurveyJob, SurveyPoint};

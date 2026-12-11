@@ -971,7 +971,10 @@ pub fn densify(vertices: &[Vertex], closed: bool, step_deg: f64) -> Vec<[f64; 3]
         let (cx, cy) = (mx + nx * h, my + ny * h);
         let r = (p[0] - cx).hypot(p[1] - cy);
         let a0 = (p[1] - cy).atan2(p[0] - cx);
-        let steps = ((sweep.abs().to_degrees() / step_deg).ceil() as usize).max(2);
+        // A quarter circle can come out a hair over 90° (tan and atan round
+        // differently in each C math library), and ceil would then add a
+        // chord on one platform only.
+        let steps = ((sweep.abs().to_degrees() / step_deg - 1e-9).ceil() as usize).max(2);
         for s in 1..steps {
             let f = s as f64 / steps as f64;
             let a = a0 + sweep * f;

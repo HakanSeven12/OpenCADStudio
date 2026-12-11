@@ -48,6 +48,9 @@ mod cutbase_tests;
 mod dash;
 mod dgn_import;
 mod geometry_cleanup;
+mod quick_profile;
+#[cfg(test)]
+mod quick_profile_tests;
 #[cfg(test)]
 mod geometry_cleanup_tests;
 mod ifc_plan;

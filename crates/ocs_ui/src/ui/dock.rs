@@ -182,6 +182,8 @@ pub enum PanelId {
     Count,
     /// Gaps, overshoots and undershoots (GEOMETRYCLEANUPOPEN).
     GeometryCleanup,
+    /// A temporary section along a line (QUICKPROFILE).
+    QuickProfile,
     /// The selection sets saved by name (NAMEDSELOPEN).
     NamedSelections,
     /// Visibility states of a BricsCAD parametric block (VISIBILITYSTATESPANELOPEN).
@@ -214,7 +216,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 25] = [
+    pub const ALL: [PanelId; 26] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -227,6 +229,7 @@ impl PanelId {
         PanelId::PointCloudManager,
         PanelId::Count,
         PanelId::GeometryCleanup,
+        PanelId::QuickProfile,
         PanelId::NamedSelections,
         PanelId::BricscadVisibility,
         PanelId::SheetSetManager,
@@ -257,6 +260,7 @@ impl PanelId {
             PanelId::PointCloudManager => "Point Cloud Manager",
             PanelId::Count => "Count",
             PanelId::GeometryCleanup => "Geometry Cleanup",
+            PanelId::QuickProfile => "Quick Profile",
             PanelId::NamedSelections => "Selection Sets",
             PanelId::BricscadVisibility => "Visibility States",
             PanelId::SheetSetManager => "Sheet Set Manager",
@@ -291,6 +295,7 @@ impl PanelId {
             PanelId::PointCloudManager => include_bytes!("../../../../assets/icons/pc_attach.svg"),
             PanelId::Count => include_bytes!("../../../../assets/icons/data_extract.svg"),
             PanelId::GeometryCleanup => crate::ui::window::geometry_cleanup::ICON,
+            PanelId::QuickProfile => crate::ui::window::quick_profile::ICON,
             PanelId::NamedSelections => {
                 include_bytes!("../../../../assets/icons/blocks/select_objects.svg")
             }
@@ -325,6 +330,7 @@ impl PanelId {
             PanelId::PointCloudManager => 280.0,
             PanelId::Count => 280.0,
             PanelId::GeometryCleanup => 280.0,
+            PanelId::QuickProfile => 420.0,
             PanelId::NamedSelections => 280.0,
             PanelId::BricscadVisibility => 280.0,
             PanelId::SheetSetManager => 280.0,

@@ -741,6 +741,7 @@ impl OpenCADStudio {
                     PanelId::PointCloudManager => self.palettes.pc_manager.show = true,
                     PanelId::Count => self.set_count_palette(true),
                     PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
+                    PanelId::QuickProfile => self.palettes.quick_profile.show = true,
                     PanelId::NamedSelections => {
                         if !self.palettes.named_selections.show {
                             self.palettes.named_selections.show_hidden = false;
@@ -851,6 +852,7 @@ impl OpenCADStudio {
                 self.ribbon.set_count_palette(false);
             }
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = false,
+            PanelId::QuickProfile => self.quick_profile_closed(),
             PanelId::NamedSelections => {
                 self.palettes.named_selections.show = false;
                 self.palettes.named_selections.close_boxes();
@@ -1013,6 +1015,7 @@ impl OpenCADStudio {
             PanelId::PointCloudManager => self.palettes.pc_manager.show,
             PanelId::Count => self.palettes.count_palette.show,
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show,
+            PanelId::QuickProfile => self.palettes.quick_profile.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
             PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show,
             PanelId::SheetSetManager => self.sheet_sets.sheet_set.show,

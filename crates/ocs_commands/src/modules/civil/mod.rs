@@ -23,6 +23,7 @@ pub mod traverse_pick;
 pub mod parcel_layout;
 pub mod parcel_solve;
 pub mod linework;
+pub mod quick_profile;
 mod typed;
 
 pub struct CivilModule;

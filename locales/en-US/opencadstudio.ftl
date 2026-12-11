@@ -12599,6 +12599,7 @@ bscale =
     .changed = { $count } block references changed
 
 quick-profile =
+    .title = Quick Profile
     .select = Select a line, polyline, feature line, survey figure or alignment or [Points]:
     .first-point = Specify first point:
     .second-point = Specify second point:

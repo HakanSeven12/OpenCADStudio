@@ -2281,6 +2281,16 @@ pub trait HostApi {
         None
     }
 
+    /// Load the first page of every host-paged table of the panel `panel_id`
+    /// again (API v65), as registering the panel loaded it. A plugin whose
+    /// points changed, or whose drawing changed elsewhere, calls this
+    /// instead of registering its panel again. Answers whether the host holds
+    /// the panel for the caller and serves its tables.
+    fn refresh_table(&mut self, panel_id: &str) -> bool {
+        let _ = panel_id;
+        false
+    }
+
     /// Acquire the calling plugin's read grant for the drawing the call is
     /// made for (API v65): `entity.read_grant@1` through [`Self::op_invoke`].
     /// `Err` says why none came: the host refused, or did not run the frame.

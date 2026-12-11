@@ -389,6 +389,11 @@
 /// defaults `acquire_read_grant` and `read_with_grant`, and `ops::OpRefusal`
 /// with `OpItemOutcome::refusal` and `OpResponse::first_refusal` as one way to
 /// read a host refusal.
+/// v65 also appends `PluginRequest::RefreshPanelTable` (request tag 77) with
+/// the `HostApi` default `refresh_table`: the first page of every host-paged
+/// table of a panel is loaded again, as registering the panel loaded it, so a
+/// plugin no longer registers its panel again to reload its table. A plugin
+/// that sends it declares v65.
 ///
 pub const API_VERSION: u32 = 65;
 

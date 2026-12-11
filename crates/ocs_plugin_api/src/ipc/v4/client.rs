@@ -1654,6 +1654,22 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn refresh_table(&mut self, panel_id: &str) -> bool {
+        match self.request(PluginRequest::RefreshPanelTable {
+            panel_id: panel_id.to_string(),
+        }) {
+            Ok(PluginResponse::Bool(done)) => done,
+            Ok(other) => {
+                eprintln!("[plugin] unexpected RefreshPanelTable response: {other:?}");
+                false
+            }
+            Err(e) => {
+                eprintln!("[plugin] RefreshPanelTable request failed: {e}");
+                false
+            }
+        }
+    }
+
     fn toggle_panel(&mut self, panel_id: &str, show: Option<bool>) -> bool {
         match self.request(PluginRequest::TogglePanel {
             panel_id: panel_id.to_string(),

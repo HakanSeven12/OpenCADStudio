@@ -696,7 +696,7 @@ impl iced::widget::canvas::Program<Message> for InsertTablePreview {
             theme.palette().background.weak.color,
         );
         // The margin holding each row's cell style name.
-        const GUTTER: f32 = 58.0;
+        const GUTTER: f32 = 96.0;
         let (left, top) = (GUTTER, 8.0);
         let (width, height) = (bounds.width - GUTTER - 12.0, bounds.height - 16.0);
         let rows = self.layout.rows.len().max(1);

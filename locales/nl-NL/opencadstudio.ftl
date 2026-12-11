@@ -7522,6 +7522,7 @@ style-manager =
     .on-apply = Bij toepassen
     .sample-text = Voorbeeldtekst
     .where-used = Waar gebruikt
+    .current-badge = current
     .kind-single-line-text = Tekst van één regel
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Attribuutdefinities
@@ -9373,6 +9374,11 @@ table-style-cells =
     .preview-item-2 = Ring
     .preview-item-3 = Moer
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9453,7 +9459,6 @@ table-style-cells =
     .table-direction = Tabelrichting
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Celranden
     .contents-title = Celinhoud
     .line = Lijn

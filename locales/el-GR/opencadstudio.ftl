@@ -7524,6 +7524,7 @@ style-manager =
     .on-apply = Κατά την εφαρμογή
     .sample-text = Δείγμα κειμένου
     .where-used = Πού χρησιμοποιείται
+    .current-badge = current
     .kind-single-line-text = Κείμενο μίας γραμμής
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Ορισμοί ιδιοτήτων
@@ -9375,6 +9376,11 @@ table-style-cells =
     .preview-item-2 = Ροδέλα
     .preview-item-3 = Παξιμάδι
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9455,7 +9461,6 @@ table-style-cells =
     .table-direction = Κατεύθυνση πίνακα
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Περιγράμματα κελιού
     .contents-title = Περιεχόμενο κελιού
     .line = Γραμμή

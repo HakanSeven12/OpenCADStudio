@@ -7519,6 +7519,7 @@ style-manager =
     .on-apply = 套用時
     .sample-text = 範例文字
     .where-used = 使用位置
+    .current-badge = current
     .kind-single-line-text = 單行文字
     .kind-mtext = 多行文字（MTEXT）
     .kind-attribute-definitions = 屬性定義
@@ -9431,6 +9432,11 @@ table-style-cells =
     .copy-of = { $name } 的複本
     .copy-n-of = { $name } 的複本（{ $n }）
     .table-styles = 表格型式
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = 儲存格型式
     .change = 變更…
     .fill-alignment = 填滿與對齊
@@ -9492,7 +9498,6 @@ table-style-cells =
     .table-direction = 表格方向
 
 table-cells =
-    .use-current = 使用目前的單位與精確度
     .borders-title = 儲存格邊框
     .contents-title = 儲存格內容
     .line = 線

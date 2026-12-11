@@ -7525,6 +7525,7 @@ style-manager =
     .on-apply = Qöllaş özgartiradi
     .sample-text = Namuna matn
     .where-used = Uşbu uslubdan foydalanuvçi matnlar
+    .current-badge = current
     .kind-single-line-text = Bir satrli matn
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Atribut ta’riflari
@@ -9049,6 +9050,11 @@ table-style-cells =
     .preview-item-2 = Şayba
     .preview-item-3 = Gayka
     .table-styles = Jadval uslublari
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = katak uslubi
     .change = Özgartiriş…
     .fill-alignment = Töldiriş va tekislaş
@@ -9349,7 +9355,6 @@ array-grips = Elementlar soni
     .prompt-item-angle = Elementlar orasidagi burçakni körsating:
     .prompt-radius = Radiusni körsating:
 table-cells =
-    .use-current = Joriy birliklar va aniqlikdan foydalaniş
     .borders-title = Katak çegaralari
     .contents-title = Katak tarkibi
     .line = Çiziq

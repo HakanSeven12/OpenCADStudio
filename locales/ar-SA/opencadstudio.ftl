@@ -7536,6 +7536,7 @@ style-manager =
     .on-apply = عند التطبيق
     .sample-text = نص العينة
     .where-used = أماكن الاستخدام
+    .current-badge = current
     .kind-single-line-text = نص أحادي السطر
     .kind-mtext = MTEXT
     .kind-attribute-definitions = تعريفات السمات
@@ -9378,6 +9379,11 @@ table-style-cells =
     .preview-item-2 = حلقة
     .preview-item-3 = صامولة
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9458,7 +9464,6 @@ table-style-cells =
     .table-direction = اتجاه الجدول
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = حدود الخلية
     .contents-title = محتويات الخلية
     .line = الخط

@@ -7525,6 +7525,7 @@ style-manager =
     .on-apply = При применении
     .sample-text = Образец текста
     .where-used = Где используется
+    .current-badge = current
     .kind-single-line-text = Однострочный текст
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Определения атрибутов
@@ -9379,6 +9380,11 @@ table-style-cells =
     .preview-item-2 = Шайба
     .preview-item-3 = Гайка
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9459,7 +9465,6 @@ table-style-cells =
     .table-direction = Направление таблицы
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Границы ячейки
     .contents-title = Содержимое ячейки
     .line = Линия

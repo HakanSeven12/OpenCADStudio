@@ -7523,6 +7523,7 @@ style-manager =
     .on-apply = All’applicazione
     .sample-text = Testo di esempio
     .where-used = Dove è usato
+    .current-badge = current
     .kind-single-line-text = Testo a riga singola
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Definizioni di attributi
@@ -9374,6 +9375,11 @@ table-style-cells =
     .preview-item-2 = Rondella
     .preview-item-3 = Dado
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9454,7 +9460,6 @@ table-style-cells =
     .table-direction = Direzione tabella
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Bordi cella
     .contents-title = Contenuto cella
     .line = Linea

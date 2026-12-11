@@ -88,6 +88,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            TextStyleMsg::Toggle("usage_open") => {
+                self.text_style_manager.textstyle_usage_open =
+                    !self.text_style_manager.textstyle_usage_open;
+                Task::none()
+            }
             TextStyleMsg::Toggle(field) => {
                 if self.selected_textstyle_is_read_only() {
                     return Task::none();
@@ -473,6 +478,7 @@ impl OpenCADStudio {
             }
             TableStyleMsg::Apply => {
                 self.stage_tablestyle_bufs();
+                self.ts_settle_grids();
                 self.style_stage_commit();
                 Task::none()
             }

@@ -7524,6 +7524,7 @@ style-manager =
     .on-apply = Al aplicar
     .sample-text = Texto de muestra
     .where-used = Dónde se usa
+    .current-badge = current
     .kind-single-line-text = Texto de una línea
     .kind-mtext = MTEXT
     .kind-attribute-definitions = Definiciones de atributos
@@ -9375,6 +9376,11 @@ table-style-cells =
     .preview-item-2 = Arandela
     .preview-item-3 = Tuerca
     .table-styles = Table styles
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = cell style
     .change = Change…
     .fill-alignment = Fill and alignment
@@ -9455,7 +9461,6 @@ table-style-cells =
     .table-direction = Dirección de tabla
 
 table-cells =
-    .use-current = Use current units and precision
     .borders-title = Bordes de celda
     .contents-title = Contenido de celda
     .line = Línea

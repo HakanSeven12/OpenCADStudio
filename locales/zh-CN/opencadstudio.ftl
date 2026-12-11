@@ -7500,6 +7500,7 @@ style-manager =
     .on-apply = 应用时
     .sample-text = 示例文字
     .where-used = 使用位置
+    .current-badge = current
     .kind-single-line-text = 单行文字
     .kind-mtext = MTEXT
     .kind-attribute-definitions = 属性定义
@@ -9341,6 +9342,11 @@ table-style-cells =
     .preview-item-2 = 垫圈
     .preview-item-3 = 螺母
     .table-styles = 表格样式
+    .rows = Rows
+    .table-count = { $count ->
+        [one] { $count } table
+       *[other] { $count } tables
+    }
     .cell-style-of = 单元格样式
     .change = 更改…
     .fill-alignment = 填充和对齐
@@ -9421,7 +9427,6 @@ table-style-cells =
     .table-direction = 表格方向
 
 table-cells =
-    .use-current = 使用当前单位和精度
     .borders-title = 单元格边框
     .contents-title = 单元格内容
     .line = 线

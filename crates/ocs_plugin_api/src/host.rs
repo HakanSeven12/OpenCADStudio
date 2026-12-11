@@ -2281,6 +2281,33 @@ pub trait HostApi {
         None
     }
 
+    /// Acquire the calling plugin's read grant for the drawing the call is
+    /// made for (API v65): `entity.read_grant@1` through [`Self::op_invoke`].
+    /// `Err` says why none came: the host refused, or did not run the frame.
+    fn acquire_read_grant(&mut self) -> Result<crate::ops::ReadGrant, String> {
+        let request = crate::ops::ReadGrant::request(
+            0,
+            crate::ops::READ_GRANT_MAX_ROWS,
+            crate::ops::READ_GRANT_MAX_BYTES,
+            crate::ops::READ_GRANT_MAX_WINDOW_MS,
+        )?;
+        let answer = self.op_invoke(&request)?;
+        crate::ops::ReadGrant::from_answer(&answer).map_err(|refusal| refusal.text())
+    }
+
+    /// Run a read under the calling plugin's read grant (API v65): a grant
+    /// is acquired when `grant` is `None`, it names the request's items, and
+    /// a read whose grant the host refuses runs once more under a grant
+    /// acquired afresh; `grant` is what the plugin holds afterwards.
+    /// `Err` says why no answer came.
+    fn read_with_grant(
+        &mut self,
+        grant: &mut Option<crate::ops::ReadGrant>,
+        request: &crate::ops::OpRequest,
+    ) -> Result<crate::ops::OpResponse, String> {
+        crate::ops::read_with_grant(|request| self.op_invoke(request), grant, request)
+    }
+
     /// Returns a thread-safe handle that can issue host requests from worker
     /// threads. Out-of-process V4 plugins implement this; in-process hosts may
     /// return `None`.
@@ -4315,7 +4342,7 @@ mod tests {
 
 #[cfg(test)]
 mod notification_tab_tests {
-    use super::{Handle, HostNotification};
+    use super::HostNotification;
 
     /// The notifications that concern one drawing name its tab; the ones
     /// that concern the application name none.

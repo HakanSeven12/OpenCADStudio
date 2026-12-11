@@ -184,10 +184,11 @@ impl OpenCADStudio {
                     .theme
                     .default_paper_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
+                let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
                 Task::batch([
                     sdi_close,
                     Task::perform(
-                        crate::loader::open_path_with_phase(path, progress, model_bg, paper_bg),
+                        crate::loader::open_path_with_phase(path, progress, view_backgrounds),
                         move |result| {
                             Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
                         },
@@ -725,6 +726,8 @@ impl OpenCADStudio {
                     .default_paper_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
                 #[cfg(not(target_arch = "wasm32"))]
+                let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
+                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(path) = opening.source_path.clone() {
                     let current_fingerprint =
                         crate::io::edit_lock::FileFingerprint::capture(&path).ok();
@@ -743,7 +746,7 @@ impl OpenCADStudio {
                             .unwrap_or(0);
                         self.close_active_modal();
                         return Task::perform(
-                            crate::loader::open_path_with_phase(path, progress, model_bg, paper_bg),
+                            crate::loader::open_path_with_phase(path, progress, view_backgrounds),
                             move |result| {
                                 Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
                             },
@@ -780,8 +783,7 @@ impl OpenCADStudio {
                         crate::loader::recover_path_with_phase(
                             path,
                             progress,
-                            model_bg,
-                            paper_bg,
+                            view_backgrounds,
                             initial_error,
                             initial_stats,
                         ),

@@ -1168,7 +1168,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.document = document;
         self.note_entities_added(i, added);
         // A new drawing opens on Model: no sheet is prepared to run after.
-        let _ = self.install_derived_caches(i, caches);
+        self.install_derived_caches(i, caches);
         self.attach_dgn_references(i, request, &import, &layers, references);
         // Measured from the wires prepared with the drawing, not a new
         // tessellation of the whole model.

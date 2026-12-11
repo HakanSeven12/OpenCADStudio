@@ -815,6 +815,7 @@ pub(super) struct OpenCADStudio {
 
 /// The application's run: panics caught, views that failed, exit and termination, read-only mode and the update notice.
 pub(crate) struct Lifecycle {
+    headless: bool,
     /// Read-only session (`--read-only`): editing is allowed but every save
     /// path is refused. Set once at boot from the CLI config.
     read_only: bool,
@@ -2778,6 +2779,7 @@ impl OpenCADStudio {
         let start_tab = DocumentTab::new_start();
         let mut app = Self {
             lifecycle: Lifecycle {
+                headless: false,
                 read_only: false,
                 update_notice_version: None,
                 update_notice_body: None,

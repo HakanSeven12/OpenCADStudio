@@ -597,13 +597,12 @@ impl OpenCADStudio {
     /// Installs the caches built off the UI thread beside the document tab
     /// `i` now holds (an open's, or a DGN import's into a new drawing):
     /// fills, images, meshes, object data and, when prepared, the first
-    /// view's wires and indexes. Returns the sheet preparation still to run,
-    /// with the epochs its result is matched against.
+    /// view's wires and indexes.
     pub(in crate::app) fn install_derived_caches(
         &mut self,
         i: usize,
         mut caches: crate::scene::DerivedCaches,
-    ) -> Option<(Box<crate::scene::SheetPrewarmJob>, u64, u64)> {
+    ) {
         self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
         self.tabs[i].scene.display_settings.local_center = caches.local_center;
         self.tabs[i].scene.models.hatches = caches.hatches;
@@ -617,9 +616,7 @@ impl OpenCADStudio {
         let prepared_geometry = caches.prepared_geometry.take();
         // Invalidate the wire cache so the new document is tessellated.
         self.tabs[i].scene.bump_geometry();
-        let mut pending_sheet_job = None;
         if let Some(mut prepared) = prepared_geometry {
-            let sheet_job = prepared.sheet_job.take();
             let sheet_ready = prepared.sheet_ready.take();
             self.tabs[i].scene.install_prepared_open_geometry(prepared);
             let scene = &self.tabs[i].scene;
@@ -627,9 +624,7 @@ impl OpenCADStudio {
             if let Some(ready) = sheet_ready {
                 scene.install_prepared_sheet(*ready, epoch, block_epoch);
             }
-            pending_sheet_job = sheet_job.map(|job| (job, epoch, block_epoch));
         }
-        pending_sheet_job
     }
 
     pub(in crate::app) fn on_file_opened(
@@ -922,7 +917,7 @@ impl OpenCADStudio {
         );
 
         // Caches were built on the background thread inside open_path().
-        let pending_sheet_job = self.install_derived_caches(i, caches);
+        self.install_derived_caches(i, caches);
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
@@ -1021,9 +1016,11 @@ impl OpenCADStudio {
                 .state
                 .set(crate::app::OPEN_PHASE_FINALIZING, 10000, 1, 1);
         }
-        // While the load screen is still up: the fill pick index would
-        // otherwise be built by the first hover after the drawing appears.
-        self.tabs[i].scene.warm_interaction_caches();
+        // Warm picking while the load screen is up for interactive sessions.
+        // Headless commands can build it on demand if they need it.
+        if !self.lifecycle.headless {
+            self.tabs[i].scene.warm_interaction_caches();
+        }
         self.file_jobs.opening.take();
         // The part of the open that blocks the UI thread, kept apart from the
         // loader-thread phases so a slow handoff shows up on its own.
@@ -1095,40 +1092,12 @@ impl OpenCADStudio {
             Task::none()
         };
         let sheet_set_task = self.sheet_set_after_open(i);
-        // Started once the load is announced: the result is matched against
-        // the generation that opened it.
-        #[cfg(not(target_arch = "wasm32"))]
-        let sheet_prewarm_task = match pending_sheet_job {
-            Some((job, epoch, block_epoch)) => {
-                let (tab_id, generation) = (self.tabs[i].id, self.tabs[i].document_generation);
-                crate::app::update::background_task(
-                    "Sheet preparation",
-                    move || job.run(),
-                    move |prepared| {
-                        Message::Background(BackgroundMsg::SheetPrewarmed(Box::new((
-                            tab_id,
-                            generation,
-                            prepared,
-                            epoch,
-                            block_epoch,
-                        ))))
-                    },
-                )
-            }
-            None => Task::none(),
-        };
-        #[cfg(target_arch = "wasm32")]
-        let sheet_prewarm_task = {
-            let _ = pending_sheet_job;
-            Task::none()
-        };
         Task::batch([
             thumbs_task,
             pending_open_task,
             startup_script_task,
             sheet_set_task,
             enter_viewport_task,
-            sheet_prewarm_task,
         ])
     }
 }

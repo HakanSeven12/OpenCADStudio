@@ -1631,20 +1631,13 @@ pub struct PreparedOpenGeometry {
     insert_hatches: Option<(u64, Arc<HashMap<Handle, Vec<HatchModel>>>)>,
     /// The complex-linetype factor the loader's memo was built under.
     tess_complex_lt: u64,
-    /// The sheet the drawing opens on, or else its first, to be drawn on a
-    /// worker once the drawing is open (see [`SheetPrewarmJob`]).
-    pub sheet_job: Option<Box<SheetPrewarmJob>>,
-    /// The same, already built: a drawing that opens on that sheet draws its
-    /// first frame from it, so it is built before the open finishes.
+    /// The saved paper layout's first frame, when the drawing opens on one.
     pub sheet_ready: Option<Box<PreparedSheet>>,
 }
 
-/// Builds the wire sets, fills and solids of one sheet's viewports on a
-/// worker, from a copy of the drawing as it opened: the first switch to that
-/// sheet then draws from them instead of tessellating the model for its
-/// viewports on the UI thread (~1 s on a 500k-object drawing).
-#[derive(Clone)]
-pub struct SheetPrewarmJob {
+/// Builds the saved paper layout's viewports on the opening worker.
+#[cfg(not(target_arch = "wasm32"))]
+struct SheetPrewarmJob {
     document: Document,
     hatches: HashMap<Handle, HatchModel>,
     meshes: HashMap<Handle, MeshLodSet>,
@@ -1653,12 +1646,10 @@ pub struct SheetPrewarmJob {
     local_center: [f64; 2],
     model_bg: [f32; 4],
     paper_bg: [f32; 4],
-    /// The sheets to prepare, the one the drawing opens on (or its first)
-    /// first.
-    sheets: Vec<String>,
+    sheet: String,
 }
 
-/// What a [`SheetPrewarmJob`] built, for [`Scene::install_prepared_sheet`].
+/// Saved-layout geometry for [`Scene::install_prepared_sheet`].
 #[derive(Clone)]
 pub struct PreparedSheet {
     paper_bg: [f32; 4],
@@ -1691,8 +1682,9 @@ impl std::fmt::Debug for PreparedSheet {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SheetPrewarmJob {
-    pub fn run(self) -> PreparedSheet {
+    fn run(self) -> PreparedSheet {
         let started = crate::perf::enabled().then(iced::time::Instant::now);
         let mut scene = Scene::new();
         scene.session.document = self.document;
@@ -1704,31 +1696,24 @@ impl SheetPrewarmJob {
         scene.view_state.bg_color = self.model_bg;
         scene.view_state.paper_bg_color = self.paper_bg;
         scene.sync_annotation_scale_from_header();
-        let mut viewport_count = 0;
-        let mut primary = HashSet::default();
-        for (position, sheet) in self.sheets.into_iter().enumerate() {
-            // As the UI enters a sheet: its own layout state (PSLTSCALE among
-            // it) decides the keys its sets are found under.
-            scene.set_current_layout(sheet);
-            let _ = scene.paper_sheet_wires_arc();
-            let viewports = scene.paper_viewport_handles().2;
-            viewport_count += viewports.len();
-            for &viewport in viewports.iter() {
-                let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
-                let frozen = scene.viewport_hidden_handles(viewport);
-                let _ = scene.hatch_models_for_viewport(viewport, &frozen, false);
-                let _ = scene.wipeout_models_for_viewport(viewport, &frozen);
-                let _ = scene.meshes_for_viewport(viewport, &frozen);
-            }
-            for &viewport in viewports.iter() {
-                scene.session.active_viewport = Some(viewport);
-                scene.warm_interaction_caches();
-            }
-            scene.session.active_viewport = None;
-            if position == 0 {
-                primary = scene.tessellation.resident_wire_sets.borrow().keys().copied().collect();
-            }
+        // Enter the saved layout so its PSLTSCALE and frozen layers determine
+        // the keys used by the receiving scene.
+        scene.set_current_layout(self.sheet);
+        let _ = scene.paper_sheet_wires_arc();
+        let viewports = scene.paper_viewport_handles().2;
+        for &viewport in viewports.iter() {
+            let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
+            let frozen = scene.viewport_hidden_handles(viewport);
+            let _ = scene.hatch_models_for_viewport(viewport, &frozen, false);
+            let _ = scene.wipeout_models_for_viewport(viewport, &frozen);
+            let _ = scene.meshes_for_viewport(viewport, &frozen);
         }
+        for &viewport in viewports.iter() {
+            scene.session.active_viewport = Some(viewport);
+            scene.warm_interaction_caches();
+        }
+        scene.session.active_viewport = None;
+        let primary = scene.tessellation.resident_wire_sets.borrow().keys().copied().collect();
         let fill_hatches = std::mem::take(&mut *scene.caches.insert_hatch_cache.borrow_mut())
             .into_iter()
             .map(|(_, space, hatches)| (space, hatches))
@@ -1764,7 +1749,7 @@ impl SheetPrewarmJob {
             crate::perf_record!(
                 "[perf] sheet-prewarm {:.1}ms viewports={}",
                 started.elapsed().as_secs_f64() * 1000.0,
-                viewport_count,
+                viewports.len(),
             );
         }
         let face3d = Arc::new(
@@ -2551,9 +2536,7 @@ pub fn prepare_open_geometry(
     prepare_open_geometry_with_sheet(doc, caches, model_bg, None)
 }
 
-/// [`prepare_open_geometry`], also preparing the sheet the drawing opens on,
-/// or else its first sheet, on `paper_bg` (see [`SheetPrewarmJob`]): built
-/// here when the drawing opens on it, else handed over to run after the open.
+/// Also prepares the saved paper layout when the drawing opens on one.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn prepare_open_geometry_with_sheet(
     doc: Document,
@@ -2569,26 +2552,11 @@ pub fn prepare_open_geometry_with_sheet(
     // Built before it, a sheet's sets keyed on complex linetypes the drawing
     // did not have yet and were never found.
     crate::catalog::linetypes::repair_document(&mut scene.session.document);
-    // Two jobs that read the drawing alone run on a thread of their own,
-    // from a copy, while the wires are tessellated (0.9 s on a 180k-object
-    // drawing): the layer/style reverse lookup, and the text styles. The
-    // Properties palette resolves each text style at its first refresh, on
-    // the UI thread; resolved here, the font files of the styles that no
-    // model-space text uses are read on a worker.
-    let dependency_job = {
-        let document = scene.session.document.clone();
-        std::thread::Builder::new()
-            .name("ocs-open-index".into())
-            .spawn(move || {
-                for style in document.text_styles.iter() {
-                    let _ = crate::entities::text_support::resolve_text_style(&style.name, &document);
-                }
-                let mut other = Scene::new();
-                other.session.document = document;
-                Arc::new(other.rebuild_dependency_index())
-            })
-            .ok()
-    };
+    // Resolve style fonts on the loader so Properties need not read them on
+    // its first refresh. Use this scene for the dependency index below.
+    for style in scene.session.document.text_styles.iter() {
+        let _ = crate::entities::text_support::resolve_text_style(&style.name, &scene.session.document);
+    }
     // Solid meshes give solid wires their corner snaps; lent to the scene
     // for the build and handed back below.
     scene.models.meshes = std::mem::take(&mut caches.meshes);
@@ -2605,61 +2573,29 @@ pub fn prepare_open_geometry_with_sheet(
         .map_or(scene.session.document.header.show_model_space, |name| {
             name.eq_ignore_ascii_case("Model")
         });
-    // The sheet the drawing opens on, or else its first, is drawn on a
-    // worker after the open, from this copy of the drawing.
-    // A few sheets beside it follow in tab order: viewports at a scale one
-    // of them already showed share its sets, so each costs only its scales.
-    const PREPARED_SHEETS: usize = 4;
-    let opens_on_sheet = !saved_model;
-    let paper_bg = paper_bg.filter(|_| !Scene::low_memory_viewing());
-    let mut sheets: Vec<String> = Vec::new();
-    if paper_bg.is_some() {
-        let names = scene.layout_names();
-        if let Some(first) = crate::entities::drawing_vars::saved_active_layout(&scene.session.document)
-            .filter(|name| !name.eq_ignore_ascii_case("Model"))
-            .and_then(|name| names.iter().find(|known| known.eq_ignore_ascii_case(&name)).cloned())
-            .or_else(|| names.get(1).cloned())
-        {
-            sheets.push(first);
-        }
-        for name in names.into_iter().skip(1) {
-            if sheets.len() >= PREPARED_SHEETS {
-                break;
-            }
-            if !sheets.contains(&name) {
-                sheets.push(name);
-            }
-        }
-    }
-    let make_job = |sheets: Vec<String>, paper_bg: [f32; 4]| {
-        Box::new(SheetPrewarmJob {
-            document: scene.session.document.clone(),
-            hatches: caches.hatches.clone(),
-            meshes: scene.models.meshes.clone(),
-            block_meshes: scene.models.block_meshes.clone(),
-            local_extent_max: caches.local_extent_max,
-            local_center: caches.local_center,
-            model_bg,
-            paper_bg,
-            sheets,
-        })
-    };
-    // The sheet a drawing opens on is drawn on its first frame: prepared
-    // here, the rest after the open.
-    let (sheet_ready, sheet_job) = match paper_bg {
-        Some(paper_bg) if !sheets.is_empty() => {
-            if opens_on_sheet {
-                let rest = sheets.split_off(1);
-                (
-                    Some(Box::new(make_job(sheets, paper_bg).run())),
-                    (!rest.is_empty()).then(|| make_job(rest, paper_bg)),
-                )
-            } else {
-                (None, Some(make_job(sheets, paper_bg)))
-            }
-        }
-        _ => (None, None),
-    };
+    // Prepare only the layout used on the first frame. Other layouts build
+    // on demand and do not keep a second document alive after opening.
+    let sheet_ready = paper_bg
+        .filter(|_| !saved_model && !Scene::low_memory_viewing())
+        .and_then(|paper_bg| {
+            let names = scene.layout_names();
+            let sheet = crate::entities::drawing_vars::saved_active_layout(&scene.session.document)
+                .and_then(|name| names.iter().skip(1).find(|known| known.eq_ignore_ascii_case(&name)))
+                .or_else(|| names.get(1))?
+                .clone();
+            let job = SheetPrewarmJob {
+                document: scene.session.document.clone(),
+                hatches: caches.hatches.clone(),
+                meshes: scene.models.meshes.clone(),
+                block_meshes: scene.models.block_meshes.clone(),
+                local_extent_max: caches.local_extent_max,
+                local_center: caches.local_center,
+                model_bg,
+                paper_bg,
+                sheet,
+            };
+            Some(Box::new(job.run()))
+        });
     let wires = if !saved_model || Scene::low_memory_viewing() {
         Arc::default()
     } else {
@@ -2707,16 +2643,11 @@ pub fn prepare_open_geometry_with_sheet(
             .into_iter()
             .map(|(key, (_epoch, cache))| (key, cache))
             .collect();
-    // Layer changes are interactive. Build their reverse lookup beside the
-    // other loader indexes so the first pick doesn't scan the whole DWG.
-    // A panic there fails the open as it did when the index was built here;
-    // building it again would only panic a second time.
-    let built = dependency_job.map(|job| job.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+    // Reuse the index if first-view preparation already built it.
     let dependency_index = scene
         .caches.dependency_index_cache
         .get_mut()
         .take()
-        .or(built)
         .unwrap_or_else(|| Arc::new(scene.rebuild_dependency_index()));
     let doc = std::mem::replace(&mut scene.session.document, Document::new());
     caches.meshes = std::mem::take(&mut scene.models.meshes);
@@ -2739,7 +2670,6 @@ pub fn prepare_open_geometry_with_sheet(
             handle_index: None,
             insert_hatches: None,
             tess_complex_lt,
-            sheet_job,
             sheet_ready,
         },
     )
@@ -5522,7 +5452,7 @@ impl Scene {
     /// The target scene has a different epoch from the temporary loader scene,
     /// so only immutable geometry is transferred and re-stamped here. The
     /// optional interaction index is cached against the exact same `Arc`.
-    /// Adopt what a [`SheetPrewarmJob`] built from the drawing as it was at
+    /// Adopt what the loader built from the drawing as it was at
     /// `epoch` / `block_epoch` (when the open finished). Edits made since
     /// are patched in from the journal like any stale set; past what the
     /// journal holds, or under another sheet colour, nothing is kept. What

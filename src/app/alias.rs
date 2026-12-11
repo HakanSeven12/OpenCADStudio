@@ -382,8 +382,8 @@ impl OpenCADStudio {
         }
         if imported > 0 {
             self.alias_editor.alias_editor_rows = rows.into_iter().collect();
-            self.alias_editor.alias_editor_rows.sort_by(|a, b| a.0.cmp(&b.0));
             self.alias_editor.alias_pending_add = false;
+            self.alias_editor.sort_rows();
             self.alias_editor.alias_reset_confirm = false;
             self.alias_editor.alias_close_confirm = false;
         }

@@ -2330,6 +2330,7 @@ impl OpenCADStudio {
             unknown_commands,
             import_report: &self.alias_editor.alias_import_report,
             dirty: self.alias_editor_dirty(),
+            sort: self.alias_editor.alias_sort,
         }
     }
 

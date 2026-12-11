@@ -602,6 +602,8 @@ struct PreviewRow {
     label: String,
     /// The row is one merged cell across the table (the title row).
     spans_all_columns: bool,
+    /// The row takes the header style: it shows the sample's headings.
+    header: bool,
 }
 
 /// What the Insert Table sample draws: the columns and rows the typed
@@ -642,6 +644,7 @@ fn insert_table_preview_layout(state: &TableInsertState) -> PreviewLayout {
     let row = |name: &str| PreviewRow {
         label: label(name),
         spans_all_columns: name.eq_ignore_ascii_case("Title"),
+        header: name.eq_ignore_ascii_case("Header"),
     };
     let mut rows = vec![row(&state.first_row_style), row(&state.second_row_style)];
     rows.extend(std::iter::repeat_n(
@@ -654,6 +657,7 @@ fn insert_table_preview_layout(state: &TableInsertState) -> PreviewLayout {
             *last = PreviewRow {
                 label: "\u{2026}".into(),
                 spans_all_columns: false,
+                header: false,
             };
         }
     }
@@ -664,7 +668,9 @@ fn insert_table_preview_layout(state: &TableInsertState) -> PreviewLayout {
     }
 }
 
-/// The Insert Table dialog's sample of the table to be placed.
+/// The Insert Table dialog's sample of the table to be placed: the sample
+/// parts list in the typed columns and rows, each row's cell style named in
+/// a margin on its left.
 struct InsertTablePreview {
     layout: PreviewLayout,
 }
@@ -682,14 +688,17 @@ impl iced::widget::canvas::Program<Message> for InsertTablePreview {
     ) -> Vec<iced::widget::canvas::Geometry> {
         use iced::Point;
         use iced::widget::canvas::{Frame, Path, Stroke, Text};
+        use crate::ui::style::tablestyle::{sample_data, sample_header, sample_title};
         let mut frame = Frame::new(renderer, bounds.size());
         let ink = theme.palette().background.base.text;
         frame.fill(
             &Path::rectangle(Point::ORIGIN, bounds.size()),
             theme.palette().background.weak.color,
         );
-        let (left, top) = (12.0, 8.0);
-        let (width, height) = (bounds.width - 24.0, bounds.height - 16.0);
+        // The margin holding each row's cell style name.
+        const GUTTER: f32 = 96.0;
+        let (left, top) = (GUTTER, 8.0);
+        let (width, height) = (bounds.width - GUTTER - 12.0, bounds.height - 16.0);
         let rows = self.layout.rows.len().max(1);
         let columns = self.layout.columns.max(1);
         let row_h = height / rows as f32;
@@ -718,28 +727,50 @@ impl iced::widget::canvas::Program<Message> for InsertTablePreview {
                 );
             }
         }
-        let label = |frame: &mut Frame, content: String, x: f32, y: f32, size: f32| {
+        let label = |frame: &mut Frame,
+                     content: String,
+                     x: f32,
+                     y: f32,
+                     size: f32,
+                     color: iced::Color,
+                     align_x: iced::advanced::text::Alignment| {
             frame.fill_text(Text {
                 content,
                 position: crate::ui::style::text::snap_point(Point::new(x, y)),
-                color: ink,
+                color,
                 size: iced::Pixels(size),
-                align_x: iced::advanced::text::Alignment::Center,
+                align_x,
                 align_y: iced::alignment::Vertical::Center,
                 ..Default::default()
             });
         };
+        let centre = iced::advanced::text::Alignment::Center;
+        let tag = theme.palette().primary.base.color;
+        let mut data_row = 0;
         for (r, row) in self.layout.rows.iter().enumerate() {
             let y = top + (r as f32 + 0.5) * row_h;
+            label(
+                &mut frame,
+                row.label.clone(),
+                left - 6.0,
+                y,
+                10.0,
+                tag,
+                iced::advanced::text::Alignment::Right,
+            );
             if row.spans_all_columns {
-                label(&mut frame, row.label.clone(), left + width / 2.0, y, 13.0);
+                label(&mut frame, sample_title(), left + width / 2.0, y, 13.0, ink, centre);
                 continue;
             }
             for column in 0..columns {
-                let content = if self.layout.more_columns && column + 1 == columns {
+                let content = if self.layout.more_columns && column + 1 == columns
+                    || row.label == "\u{2026}"
+                {
                     "\u{2026}".to_string()
+                } else if row.header {
+                    sample_header(column)
                 } else {
-                    row.label.clone()
+                    sample_data(data_row, column)
                 };
                 label(
                     &mut frame,
@@ -747,7 +778,12 @@ impl iced::widget::canvas::Program<Message> for InsertTablePreview {
                     left + (column as f32 + 0.5) * col_w,
                     y,
                     11.0,
+                    ink,
+                    centre,
                 );
+            }
+            if !row.header {
+                data_row += 1;
             }
         }
         vec![frame.into_geometry()]

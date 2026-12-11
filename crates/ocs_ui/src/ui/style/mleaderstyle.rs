@@ -2283,7 +2283,7 @@ impl LeaderPreview {
             landing: style.enable_landing,
             dogleg: style.enable_dogleg,
             text: if v.default_text.trim().is_empty() {
-                tr!("mleader-style", "default-text-sample")
+                tr!("mleader-style", "preview-text-sample")
             } else {
                 v.default_text.replace("\\P", " ").replace('\n', " ")
             },
@@ -2331,8 +2331,20 @@ impl canvas::Program<Message> for LeaderPreview {
         let ink = theme.palette().background.base.text;
         let line_color = aci_color(&self.line_color, ink);
         let width = (f32::from(self.line_weight.max(0)) / 35.0).clamp(1.0, 4.0);
-        let head = Point::new(18.0, bounds.height - 22.0);
-        let elbow = Point::new(bounds.width * 0.42, bounds.height * 0.32);
+        // The sample: a small part in the upper left, the leader falling from
+        // its corner to the landing and the content in the lower right.
+        let part = Rectangle::new(
+            Point::new(bounds.width * 0.08, bounds.height * 0.14),
+            Size::new(bounds.width * 0.16, bounds.height * 0.18),
+        );
+        frame.stroke(
+            &canvas::Path::rectangle(part.position(), part.size()),
+            canvas::Stroke::default()
+                .with_color(theme.palette().primary.base.color.scale_alpha(0.75))
+                .with_width(1.2),
+        );
+        let head = Point::new(part.x + part.width, part.y + part.height);
+        let elbow = Point::new(bounds.width * 0.46, bounds.height * 0.68);
         let px = |value: f32| value * self.px_per_unit;
         let tail = if self.landing && self.dogleg {
             Point::new(

@@ -1569,14 +1569,14 @@ pub(crate) fn format_preview(
     let picture = state.picture();
     match state.kind {
         0 => document.format_with_picture(
-            state.sample.unwrap_or(2.103),
+            state.sample.unwrap_or(0.6),
             if picture.is_empty() { "%au5" } else { &picture },
         ),
         1 | 3 | 5 => {
             let sample = state.sample.unwrap_or(match state.kind {
-                1 => -1234.1,
-                3 => 845.34786,
-                _ => 12.34,
+                1 => -2480.5,
+                3 => 316.0625,
+                _ => 37.5,
             });
             if picture.is_empty() {
                 sample.to_string()
@@ -1592,8 +1592,8 @@ pub(crate) fn format_preview(
             };
             document::fields::format_dt((2026, 11, 2, 14, 30, 0), picture)
         }
-        6 => document.format_point_with_picture([2.58, 5.37, 0.0], &picture),
-        8 => "1234".to_string(),
+        6 => document.format_point_with_picture([4.25, 7.8, 0.0], &picture),
+        8 => "2480".to_string(),
         _ => crate::tr!("table-cells", "sample-text"),
     }
 }
@@ -1622,7 +1622,7 @@ pub(crate) fn format_badges(
             sample.zeros = 0;
             match kind {
                 // General shows the number as it is.
-                4 => document.format_with_picture(state.sample.unwrap_or(845.34786), "%lu6"),
+                4 => document.format_with_picture(state.sample.unwrap_or(316.0625), "%lu6"),
                 7 => "abc".to_string(),
                 _ => format_preview(document, &sample),
             }

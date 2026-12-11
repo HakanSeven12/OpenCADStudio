@@ -181,7 +181,11 @@ impl OpenCADStudio {
             !self.file_jobs.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some();
         #[cfg(target_arch = "wasm32")]
         let saving = false;
-        self.file_jobs.opening.is_some() || !self.pending.pending_opens.is_empty() || saving || self.plugin_running()
+        self.file_jobs.opening.is_some()
+            || !self.pending.pending_opens.is_empty()
+            || self.file_jobs.pending_image_reads > 0
+            || saving
+            || self.plugin_running()
     }
 
     /// File commands ask on the command line, not in a dialog.

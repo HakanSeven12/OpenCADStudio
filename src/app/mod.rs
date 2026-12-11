@@ -1308,6 +1308,9 @@ pub(crate) struct FileJobs {
     /// The number of the newest read of an import window (3D Studio
     /// Import, DGN Import, Import PDF); see `ReadTicket`.
     import_window_read: u64,
+    /// In-flight background image reads/decodes (`IMAGEATTACH`, `ATTACH`,
+    /// `IMAGEEMBED`, or dropped image), so `script_busy()` waits for them.
+    pub(super) pending_image_reads: usize,
 }
 
 
@@ -3024,6 +3027,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 saves_after_autosave: std::collections::HashMap::new(),
                 import_window_read: 0,
+                pending_image_reads: 0,
             }),
             theme: ThemeState {
                 default_bg_color: None,

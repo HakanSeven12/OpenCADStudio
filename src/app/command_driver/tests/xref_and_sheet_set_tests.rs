@@ -865,7 +865,9 @@ mod xref_and_sheet_set_tests {
             .expect("the fixture is valid base64");
         std::fs::write(&path, png).expect("the picture is written");
 
-        let _ = app.run_command_line(&format!("IMAGEATTACH \"{}\"", path.display()));
+        let task = app.run_command_line(&format!("IMAGEATTACH \"{}\"", path.display()));
+        app.drive_headless_task(task)
+            .expect("image attach read");
         let out = out_text(&app);
         assert!(out.contains("1×1 px"), "{out}");
         assert!(out.contains("Specify insertion point"), "{out}");

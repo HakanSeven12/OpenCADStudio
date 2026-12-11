@@ -12,7 +12,6 @@ use crate::modules::insert::xattach::{
 use crate::modules::insert::xref_cmd::display_path;
 use crate::ui::window::xref_attach::{XrefAttachMsg, XrefAttachState};
 use crate::ui::window::xref_manager::XrefMsg;
-use crate::ui::messages::ImageMsg;
 use crate::ui::messages::AttachFileMsg;
 
 /// ATTACH's file types, in the reference order (the picker counts from 1).
@@ -855,12 +854,7 @@ impl OpenCADStudio {
                     // A point cloud is read off the UI thread, then goes on
                     // to the Attach Point Cloud dialog.
                     "rcp" | "rcs" => self.read_point_cloud_for_attach(path),
-                    e if IMAGE_EXTENSIONS.contains(&e) => {
-                        let result = image::image_dimensions(&path)
-                            .map(|(w, h)| (path.clone(), w, h))
-                            .map_err(|e| e.to_string());
-                        self.update(Message::Image(ImageMsg::PickResult(result)))
-                    }
+                    e if IMAGE_EXTENSIONS.contains(&e) => self.read_image_for_attach(path),
                     _ => self.open_xref_attach_dialog(path),
                 }
             }

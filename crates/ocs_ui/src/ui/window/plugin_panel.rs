@@ -115,6 +115,11 @@ pub struct HostTableViewState {
 }
 
 impl PluginPanelState {
+    /// The hint the empty text-entry control `id` shows; empty when none.
+    fn hint(&self, id: &str) -> &str {
+        self.def.placeholders.get(id).map_or("", String::as_str)
+    }
+
     pub fn from_def(def: PanelDef) -> Self {
         let mut text_values = HashMap::new();
         let mut bool_values = HashMap::new();
@@ -237,6 +242,7 @@ impl PluginPanelState {
 
         let mut svg_handles = HashMap::new();
         collect_svg_handles(&def.controls, &mut svg_handles);
+        let disabled_controls = def.disabled.iter().cloned().collect();
 
         Self {
             def,
@@ -253,7 +259,7 @@ impl PluginPanelState {
             cell_errors: Vec::new(),
             kpis: Vec::new(),
             collapsed_sections,
-            disabled_controls: HashSet::new(),
+            disabled_controls,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             svg_handles,
@@ -750,6 +756,7 @@ impl PluginPanelState {
                 table_values: &self.table_values,
                 collapsed_sections: &self.collapsed_sections,
                 disabled_controls: &self.disabled_controls,
+                placeholders: &self.def.placeholders,
                 hidden_controls: &self.hidden_controls,
                 dynamic_choice_options: &self.dynamic_choice_options,
                 svg_handles: &self.svg_handles,
@@ -823,7 +830,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -845,7 +852,7 @@ impl PluginPanelState {
                 let cid = id.clone();
                 grid_row(
                     label,
-                    grid_field(current, is_disabled, move |val| {
+                    grid_field(current, self.hint(id), is_disabled, move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                     }),
                 )
@@ -854,12 +861,12 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let mut input = text_input("", current)
+                let mut input = text_input(self.hint(id), current)
                     .secure(true)
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
                     .padding(kit::FIELD_PAD)
-                    .style(kit::field_style)
+                    .style(grid_field_style)
                     .width(Fill);
                 if !is_disabled {
                     input = input.on_input(move |val| {
@@ -993,7 +1000,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1603,17 +1610,19 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
     kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
 }
 
-/// A text field filling a grid value cell; read-only while `disabled`.
+/// A text field filling a grid value cell, showing `hint` while empty;
+/// read-only, and muted, while `disabled`.
 fn grid_field<'a>(
     current: &str,
+    hint: &str,
     disabled: bool,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let mut input = text_input("", current)
+    let mut input = text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
         .padding(kit::FIELD_PAD)
-        .style(kit::field_style)
+        .style(grid_field_style)
         .width(Fill);
     if !disabled {
         input = input.on_input(on_input);
@@ -1924,6 +1933,16 @@ fn host_edit_fields_view<'a>(
         );
     }
     col.into()
+}
+
+/// A grid field's style: [`kit::field_style`], its text muted while it
+/// takes no input.
+fn grid_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = kit::field_style(theme, status);
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = chrome::muted(theme);
+    }
+    style
 }
 
 /// A table cell's field: plain text until hovered or typed in.

@@ -424,16 +424,45 @@ pub fn dimtfac_or_one(s: &DimStyle) -> f64 {
 }
 
 /// Vertical extent of a dimension's whole value: the first line (or limits
-/// stack) plus any `\P` continuation lines at MText's default spacing.
+/// stack, or the tallest inline `\S` stack) plus any `\P` continuation lines
+/// at MText's default spacing.
 pub fn dimension_text_extent_height(
     dim: &Dimension,
     style: Option<&DimStyle>,
     text_height: f64,
 ) -> f64 {
-    let lines = dimension_text_value(dim, style)
-        .map(|value| text_lines(&value))
-        .unwrap_or(1);
-    dimension_text_block_height(style, text_height) + (lines - 1) as f64 * text_height * 5.0 / 3.0
+    let value = dimension_text_value(dim, style);
+    let lines = value.as_deref().map(text_lines).unwrap_or(1);
+    let first = dimension_text_block_height(style, text_height)
+        .max(text_height * value.as_deref().map_or(0.0, inline_stack_height));
+    first + (lines - 1) as f64 * text_height * 5.0 / 3.0
+}
+
+/// Height of the tallest `\S` stack in an MText value, in text heights: a
+/// stack reaches from its lower half's baseline to its upper half's cap, at
+/// the `\H` size in effect where it sits (`37\S5^;` is 7/3, `{\H0.7x;\S5^;}`
+/// 0.7 of that). Zero when the value holds no stack.
+pub fn inline_stack_height(value: &str) -> f64 {
+    use crate::entities::text_support::{
+        adapt_mtext_paragraphs, MTextRunKind, STACK_HALF_SCALE, STACK_RAISE,
+    };
+    if !value.contains("\\S") {
+        return 0.0;
+    }
+    adapt_mtext_paragraphs(value, 1.0, false)
+        .iter()
+        .flat_map(|line| &line.runs)
+        .filter_map(|run| match &run.kind {
+            // Without an upper half (`\S^5;`) nothing rises above the line.
+            MTextRunKind::Stack { numerator, .. } if numerator.is_empty() => {
+                Some(f64::from(run.state.height_mul))
+            }
+            MTextRunKind::Stack { .. } => {
+                Some(f64::from(run.state.height_mul * (STACK_RAISE + STACK_HALF_SCALE)))
+            }
+            _ => None,
+        })
+        .fold(0.0, f64::max)
 }
 
 /// Vertical extent of the rendered value: one line, or a DIMLIM stack whose

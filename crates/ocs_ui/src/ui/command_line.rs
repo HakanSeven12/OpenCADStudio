@@ -1114,11 +1114,19 @@ impl CommandLine {
             return Vec::new();
         }
 
-        ranked_matches(
-            self.input.trim(),
+        self.ranked(self.input.trim())
+    }
+
+    /// [`ranked_matches`] for `needle` with the commands this session ran
+    /// most often first among equals: what the popup lists and what Enter
+    /// completes a partial name to (#4695).
+    pub fn ranked(&self, needle: &str) -> Vec<String> {
+        ranked_matches_used(
+            needle,
             self.command_names,
             &self.dynamic_commands,
             &self.command_aliases,
+            &self.recent_commands,
         )
     }
 
@@ -1863,7 +1871,9 @@ impl CommandLine {
 
 /// Command names matching `needle`, ranked for autocomplete: case-insensitive
 /// substring match (typing `LEADER` surfaces `LEADER`, `MLEADER`, `QLEADER`),
-/// prefix matches first, then alphabetical, capped at [`AUTOCOMPLETE_LIMIT`].
+/// prefix matches first, commands before system variables (`HA` gives
+/// `HATCH` before `HALOGAP`, #4695), then alphabetical, capped at
+/// [`AUTOCOMPLETE_LIMIT`].
 /// Shared by the suggestion popup and the Enter-key closest-match fallback so
 /// both agree on the top suggestion.
 ///
@@ -1884,6 +1894,29 @@ pub fn ranked_matches(
     dynamic: &[String],
     aliases: &rustc_hash::FxHashMap<String, String>,
 ) -> Vec<String> {
+    ranked_matches_used(needle, names, dynamic, aliases, &[])
+}
+
+/// The system variable names, uppercase, gathered once.
+fn system_variable_set() -> &'static rustc_hash::FxHashSet<String> {
+    static SET: std::sync::OnceLock<rustc_hash::FxHashSet<String>> = std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        crate::modules::registry::system_variables()
+            .map(|name| name.to_ascii_uppercase())
+            .collect()
+    })
+}
+
+/// [`ranked_matches`], with the commands in `used` (the commands run, one
+/// entry per run) ranked by how often they ran, after the prefix and the
+/// command-before-variable keys.
+pub fn ranked_matches_used(
+    needle: &str,
+    names: &[&str],
+    dynamic: &[String],
+    aliases: &rustc_hash::FxHashMap<String, String>,
+    used: &[String],
+) -> Vec<String> {
     let needle = needle.trim().to_uppercase();
     if needle.is_empty() || needle.starts_with('(') || needle.starts_with('>') {
         return Vec::new();
@@ -1900,12 +1933,26 @@ pub fn ranked_matches(
         .collect();
     matches.sort();
     matches.dedup();
-    // Prefix matches rank above mid-string ones, then alphabetical so the
-    // order is stable as the user keeps typing.
-    matches.sort_by(|a, b| {
-        (!a.starts_with(&needle))
-            .cmp(&!b.starts_with(&needle))
-            .then_with(|| a.cmp(b))
+    // Prefix matches rank above mid-string ones, commands above system
+    // variables, the most used first, then alphabetical so the order is
+    // stable as the user keeps typing.
+    let variables = system_variable_set();
+    let runs = |name: &str| {
+        used.iter()
+            .filter(|run| {
+                run.split_whitespace()
+                    .next()
+                    .is_some_and(|verb| verb.eq_ignore_ascii_case(name))
+            })
+            .count()
+    };
+    matches.sort_by_cached_key(|name| {
+        (
+            !name.starts_with(&needle),
+            variables.contains(name),
+            std::cmp::Reverse(runs(name)),
+            name.clone(),
+        )
     });
     // If the entire input is an alias, its target is what Enter runs, so make it
     // the first (highlighted) suggestion — even when the target has no substring
@@ -2308,6 +2355,19 @@ mod tests {
         let m = ranked_matches("LS_", BUILT_IN, &pool, &none);
         assert!(m.contains(&"LS_LABEL".to_string()), "got {m:?}");
         assert!(m.contains(&"LS_AUTOLABEL".to_string()), "got {m:?}");
+    }
+
+    #[test]
+    fn commands_rank_before_variables_and_by_use() {
+        let none = FxHashMap::default();
+        let names = &["HALOGAP", "HATCH", "HATCHEDIT", "CHAMFER"];
+        // A command before a system variable, a prefix before a substring.
+        let m = ranked_matches("HA", names, &[], &none);
+        assert_eq!(m, ["HATCH", "HATCHEDIT", "HALOGAP", "CHAMFER"]);
+        // The command run most often comes first among the commands.
+        let used = ["HATCHEDIT".to_string(), "hatchedit".to_string(), "HATCH".to_string()];
+        let m = super::ranked_matches_used("HA", names, &[], &none, &used);
+        assert_eq!(m, ["HATCHEDIT", "HATCH", "HALOGAP", "CHAMFER"]);
     }
 
     #[test]

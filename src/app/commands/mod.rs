@@ -1061,14 +1061,7 @@ impl OpenCADStudio {
         // command completes on Enter (`BAC` → `BACKGROUND`). The verb's own
         // input was already cleared, so rank against `cmd` directly.
         if allow_suggest {
-            if let Some(top) = crate::ui::command_line::ranked_matches(
-                cmd,
-                self.command_line.command_names,
-                &self.command_line.dynamic_commands,
-                &self.command_line.command_aliases,
-            )
-            .into_iter()
-            .next()
+            if let Some(top) = self.command_line.ranked(cmd).into_iter().next()
             {
                 if !top.eq_ignore_ascii_case(cmd) {
                     return self.try_dispatch_command(&top, false);

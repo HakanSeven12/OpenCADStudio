@@ -5,7 +5,6 @@ use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 pub use crate::ui::window::annotation_data::{DataLinkCsv, DataLinkRead};
-use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
@@ -725,16 +724,13 @@ inventory::submit!(crate::command::CommandStart::new(&["UCSICON"], || {
     ))
 }));
 
-inventory::submit!(crate::command::CommandStart::new(
-    &["ANNOSCALE", "CANNOSCALE"],
-    || {
-        use crate::command::ValuePromptCommand;
-        Box::new(ValuePromptCommand::new(
-            "ANNOSCALE",
-            "ANNOSCALE  new annotation scale  (e.g. 1:50, 2:1, or a factor):",
-        ))
-    }
-));
+inventory::submit!(crate::command::CommandStart::new(&["ANNOSCALE"], || {
+    use crate::command::ValuePromptCommand;
+    Box::new(ValuePromptCommand::new(
+        "ANNOSCALE",
+        "ANNOSCALE  new annotation scale  (e.g. 1:50, 2:1, or a factor):",
+    ))
+}));
 
 /// Interactive pan: left-drag pans the view until Esc. The only pan
 /// path when there is no middle mouse button (trackpad / web).
@@ -2255,11 +2251,13 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_annoscale_args,
 });
 
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "CANNOSCALE ",
-    start: start_annoscale_args,
-});
-
+/// SCALELISTEDIT with its words on the line (the bare command opens the
+/// Scale List window, `commands/anno_scaling.rs`):
+/// SCALELISTEDIT LIST         every scale with ratio and in-use count
+/// SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
+/// SCALELISTEDIT ADD Site 1:50  add under a name of its own
+/// SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
+/// SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
 fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd
@@ -3635,131 +3633,6 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_adjust
 ));
 
-/// SCALELISTEDIT — list / add / delete the drawing's annotation scales.
-/// SCALELISTEDIT              prompt (Add / Delete)
-/// SCALELISTEDIT LIST         every scale with ratio and in-use count
-/// SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
-/// SCALELISTEDIT ADD Site 1:50  add under a name of its own
-/// SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
-/// SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
-fn start_scalelistedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    use crate::command::KeywordCommand;
-    let c = KeywordCommand::new(
-        "SCALELISTEDIT",
-        "SCALELISTEDIT  [Add / Delete / List]:",
-        vec![
-            (
-                "Add",
-                "ADD",
-                Some("SCALELISTEDIT ADD  new scale ratio (e.g. 1:50):"),
-            ),
-            (
-                "Delete",
-                "DELETE",
-                Some("SCALELISTEDIT DELETE  scale ratio to remove:"),
-            ),
-            ("List", "LIST", None),
-        ],
-    );
-    app.command_line.push_info(&c.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(c));
-    Some(app.finish_dispatch(command_text))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["SCALELISTEDIT", "-SCALELISTEDIT"],
-    start_scalelistedit
-));
-
-/// OBJECTSCALE — open the Annotation Object Scale dialog for the
-/// selected object (add / remove its per-object scale representations).
-/// Reachable now that the immediate "add current scale" quick action
-/// moved to the explicit `OBJECTSCALE ADD` keyword above.
-fn start_objectscale(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen)))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["OBJECTSCALE"],
-    start_objectscale
-));
-
-/// Reset every alternate scale representation to the position of
-/// the representation visible at the current annotation scale.
-fn start_annoreset(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    let handles: Vec<document::Handle> = app.tabs[i]
-        .scene
-        .selected_entities()
-        .iter()
-        .map(|(handle, _)| *handle)
-        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
-        .collect();
-    if handles.is_empty() {
-        let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
-            "ANNORESET",
-            "ANNORESET",
-        );
-        app.command_line
-            .push_info(&crate::command::CadCommand::prompt(&command));
-        app.tabs[i].active_cmd = Some(Box::new(command));
-        return Some(Task::none());
-    }
-    let scale = app.tabs[i].scene.creation_annotation_scale_handle();
-    let candidates: Vec<_> = handles
-        .into_iter()
-        .filter(|handle| {
-            crate::scene::annotative::object_scale_memberships(
-                &app.tabs[i].scene.session.document,
-                *handle,
-            )
-            .len()
-                > 1
-        })
-        .collect();
-    if candidates.is_empty() {
-        app.command_line.push_info(
-            crate::t!(
-                "ANNORESET: no selected object has alternate scale representations."
-            )
-            .as_ref(),
-        );
-        return Some(Task::none());
-    }
-    app.push_undo_snapshot(i, "ANNORESET");
-    let mut changed = Vec::new();
-    for handle in candidates {
-        if crate::scene::annotative::reset_annotation_context_positions(
-            &mut app.tabs[i].scene.session.document,
-            handle,
-            scale,
-        ) {
-            changed.push(handle);
-        }
-    }
-    if !changed.is_empty() {
-        let changes: Vec<_> = changed
-            .iter()
-            .copied()
-            .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-            .collect();
-        app.tabs[i].scene.bump_entities(&changes);
-        app.tabs[i].dirty = true;
-    }
-    app.command_line.push_output(
-        crate::tf!(
-            "ANNORESET: synchronized {} object(s) from the current scale.",
-            changed.len()
-        )
-        .as_ref(),
-    );
-    Some(Task::none())
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["ANNORESET"],
-    start_annoreset
-));
-
 fn start_createpointmanual(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     use crate::modules::civil::point_manual::{CreatePointManualCommand, Mode};
@@ -4025,38 +3898,6 @@ fn start_recap(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["RECAP"],
     start_recap
-));
-
-fn start_annoupdate(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    let handles: Vec<_> = app.tabs[i]
-        .scene
-        .selected_entities()
-        .iter()
-        .map(|(handle, _)| *handle)
-        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
-        .collect();
-    if handles.is_empty() {
-        use crate::modules::draw::select::SelectObjectsCommand;
-        let command = SelectObjectsCommand::with_keyword(
-            "ANNOUPDATE",
-            "ANNOUPDATE",
-            "Select annotation objects or [ALL]:",
-            "ALL",
-            "ALL",
-            || crate::command::CmdResult::Dispatch("ANNOUPDATE ALL".to_string()),
-        );
-        app.command_line.push_info(&command.prompt());
-        app.command_line.set_step_options(command.options());
-        app.tabs[i].active_cmd = Some(Box::new(command));
-        return Some(Task::none());
-    }
-    app.apply_annoupdate(i, handles);
-    Some(Task::none())
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["ANNOUPDATE"],
-    start_annoupdate
 ));
 
 fn start_ulayers(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -4473,11 +4314,6 @@ fn start_objectscale_add_args(app: &mut OpenCADStudio, command_text: &str, i: us
     );
     Some(Task::none())
 }
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["OBJECTSCALE ADD", "OBJECTSCALE DELETE"],
-    start_objectscale_add_args
-));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "OBJECTSCALE ADD ",

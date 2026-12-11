@@ -39,6 +39,15 @@ fn apply_focus_task(
                     }
                 }
                 iced_runtime::Action::Output(message) => messages.push(message),
+                // A headless test has no system clipboard: a read finds no
+                // text, so Ctrl+V pastes the drawing's own copy.
+                iced_runtime::Action::Clipboard(iced_runtime::clipboard::Action::Read {
+                    channel,
+                    ..
+                }) => {
+                    let _ = channel
+                        .send(Err(iced_runtime::core::clipboard::Error::ContentNotAvailable));
+                }
                 _ => {}
             }
         }

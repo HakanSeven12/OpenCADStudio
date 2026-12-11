@@ -947,6 +947,9 @@ mod select_similar_clipboard_tests {
 }
 
 fn start_3dorbit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.plan_lock_holds_orbit(i) {
+        return Some(app.finish_dispatch(command_text));
+    }
     app.tabs[i].orbit_mode = true;
     app.clear_navigation_hover(i);
     Some(app.finish_dispatch(command_text))

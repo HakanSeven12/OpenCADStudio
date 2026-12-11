@@ -31,6 +31,9 @@ mod annotation_data;
 mod array_grips;
 mod block_action_bars;
 mod block_actions;
+mod plan_lock;
+#[cfg(test)]
+mod plan_lock_tests;
 #[doc(hidden)]
 pub use block_actions::{BlockBenchClipboard, BlockBenchHarness};
 mod block_alignment;

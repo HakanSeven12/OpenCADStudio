@@ -3066,7 +3066,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let cube_x = (rect.x + rect.width - VIEWCUBE_HIT_SIZE - VIEWCUBE_PAD).max(0.0);
                     let cube_y = (rect.y + VIEWCUBE_PAD).max(0.0);
 
-                    let controls = iced::widget::pin(viewcube_nav_controls(Some(active_vp)))
+                    let controls = iced::widget::pin(viewcube_nav_controls(Some(active_vp), None))
                         .position(iced::Point::new(cube_x, cube_y));
                     viewport_stack = viewport_stack.push(controls);
 
@@ -3108,12 +3108,13 @@ bg={bg_ms:.1}ms n={view_count}"
                 // Cube hit area + nav controls (home / roll / nudge) as one layer.
                 if whole_canvas {
                     viewport_stack = viewport_stack.push(viewcube::top_right_layer(
-                        viewcube_nav_controls(None),
+                        viewcube_nav_controls(None, Some(self.prefs.plan_lock)),
                         controls_pad,
                     ));
                 } else {
-                    let controls = iced::widget::pin(viewcube_nav_controls(None))
-                        .position(iced::Point::new(cube_x, cube_y));
+                    let controls =
+                        iced::widget::pin(viewcube_nav_controls(None, Some(self.prefs.plan_lock)))
+                            .position(iced::Point::new(cube_x, cube_y));
                     viewport_stack = viewport_stack.push(controls);
                 }
 

@@ -32,6 +32,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_zoomwheel,
     },
     AppVar {
+        names: &["PLANLOCK"],
+        run: setvar_planlock,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -386,6 +390,25 @@ fn setvar_zoomwheel(
             format!("ZOOMWHEEL = {}", app.prefs.zoom_wheel_reversed as i32),
             false,
         )),
+    }
+}
+
+/// PLANLOCK.
+fn setvar_planlock(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.set_plan_lock(on);
+                Ok((format!("PLANLOCK = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((format!("PLANLOCK = {}", app.prefs.plan_lock as i32), false)),
     }
 }
 

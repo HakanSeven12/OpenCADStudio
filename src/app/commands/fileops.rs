@@ -1064,8 +1064,11 @@ fn start_script_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let clean_path = p.trim().trim_matches(|c| c == '"' || c == '\'');
-                match std::fs::read_to_string(clean_path) {
-                    Ok(text) => return Some(app.run_script(clean_path, &text)),
+                match std::fs::read(clean_path) {
+                    Ok(bytes) => {
+                        let text = crate::app::mtext_editor::import_text::decode_utf8_or_ansi(&bytes);
+                        return Some(app.run_script(clean_path, &text));
+                    }
                     Err(e) => {
                         app.command_line.push_error(
                             crate::tf!("SCRIPT: cannot read {clean_path}: {e}")

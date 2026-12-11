@@ -2386,7 +2386,64 @@ fn evaluate_impl(
                     .and_then(|m| m.get(&action_handle))
                     .copied()
                     .unwrap_or(base + (pivot_def - q.base));
-                action_base - pivot_def
+                let mut translation = action_base - pivot_def;
+                // A Move action that also drives this parameter's frame
+                // (its action_ids list the parameter node) transports the
+                // pivot base in this same evaluation and applies its own
+                // translate to the entity; the cached base already
+                // includes that transport at cache time, so subtract the
+                // previous-frame delta and add back the part a driver
+                // scheduled before this Scale still needs.
+                let factor = match transform {
+                    crate::entities::transform::EntityTransform::Scale { factor, .. } => *factor,
+                    _ => 1.0,
+                };
+                let scale_pos = order
+                    .iter()
+                    .position(|&i| all[i].0 == action_handle);
+                for (other_idx, (other_handle, other_action, other_kind, other_owner)) in
+                    all.iter().enumerate()
+                {
+                    if *other_handle == action_handle
+                        || *other_kind != Kind::Move
+                        || *other_owner == q.id
+                    {
+                        continue;
+                    }
+                    if !other_action.action_ids.contains(&q.id) {
+                        continue;
+                    }
+                    let Some((driver_q, _, _, driver_transform)) =
+                        prepared.get(other_handle)
+                    else {
+                        continue;
+                    };
+                    let crate::entities::transform::EntityTransform::Translate(delta) =
+                        driver_transform
+                    else {
+                        continue;
+                    };
+                    let prev_delta = evaluation
+                        .previous_values
+                        .and_then(|values| {
+                            all_parameters(baseline, definition)
+                                .iter()
+                                .find(|p| p.id == *other_owner)
+                                .and_then(|driver| values.get(&driver.handle))
+                                .map(|prev_end| *prev_end - driver_q.end)
+                        })
+                        .unwrap_or(*delta);
+                    translation -= prev_delta;
+                    let before = order
+                        .iter()
+                        .position(|&i| i == other_idx)
+                        .zip(scale_pos)
+                        .is_some_and(|(o, s)| o < s);
+                    if before {
+                        translation += *delta * (1.0 - factor);
+                    }
+                }
+                translation
             } else {
                 base - q.base
             };

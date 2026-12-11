@@ -5048,3 +5048,75 @@ fn dependent_scale_accumulates_base_edits_and_survives_refresh() {
     assert_eq!(c_ref.center, Vector3::new(37., 9., 0.));
     assert_eq!(c_ref.radius, 6.);
 }
+
+#[test]
+fn dependent_scale_ignores_move_transport_already_in_its_cached_base() {
+    let (mut doc, def, handles) = fixture();
+    let scale_param = linear(&mut doc, def);
+    let scale = add_action(&mut doc, def, scale_param, handles[1], Kind::Scale);
+    let move_param = linear(&mut doc, def);
+    let movement =
+        create(&mut doc, def, Kind::Move, move_param, &[handles[1]], DVec3::ZERO).unwrap();
+    let scale_id = all_parameters(&doc, def)
+        .into_iter()
+        .find(|p| p.handle == scale_param)
+        .unwrap()
+        .id;
+    action_object_mut(&mut doc, movement).action_ids = vec![scale_id];
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    // First move: end to (15,0). The saved scale cache then already
+    // carries that transport, as if written at this state.
+    let moved = instance::evaluate_frame(
+        &doc,
+        insert,
+        move_param,
+        instance::ParameterFrame {
+            base: DVec3::ZERO,
+            end: DVec3::new(15., 0., 0.),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let pivot = options::pivot(
+        options::base(&moved, scale).unwrap(),
+        DVec3::ZERO,
+    )
+    .unwrap();
+    let mut cached = moved;
+    let node_id = action_node_id(&cached, scale).unwrap();
+    instance::save_action_base(&mut cached, insert, node_id, pivot + DVec3::new(5., 0., 0.))
+        .unwrap();
+    // Second move to (20,0): the scale factor stays 1, so the centre
+    // must take the move delta only once.
+    let again = instance::evaluate_frame(
+        &cached,
+        insert,
+        move_param,
+        instance::ParameterFrame {
+            base: DVec3::ZERO,
+            end: DVec3::new(20., 0., 0.),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let EntityType::Insert(ins) = again.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    let circle = again
+        .entities_in_block(&ins.block_name)
+        .find_map(|e| {
+            if let EntityType::Circle(c) = e {
+                Some(c)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    assert_eq!(circle.center, Vector3::new(14., 3., 0.));
+    assert_eq!(circle.radius, 2.);
+}

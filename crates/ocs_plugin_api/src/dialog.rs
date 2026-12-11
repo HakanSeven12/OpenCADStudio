@@ -887,6 +887,10 @@ pub struct DialogDef {
     /// (API v56). It is never a value: an empty control still answers empty.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub placeholders: HashMap<String, String>,
+    /// Tooltip text, by control id (API v59): shown when the pointer rests
+    /// on the control, its label included.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub tooltips: HashMap<String, String>,
 }
 
 impl DialogDef {
@@ -900,6 +904,7 @@ impl DialogDef {
             validate_on_submit: false,
             disabled: Vec::new(),
             placeholders: HashMap::new(),
+            tooltips: HashMap::new(),
         }
     }
 
@@ -942,6 +947,12 @@ impl DialogDef {
     /// Shows `hint` in the empty text-entry control `id` (API v56).
     pub fn placeholder(mut self, id: impl Into<String>, hint: impl Into<String>) -> Self {
         self.placeholders.insert(id.into(), hint.into());
+        self
+    }
+
+    /// Shows `tip` when the pointer rests on the control `id` (API v59).
+    pub fn tooltip(mut self, id: impl Into<String>, tip: impl Into<String>) -> Self {
+        self.tooltips.insert(id.into(), tip.into());
         self
     }
 }
@@ -1001,6 +1012,10 @@ pub struct PanelDef {
     /// (API v56). It is never a value: an empty control still answers empty.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub placeholders: HashMap<String, String>,
+    /// Tooltip text, by control id (API v59): shown when the pointer rests
+    /// on the control, its label included.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub tooltips: HashMap<String, String>,
 }
 
 impl PanelDef {
@@ -1014,6 +1029,7 @@ impl PanelDef {
             style: PanelStyle::default(),
             disabled: Vec::new(),
             placeholders: HashMap::new(),
+            tooltips: HashMap::new(),
         }
     }
 
@@ -1046,6 +1062,12 @@ impl PanelDef {
     /// Shows `hint` in the empty text-entry control `id` (API v56).
     pub fn with_placeholder(mut self, id: impl Into<String>, hint: impl Into<String>) -> Self {
         self.placeholders.insert(id.into(), hint.into());
+        self
+    }
+
+    /// Shows `tip` when the pointer rests on the control `id` (API v59).
+    pub fn with_tooltip(mut self, id: impl Into<String>, tip: impl Into<String>) -> Self {
+        self.tooltips.insert(id.into(), tip.into());
         self
     }
 }
@@ -1546,6 +1568,20 @@ mod tests {
         assert_eq!(
             bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
             panel
+        );
+
+        // API v59: the tooltips trail the placeholders the same way.
+        let tipped = DialogDef::new("Pipe").tooltip("length", "Measured on site");
+        let bytes = bincode::serialize(&tipped).expect("serialize tipped dialog");
+        assert_eq!(
+            bincode::deserialize::<DialogDef>(&bytes).expect("decode"),
+            tipped
+        );
+        let tipped = PanelDef::new("pipe", "Pipe").with_tooltip("length", "Measured on site");
+        let bytes = bincode::serialize(&tipped).expect("serialize tipped panel");
+        assert_eq!(
+            bincode::deserialize::<PanelDef>(&bytes).expect("decode"),
+            tipped
         );
 
         let json = serde_json::json!({

@@ -96,3 +96,25 @@ fn a_panel_opens_disabled_controls_and_shows_hints() {
         ui.find("Empty: the drawn length counts").expect("the hint");
     }
 }
+
+/// API v59: a control with a tooltip, in a dialog and in both panel styles,
+/// still shows and takes typing; its header shows in a table as before.
+#[test]
+fn a_control_with_a_tooltip_still_shows_and_edits() {
+    let def = DialogDef::new("Pipe")
+        .with_control(text("length", "Real length", "12.4"))
+        .tooltip("length", "Measured on site");
+    let state = PluginDialogState::new(def);
+    assert!(typing_edits(state.view(), "12.4"));
+    for style in [PanelStyle::Form, PanelStyle::Palette] {
+        let def = PanelDef::new("pipe", "Pipe")
+            .with_style(style)
+            .with_control(text("length", "Real length", "12.4"))
+            .with_tooltip("length", "Measured on site");
+        let state = PluginPanelState::from_def(def);
+        assert!(
+            typing_edits(state.view(1, 320.0, Chrome::default()), "12.4"),
+            "{style:?}"
+        );
+    }
+}

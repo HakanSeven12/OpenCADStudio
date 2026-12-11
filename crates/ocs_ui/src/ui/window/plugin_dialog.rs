@@ -19,6 +19,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 mod controls;
 mod form_view;
 mod tabs;
+mod tooltips;
 
 pub(crate) use tabs::tab_style;
 
@@ -659,6 +660,7 @@ impl PluginDialogState {
             collapsed_sections: &self.collapsed_sections,
             disabled_controls: &self.disabled_controls,
             placeholders: &self.def.placeholders,
+            tooltips: &self.def.tooltips,
             hidden_controls: &self.hidden_controls,
             dynamic_choice_options: &self.dynamic_choice_options,
             svg_handles: &self.svg_handles,

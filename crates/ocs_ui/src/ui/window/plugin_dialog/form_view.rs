@@ -150,6 +150,8 @@ pub struct FormControlView<'a> {
     pub disabled_controls: &'a HashSet<String>,
     /// The hint each empty text-entry control shows, by id (api v56).
     pub placeholders: &'a HashMap<String, String>,
+    /// The tooltip of each control, by id (api v59).
+    pub tooltips: &'a HashMap<String, String>,
     pub hidden_controls: &'a HashSet<String>,
     pub dynamic_choice_options: &'a HashMap<String, Vec<String>>,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
@@ -198,7 +200,7 @@ impl<'a> FormControlView<'a> {
         with_calendar(field, format, current, shown, on_date)
     }
 
-    fn view_field_item(
+    pub(super) fn view_field_item_bare(
         &self,
         control: &'a DialogControl,
         parent_disabled: bool,
@@ -469,11 +471,11 @@ impl<'a> FormControlView<'a> {
                 .width(Fill)
                 .into()
             }
-            _ => self.view_control_inner(control, parent_disabled),
+            _ => self.view_control_bare(control, parent_disabled),
         }
     }
 
-    pub fn view_control_inner(
+    pub(super) fn view_control_bare(
         &self,
         control: &'a DialogControl,
         parent_disabled: bool,
@@ -1179,7 +1181,7 @@ impl<'a> FormControlView<'a> {
                     .align_y(iced::Alignment::Center)
                     .width(Fill);
                 for h in headers {
-                    header_row = header_row.push(
+                    header_row = header_row.push(crate::ui::kit::tooltip(
                         container(text(h).size(11))
                             .padding([5, 8])
                             .width(Fill)
@@ -1196,7 +1198,9 @@ impl<'a> FormControlView<'a> {
                                 },
                                 ..Default::default()
                             }),
-                    );
+                        h.as_str(),
+                        crate::ui::kit::TipPosition::Bottom,
+                    ));
                 }
                 if *allow_delete {
                     header_row = header_row.push(Space::new().width(Length::Fixed(28.0)));

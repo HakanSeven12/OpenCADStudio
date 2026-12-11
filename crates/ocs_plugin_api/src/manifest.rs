@@ -339,7 +339,12 @@
 /// `"activate"` for a double click, with the row's index in the rows the
 /// plugin sent. The wire is unchanged; a plugin that waits for these
 /// actions declares v58.
-pub const API_VERSION: u32 = 58;
+///
+/// v59 appends `tooltips` to `DialogDef` and `PanelDef`: the tip a control
+/// shows under a resting pointer, by control id. It trails the definition,
+/// so an older plugin's payload decodes without it; a plugin that relies on
+/// it declares v59. A table header also shows its full text as a tip.
+pub const API_VERSION: u32 = 59;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

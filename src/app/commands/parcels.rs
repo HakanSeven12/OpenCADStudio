@@ -1864,6 +1864,49 @@ fn site_field(p: &mut SitePropsWindow, message: &M) {
     p.error = None;
 }
 
+/// The frontage offset line: each leg of the frontage moved into the
+/// parcel by `offset`, the legs joined where their lines meet, the first
+/// leg run back to where the boundary behind the start (`first`, the
+/// first parcel's outline) leaves its line.
+fn offset_guide(f: &Frontage, first: &[DVec2], offset: f64) -> Vec<DVec2> {
+    if offset <= 0.0 {
+        return Vec::new();
+    }
+    let mut path = f.path();
+    path.dedup_by(|a, b| a.distance(*b) < 1e-9);
+    if path.len() < 2 {
+        return Vec::new();
+    }
+    let start = path[0];
+    let u = (path[1] - start).normalize();
+    if let Some(p) = first.iter().rev().find(|p| p.distance(start) > 1e-9).filter(|p| (start - **p).normalize().dot(u) > 1.0 - 1e-9) {
+        path[0] = *p;
+    }
+    let legs: Vec<(DVec2, DVec2)> = path
+        .windows(2)
+        .map(|w| {
+            let n = f.inward((w[1] - w[0]).normalize()) * offset;
+            (w[0] + n, w[1] + n)
+        })
+        .collect();
+    let mut out = vec![legs[0].0];
+    for w in legs.windows(2) {
+        let ((a, b), (c, d)) = (w[0], w[1]);
+        let (e, g) = (b - a, d - c);
+        let den = e.perp_dot(g);
+        out.push(if den.abs() < 1e-12 { b } else { a + e * ((c - a).perp_dot(g) / den) });
+    }
+    out.push(legs[legs.len() - 1].1);
+    out
+}
+
+/// Whether the frontage turns a corner between arc lengths `s0` and `s1`.
+fn path_turns(f: &Frontage, s0: f64, s1: f64) -> bool {
+    let u = f.dir(s0);
+    let steps = 64;
+    (1..=steps).any(|i| f.dir((s0 + (s1 - s0) * i as f64 / steps as f64).min(s1 - 1e-6)).angle_to(u).abs() > 1e-9)
+}
+
 /// The measures the solution preview shows (measured on a 600 x 300
 /// parcel cut at 150, 300 and 450): a ring at the frontage's start and a
 /// chevron at its end; for each new parcel its width at the frontage offset
@@ -1878,7 +1921,10 @@ fn layout_marks(f: &Frontage, lines: &[(DVec2, DVec2)], s: &Sizing) -> Vec<Layou
     let end_dir = path.windows(2).rev().map(|w| w[1] - w[0]).find(|d| d.length() > 1e-12).map_or(DVec2::X, |d| d.normalize());
     let mut marks = vec![LayoutMark::Start(v(f.start())), LayoutMark::End(v(f.at(f.len())), v(end_dir))];
     let offset = if s.frontage_at_offset { s.frontage_offset } else { 0.0 };
-    for (s0, s1, piece) in solve::pieces(f, lines) {
+    let all = solve::pieces(f, lines);
+    let count = all.len();
+    marks.extend(offset_guide(f, all.first().map(|p| p.2.as_slice()).unwrap_or(&[]), offset).windows(2).map(|w| LayoutMark::Guide(v(w[0]), v(w[1]))));
+    for (k, (s0, s1, piece)) in all.into_iter().enumerate() {
         let dir = f.dir(s0);
         let n = f.inward(dir);
         let origin = f.at(s0) + n * offset;
@@ -1901,6 +1947,34 @@ fn layout_marks(f: &Frontage, lines: &[(DVec2, DVec2)], s: &Sizing) -> Vec<Layou
             continue;
         }
         let at = |t: f64| v(origin + dir * t);
+        // A frontage that turns a corner (measured: up a side from
+        // (600, 50) and along the top, minimum width 140 and depth 175):
+        // the depth arrow runs from the middle of the minimum width laid
+        // along the first leg from where the boundary behind the start
+        // leaves its line, with the width across its far end, and no
+        // width at the offset; the rest ahead of the cut has no measures.
+        let turns = path_turns(f, s0, s1);
+        if turns && k + 1 == count && count > 1 {
+            continue;
+        }
+        if turns && s.min_depth > 0.0 {
+            let start = f.at(s0);
+            let behind = piece
+                .iter()
+                .rev()
+                .find(|p| p.distance(start) > 1e-9)
+                .filter(|p| (start - **p).normalize().dot(dir) > 1.0 - 1e-9)
+                .map_or(0.0, |p| p.distance(start));
+            let base = start + dir * (s.min_width / 2.0 - behind);
+            let tip = base + n * s.min_depth;
+            marks.push(LayoutMark::Shaft(v(base), v(tip)));
+            marks.push(LayoutMark::Arrow(v(tip), v(n)));
+            let half = dir * (s.min_width / 2.0);
+            marks.push(LayoutMark::Line(v(tip - half), v(tip + half)));
+            marks.push(LayoutMark::Arrow(v(tip - half), v(-dir)));
+            marks.push(LayoutMark::Arrow(v(tip + half), v(dir)));
+            continue;
+        }
         if s.frontage_at_offset {
             marks.push(LayoutMark::Line(at(o0), at(o1)));
             marks.push(LayoutMark::Arrow(at(o0), v(-dir)));

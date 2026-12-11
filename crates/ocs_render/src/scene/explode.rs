@@ -1606,6 +1606,7 @@ fn dim_geom_entities(
     first_ext_common: &document::entities::EntityCommon,
     second_ext_common: &document::entities::EntityCommon,
     dim_common: &document::entities::EntityCommon,
+    join_dim_line: bool,
 ) -> Vec<EntityType> {
     let mut entities = Vec::new();
     let origin = geometry.origin;
@@ -1624,16 +1625,36 @@ fn dim_geom_entities(
     let (first, second) = geometry
         .ext_lines
         .split_at(geometry.ext2_start.unwrap_or(geometry.ext_lines.len()));
-    for (points, common) in [
-        (first, first_ext_common),
-        (second, second_ext_common),
-        (geometry.dim_lines.as_slice(), dim_common),
-        (geometry.arrow_lines.as_slice(), &arrow_common),
+    let segments = |points: &[[f32; 3]]| -> Vec<([f32; 3], [f32; 3])> {
+        points
+            .split(|point| point[0].is_nan())
+            .flat_map(|run| run.windows(2).map(|pair| (pair[0], pair[1])))
+            .collect()
+    };
+    // A filled arrowhead is its SOLID; its outline would draw it twice.
+    let fill_edge = |a: [f32; 3], b: [f32; 3]| {
+        geometry.arrow_fill.chunks_exact(3).any(|triangle| {
+            let corner = |p: [f32; 3]| triangle.iter().any(|q| same_point(*q, p));
+            corner(a) && corner(b)
+        })
+    };
+    let mut arrow_lines = segments(&geometry.arrow_lines);
+    arrow_lines.retain(|(a, b)| !fill_edge(*a, *b));
+    for (pieces, common) in [
+        (segments(first), first_ext_common),
+        (segments(second), second_ext_common),
+        (
+            if join_dim_line {
+                join_collinear(segments(&geometry.dim_lines))
+            } else {
+                segments(&geometry.dim_lines)
+            },
+            dim_common,
+        ),
+        (arrow_lines, &arrow_common),
     ] {
-        for run in points.split(|point| point[0].is_nan()) {
-            for pair in run.windows(2) {
-                entities.push(dim_seg(point(pair[0]), point(pair[1]), common));
-            }
+        for (a, b) in pieces {
+            entities.push(dim_seg(point(a), point(b), common));
         }
     }
     for triangle in geometry.arrow_fill.chunks_exact(3) {
@@ -1647,6 +1668,50 @@ fn dim_geom_entities(
         entities.push(EntityType::Solid(solid));
     }
     entities
+}
+
+fn same_point(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() <= 1e-5 * (1.0 + a[i].abs().max(b[i].abs())))
+}
+
+/// Joins segments that meet end to end on one straight line, so a dimension
+/// line the layout built in pieces is written as one line where nothing
+/// breaks it.
+fn join_collinear(mut pieces: Vec<([f32; 3], [f32; 3])>) -> Vec<([f32; 3], [f32; 3])> {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    // Two pieces sharing end `shared` that run from it in opposite directions
+    // along one line join into the piece between their far ends.
+    let join = |shared: [f32; 3], far_a: [f32; 3], far_b: [f32; 3]| {
+        let (u, v) = (sub(far_a, shared), sub(far_b, shared));
+        let dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        let cross = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let scale = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt()
+            * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let along = scale > 0.0 && cross.iter().all(|c| c.abs() <= 1e-5 * scale);
+        (dot < 0.0 && along).then_some((far_a, far_b))
+    };
+    'search: loop {
+        for i in 0..pieces.len() {
+            for j in i + 1..pieces.len() {
+                let ((a0, a1), (b0, b1)) = (pieces[i], pieces[j]);
+                let joined = [(a1, a0, b0, b1), (a1, a0, b1, b0), (a0, a1, b0, b1), (a0, a1, b1, b0)]
+                    .into_iter()
+                    .find_map(|(end, far_a, start, far_b)| {
+                        same_point(end, start).then(|| join(end, far_a, far_b)).flatten()
+                    });
+                if let Some(piece) = joined {
+                    pieces[i] = piece;
+                    pieces.remove(j);
+                    continue 'search;
+                }
+            }
+        }
+        return pieces;
+    }
 }
 
 /// Resolved, DIMSCALE-applied dimension metrics for baking.
@@ -1876,6 +1941,8 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
         &line_common(&ext_c, met.dimltex1),
         &line_common(&ext_c, met.dimltex2),
         &line_common(&dim_c, met.dimltype),
+        // A diameter keeps the two halves that meet at the centre.
+        matches!(dim, Dimension::Linear(_) | Dimension::Aligned(_)),
     ));
 
     let symbol_points = crate::entities::dimension::baked_arc_length_symbol_points(dim, doc, 1.0);
@@ -2700,6 +2767,22 @@ mod tests {
     // extension origins project onto the same line. Regression test for #181,
     // where a shared offset tilted the dimension line.
     #[test]
+    fn dimension_line_pieces_join_only_where_nothing_breaks_them() {
+        let p = |x: f32, y: f32| [x, y, 0.0];
+        // Halves built toward the middle, from each end.
+        assert_eq!(
+            super::join_collinear(vec![(p(0.0, 3.0), p(5.0, 3.0)), (p(10.0, 3.0), p(5.0, 3.0))]),
+            vec![(p(0.0, 3.0), p(10.0, 3.0))]
+        );
+        // A gap left for the text stays.
+        let gap = vec![(p(0.0, 3.0), p(4.0, 3.0)), (p(6.0, 3.0), p(10.0, 3.0))];
+        assert_eq!(super::join_collinear(gap.clone()), gap);
+        // A corner, as at a jog, stays.
+        let corner = vec![(p(0.0, 0.0), p(5.0, 0.0)), (p(5.0, 0.0), p(6.0, 1.0))];
+        assert_eq!(super::join_collinear(corner.clone()), corner);
+    }
+
+    #[test]
     fn linear_dim_line_stays_level_over_sloped_points() {
         let mut doc = Document::new();
         let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 5.0, 0.0));
@@ -2713,25 +2796,17 @@ mod tests {
             Some(EntityType::Dimension(d)) => d.base().block_name.clone(),
             _ => panic!("dimension missing"),
         };
-        // The dimension line is every segment that is neither an extension
-        // line nor an arrowhead outline stroke; it must be level at the
-        // definition point (y = 8) and reach both extension lines.
-        let dim_line: Vec<_> = baked_segments(&doc, &name)
+        // The dimension line is the segment spanning both x extents; it must be
+        // horizontal at the definition-point level (y = 8).
+        let dim_line = baked_segments(&doc, &name)
             .into_iter()
-            .filter(|(a, b)| (a.x - b.x).abs() > 1.0)
-            .collect();
+            .find(|(a, b)| (a.x - 0.0).abs() < 1e-6 && (b.x - 10.0).abs() < 1e-6)
+            .expect("dimension line segment");
         assert!(
+            (dim_line.0.y - 8.0).abs() < 1e-6 && (dim_line.1.y - 8.0).abs() < 1e-6,
+            "dimension line must be level at y=8, got {:?}",
             dim_line
-                .iter()
-                .all(|(a, b)| (a.y - 8.0).abs() < 1e-6 && (b.y - 8.0).abs() < 1e-6),
-            "dimension line must be level at y=8, got {dim_line:?}"
         );
-        let reaches = |x: f64| {
-            dim_line
-                .iter()
-                .any(|(a, b)| (a.x - x).abs() < 1e-6 || (b.x - x).abs() < 1e-6)
-        };
-        assert!(reaches(0.0) && reaches(10.0), "got {dim_line:?}");
     }
 
     // A linear dimension bakes closed FILLED arrowheads (SOLID entities), not
@@ -3235,25 +3310,16 @@ mod tests {
             Some(EntityType::Dimension(d)) => d.base().block_name.clone(),
             _ => panic!("dimension missing"),
         };
-        // The dimension line is every segment that is neither an extension
-        // line nor an arrowhead outline stroke; it must be vertical at x = 8
-        // and reach both extension lines.
-        let dim_line: Vec<_> = baked_segments(&doc, &name)
+        // Dimension line spans both y extents and must be vertical at x = 8.
+        let dim_line = baked_segments(&doc, &name)
             .into_iter()
-            .filter(|(a, b)| (a.y - b.y).abs() > 1.0)
-            .collect();
+            .find(|(a, b)| (a.y - 0.0).abs() < 1e-6 && (b.y - 10.0).abs() < 1e-6)
+            .expect("dimension line segment");
         assert!(
+            (dim_line.0.x - 8.0).abs() < 1e-6 && (dim_line.1.x - 8.0).abs() < 1e-6,
+            "dimension line must be vertical at x=8, got {:?}",
             dim_line
-                .iter()
-                .all(|(a, b)| (a.x - 8.0).abs() < 1e-6 && (b.x - 8.0).abs() < 1e-6),
-            "dimension line must be vertical at x=8, got {dim_line:?}"
         );
-        let reaches = |y: f64| {
-            dim_line
-                .iter()
-                .any(|(a, b)| (a.y - y).abs() < 1e-6 || (b.y - y).abs() < 1e-6)
-        };
-        assert!(reaches(0.0) && reaches(10.0), "got {dim_line:?}");
     }
 
     // EXPLODE replaces the polyline with fresh Line/Arc entities; each piece

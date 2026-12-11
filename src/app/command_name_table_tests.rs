@@ -389,3 +389,87 @@ fn a_transparent_family_leaves_the_running_command_running() {
         );
     }
 }
+
+/// The annotation scaling commands start from their registrations, as other
+/// commands do: they end a running command, go on the Repeat list, and are
+/// refused with no drawing open. The steps they send are internal.
+#[test]
+fn the_annotation_scaling_commands_start_as_commands() {
+    for (line, started) in [
+        ("ANNORESET", "ANNORESET"),
+        ("ANNOUPDATE", "ANNOUPDATE"),
+        ("OBJECTSCALE", "OBJECTSCALE"),
+        ("AIOBJECTSCALEADD", "AIOBJECTSCALEADD"),
+        ("AIOBJECTSCALEREMOVE", "AIOBJECTSCALEREMOVE"),
+        ("OBJECTSCALE add", "AIOBJECTSCALEADD"),
+        ("OBJECTSCALE DELETE", "AIOBJECTSCALEREMOVE"),
+        ("-OBJECTSCALE", "-OBJECTSCALE"),
+        ("-SCALELISTEDIT", "-SCALELISTEDIT"),
+    ] {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.dispatch_command("LINE");
+        let _ = app.dispatch_command(line);
+        let running = app.tabs[app.active_tab]
+            .active_cmd
+            .as_ref()
+            .map(|command| command.name().to_string());
+        assert_eq!(running.as_deref(), Some(started), "{line}");
+        assert!(
+            app.command_line
+                .recent_commands
+                .iter()
+                .any(|recent| recent == line),
+            "{line}: {:?}",
+            app.command_line.recent_commands
+        );
+
+        let mut start_tab = OpenCADStudio::new_for_test();
+        assert!(start_tab.tabs[start_tab.active_tab].is_start, "{line}");
+        let _ = start_tab.dispatch_command(line);
+        assert!(
+            start_tab.tabs[start_tab.active_tab].active_cmd.is_none(),
+            "{line} started on the Start tab"
+        );
+    }
+    let internal = |name: &str| {
+        inventory::iter::<commands::AppCommandStart>
+            .into_iter()
+            .find(|start| start.names.contains(&name))
+            .map(|start| start.internal)
+    };
+    for step in [
+        "_ANNOSCALEADD_APPLY",
+        "_ANNOSCALEREMOVE_APPLY",
+        "_ANNOSCALEDLG_APPLY",
+        "_ANNORESET_APPLY",
+        "_ANNOUPDATE_APPLY",
+    ] {
+        assert_eq!(internal(step), Some(true), "{step}");
+    }
+}
+
+/// Each name has one start registration. With two, the one that runs
+/// depends on the order of the registrations, which can change from one
+/// build to the next.
+#[test]
+fn each_start_name_is_registered_once() {
+    let mut count = std::collections::BTreeMap::<&str, usize>::new();
+    let names = inventory::iter::<crate::command::CommandStart>
+        .into_iter()
+        .flat_map(|start| start.names.iter())
+        .chain(
+            inventory::iter::<commands::AppCommandStart>
+                .into_iter()
+                .flat_map(|start| start.names.iter()),
+        );
+    for name in names {
+        *count.entry(name).or_default() += 1;
+    }
+    let twice: Vec<&str> = count
+        .into_iter()
+        .filter(|(_, n)| *n > 1)
+        .map(|(name, _)| name)
+        .collect();
+    assert!(twice.is_empty(), "registered more than once: {twice:?}");
+}

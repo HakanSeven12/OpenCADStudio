@@ -28,7 +28,10 @@ pub fn pick_target(controls: &[DialogControl], id: &str) -> Option<PickTarget> {
         DialogControl::FolderPicker { id: cid, .. } if cid == id => Some(PickTarget::Folder),
         DialogControl::Fields { controls, .. }
         | DialogControl::Row { controls, .. }
-        | DialogControl::Column { controls, .. } => pick_target(controls, id),
+        | DialogControl::Column { controls, .. }
+        | DialogControl::Tabs {
+            pages: controls, ..
+        } => pick_target(controls, id),
         _ => None,
     })
 }
@@ -182,13 +185,17 @@ pub fn find_choice_option_in_controls(
             DialogControl::Choice { id, options, .. }
             | DialogControl::RadioGroup { id, options, .. }
             | DialogControl::ListBox { id, options, .. }
-                if id == control_id =>
-            {
+            | DialogControl::Tabs {
+                id,
+                labels: options,
+                ..
+            } if id == control_id => {
                 return options.get(idx).cloned();
             }
             DialogControl::Row { controls: sub, .. }
             | DialogControl::Column { controls: sub, .. }
-            | DialogControl::Fields { controls: sub, .. } => {
+            | DialogControl::Fields { controls: sub, .. }
+            | DialogControl::Tabs { pages: sub, .. } => {
                 if let Some(found) = find_choice_option_in_controls(sub, control_id, idx) {
                     return Some(found);
                 }
@@ -208,7 +215,8 @@ pub fn is_listbox_multi_select(controls: &[DialogControl], control_id: &str) -> 
             } if id == control_id => return *multi_select,
             DialogControl::Row { controls: sub, .. }
             | DialogControl::Column { controls: sub, .. }
-            | DialogControl::Fields { controls: sub, .. } => {
+            | DialogControl::Fields { controls: sub, .. }
+            | DialogControl::Tabs { pages: sub, .. } => {
                 if is_listbox_multi_select(sub, control_id) {
                     return true;
                 }
@@ -246,7 +254,10 @@ pub fn collect_svg_handles(
             }
             DialogControl::Fields { controls, .. }
             | DialogControl::Row { controls, .. }
-            | DialogControl::Column { controls, .. } => collect_svg_handles(controls, out),
+            | DialogControl::Column { controls, .. }
+            | DialogControl::Tabs {
+                pages: controls, ..
+            } => collect_svg_handles(controls, out),
             _ => {}
         }
     }

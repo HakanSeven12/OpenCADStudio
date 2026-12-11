@@ -18,6 +18,9 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 mod controls;
 mod form_view;
+mod tabs;
+
+pub(crate) use tabs::tab_style;
 
 pub use controls::*;
 pub use form_view::*;
@@ -143,7 +146,13 @@ impl PluginDialogState {
                 DialogControl::Table { id, rows, .. } | DialogControl::TypedTable { id, rows, .. } => {
                     table_values.insert(id.clone(), rows.clone());
                 }
-                DialogControl::Row { controls, .. } | DialogControl::Column { controls, .. } => {
+                // A tab strip's selection reads its `default_index` until a
+                // tab is picked, like a choice the user has not touched.
+                DialogControl::Row { controls, .. }
+                | DialogControl::Column { controls, .. }
+                | DialogControl::Tabs {
+                    pages: controls, ..
+                } => {
                     for c in controls {
                         init_control(
                             c,
@@ -369,6 +378,12 @@ impl PluginDialogState {
                 options,
                 default_index,
                 ..
+            }
+            | DialogControl::Tabs {
+                id,
+                labels: options,
+                default_index,
+                ..
             } => {
                 let idx = self
                     .choice_values
@@ -452,6 +467,12 @@ impl PluginDialogState {
                 | DialogControl::Column { controls, .. } => {
                     self.collect_controls_into(controls, map);
                 }
+                DialogControl::Tabs { id, pages, .. } => {
+                    self.collect_controls_into(pages, map);
+                    if let Some((_, val)) = self.collect_control_value(control) {
+                        map.insert(id.clone(), val);
+                    }
+                }
                 _ => {
                     if let Some((id, val)) = self.collect_control_value(control) {
                         map.insert(id, val);
@@ -484,7 +505,10 @@ impl PluginDialogState {
                     }
                     DialogControl::Fields { controls, .. }
                     | DialogControl::Row { controls, .. }
-                    | DialogControl::Column { controls, .. } => {
+                    | DialogControl::Column { controls, .. }
+                    | DialogControl::Tabs {
+                        pages: controls, ..
+                    } => {
                         if let Some(n) = find_cols(controls, tid) {
                             return Some(n);
                         }
@@ -508,7 +532,10 @@ impl PluginDialogState {
                 DialogControl::Table { .. } | DialogControl::TypedTable { .. } => true,
                 DialogControl::Fields { controls, .. }
                 | DialogControl::Row { controls, .. }
-                | DialogControl::Column { controls, .. } => check_ctrls(controls),
+                | DialogControl::Column { controls, .. }
+                | DialogControl::Tabs {
+                    pages: controls, ..
+                } => check_ctrls(controls),
                 _ => false,
             })
         }
@@ -695,6 +722,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tabs_tests;
 
 #[cfg(test)]
 mod tests;

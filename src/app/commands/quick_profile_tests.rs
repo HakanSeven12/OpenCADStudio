@@ -1,0 +1,99 @@
+use crate::app::OpenCADStudio;
+use crate::command::CmdResult;
+use crate::ui::dock::PanelId;
+use crate::ui::message::Message;
+use crate::ui::window::quick_profile::QuickProfileMsg;
+use document::entities::Polyline3D;
+use document::types::Vector3;
+use document::{EntityType, Handle};
+
+/// A new drawing at survey coordinates with a surface rising at 5 % to a
+/// ridge at E 500,040 and falling at 10 % after it, and a 3D kerb line
+/// across it at E 500,020.
+fn app() -> (OpenCADStudio, usize, Handle) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let (e, n) = (500_000.0, 6_000_000.0);
+    let z = |x: f64| if x <= 40.0 { 10.0 + 0.05 * x } else { 12.0 - 0.1 * (x - 40.0) };
+    let v: Vec<Vector3> = [(0.0, 0.0), (40.0, 0.0), (100.0, 0.0), (0.0, 100.0), (40.0, 100.0), (100.0, 100.0)].iter().map(|&(x, y)| Vector3::new(e + x, n + y, z(x))).collect();
+    document::classes::civil::add_tin_surface_from_triangles(&mut app.tabs[i].scene.session.document, "Design", &v, &[[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]], &[false; 4], None).unwrap();
+    let mut kerb = Polyline3D::new();
+    kerb.add_vertex(Vector3::new(e + 20.0, n, 10.0));
+    kerb.add_vertex(Vector3::new(e + 20.0, n + 100.0, 11.0));
+    kerb.common.layer = "KERB".into();
+    let kerb = app.tabs[i].scene.add_entity(EntityType::Polyline3D(kerb));
+    app.tabs[i].dirty = false;
+    (app, i, kerb)
+}
+
+/// What the drawing holds, to compare before and after.
+fn drawing(app: &OpenCADStudio, i: usize) -> (Vec<String>, usize, bool) {
+    let tab = &app.tabs[i];
+    let entities = tab.scene.session.document.entities().map(|e| format!("{e:?}")).collect();
+    (entities, tab.history.undo_stack.len(), tab.dirty)
+}
+
+/// Runs QUICKPROFILE and hands the command `pick`.
+fn quick_profile(app: &mut OpenCADStudio, i: usize, pick: impl FnOnce(&mut dyn crate::command::CadCommand) -> CmdResult) {
+    let _ = app.dispatch_command("QUICKPROFILE");
+    let command = app.tabs[i].active_cmd.as_mut().expect("QUICKPROFILE runs");
+    let result = pick(command.as_mut());
+    let _ = app.apply_cmd_result(result);
+}
+
+#[test]
+fn two_clicks_open_the_pallet_with_the_section_and_leave_the_drawing_alone() {
+    let (mut app, i, _) = app();
+    let before = drawing(&app, i);
+    quick_profile(&mut app, i, |c| {
+        let _ = c.on_entity_pick(Handle::NULL, glam::DVec3::new(500_010.0, 6_000_030.0, 0.0));
+        c.on_point(glam::DVec3::new(500_090.0, 6_000_030.0, 0.0))
+    });
+    assert!(app.tabs[i].active_cmd.is_none());
+    assert!(app.dock_panel_visible(PanelId::QuickProfile));
+    let palette = &app.palettes.quick_profile;
+    let section = palette.section.as_ref().expect("a section");
+    assert_eq!(palette.tab, app.tabs[i].id);
+    assert!((section.length - 80.0).abs() < 1e-9);
+    assert_eq!(section.surfaces.len(), 1);
+    let top = section.surfaces[0].runs[0].iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+    assert!((top - 12.0).abs() < 1e-6, "{top}");
+    assert_eq!(section.crossings.len(), 1);
+    assert_eq!(section.crossings[0].label, "KERB");
+    assert!((section.crossings[0].chainage - 10.0).abs() < 1e-6);
+    // The section line is drawn over the plan, at survey coordinates.
+    assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
+
+    // The cursor in the chart puts a marker on the plan.
+    let wires = app.tabs[i].scene.previews.preview_wires.len();
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Cursor(Some(30.0))));
+    assert_eq!(app.tabs[i].scene.previews.preview_wires.len(), wires + 2);
+    // Ticks, exaggeration and grade style change only the pallet.
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Toggle(section_handle(&app))));
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Exaggeration("10".into())));
+    assert_eq!(drawing(&app, i), before, "QUICKPROFILE changed the drawing");
+
+    // Closing the pallet takes the preview away.
+    let _ = app.update(Message::Dock(crate::ui::dock::DockMsg::Close(PanelId::QuickProfile)));
+    assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+    assert_eq!(drawing(&app, i), before);
+}
+
+fn section_handle(app: &OpenCADStudio) -> u64 {
+    app.palettes.quick_profile.section.as_ref().unwrap().surfaces[0].handle.value()
+}
+
+#[test]
+fn a_picked_line_is_the_section_and_is_not_its_own_crossing() {
+    let (mut app, i, kerb) = app();
+    let before = drawing(&app, i);
+    quick_profile(&mut app, i, |c| c.on_entity_pick(kerb, glam::DVec3::ZERO));
+    let section = app.palettes.quick_profile.section.as_ref().expect("a section");
+    assert!((section.length - 100.0).abs() < 1e-9);
+    assert!(section.crossings.is_empty());
+    // Along the kerb at E 500,020 the surface is level at 11.0.
+    let run = &section.surfaces[0].runs[0];
+    assert!(run.iter().all(|p| (p[1] - 11.0).abs() < 1e-6), "{run:?}");
+    assert_eq!(drawing(&app, i), before);
+}

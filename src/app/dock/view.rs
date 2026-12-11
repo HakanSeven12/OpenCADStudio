@@ -743,6 +743,9 @@ impl OpenCADStudio {
                 width,
                 chrome,
             ),
+            crate::ui::dock::PanelId::QuickProfile => {
+                crate::ui::window::quick_profile::view(&self.palettes.quick_profile, tab.id, width, chrome)
+            }
             crate::ui::dock::PanelId::NamedSelections => {
                 crate::ui::window::named_selections::view(&self.palettes.named_selections, width, chrome)
             }

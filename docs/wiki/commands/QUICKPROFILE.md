@@ -1,0 +1,28 @@
+---
+summary: Shows a temporary section through every surface along two picked points or a picked line, in a pallet, without changing the drawing.
+related: CREATESURFACEPROFILE, CREATESURFACE, PROCESSLINEWORK
+---
+
+## Usage
+1. `Select a line, polyline, feature line, survey figure or alignment or [Points]`: pick the object to cut along, or click on empty space (or type `P`) to give two points.
+2. With two points, `Specify second point`.
+
+The Quick Profile pallet opens (it can float or dock) with the section, chainage 0 at the start of the line. The line is drawn over the plan in yellow until the pallet is closed.
+
+## The pallet
+| Part | What it does |
+|---|---|
+| Surface list | Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)*. |
+| **A** / **B** | Pick the two surfaces whose height difference (A − B) is read under the cursor. A also gets the grades. |
+| **%** / **1 in x** | How grades are written. |
+| Vertical exaggeration | How much the heights are stretched (1 to 100). |
+| Shortest graded piece | Pieces shorter than this (metres) are joined to the next for the grade. |
+| **New Section** | Runs QUICKPROFILE again. |
+
+Lines the section crosses are marked with a tick and their name or code: feature lines and survey figures by name, surface breaklines by their definition's name, lines and polylines by their layer. A 3D line shows its height where it is crossed.
+
+Moving the cursor over the chart reads the chainage, each shown surface's height and A − B there, and puts a cross on the plan at that chainage.
+
+## Notes
+- The surfaces are cut exactly: a point at every triangle edge crossed, and a break where a surface has a hole or ends.
+- Nothing is added to the drawing and there is nothing to undo.

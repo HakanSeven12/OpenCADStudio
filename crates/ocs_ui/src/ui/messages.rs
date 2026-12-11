@@ -1837,10 +1837,20 @@ pub enum ImageMsg {
     // ── Raster Image ──────────────────────────────────────────────────────
     /// Open file-picker dialog for IMAGE command (async).
     Pick,
+    /// Native file-picker path for IMAGE/IMAGEATTACH before worker decode.
+    #[cfg(not(target_arch = "wasm32"))]
+    PathPicked(Result<std::path::PathBuf, String>),
+    /// Worker read/decode result for IMAGE/IMAGEATTACH/ATTACH/drop.
+    AttachRead(u64, u64, Result<(std::path::PathBuf, u32, u32), String>),
     /// Result of the image file picker + pixel dimension decode.
     PickResult(Result<(std::path::PathBuf, u32, u32), String>),
     /// Open file-picker dialog for IMAGEEMBED command (async).
     EmbedPick,
+    /// Native file-picker path for IMAGEEMBED before worker read/decode.
+    #[cfg(not(target_arch = "wasm32"))]
+    EmbedPathPicked(Result<std::path::PathBuf, String>),
+    /// Worker read/decode result for IMAGEEMBED.
+    EmbedRead(u64, u64, Result<crate::io::ole_embed::EmbeddedImage, String>),
     /// Result of the embedded-image picker: bytes prepared for an OLE2FRAME.
     EmbedPickResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
 }

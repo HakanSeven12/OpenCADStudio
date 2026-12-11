@@ -243,6 +243,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod image_attach_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
 pub(crate) mod qselect;
 mod style;

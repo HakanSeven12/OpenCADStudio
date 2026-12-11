@@ -266,6 +266,10 @@ fn scale_table(rows: &[(String, f64, f64)]) -> Vec<String> {
     lines
 }
 
+inventory::submit!(super::AppTransparentFamily {
+    dispatch: |app, cmd, i| app.dispatch_anno_scaling(cmd, i),
+});
+
 impl OpenCADStudio {
     /// SELECTIONANNODISPLAY, a profile setting every drawing's scene follows.
     pub(crate) fn set_selection_anno_display(&mut self, value: i16) {

@@ -3,6 +3,13 @@ use crate::command::{CadCommand, CmdResult};
 use iced::Task;
 use crate::command::result::DocumentEdit;
 
+// Answered before a running command ends: BGRIPSET leaves it running.
+inventory::submit!(crate::app::commands::AppTransparentFamily {
+    dispatch: |app, cmd, _| {
+        (cmd.trim_start_matches(['_', '.']) == "BGRIPSET").then(|| app.start_block_grip_set())
+    },
+});
+
 impl OpenCADStudio {
     pub(in crate::app) fn start_block_grip_set(&mut self) -> Task<Message> {
         let tab = &self.tabs[self.active_tab];

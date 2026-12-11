@@ -3022,6 +3022,12 @@ fn trim_preview_marks_only_the_removed_part() {
     // Everything covered: nothing to mark; no cover: all of it.
     assert!(uncovered_runs(&whole, &[&whole]).is_empty());
     assert_eq!(uncovered_runs(&whole, &[]), vec![whole.clone()]);
+    // #4725: a line trimmed in the middle has no sample there of its own.
+    let line = [[0.0, 0.0, 0.0], [9.0, 0.0, 0.0]];
+    let runs = uncovered_runs(&line, &[&[[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]], &[[6.0, 0.0, 0.0], [9.0, 0.0, 0.0]]]);
+    assert_eq!(runs.len(), 1);
+    assert!((runs[0][0][0] - 3.0).abs() < 0.1, "{:?}", runs[0]);
+    assert!((runs[0].last().unwrap()[0] - 6.0).abs() < 0.1, "{:?}", runs[0]);
 
     let wires = vec![
         WireModel::solid("trim_rm".into(), whole.clone(), TRIM_REMOVE_GRAY, false),

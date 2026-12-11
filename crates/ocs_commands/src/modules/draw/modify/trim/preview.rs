@@ -107,7 +107,13 @@ pub fn uncovered_runs(points: &[[f32; 3]], covers: &[&[[f32; 3]]]) -> Vec<Vec<[f
     let longest = segments()
         .map(|(a, b)| dot(sub(b, a), sub(b, a)).sqrt())
         .fold(0.0f32, f32::max);
-    let tolerance = (0.25 * longest).max(1.0e-6);
+    // Two points are a straight cut-out of a line: its kept pieces lie on it
+    // exactly, so a tight tolerance lets the mark reach the cuts.
+    let tolerance = match points {
+        [a, b] => 0.01 * dot(sub(*b, *a), sub(*b, *a)).sqrt(),
+        _ => 0.25 * longest,
+    }
+    .max(1.0e-6);
     let distance = |p: [f32; 3]| {
         segments()
             .map(|(a, b)| {
@@ -119,6 +125,22 @@ pub fn uncovered_runs(points: &[[f32; 3]], covers: &[&[[f32; 3]]]) -> Vec<Vec<[f
             })
             .fold(f32::INFINITY, f32::min)
     };
+    // A line is two points, both on kept pieces when the middle goes: split
+    // long steps so the removed part has samples of its own.
+    let mut dense = Vec::with_capacity(points.len());
+    for (i, &p) in points.iter().enumerate() {
+        if let Some(&next) = points.get(i + 1) {
+            let step = dot(sub(next, p), sub(next, p)).sqrt();
+            let n = ((step / tolerance).ceil() as usize).clamp(1, 128);
+            dense.extend((0..n).map(|k| {
+                let t = k as f32 / n as f32;
+                [p[0] + (next[0] - p[0]) * t, p[1] + (next[1] - p[1]) * t, p[2] + (next[2] - p[2]) * t]
+            }));
+        } else {
+            dense.push(p);
+        }
+    }
+    let points = dense.as_slice();
     let covered: Vec<bool> = points.iter().map(|p| distance(*p) <= tolerance).collect();
     let mut runs = Vec::new();
     let mut i = 0;

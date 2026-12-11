@@ -123,6 +123,11 @@ impl NotificationHub {
             .unwrap_or_default()
     }
 
+    /// Session ids with hub entries (live streams and retained history).
+    pub(crate) fn session_ids(&self) -> Vec<String> {
+        self.sessions.lock().unwrap().keys().cloned().collect()
+    }
+
     /// Drop a session entirely (no stream, no history): expiry.
     #[cfg(test)]
     pub(crate) fn forget(&self, session: &str) {

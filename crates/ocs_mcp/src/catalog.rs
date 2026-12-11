@@ -2,19 +2,37 @@
 //! and the `tools/list` definitions assembled from `mcp_ops` (execute
 //! catalog) and `mcp_intent` (curated tools).
 //!
-//! Seam: definitions are built once and cached in [`Catalog`]. A dynamic
-//! per-session layer (tools declared by loaded plugins, fed by the
-//! `plugin_ops`/`plugin_commands` reads) can be added to `Catalog` and
-//! invalidated on connect/reload without changing callers; the pinned
-//! digest then applies per layer.
+//! The static layer (facades + intent tools) is built once and cached.
+//! On top of it sits a dynamic layer: one generated tool per plugin
+//! declared HostOp/Recipe command, rebuilt whenever sessions are listed
+//! or a plugin reloads (`replace_dynamic`, driven from `tools.rs`). The
+//! pinned digest covers the static layer only — it identifies the
+//! bridge build, and the plugin set varies per session and over time.
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::RwLock;
 
-/// The built catalog, cached for the process lifetime. The static layer is
-/// complete today; `tools` may gain a dynamic per-session component later.
+/// Where a generated plugin-command tool dispatches: the session whose
+/// plugin declared it, and the command id within that plugin.
+#[derive(Clone)]
+pub(crate) struct DynamicRoute {
+    pub(crate) session_id: String,
+    pub(crate) plugin_id: String,
+    pub(crate) command_id: String,
+}
+
+/// The built catalog, cached for the process lifetime.
 pub(crate) struct Catalog {
+    /// Static layer, leaked once at first use.
     tools: &'static Value,
+    /// Generated plugin-command tools, in deterministic build order.
+    dynamic: RwLock<Vec<Value>>,
+    /// Generated tool name → where it dispatches.
+    routes: RwLock<HashMap<String, DynamicRoute>>,
+    /// Cached merged (static + dynamic) array; invalidated on replace.
+    merged: RwLock<Option<Value>>,
 }
 
 impl Catalog {
@@ -22,12 +40,195 @@ impl Catalog {
         static CATALOG: std::sync::OnceLock<Catalog> = std::sync::OnceLock::new();
         CATALOG.get_or_init(|| Catalog {
             tools: Box::leak(Box::new(tool_definitions())),
+            dynamic: RwLock::new(Vec::new()),
+            routes: RwLock::new(HashMap::new()),
+            merged: RwLock::new(None),
         })
     }
 
+    /// The static layer only (what the pinned digest covers).
     pub(crate) fn tools(&self) -> &Value {
         self.tools
     }
+
+    /// Static tools plus the current dynamic layer, cached until the
+    /// dynamic layer is replaced.
+    pub(crate) fn tools_merged(&self) -> Value {
+        if let Some(cached) = self.merged.read().unwrap().clone() {
+            return cached;
+        }
+        let merged = {
+            let mut tools = self.tools.as_array().cloned().unwrap_or_default();
+            tools.extend(self.dynamic.read().unwrap().iter().cloned());
+            Value::Array(tools)
+        };
+        *self.merged.write().unwrap() = Some(merged.clone());
+        merged
+    }
+
+    /// Replace the dynamic layer. Returns whether the advertised tool
+    /// name set changed (the caller then broadcasts `list_changed`).
+    pub(crate) fn replace_dynamic(
+        &self,
+        tools: Vec<Value>,
+        routes: HashMap<String, DynamicRoute>,
+    ) -> bool {
+        fn names(tools: &[Value]) -> Vec<String> {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+                .collect()
+        }
+        let changed = {
+            let mut dynamic = self.dynamic.write().unwrap();
+            let changed = names(&dynamic) != names(&tools);
+            *dynamic = tools;
+            changed
+        };
+        *self.routes.write().unwrap() = routes;
+        *self.merged.write().unwrap() = None;
+        changed
+    }
+
+    /// The dispatch target for a generated tool name, if it is one.
+    pub(crate) fn route(&self, name: &str) -> Option<DynamicRoute> {
+        self.routes.read().unwrap().get(name).cloned()
+    }
+
+    /// Dynamic tool names in advertised order.
+    pub(crate) fn dynamic_names(&self) -> Vec<String> {
+        self.dynamic
+            .read()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect()
+    }
+}
+
+/// Build the dynamic layer from per-session `plugin_commands` reads:
+/// one tool per declared HostOp/Recipe command (Command-kind commands
+/// run through the plugin dispatch, not `plugin_command`, so they are
+/// skipped). Deterministic order: plugin, command id, session; name
+/// collisions get numeric suffixes in that order.
+pub(crate) fn build_dynamic(
+    by_session: &[(String, Vec<Value>)],
+) -> (Vec<Value>, HashMap<String, DynamicRoute>) {
+    struct Entry {
+        session_id: String,
+        plugin_id: String,
+        command_id: String,
+        kind: String,
+        title: String,
+        input_schema: Value,
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for (session_id, commands) in by_session {
+        for command in commands {
+            let kind = command["kind"].as_str().unwrap_or("");
+            if kind != "HostOp" && kind != "Recipe" {
+                continue;
+            }
+            let (Some(plugin_id), Some(command_id)) =
+                (command["plugin"].as_str(), command["id"].as_str())
+            else {
+                continue;
+            };
+            entries.push(Entry {
+                session_id: session_id.clone(),
+                plugin_id: plugin_id.to_string(),
+                command_id: command_id.to_string(),
+                kind: kind.to_string(),
+                title: command["title"]
+                    .as_str()
+                    .unwrap_or(command_id)
+                    .to_string(),
+                input_schema: command["input_schema"].clone(),
+            });
+        }
+    }
+    entries.sort_by(|a, b| {
+        a.plugin_id
+            .cmp(&b.plugin_id)
+            .then(a.command_id.cmp(&b.command_id))
+            .then(a.session_id.cmp(&b.session_id))
+    });
+    entries.dedup_by(|a, b| {
+        a.session_id == b.session_id
+            && a.plugin_id == b.plugin_id
+            && a.command_id == b.command_id
+    });
+
+    let mut tools = Vec::new();
+    let mut routes: HashMap<String, DynamicRoute> = HashMap::new();
+    for entry in entries {
+        let base = generated_tool_name(&entry.plugin_id, &entry.command_id);
+        let mut name = base.clone();
+        let mut suffix = 2;
+        while routes.contains_key(&name) {
+            name = format!("{base}_{suffix}");
+            suffix += 1;
+        }
+        let mut schema = if entry.input_schema.is_object() {
+            entry.input_schema.clone()
+        } else {
+            json!({"type": "object", "additionalProperties": true})
+        };
+        if let Some(object) = schema.as_object_mut() {
+            object
+                .entry("type")
+                .or_insert_with(|| Value::String("object".into()));
+        }
+        tools.push(json!({
+            "name": name,
+            "title": entry.title,
+            "description": format!(
+                "Run the declared {} command {} of plugin {} on an OpenCADStudio session \
+                 (via plugin_command, under the plugin's identity).",
+                entry.kind, entry.command_id, entry.plugin_id
+            ),
+            "inputSchema": schema,
+            "outputSchema": execute_output_schema(),
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": entry.kind == "Recipe",
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        }));
+        routes.insert(
+            name,
+            DynamicRoute {
+                session_id: entry.session_id,
+                plugin_id: entry.plugin_id,
+                command_id: entry.command_id,
+            },
+        );
+    }
+    (tools, routes)
+}
+
+/// `ocs_cmd_<plugin>_<command>`, sanitized to the tool-name alphabet and
+/// capped at 128 chars with a hash suffix when truncation is needed.
+fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
+    let raw = format!("ocs_cmd_{plugin_id}_{command_id}");
+    let sanitized: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if sanitized.len() <= 128 {
+        return sanitized;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(format!("{plugin_id}\0{command_id}").as_bytes());
+    let digest = ocs_io::io::recovery::hex_digest(hasher.finalize());
+    format!("{}_{}", &sanitized[..119], &digest[..8])
 }
 /// Pinned content digest of [`tool_definitions`].
 ///
@@ -239,16 +440,20 @@ pub(crate) const EXECUTE_OPS: &[&str] = &[
 ];
 
 
-pub(crate) fn available_tool_names() -> Vec<&'static str> {
-    tool_definitions_cached()
+/// Every callable tool name: the static layer's, then the dynamic
+/// plugin layer's in advertised order.
+pub(crate) fn available_tool_names() -> Vec<String> {
+    let mut names: Vec<String> = tool_definitions_cached()
         .as_array()
         .map(|tools| {
             tools
                 .iter()
-                .filter_map(|tool| tool["name"].as_str())
+                .filter_map(|tool| tool["name"].as_str().map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    names.extend(Catalog::shared().dynamic_names());
+    names
 }
 
 
@@ -330,9 +535,10 @@ pub(crate) fn capture_input_schema() -> Value {
     })
 }
 
-/// The tool catalog is fixed for the life of the process, and building it
-/// allocates a large JSON tree, so it is built once: every handshake and
-/// every tools/list asked for it again.
+/// The static tool layer, built once for the life of the process (the
+/// handshake's merged list is [`Catalog::tools_merged`]; this stays the
+/// digest's input). Building allocates a large JSON tree, so it is built
+/// once: every handshake and every tools/list asked for it again.
 pub(crate) fn tool_definitions_cached() -> &'static Value {
     Catalog::shared().tools()
 }
@@ -840,5 +1046,99 @@ mod tests {
             "",
         )
         .expect("ocs_audit accepts optional document_id");
+    }
+}
+
+#[cfg(test)]
+mod dynamic_tests {
+    use super::*;
+
+    fn commands() -> Vec<Value> {
+        vec![
+            json!({
+                "plugin": "test.civil.plugin",
+                "id": "test.make_point",
+                "title": "Make Point",
+                "kind": "HostOp",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"kind": {"type": "string"}},
+                    "required": ["kind"],
+                    "additionalProperties": false
+                }
+            }),
+            json!({
+                "plugin": "test.civil.plugin",
+                "id": "test.rebuild_surface",
+                "title": "Rebuild Surface",
+                "kind": "Recipe",
+                "input_schema": {"type": "object", "properties": {}}
+            }),
+            json!({
+                "plugin": "test.civil.plugin",
+                "id": "test.spawn_dialog",
+                "title": "Spawn Dialog",
+                "kind": "Command",
+                "input_schema": {"type": "object"}
+            }),
+            json!({"plugin": "no.id.here", "id": "x", "kind": "HostOp"}),
+        ]
+    }
+
+    #[test]
+    fn build_dynamic_generates_tools_and_skips_command_kind() {
+        let by_session = vec![("s1".to_string(), commands())];
+        let (tools, routes) = build_dynamic(&by_session);
+        // HostOp + Recipe become tools; Command-kind is skipped (it runs
+        // through the plugin dispatch, not plugin_command).
+        assert_eq!(tools.len(), 3);
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        // Deterministic order is (plugin, command, session): the
+        // no.id.here entry sorts before test.civil.plugin.
+        assert_eq!(
+            names,
+            vec![
+                "ocs_cmd_no_id_here_x",
+                "ocs_cmd_test_civil_plugin_test_make_point",
+                "ocs_cmd_test_civil_plugin_test_rebuild_surface",
+            ]
+        );
+        let route = &routes["ocs_cmd_test_civil_plugin_test_make_point"];
+        assert_eq!(route.session_id, "s1");
+        assert_eq!(route.plugin_id, "test.civil.plugin");
+        assert_eq!(route.command_id, "test.make_point");
+        // Declared schemas pass through; a missing one gets the permissive default.
+        assert_eq!(tools[1]["inputSchema"]["required"], json!(["kind"]));
+        assert_eq!(tools[0]["inputSchema"]["type"], "object");
+        // Recipes are flagged destructive; HostOps are not pre-judged.
+        assert_eq!(tools[1]["annotations"]["destructiveHint"], false);
+        assert_eq!(tools[2]["annotations"]["destructiveHint"], true);
+        assert_eq!(tools[1]["title"], "Make Point");
+    }
+
+    #[test]
+    fn build_dynamic_dedupes_collisions_and_caps_name_length() {
+        let cmd = json!({
+            "plugin": "p.plugin",
+            "id": "same.cmd",
+            "title": "Same",
+            "kind": "HostOp",
+            "input_schema": {"type": "object"}
+        });
+        let by_session = vec![
+            ("s1".to_string(), vec![cmd.clone()]),
+            ("s2".to_string(), vec![cmd]),
+        ];
+        let (tools, routes) = build_dynamic(&by_session);
+        assert_eq!(tools.len(), 2);
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names[0], "ocs_cmd_p_plugin_same_cmd");
+        assert_eq!(names[1], "ocs_cmd_p_plugin_same_cmd_2");
+        assert_eq!(routes[names[0]].session_id, "s1");
+        assert_eq!(routes[names[1]].session_id, "s2");
+
+        let long = generated_tool_name(&"p".repeat(80), &"c".repeat(80));
+        assert_eq!(long.len(), 128);
+        assert!(long.starts_with("ocs_cmd_"));
     }
 }

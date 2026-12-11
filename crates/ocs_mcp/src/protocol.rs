@@ -10,7 +10,7 @@
 //! retained call with a zero wait. A bridge completion report can replace
 //! both without changing this layer's shapes.
 
-use crate::catalog::{INSTRUCTIONS, available_tool_names, tool_definitions_cached, tool_schema_digest};
+use crate::catalog::{Catalog, INSTRUCTIONS, available_tool_names, tool_schema_digest};
 use crate::config::McpConfig;
 use crate::error::CallError;
 use crate::bridge::{client, resolve_intent_session};
@@ -431,7 +431,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                 json!({
                     "protocolVersion":protocol,
                     "capabilities":{
-                        "tools":{"listChanged":false},
+                        "tools":{"listChanged":true},
                         "prompts":{"listChanged":false},
                         "completions":{},
                         "logging":{},
@@ -449,7 +449,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
                 json!({
                     "supportedVersions":[MODERN_PROTOCOL_VERSION,PROTOCOL_VERSION],
                     "capabilities":{
-                        "tools":{},
+                        "tools":{"listChanged":true},
                         "prompts":{},
                         "completions":{},
                         "logging":{},
@@ -493,7 +493,7 @@ pub(crate) fn answer_without_state(message: &Value) -> Option<Option<Value>> {
         "tools/list" => response(
             id,
             protocol_result(
-                json!({"tools":tool_definitions_cached()}),
+                json!({"tools":Catalog::shared().tools_merged()}),
                 modern,
                 Some(CACHE_TTL_MS),
             ),
@@ -673,7 +673,7 @@ pub(crate) fn handle_message_for(
             // Unknown tools are Protocol Errors (-32602), never isError
             // results; the valid names ride along so the model can recover.
             let available = available_tool_names();
-            if !available.contains(&name) {
+            if !available.iter().any(|candidate| candidate == name) {
                 return Some(rpc_error(
                     id,
                     -32602,
@@ -789,6 +789,7 @@ pub(crate) fn handle_message_for(
 
 #[cfg(test)]
 mod tests {
+    use serial_test::serial;
     use super::*;
     use crate::bridge::Descriptor;
     use crate::pump::NotificationHub;
@@ -797,6 +798,7 @@ mod tests {
     use crate::catalog::tool_definitions;
     use crate::testsupport::*;
     #[test]
+    #[serial]
     fn negotiates_and_lists_tools() {
         let mut clients = HashMap::new();
         let initialized = handle_message(

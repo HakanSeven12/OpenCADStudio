@@ -416,6 +416,87 @@ pub(crate) fn call_tool(
     )
 }
 
+/// Rebuild the dynamic plugin-command layer from the declared commands
+/// of the given sessions, broadcasting `tools/list_changed` when the
+/// advertised name set actually changed. Sessions that fail to answer
+/// contribute nothing (their commands simply are not advertised).
+fn refresh_dynamic_catalog(
+    clients: &mut HashMap<String, GuiClient>,
+    pump: &mut CancelPump,
+    session_ids: &[String],
+) {
+    let mut by_session: Vec<(String, Vec<Value>)> = Vec::new();
+    for session_id in session_ids {
+        let Ok(gui) = client(clients, session_id) else {
+            continue;
+        };
+        match gui.request(json!({"op": "plugin_commands"}), 2.0, pump, None) {
+            Ok(response) => {
+                if let Some(commands) = response["commands"].as_array() {
+                    by_session.push((session_id.clone(), commands.clone()));
+                }
+            }
+            Err(_) => continue,
+        }
+    }
+    let (tools, routes) = crate::catalog::build_dynamic(&by_session);
+    if crate::catalog::Catalog::shared().replace_dynamic(tools, routes) {
+        let notification = json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/tools/list_changed",
+            "params": {}
+        });
+        pump.notify("stdio", notification.clone());
+        for session in pump.hub.session_ids() {
+            pump.notify(&session, notification.clone());
+        }
+    }
+}
+
+/// Run one generated plugin-command tool on its recorded session, with
+/// the same validation, managed guard and compact shaping as the
+/// `ocs_execute` facade's `plugin_command` op.
+fn execute_generated_plugin_command(
+    route: crate::catalog::DynamicRoute,
+    arguments: &Value,
+    clients: &mut HashMap<String, GuiClient>,
+    config: &McpConfig,
+    pump: &mut CancelPump,
+) -> Result<Value, CallError> {
+    let gui = client(clients, &route.session_id)?;
+    let mut request = json!({
+        "op": "plugin_command",
+        "plugin_id": route.plugin_id,
+        "command": route.command_id,
+        "args": arguments,
+    });
+    if let Some(object) = request.as_object_mut() {
+        object.insert("request_id".into(), Value::String(random_id()?));
+    }
+    let validation = validate_execute_request(&request, "plugin_command")?;
+    gui.guard(
+        &config.managed,
+        request.as_object_mut().expect("request object"),
+        pump,
+    )?;
+    let mut response = gui.request(request, 30.0, pump, None)?;
+    if !validation.warnings.is_empty() {
+        if let Some(object) = response.as_object_mut() {
+            object.insert(
+                "warnings".into(),
+                Value::Array(
+                    validation
+                        .warnings
+                        .into_iter()
+                        .map(Value::String)
+                        .collect(),
+                ),
+            );
+        }
+    }
+    shape_execute_response(response, "compact", gui, pump).map_err(CallError::from)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn call_tool_for(
     client_id: &str,
@@ -427,11 +508,27 @@ pub(crate) fn call_tool_for(
     pump: &mut CancelPump,
     mcp_id: Option<&Value>,
 ) -> Result<Value, CallError> {
+    if let Some(route) = crate::catalog::Catalog::shared().route(name) {
+        return execute_generated_plugin_command(route, arguments, clients, config, pump);
+    }
     match name {
         "ocs_sessions" => {
             let launch = arguments["launch_if_none"].as_bool().unwrap_or(true);
             let listed = sessions(launch, config).map_err(CallError::Infra)?;
             refresh_client_states(clients);
+            // Listing sessions is also when declared plugin commands are
+            // (re)discovered for the dynamic tool layer.
+            let mut session_ids: Vec<String> = listed
+                .iter()
+                .filter_map(|session| session["session_id"].as_str().map(str::to_string))
+                .collect();
+            let connected: Vec<String> = clients
+                .keys()
+                .cloned()
+                .filter(|id| !session_ids.contains(id))
+                .collect();
+            session_ids.extend(connected);
+            refresh_dynamic_catalog(clients, pump, &session_ids);
             Ok(Value::Array(listed))
         }
         "ocs_read" => {
@@ -600,11 +697,27 @@ pub(crate) fn call_tool_for(
                     );
                 }
             }
-            if is_batch && detail == "summary" {
-                Ok(summarize_batch_response(response, session_id))
+            let shaped = if is_batch && detail == "summary" {
+                summarize_batch_response(response, session_id)
             } else {
-                shape_execute_response(response, detail, gui, pump).map_err(CallError::from)
+                shape_execute_response(response, detail, gui, pump).map_err(CallError::from)?
+            };
+            if op == "plugin_reload" && shaped["ok"] == true {
+                if let Ok(listed) = sessions(false, config) {
+                    let mut ids: Vec<String> = listed
+                        .iter()
+                        .filter_map(|session| session["session_id"].as_str().map(str::to_string))
+                        .collect();
+                    let connected: Vec<String> = clients
+                        .keys()
+                        .cloned()
+                        .filter(|id| !ids.contains(id))
+                        .collect();
+                    ids.extend(connected);
+                    refresh_dynamic_catalog(clients, pump, &ids);
+                }
             }
+            Ok(shaped)
         }
         "ocs_capture" => {
             let session_id = resolve_intent_session(arguments, clients, config)?;
@@ -1419,5 +1532,118 @@ mod tests {
         }
         trim_batches(&mut clients.get_mut("s1").unwrap().batches);
         assert!(read(&mut clients, &summary["details"]["arguments"]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod dynamic_catalog_tests {
+    use super::*;
+    use crate::bridge::Descriptor;
+    use crate::catalog::Catalog;
+    use crate::protocol::handle_message;
+    use crate::tasks::TaskStore;
+    use crate::testsupport::*;
+    use serial_test::serial;
+    use std::collections::{HashMap, VecDeque};
+    use std::io::{BufRead, BufReader, Write};
+
+    #[test]
+    #[serial]
+    fn generated_plugin_tools_are_listed_routed_and_announced() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (calls_tx, calls_rx) = std::sync::mpsc::channel::<String>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                let reply: &[u8] = if line.contains(r#""plugin_commands""#) {
+                    b"{\"ok\":true,\"commands\":[{\"plugin\":\"test.civil.plugin\",\"id\":\"test.make_point\",\"title\":\"Make Point\",\"kind\":\"HostOp\",\"op\":\"opencad.civil.point\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"}},\"required\":[\"kind\"],\"additionalProperties\":false}}, {\"plugin\":\"test.civil.plugin\",\"id\":\"test.rebuild_surface\",\"title\":\"Rebuild Surface\",\"kind\":\"Recipe\",\"op\":null,\"input_schema\":{\"type\":\"object\",\"properties\":{}}}, {\"plugin\":\"test.civil.plugin\",\"id\":\"test.spawn_dialog\",\"title\":\"Spawn Dialog\",\"kind\":\"Command\",\"op\":null,\"input_schema\":{\"type\":\"object\"}}]}\n"
+                } else if line.contains(r#""plugin_command""#) {
+                    let _ = calls_tx.send(line.clone());
+                    b"{\"ok\":true,\"status\":\"completed\",\"result\":{\"made\":1},\"state\":{\"document_id\":1,\"revision\":3}}\n"
+                } else {
+                    b"{\"ok\":true,\"status\":\"completed\",\"state\":{\"document_id\":1,\"revision\":3}}\n"
+                };
+                if stream.write_all(reply).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut clients: HashMap<String, GuiClient> = HashMap::new();
+        clients.insert(
+            "s1".to_string(),
+            GuiClient {
+                descriptor: Descriptor {
+                    session_id: "s1".into(),
+                    port,
+                    token: "t".into(),
+                    pid: None,
+                },
+                state: json!({"document_id": 1, "revision": 3}),
+                client_id: "test".into(),
+                batches: VecDeque::new(),
+                inflight: HashMap::new(),
+                dismissed: VecDeque::new(),
+                conn: None,
+            },
+        );
+        let mut pump = detached_pump();
+        refresh_dynamic_catalog(&mut clients, &mut pump, &["s1".to_string()]);
+        // The name set changed: exactly one stdio list_changed is queued.
+        let changes: Vec<&Value> = pump
+            .outbox
+            .iter()
+            .filter(|(client, _)| client == "stdio")
+            .map(|(_, notification)| notification)
+            .collect();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0]["method"], "notifications/tools/list_changed");
+
+        let listed = handle_message(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            &mut clients,
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        let tools = listed["result"]["tools"].as_array().unwrap();
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"ocs_cmd_test_civil_plugin_test_make_point"), "{names:?}");
+        assert!(names.contains(&"ocs_cmd_test_civil_plugin_test_rebuild_surface"));
+        assert!(
+            !names.contains(&"ocs_cmd_test_civil_plugin_test_spawn_dialog"),
+            "Command-kind commands are not generated: {names:?}"
+        );
+        assert_eq!(tools.len(), 24, "22 static + 2 generated");
+
+        let called = handle_message(
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ocs_cmd_test_civil_plugin_test_make_point", "arguments": {"kind": "cogo_point"}}}),
+            &mut clients,
+            &mut TaskStore::default(),
+            &mut ResourceStore::default(),
+            &mut detached_pump(),
+        )
+        .unwrap();
+        assert_eq!(
+            called["result"]["structuredContent"]["result"]["made"],
+            1,
+            "{called}"
+        );
+        let sent: Value = serde_json::from_str(&calls_rx.recv().unwrap()).unwrap();
+        assert_eq!(sent["op"], "plugin_command");
+        assert_eq!(sent["plugin_id"], "test.civil.plugin");
+        assert_eq!(sent["command"], "test.make_point");
+        assert_eq!(sent["args"]["kind"], "cogo_point");
+
+        // Leave the shared catalog as found.
+        Catalog::shared().replace_dynamic(Vec::new(), HashMap::new());
+        drop(clients);
+        server.join().unwrap();
     }
 }

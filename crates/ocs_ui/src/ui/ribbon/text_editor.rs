@@ -147,19 +147,23 @@ fn style_gallery<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     for (n, name) in state.styles.iter().enumerate() {
         let face = state.style_faces.get(n).cloned().flatten();
         let annotative = state.style_annotative.get(n).copied().unwrap_or(false);
-        let mut sample = text("AaBb123").size(15).color(iced::Color::BLACK);
+        let mut sample = text(crate::ui::style::textstyle::SHORT_SAMPLE)
+            .size(14)
+            .style(|theme: &iced::Theme| iced::widget::text::Style {
+                color: Some(theme.palette().background.base.text),
+            });
         if let Some(face) = face {
             sample = sample.font(iced::Font::with_family(iced::font::Family::name(&face)));
         }
         let swatch = container(sample)
             .center_x(Length::Fixed(84.0))
             .center_y(Length::Fixed(30.0))
-            .style(|_| container::Style {
-                background: Some(iced::Background::Color(iced::Color::WHITE)),
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(theme.palette().background.weak.color)),
                 border: iced::Border {
                     width: 1.0,
-                    color: iced::Color::from_rgb8(160, 160, 160),
-                    radius: 2.0.into(),
+                    color: theme.palette().background.strong.color,
+                    radius: 4.0.into(),
                 },
                 ..Default::default()
             });

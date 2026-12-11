@@ -294,15 +294,15 @@ pub fn view_window<'a>(
 /// drift from the first.
 fn sample_length(state: &State) -> String {
     with_context(state, || {
-        crate::entities::common::format_length(1.5)
+        crate::entities::common::format_length(2.25)
             + "   "
-            + &crate::entities::common::format_length(33.5)
+            + &crate::entities::common::format_length(18.75)
     })
 }
 
 fn sample_angle(state: &State) -> String {
     with_context(state, || {
-        crate::entities::common::format_angle(std::f64::consts::FRAC_PI_4)
+        crate::entities::common::format_angle(std::f64::consts::FRAC_PI_6)
     })
 }
 

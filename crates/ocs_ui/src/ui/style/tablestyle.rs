@@ -1864,7 +1864,7 @@ fn manage_card<'a>(
             action(
                 Some(crate::ui::icons::TRASH),
                 tr!("table-style-cells", "delete"),
-                user.then(|| cells(TsCellMsg::DeleteAsk))
+                (user && !in_use).then(|| cells(TsCellMsg::DeleteAsk))
             ),
         ]
         .spacing(8),

@@ -1933,7 +1933,7 @@ pub fn ranked_matches_used(
         .collect();
     matches.sort();
     matches.dedup();
-    // Prefix matches rank above mid-string ones, commands above system
+    // An exact match first, prefix matches above mid-string ones, commands above system
     // variables, the most used first, then alphabetical so the order is
     // stable as the user keeps typing.
     let variables = system_variable_set();
@@ -1948,6 +1948,8 @@ pub fn ranked_matches_used(
     };
     matches.sort_by_cached_key(|name| {
         (
+            // The exact name first, whatever ran more (#4714).
+            *name != needle,
             !name.starts_with(&needle),
             variables.contains(name),
             std::cmp::Reverse(runs(name)),

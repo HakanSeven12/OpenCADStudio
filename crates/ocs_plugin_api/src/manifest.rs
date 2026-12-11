@@ -357,7 +357,12 @@
 ///
 /// v62 appends `TextArea`, a text field of several lines, at the control
 /// wire tail (tag 28); a plugin that sends it declares v62.
-pub const API_VERSION: u32 = 62;
+///
+/// v63 appends `column_widths` and `sortable_tables` to `DialogDef` and
+/// `PanelDef`: relative table column widths, and the tables the user sorts
+/// by a header click, for display only. They trail the definition like
+/// `searchable`; a plugin that relies on them declares v63.
+pub const API_VERSION: u32 = 63;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -20,6 +20,7 @@ mod controls;
 mod form_view;
 mod host_pickers;
 mod search_choice;
+mod table_columns;
 mod tabs;
 mod text_area;
 mod tooltips;
@@ -34,6 +35,8 @@ pub(crate) use host_pickers::{
 };
 pub use search_choice::SearchChoices;
 pub(crate) use search_choice::search_field;
+pub use table_columns::{TableSorts, column_width, display_order};
+pub(crate) use table_columns::{header_title, sort_message, sortable};
 pub use text_area::TextAreas;
 pub(crate) use text_area::text_area_field;
 
@@ -62,6 +65,8 @@ pub struct PluginDialogState {
     pub host_pickers: HostPickers,
     /// The editor of each text area (api v62).
     pub text_areas: TextAreas,
+    /// The display sort of each sorted table (api v63).
+    pub table_sorts: TableSorts,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -267,6 +272,7 @@ impl PluginDialogState {
             search_choices,
             host_pickers: HostPickers::default(),
             text_areas,
+            table_sorts: TableSorts::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -716,6 +722,9 @@ impl PluginDialogState {
             search_choices: &self.search_choices,
             host_pickers: &self.host_pickers,
             text_areas: &self.text_areas,
+            table_sorts: &self.table_sorts,
+            column_widths: &self.def.column_widths,
+            sortable_tables: &self.def.sortable_tables,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -765,6 +774,9 @@ pub enum PluginDialogMsg {
     CadColorPick(String, ocs_plugin_api::dialog::CadColor),
     /// The user's typing, cursor move or selection in a text area (api v62).
     TextAreaAction(String, iced::widget::text_editor::Action),
+    /// A header click sorting a table's rows on screen (api v63): table,
+    /// column.
+    TableSort(String, usize),
     /// A press on a table row (API v58): table, row index in the rows the
     /// plugin sent. The application tells a click from a double click.
     TableRowClick(String, usize),
@@ -795,6 +807,8 @@ mod open_state_tests;
 mod row_click_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod search_choice_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod table_columns_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tabs_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -836,6 +850,10 @@ impl PluginDialogState {
             PluginDialogMsg::ColorChange(id, rgb) => {
                 self.color_values.insert(id.clone(), rgb);
                 (id, "change", Some(DialogValue::Color(rgb)))
+            }
+            PluginDialogMsg::TableSort(id, column) => {
+                self.table_sorts.toggle(&id, column);
+                return Ok(None);
             }
             PluginDialogMsg::TextAreaAction(id, action) => {
                 let Some(text) = self.text_areas.perform(&id, action) else {

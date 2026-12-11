@@ -160,6 +160,12 @@ pub struct FormControlView<'a> {
     pub host_pickers: &'a HostPickers,
     /// The editor of each text area (api v62).
     pub text_areas: &'a TextAreas,
+    /// The display sort of each sorted table (api v63).
+    pub table_sorts: &'a TableSorts,
+    /// The relative column widths of each table, by id (api v63).
+    pub column_widths: &'a HashMap<String, Vec<u16>>,
+    /// The tables the user may sort by a header click (api v63).
+    pub sortable_tables: &'a [String],
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -1191,6 +1197,7 @@ impl<'a> FormControlView<'a> {
                 ..
             } => {
                 let kinds = control.table_column_kinds();
+                let (sort, widths, on_sort) = self.table_columns(id);
                 let mut table_col = column![].spacing(6).width(Fill);
 
                 if let Some(lbl) = label {
@@ -1204,24 +1211,21 @@ impl<'a> FormControlView<'a> {
                     .spacing(0)
                     .align_y(iced::Alignment::Center)
                     .width(Fill);
-                for h in headers {
+                for (c_idx, h) in headers.iter().enumerate() {
+                    let title = header_title(text(h).size(11).into(), sort, c_idx);
+                    let header = container(title)
+                        .padding([5, 8])
+                        .width(column_width(widths, c_idx))
+                        .style(|theme: &Theme| container::Style {
+                            border: iced::Border {
+                                color: theme.palette().background.neutral.color.scale_alpha(0.3),
+                                width: 1.0,
+                                radius: 0.0.into(),
+                            },
+                            ..Default::default()
+                        });
                     header_row = header_row.push(crate::ui::kit::tooltip(
-                        container(text(h).size(11))
-                            .padding([5, 8])
-                            .width(Fill)
-                            .style(|theme: &Theme| container::Style {
-                                border: iced::Border {
-                                    color: theme
-                                        .palette()
-                                        .background
-                                        .neutral
-                                        .color
-                                        .scale_alpha(0.3),
-                                    width: 1.0,
-                                    radius: 0.0.into(),
-                                },
-                                ..Default::default()
-                            }),
+                        sortable(header.into(), on_sort(c_idx)),
                         h.as_str(),
                         crate::ui::kit::TipPosition::Bottom,
                     ));
@@ -1253,7 +1257,8 @@ impl<'a> FormControlView<'a> {
                 let mut rows_list = column![].spacing(0).width(Fill);
 
                 if let Some(rows) = current_rows {
-                    for (r_idx, row_cells) in rows.iter().enumerate() {
+                    for (shown, r_idx) in display_order(rows, sort).into_iter().enumerate() {
+                        let row_cells = &rows[r_idx];
                         let mut r_widget = row![]
                             .spacing(0)
                             .align_y(iced::Alignment::Center)
@@ -1348,22 +1353,21 @@ impl<'a> FormControlView<'a> {
                                 table_cell_change(&panel_id, id, r_idx, c_idx),
                                 table_fill_column(&panel_id, id, r_idx, c_idx),
                             );
-                            let cell_container =
-                                container(cell)
-                                    .width(Fill)
-                                    .style(|theme: &Theme| container::Style {
-                                        border: iced::Border {
-                                            color: theme
-                                                .palette()
-                                                .background
-                                                .neutral
-                                                .color
-                                                .scale_alpha(0.2),
-                                            width: 1.0,
-                                            radius: 0.0.into(),
-                                        },
-                                        ..Default::default()
-                                    });
+                            let cell_container = container(cell)
+                                .width(column_width(widths, c_idx))
+                                .style(|theme: &Theme| container::Style {
+                                    border: iced::Border {
+                                        color: theme
+                                            .palette()
+                                            .background
+                                            .neutral
+                                            .color
+                                            .scale_alpha(0.2),
+                                        width: 1.0,
+                                        radius: 0.0.into(),
+                                    },
+                                    ..Default::default()
+                                });
                             r_widget = r_widget.push(cell_container);
                         }
                         if *allow_delete {
@@ -1389,7 +1393,7 @@ impl<'a> FormControlView<'a> {
                         let row_container =
                             container(r_widget).width(Fill).style(move |theme: &Theme| {
                                 let palette = theme.palette();
-                                let bg = if r_idx % 2 == 0 {
+                                let bg = if shown % 2 == 0 {
                                     palette.background.base.color
                                 } else {
                                     palette.background.weak.color

@@ -184,7 +184,7 @@ fn block_action_base_offsets_follow_frames_and_survive_native_rebuilds() {
             assert!(options::set_base(&mut doc, def, action, false, None).unwrap());
             let independent = options::base(&doc, action).unwrap();
             assert_eq!(v(independent.base_point), offset);
-            assert_eq!(v(independent.offset), offset);
+            assert_eq!(v(independent.offset), DVec3::ZERO);
             assert!(options::set_base_offset(&mut doc, def, action, DVec3::ZERO).is_err());
             let independent = instance::evaluate_frame(&doc, a, p.handle, frame)
                 .unwrap()
@@ -599,4 +599,44 @@ fn block_frame_constraints_snap_relative_to_the_updated_base_and_fail_atomically
     assert!(instance::evaluate_frame(&changed, a, p.handle, input)
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn action_pivot_adds_1012_point_to_parameter_base_or_1011_point() {
+    // Native layout (verified against the reference CAD): the 1012 point
+    // (`base_point`) is always added; the origin is the parameter base
+    // point when dependent, otherwise the 1011 point (`offset`). A
+    // dependent action carrying a stale 1011 value (as in SF_DOOR) must
+    // still pivot on the parameter base point.
+    use document::objects::BlockActionWithBasePoint;
+    let base = BlockActionWithBasePoint {
+        offset: Vector3::new(60., 100., 0.),
+        dependent: true,
+        base_point: Vector3::ZERO,
+        ..Default::default()
+    };
+    assert_eq!(
+        options::pivot(&base, DVec3::new(60., 150., 0.)).unwrap(),
+        DVec3::new(60., 150., 0.)
+    );
+    let base = BlockActionWithBasePoint {
+        offset: Vector3::new(60., 100., 0.),
+        dependent: true,
+        base_point: Vector3::new(33., 44., 0.),
+        ..Default::default()
+    };
+    assert_eq!(
+        options::pivot(&base, DVec3::new(60., 150., 0.)).unwrap(),
+        DVec3::new(93., 194., 0.)
+    );
+    let base = BlockActionWithBasePoint {
+        offset: Vector3::new(60., 100., 0.),
+        dependent: false,
+        base_point: Vector3::new(33., 44., 0.),
+        ..Default::default()
+    };
+    assert_eq!(
+        options::pivot(&base, DVec3::new(60., 150., 0.)).unwrap(),
+        DVec3::new(93., 144., 0.)
+    );
 }

@@ -158,15 +158,24 @@ pub fn pivot(
     base: &BlockActionWithBasePoint,
     parameter_base: DVec3,
 ) -> Result<DVec3, &'static str> {
-    let point = if base.dependent {
+    // Native layout: the 1012 point (`base_point`) is always added. The
+    // origin it is added to is the parameter's base point when the action
+    // base point is dependent, otherwise the 1011 point (`offset`), which
+    // dependent actions leave unused.
+    let origin = if base.dependent {
+        parameter_base
+    } else {
         let offset = super::v(base.offset);
         if !offset.is_finite() || offset.z.abs() > 1e-8 {
-            return Err("Specify a finite action base offset in the parameter plane.");
+            return Err("Specify a finite action base point in the parameter plane.");
         }
-        parameter_base + offset
-    } else {
-        DVec3::new(base.base_point.x, base.base_point.y, base.base_point.z)
+        offset
     };
+    let shift = super::v(base.base_point);
+    if !shift.is_finite() || shift.z.abs() > 1e-8 {
+        return Err("Specify a finite action base offset in the parameter plane.");
+    }
+    let point = origin + shift;
     if !point.is_finite() || (point.z - parameter_base.z).abs() > 1e-8 {
         return Err("Specify a finite action base point in the parameter plane.");
     }
@@ -200,7 +209,14 @@ pub fn set_base(
         if !point.is_finite() || (point.z - parameter.base.z).abs() > 1e-8 {
             return Err("Specify a finite action base point in the parameter plane.");
         }
-        updated.base_point = Vector3::new(point.x, point.y, point.z);
+        if dependent {
+            // Pivot is parameter base plus the 1012 point.
+            updated.base_point = super::native(point - parameter.base);
+        } else {
+            // Pivot is the 1011 point plus 1012; keep 1012 so toggling
+            // back to dependent restores the same pivot.
+            updated.offset = super::native(point - super::v(before.base_point));
+        }
     }
     pivot(&updated, parameter.base)?;
     if *before == updated {
@@ -237,7 +253,9 @@ pub fn set_base_offset(
         return Err("Base offsets require a dependent action base point.");
     }
     let mut updated = before.clone();
-    updated.offset = super::native(offset);
+    // The dependent-mode offset from the parameter base point is the
+    // 1012 point in the native layout (see `pivot`).
+    updated.base_point = super::native(offset);
     pivot(&updated, parameter.base)?;
     if *before == updated {
         return Ok(false);

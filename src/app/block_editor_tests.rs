@@ -2108,7 +2108,8 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
     let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
     let base = actions::options::base(&app.tabs[i].scene.session.document, action).unwrap();
     assert!(!base.dependent);
-    assert_eq!(base.base_point, document::types::Vector3::new(2., 3., 0.));
+    assert_eq!(base.offset, document::types::Vector3::new(2., 3., 0.));
+    assert_eq!(base.base_point, document::types::Vector3::ZERO);
     assert!(app.tabs[i]
         .properties
         .sections
@@ -2123,7 +2124,7 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
     assert_eq!(
         actions::options::base(&app.tabs[i].scene.session.document, action)
             .unwrap()
-            .base_point
+            .offset
             .x,
         4.5
     );
@@ -2203,7 +2204,7 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
         assert_eq!(
             actions::options::base(&app.tabs[i].scene.session.document, action)
                 .unwrap()
-                .offset,
+                .base_point,
             offset
         );
         let changed = app.tabs[i].scene.session.document.clone();
@@ -2231,7 +2232,7 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
         let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
         let base = actions::options::base(&app.tabs[i].scene.session.document, action).unwrap();
         assert_eq!(base.base_point, offset);
-        assert_eq!(base.offset, offset);
+        assert_eq!(base.offset, Vector3::ZERO);
         let independent = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_base_offset_x",

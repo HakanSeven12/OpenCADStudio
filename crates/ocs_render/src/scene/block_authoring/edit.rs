@@ -159,10 +159,16 @@ pub fn items(doc: &Document, definition: Handle) -> Vec<Item> {
         if let Some(base) =
             crate::scene::block_actions::options::base(doc, handle).filter(|base| !base.dependent)
         {
-            item.grips.push((Part::Base, base.base_point));
+            // Independent pivot: 1011 point plus the always-added 1012 point.
+            let pivot = Vector3::new(
+                base.offset.x + base.base_point.x,
+                base.offset.y + base.base_point.y,
+                base.offset.z + base.base_point.z,
+            );
+            item.grips.push((Part::Base, pivot));
             item.graphic
                 .lines
-                .push([p.display_location, base.base_point]);
+                .push([p.display_location, pivot]);
         }
         let frame = crate::scene::block_actions::frame_outline(doc, handle);
         if !frame.is_empty() {
@@ -369,11 +375,17 @@ pub fn move_part(
                 DynamicBlockData::FlipAction(p) => p.action.display_location = at,
                 DynamicBlockData::ScaleAction(p) | DynamicBlockData::RotateAction(p) => {
                     if part == Part::Base {
+                        // The grip is the independent pivot (1011 + 1012);
+                        // keep 1012 and move only the 1011 point.
+                        p.action.offset = Vector3::new(
+                            at.x - p.action.base_point.x,
+                            at.y - p.action.base_point.y,
+                            at.z - p.action.base_point.z,
+                        );
                         crate::scene::block_actions::options::pivot(
                             &p.action,
                             glam::DVec3::new(at.x, at.y, at.z),
                         )?;
-                        p.action.base_point = at;
                     } else {
                         p.action.action.display_location = at;
                     }

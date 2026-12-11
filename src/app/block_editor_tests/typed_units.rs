@@ -70,7 +70,7 @@ fn an_action_reads_its_base_point_as_a_length_and_its_overrides_as_a_factor_and_
     )));
     type_into(&mut app, "authoring_action_base_x", "2cm");
     let base = actions::options::base(&app.tabs[i].scene.session.document, scale).unwrap();
-    assert_eq!(base.base_point.x, 20.0);
+    assert_eq!(base.offset.x, 20.0);
 }
 
 #[test]

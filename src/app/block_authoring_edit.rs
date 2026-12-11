@@ -306,12 +306,18 @@ impl OpenCADStudio {
             "authoring_action_base_offset_x" | "authoring_action_base_offset_y"
         );
         let mut point = if editing_offset {
-            DVec3::new(before.offset.x, before.offset.y, before.offset.z)
-        } else {
+            // Dependent offset from the parameter base point (1012 point).
             DVec3::new(
                 before.base_point.x,
                 before.base_point.y,
                 before.base_point.z,
+            )
+        } else {
+            // Independent absolute pivot: 1011 point plus 1012 point.
+            DVec3::new(
+                before.offset.x + before.base_point.x,
+                before.offset.y + before.base_point.y,
+                before.offset.z + before.base_point.z,
             )
         };
         let dependent = if field == "authoring_action_base_dependent" {

@@ -314,7 +314,18 @@ fn margins(piece: &[DVec2], f: &Frontage, s0: f64, frontage: f64, s: &Sizing) ->
     }
     let u = f.dir(s0);
     let n = f.inward(u);
-    let width = chord(piece, f.at(s0) + n * s.frontage_offset, u);
+    // The legs the parcel's frontage turns onto (measured: past a corner
+    // the width is the least of the legs' — a frontage up a side then
+    // along the top, with no depth asked for, cuts at the minimum width).
+    let corners: Vec<f64> = (0..f.walk.len())
+        .map(|k| f.at_len[k])
+        .filter(|l| *l > s0 + 1e-9 && *l < s0 + frontage - 1e-9)
+        .filter(|l| f.dir(*l).angle_to(f.dir(*l - 1e-6)).abs() > 1e-9)
+        .collect();
+    let width = std::iter::once(s0)
+        .chain(corners.iter().copied())
+        .map(|l| chord(piece, f.at(l) + f.inward(f.dir(l)) * s.frontage_offset, f.dir(l)))
+        .fold(f64::INFINITY, f64::min);
     let need = if s.frontage_at_offset { s.min_width.max(s.min_frontage) } else { s.min_width };
     let reach = s.min_width.min(frontage).max(0.0);
     let samples = 16;
@@ -324,7 +335,35 @@ fn margins(piece: &[DVec2], f: &Frontage, s0: f64, frontage: f64, s: &Sizing) ->
         let d = exit(piece, q, n).map_or(0.0, |e| e.distance(q));
         depth = depth.min(d);
     }
-    let mut m = vec![area(piece) - s.min_area, width - need, depth - s.min_depth];
+    // A frontage that turns a corner before the parcel's end (measured on
+    // a 600 x 300 parcel, its frontage up a side from (600, 50) then along
+    // the top, cuts at 90 degrees): no depth is asked for when the minimum
+    // depth is past the first leg's length (251 against 250: the cut comes
+    // at the minimum width); otherwise the depth is also taken from the
+    // frontage point halfway between the end of the minimum width and the
+    // parcel's frontage end, counting the first leg from where the
+    // boundary behind the start leaves its line (W = max(d, 2d - 300 + w),
+    // whatever the start's height and the frontage offset). The rest of
+    // the parcel is measured the same way along its own frontage.
+    if let Some(leg) = corners.first().map(|l| l - s0) {
+        if s.min_depth > leg + 1e-9 {
+            depth = depth.max(s.min_depth);
+        } else {
+            let start = f.at(s0);
+            let behind = piece
+                .iter()
+                .rev()
+                .find(|p| p.distance(start) > 1e-9)
+                .filter(|p| (start - **p).normalize().dot(u) > 1.0 - 1e-9)
+                .map_or(0.0, |p| p.distance(start));
+            let mid = (behind + frontage + s.min_width) / 2.0 - behind;
+            if mid > leg && mid < frontage {
+                let q = f.at(s0 + mid);
+                depth = depth.min(exit(piece, q, n).map_or(0.0, |e| e.distance(q)));
+            }
+        }
+    }
+    let mut m =vec![area(piece) - s.min_area, width - need, depth - s.min_depth];
     if !s.frontage_at_offset {
         m.push(frontage - s.min_frontage);
     }
@@ -386,9 +425,11 @@ fn solve(f: &Frontage, from: Option<Cut>, s: &Sizing, dir_at: &dyn Fn(f64) -> DV
     cut(hi)
 }
 
-/// The rest of the parcel ahead of a cut meets the parameters (measured:
-/// a frontage of 200 cut at 150 keeps the rest of a 600-wide parcel —
-/// the rest's frontage is not asked for).
+/// The rest of the parcel ahead of a cut meets the parameters, the first
+/// cut's as well (measured: a frontage of 200 cut at 150 keeps the rest of
+/// a 600-wide parcel — the rest's frontage is not asked for; up a side and
+/// along the top, minimum width 140 and depth 240, no cut leaves a rest
+/// deep enough, so there is no solution).
 fn remainder_fits(f: &Frontage, c: Cut, s: &Sizing) -> bool {
     let r = rest(f, c);
     let open = Sizing { frontage_at_offset: true, min_frontage: 0.0, use_max_depth: false, ..*s };
@@ -414,7 +455,7 @@ fn slide(f: &Frontage, s: &Sizing, dir_at: &dyn Fn(f64) -> DVec2) -> Vec<(DVec2,
     let mut out = Vec::new();
     let mut from: Option<Cut> = None;
     while let Some(c) = solve(f, from, s, dir_at) {
-        if c.s >= f.len() - 1e-9 || (!out.is_empty() && !remainder_fits(f, c, s)) {
+        if c.s >= f.len() - 1e-9 || !remainder_fits(f, c, s) {
             break;
         }
         out.push((f.at(c.s), f.at(c.u)));
@@ -524,5 +565,18 @@ mod tests {
         let s = Sizing { min_width: 100.0, min_depth: 50.0, ..clean };
         let cuts = slide_lines(&f, std::f64::consts::FRAC_PI_2, &s);
         assert!((cuts[0].0 - DVec2::new(0.0, 150.0)).length() < 1e-6 && (cuts[0].1 - DVec2::new(600.0, 150.0)).length() < 1e-6, "{cuts:?}");
+    }
+
+    /// Measured: from (600, 50) up the side and along the top, cuts at 90
+    /// degrees, minimum width w and depth d — the first parcel's width.
+    #[test]
+    fn a_frontage_round_a_corner_takes_the_measured_widths() {
+        let ring = rect();
+        let f = Frontage::along(&ring, DVec2::new(600.0, 50.0), DVec2::new(0.0, 0.0), Some(DVec2::new(630.0, 200.0))).unwrap();
+        let clean = Sizing { min_area: 1.0, min_frontage: 10.0, frontage_offset: 50.0, use_max_depth: false, automatic: false, ..Sizing::default() };
+        for (w, d, want) in [(140.0, 150.0, Some(150.0)), (140.0, 175.0, Some(190.0)), (140.0, 220.0, Some(280.0)), (70.0, 249.0, Some(268.0)), (180.0, 200.0, Some(280.0)), (70.0, 251.0, Some(70.0)), (140.0, 240.0, None), (220.0, 200.0, None)] {
+            let cuts = slide_lines(&f, std::f64::consts::FRAC_PI_2, &Sizing { min_width: w, min_depth: d, ..clean });
+            assert_eq!(cuts.first().map(|c| ((600.0 - c.0.x) * 1e3).round() / 1e3), want, "w {w} d {d}: {cuts:?}");
+        }
     }
 }

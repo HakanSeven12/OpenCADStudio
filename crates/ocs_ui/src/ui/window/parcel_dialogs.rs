@@ -1276,12 +1276,11 @@ fn summary_page<'a>(state: &'a StyleEditWindow, d: &'a StyleDesign) -> (Element<
         // marker in a circle at 0.03 absolute units).
         Some(m) => {
             let pdmode = u32::from(m.custom) | if m.circle { 32 } else { 0 } | if m.square { 64 } else { 0 };
-            // The stored size in drawing units, cut to three places
-            // (measured: the drawing scale size 0.0025, shown 2.50mm on the
-            // Marker page, reads 0.002 here; 0.03 reads 0.030).
-            // ponytail: one sample tells cutting from half-even apart; recheck on a size like 0.0035.
+            // The stored size in drawing units to three places, halves to
+            // even (measured: 0.0025 reads 0.002, 0.0039 and 0.0045 read
+            // 0.004, 0.03 reads 0.030).
             let mm = m.size.trim().ends_with("mm");
-            let size = m.size.trim().trim_end_matches("mm").trim().parse::<f64>().map_or_else(|_| m.size.clone(), |v| format!("{:.3}", ((if mm { v / 1000.0 } else { v }) * 1000.0 + 1e-9).floor() / 1000.0));
+            let size = m.size.trim().trim_end_matches("mm").trim().parse::<f64>().map_or_else(|_| m.size.clone(), |v| format!("{:.3}", ((if mm { v / 1000.0 } else { v }) * 1000.0).round_ties_even() / 1000.0));
             let fixed = m.fixed.iter().map(|v| v.trim().parse::<f64>().map_or_else(|_| v.clone(), |v| format!("{v:.4}{}", m.unit))).collect::<Vec<_>>().join(",");
             groups.push((
                 "Marker",

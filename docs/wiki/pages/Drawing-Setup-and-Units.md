@@ -26,6 +26,8 @@ A drawing's geometry is just numbers. Three separate settings decide what those 
 
 **Precision** (`LUPREC`, `AUPREC`) sets how many decimals (or how fine a fraction) are shown.
 
+The command line uses these settings too: prompt defaults and the values that `ID`, `DIST`, `LIST` and `DBLIST` show.
+
 **Angle direction.** `ANGBASE` sets where 0° points (east by default) and `ANGDIR` whether angles count counter-clockwise (default) or clockwise. Survey drawings often use north as 0° and clockwise angles.
 
 Whatever format is set, you can type values in it: `5'-6 1/2"` in architectural units, `N45d20'6"E` as a bearing. Unit names and arithmetic work too (`2m + 45cm`); see [Typing numbers](Precision-Drawing#typing-numbers).

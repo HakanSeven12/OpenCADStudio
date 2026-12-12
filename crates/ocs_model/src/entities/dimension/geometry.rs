@@ -1560,11 +1560,13 @@ pub fn map_wire_ocs_to_wcs(wire: &mut WireModel, normal: Vector3) {
 
     let geom = wire.geom_mut();
     map_split(&mut geom.points, geom.points_low.dense_mut());
-    if let Some(surfaces) = geom.surfaces.as_deref_mut() {
-        map_split(&mut surfaces.fill_tris, &mut surfaces.fill_tris_low);
-        map_split(&mut surfaces.pick_tris, &mut surfaces.pick_tris_low);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        map_split(&mut extras.fill_tris, &mut extras.fill_tris_low);
+        map_split(&mut extras.pick_tris, &mut extras.pick_tris_low);
+        if !extras.text_verts.is_empty() {
+            extras.text_verts = crate::display::wire_model::map_text_verts(&extras.text_verts, map);
+        }
     }
-    geom.text_verts = crate::display::wire_model::map_text_verts(&geom.text_verts, map);
     // OCS→WCS is rigid: unit height scale, no in-plane rotation change.
     wire.map_searchable_runs(
         &|p| {

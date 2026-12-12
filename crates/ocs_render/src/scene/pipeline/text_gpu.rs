@@ -613,7 +613,7 @@ pub fn upload_block_vertex_refs(
             .collect()
     };
     for wire in text_wires {
-        let Some(instance) = wire.render_instance else {
+        let Some(instance) = wire.render_instance.as_deref().copied() else {
             continue;
         };
         let slot = *slots.entry(instance.source_id).or_insert_with(|| {
@@ -631,7 +631,7 @@ pub fn upload_block_vertex_refs(
         let Some(&source) = group.first() else {
             continue;
         };
-        let Some(base) = source.render_instance else {
+        let Some(base) = source.render_instance.as_deref().copied() else {
             continue;
         };
         let vertices: Vec<TextVertex> = if let Some(tint) = tint {
@@ -659,7 +659,7 @@ pub fn upload_block_vertex_refs(
         let instances: Vec<BlockTextInstance> = group
             .iter()
             .filter_map(|wire| {
-                let instance = wire.render_instance?;
+                let instance = wire.render_instance.as_deref().copied()?;
                 let delta = [
                     instance.translation[0] - base.translation[0],
                     instance.translation[1] - base.translation[1],

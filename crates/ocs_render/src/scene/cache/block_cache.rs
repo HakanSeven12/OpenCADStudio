@@ -2089,7 +2089,7 @@ fn tessellate_sub_local(
         // An MLINE element is the line it explodes to, resolved in this
         // viewport: its colour (like its linetype) inherits from the INSERT when
         // ByBlock, and from the INSERT's layer when ByLayer on layer 0.
-        let element = match (sub, wire.element_color, wire.element_linetype.as_deref()) {
+        let element = match (sub, geom.element_color, geom.element_linetype.as_deref()) {
             (EntityType::MLine(mline), Some(color), Some(linetype)) => Some((
                 color,
                 crate::scene::mline_style::element_style(doc, mline, color, linetype, viewport),
@@ -2119,7 +2119,7 @@ fn tessellate_sub_local(
         // An MLINE's linetypes are its elements': ByBlock and a layer-0 ByLayer
         // inherit from the INSERT, anything else is the element's own.
         let (lt_is_byblock, lt_l0, own_complex, complex_walk) =
-            match wire.element_linetype.as_deref() {
+            match geom.element_linetype.as_deref() {
                 Some(element) => {
                     let byblock = element.eq_ignore_ascii_case("byblock");
                     let bylayer = element.is_empty() || element.eq_ignore_ascii_case("bylayer");
@@ -2152,30 +2152,30 @@ fn tessellate_sub_local(
                 }
                 None => (lt_is_byblock, lt_l0, own_complex.clone(), complex_walk),
             };
-        let surfaces = geom.surfaces.map(|surfaces| *surfaces).unwrap_or_default();
+        let extras = geom.extras.map(|extras| *extras).unwrap_or_default();
         result.push(LocalWire {
             plot_member: (!doc.header.plotstyle_mode).then_some(sub.common().handle),
             points: geom.points,
             points_low: geom.points_low.into_dense(),
             is_point: matches!(sub, EntityType::Point(_)),
             point_marker: wire.point_marker.as_deref().copied(),
-            text_verts: geom.text_verts,
+            text_verts: extras.text_verts,
             text_by_layer: if on_l0 {
-                geom.text_by_layer
+                extras.text_by_layer
             } else {
                 Vec::new()
             },
-            searchable_text: geom.searchable_text,
+            searchable_text: extras.searchable_text,
             key_vertices: geom.key_vertices,
             snap_pts: geom.snap_pts,
             tangent_geoms: geom.tangent_geoms,
-            fill_tris: surfaces.fill_tris,
-            fill_tris_low: surfaces.fill_tris_low,
+            fill_tris: extras.fill_tris,
+            fill_tris_low: extras.fill_tris_low,
             fill_is_3d: wire.fill_is_3d,
             fill_is_2d_solid: wire.fill_is_2d_solid,
-            solid_normal: wire.solid_normal,
-            pick_tris: surfaces.pick_tris,
-            pick_tris_low: surfaces.pick_tris_low,
+            solid_normal: extras.solid_normal,
+            pick_tris: extras.pick_tris,
+            pick_tris_low: extras.pick_tris_low,
             color: wire_color,
             layer_locked,
             contrast_bg,
@@ -2185,9 +2185,9 @@ fn tessellate_sub_local(
             pattern_length: wire_pattern_length,
             pattern: wire_pattern,
             line_weight_px: lw_px,
-            pattern_stations: geom.pattern_stations,
+            pattern_stations: extras.pattern_stations,
             world_width: wire.world_width,
-            taper_widths: geom.taper_widths,
+            taper_widths: extras.taper_widths,
             plinegen: wire.plinegen,
             snap_only: wire.snap_only,
             region_boundary_click: wire.region_boundary_click,
@@ -2595,10 +2595,10 @@ pub fn expand_insert_with_defn(
         let translation = transform_translation(&xform);
         for wire in &mut wires {
             if !is_standalone_analytical_curve(wire) && wire.render_instance.is_none() {
-                wire.render_instance = Some(crate::display::instance_model::RenderInstance {
+                wire.render_instance = Some(Box::new(crate::display::instance_model::RenderInstance {
                     source_id: crate::display::instance_model::next_source_id(),
                     translation,
-                });
+                }));
             }
         }
         let cached = Arc::new(CachedExpansion::new(translation, &wires));
@@ -3185,16 +3185,15 @@ impl Batches {
                     plot_visible: b.plot_visible,
                     fill_is_3d: b.fill_is_3d,
                     fill_is_2d_solid: b.fill_is_2d_solid,
-                    solid_normal: b.solid_normal,
                     render_instance: None,
                     stub: None,
                     dash_from_start: false,
-                    element_linetype: None,
-                    element_color: None,
                     dash_closure: b.dash_closure,
                     name: name.to_string().into(),
                     effective_layer: b.effective_layer,
-                    block_member: b.plot_member,
+                    block_member: b
+                        .plot_member
+                        .and_then(|h| std::num::NonZeroU64::new(h.value())),
                     color,
                     selected,
                     pattern_length: b.pattern_length,
@@ -3204,24 +3203,24 @@ impl Batches {
                     aabb,
                     plinegen: b.plinegen,
                     geom: std::sync::Arc::new(crate::scene::WireGeom {
-                        taper_widths: b.taper_widths,
-                        pattern_stations: b.pattern_stations,
-                        text_verts: b.text_verts,
-                        searchable_text: b.searchable_text,
                         points: b.points,
                         points_low: b.points_low.into(),
                         snap_pts: b.snap_pts,
                         tangent_geoms: b.tangent_geoms,
                         key_vertices: b.key_vertices,
-                        surfaces: crate::display::wire_model::WireSurfaces {
+                        extras: crate::display::wire_model::WireExtras {
+                            taper_widths: b.taper_widths,
+                            pattern_stations: b.pattern_stations,
+                            text_verts: b.text_verts,
+                            searchable_text: b.searchable_text,
                             pick_tris: b.pick_tris,
                             pick_tris_low: b.pick_tris_low,
                             fill_tris: b.fill_tris,
                             fill_tris_low: b.fill_tris_low,
+                            solid_normal: b.solid_normal,
                             ..Default::default()
                         }
                         .into_optional(),
-                        ..crate::scene::WireGeom::default()
                     }),
                 }
             })
@@ -3534,11 +3533,11 @@ fn expand_defn(
                         for wire in &mut wires {
                             if !is_standalone_analytical_curve(wire) {
                                 wire.render_instance =
-                                    Some(crate::display::instance_model::RenderInstance {
+                                    Some(Box::new(crate::display::instance_model::RenderInstance {
                                         source_id:
                                             crate::display::instance_model::next_source_id(),
                                         translation,
-                                    });
+                                    }));
                             }
                         }
                         out.extra_wires.extend(wires.iter().cloned());
@@ -3598,12 +3597,12 @@ fn expand_defn(
                                     && wire.render_instance.is_none()
                                 {
                                     wire.render_instance =
-                                        Some(crate::display::instance_model::RenderInstance {
+                                        Some(Box::new(crate::display::instance_model::RenderInstance {
                                             source_id:
                                                 crate::display::instance_model::next_source_id(
                                                 ),
                                             translation,
-                                        });
+                                        }));
                                 }
                             }
                             out.extra_wires.extend(wires.iter().cloned());
@@ -3936,12 +3935,13 @@ fn emit_complex_walk(
     for wire in walked {
         let mut piece = plain.clone();
         let geom = std::sync::Arc::unwrap_or_clone(wire.geom);
+        let extras = geom.extras.map(|e| *e).unwrap_or_default();
         piece.points = geom.points;
         piece.points_low = geom.points_low.into_dense();
         piece.world_width = wire.world_width;
-        piece.taper_widths = geom.taper_widths;
-        piece.text_verts = geom.text_verts;
-        piece.searchable_text = geom.searchable_text;
+        piece.taper_widths = extras.taper_widths;
+        piece.text_verts = extras.text_verts;
+        piece.searchable_text = extras.searchable_text;
         emit_wire(&piece, &identity, ctx, out, d_range, None);
     }
 }
@@ -4518,13 +4518,14 @@ fn emit_wire(
                     plot_visible: lw.plot_visible,
                     fill_is_3d: false,
                     fill_is_2d_solid: false,
-                    solid_normal: None,
                     render_instance: None,
                     dash_from_start: false,
                     dash_closure: lw.dash_closure,
                     name: String::new().into(),
                     effective_layer: Some(Arc::clone(&effective_layer)),
-                    block_member: lw.plot_member,
+                    block_member: lw
+                        .plot_member
+                        .and_then(|h| std::num::NonZeroU64::new(h.value())),
                     color,
                     selected: ctx.selected,
                     pattern_length: final_pat_len,
@@ -4534,15 +4535,16 @@ fn emit_wire(
                     aabb,
                     plinegen: lw.plinegen,
                     geom: std::sync::Arc::new(crate::scene::WireGeom {
-                        taper_widths: final_taper_widths,
-                        pattern_stations: Vec::new(),
-                        text_verts: Vec::new(),
                         points,
                         points_low: points_low.into(),
                         snap_pts,
                         tangent_geoms: tangents,
                         key_vertices,
-                        ..crate::scene::WireGeom::default()
+                        extras: crate::display::wire_model::WireExtras {
+                            taper_widths: final_taper_widths,
+                            ..Default::default()
+                        }
+                        .into_optional(),
                     }),
                     ..Default::default()
                 };

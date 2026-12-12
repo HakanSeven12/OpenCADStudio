@@ -1937,7 +1937,7 @@ fn append_pdf_page(
             let style_key = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
                     crate::scene::Scene::handle_from_wire_name(&wire.name)
-                        .map(|handle| (handle, wire.block_member))
+                        .map(|handle| (handle, wire.block_member_handle()))
                 }
                 DrawItem::Hatch(hatch) => hatch.entity.map(|handle| (handle, None)),
                 DrawItem::Image(_) => None,
@@ -2916,7 +2916,7 @@ fn emit_wire_fills(
                     entity: None,
                     effective_layer: wire.effective_layer.clone(),
                     pattern_origin: None,
-                    render_instance: wire.render_instance,
+                    render_instance: wire.render_instance.as_deref().copied(),
                     world_origin: [0.0, 0.0],
                     boundary: std::sync::Arc::new(boundary),
                     boundary_wcs: None,
@@ -5388,8 +5388,12 @@ mod tests {
         PlotWire {
             wire: WireModel {
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    text_verts: verts,
-                    ..crate::scene::WireGeom::default()
+                    extras: crate::scene::model::wire_model::WireExtras {
+                        text_verts: verts,
+                        ..Default::default()
+                    }
+                    .into_optional(),
+                    ..Default::default()
                 }),
                 ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
             },
@@ -5401,8 +5405,12 @@ mod tests {
     fn glyph_draw_ops(verts: &[crate::scene::pipeline::text_gpu::TextVertex]) -> usize {
         let wire = WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                text_verts: verts.to_vec(),
-                ..crate::scene::WireGeom::default()
+                extras: crate::scene::model::wire_model::WireExtras {
+                    text_verts: verts.to_vec(),
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
             }),
             ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
         };
@@ -5428,9 +5436,7 @@ mod tests {
     // and not a panic.
     #[test]
     fn every_glyph_quad_is_drawn_and_a_partial_trailing_quad_is_ignored() {
-        let verts =
-            std::sync::Arc::unwrap_or_clone(text_wire("HELLO", [20.0, 20.0, 0.0]).wire.geom)
-                .text_verts;
+        let verts = text_wire("HELLO", [20.0, 20.0, 0.0]).wire.text_verts.clone();
         assert_eq!(verts.len() % 6, 0);
         let per_quad: Vec<usize> = verts.chunks(6).map(glyph_draw_ops).collect();
         assert_eq!(per_quad.len(), 5, "one quad per glyph");
@@ -5471,17 +5477,21 @@ mod tests {
         PlotWire {
             wire: WireModel {
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    searchable_text: vec![SearchableTextRun {
-                        text: text.to_string(),
-                        origin,
-                        height: 10.0,
-                        rotation: 0.0,
-                        color: [0.0, 0.0, 0.0, 1.0],
-                        bold: false,
-                        font: "txt".into(),
-                        adv_width: 10.0 * text.chars().count().max(1) as f32,
-                    }],
-                    ..crate::scene::WireGeom::default()
+                    extras: crate::scene::model::wire_model::WireExtras {
+                        searchable_text: vec![SearchableTextRun {
+                            text: text.to_string(),
+                            origin,
+                            height: 10.0,
+                            rotation: 0.0,
+                            color: [0.0, 0.0, 0.0, 1.0],
+                            bold: false,
+                            font: "txt".into(),
+                            adv_width: 10.0 * text.chars().count().max(1) as f32,
+                        }],
+                        ..Default::default()
+                    }
+                    .into_optional(),
+                    ..Default::default()
                 }),
                 ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
             },
@@ -5540,10 +5550,8 @@ mod tests {
             let mut outline_only = text_wire("HELLO", [20.0, 20.0, 0.0]);
             outline_only.wire.searchable_text.clear();
             let mut searchable = text_wire("HELLO", [20.0, 20.0, 0.0]);
-            searchable.wire.searchable_text = std::sync::Arc::unwrap_or_clone(
-                searchable_wire("HELLO", [20.0, 20.0, 0.0]).wire.geom,
-            )
-            .searchable_text;
+            searchable.wire.searchable_text =
+                searchable_wire("HELLO", [20.0, 20.0, 0.0]).wire.searchable_text.clone();
 
             // Outlines are never suppressed: both wires keep their glyph quads.
             assert!(
@@ -6084,8 +6092,12 @@ mod tests {
                 let wire = PlotWire {
                     wire: WireModel {
                         geom: std::sync::Arc::new(crate::scene::WireGeom {
-                            text_verts: verts,
-                            ..crate::scene::WireGeom::default()
+                            extras: crate::scene::model::wire_model::WireExtras {
+                                text_verts: verts,
+                                ..Default::default()
+                            }
+                            .into_optional(),
+                            ..Default::default()
                         }),
                         ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
                     },
@@ -6165,17 +6177,21 @@ mod tests {
         fill_wire.color = pale_teal;
         fill_wire.fill_tris = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]];
         fill_wire.geom = std::sync::Arc::new(crate::scene::WireGeom {
-            searchable_text: vec![crate::scene::model::wire_model::SearchableTextRun {
-                text: "TINT".to_string(),
-                origin: [5.0, 5.0, 0.0],
-                height: 3.0,
-                rotation: 0.0,
-                color: pale_teal,
-                bold: false,
-                font: "Helvetica".to_string(),
-                adv_width: 10.0,
-            }],
-            ..crate::scene::WireGeom::default()
+            extras: crate::scene::model::wire_model::WireExtras {
+                searchable_text: vec![crate::scene::model::wire_model::SearchableTextRun {
+                    text: "TINT".to_string(),
+                    origin: [5.0, 5.0, 0.0],
+                    height: 3.0,
+                    rotation: 0.0,
+                    color: pale_teal,
+                    bold: false,
+                    font: "Helvetica".to_string(),
+                    adv_width: 10.0,
+                }],
+                ..Default::default()
+            }
+            .into_optional(),
+            ..Default::default()
         });
         let pages = [test_page(vec![PlotWire {
             wire: fill_wire,

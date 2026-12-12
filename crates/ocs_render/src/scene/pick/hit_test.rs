@@ -4014,7 +4014,11 @@ mod behind_eye_tests {
         let make_text_wire = |name: &str, quads: Vec<[TextVertex; 6]>| WireModel {
             name: name.to_string().into(),
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                text_verts: quads.into_iter().flatten().collect(),
+                extras: crate::display::wire_model::WireExtras {
+                    text_verts: quads.into_iter().flatten().collect(),
+                    ..Default::default()
+                }
+                .into_optional(),
                 ..Default::default()
             }),
             ..Default::default()

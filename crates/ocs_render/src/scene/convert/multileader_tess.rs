@@ -116,9 +116,9 @@ fn lift_wire_to_world(w: &mut crate::display::wire_model::WireModel, origin: [f6
         *low = lo;
     };
     let geom = w.geom_mut();
-    if let Some(surfaces) = geom.surfaces.as_deref_mut() {
-        lift(&mut surfaces.fill_tris, &mut surfaces.fill_tris_low);
-        lift(&mut surfaces.pick_tris, &mut surfaces.pick_tris_low);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        lift(&mut extras.fill_tris, &mut extras.fill_tris_low);
+        lift(&mut extras.pick_tris, &mut extras.pick_tris_low);
     }
     let offset = DVec3::from_array(origin);
     for (p, _) in &mut w.snap_pts {
@@ -129,9 +129,11 @@ fn lift_wire_to_world(w: &mut crate::display::wire_model::WireModel, origin: [f6
             v[k] += origin[k];
         }
     }
-    for run in &mut w.searchable_text {
-        for k in 0..3 {
-            run.origin[k] += origin[k];
+    if !w.searchable_text.is_empty() {
+        for run in &mut w.searchable_text {
+            for k in 0..3 {
+                run.origin[k] += origin[k];
+            }
         }
     }
     for tangent in &mut w.tangent_geoms {
@@ -497,7 +499,6 @@ impl MultiLeaderFrameTess for MultiLeader {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: name.clone().into(),
@@ -510,9 +511,6 @@ impl MultiLeaderFrameTess for MultiLeader {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points,
                 points_low: Default::default(),
                 snap_pts,
@@ -523,12 +521,11 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // low half as all-zero, so it draws at f32 precision (sub-metre
                 // error at UTM scale) — not a crash. Follow-up: double-single-split
                 // via points_to_ds to match emit_wire's paired fill path.
-                surfaces: crate::display::wire_model::WireSurfaces {
+                extras: crate::display::wire_model::WireExtras {
                     fill_tris: arrow_fill,
                     ..Default::default()
                 }
                 .into_optional(),
-                ..crate::display::wire_model::WireGeom::default()
             }),
             ..Default::default()
         });
@@ -1022,12 +1019,9 @@ impl MultiLeaderFrameTess for MultiLeader {
                         plot_visible: true,
                         fill_is_3d: false,
                         fill_is_2d_solid: false,
-                        solid_normal: None,
                         render_instance: None,
                         stub: None,
                         dash_from_start: false,
-                        element_linetype: None,
-                        element_color: None,
                         dash_closure: Default::default(),
                         name: name.clone().into(),
                         effective_layer: None,
@@ -1041,11 +1035,6 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            taper_widths: Vec::new(),
-                            pattern_stations: Vec::new(),
-                            text_verts: sdf_verts,
-                            text_by_layer: sdf_by_layer,
-                            searchable_text: searchable,
                             points: deco_pts,
                             points_low: Default::default(),
                             snap_pts: vec![(
@@ -1054,12 +1043,14 @@ impl MultiLeaderFrameTess for MultiLeader {
                             )],
                             tangent_geoms: vec![],
                             key_vertices: vec![],
-                            surfaces: crate::display::wire_model::WireSurfaces {
+                            extras: crate::display::wire_model::WireExtras {
+                                text_verts: sdf_verts,
+                                text_by_layer: sdf_by_layer,
+                                searchable_text: searchable,
                                 fill_tris: deco_fill,
                                 ..Default::default()
                             }
                             .into_optional(),
-                            ..crate::display::wire_model::WireGeom::default()
                         }),
                     });
                 }
@@ -1081,13 +1072,13 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             points,
-                            strokes_by_layer: by_layer,
-                            surfaces: crate::display::wire_model::WireSurfaces {
+                            extras: crate::display::wire_model::WireExtras {
+                                strokes_by_layer: by_layer,
                                 fill_tris,
                                 ..Default::default()
                             }
                             .into_optional(),
-                            ..crate::display::wire_model::WireGeom::default()
+                            ..Default::default()
                         }),
                         ..WireModel::default()
                     });
@@ -1169,7 +1160,6 @@ impl MultiLeaderFrameTess for MultiLeader {
                     plot_visible: true,
                     fill_is_3d: false,
                     fill_is_2d_solid: false,
-                    solid_normal: None,
                     render_instance: None,
                     dash_from_start: false,
                     name: name.clone().into(),
@@ -1182,15 +1172,12 @@ impl MultiLeaderFrameTess for MultiLeader {
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        taper_widths: Vec::new(),
-                        pattern_stations: Vec::new(),
-                        text_verts: Vec::new(),
                         points: pts,
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
                         key_vertices: vec![],
-                        ..crate::display::wire_model::WireGeom::default()
+                        extras: None,
                     }),
                     ..Default::default()
                 });
@@ -1268,7 +1255,6 @@ impl MultiLeaderFrameTess for MultiLeader {
                         plot_visible: true,
                         fill_is_3d: false,
                         fill_is_2d_solid: false,
-                        solid_normal: None,
                         render_instance: None,
                         dash_from_start: false,
                         name: name.clone().into(),
@@ -1281,20 +1267,16 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            taper_widths: Vec::new(),
-                            pattern_stations: Vec::new(),
-                            text_verts: Vec::new(),
                             points: vec![],
                             points_low: Default::default(),
                             snap_pts: vec![],
                             tangent_geoms: vec![],
                             key_vertices: vec![],
-                            surfaces: crate::display::wire_model::WireSurfaces {
+                            extras: crate::display::wire_model::WireExtras {
                                 fill_tris,
                                 ..Default::default()
                             }
                             .into_optional(),
-                            ..crate::display::wire_model::WireGeom::default()
                         }),
                         ..Default::default()
                     });
@@ -1319,7 +1301,6 @@ impl MultiLeaderFrameTess for MultiLeader {
                         plot_visible: true,
                         fill_is_3d: false,
                         fill_is_2d_solid: false,
-                        solid_normal: None,
                         render_instance: None,
                         dash_from_start: false,
                         name: name.into(),
@@ -1332,15 +1313,12 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            taper_widths: Vec::new(),
-                            pattern_stations: Vec::new(),
-                            text_verts: Vec::new(),
                             points: frame_points,
                             points_low: Default::default(),
                             snap_pts: vec![],
                             tangent_geoms: vec![],
                             key_vertices: vec![],
-                            ..crate::display::wire_model::WireGeom::default()
+                            extras: None,
                         }),
                         ..Default::default()
                     });

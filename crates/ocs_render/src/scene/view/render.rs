@@ -2810,7 +2810,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
             }
         }
         w.render_instance.is_some().hash(h);
-        if let Some(instance) = w.render_instance {
+        if let Some(instance) = w.render_instance.as_deref().copied() {
             instance.source_id.hash(h);
             instance.translation.map(f64::to_bits).hash(h);
         }
@@ -4624,15 +4624,19 @@ impl Scene {
                         .get(wire.aci as usize)
                         .is_some_and(|entry| (65..=72).contains(&entry.fill_style))
                 {
-                    wire.fill_tris.clear();
-                    wire.fill_tris_low.clear();
+                    if !wire.fill_tris.is_empty() || !wire.fill_tris_low.is_empty() {
+                        wire.fill_tris.clear();
+                        wire.fill_tris_low.clear();
+                    }
                 }
                 if let Some(mm) = style.resolve_lineweight(wire.aci) {
                     wire.line_weight_px = mm * MM_TO_PX;
                 }
                 let aci = wire.aci;
-                for vertex in &mut wire.text_verts {
-                    self.apply_display_plot_style(&mut vertex.color, aci, &style);
+                if !wire.text_verts.is_empty() {
+                    for vertex in &mut wire.text_verts {
+                        self.apply_display_plot_style(&mut vertex.color, aci, &style);
+                    }
                 }
             }
         }
@@ -4764,7 +4768,7 @@ impl Scene {
                     entity: None,
                     effective_layer: wire.effective_layer.clone(),
                     pattern_origin: None,
-                    render_instance: wire.render_instance,
+                    render_instance: wire.render_instance.as_deref().copied(),
                     world_origin: [0.0, 0.0],
                     boundary: Arc::new(boundary),
                     boundary_wcs: None,
@@ -7348,10 +7352,10 @@ mod layer0_inherit_tests {
         let points = vec![[0.0; 3], [1.0, 0.0, 0.0]];
         let mut copy = WireModel::solid("1".into(), points, magenta, false);
         copy.aci = 6;
-        copy.render_instance = Some(RenderInstance {
+        copy.render_instance = Some(Box::new(RenderInstance {
             source_id: 1,
             translation: [0.0; 3],
-        });
+        }));
         let mut stub = stub_wire(
             Arc::new(vec![copy]),
             [0.0, 0.0, 1.0, 0.0],
@@ -7768,10 +7772,10 @@ fn moved_edge_outline(
         .or_insert_with(|| {
             let points = placed_edge_points(&detail.edges(set, level), None);
             let mut outline = edge_outline(name.to_string(), points, tint, selected);
-            outline.render_instance = Some(crate::scene::model::instance_model::RenderInstance {
+            outline.render_instance = Some(Box::new(crate::scene::model::instance_model::RenderInstance {
                 source_id: crate::scene::model::instance_model::next_source_id(),
                 translation: [0.0; 3],
-            });
+            }));
             Arc::new(vec![outline])
         });
     let mut stub = WireModel::solid_f64(name.to_string(), Vec::new(), tint, selected);

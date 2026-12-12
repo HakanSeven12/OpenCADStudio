@@ -552,6 +552,7 @@ async fn load_web_bytes(
         fix_dxf_attribute_insertion(&mut doc);
     }
     fix_viewport_status_flags(&mut doc);
+    fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     fix_current_style_names(&mut doc);
     crate::entities::field::local_header_dates(&mut doc);

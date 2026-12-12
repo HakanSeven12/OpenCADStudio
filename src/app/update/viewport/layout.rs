@@ -439,6 +439,12 @@ impl OpenCADStudio {
             scene.copy_layout_page_from(&template, &source, &name);
             let handles = crate::scene::layout::paper_entities_of(&template, &source);
             let (entities, deps) = crate::app::copy_to_clipboard_kernel(&template, &handles);
+            if deps.keeps_annotation_scales() {
+                // The paste matches those scales by name and adds the ones
+                // this drawing lacks: one that owns none gets its standard
+                // set first, as for the sheet's scale.
+                scene.ensure_real_scale_list();
+            }
             let (pasted, map) = crate::app::paste_entities_kernel(
                 &mut scene.session.document,
                 &entities,

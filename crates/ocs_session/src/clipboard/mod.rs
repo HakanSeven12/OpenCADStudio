@@ -140,6 +140,14 @@ impl ClipboardDeps {
         Self::capture_layers(doc, entities, true)
     }
 
+    /// Whether the copied objects keep annotation scales: a paste matches
+    /// each by name in the drawing it lands in, and adds the ones it lacks.
+    pub fn keeps_annotation_scales(&self) -> bool {
+        self.ext_objects
+            .iter()
+            .any(|capture| !capture.annotation_scales.is_empty())
+    }
+
     fn capture_layers(
         doc: &document::Document,
         entities: &[document::EntityType],
@@ -460,21 +468,32 @@ impl ClipboardDeps {
             if objects.is_empty() {
                 return;
             }
-            let mut annotation_scales = Vec::new();
+            // The scales the graph points at, which a paste matches by name:
+            // a context's own, and one a record names (a viewport keeps its
+            // annotation scale in one).
+            let mut annotation_scales: Vec<(document::Handle, document::objects::Scale)> =
+                Vec::new();
             for (_, object) in &objects {
-                let document::objects::ObjectType::ObjectContextData(context) = object else {
-                    continue;
+                let pointed: Vec<document::Handle> = match object {
+                    document::objects::ObjectType::ObjectContextData(context) => {
+                        vec![context.scale]
+                    }
+                    document::objects::ObjectType::XRecord(record) => record
+                        .entries
+                        .iter()
+                        .filter_map(|entry| entry.value.as_handle())
+                        .collect(),
+                    _ => continue,
                 };
-                if annotation_scales
-                    .iter()
-                    .any(|(handle, _)| *handle == context.scale)
-                {
-                    continue;
-                }
-                if let Some(document::objects::ObjectType::Scale(scale)) =
-                    doc.objects.get(&context.scale)
-                {
-                    annotation_scales.push((context.scale, scale.clone()));
+                for handle in pointed {
+                    if annotation_scales.iter().any(|(known, _)| *known == handle) {
+                        continue;
+                    }
+                    if let Some(document::objects::ObjectType::Scale(scale)) =
+                        doc.objects.get(&handle)
+                    {
+                        annotation_scales.push((handle, scale.clone()));
+                    }
                 }
             }
             ext_objects.push(ClipExtObjects {

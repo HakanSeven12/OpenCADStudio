@@ -357,9 +357,13 @@ impl Scene {
     }
 
     fn append_preview_hatch(&self, handle: Handle, models: &mut Vec<HatchModel>) {
-        let Some(mut model) = self.models.hatches.get(&handle).cloned() else {
+        let Some(cached) = self.models.hatches.get(&handle) else {
             return;
         };
+        // A fill on the sheet is previewed as the sheet draws it.
+        let mut model = self
+            .sheet_drawn_hatch_model()(handle, cached)
+            .unwrap_or_else(|| cached.clone());
         let Some(entity) = self.session.document.get_entity(handle) else {
             return;
         };
@@ -533,10 +537,12 @@ impl Scene {
         (transform_preview_wires(plain), texts)
     }
 
-    /// Boundary wire for edit previews and selected hatches.
+    /// Boundary wire for edit previews and selected hatches, as the hatch is
+    /// drawn: on the sheet, at the scale the sheet stores.
     pub(super) fn hatch_outline_wire(&self, handle: Handle) -> Option<WireModel> {
         let m = self.models.hatches.get(&handle)?;
-        Self::hatch_model_outline_wire(handle, m)
+        let drawn = self.sheet_drawn_hatch_model()(handle, m);
+        Self::hatch_model_outline_wire(handle, drawn.as_ref().unwrap_or(m))
     }
 
     fn hatch_model_outline_wire(handle: Handle, m: &HatchModel) -> Option<WireModel> {

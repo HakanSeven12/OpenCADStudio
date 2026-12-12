@@ -2256,8 +2256,8 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// SCALELISTEDIT LIST         every scale with ratio and in-use count
 /// SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
 /// SCALELISTEDIT ADD Site 1:50  add under a name of its own
-/// SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
-/// SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
+/// SCALELISTEDIT DELETE 1:50  remove (not current, not in use, kept by no viewport)
+/// SCALELISTEDIT DELETE FORCE 1:50  remove, drop its contexts, move its viewports off it
 fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd
@@ -2324,10 +2324,20 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                 );
             } else {
                 let in_use = app.tabs[i].scene.scale_in_use_count(name);
+                let viewports = app.tabs[i].scene.scale_viewport_count(name);
                 if in_use > 0 && !force {
                     app.command_line.push_error(
                         crate::tf!(
                             "Cannot delete {name}: {in_use} annotative object(s) use it. Use SCALELISTEDIT DELETE FORCE {name} to remove it anyway."
+                        )
+                        .as_ref(),
+                    );
+                } else if viewports > 0 && !force {
+                    // A viewport, the sheet's own among them, shows the
+                    // annotative objects of the scale it keeps.
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "Cannot delete {name}: {viewports} viewport(s) keep it as their annotation scale. Use SCALELISTEDIT DELETE FORCE {name} to remove it anyway."
                         )
                         .as_ref(),
                     );

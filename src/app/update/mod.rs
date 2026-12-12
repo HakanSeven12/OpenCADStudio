@@ -1926,8 +1926,9 @@ impl OpenCADStudio {
                 .is_some_and(|old| self.scale_units_locked(self.active_tab, old))
     }
 
-    /// A scale in use, the current one and the drawing's unit scale keep
-    /// their ratio: the card shows their units greyed (measured).
+    /// A scale in use (by objects or as a viewport's annotation scale), the
+    /// current one and the drawing's unit scale keep their ratio: the card
+    /// shows their units greyed (measured).
     pub(in crate::app) fn scale_units_locked(&self, i: usize, name: &str) -> bool {
         !name.is_empty()
             && (self.anno_scale_referenced(i, name)

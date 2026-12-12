@@ -1267,10 +1267,12 @@ fn start_alignspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         .session.active_viewport
         .or_else(|| {
             scene.session.selection_set.selected.iter().copied().find(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(vp)) if vp.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !scene.is_sheet_viewport_handle(*handle)
             })
         })
         .or_else(|| scene.first_user_viewport());
@@ -1637,10 +1639,12 @@ fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             .iter()
             .copied()
             .find(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(vp)) if vp.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !scene.is_sheet_viewport_handle(*handle)
             })
             .or_else(|| scene.layout_viewport_handles().into_iter().next());
         let Some(target) = target else {
@@ -1712,10 +1716,12 @@ fn start_vplock_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             .iter()
             .copied()
             .find(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(vp)) if vp.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !scene.is_sheet_viewport_handle(*handle)
             })
             .or_else(|| scene.layout_viewport_handles().into_iter().next());
         let Some(target) = target else {
@@ -2546,6 +2552,9 @@ fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         .map(|(h, _)| *h)
         .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
         .collect();
+    // The layout's own sheet viewport is neither a master nor a viewport to
+    // sync: its view is the sheet's own.
+    let vps = app.tabs[i].scene.without_sheet_viewports(&vps);
     if vps.len() < 2 {
         app.command_line.push_error(
             crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),

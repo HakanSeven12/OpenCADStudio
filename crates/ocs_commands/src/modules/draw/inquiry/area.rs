@@ -199,18 +199,20 @@ impl AreaCommand {
         Some((AreaMeasurement { area, perimeter }, handles))
     }
 
+    /// A command-line result: every LUPREC place and the zero inches,
+    /// whatever DIMZIN says, as MEASUREGEOM writes its Area.
     fn result_message(measurement: AreaMeasurement) -> String {
         match measurement.perimeter {
             Some(perimeter) => crate::tr!(
                 "area",
                 "result",
-                area = crate::entities::common::format_area(measurement.area),
-                perimeter = crate::entities::common::format_length(perimeter),
+                area = crate::entities::prompt_values::area(measurement.area),
+                perimeter = crate::entities::prompt_values::length(perimeter),
             ),
             None => crate::tr!(
                 "area",
                 "result-area-only",
-                area = crate::entities::common::format_area(measurement.area),
+                area = crate::entities::prompt_values::area(measurement.area),
             ),
         }
     }
@@ -220,16 +222,16 @@ impl AreaCommand {
             Some(perimeter) => crate::tr!(
                 "area",
                 "running-result",
-                area = crate::entities::common::format_area(measurement.area),
-                perimeter = crate::entities::common::format_length(perimeter),
-                total_area = crate::entities::common::format_area(self.total_area),
-                total_perimeter = crate::entities::common::format_length(self.total_perimeter),
+                area = crate::entities::prompt_values::area(measurement.area),
+                perimeter = crate::entities::prompt_values::length(perimeter),
+                total_area = crate::entities::prompt_values::area(self.total_area),
+                total_perimeter = crate::entities::prompt_values::length(self.total_perimeter),
             ),
             None => crate::tr!(
                 "area",
                 "running-result-area-only",
-                area = crate::entities::common::format_area(measurement.area),
-                total_area = crate::entities::common::format_area(self.total_area),
+                area = crate::entities::prompt_values::area(measurement.area),
+                total_area = crate::entities::prompt_values::area(self.total_area),
             ),
         }
     }

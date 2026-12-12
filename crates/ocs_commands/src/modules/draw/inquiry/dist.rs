@@ -52,12 +52,15 @@ impl CadCommand for DistCommand {
             let m = measure(self.plane, p1, pt);
             let (dist, dx, dy, dz) = (m.distance, m.delta.x, m.delta.y, m.delta.z);
             // `angle_xy` is already counted from ANGBASE the way ANGDIR runs.
-            let dist_s = format_length(dist);
+            // The lengths are a command-line result: every LUPREC place and
+            // the zero inches, whatever DIMZIN says, as MEASUREGEOM writes them.
+            let length = crate::entities::prompt_values::length;
+            let dist_s = length(dist);
             let angle_xy_s = format_angle(m.angle_xy);
             let angle_z_s = format_angle(m.angle_z);
-            let dx_s = format_length(dx);
-            let dy_s = format_length(dy);
-            let dz_s = format_length(dz);
+            let dx_s = length(dx);
+            let dy_s = length(dy);
+            let dz_s = length(dz);
             let msg = t!(
                 "Distance = %{dist},  Angle in XY Plane = %{angle_xy},  Angle from XY Plane = %{angle_z}\n  Delta X = %{dx},  Delta Y = %{dy},  Delta Z = %{dz}",
                 dist = dist_s,

@@ -4140,14 +4140,12 @@ fn setvar_view_grid(
         "GRIDMODE" => (app.panels_shown.show_grid as i32).to_string(),
         "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
+        // A prompt default, so the prompt helper: every place, and the
+        // inches kept whatever DIMZIN says (`<1'-0",6">`).
         _ => format!(
             "{},{}",
-            crate::ui::window::drafting_settings::format_snap_spacing(
-                app.prefs.grid_spacing_x
-            ),
-            crate::ui::window::drafting_settings::format_snap_spacing(
-                app.prefs.grid_spacing_y
-            ),
+            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_x)),
+            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_y)),
         ),
     };
     let Some(value) = value else {

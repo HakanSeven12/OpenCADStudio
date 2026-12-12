@@ -1594,11 +1594,14 @@ impl OpenCADStudio {
         // running; drop them once neither is active so the temporary tracking
         // points / vectors disappear when the command ends (issue #64). A grip
         // drag's polar/ortho guide sets the vector with no tracking point, so
-        // it is dropped too. (#1456)
+        // it is dropped too (#1456), and so is an acquired Parallel
+        // reference, whose ∥ marker otherwise stays on the drawing (#4741).
         let i = self.active_tab;
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
-            && (!self.snapper.tracking_points.is_empty() || self.otrack.otrack_active.is_some())
+            && (!self.snapper.tracking_points.is_empty()
+                || self.otrack.otrack_active.is_some()
+                || self.snapper.parallel_ref.is_some())
         {
             self.snapper.clear_tracking();
             self.otrack.otrack_active = None;

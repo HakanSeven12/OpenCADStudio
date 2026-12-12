@@ -230,3 +230,24 @@ fn hatchedit_panel_cancel_leaves_the_hatch() {
     assert!(app.tabs[i].active_cmd.is_none(), "Cancel ends HATCHEDIT");
     assert!(the_hatch(&app, handle).is_solid);
 }
+
+/// Each HATCHEDIT shows the picked hatch's own values. What was typed into
+/// the panel for one hatch (its scale, its transparency) stayed in the
+/// panel's boxes, so the next hatch edited showed the first one's numbers.
+#[test]
+fn hatchedit_panel_does_not_keep_what_was_typed_for_the_last_hatch() {
+    use crate::ui::window::hatch_panel::HatchPanelMsg;
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Scale("7".into())));
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Transparency("40".into())));
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Cancel));
+
+    let i = app.active_tab;
+    app.tabs[i].scene.select_entity(handle, true);
+    let _ = app.dispatch_command("HATCHEDIT");
+    assert!(app.tabs[i].active_cmd.is_some(), "HATCHEDIT runs again");
+    let drafts = &app.hatch_ui.hatch_drafts;
+    assert_eq!(drafts.scale, None, "no scale typed for this edit");
+    assert_eq!(drafts.transparency, None, "no transparency typed for this edit");
+}

@@ -1560,6 +1560,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "AUNITS",
         "AUPREC",
         "UNITMODE",
+        "MEASUREMENT",
         "THICKNESS",
         "ELEVATION",
         "INSUNITS",

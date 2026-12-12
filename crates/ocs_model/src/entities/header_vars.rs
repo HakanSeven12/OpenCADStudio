@@ -385,6 +385,14 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         },
     },
     HeaderVar {
+        name: "MEASUREMENT",
+        value: HeaderValue::Int {
+            get: |h| h.measurement,
+            set: |h, x| h.measurement = x,
+            limit: IntLimit::Range(0, 1),
+        },
+    },
+    HeaderVar {
         name: "QTEXTMODE",
         value: HeaderValue::Bool {
             get: |h| h.quick_text_mode,

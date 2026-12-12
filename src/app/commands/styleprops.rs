@@ -268,7 +268,7 @@ impl OpenCADStudio {
                     }
                     if matches!(
                         name.as_str(),
-                        "LUNITS" | "LUPREC" | "AUNITS" | "AUPREC" | "UNITMODE"
+                        "LUNITS" | "LUPREC" | "AUNITS" | "AUPREC" | "UNITMODE" | "MEASUREMENT"
                     ) {
                         crate::entities::common::set_unit_context(
                             crate::entities::common::UnitContext::from_header(

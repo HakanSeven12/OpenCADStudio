@@ -1586,4 +1586,20 @@ mod tests {
         assert_eq!(eval_str("(atoms-family 1 nil)", &mut env).unwrap(), Value::Nil);
         assert!(eval_str(r#"(atoms-family 1 '("CAR" . "PI"))"#, &mut env).is_err());
     }
+
+    /// Guard against changing negative `repeat` counts into an error:
+    /// although reference documentation says the count must be a positive integer,
+    /// verified real CAD runtime behavior returns `nil` and skips the body for
+    /// zero and negative integer counts (while still rejecting real counts).
+    #[test]
+    fn repeat_negative_count_returns_nil_without_running_body() {
+        let mut env = create_default_env();
+        eval_str("(setq ran nil)", &mut env).unwrap();
+        assert_eq!(eval_str("(repeat 0 (setq ran T) 42)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(repeat -1 (setq ran T) 42)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(repeat -100 (setq ran T) 42)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("ran", &mut env).unwrap(), Value::Nil);
+        assert!(eval_str("(repeat 1.5 (setq ran T))", &mut env).is_err());
+        assert_eq!(eval_str("ran", &mut env).unwrap(), Value::Nil);
+    }
 }

@@ -1366,11 +1366,11 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         .printable_area_limits()
         .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
     let (uw, uh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
-    let (cx, cz) = (x0 + uw / 2.0, y0 + uh / 2.0);
+    let (cx, cy) = (x0 + uw / 2.0, y0 + uh / 2.0);
     if let Some(document::EntityType::Viewport(vp)) =
         app.tabs[i].scene.session.document.get_entity_mut(handle)
     {
-        vp.center = document::types::Vector3::new(cx, 0.0, cz);
+        vp.center = document::types::Vector3::new(cx, cy, 0.0);
         vp.width = uw;
         vp.height = uh;
         // Keep the paper-per-model scale: height / view_height.

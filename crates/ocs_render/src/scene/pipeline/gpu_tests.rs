@@ -1921,7 +1921,7 @@ impl SheetViewports {
                 translation: [10.0, 0.0, 0.0],
             })),
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[10.0, 0.0, 0.0], [11.0, 0.0, 0.0]],
+                points: vec![[10.0, 0.0, 0.0], [11.0, 0.0, 0.0]].into(),
                 ..crate::scene::WireGeom::default()
             }),
             ..Default::default()

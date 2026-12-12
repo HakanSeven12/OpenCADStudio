@@ -7654,7 +7654,7 @@ mod ext_tests {
         let circle = WireModel {
             aabb: [-50.0, -50.0, 50.0, 50.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: points.into(),
+                points,
                 snap_pts: vec![(DVec3::ZERO, SnapHint::Center)],
                 tangent_geoms: vec![TangentGeom::Circle {
                     center: [0.0, 0.0, 0.0],
@@ -7711,7 +7711,7 @@ mod ext_tests {
         let ellipse = WireModel {
             aabb: [-50.0, -25.0, 50.0, 25.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: points.into(),
+                points,
                 tangent_geoms: vec![TangentGeom::PlanarEllipse {
                     center: [0.0, 0.0, 0.0],
                     major_axis: [50.0, 0.0, 0.0],
@@ -7802,7 +7802,7 @@ mod ext_tests {
         let arc_wire = WireModel {
             aabb: [-50.0, 0.0, 50.0, 50.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: points.into(),
+                points,
                 tangent_geoms: vec![TangentGeom::Arc {
                     center: [0.0, 0.0, 0.0],
                     axis_x: [1.0, 0.0, 0.0],
@@ -7928,7 +7928,7 @@ mod ext_tests {
                     (center.y + radius) as f32,
                 ],
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    points: points.into(),
+                    points,
                     tangent_geoms: vec![TangentGeom::Circle {
                         center: [center.x as f32, center.y as f32, 0.0],
                         radius: radius as f32,
@@ -8027,7 +8027,7 @@ mod ext_tests {
         let circle = WireModel {
             aabb: [-50.0, -50.0, 50.0, 50.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: points.into(),
+                points,
                 // The quadrant hint marks it closed: its seam is no endpoint.
                 snap_pts: vec![
                     (DVec3::ZERO, SnapHint::Center),

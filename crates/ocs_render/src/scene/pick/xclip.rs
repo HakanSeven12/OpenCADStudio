@@ -1249,7 +1249,7 @@ mod tests {
         // A polyline half inside, half outside the 0..10 square.
         let mut wires = vec![WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[5.0, 5.0, 0.0], [15.0, 5.0, 0.0]],
+                points: vec![[5.0, 5.0, 0.0], [15.0, 5.0, 0.0]].into(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -1363,7 +1363,7 @@ mod tests {
     fn polyline_clip_preserves_interpolated_taper_widths() {
         let mut wires = vec![WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 5.0, 0.0], [20.0, 5.0, 0.0]],
+                points: vec![[0.0, 5.0, 0.0], [20.0, 5.0, 0.0]].into(),
                 extras: crate::display::wire_model::WireExtras {
                     taper_widths: vec![2.0, 6.0],
                     ..Default::default()

@@ -281,7 +281,7 @@ mod in_frame_tests {
     use ocs_model::entities::transform::WorkingPlane;
 
     /// A box from `min` to `max` as a closed mesh wound outward.
-    fn box_mesh(
+    pub(super) fn box_mesh(
         corner: impl Fn([f64; 3]) -> [f64; 3],
         min: [f64; 3],
         max: [f64; 3],
@@ -388,5 +388,41 @@ mod in_frame_tests {
         };
         let measured = empty.in_frame(WorkingPlane::default());
         assert_eq!(measured.radii_of_gyration, [0.0; 3]);
+    }
+}
+
+#[cfg(test)]
+mod products_of_inertia_tests {
+    use super::in_frame_tests::box_mesh;
+
+    /// The products of inertia are the integrals of xy, yz and zx: positive for a body in
+    /// the first octant, as the Reference Application gives them (mass times the distances
+    /// of the centroid from two planes, for a body away from the origin).
+    #[test]
+    fn a_unit_cube_in_the_first_octant_has_positive_products() {
+        let cube = box_mesh(|p| p, [0.0; 3], [1.0; 3]);
+        for product in cube.product_of_inertia {
+            assert!(
+                (product - 0.25).abs() < 1e-12,
+                "{:?}",
+                cube.product_of_inertia
+            );
+        }
+    }
+
+    #[test]
+    fn a_moved_body_has_the_products_of_the_body_drawn_there() {
+        let (min, max) = ([1.0, 2.0, -1.0], [4.0, 3.0, 5.0]);
+        let delta = [2.0, -5.0, 3.0];
+        let moved = box_mesh(|p| p, min, max).translated(delta);
+        let drawn = box_mesh(|p| [0, 1, 2].map(|k| p[k] + delta[k]), min, max);
+        for k in 0..3 {
+            assert!(
+                (moved.product_of_inertia[k] - drawn.product_of_inertia[k]).abs() < 1e-9,
+                "{:?} against {:?}",
+                moved.product_of_inertia,
+                drawn.product_of_inertia
+            );
+        }
     }
 }

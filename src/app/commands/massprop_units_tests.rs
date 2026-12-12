@@ -70,8 +70,8 @@ fn massprop_gives_a_solid_in_the_ucs_and_the_drawing_units() {
     for line in [
         "3DSOLID  Volume=48.0000  Centroid=(6\",1\",3\")",
         "Moments of inertia  X=640.0000  Y=2368.0000  Z=1856.0000",
-        // The tensor terms -48·x·y, -48·y·z, -48·z·x.
-        "Products of inertia  XY=-288.0000  YZ=-144.0000  ZX=-864.0000",
+        // Mass times the distances from two planes: 48·x·y, 48·y·z, 48·z·x.
+        "Products of inertia  XY=288.0000  YZ=144.0000  ZX=864.0000",
         // √(640/48) = 3.65, √(2368/48) = 7.02, √(1856/48) = 6.22 inches.
         "Radii of gyration  X=3 5/8\"  Y=7\"  Z=6 3/16\"",
         "Principal moments about centroid  I=80.0000  J=160.0000  K=208.0000",

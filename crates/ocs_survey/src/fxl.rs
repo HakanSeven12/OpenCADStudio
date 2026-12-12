@@ -5,7 +5,7 @@
 //!
 //! Pure logic. [`read`] returns a [`FeatureLibrary`]; [`code_table_csv`]
 //! writes it as the PROCESSLINEWORK code table. Line styles come out as
-//! AutoCAD linetype elements ([`LineStyle::elements`]): one text or shape
+//! complex linetype elements ([`LineStyle::elements`]): one text or shape
 //! per dash or gap, so a gap holding several marks is split at each one.
 //!
 //! What the reader does not use (label styles, layer groups, feature
@@ -666,7 +666,7 @@ fn shape_reference(full: &str) -> Option<(String, String, u16)> {
 }
 
 /// The linetype elements of a pattern `total` long with dashes from–to
-/// (on the line, in any order) and marks at positions along it. AutoCAD
+/// (on the line, in any order) and marks at positions along it. A linetype
 /// draws one text or shape per element, at the element's end: every dash
 /// or gap is cut where a mark sits, so each mark gets an element ending at
 /// it. A second mark at the same place goes on the next free element,

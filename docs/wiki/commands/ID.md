@@ -8,5 +8,5 @@ related: DIST, LIST
 
 ## Notes
 - The coordinates are given in the current UCS.
-- Values are formatted with the drawing's current length units.
+- Values are formatted with the drawing's current length units, with every place `LUPREC` sets and the zero inches whatever [`DIMZIN`](DIMZIN-System-Variable) sets (`1'-0"`).
 - Press Enter or Esc to leave without picking a point.

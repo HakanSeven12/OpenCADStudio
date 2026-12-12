@@ -3281,6 +3281,7 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Tutqiç:__ocs_fmt_1__  Qatlam:__ocs_fmt_2__  Rang:__ocs_fmt_3__  ÇT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .area-perimeter-centroid-3d = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes =   Kiritma __ocs_fmt_0__: atributlar yöq.

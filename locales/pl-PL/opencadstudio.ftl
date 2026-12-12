@@ -3280,6 +3280,7 @@ inquiry =
     .x-x-y-y-z-z =X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Uchwyt: __ocs_fmt_1__ Warstwa: __ocs_fmt_2__ Kolor: __ocs_fmt_3__ LT: __ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .area-perimeter-centroid-3d = __ocs_fmt_0__ Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Wczytane style multilinii: __ocs_fmt_0__

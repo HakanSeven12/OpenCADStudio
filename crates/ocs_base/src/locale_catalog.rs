@@ -6240,6 +6240,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}" => Some(("inquiry", "type-name-handle-x-layer-color-lt")),
         "{warning}. External-change checks remain active." => Some(("file", "warning-external-change-checks-remain-active")),
         "{}  Area={}  Perimeter={}  Centroid=({},{})" => Some(("inquiry", "area-4-perimeter-4-centroid-4-4")),
+        "{}  Area={}  Perimeter={}  Centroid=({},{},{})" => Some(("inquiry", "area-perimeter-centroid-3d")),
         "{} = {v}" => Some(("styles", "v")),
         "{} acquired." => Some(("common", "acquired")),
         "{} alias(es) applied." => Some(("common", "alias-es-applied")),

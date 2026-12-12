@@ -112,6 +112,7 @@ fn massprop_gives_the_height_of_a_curve_in_a_front_ucs() {
     };
     let circle = app.tabs[i].scene.add_entity(EntityType::Circle(circle));
 
+    // The circle is not in the UCS XY plane: its centroid has a UCS Z.
     let output = massprop(&mut app, i, circle);
-    assert!(output.contains("Centroid=(2'-0\",10\")"), "{output}");
+    assert!(output.contains("Centroid=(2'-0\",10\",-5\")"), "{output}");
 }

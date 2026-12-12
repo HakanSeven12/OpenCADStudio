@@ -3280,6 +3280,7 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Αναγν.:__ocs_fmt_1__  Επίπεδο:__ocs_fmt_2__  Χρώμα:__ocs_fmt_3__  ΤΓ:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .area-perimeter-centroid-3d = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes = Εισαγωγή __ocs_fmt_0__: χωρίς χαρακτηριστικά.

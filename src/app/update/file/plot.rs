@@ -3976,6 +3976,7 @@ impl OpenCADStudio {
                 })
                 .unwrap_or_default(),
             job_name: Some(self.active_stem("")),
+            sheet_mm: Some(plot_dialog_paper(d).portrait_mm()),
         }
     }
 

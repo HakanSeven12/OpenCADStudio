@@ -62,6 +62,11 @@ pub struct PrintOptions {
     /// it in the queue, and "Microsoft Print to PDF" writes it as the PDF
     /// title; `None` keeps the generic [`DEFAULT_JOB_NAME`].
     pub job_name: Option<String>,
+    /// The plotted sheet, portrait, in millimetres. On the CUPS path it is
+    /// sent as `-o media=…`; without it the queue's default sheet is used
+    /// whatever the PDF's size (#4765).
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    pub sheet_mm: Option<(f64, f64)>,
 }
 
 /// Job name for a print that does not come from a named drawing.
@@ -628,6 +633,42 @@ fn rotate_rgba90(pixels: &[u8], width: u32, height: u32) -> Vec<u8> {
         }
     }
     rotated
+}
+
+/// The PWG media name CUPS takes for a sheet (`iso_a3_297x420mm`): the
+/// standard name when the size is a common one, else a self-describing custom
+/// name that CUPS matches against the queue's sheets by size.
+#[cfg_attr(any(target_arch = "wasm32", target_os = "windows"), allow(dead_code))]
+fn cups_media_keyword(width_mm: f64, height_mm: f64) -> String {
+    const NAMED: &[(f64, f64, &str)] = &[
+        (841.0, 1189.0, "iso_a0_841x1189mm"),
+        (594.0, 841.0, "iso_a1_594x841mm"),
+        (420.0, 594.0, "iso_a2_420x594mm"),
+        (297.0, 420.0, "iso_a3_297x420mm"),
+        (210.0, 297.0, "iso_a4_210x297mm"),
+        (148.0, 210.0, "iso_a5_148x210mm"),
+        (215.9, 279.4, "na_letter_8.5x11in"),
+        (215.9, 355.6, "na_legal_8.5x14in"),
+        (279.4, 431.8, "na_ledger_11x17in"),
+        (431.8, 558.8, "na_c_17x22in"),
+        (558.8, 863.6, "na_d_22x34in"),
+        (863.6, 1117.6, "na_e_34x44in"),
+        (609.6, 914.4, "na_arch-d_24x36in"),
+        (914.4, 1219.2, "na_arch-e_36x48in"),
+    ];
+    let (w, h) = if width_mm <= height_mm {
+        (width_mm, height_mm)
+    } else {
+        (height_mm, width_mm)
+    };
+    if let Some((_, _, name)) = NAMED
+        .iter()
+        .find(|(nw, nh, _)| (nw - w).abs() <= 1.0 && (nh - h).abs() <= 1.0)
+    {
+        return (*name).to_string();
+    }
+    let size = format!("{}x{}mm", (w * 100.0).round() / 100.0, (h * 100.0).round() / 100.0);
+    format!("custom_{size}_{size}")
 }
 
 /// Maximum number of media entries accepted from `DeviceCapabilitiesW` so a
@@ -1543,6 +1584,17 @@ fn dispatch_to_printer_opts(path: &std::path::Path, opts: &PrintOptions) -> Resu
             validate_cups_driver_option(key, value)?;
             cmd.arg("-o").arg(format!("{key}={value}"));
         }
+        // A job without a media keeps the queue's default sheet and shrinks
+        // an A3 plot onto A4 (#4765); a sheet picked in the driver options wins.
+        if let Some((w, h)) = opts.sheet_mm {
+            if !opts
+                .driver_options
+                .iter()
+                .any(|(key, _)| matches!(key.as_str(), "media" | "PageSize" | "PageRegion"))
+            {
+                cmd.arg("-o").arg(format!("media={}", cups_media_keyword(w, h)));
+            }
+        }
         // The plot PDF is already the sheet at size; a driver default of
         // fitting it into the printable area shrinks a 1:1 plot (#1651).
         if !opts
@@ -2422,6 +2474,16 @@ mod security_tests {
         assert!(validate_unix_printer_name("--help").is_err());
         assert!(validate_unix_printer_name("HP\nLaser").is_err());
         assert!(validate_unix_printer_name("HP\0Laser").is_err());
+    }
+
+    #[test]
+    fn cups_media_keyword_names_the_sheet_either_way_round() {
+        assert_eq!(cups_media_keyword(420.0, 297.0), "iso_a3_297x420mm");
+        assert_eq!(cups_media_keyword(215.9, 279.4), "na_letter_8.5x11in");
+        assert_eq!(
+            cups_media_keyword(500.0, 300.5),
+            "custom_300.5x500mm_300.5x500mm"
+        );
     }
 
     #[test]

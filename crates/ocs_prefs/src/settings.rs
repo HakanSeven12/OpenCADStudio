@@ -712,6 +712,12 @@ pub struct UserSettings {
     /// `modules::draw::defaults::get_scale_pick_mode`). Per user, never
     /// written into a drawing.
     pub scale_pick_mode: u8,
+    /// INSUNITSDEFSOURCE: the units of inserted content whose INSUNITS is 0
+    /// (see `insert_unit_scale`). Per user, never written into a drawing.
+    pub insunits_def_source: i16,
+    /// INSUNITSDEFTARGET: the units of the current drawing when its INSUNITS
+    /// is 0, for the scale of inserted content. Per user.
+    pub insunits_def_target: i16,
     /// Show the floating Quick Properties panel when objects are selected.
     pub quick_properties: bool,
     /// QPLOCATION 1: the Quick Properties panel floats where it was last
@@ -1168,6 +1174,9 @@ impl Default for UserSettings {
             pick_auto: 5,
             pick_first: true,
             scale_pick_mode: 0,
+            // 0: a unitless block keeps its size by default (#706).
+            insunits_def_source: 0,
+            insunits_def_target: 0,
             quick_properties: false,
             quick_properties_float: false,
             quick_properties_pos: [40.0, 40.0],

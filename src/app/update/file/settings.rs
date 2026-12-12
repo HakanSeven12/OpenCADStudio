@@ -375,6 +375,10 @@ impl OpenCADStudio {
         };
         self.prefs.scale_pick_mode = s.scale_pick_mode.min(1);
         crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
+        crate::modules::draw::defaults::set_insunits_def_source(s.insunits_def_source);
+        crate::modules::draw::defaults::set_insunits_def_target(s.insunits_def_target);
+        self.prefs.insunits_def_source = crate::modules::draw::defaults::get_insunits_def_source();
+        self.prefs.insunits_def_target = crate::modules::draw::defaults::get_insunits_def_target();
         self.quick_properties_pos = iced::Point::new(
             s.quick_properties_pos[0].max(0.0),
             s.quick_properties_pos[1].max(0.0),

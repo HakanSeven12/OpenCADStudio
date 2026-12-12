@@ -166,6 +166,8 @@ impl OpenCADStudio {
                                         | "PICKBOX"
                                         | "PICKDRAG"
                                         | "SCALEPICKMODE"
+                                        | "INSUNITSDEFSOURCE"
+                                        | "INSUNITSDEFTARGET"
                                         | "PICKFIRST"
                                         | "APERTURE"
                                         | "HPASSOC"

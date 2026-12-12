@@ -1376,7 +1376,22 @@ impl Default for BlockInsertOptions {
 }
 
 /// Unit-conversion scale for a new INSERT.
+///
+/// A side with INSUNITS 0 takes the user's default for it: INSUNITSDEFTARGET
+/// for the current drawing, INSUNITSDEFSOURCE for the inserted content. When
+/// that default is 0 too, nothing scales.
 pub fn insert_unit_scale(host_units: i16, src_units: i16) -> Option<f64> {
+    use crate::modules::draw::defaults;
+    let host_units = if host_units == 0 {
+        defaults::get_insunits_def_target()
+    } else {
+        host_units
+    };
+    let src_units = if src_units == 0 {
+        defaults::get_insunits_def_source()
+    } else {
+        src_units
+    };
     let host_mm = crate::entities::units::insunits_to_mm(host_units)?;
     let src_mm = crate::entities::units::insunits_to_mm(src_units)?;
     let ratio = src_mm / host_mm;

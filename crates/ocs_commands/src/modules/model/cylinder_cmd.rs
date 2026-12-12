@@ -882,6 +882,52 @@ fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {
 mod cylinder_tests {
     use super::*;
 
+    /// The prompt defaults follow the drawing's LUNITS and LUPREC, not a
+    /// fixed four decimals. The fields are set on the command, not in the
+    /// remembered defaults, because other tests change those at the same time.
+    #[test]
+    fn prompt_defaults_follow_lunits() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let mut command = CylinderCommand::new();
+        command.remembered.major_radius = 18.0;
+        command.remembered.height = 30.0;
+        let cases = [
+            (
+                Step::BaseRadius,
+                "CYLINDER  Specify base radius or [Diameter] <1'-6\">:",
+            ),
+            (
+                Step::BaseDiameter,
+                "CYLINDER  Specify base diameter <3'-0\">:",
+            ),
+            (
+                Step::EllipseCenterFirstAxis(DVec3::ZERO),
+                "CYLINDER  Specify distance to first axis <1'-6\">:",
+            ),
+            (
+                Step::Height,
+                "CYLINDER  Specify height or [2Point/Axis endpoint] <2'-6\">:",
+            ),
+        ];
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..saved
+        });
+        let prompts: Vec<String> = cases
+            .iter()
+            .map(|(step, _)| {
+                command.step = *step;
+                command.prompt()
+            })
+            .collect();
+        set_unit_context(saved);
+        for ((_, expected), prompt) in cases.iter().zip(prompts) {
+            assert_eq!(prompt, *expected);
+        }
+    }
+
     #[test]
     fn cylinder_creation_height_workflow() {
         // Reset defaults

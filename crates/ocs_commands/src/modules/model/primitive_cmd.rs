@@ -3766,3 +3766,7 @@ fn box_centre(
 ) -> DVec3 {
     origin + x_axis * (length * 0.5) + y_axis * (width * 0.5) + DVec3::Z * (height * 0.5)
 }
+
+#[cfg(test)]
+#[path = "primitive_prompt_units_tests.rs"]
+mod prompt_units_tests;

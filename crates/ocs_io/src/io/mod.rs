@@ -381,6 +381,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
         fix_dxf_attribute_insertion(&mut doc);
     }
     fix_viewport_status_flags(&mut doc);
+    fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
@@ -479,6 +480,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
                 .read()
                 .map_err(|e| ocs_save::dwg_read_error_message(&e, file_len))?;
             fix_viewport_status_flags(&mut doc);
+            fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
@@ -827,6 +829,7 @@ pub fn finalize_loaded_outcome(
         fix_dxf_attribute_insertion(doc);
     }
     fix_viewport_status_flags(doc);
+    fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
@@ -3540,6 +3543,43 @@ pub fn fix_viewport_status_flags(doc: &mut Document) {
         if let Some(EntityType::Viewport(vp)) = doc.get_entity_mut(handle) {
             vp.turn_on();
             vp.status.locked = (bits & 0x4000) != 0;
+        }
+    }
+}
+
+/// A DWG of release 2000 or older stores no list of a layout's viewports, so
+/// its layouts open with none listed, and the first viewport added to one
+/// (as `MVIEW` adds one) would head the list and be taken for its sheet.
+/// List the viewports each such layout's block holds, in the block's order,
+/// as reading a DXF does.
+pub fn fix_empty_layout_viewport_lists(doc: &mut Document) {
+    use document::objects::ObjectType;
+    let lists: Vec<(document::Handle, Vec<document::Handle>)> = doc
+        .objects
+        .iter()
+        .filter_map(|(handle, object)| {
+            let ObjectType::Layout(layout) = object else {
+                return None;
+            };
+            if !layout.viewports.is_empty() || layout.name.eq_ignore_ascii_case("Model") {
+                return None;
+            }
+            let block = doc
+                .block_records
+                .iter()
+                .find(|block| block.handle == layout.block_record)?;
+            let viewports: Vec<document::Handle> = block
+                .entity_handles
+                .iter()
+                .copied()
+                .filter(|entity| matches!(doc.get_entity(*entity), Some(EntityType::Viewport(_))))
+                .collect();
+            (!viewports.is_empty()).then_some((*handle, viewports))
+        })
+        .collect();
+    for (handle, viewports) in lists {
+        if let Some(ObjectType::Layout(layout)) = doc.objects.get_mut(&handle) {
+            layout.viewports = viewports;
         }
     }
 }

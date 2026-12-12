@@ -65,6 +65,60 @@ fn a_multileader_on_the_sheet_explodes_where_the_sheet_draws_it() {
     );
 }
 
+/// EXPLODE and XPLODE read the scale the sheet stores as often for many
+/// objects on the sheet as for one.
+#[test]
+fn exploding_objects_on_the_sheet_reads_its_scale_once() {
+    use crate::scene::annotative::SHEET_SCALE_LOOKUPS;
+    use document::entities::{LwPolyline, LwVertex};
+    use document::types::Vector2;
+    use document::EntityType;
+
+    let lookups = |command: &str, count: usize| -> usize {
+        let mut app = OpenCADStudio::new_for_test();
+        work_on_a_sheet_storing(&mut app, "1:1", 1.0);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let polylines: Vec<_> = (0..count)
+            .map(|row| {
+                let y = 10.0 * row as f64;
+                let mut polyline = LwPolyline::new();
+                polyline.vertices = [(0.0, y), (10.0, y), (10.0, y + 5.0)]
+                    .into_iter()
+                    .map(|(x, y)| LwVertex::new(Vector2::new(x, y)))
+                    .collect();
+                scene
+                    .session
+                    .document
+                    .add_entity_to_layout(EntityType::LwPolyline(polyline), "Layout1")
+                    .unwrap()
+            })
+            .collect();
+        scene.bump_geometry();
+        scene.replace_selection(polylines.into_iter().collect());
+        SHEET_SCALE_LOOKUPS.with(|lookups| lookups.set(0));
+        let _ = app.run_command_line(command);
+        let lookups = SHEET_SCALE_LOOKUPS.with(std::cell::Cell::get);
+        assert!(
+            !app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .any(|entity| matches!(entity, EntityType::LwPolyline(_))),
+            "{command} breaks every polyline"
+        );
+        lookups
+    };
+    for command in ["EXPLODE", "XPLODE COLOR 1"] {
+        assert_eq!(
+            lookups(command, 30),
+            lookups(command, 1),
+            "{command} reads the sheet's scale as often for 30 objects as for one"
+        );
+    }
+}
+
 
 /// The Properties palette shows a dimension on the sheet as the sheet draws it,
 /// even with a viewport onto the model at 1:50 picked along with it: its text

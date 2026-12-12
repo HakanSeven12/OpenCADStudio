@@ -473,6 +473,75 @@ fn qselect_and_filter_leave_the_sheet_viewport_out() {
     );
 }
 
+/// How many times `work` went through a list of objects to leave the
+/// layouts' sheet viewports out.
+fn sheet_filter_passes(work: impl FnOnce()) -> usize {
+    use super::layout_paper::SHEET_FILTER_PASSES;
+    SHEET_FILTER_PASSES.with(|count| count.set(0));
+    work();
+    SHEET_FILTER_PASSES.with(std::cell::Cell::get)
+}
+
+/// QSELECT and FILTER leave the sheet viewport out without going through the
+/// objects for it: Model holds none, and a layout holds its own alone.
+#[test]
+fn qselect_and_filter_leave_the_sheet_out_without_going_through_the_objects() {
+    use crate::filter::{QSelectMode, QSelectOp, QSelectScope};
+    use document::entities::Line;
+
+    let types_total = |scene: &Scene, scope| -> usize {
+        scene.qselect_type_counts(scope).iter().map(|(_, count)| count).sum()
+    };
+
+    let mut scene = Scene::new();
+    for y in 0..20 {
+        scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, f64::from(y), 0.0),
+            Vector3::new(10.0, f64::from(y), 0.0),
+        )));
+    }
+    let lines = crate::filter::qselect::parse_command_line("TYPE Line").unwrap();
+    let passes = sheet_filter_passes(|| {
+        assert_eq!(scene.qselect_candidate_count(QSelectScope::CurrentSpace), 20);
+        assert_eq!(types_total(&scene, QSelectScope::CurrentSpace), 20);
+        assert_eq!(scene.filter_matches(QSelectScope::CurrentSpace, &lines, false).len(), 20);
+        let found = scene.qselect(
+            QSelectScope::CurrentSpace,
+            Some("Line"),
+            None,
+            QSelectOp::Any,
+            "",
+            QSelectMode::Include,
+            false,
+        );
+        assert_eq!(found, 20);
+    });
+    assert_eq!(passes, 0, "Model holds no sheet viewport to leave out");
+
+    let mut scene = scene_on(None);
+    let (sheet, content) = sheet_and_content_viewport(&mut scene);
+    let viewports = crate::filter::qselect::parse_command_line("TYPE Viewport").unwrap();
+    let passes = sheet_filter_passes(|| {
+        assert_eq!(
+            scene.qselect_candidate_count(QSelectScope::CurrentSpace),
+            1,
+            "the viewport onto the model is counted, the sheet is not"
+        );
+        assert_eq!(types_total(&scene, QSelectScope::CurrentSpace), 1);
+        assert_eq!(
+            scene.filter_matches(QSelectScope::CurrentSpace, &viewports, false),
+            vec![content]
+        );
+        scene.replace_selection([sheet, content].into_iter().collect());
+        assert_eq!(
+            scene.qselect_candidate_count(QSelectScope::CurrentSelection),
+            1,
+            "a picked sheet is not counted either"
+        );
+        assert_eq!(types_total(&scene, QSelectScope::CurrentSelection), 1);
+    });
+    assert_eq!(passes, 0, "a layout holds its own sheet viewport alone");
+}
 
 /// A paper layout's own sheet viewport and one viewport onto the model,
 /// numbered 2, as a layout holds them once it has been opened.
@@ -691,6 +760,53 @@ fn the_sheet_still_filters_after_a_release_2000_dwg_round_trip() {
     assert!(
         annotative_offscale_for(&reopened, common, Some(at_1), false),
         "an object on the sheet without the sheet's scale stays hidden"
+    );
+}
+
+/// A viewport added to a layout of a reopened release 2000 DWG, as MVIEW adds
+/// one, joins the layout's list of viewports: the sheet stays its sheet, and
+/// still hides an object without its scale.
+#[test]
+fn a_viewport_added_after_a_release_2000_dwg_round_trip_leaves_the_sheet_alone() {
+    use crate::entities::layout_sheet::layout_sheet_viewport_handle;
+
+    let mut drawing = Document::new();
+    let layout = paper_layout_name(&drawing);
+    let sheet = sheet_viewport(&mut drawing, &layout);
+    let at_1 = ensure_scale_object(&mut drawing, &Scale::new("1:1", 1.0, 1.0));
+    let at_50 = ensure_scale_object(&mut drawing, &Scale::new("1:50", 1.0, 50.0));
+    drawing.set_viewport_annotation_scale(sheet, at_1);
+    let note = annotative_text(&mut drawing, Some(&layout), at_50);
+
+    let bytes = crate::io::save_to_bytes(&drawing, "dwg", document::DxfVersion::AC1015)
+        .expect("save as a release 2000 DWG");
+    let mut reopened = crate::io::load_bytes("drawing.dwg", bytes).expect("open");
+    let mut content = document::entities::Viewport::new();
+    content.id = 2;
+    content.width = 100.0;
+    content.height = 100.0;
+    let content = reopened
+        .add_entity_to_layout(EntityType::Viewport(Box::new(content)), &layout)
+        .expect("a viewport onto the model");
+
+    let listed = reopened
+        .objects
+        .values()
+        .find_map(|object| match object {
+            ObjectType::Layout(listed) if listed.name == layout => Some((**listed).clone()),
+            _ => None,
+        })
+        .expect("the layout");
+    assert_ne!(sheet, content);
+    assert_eq!(
+        layout_sheet_viewport_handle(&reopened, &listed),
+        sheet,
+        "the sheet stays the layout's sheet, not the viewport added to it"
+    );
+    let common = reopened.get_entity(note).expect("the note comes back").common();
+    assert!(
+        annotative_offscale_for(&reopened, common, Some(at_1), false),
+        "the sheet still hides an object without its scale"
     );
 }
 
@@ -1141,6 +1257,48 @@ fn deleting_the_scale_a_sheet_stores_leaves_no_reference_to_it() {
             .all(|reference| reference.handle != at_50),
         "the sheet's record keeps no reference to the deleted scale"
     );
+}
+
+/// Only the sheet's own viewport stores the sheet's scale, and only a scale
+/// counts: Model, a layout with viewports onto the model alone (it has no
+/// sheet yet) and a record naming another kind of object store none.
+#[test]
+fn only_the_sheet_viewport_stores_the_sheet_scale() {
+    use crate::scene::annotative::sheet_annotation_scale;
+
+    let stored = |document: &Document, name: &str| {
+        let layout = document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::Layout(layout) if layout.name == name => Some((**layout).clone()),
+                _ => None,
+            })
+            .unwrap();
+        sheet_annotation_scale(document, &layout)
+    };
+    let mut document = Document::new();
+    let layout = paper_layout_name(&document);
+    let at_50 = ensure_scale_object(&mut document, &Scale::new("1:50", 1.0, 50.0));
+    let mut content = document::entities::Viewport::new();
+    content.id = 2;
+    content.width = 100.0;
+    content.height = 100.0;
+    let content = document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(content)), &layout)
+        .unwrap();
+    document.set_viewport_annotation_scale(content, at_50);
+    assert_eq!(stored(&document, &layout), None);
+    assert_eq!(stored(&document, "Model"), None);
+
+    let mut document = Document::new();
+    let sheet = sheet_viewport(&mut document, &layout);
+    let at_50 = ensure_scale_object(&mut document, &Scale::new("1:50", 1.0, 50.0));
+    document.set_viewport_annotation_scale(sheet, at_50);
+    assert_eq!(stored(&document, &layout), Some(at_50));
+    let not_a_scale = document.header.named_objects_dict_handle;
+    document.set_viewport_annotation_scale(sheet, not_a_scale);
+    assert_eq!(stored(&document, &layout), None);
 }
 
 /// The fills the sheet shows follow its annotative blocks: a block's solid

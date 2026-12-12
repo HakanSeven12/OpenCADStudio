@@ -58,6 +58,10 @@ impl Scene {
         ) else {
             return;
         };
+        // The sheets are the layouts' overall viewports: `viewport` records
+        // the one last entered, which can be a viewport onto the model.
+        let source_sheet = Self::layout_sheet_viewport_handle(&self.session.document, &from);
+        let target_sheet = Self::layout_sheet_viewport_handle(&self.session.document, &to);
         if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
             *layout = Box::new(document::objects::Layout {
                 handle: to.handle,
@@ -92,23 +96,48 @@ impl Scene {
                 }
             }
         }
-        if let Some(EntityType::Viewport(sheet)) = self.session.document.get_entity(from.viewport).cloned()
+        // The copy shows every scale when its source does, wherever the
+        // source keeps that: in its own record or in its xdata.
+        let shows_every_scale =
+            Self::stored_annotation_visibility(&self.session.document, from.handle);
+        self.store_annotation_visibility(to.handle, shows_every_scale);
+        if let Some(EntityType::Viewport(sheet)) = self.session.document.get_entity(source_sheet).cloned()
         {
-            if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(to.viewport) {
+            if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(target_sheet) {
                 **target = document::entities::Viewport {
                     common: target.common.clone(),
                     ..*sheet
                 };
             }
         }
+        // The scale the source sheet stores decides which annotative objects
+        // on it show; the copy shows the same ones.
+        if let Some(scale) =
+            crate::scene::annotative::sheet_annotation_scale(&self.session.document, &from)
+        {
+            self.store_sheet_annotation_scale(target_sheet, scale);
+        }
         self.layout_setup.unopened_layouts.remove(name);
         self.bump_layout_epoch();
+    }
+
+    /// Make `scale` the annotation scale sheet viewport `sheet` stores.
+    fn store_sheet_annotation_scale(&mut self, sheet: Handle, scale: Handle) {
+        if matches!(
+            self.session.document.get_entity(sheet),
+            Some(EntityType::Viewport(_))
+        ) {
+            self.session
+                .document
+                .set_viewport_annotation_scale(sheet, scale);
+        }
     }
 
     /// [`Self::copy_layout_page`] from layout `source` of another drawing
     /// (LAYOUT Template): the page setup, limits and sheet view. The UCS,
     /// plot view and visual style it names are that drawing's objects, so
-    /// the layout keeps its own; extension dictionary records stay behind.
+    /// the layout keeps its own; extension dictionary records stay behind,
+    /// but for whether the layout shows every scale.
     pub fn copy_layout_page_from(
         &mut self,
         from_doc: &document::Document,
@@ -121,6 +150,13 @@ impl Scene {
         ) else {
             return;
         };
+        let source_sheet = Self::layout_sheet_viewport_handle(from_doc, &from);
+        let target_sheet = Self::layout_sheet_viewport_handle(&self.session.document, &to);
+        let stored = crate::scene::annotative::sheet_annotation_scale(from_doc, &from)
+            .and_then(|handle| match from_doc.objects.get(&handle) {
+                Some(ObjectType::Scale(scale)) => Some(scale.clone()),
+                _ => None,
+            });
         if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
             *layout = Box::new(document::objects::Layout {
                 handle: to.handle,
@@ -139,16 +175,30 @@ impl Scene {
                 ..from
             });
         }
-        if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(from.viewport).cloned() {
+        if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(source_sheet).cloned() {
             let mut sheet = *sheet;
             rebase_viewport(&mut sheet, from_doc, &self.session.document, &Default::default());
-            if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(to.viewport) {
+            if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(target_sheet) {
                 **target = document::entities::Viewport {
                     common: target.common.clone(),
                     ..sheet
                 };
             }
         }
+        // The source sheet's annotation scale, matched by name in this
+        // drawing (and added to it when missing), as the copy above does.
+        if let Some(scale) = stored {
+            // A drawing that owns no scales gets its standard set first: a
+            // standard name then resolves to this drawing's own ratio, and
+            // the list is not left holding that one scale alone.
+            self.ensure_real_scale_list();
+            let scale =
+                crate::scene::annotative::ensure_scale_object(&mut self.session.document, &scale);
+            self.store_sheet_annotation_scale(target_sheet, scale);
+        }
+        // Whether the layout shows every scale comes along too.
+        let shows_every_scale = Self::stored_annotation_visibility(from_doc, from.handle);
+        self.store_annotation_visibility(to.handle, shows_every_scale);
         self.layout_setup.unopened_layouts.remove(name);
         self.bump_layout_epoch();
     }
@@ -874,6 +924,9 @@ pub fn paper_entities_of(document: &document::Document, name: &str) -> Vec<Handl
     let Some(layout) = layout_named(document, name) else {
         return Vec::new();
     };
+    // `viewport` records the viewport last entered, which can be one onto
+    // the model: the sheet is the layout's overall viewport.
+    let sheet = Scene::layout_sheet_viewport_handle(document, &layout);
     document
         .block_records
         .iter()
@@ -882,7 +935,7 @@ pub fn paper_entities_of(document: &document::Document, name: &str) -> Vec<Handl
             br.entity_handles
                 .iter()
                 .copied()
-                .filter(|handle| *handle != layout.viewport)
+                .filter(|handle| *handle != sheet)
                 .filter(|handle| {
                     !matches!(
                         document.get_entity(*handle),

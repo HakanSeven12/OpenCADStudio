@@ -78,12 +78,12 @@ impl Scene {
     }
 
     /// The view the user works in: the Model tab, the active viewport in
-    /// MSPACE, or the sheet.
+    /// MSPACE, or the sheet (at the scale it stores).
     pub(crate) fn interaction_view_spec<'a>(&self, frozen: &'a HashSet<Handle>) -> ViewSpec<'a> {
         self.view_spec(
             self.interaction_block_handle(),
             None,
-            self.displayed_annotation_scale_handle(),
+            self.interaction_annotation_scale_handle(),
             Some(frozen),
             self.session.active_viewport,
         )

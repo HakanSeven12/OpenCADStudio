@@ -12,9 +12,10 @@
 
 use document::entities::{EntityCommon, EntityType};
 use document::objects::{
-    HatchLoopContext, HatchScaleContext, MTextContext, ObjectContextData, ObjectContextKind,
-    ObjectType,
+    HatchLoopContext, HatchScaleContext, Layout, MTextContext, ObjectContextData,
+    ObjectContextKind, ObjectType,
 };
+use document::tables::BlockRecord;
 use document::types::{Vector2, Vector3};
 use document::{Document, Handle};
 use std::borrow::Cow;
@@ -143,10 +144,12 @@ pub fn annotative_offscale_for(
     if scales.is_empty() {
         return false;
     }
-    // The filter is about what a viewport shows of the model. An object drawn
-    // directly on a sheet stays, whichever scales it has.
-    if owned_by_paper_layout(doc, common) {
-        return false;
+    // An object drawn directly on a sheet shows at the sheet's own scale,
+    // whatever scale the caller draws at. A sheet that stores none keeps every
+    // object on it.
+    if let Some(record) = paper_space_record(doc, common) {
+        return block_sheet_annotation_scale(doc, record)
+            .is_some_and(|sheet| !scales.iter().any(|(_, member)| *member == sheet));
     }
     match scale_handle {
         Some(handle) => !scales.iter().any(|(_, member)| *member == handle),
@@ -171,11 +174,100 @@ fn annotative_reference_without_scale(doc: &Document, common: &EntityCommon) -> 
         && block_annotation_flag(doc, &insert.block_name) == Some(true)
 }
 
-fn owned_by_paper_layout(doc: &Document, common: &EntityCommon) -> bool {
+/// The `*Paper_Space` record `common` is drawn in directly, if it is.
+fn paper_space_record<'a>(doc: &'a Document, common: &EntityCommon) -> Option<&'a BlockRecord> {
     doc.block_records
         .iter()
         .find(|record| record.handle == common.owner_handle)
-        .is_some_and(|record| record.name.to_ascii_uppercase().starts_with("*PAPER_SPACE"))
+        .filter(|record| record.name.to_ascii_uppercase().starts_with("*PAPER_SPACE"))
+}
+
+fn block_sheet_annotation_scale(doc: &Document, record: &BlockRecord) -> Option<Handle> {
+    match doc.objects.get(&record.layout) {
+        Some(ObjectType::Layout(layout)) if layout.block_record == record.handle => {
+            sheet_annotation_scale(doc, layout)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+thread_local! {
+    /// How many times this thread read the scale a layout's sheet stores
+    /// (`sheet_annotation_scale`).
+    pub static SHEET_SCALE_LOOKUPS: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
+/// The annotation scale a layout's sheet stores: the one its overall viewport
+/// keeps in `ASDK_XREC_ANNOTATION_SCALE_INFO`. `None` for Model and for a
+/// sheet that stores none. Read through the layout's own list and block of
+/// viewports and the viewport's own extension dictionary, never by walking
+/// the whole drawing: the filter asks for it for every annotative object on a
+/// sheet.
+pub fn sheet_annotation_scale(doc: &Document, layout: &Layout) -> Option<Handle> {
+    #[cfg(any(test, feature = "test-hooks"))]
+    SHEET_SCALE_LOOKUPS.with(|count| count.set(count.get() + 1));
+    if layout.block_record.is_null() || layout.block_record == doc.header.model_space_block_handle {
+        return None;
+    }
+    // The sheet is the one every other caller finds, by the layout's stored
+    // order. That search stays within the layout's list when the list holds
+    // a viewport numbered 1 or less, and reads the layout's block otherwise,
+    // as for a sheet numbered 2. A layout with no viewport in its list or its
+    // block has no sheet: the search would then look through the whole
+    // drawing.
+    let owns = |handle: &Handle| {
+        matches!(doc.get_entity(*handle), Some(EntityType::Viewport(viewport))
+            if viewport.common.owner_handle == layout.block_record)
+    };
+    let has_viewports = layout.viewports.iter().any(owns)
+        || doc
+            .block_records
+            .iter()
+            .find(|record| record.handle == layout.block_record)
+            .is_some_and(|record| record.entity_handles.iter().any(owns));
+    if !has_viewports {
+        return None;
+    }
+    let sheet = crate::entities::layout_sheet::layout_sheet_viewport_handle(doc, layout);
+    let dictionary = doc
+        .get_entity(sheet)?
+        .common()
+        .xdictionary_handle
+        .filter(|handle| !handle.is_null())?;
+    let ObjectType::Dictionary(dictionary) = doc.objects.get(&dictionary)? else {
+        return None;
+    };
+    let record = dictionary.get("ASDK_XREC_ANNOTATION_SCALE_INFO")?;
+    let ObjectType::XRecord(record) = doc.objects.get(&record)? else {
+        return None;
+    };
+    let scale = record.annotation_scale_handle()?;
+    matches!(doc.objects.get(&scale), Some(ObjectType::Scale(_))).then_some(scale)
+}
+
+/// The drawing's 1:1 annotation scale other than `except`: the one named
+/// "1:1", else the first other scale of that ratio by handle, so the answer
+/// does not depend on the order the objects are kept in.
+pub fn unit_annotation_scale(doc: &Document, except: Option<Handle>) -> Option<Handle> {
+    scale_handle_by_name(doc, "1:1")
+        .filter(|handle| Some(*handle) != except)
+        .or_else(|| {
+            doc.objects
+                .iter()
+                .filter_map(|(handle, object)| match object {
+                    ObjectType::Scale(scale)
+                        if Some(*handle) != except
+                            && !scale.is_temporary
+                            && (scale.factor() - 1.0).abs() <= 1.0e-9 =>
+                    {
+                        Some(*handle)
+                    }
+                    _ => None,
+                })
+                .min()
+        })
 }
 
 pub fn annotation_scale_handles_for_entity(

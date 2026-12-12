@@ -687,16 +687,40 @@ impl OpenCADStudio {
                 return Task::none();
             }
             if field == "vscale_std" {
-                self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
-                    if matches!(
-                        app.tabs[i].scene.session.document.get_entity(handle),
-                        Some(document::EntityType::Viewport(_))
-                    ) {
+                // A standard scale is for the viewports onto the model: the
+                // layout's own sheet viewport keeps the scale it stores. With
+                // nothing left to scale the drawing stays as it is, with no
+                // undo step, and the command line says why.
+                let scene = &self.tabs[i].scene;
+                let viewports: Vec<_> = scene
+                    .without_sheet_viewports(&handles)
+                    .into_iter()
+                    .filter(|handle| {
+                        matches!(
+                            scene.session.document.get_entity(*handle),
+                            Some(document::EntityType::Viewport(_))
+                        )
+                    })
+                    .collect();
+                let unlocked: Vec<_> = viewports
+                    .iter()
+                    .copied()
+                    .filter(|handle| !scene.session.viewport_display_locked(*handle))
+                    .collect();
+                if unlocked.is_empty() {
+                    let reason = if viewports.is_empty() {
+                        crate::t!("Select a viewport or double-click into one to set its scale.")
+                    } else {
+                        crate::t!("The viewport's display is locked; unlock it to change its scale.")
+                    };
+                    self.command_line.push_error(reason.as_ref());
+                } else {
+                    self.apply_property_op(i, "CHPROP", &unlocked, |app, handle| {
                         let _ = app.tabs[i]
                             .scene
                             .set_viewport_scale_named_for(handle, &value);
-                    }
-                });
+                    });
+                }
                 self.tabs[i].properties.edit_choice_open = None;
                 return Task::none();
             }
@@ -737,8 +761,14 @@ impl OpenCADStudio {
                     .iter()
                     .find(|v| v.name == value)
                     .cloned();
-                if let Some(view) = view_data {
-                    self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+                // The layout's own sheet viewport shows the sheet, never a
+                // named view of the model.
+                let targets = self.tabs[i].scene.without_sheet_viewports(&handles);
+                if targets.is_empty() {
+                    self.command_line
+                        .push_error(crate::t!("No editable objects selected.").as_ref());
+                } else if let Some(view) = view_data {
+                    self.apply_property_op(i, "CHPROP", &targets, |app, handle| {
                         if let Some(document::EntityType::Viewport(vp)) =
                             app.tabs[i].scene.session.document.get_entity_mut(handle)
                         {
@@ -1917,6 +1947,20 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].properties.active_field = None;
         let handles = self.property_target_handles(i);
+        // A custom scale is for the viewports onto the model: the layout's own
+        // sheet viewport keeps the scale it stores and its view.
+        let handles = if field == "vscale" {
+            let viewports = self.tabs[i].scene.without_sheet_viewports(&handles);
+            if viewports.is_empty() && !handles.is_empty() {
+                self.command_line.push_error(
+                    crate::t!("Select a viewport or double-click into one to set its scale.")
+                        .as_ref(),
+                );
+            }
+            viewports
+        } else {
+            handles
+        };
         if crate::app::properties::field_moves_geometry(field)
             && self.any_entity_is_fixed(i, &handles)
         {
@@ -2312,7 +2356,8 @@ impl OpenCADStudio {
                                     .annotative_text_height_factor(handle)
                                     .is_some() =>
                             {
-                                let shown = self.tabs[i].scene.displayed_annotation_scale_handle();
+                                let shown =
+                                    self.tabs[i].scene.drawn_annotation_scale_handle(handle);
                                 let ratio = crate::scene::annotative::text_context_ratio(
                                     &self.tabs[i].scene.session.document,
                                     handle,
@@ -2390,7 +2435,7 @@ impl OpenCADStudio {
                                 // scale's model-per-paper.
                                 if matches!(field, "rect_w" | "rect_h") {
                                     let shown =
-                                        self.tabs[i].scene.displayed_annotation_scale_handle();
+                                        self.tabs[i].scene.drawn_annotation_scale_handle(handle);
                                     factor *= crate::scene::annotative::text_context_ratio(
                                         &self.tabs[i].scene.session.document,
                                         handle,

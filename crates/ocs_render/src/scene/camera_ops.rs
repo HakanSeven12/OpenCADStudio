@@ -2072,10 +2072,19 @@ impl Scene {
             }
         }
         let bounds_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let scale = crate::scene::annotative::scale_handle_by_name(
-            &self.session.document,
-            &self.session.document.header.current_annotation_scale,
-        );
+        // The current layout's sheet draws its annotative objects at the scale
+        // it stores; they are measured as drawn.
+        let scale = if block != self.model_space_block_handle()
+            && block == self.current_layout_block_handle()
+            && self.session.current_layout != "Model"
+        {
+            self.session.paper_annotation_scale_handle()
+        } else {
+            crate::scene::annotative::scale_handle_by_name(
+                &self.session.document,
+                &self.session.document.header.current_annotation_scale,
+            )
+        };
         // The resident set is the full, un-culled, LOD-free tessellation the
         // block actually renders from. Culled input would fit only what is
         // already on screen, so each ZOOM EXTENTS would zoom out a little and

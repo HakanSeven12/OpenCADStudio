@@ -153,8 +153,15 @@ impl OpenCADStudio {
         if closing_document {
             // The tab has been dropped. An idle editor may not allocate
             // again soon enough for mimalloc's delayed arena purge.
+            // The `mimalloc` crate links the C library but wraps no collect.
+            // Naming the crate links it also into binaries that do not take
+            // it as their allocator (the library's tests).
+            use mimalloc as _;
+            unsafe extern "C" {
+                fn mi_collect(force: bool);
+            }
             // SAFETY: This is mimalloc's thread-safe collection entry point.
-            unsafe { libmimalloc_sys::mi_collect(true) };
+            unsafe { mi_collect(true) };
         }
     }
 

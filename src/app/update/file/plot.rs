@@ -506,6 +506,8 @@ pub(crate) fn plot_scene_content(
             plot_entity_layers(scene, &paper_wires, &paper_hatches, &paper_wipeouts);
         let entity_plot_styles =
             plot_entity_styles(scene, &paper_wires, &paper_hatches, &paper_wipeouts);
+        let (object_data, object_of) =
+            plot_object_data(scene, &paper_wires, &paper_hatches, &paper_wipeouts);
         return PlotContent {
             wires: std::sync::Arc::new(paper_wires),
             hatches: paper_hatches,
@@ -516,6 +518,8 @@ pub(crate) fn plot_scene_content(
             entity_plot_styles,
             links: plot_links(scene),
             destination: None,
+            object_data,
+            object_of,
         };
     }
     let (mut model_pattern_wires, model_hatches, model_wipeouts, model_images) =
@@ -566,6 +570,7 @@ pub(crate) fn plot_scene_content(
     };
     let entity_layers = plot_entity_layers(scene, &wires, &hatches, &wipeouts);
     let entity_plot_styles = plot_entity_styles(scene, &wires, &hatches, &wipeouts);
+    let (object_data, object_of) = plot_object_data(scene, &wires, &hatches, &wipeouts);
     PlotContent {
         wires: std::sync::Arc::new(wires),
         hatches,
@@ -576,7 +581,60 @@ pub(crate) fn plot_scene_content(
         entity_plot_styles,
         links: plot_links(scene),
         destination: None,
+        object_data,
+        object_of,
     }
+}
+
+/// The block references among the plotted objects that carry attributes,
+/// with the data a PDF lists for them (#4730): the block's name, its layer,
+/// and every attribute, invisible ones too, by tag. Each attribute maps to
+/// its reference, so its text belongs to the same object.
+pub(crate) fn plot_object_data(
+    scene: &crate::scene::Scene,
+    wires: &[crate::output::pdf_export::PlotWire],
+    hatches: &[crate::scene::model::hatch_model::HatchModel],
+    wipeouts: &[crate::scene::model::hatch_model::HatchModel],
+) -> (
+    Vec<crate::output::plot::ObjectData>,
+    std::collections::HashMap<document::Handle, usize>,
+) {
+    let doc = &scene.session.document;
+    let handles = wires
+        .iter()
+        .filter_map(|wire| crate::scene::Scene::handle_from_wire_name(&wire.name))
+        .chain(hatches.iter().chain(wipeouts).filter_map(|hatch| hatch.entity));
+    let mut data = Vec::new();
+    let mut of = std::collections::HashMap::new();
+    for handle in handles {
+        if of.contains_key(&handle) {
+            continue;
+        }
+        let Some(document::EntityType::Insert(insert)) = doc.get_entity(handle) else {
+            continue;
+        };
+        if insert.attributes.is_empty() {
+            continue;
+        }
+        let (name, _, _) = crate::app::control::block_ops::resolve_effective_block(doc, insert);
+        let mut properties = vec![
+            ("BLOCK_NAME".to_string(), name.clone()),
+            ("LAYER".to_string(), insert.common.layer.clone()),
+        ];
+        properties.extend(
+            insert
+                .attributes
+                .iter()
+                .map(|attribute| (attribute.tag.clone(), attribute.value.clone())),
+        );
+        let index = data.len();
+        data.push(crate::output::plot::ObjectData { name, properties });
+        of.insert(handle, index);
+        for attribute in &insert.attributes {
+            of.insert(attribute.common.handle, index);
+        }
+    }
+    (data, of)
 }
 
 /// The hyperlinks the plot of the current layout carries, as the reference

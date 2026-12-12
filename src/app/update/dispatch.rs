@@ -320,7 +320,21 @@ impl OpenCADStudio {
                     self.command_line.typed_spaces = true;
                 }
                 let sweep = self.sync_active_field_if_any();
-                if !text_with_spaces && !literal && !keep_spaces && s.contains(' ') {
+                // With SPACE bound to something other than COMMANDSPACE (e.g.
+                // FINALIZE), a typed space also reaches the command line as a
+                // SpaceProbe that pops it and runs the binding: submitting here
+                // too would run it twice (`L` + space started LINE and then
+                // took a second Enter at its first point). (#4762)
+                let space_runs_binding = typed_by_key
+                    && s.ends_with(' ')
+                    && crate::app::shortcuts::SPACE_REBOUND_OFF_COMMANDSPACE
+                        .load(std::sync::atomic::Ordering::Relaxed);
+                if !text_with_spaces
+                    && !literal
+                    && !keep_spaces
+                    && !space_runs_binding
+                    && s.contains(' ')
+                {
                     self.command_line.input = s;
                     return Task::batch(vec![sweep, self.on_command_submit()]);
                 }
@@ -341,7 +355,7 @@ impl OpenCADStudio {
                     self.tabs[i].dyn_fields[a].buffer =
                         (!live_input.is_empty()).then_some(live_input.clone());
                 }
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.cancel_history_navigation();
                 // Live incremental search for INSERT/MINSERT: update picker on each keystroke
                 // without requiring Enter. Performance-first: uses upper/lower caches

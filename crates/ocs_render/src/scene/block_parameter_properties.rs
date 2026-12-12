@@ -385,7 +385,22 @@ pub fn evaluate(
                             }
                         })
                         .ok_or("The parameter direction is unavailable.")?;
-                    frame.end = frame.base + axis * input;
+                    // A Linear parameter whose base sits at its midpoint
+                    // keeps that midpoint: the typed distance is centred
+                    // there instead of extending from the start point.
+                    let midpoint = p.linear
+                        && matches!(
+                            source.objects.get(&p.handle),
+                            Some(ObjectType::DynamicBlock(object))
+                                if matches!(&object.data, Data::LinearParameter(l) if l.parameter.parameter_base_location == 1)
+                        );
+                    if midpoint {
+                        let mid = (frame.base + frame.end) * 0.5;
+                        frame.base = mid - axis * (input * 0.5);
+                        frame.end = mid + axis * (input * 0.5);
+                    } else {
+                        frame.end = frame.base + axis * input;
+                    }
                 }
                 Component::Angle => {
                     let angle = input.rem_euclid(360.).to_radians();

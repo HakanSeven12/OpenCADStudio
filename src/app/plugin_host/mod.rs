@@ -332,3 +332,162 @@ impl<'a> HostSession<'a> {
         }
     }
 }
+
+/// Default worker reader for `SolidOperation::EmbedPicture`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) fn read_plugin_embed_picture(
+    path: &str,
+) -> Result<crate::io::ole_embed::EmbeddedImage, String> {
+    crate::io::ole_embed::EmbeddedImage::from_file(std::path::Path::new(path))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl OpenCADStudio {
+    /// Drain queued `SolidOperation::EmbedPicture` reads and spawn each on a
+    /// background worker thread.
+    pub(in crate::app) fn take_plugin_embed_picture_tasks(
+        &mut self,
+    ) -> iced::Task<crate::app::Message> {
+        if self.plugins.pending_embed_pictures.is_empty() {
+            return iced::Task::none();
+        }
+        let reader = self.plugins.embed_picture_reader;
+        let pending = std::mem::take(&mut self.plugins.pending_embed_pictures);
+        let tasks = pending.into_iter().map(|item| {
+            let path = item.path.clone();
+            crate::app::update::background_task(
+                "Embed picture",
+                move || reader(&path),
+                move |result| {
+                    crate::app::Message::Background(
+                        crate::ui::messages::BackgroundMsg::PluginEmbedPictureRead(Box::new(
+                            crate::ui::messages::PluginEmbedPictureRead {
+                                tab_id: item.tab_id,
+                                generation: item.generation,
+                                handle: item.handle,
+                                path: item.path,
+                                origin: item.origin,
+                                width: item.width,
+                                placeholder_upper_left: item.placeholder_upper_left,
+                                placeholder_lower_right: item.placeholder_lower_right,
+                                result,
+                            },
+                        )),
+                    )
+                },
+            )
+        });
+        iced::Task::batch(tasks)
+    }
+
+    /// Complete a background `SolidOperation::EmbedPicture` read on the UI
+    /// thread: fill the placeholder frame if its drawing and entity still
+    /// exist, or report the read error on the command line leaving the empty
+    /// frame in place.
+    pub(in crate::app) fn finish_plugin_embed_picture(
+        &mut self,
+        read: crate::ui::messages::PluginEmbedPictureRead,
+    ) {
+        let Some(i) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == read.tab_id && tab.document_generation == read.generation)
+        else {
+            return;
+        };
+        let Some(existing) = self.tabs[i]
+            .scene
+            .session
+            .document
+            .get_entity(read.handle)
+            .and_then(|entity| match entity {
+                EntityType::Ole2Frame(frame) => Some(frame.clone()),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        let image = match read.result {
+            Ok(image) => image,
+            Err(error) => {
+                self.command_line
+                    .push_error(&format!("cannot read the picture {:?}: {error}", read.path));
+                return;
+            }
+        };
+
+        let mut updated = existing;
+        let corners_unchanged = updated.upper_left_corner == read.placeholder_upper_left
+            && updated.lower_right_corner == read.placeholder_lower_right;
+        let (upper_left, lower_right) = if corners_unchanged {
+            crate::io::ole_embed::corners_from_placement(
+                document::types::Vector3::new(read.origin[0], read.origin[1], read.origin[2]),
+                read.width,
+                image.aspect(),
+            )
+        } else {
+            (updated.upper_left_corner, updated.lower_right_corner)
+        };
+        let built = crate::io::ole_embed::build_embedded_ole(&image, upper_left, lower_right);
+        updated.upper_left_corner = built.upper_left_corner;
+        updated.lower_right_corner = built.lower_right_corner;
+        updated.envelope = built.envelope;
+        updated.storage = built.storage;
+
+        let held_undo = self.tabs[i]
+            .history
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.held);
+        if held_undo {
+            if let Some(slot) = self.tabs[i]
+                .scene
+                .session
+                .document
+                .get_entity_mut(read.handle)
+            {
+                *slot = EntityType::Ole2Frame(updated);
+            }
+        } else {
+            self.finish_pending_history(i);
+            if self.top_undo_created_entity(i, read.handle) {
+                if let Some(slot) = self.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity_mut(read.handle)
+                {
+                    *slot = EntityType::Ole2Frame(updated);
+                }
+                self.finish_live_entity_history(i, read.handle);
+            } else {
+                let pending = self.begin_undo(i, "Embed picture", 1, true);
+                let before = self.tabs[i].scene.session.document.get_entity_arc(read.handle);
+                self.tabs[i].scene.record_undo_before(read.handle, before);
+                if let Some(slot) = self.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity_mut(read.handle)
+                {
+                    *slot = EntityType::Ole2Frame(updated);
+                }
+                if let Some(pending) = pending {
+                    self.commit_undo_delta(i, pending);
+                }
+            }
+        }
+
+        let prev_epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        self.tabs[i].scene.reseed_derived_caches(read.handle);
+        self.tabs[i]
+            .scene
+            .bump_entities(&[(read.handle, crate::scene::ChangeKind::Modified)]);
+        self.tabs[i].dirty = true;
+        self.tabs[i].mark_plugin_entity_dirty(read.handle, prev_epoch);
+        if i == self.active_tab {
+            self.refresh_selected_grips();
+        }
+        self.queue_properties_refresh(i);
+    }
+}

@@ -156,6 +156,28 @@ pub fn frame(
     insert: Handle,
     p: &Parameter,
 ) -> Result<ParameterFrame, &'static str> {
+    let cached = cached_frame(doc, insert, p)?;
+    if !p.linear {
+        return Ok(cached);
+    }
+    let Some(def) = definition(doc, insert) else {
+        return Ok(cached);
+    };
+    let parameters = all_parameters(doc, def);
+    let turn = super::carry::turn_of(doc, def, &parameters, p.handle, |rotation| {
+        cached_frame(doc, insert, rotation)
+    })?;
+    Ok(match turn {
+        Some(turn) => super::carry::shown(p, cached, turn),
+        None => cached,
+    })
+}
+
+fn cached_frame(
+    doc: &Document,
+    insert: Handle,
+    p: &Parameter,
+) -> Result<ParameterFrame, &'static str> {
     let Some(h) = cache(doc, insert, p.id)? else {
         return ParameterFrame {
             base: p.base,
@@ -292,6 +314,9 @@ pub fn action_grips(
     value: Value,
     testing: bool,
 ) -> Vec<crate::scene::block_grips::runtime::Grip> {
+    if !shown_in_state(doc, baseline, definition, insert, parameter.handle) {
+        return Vec::new();
+    }
     let mut grips =
         crate::scene::block_grips::runtime::action_grips(baseline, definition, parameter, value);
     if let Some(plan) = super::flip_graph::Plan::new(baseline, definition) {
@@ -305,6 +330,31 @@ pub fn action_grips(
         }
     }
     grips
+}
+
+/// Whether the reference's visibility state shows a parameter. States saved
+/// by other CAD programs list the parameters they show; a definition whose
+/// states list none (as this program's authoring leaves them) shows all.
+pub fn shown_in_state(
+    doc: &Document,
+    baseline: &Document,
+    definition: Handle,
+    insert: Handle,
+    parameter: Handle,
+) -> bool {
+    let Some(states) = crate::scene::block_visibility::parameter(baseline, definition) else {
+        return true;
+    };
+    if states
+        .states
+        .iter()
+        .all(|state| state.visible_params.is_empty())
+    {
+        return true;
+    }
+    super::representation::visibility_state(baseline, doc, definition, insert)
+        .and_then(|index| states.states.get(index))
+        .is_none_or(|state| state.visible_params.contains(&parameter))
 }
 
 pub fn value(doc: &Document, insert: Handle, p: &Parameter) -> Result<Value, &'static str> {
@@ -1231,11 +1281,21 @@ fn evaluate_input(
         .ok_or("The reference parameter is unavailable.")?;
     let mut evaluated = reference_evaluation_draft(doc, insert, def);
     let mut frames = load_frames(doc, &mut evaluated, insert, &parameters)?;
+    let carriers = super::carry::carriers(doc, def, &parameters);
+    let shown = frames.clone();
+    unwind_carried(doc, &carriers, &parameters, &mut evaluated, &mut frames)?;
     let plan = super::flip_frames::Plan::new(doc, def);
-    let mut input = requested.map_or(input, |frame| Value::Frame {
-        base: frame.base,
-        end: frame.end,
-    });
+    let unwind = |point| super::carry::unwind_point(doc, &carriers, &shown, parameter, point);
+    let mut input = match requested {
+        Some(frame) => Value::Frame {
+            base: unwind(frame.base)?,
+            end: unwind(frame.end)?,
+        },
+        None => match input {
+            Value::Point(end) => Value::Point(unwind(end)?),
+            input => input,
+        },
+    };
     if let Some(plan) = &plan {
         input = canonical_flip_input(
             plan,
@@ -1312,6 +1372,12 @@ fn evaluate_input(
     let mut result = materialize(doc, insert, def, &evaluated)?;
     save_resolved_frames(&mut result, &parameters, insert, &resolved_frames)?;
     save_action_bases(&mut result, insert, def, &action_bases)?;
+    // Newly generated representation members (array copies) inherit the
+    // definition's first-state invisibility; reapply this reference's
+    // visibility state, as refresh does.
+    if let Some(state) = super::representation::visibility_state(doc, doc, def, insert) {
+        super::representation::apply_visibility(&mut result, def, insert, state)?;
+    }
     if let Value::Point(end) = value {
         if plan.as_ref().is_some_and(|p| p.contains(parameter)) {
             return Ok(Some(result));
@@ -1324,7 +1390,42 @@ fn evaluate_input(
     } else {
         save(&mut result, insert, selected, value)?;
     }
+    let evaluated_frame = |p: &Parameter| {
+        if p.handle == parameter {
+            return match value {
+                Value::Point(end) => Some(ParameterFrame {
+                    base: resolved_frames
+                        .get(&parameter)
+                        .unwrap_or(&frames[&parameter])
+                        .base,
+                    end,
+                }),
+                _ => None,
+            };
+        }
+        resolved_frames.get(&p.handle).or(frames.get(&p.handle)).copied()
+    };
+    for (p, frame) in super::carry::wind(doc, &carriers, evaluated_frame)? {
+        save_frame(&mut result, insert, &p, frame)?;
+    }
     Ok(Some(result))
+}
+
+/// Carried parameters evaluate in their unrotated frame (see `carry`).
+fn unwind_carried(
+    doc: &Document,
+    carriers: &[super::carry::Carrier],
+    parameters: &[Parameter],
+    evaluated: &mut Document,
+    frames: &mut std::collections::BTreeMap<Handle, ParameterFrame>,
+) -> Result<(), &'static str> {
+    super::carry::unwind(doc, carriers, frames)?;
+    for p in parameters {
+        if super::carry::is_carried(carriers, p.handle) {
+            super::set_value(evaluated, p, Value::Point(frames[&p.handle].end))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn load_test_frames(
@@ -1483,6 +1584,12 @@ pub fn evaluate_test_value(
     };
     let name = reference.block_name.clone();
     super::sync_representation(&mut staged, definition, &name)?;
+    // Newly generated representation members (array copies) inherit the
+    // definition's first-state invisibility; reapply this reference's
+    // visibility state, as refresh does.
+    if let Some(state) = super::representation::visibility_state(doc, doc, definition, insert) {
+        super::representation::apply_visibility(&mut staged, definition, insert, state)?;
+    }
     Ok(Some(staged))
 }
 
@@ -1956,7 +2063,9 @@ pub fn refresh_after_edit(
     for insert in inserts {
         let mut evaluated = staged.clone();
         let parameters = all_parameters(&staged, def);
-        let frames = load_frames(&staged, &mut evaluated, insert, &parameters)?;
+        let mut frames = load_frames(&staged, &mut evaluated, insert, &parameters)?;
+        let carriers = super::carry::carriers(&staged, def, &parameters);
+        unwind_carried(&staged, &carriers, &parameters, &mut evaluated, &mut frames)?;
         let previous_frames = previous_parameters
             .iter()
             .map(|p| {
@@ -1989,6 +2098,12 @@ pub fn refresh_after_edit(
         let state = super::representation::visibility_state(&staged, before, def, insert);
         staged = materialize(&staged, insert, def, &evaluated)?;
         save_resolved_frames(&mut staged, &parameters, insert, &resolved_frames)?;
+        let shown = super::carry::wind(&staged, &carriers, |p| {
+            resolved_frames.get(&p.handle).or(frames.get(&p.handle)).copied()
+        })?;
+        for (p, frame) in shown {
+            save_frame(&mut staged, insert, &p, frame)?;
+        }
         save_action_bases(&mut staged, insert, def, &action_bases)?;
         if let Some(state) = state {
             super::representation::apply_visibility(&mut staged, def, insert, state)?;

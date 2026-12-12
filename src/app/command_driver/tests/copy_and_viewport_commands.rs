@@ -3,6 +3,198 @@
 mod copy_and_viewport_commands {
     use crate::app::OpenCADStudio;
 
+
+    /// MATCHPROP onto the layout's own sheet viewport changes nothing: the
+    /// sheet keeps its scale and view, no undo step is kept, the command line
+    /// says why and the refused pick does not stay selected.
+    #[test]
+    fn matchprop_leaves_the_sheet_viewport_alone() {
+        let mut app = new_app();
+        let (sheet, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(sheet, true);
+        app.finish_pending_history(i);
+        app.tabs[i].dirty = false;
+        let before = (vp(&app, sheet).custom_scale, vp(&app, sheet).view_height);
+        let undo_before = app.tabs[i].history.undo_stack.len();
+
+        let _ = app.handle_match_properties(vec![sheet], viewport);
+        app.finish_pending_history(i);
+
+        assert_eq!(
+            (vp(&app, sheet).custom_scale, vp(&app, sheet).view_height),
+            before,
+            "the sheet viewport keeps its scale and view"
+        );
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before, "no undo step is kept");
+        assert!(!app.tabs[i].dirty, "the drawing stays unchanged");
+        assert!(out(&app).contains("No editable objects selected."), "{}", out(&app));
+        assert!(
+            app.tabs[i].scene.session.selection_set.selected.is_empty(),
+            "the refused pick does not stay selected"
+        );
+    }
+
+
+    /// SYNCPVIEWPORTS leaves the layout's own sheet viewport alone: picked
+    /// after a viewport onto the model it is neither the master nor synced, so
+    /// one viewport is left, nothing changes and the command line says why.
+    #[test]
+    fn syncpviewports_leaves_the_sheet_viewport_alone() {
+        let mut app = new_app();
+        let (sheet, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(viewport, true);
+        app.tabs[i].scene.select_entity(sheet, false);
+        app.finish_pending_history(i);
+        app.tabs[i].dirty = false;
+        let sheet_view_height = vp(&app, sheet).view_height;
+        let undo_before = app.tabs[i].history.undo_stack.len();
+
+        let _ = app.run_command_line("SYNCPVIEWPORTS");
+        app.finish_pending_history(i);
+
+        assert_eq!(
+            vp(&app, sheet).view_height,
+            sheet_view_height,
+            "the sheet viewport keeps its view"
+        );
+        assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before, "no undo step is kept");
+        assert!(!app.tabs[i].dirty, "the drawing stays unchanged");
+        assert!(
+            app.command_line
+                .last_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("select two or more viewports"),
+            "{:?}",
+            app.command_line.last_error
+        );
+    }
+
+
+    /// ALIGNSPACE with the layout's own sheet viewport picked, numbered 2,
+    /// aligns the viewport onto the model numbered 1 instead.
+    #[test]
+    fn alignspace_takes_a_viewport_numbered_1_not_the_sheet_numbered_2() {
+        let mut app = new_app();
+        let (sheet, viewport) = sheet_and_viewport(&mut app, 2, 1);
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(sheet, true);
+
+        let _ = app.update(crate::app::Message::Command("ALIGNSPACE".into()));
+
+        assert!(app.command_line.last_error.is_none(), "{}", out(&app));
+        assert_eq!(
+            app.pending.alignspace_pending.as_ref().map(|(aligned, _)| *aligned),
+            Some(viewport),
+            "ALIGNSPACE aligns the viewport onto the model, not the sheet"
+        );
+    }
+
+
+    /// MVSETUP's scale step reaches a viewport onto the model numbered 1 and
+    /// leaves the layout's own sheet viewport, numbered 2, as it is.
+    #[test]
+    fn mvsetup_scales_a_viewport_numbered_1_and_not_the_sheet_numbered_2() {
+        let mut app = new_app();
+        let (sheet, viewport) = sheet_and_viewport(&mut app, 2, 1);
+        let sheet_view_height = vp(&app, sheet).view_height;
+
+        app.handle_scale_viewports(vec![sheet, viewport], 0.02);
+
+        let eff = effective_scale(&app, viewport);
+        assert!(
+            (eff - 0.02).abs() < 1e-9,
+            "MVSETUP scales the picked viewport numbered 1 (got {eff})"
+        );
+        assert_eq!(
+            vp(&app, sheet).view_height,
+            sheet_view_height,
+            "the sheet viewport keeps its view"
+        );
+    }
+
+
+    /// A layout whose own sheet viewport is numbered `sheet_id`, beside one
+    /// viewport onto the model numbered `viewport_id`, at 1:10, with a line in
+    /// the model for it to show. The sheet is the viewport the layout lists
+    /// first, whatever its number.
+    fn sheet_and_viewport(
+        app: &mut OpenCADStudio,
+        sheet_id: i16,
+        viewport_id: i16,
+    ) -> (document::Handle, document::Handle) {
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        scene.add_entity(document::EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(100.0, 0.0, 0.0),
+        )));
+        scene.session.document.add_layout("Numbered").unwrap();
+        scene.set_current_layout("Numbered".into());
+        let sheet = scene.current_layout_sheet_viewport_handle();
+        assert!(sheet.is_valid(), "a new layout has its own sheet viewport");
+        let mut viewport = document::entities::Viewport::new();
+        viewport.id = viewport_id;
+        viewport.center = document::types::Vector3::new(150.0, 100.0, 0.0);
+        viewport.width = 200.0;
+        viewport.height = 150.0;
+        viewport.view_height = 1500.0;
+        viewport.custom_scale = 0.1;
+        viewport.view_direction = document::types::Vector3::UNIT_Z;
+        viewport.turn_on();
+        let viewport = scene.add_entity(document::EntityType::Viewport(Box::new(viewport)));
+        if let Some(document::EntityType::Viewport(sheet_viewport)) =
+            scene.session.document.get_entity_mut(sheet)
+        {
+            sheet_viewport.id = sheet_id;
+        }
+        scene.bump_geometry();
+        assert_eq!(scene.current_layout_sheet_viewport_handle(), sheet);
+        (sheet, viewport)
+    }
+
+    /// VPSCALE and VPLOCK reach a viewport onto the model numbered 1 and leave
+    /// the layout's own sheet viewport, numbered 2, as it is: the sheet is told
+    /// by the layout's stored order, not by its number.
+    #[test]
+    fn vpscale_and_vplock_reach_a_viewport_numbered_1_beside_a_sheet_numbered_2() {
+        let mut app = new_app();
+        let (sheet, viewport) = sheet_and_viewport(&mut app, 2, 1);
+        let i = app.active_tab;
+        let unit = app.tabs[i].scene.default_scale_unit_factor();
+        let sheet_view_height = vp(&app, sheet).view_height;
+
+        let _ = app.run_command_line("VPSCALE 1:50");
+        assert!(app.command_line.last_error.is_none(), "{}", out(&app));
+        let eff = effective_scale(&app, viewport);
+        assert!(
+            (eff - 0.02 * unit).abs() < 1e-9,
+            "with nothing picked VPSCALE scales the viewport onto the model (got {eff})"
+        );
+
+        app.tabs[i].scene.select_entity(viewport, true);
+        let _ = app.run_command_line("VPSCALE 1:100");
+        assert!(app.command_line.last_error.is_none(), "{}", out(&app));
+        let eff = effective_scale(&app, viewport);
+        assert!(
+            (eff - 0.01 * unit).abs() < 1e-9,
+            "VPSCALE scales the picked viewport numbered 1 (got {eff})"
+        );
+
+        app.tabs[i].scene.session.deselect_all();
+        let _ = app.run_command_line("VPLOCK ON");
+        assert!(app.command_line.last_error.is_none(), "{}", out(&app));
+        assert!(vp(&app, viewport).status.locked, "VPLOCK locks the viewport onto the model");
+        assert!(!vp(&app, sheet).status.locked, "the sheet viewport stays unlocked");
+        assert_eq!(
+            vp(&app, sheet).view_height,
+            sheet_view_height,
+            "the sheet viewport keeps its view"
+        );
+    }
+
     fn new_app() -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);

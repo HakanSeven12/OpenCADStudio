@@ -1940,6 +1940,7 @@ common =
     .visual-effect-settings = Vizuális hatások beállításai
     .applications = Alkalmazások
     .installed-plugins-and-their-sources = Telepített bővítmények és forrásaik
+    .check-for-updates-at-startup = Frissítések keresése indításkor
     .plugins-2 = Bővítmények…
     .keyboard-shortcuts-2 = Billentyűparancsok
     .keyboard-shortcuts-3 = Billentyűparancsok…
@@ -1958,6 +1959,10 @@ common =
     .temporary-prompt-lines-shown-above-the-command-window-clipromptlines = Ideiglenes kérdéssorok a parancsablak fölött (CLIPROMPTLINES).
     .suggest-commands-while-typing = Parancsok javaslása gépelés közben
     .autocompletemode-description = Gépelés közben a parancssor alatt felsorolja az egyező parancsokat és rajzneveket. Kikapcsolva a begépelt parancsnév vagy alias úgy fut, ahogy begépelték (AUTOCOMPLETEMODE).
+    .system-variables = Rendszerváltozók
+    .hatch-patterns = Sraffozási minták
+    .text-styles = Szövegstílusok
+    .dimension-styles = Méretezési stílusok
     .history-fade-time = Előzmények elhalványulási ideje
     .how-long-overlay-history-lines-stay-visible-0-never-fades-commandlinefadetime = Meddig maradnak láthatók az előzménysorok; 0 esetén soha nem tűnnek el (COMMANDLINEFADETIME).
     .never = Soha
@@ -1968,6 +1973,9 @@ common =
     .user-preferences = Felhasználói beállítások
     .zoom = Nagyítás
     .reverse-mouse-wheel-zoom-zoomwheel = Egérgörgős nagyítás megfordítása (ZOOMWHEEL)
+    .lock-the-model-view-to-the-drafting-plane = A modellnézet zárolása a rajzsíkhoz
+    .unlock-the-model-view = A modellnézet zárolásának feloldása
+    .orbit-gestures-pan-instead-and-a-command-that-tilts-the-view-asks-first = A körbeforgatási mozdulatok helyette eltolnak, és a nézetet megdöntő parancs előbb rákérdez.
     .navigation-style = Navigációs stílus
     .nav-style-cad = CAD: Shift + középső gomb forgat
     .nav-style-blender = Blender: középső gomb forgat, Shift mozgat
@@ -2401,10 +2409,10 @@ common =
     .handles = { "\u000A" }Azonosítók: __ocs_fmt_0__
     .from-4-4-4-to-4-4-4-len-4 = innen (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ide (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  hossz=__ocs_fmt_6__
     .center-4-4-4-r-4-area-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  terület=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  kezdet=__ocs_fmt_4__° vég=__ocs_fmt_5__°
+    .center-4-4-4-r-4-start-2-end-2 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  kezdet=__ocs_fmt_4__ vég=__ocs_fmt_5__
     .vertices-closed-elevation-4 = __ocs_fmt_0__ csúcs  zárt=__ocs_fmt_1__  emelés=__ocs_fmt_2__
     .h-4-at-4-4 = „__ocs_fmt_0__”  h=__ocs_fmt_1__  hely (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = blokk=„__ocs_fmt_0__”  hely (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  lépték=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  elforgatás=__ocs_fmt_7__°
+    .block-at-4-4-4-scale-4-4-4-rot-2 = blokk=„__ocs_fmt_0__”  hely (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  lépték=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  elforgatás=__ocs_fmt_7__
     .ctrl-pts-degree-closed = __ocs_fmt_0__ vezérlőpont  fokszám=__ocs_fmt_1__  zárt=__ocs_fmt_2__
     .center-4-4-major-len-4-ratio-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__)  nagytengely=__ocs_fmt_2__  arány=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ csúcs
@@ -11168,10 +11176,45 @@ civil-cmd =
     .importjobxml-file-name = Enter JobXML file name:
     .importjobxml-filter = JobXML files (*.jxl)
     .importjobxml-title = Import JobXML
+    .importfxl-file-name = Enter feature library file name:
+    .importfxl-filter = Feature libraries (*.fxl)
+    .importfxl-title = Import Feature Library
+    .importfxl-unreadable = IMPORTFXL: cannot read __ocs_fmt_0__: __ocs_fmt_1__
+    .importfxl-unwritable = IMPORTFXL: cannot write beside __ocs_fmt_0__: __ocs_fmt_1__
+    .importfxl-done = IMPORTFXL: __ocs_fmt_0__ point code(s), __ocs_fmt_1__ line code(s), __ocs_fmt_2__ control code(s), __ocs_fmt_3__ symbol(s), __ocs_fmt_4__ linetype(s), __ocs_fmt_5__ warning(s).
+    .importfxl-written = IMPORTFXL: code table __ocs_fmt_0__ and library __ocs_fmt_1__ written; PROCESSLINEWORK uses the table.
+    .importfxl-ltscale = IMPORTFXL: linetypes are paper millimetres; in a metre drawing set LTSCALE to the scale / 1000 (0.5 at 1:500).
     .importjobxml-unreadable = Unable to read the JobXML file: __ocs_fmt_0__
     .importjobxml-no-points = IMPORTJOBXML: the file has no points to import.
     .importjobxml-done = IMPORTJOBXML: __ocs_fmt_0__ point(s) created (__ocs_fmt_1__ GNSS, __ocs_fmt_2__ total station, __ocs_fmt_3__ keyed in or copied), __ocs_fmt_4__ given a new number (name kept), __ocs_fmt_5__ deleted point(s) left out.
     .importjobxml-skipped = IMPORTJOBXML: points without coordinates left out: __ocs_fmt_0__
+    .adjustnetwork-the-observations-do-not-tie = ADJUSTNETWORK: the observations do not tie these points to the held ones: __ocs_fmt_0__
+    .adjustnetwork-not-tied-to-the-held = ADJUSTNETWORK: not tied to the held points, left out: __ocs_fmt_0__
+    .importjobxml-points-imported-from = Points imported from __ocs_fmt_0__
+    .importjobxml-point-group-holds-the-imported = IMPORTJOBXML: point group __ocs_fmt_0__ holds the imported points.
+    .adjustnetwork-control-points-not-held-left = ADJUSTNETWORK: Control points not held, left where they are: __ocs_fmt_0__
+    .adjustnetwork-hold-needs-the-names-of = HOLD needs the names of the points to hold.
+    .adjustnetwork-free-takes-no-point-or = FREE takes no point, or the point to hold and the point to hold the azimuth to.
+    .adjustnetwork-unknown-option = ADJUSTNETWORK: unknown option: __ocs_fmt_0__
+    .adjustnetwork-adjust-3d-2d-1d-3d = Adjust [3D/2D/1D] <3D>:
+    .adjustnetwork-points-to-hold-comma-separated = Points to hold, comma separated, or [Free]:
+    .adjustnetwork-points-to-hold-comma-separated-2 = Points to hold, comma separated, or [Free] <__ocs_fmt_0__>:
+    .adjustnetwork-point-to-hold-and-point = Point to hold and point to hold the azimuth to, comma separated <none: free network>:
+    .adjustnetwork-title = Adjust Network
+    .adjustnetwork-the-file-has-no-point = ADJUSTNETWORK: the file has no point called: __ocs_fmt_0__
+    .adjustnetwork-error = ADJUSTNETWORK: __ocs_fmt_0__
+    .adjustnetwork-the-adjustment-did-not-converge = ADJUSTNETWORK: the adjustment did not converge in __ocs_fmt_0__ iterations; nothing was changed.
+    .adjustnetwork-passed = passed
+    .adjustnetwork-failed = FAILED
+    .adjustnetwork-not-tested-no-redundancy = not tested (no redundancy)
+    .adjustnetwork-observation-s-point-s-degree = ADJUSTNETWORK: __ocs_fmt_0__ __ocs_fmt_1__ observation(s), __ocs_fmt_2__ point(s), __ocs_fmt_3__ degree(s) of freedom, reference factor __ocs_fmt_4__, chi-square test __ocs_fmt_5__, __ocs_fmt_6__ observation(s) flagged.
+    .adjustnetwork-flagged = ADJUSTNETWORK: flagged: __ocs_fmt_0__
+    .adjustnetwork-point-s-moved-in-the = ADJUSTNETWORK: __ocs_fmt_0__ point(s) moved in the drawing (largest move __ocs_fmt_1__ m).
+    .adjustnetwork-not-in-the-drawing-importjobxml = ADJUSTNETWORK: not in the drawing (IMPORTJOBXML adds them): __ocs_fmt_0__
+    .adjustnetwork-record-s-left-out = ADJUSTNETWORK: __ocs_fmt_0__ record(s) left out: __ocs_fmt_1__
+    .adjustnetwork-report-saved = ADJUSTNETWORK: report saved: __ocs_fmt_0__
+    .adjustnetwork-unable-to-save-the-report = ADJUSTNETWORK: unable to save the report: __ocs_fmt_0__
+    .adjustnetwork-check-the-report-before-using = ADJUSTNETWORK: check the report before using these coordinates; U undoes the move.
     .processlinework-prompt = PROCESSLINEWORK  Points to process [Group/Table/Output] <Group>:
     .processlinework-group-name = Point group name <_All Points>:
     .processlinework-table-name = Enter code table file name:

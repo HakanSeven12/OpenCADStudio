@@ -79,7 +79,7 @@ pub fn angular_formats() -> impl Iterator<Item = (i16, &'static str, &'static st
 /// INSUNITS code and the names it is offered under: the units of the picker
 /// and of DWGUNITS. What one unit measures is not here: it comes from
 /// `insunits_to_mm`, the one table of all INSUNITS codes, so a drawing in a
-/// unit that the picker does not offer (decimeters, US survey feet) converts
+/// unit that the picker does not offer (decimeters, microns) converts
 /// too.
 const UNITS: &[(i16, &str, &str)] = &[
     (0, "Unitless", "Unitless"),
@@ -89,6 +89,7 @@ const UNITS: &[(i16, &str, &str)] = &[
     (7, "Kilometers", "km"),
     (1, "Inches", "in"),
     (2, "Feet", "ft"),
+    (21, "US Survey Feet", "usft"),
     (3, "Miles", "mi"),
     (10, "Yards", "yd"),
 ];

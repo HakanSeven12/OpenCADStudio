@@ -32,6 +32,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_zoomwheel,
     },
     AppVar {
+        names: &["PLANLOCK"],
+        run: setvar_planlock,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -386,6 +390,25 @@ fn setvar_zoomwheel(
             format!("ZOOMWHEEL = {}", app.prefs.zoom_wheel_reversed as i32),
             false,
         )),
+    }
+}
+
+/// PLANLOCK.
+fn setvar_planlock(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.set_plan_lock(on);
+                Ok((format!("PLANLOCK = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((format!("PLANLOCK = {}", app.prefs.plan_lock as i32), false)),
     }
 }
 
@@ -4117,14 +4140,12 @@ fn setvar_view_grid(
         "GRIDMODE" => (app.panels_shown.show_grid as i32).to_string(),
         "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
+        // A prompt default, so the prompt helper: every place, and the
+        // inches kept whatever DIMZIN says (`<1'-0",6">`).
         _ => format!(
             "{},{}",
-            crate::ui::window::drafting_settings::format_snap_spacing(
-                app.prefs.grid_spacing_x
-            ),
-            crate::ui::window::drafting_settings::format_snap_spacing(
-                app.prefs.grid_spacing_y
-            ),
+            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_x)),
+            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_y)),
         ),
     };
     let Some(value) = value else {

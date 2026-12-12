@@ -94,7 +94,7 @@ pub fn entities(
         file,
         cut_elevation,
         depth,
-        bim_drawing::input::ProjectionProfile::ObjectScopedV3,
+        bim_drawing::input::ProjectionProfile::Current,
     )
 }
 
@@ -115,7 +115,7 @@ pub fn cad_plan(model: &PlanModel, file: &str, cut: f64, depth: f64) -> Result<C
         file,
         cut,
         depth,
-        bim_drawing::input::ProjectionProfile::ObjectScopedV3,
+        bim_drawing::input::ProjectionProfile::Current,
     )
 }
 

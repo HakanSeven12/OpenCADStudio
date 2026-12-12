@@ -93,14 +93,14 @@ fn rel_lum(c: Color) -> f32 {
     0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
 }
 
-fn contrast(a: Color, b: Color) -> f32 {
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
     let (x, y) = (rel_lum(a), rel_lum(b));
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 /// Moves `c` away from `bg` (to black on light, white on dark) until it reads
 /// at `min` contrast.
-fn readable(c: Color, bg: Color, min: f32) -> Color {
+pub(crate) fn readable(c: Color, bg: Color, min: f32) -> Color {
     let far = if iced::theme::palette::is_dark(bg) { Color::WHITE } else { Color::BLACK };
     let mut t = 0.0;
     let mut out = c;

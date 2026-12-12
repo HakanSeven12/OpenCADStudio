@@ -58,6 +58,65 @@ mod selection_and_attribute_sync_tests {
         );
     }
 
+    /// Inside a viewport, SELECTSIMILAR looks for similar objects in the
+    /// model, where the picked object is, not on the sheet around the
+    /// viewport.
+    #[test]
+    fn selectsimilar_inside_a_viewport_looks_in_the_model() {
+        use document::entities::Line;
+        use document::types::Vector3;
+        let mut app = new_app();
+        let i = app.active_tab;
+        let seed = add_line(&mut app, 0.0, 0.0, 10.0, 0.0);
+        let twin = add_line(&mut app, 0.0, 5.0, 10.0, 5.0);
+        let on_sheet = app.tabs[i]
+            .scene
+            .session.document
+            .add_entity_to_layout(
+                document::EntityType::Line(Line::from_points(
+                    Vector3::new(20.0, 20.0, 0.0),
+                    Vector3::new(40.0, 20.0, 0.0),
+                )),
+                "Layout1",
+            )
+            .unwrap();
+        app.tabs[i].scene.set_current_layout("Layout1".to_string());
+        app.tabs[i].scene.load_current_layout_state();
+        let _ = app.run_command_line("VPORTS SINGLE");
+        let _ = app.feed_active_cmd("F");
+        let layout_block = app.tabs[i].scene.current_layout_block_handle_pub();
+        let viewport = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .find_map(|entity| match entity {
+                document::EntityType::Viewport(viewport)
+                    if viewport.id > 1 && viewport.common.owner_handle == layout_block =>
+                {
+                    Some(viewport.common.handle)
+                }
+                _ => None,
+            })
+            .expect("a viewport onto the model");
+        app.tabs[i].scene.session.active_viewport = Some(viewport);
+
+        app.tabs[i].scene.select_entities(&[seed]);
+        app.prefs.select_similar_mode = 0;
+        let _ = app.run_command_line("SELECTSIMILAR");
+
+        let selected = &app.tabs[i].scene.session.selection_set.selected;
+        assert!(
+            !selected.contains(&on_sheet),
+            "the line on the sheet stays out: {}",
+            out_text(&app)
+        );
+        assert!(
+            selected.contains(&twin),
+            "the other line in the model is selected: {}",
+            out_text(&app)
+        );
+    }
+
     /// A field on an attribute definition is what makes its references show
     /// live text. ATTSYNC rebuilds every reference from the definitions, but
     /// it built fresh attributes without copying the definition's field, so a

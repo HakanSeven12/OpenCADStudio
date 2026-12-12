@@ -374,7 +374,7 @@ fn retired_handles_do_not_resurrect_on_geometry_return_or_contributor_change() {
 }
 
 #[test]
-fn staging_rejects_corruption_and_collisions_but_accepts_usable_partial_output_with_fresh_keys() {
+fn staging_rejects_corruption_collisions_and_partial_projection() {
     let old = packet("scope-A");
     let bytes = wire::encode_packet(&old).unwrap();
     let mut invalid = old.clone();
@@ -388,11 +388,7 @@ fn staging_rejects_corruption_and_collisions_but_accepts_usable_partial_output_w
     .is_err());
     let mut partial = old.view.clone();
     partial.completion = Completion::Partial;
-    let partial =
-        reconcile::stage_lines(&old, partial, &"cd".repeat(32), &BTreeSet::new()).unwrap();
-    assert!(partial.report.matches.is_empty());
-    assert_eq!(partial.packet.view.completion, Completion::Partial);
-    assert_ne!(partial.packet.source_handles, old.source_handles);
+    assert!(reconcile::stage_lines(&old, partial, &"cd".repeat(32), &BTreeSet::new()).is_err());
     assert!(reconcile::stage_lines(
         &old,
         old.view.clone(),
@@ -528,7 +524,7 @@ fn staged_actual_ifc_cad_uses_saved_handles_and_endpoint_order() {
         "relocated.ifc",
         1.2,
         1.5,
-        ProjectionProfile::ObjectScopedV3,
+        ProjectionProfile::Current,
         "scope-A",
     )
     .unwrap();
@@ -685,7 +681,7 @@ fn extracted_legacy_generation_keeps_original_geometry_xdata_and_source_handles(
     .unwrap();
     assert_eq!(serde_json::json!(lines), golden["cases"]["two-walls"]);
     let mut invalid = recipe;
-    invalid.profile = ProjectionProfile::ObjectScopedV3;
+    invalid.profile = ProjectionProfile::Current;
     assert!(legacy::generate(&model, std::path::Path::new("building.ifc"), &invalid).is_err());
 }
 
@@ -705,7 +701,7 @@ fn v2_recipe(model: &ocs_ifc::PlanModel) -> legacy::LegacyRecipe {
 }
 
 #[test]
-fn v2_bootstrap_uses_one_frozen_input_and_followup_reloads_use_the_saved_v3_snapshot() {
+fn v2_bootstrap_uses_one_frozen_input_and_followup_reloads_use_the_saved_current_snapshot() {
     let bytes = std::sync::Arc::new(
         include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc").to_vec(),
     );
@@ -733,7 +729,7 @@ fn v2_bootstrap_uses_one_frozen_input_and_followup_reloads_use_the_saved_v3_snap
             .generation
             .semantics
             .revision,
-        "3"
+        "4"
     );
     assert_eq!(
         upgraded.next.report.matches.len(),
@@ -750,7 +746,7 @@ fn v2_bootstrap_uses_one_frozen_input_and_followup_reloads_use_the_saved_v3_snap
         "relocated.ifc",
         recipe.absolute_cut,
         recipe.depth,
-        ProjectionProfile::ObjectScopedV3,
+        ProjectionProfile::Current,
         "scope-A",
     )
     .unwrap();
@@ -869,10 +865,7 @@ fn tracked_view_tags_keep_generation_separate_from_storage_and_require_a_valid_t
         .unwrap()
         .clone();
     assert_eq!(old_record.values.len(), 6);
-    for profile in [
-        ProjectionProfile::SharedV2,
-        ProjectionProfile::ObjectScopedV3,
-    ] {
+    for profile in [ProjectionProfile::SharedV2, ProjectionProfile::Current] {
         let tracked = original.tracked(profile, "scope-A").unwrap();
         tracked.set_on_insert(&mut insert);
         let record = insert
@@ -904,9 +897,7 @@ fn tracked_view_tags_keep_generation_separate_from_storage_and_require_a_valid_t
     assert!(original
         .tracked(ProjectionProfile::OcsLegacyV1, "scope-A")
         .is_err());
-    assert!(original
-        .tracked(ProjectionProfile::ObjectScopedV3, "")
-        .is_err());
+    assert!(original.tracked(ProjectionProfile::Current, "").is_err());
     insert.common.extended_data.upsert_record(old_record);
     assert_eq!(view::View::from_insert(&insert), Some(original));
 }
@@ -922,7 +913,7 @@ fn new_tracked_views_get_fresh_keys_and_keep_warning_qualification() {
         "house.ifc",
         1.2,
         1.5,
-        ProjectionProfile::ObjectScopedV3,
+        ProjectionProfile::Current,
         "scope-A",
     )
     .unwrap();
@@ -1017,7 +1008,7 @@ fn pending_upgrade_guard_detects_insert_moves_and_new_target_dimensions() {
 }
 
 #[test]
-fn complete_empty_v2_projection_can_bootstrap_to_corrected_v3_open_boundaries() {
+fn complete_empty_v2_projection_can_bootstrap_to_current_open_boundaries() {
     let text=std::str::from_utf8(include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc")).unwrap().replace("(6.,0.,0.)","(0.,0.,0.)")
         .replace("#24=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#23));", "#50=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(2.,0.,0.),(2.,2.,0.),(0.,2.,0.)));\n#51=IFCTRIANGULATEDFACESET(#50,$,.F.,((1,2,3),(1,3,4)),$);\n#24=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#51));");
     let input = bootstrap::FrozenIfcReloadInput::prepare(
@@ -1055,7 +1046,7 @@ fn tracked_ifc_translation_and_extension_retain_feature_handles_after_codec_roun
         "house.ifc",
         1.2,
         1.5,
-        ProjectionProfile::ObjectScopedV3,
+        ProjectionProfile::Current,
         "scope-A",
     )
     .unwrap();
@@ -1078,7 +1069,7 @@ fn tracked_ifc_translation_and_extension_retain_feature_handles_after_codec_roun
             "house.ifc",
             1.2,
             1.5,
-            ProjectionProfile::ObjectScopedV3,
+            ProjectionProfile::Current,
             "scope-A",
         )
         .unwrap();
@@ -1174,4 +1165,143 @@ fn conflicting_method_choices_do_not_silently_pick_one_instance() {
     let before = doc.clone();
     assert!(set_choice(&mut doc, a, Choice::Current).is_err());
     assert_eq!(doc, before);
+}
+
+fn v4_packet(token: &str) -> wire::SavedIfcXrefSnapshotV1 {
+    let mut p = packet(token);
+    p.schema = 4;
+    p.view.snapshot_contract_version = 2;
+    p.view.context.generation.output_contract_version = 2;
+    p.view.context.generation.semantics.revision = "4".into();
+    p
+}
+#[test]
+fn v4_packet_roundtrip_and_old_schema_readers() {
+    let p = v4_packet("scope-A");
+    let decoded = wire::decode_packet(&wire::encode_packet(&p).unwrap()).unwrap();
+    assert_eq!(decoded.schema, 4);
+    assert_eq!(decoded.view.snapshot_contract_version, 2);
+    for schema in [1, 2, 3] {
+        for generation in ["2", "3"] {
+            let mut old = packet("scope-A");
+            old.schema = schema;
+            old.view.context.generation.semantics.revision = generation.into();
+            let decoded = wire::decode_packet(&wire::encode_packet(&old).unwrap()).unwrap();
+            assert_eq!(decoded.schema, schema);
+            assert_eq!(
+                decoded.view.context.generation.semantics.revision,
+                generation
+            );
+        }
+    }
+}
+#[test]
+fn v4_snapshot_survives_actual_dwg_and_dxf() {
+    let (mut doc, block, _) = host();
+    let p = v4_packet("scope-A");
+    storage::write_snapshot(&mut doc, block, &p).unwrap();
+    for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
+        let (bytes, loss) = format.write(&doc).unwrap();
+        assert!(loss.is_empty());
+        let (read, loss) = format.read(&bytes).unwrap();
+        assert!(loss.is_empty());
+        let block = read.block_records.get("IFC-A").unwrap().handle;
+        let saved = storage::read_snapshot(&read, block).unwrap().unwrap();
+        assert_eq!(saved.schema, 4);
+        assert_eq!(saved.source_handles, p.source_handles);
+    }
+}
+#[test]
+fn v4_partial_projection_cannot_replace_accepted_baseline() {
+    let old = packet("scope-A");
+    let mut current = old.view.clone();
+    current.result_id.value = "new".into();
+    current.completion = Completion::Partial;
+    let result = reconcile::stage_lines(&old, current, &"cd".repeat(32), &BTreeSet::new());
+    assert!(result.is_err(), "partial projection staged a replacement");
+}
+#[test]
+fn v4_mixed_schema_generation_contract_is_rejected() {
+    for schema in [1, 2, 3, 5] {
+        let mut p = v4_packet("scope-A");
+        p.schema = schema;
+        assert!(wire::encode_packet(&p).is_err());
+    }
+}
+
+#[test]
+fn v4_generation_pairs_keep_proven_lines_and_allocate_fresh_split_or_reclassified_keys() {
+    for generation in ["2", "3", "4"] {
+        let old = if generation == "4" {
+            v4_packet("scope-A")
+        } else {
+            let mut p = packet("scope-A");
+            p.view.context.generation.semantics.revision = generation.into();
+            p
+        };
+        let mut current = v4_packet("scope-A").view;
+        current.lines[0].ends_metres.swap(0, 1);
+        let same =
+            reconcile::stage_lines(&old, current.clone(), &"cd".repeat(32), &BTreeSet::new())
+                .unwrap();
+        assert_eq!(same.packet.source_handles, old.source_handles);
+        assert_eq!(same.reverse_current, BTreeSet::from([0]));
+        current.lines[0].contributors[0].kind = DerivationKind::SilhouetteEdge;
+        let changed =
+            reconcile::stage_lines(&old, current, &"cd".repeat(32), &BTreeSet::new()).unwrap();
+        assert_ne!(changed.packet.source_handles, old.source_handles);
+        let encoded = wire::encode_packet(&changed.packet).unwrap();
+        assert_eq!(
+            wire::decode_packet(&encoded).unwrap().view.lines[0].contributors[0].kind,
+            DerivationKind::SilhouetteEdge
+        );
+        let mut split = v4_packet("scope-A").view;
+        let [a, b] = split.lines[0].ends_metres;
+        let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+        let mut other = split.lines[0].clone();
+        split.lines[0].ends_metres = [a, mid];
+        other.ends_metres = [mid, b];
+        split.lines.push(other);
+        let split =
+            reconcile::stage_lines(&old, split, &"cd".repeat(32), &BTreeSet::new()).unwrap();
+        assert!(split
+            .packet
+            .source_handles
+            .iter()
+            .all(|h| !old.source_handles.contains(h)));
+        assert!(split.packet.issued_handles.is_superset(&old.issued_handles));
+    }
+}
+#[test]
+fn v4_view_reader_preserves_actual_saved_v3_tag_until_successful_generation() {
+    let model = ocs_ifc::load_model(include_bytes!(
+        "../../../tests/fixtures/ifc-xref/two-walls.ifc"
+    ))
+    .unwrap();
+    let current = view::View::new(&model, 0, 1.2, 1.5)
+        .unwrap()
+        .tracked(ProjectionProfile::Current, "scope-A")
+        .unwrap();
+    let mut insert = document::entities::Insert::new("IFC", document::types::Vector3::ZERO);
+    current.set_on_insert(&mut insert);
+    let mut data = insert
+        .common
+        .extended_data
+        .get_record("OPENAEC_IFC_XREF")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        data.values[5],
+        document::xdata::XDataValue::String("bim-drawing.downward-plan/4".into())
+    );
+    data.values[5] = document::xdata::XDataValue::String("bim-drawing.downward-plan/3".into());
+    insert.common.extended_data.upsert_record(data.clone());
+    let saved = view::View::from_insert(&insert).unwrap();
+    assert_eq!(saved.profile, ProjectionProfile::Current);
+    assert_eq!(saved.accepted_generation, Some(3));
+    saved.set_on_insert(&mut insert);
+    assert_eq!(
+        insert.common.extended_data.get_record("OPENAEC_IFC_XREF"),
+        Some(&data)
+    );
 }

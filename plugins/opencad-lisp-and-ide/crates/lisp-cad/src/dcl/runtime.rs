@@ -1095,7 +1095,7 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         if let Some((d, i)) = lock(&st).tile(key) {
             d.set(i, value);
         }
-        Ok(Value::Nil)
+        Ok(Value::Str(value.to_string()))
     });
 
     let st = state.clone();

@@ -119,7 +119,7 @@ impl OpenCADStudio {
             }
             ScrollIntent::Orbit { dx, dy } => {
                 let i = self.active_tab;
-                if !self.tabs[i].is_start {
+                if !self.tabs[i].is_start && !self.plan_locked(i) {
                     self.clear_navigation_hover(i);
                     self.orbit_active_view(i, dx, dy);
                 }
@@ -184,7 +184,11 @@ impl OpenCADStudio {
                     }
                     tasks.push(self.zoom_view_at_cursor(pinch_zoom_steps(factor - 1.0)));
                 }
-                TouchAction::Orbit(delta) => self.orbit_active_view(i, delta.x, delta.y),
+                TouchAction::Orbit(delta) => {
+                    if !self.plan_locked(i) {
+                        self.orbit_active_view(i, delta.x, delta.y);
+                    }
+                }
                 TouchAction::Tap(2) => {
                     tasks.push(self.update(Message::Viewport(ViewportMsg::RightPress)));
                     tasks.push(self.update(Message::Viewport(ViewportMsg::RightRelease)));

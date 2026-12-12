@@ -73,10 +73,13 @@ pub(super) fn reconcile(
             .session.document
             .get_entity(*h)
             .ok_or("Missing representation member.")?;
-        let id =
-            authoring::element_id(e).ok_or("A representation member has no native element ID.")?;
-        if by_id.insert(id, *h).is_some() {
-            return Err("The representation has duplicate element IDs.");
+        // A representation loaded from a file may carry no element tag, or
+        // repeat one across members. Such members cannot be matched to a
+        // definition source by ID; leave them out of the map so they are
+        // recreated from the evaluated source and removed below, instead
+        // of failing the whole refresh.
+        if let Some(id) = authoring::element_id(e) {
+            by_id.entry(id).or_insert(*h);
         }
     }
     let mut mapping = FxHashMap::default();
@@ -317,14 +320,17 @@ fn state_name(doc: &Document, def: Handle, insert: Handle) -> Option<(String, us
         return None;
     };
     let rep = doc.block_records.get(&reference.block_name)?;
-    let by_id = rep
-        .entity_handles
-        .iter()
-        .filter_map(|h| {
-            let e = doc.get_entity(*h)?;
-            Some((authoring::element_id(e)?, !e.common().invisible))
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
+    // Array copies in a loaded representation may repeat the source
+    // member's element ID with differing visibility; the first member
+    // carrying an ID is the source the state was authored against.
+    let mut by_id = std::collections::BTreeMap::new();
+    for h in &rep.entity_handles {
+        if let Some(e) = doc.get_entity(*h) {
+            if let Some(id) = authoring::element_id(e) {
+                by_id.entry(id).or_insert(!e.common().invisible);
+            }
+        }
+    }
     parameter.states.iter().enumerate().find_map(|(i, state)| {
         let matches = parameter.all_blocks.iter().all(|h| {
             doc.get_entity(*h)
@@ -386,7 +392,17 @@ pub(super) fn apply_visibility(
         .clone();
     for h in members {
         let id = doc.get_entity(h).and_then(authoring::element_id);
-        if let Some(hidden) = id.and_then(|id| flags.get(&id)) {
+        // Array copies carry legacy tags (source id + cell * 100000);
+        // they follow their source member's visibility.
+        let hidden = id.and_then(|id| {
+            flags.get(&id).or_else(|| {
+                (100_000..1_000_000_000)
+                    .contains(&id)
+                    .then(|| flags.get(&(id % 100_000)))
+                    .flatten()
+            })
+        });
+        if let Some(hidden) = hidden {
             let entity = doc.get_entity_mut(h).unwrap();
             entity.common_mut().invisible =
                 *hidden || crate::scene::block_construction::is_construction(entity.common());

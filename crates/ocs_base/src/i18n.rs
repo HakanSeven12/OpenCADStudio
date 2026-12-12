@@ -560,7 +560,9 @@ fn source_option_at_gen(generation: u64, prompt: &str, typed: &str) -> Option<St
                 if local == typed {
                     return Some(option.trim().to_string());
                 }
-                if local.starts_with(&typed) {
+                // A typed number is a value, never an abbreviation: `1`
+                // must not pick a `1-255` range option (#4713).
+                if local.starts_with(&typed) && typed.parse::<f64>().is_err() {
                     prefixed.push(option.trim());
                 }
             }

@@ -346,13 +346,31 @@ impl Scene {
             .unwrap_or_default()
     }
 
+    /// The objects QSELECT, FILTER and the layer manager's selection look at.
+    /// The layout's own sheet viewport is not one of them, as selecting
+    /// everything leaves it out too.
     fn qselect_candidate_handles(&self, scope: crate::filter::QSelectScope) -> Vec<Handle> {
-        match scope {
-            crate::filter::QSelectScope::CurrentSpace => {
-                self.entity_handles_in_block(self.interaction_block_handle()).to_vec()
-            }
+        let block = self.interaction_block_handle();
+        let mut handles = match scope {
+            crate::filter::QSelectScope::CurrentSpace => self.entity_handles_in_block(block).to_vec(),
             crate::filter::QSelectScope::CurrentSelection => self.selected_handles_in_order(),
+        };
+        if let Some(sheet) = self.sheet_viewport_in(block) {
+            handles.retain(|handle| *handle != sheet);
         }
+        handles
+    }
+
+    /// The sheet viewport that can be among `block`'s objects: the current
+    /// layout's own, when `block` is that layout's sheet. None for model
+    /// space (Model, or a viewport being worked in) and for a block being
+    /// edited, so a large drawing is not gone through to leave it out.
+    fn sheet_viewport_in(&self, block: Handle) -> Option<Handle> {
+        if self.current_sheet_block_handle() != Some(block) {
+            return None;
+        }
+        let sheet = self.current_layout_sheet_viewport_handle();
+        (!sheet.is_null()).then_some(sheet)
     }
 
     fn selection_types(&self, block: Handle, current_selection: bool) -> std::cell::Ref<'_, SelectionTypes> {
@@ -369,8 +387,13 @@ impl Scene {
             } else {
                 self.entity_handles_in_block(block)
             };
+            // The layout's own sheet viewport is not an object to pick.
+            let sheet = self.sheet_viewport_in(block);
             let mut handles = std::collections::BTreeMap::<String, Vec<_>>::new();
             for (index, &handle) in candidates.iter().enumerate() {
+                if Some(handle) == sheet {
+                    continue;
+                }
                 if let Some(entity) = self.session.document.get_entity(handle) {
                     let name = crate::entities::traits::entity_type_name(entity);
                     if let Some(existing) = handles.get_mut(name) {
@@ -406,10 +429,20 @@ impl Scene {
             .collect()
     }
 
+    /// How many objects `qselect_candidate_handles` gives, counted without
+    /// listing them.
     pub fn qselect_candidate_count(&self, scope: crate::filter::QSelectScope) -> usize {
+        let block = self.interaction_block_handle();
+        let sheet = self.sheet_viewport_in(block);
         match scope {
-            crate::filter::QSelectScope::CurrentSpace => self.entity_handles_in_block(self.interaction_block_handle()).len(),
-            crate::filter::QSelectScope::CurrentSelection => self.session.selection_set.selected.len(),
+            crate::filter::QSelectScope::CurrentSpace => {
+                let handles = self.entity_handles_in_block(block);
+                handles.len() - usize::from(sheet.is_some_and(|sheet| handles.contains(&sheet)))
+            }
+            crate::filter::QSelectScope::CurrentSelection => {
+                let selected = &self.session.selection_set.selected;
+                selected.len() - usize::from(sheet.is_some_and(|sheet| selected.contains(&sheet)))
+            }
         }
     }
 
@@ -488,7 +521,9 @@ impl Scene {
             }
         }
         let epoch = self.epochs.geometry_epoch;
-        let block = self.current_layout_block_handle();
+        // Inside a viewport the similar objects are looked for in the model,
+        // where the picked ones are, not on the sheet around the viewport.
+        let block = self.interaction_block_handle();
         let cached = self.caches.similar_matches.borrow().as_ref()
             .filter(|entry| entry.epoch == epoch && entry.block == block
                 && entry.mode == mode && entry.keys == keys)
@@ -632,15 +667,18 @@ impl Scene {
         let filter = crate::filter::qselect::filter_from_conditions(conditions);
         let source = EntityProperties(self);
         let include = matches!(mode, crate::filter::QSelectMode::Include);
+        let block = self.interaction_block_handle();
+        let sheet = self.sheet_viewport_in(block);
         let candidates = match scope {
             crate::filter::QSelectScope::CurrentSpace => {
-                std::borrow::Cow::Borrowed(self.entity_handles_in_block(self.interaction_block_handle()))
+                std::borrow::Cow::Borrowed(self.entity_handles_in_block(block))
             }
             crate::filter::QSelectScope::CurrentSelection => {
                 std::borrow::Cow::Owned(self.selected_handles_in_order())
             }
         };
         candidates.iter().copied()
+            .filter(|h| Some(*h) != sheet)
             .filter(|h| {
                 self.session.document
                     .get_entity(*h)

@@ -165,6 +165,20 @@ pub struct PlotContent {
     /// The name links reach this page by, when a page of the same file is
     /// their target (a named destination of the PDF).
     pub destination: Option<String>,
+    /// The data of the plotted block references with attributes, for formats
+    /// that carry object data (the PDF's `/UserProperties`).
+    pub object_data: Vec<ObjectData>,
+    /// The `object_data` entry a plotted object belongs to: the block
+    /// reference itself and each of its attributes.
+    pub object_of: std::collections::HashMap<document::Handle, usize>,
+}
+
+/// The data of one plotted object: its name and its properties as
+/// `(name, value)` pairs, in the order they are listed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ObjectData {
+    pub name: String,
+    pub properties: Vec<(String, String)>,
 }
 
 /// A hyperlink on a plotted object.

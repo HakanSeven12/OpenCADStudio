@@ -181,7 +181,11 @@ impl OpenCADStudio {
             !self.file_jobs.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some();
         #[cfg(target_arch = "wasm32")]
         let saving = false;
-        self.file_jobs.opening.is_some() || !self.pending.pending_opens.is_empty() || saving || self.plugin_running()
+        self.file_jobs.opening.is_some()
+            || !self.pending.pending_opens.is_empty()
+            || self.file_jobs.pending_image_reads > 0
+            || saving
+            || self.plugin_running()
     }
 
     /// File commands ask on the command line, not in a dialog.
@@ -1064,8 +1068,11 @@ fn start_script_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let clean_path = p.trim().trim_matches(|c| c == '"' || c == '\'');
-                match std::fs::read_to_string(clean_path) {
-                    Ok(text) => return Some(app.run_script(clean_path, &text)),
+                match std::fs::read(clean_path) {
+                    Ok(bytes) => {
+                        let text = crate::app::mtext_editor::import_text::decode_utf8_or_ansi(&bytes);
+                        return Some(app.run_script(clean_path, &text));
+                    }
                     Err(e) => {
                         app.command_line.push_error(
                             crate::tf!("SCRIPT: cannot read {clean_path}: {e}")

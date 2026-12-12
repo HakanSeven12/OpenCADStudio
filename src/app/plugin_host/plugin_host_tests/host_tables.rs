@@ -29,6 +29,55 @@ fn stored_position(app: &OpenCADStudio, panel: &str, table: &str) -> serde_json:
     .expect("the point has a position")
 }
 
+/// API v65: a table refresh loads the first page of a registered panel's
+/// host-paged table again from the drawing now, with the panel as it was; a
+/// panel the host does not hold is not served.
+#[test]
+fn a_table_refresh_loads_the_first_page_again() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(1),
+            document::types::Vector3::new(10.5, 20.25, 4.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the test point is created");
+    }
+    let grant = acquire_grant(&mut app, "acme.points", 1_000_000, 1_048_576, 3_600_000);
+    assert!(register(&mut app, "acme.points", coordinates_panel("points", &grant)));
+    assert_eq!(app.plugin_panels["survey"].host_tables["points"].rows.len(), 1);
+    // The drawing moved on: a second point.
+    {
+        let doc = &mut app.tabs[0].scene.session.document;
+        document::classes::civil::add_cogo_point(
+            doc,
+            Some(2),
+            document::types::Vector3::new(30.0, 40.5, 6.0),
+            None,
+            None,
+            None,
+        )
+        .expect("the second point is created");
+    }
+    assert!(
+        crate::app::plugin_host::HostSession::new(&mut app, 0).refresh_table("survey"),
+        "the host holds the panel for its owner"
+    );
+    let rows = &app.plugin_panels["survey"].host_tables["points"].rows;
+    assert_eq!(rows.len(), 2, "the table shows the drawing now");
+    assert_eq!(rows[1].cells[1], "30.0");
+    assert!(!crate::app::plugin_host::HostSession::new(&mut app, 0).refresh_table("no-such-panel"));
+    // Another plugin cannot reload a panel it does not own.
+    let mut session = crate::app::plugin_host::HostSession::new(&mut app, 0);
+    assert!(!session.refresh_table_for_plugin("other.plugin", "survey"));
+    assert!(session.refresh_table_for_plugin("acme.points", "survey"));
+}
+
 /// A commit of a column that reads one element of the position at an index
 /// and writes the field sets that element: the stored list keeps its other
 /// elements, the commit is one undo step, and the served row shows what is

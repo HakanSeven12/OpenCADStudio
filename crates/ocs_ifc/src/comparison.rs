@@ -111,7 +111,7 @@ pub fn capture_view(slice: &ProjectedCadSlice) -> Result<ComparisonView, Compari
     let semantic = &slice.comparison.context.generation.semantics;
     if semantic.identity.scheme != "bim-drawing"
         || semantic.identity.value != "downward-plan"
-        || !["2", "3"].contains(&semantic.revision.as_str())
+        || !["2", "3", "4"].contains(&semantic.revision.as_str())
     {
         return Err(error("Unsupported comparison capture semantics"));
     }
@@ -289,7 +289,7 @@ fn build_view(
     let g = view.generation;
     let o = &g.options;
     let projection_configuration=format!("v1|identity={:?}|snap={:016x}|minimum={:016x}|crease={:016x}|pixels={}|min_pixel={:016x}|absolute_bias={:016x}|pixel_bias={:016x}",o.identity_policy,o.tolerances.edge_snap_metres.to_bits(),o.tolerances.min_segment_metres.to_bits(),o.tolerances.crease_angle_radians.to_bits(),o.visibility.long_side_pixels,o.visibility.min_pixel_metres.to_bits(),o.visibility.absolute_bias_metres.to_bits(),o.visibility.pixel_bias.to_bits());
-    Ok(ComparisonView{snapshot_contract_version:1,result_id:g.result_id,
+    Ok(ComparisonView{snapshot_contract_version:if g.generator.output_contract_version==2 {2} else {1},result_id:g.result_id,
         context:ComparisonContext{coordinate_system,view:OrthographicView{frame:ViewFrame{origin_metres:[0.,0.,cut],right:g.view.frame.right,up:g.view.frame.up,forward:g.view.frame.forward},depth_metres:g.view.depth_metres,crop:None},
             preparation:stamp("prepared-ifclite30-f32","ocs-compatible-v1;CSG=warn;identity=allow-snapshot-local;single-source"),
             selection:stamp("depth-selection",if g.generator.semantics.revision=="1" {"all"} else {"depth-range;boundary-margin=0.0001"}),

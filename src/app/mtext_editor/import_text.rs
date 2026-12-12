@@ -74,6 +74,16 @@ fn decode(bytes: &[u8]) -> String {
         .into_owned()
 }
 
+/// A script or other command file: UTF-8 when it is valid UTF-8 (or has a
+/// byte order mark), otherwise the system's ANSI code page, as files saved
+/// by Windows editors for other CAD programs are (#4712).
+pub(crate) fn decode_utf8_or_ansi(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.strip_prefix('\u{FEFF}').unwrap_or(text).to_string(),
+        Err(_) => decode(bytes),
+    }
+}
+
 /// Plain text as MTEXT source.
 fn escape(text: &str) -> String {
     let mut out = String::new();

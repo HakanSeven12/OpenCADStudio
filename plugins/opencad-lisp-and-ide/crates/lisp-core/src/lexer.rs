@@ -252,7 +252,11 @@ pub fn tokenize_spanned(source: &str) -> Result<Vec<SpannedToken>, LispError> {
             } else {
                 Token::Real(val as f64)
             }
-        } else if let Ok(val) = atom_str.parse::<f64>() {
+        } else if let Some(val) = atom_str
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() || atom_str.bytes().any(|b| b.is_ascii_digit()))
+        {
             Token::Real(val)
         } else {
             Token::Sym(atom_str.to_string())

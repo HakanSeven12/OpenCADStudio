@@ -624,10 +624,17 @@ pub fn clean_searchable_text(raw: &str) -> String {
                     i += 5;
                     continue;
                 }
-                _ => {
+                _ if c.is_ascii() => {
                     out.push('%');
                     out.push('%');
                     out.push(c as char);
+                }
+                // A multi-byte character after `%%` is copied whole by the
+                // next pass; one byte of it is not a char (#4728).
+                _ => {
+                    out.push_str("%%");
+                    i += 2;
+                    continue;
                 }
             }
             i += 3;

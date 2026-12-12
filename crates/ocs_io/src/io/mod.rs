@@ -381,6 +381,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
         fix_dxf_attribute_insertion(&mut doc);
     }
     fix_viewport_status_flags(&mut doc);
+    fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
@@ -479,6 +480,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
                 .read()
                 .map_err(|e| ocs_save::dwg_read_error_message(&e, file_len))?;
             fix_viewport_status_flags(&mut doc);
+            fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
@@ -827,6 +829,7 @@ pub fn finalize_loaded_outcome(
         fix_dxf_attribute_insertion(doc);
     }
     fix_viewport_status_flags(doc);
+    fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
@@ -2177,24 +2180,41 @@ pub async fn pick_plot_style() -> Result<Option<plot_style::PickedPlotStyle>, St
 /// against the returned name-only path (there is no filesystem behind it),
 /// mirroring the PDF-underlay pick; decoding then comes from those bytes, and
 /// the entity the IMAGE command commits resolves through the same registry.
+macro_rules! pick_image_handle {
+    ($extensions:expr) => {
+        crate::sys::file_dialog()
+            .set_title(crate::t!("Select Image File").as_ref())
+            .add_filter(crate::t!("Images").as_ref(), $extensions)
+            .add_filter(crate::t!("PNG").as_ref(), &["png"])
+            .add_filter(crate::t!("JPEG").as_ref(), &["jpg", "jpeg"])
+            .add_filter(crate::t!("All Files").as_ref(), &["*"])
+            .pick_file()
+            .await
+            .ok_or_else(|| "Cancelled".to_string())?
+    };
+}
+
+const IMAGE_PICK_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2",
+];
+
+const EMBED_IMAGE_PICK_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"];
+
+/// Pick an image file path for IMAGE/IMAGEATTACH without decoding on the
+/// executor thread (native decodes on a worker thread via `background_task`).
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn pick_image_path() -> Result<PathBuf, String> {
+    let handle = pick_image_handle!(IMAGE_PICK_EXTENSIONS);
+    Ok(crate::sys::handle_path(&handle))
+}
+
 /// Native decodes straight from the picked file.
 ///
 /// The filter names exactly the formats the `image` crate features build
 /// (Cargo.toml) — png/jpeg/bmp/tiff/webp/gif — plus the hooked JPEG 2000
 /// (`.jp2`), and `io::web_drop` accepts the same set for drops.
 pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
-    let handle = crate::sys::file_dialog()
-        .set_title(crate::t!("Select Image File").as_ref())
-        .add_filter(
-            crate::t!("Images").as_ref(),
-            &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2"],
-        )
-        .add_filter(crate::t!("PNG").as_ref(), &["png"])
-        .add_filter(crate::t!("JPEG").as_ref(), &["jpg", "jpeg"])
-        .add_filter(crate::t!("All Files").as_ref(), &["*"])
-        .pick_file()
-        .await
-        .ok_or_else(|| "Cancelled".to_string())?;
+    let handle = pick_image_handle!(IMAGE_PICK_EXTENSIONS);
     let path = crate::sys::handle_path(&handle);
     // Web only: the name-only path has nothing behind it, so the bytes go
     // into the registry. Native decodes from the file itself, so an edited
@@ -2273,21 +2293,18 @@ pub async fn pick_insert_object() -> Result<ole_embed::EmbeddedImage, String> {
     rx.await.map_err(|_| "Cancelled".to_string())?
 }
 
+/// Pick an image file path for IMAGEEMBED without reading or decoding on the
+/// executor thread (native reads/decodes on a worker thread).
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn pick_embedded_image_path() -> Result<PathBuf, String> {
+    let handle = pick_image_handle!(EMBED_IMAGE_PICK_EXTENSIONS);
+    Ok(crate::sys::handle_path(&handle))
+}
+
 /// Pick an image file and prepare it for embedding (IMAGEEMBED). The bytes
 /// are read before returning so the OLE2FRAME payload is ready to place.
 pub async fn pick_embedded_image_file() -> Result<ole_embed::EmbeddedImage, String> {
-    let handle = crate::sys::file_dialog()
-        .set_title(crate::t!("Select Image File").as_ref())
-        .add_filter(
-            crate::t!("Images").as_ref(),
-            &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"],
-        )
-        .add_filter(crate::t!("PNG").as_ref(), &["png"])
-        .add_filter(crate::t!("JPEG").as_ref(), &["jpg", "jpeg"])
-        .add_filter(crate::t!("All Files").as_ref(), &["*"])
-        .pick_file()
-        .await
-        .ok_or_else(|| "Cancelled".to_string())?;
+    let handle = pick_image_handle!(EMBED_IMAGE_PICK_EXTENSIONS);
     let name = handle.file_name();
     let bytes = handle.read().await;
     ole_embed::EmbeddedImage::from_bytes(name, bytes)
@@ -3526,6 +3543,43 @@ pub fn fix_viewport_status_flags(doc: &mut Document) {
         if let Some(EntityType::Viewport(vp)) = doc.get_entity_mut(handle) {
             vp.turn_on();
             vp.status.locked = (bits & 0x4000) != 0;
+        }
+    }
+}
+
+/// A DWG of release 2000 or older stores no list of a layout's viewports, so
+/// its layouts open with none listed, and the first viewport added to one
+/// (as `MVIEW` adds one) would head the list and be taken for its sheet.
+/// List the viewports each such layout's block holds, in the block's order,
+/// as reading a DXF does.
+pub fn fix_empty_layout_viewport_lists(doc: &mut Document) {
+    use document::objects::ObjectType;
+    let lists: Vec<(document::Handle, Vec<document::Handle>)> = doc
+        .objects
+        .iter()
+        .filter_map(|(handle, object)| {
+            let ObjectType::Layout(layout) = object else {
+                return None;
+            };
+            if !layout.viewports.is_empty() || layout.name.eq_ignore_ascii_case("Model") {
+                return None;
+            }
+            let block = doc
+                .block_records
+                .iter()
+                .find(|block| block.handle == layout.block_record)?;
+            let viewports: Vec<document::Handle> = block
+                .entity_handles
+                .iter()
+                .copied()
+                .filter(|entity| matches!(doc.get_entity(*entity), Some(EntityType::Viewport(_))))
+                .collect();
+            (!viewports.is_empty()).then_some((*handle, viewports))
+        })
+        .collect();
+    for (handle, viewports) in lists {
+        if let Some(ObjectType::Layout(layout)) = doc.objects.get_mut(&handle) {
+            layout.viewports = viewports;
         }
     }
 }

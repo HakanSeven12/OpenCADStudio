@@ -1606,6 +1606,7 @@ fn dim_geom_entities(
     first_ext_common: &document::entities::EntityCommon,
     second_ext_common: &document::entities::EntityCommon,
     dim_common: &document::entities::EntityCommon,
+    join_dim_line: bool,
 ) -> Vec<EntityType> {
     let mut entities = Vec::new();
     let origin = geometry.origin;
@@ -1624,16 +1625,36 @@ fn dim_geom_entities(
     let (first, second) = geometry
         .ext_lines
         .split_at(geometry.ext2_start.unwrap_or(geometry.ext_lines.len()));
-    for (points, common) in [
-        (first, first_ext_common),
-        (second, second_ext_common),
-        (geometry.dim_lines.as_slice(), dim_common),
-        (geometry.arrow_lines.as_slice(), &arrow_common),
+    let segments = |points: &[[f32; 3]]| -> Vec<([f32; 3], [f32; 3])> {
+        points
+            .split(|point| point[0].is_nan())
+            .flat_map(|run| run.windows(2).map(|pair| (pair[0], pair[1])))
+            .collect()
+    };
+    // A filled arrowhead is its SOLID; its outline would draw it twice.
+    let fill_edge = |a: [f32; 3], b: [f32; 3]| {
+        geometry.arrow_fill.chunks_exact(3).any(|triangle| {
+            let corner = |p: [f32; 3]| triangle.iter().any(|q| same_point(*q, p));
+            corner(a) && corner(b)
+        })
+    };
+    let mut arrow_lines = segments(&geometry.arrow_lines);
+    arrow_lines.retain(|(a, b)| !fill_edge(*a, *b));
+    for (pieces, common) in [
+        (segments(first), first_ext_common),
+        (segments(second), second_ext_common),
+        (
+            if join_dim_line {
+                join_collinear(segments(&geometry.dim_lines))
+            } else {
+                segments(&geometry.dim_lines)
+            },
+            dim_common,
+        ),
+        (arrow_lines, &arrow_common),
     ] {
-        for run in points.split(|point| point[0].is_nan()) {
-            for pair in run.windows(2) {
-                entities.push(dim_seg(point(pair[0]), point(pair[1]), common));
-            }
+        for (a, b) in pieces {
+            entities.push(dim_seg(point(a), point(b), common));
         }
     }
     for triangle in geometry.arrow_fill.chunks_exact(3) {
@@ -1649,241 +1670,52 @@ fn dim_geom_entities(
     entities
 }
 
-/// A dimension-line terminator at `tip`, body extending back along the unit
-/// vector `(dx,dy)` (toward the dim line). When DIMTSZ>0 it's an oblique 45°
-/// tick; otherwise a closed *filled* arrowhead (DXF SOLID) of length DIMASZ —
-/// matching the style so a baked block keeps the original arrow type rather
-/// than a generic open stroke.
-fn dim_terminator(
-    tip: Vector3,
-    dx: f64,
-    dy: f64,
-    arrow: &crate::display::dim_geom::ArrowKind,
-    common: &document::entities::EntityCommon,
-) -> Vec<EntityType> {
-    use crate::display::dim_geom::ArrowKind as A;
-    let (dx, dy) = norm2(dx, dy, 1.0, 0.0);
-    let (px, py) = (-dy, dx);
-    // Point at `along` (down the dim line from the tip) and `perp` (sideways).
-    let pt = |along: f64, perp: f64| {
-        Vector3::new(
-            tip.x + dx * along + px * perp,
-            tip.y + dy * along + py * perp,
-            tip.z,
-        )
+fn same_point(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() <= 1e-5 * (1.0 + a[i].abs().max(b[i].abs())))
+}
+
+/// Joins segments that meet end to end on one straight line, so a dimension
+/// line the layout built in pieces is written as one line where nothing
+/// breaks it.
+fn join_collinear(mut pieces: Vec<([f32; 3], [f32; 3])>) -> Vec<([f32; 3], [f32; 3])> {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    // Two pieces sharing end `shared` that run from it in opposite directions
+    // along one line join into the piece between their far ends.
+    let join = |shared: [f32; 3], far_a: [f32; 3], far_b: [f32; 3]| {
+        let (u, v) = (sub(far_a, shared), sub(far_b, shared));
+        let dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        let cross = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let scale = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt()
+            * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let along = scale > 0.0 && cross.iter().all(|c| c.abs() <= 1e-5 * scale);
+        (dot < 0.0 && along).then_some((far_a, far_b))
     };
-    let mut out: Vec<EntityType> = Vec::new();
-    let tri = |a: Vector3, b: Vector3, c: Vector3, out: &mut Vec<EntityType>| {
-        let mut s = document::entities::Solid::triangle(a, b, c);
-        s.common = common.clone();
-        s.common.handle = Handle::NULL;
-        out.push(EntityType::Solid(s));
-    };
-    match arrow {
-        A::None => {}
-        A::Triangle {
-            size,
-            filled,
-            size_mul,
-        } => {
-            let size = (*size * *size_mul) as f64;
-            let hw = size / 6.0;
-            let (l, r) = (pt(size, hw), pt(size, -hw));
-            if *filled {
-                tri(tip, l, r, &mut out);
-            } else {
-                out.push(dim_seg(tip, l, common));
-                out.push(dim_seg(l, r, common));
-                out.push(dim_seg(r, tip, common));
-            }
-        }
-        A::Tick { size, width } => {
-            let s = *size as f64;
-            let (ox, oy) = (dx + px, dy + py);
-            let m = (ox * ox + oy * oy).sqrt().max(1e-9);
-            let (ux, uy) = (ox / m, oy / m);
-            let (ox, oy) = (ux * s, uy * s);
-            let (a, b) = (
-                Vector3::new(tip.x - ox, tip.y - oy, tip.z),
-                Vector3::new(tip.x + ox, tip.y + oy, tip.z),
-            );
-            out.push(dim_seg(a, b, common));
-            if *width > 0.0 {
-                // The architectural tick's band, as filled triangles.
-                let h = *width as f64 * 0.5;
-                let side =
-                    |p: Vector3, k: f64| Vector3::new(p.x - uy * h * k, p.y + ux * h * k, p.z);
-                tri(side(a, -1.0), side(a, 1.0), side(b, 1.0), &mut out);
-                tri(side(a, -1.0), side(b, 1.0), side(b, -1.0), &mut out);
-            }
-        }
-        A::Open { size, half_angle } => {
-            let size = *size as f64;
-            let hw = size * (*half_angle as f64).tan();
-            out.push(dim_seg(tip, pt(size, hw), common));
-            out.push(dim_seg(tip, pt(size, -hw), common));
-        }
-        A::Dot { size, filled } => {
-            let r = *size as f64 * 0.5;
-            terminator_circle(tip, r, *filled, common, &mut out);
-        }
-        A::Origin { size, inner } => {
-            // Same geometry as the "_Origin" / "_Origin2" blocks; see
-            // `ArrowKind::Origin`.
-            let size = *size as f64;
-            terminator_circle(tip, size * 0.5, false, common, &mut out);
-            if *inner {
-                terminator_circle(tip, size * 0.25, false, common, &mut out);
-            }
-            let start = if *inner { size * 0.5 } else { 0.0 };
-            out.push(dim_seg(pt(start, 0.0), pt(size, 0.0), common));
-        }
-        A::Box_ { size, filled } => {
-            let h = *size as f64 * 0.5;
-            let (p1, p2, p3, p4) = (pt(-h, -h), pt(h, -h), pt(h, h), pt(-h, h));
-            out.push(dim_seg(p1, p2, common));
-            out.push(dim_seg(p2, p3, common));
-            out.push(dim_seg(p3, p4, common));
-            out.push(dim_seg(p4, p1, common));
-            if *filled {
-                tri(p1, p2, p3, &mut out);
-                tri(p1, p3, p4, &mut out);
-            }
-        }
-        A::Datum { size, filled } => {
-            let half = *size as f64 * 0.5;
-            let (ba, bb, apex) = (pt(0.0, half), pt(0.0, -half), pt(*size as f64, 0.0));
-            out.push(dim_seg(ba, apex, common));
-            out.push(dim_seg(apex, bb, common));
-            out.push(dim_seg(bb, ba, common));
-            if *filled {
-                tri(ba, apex, bb, &mut out);
-            }
-        }
-        A::Custom { size, lines, fill } => {
-            let custom_pt = |point: &[f32; 3]| {
-                let mut placed = pt(
-                    -(point[0] as f64) * *size as f64,
-                    -(point[1] as f64) * *size as f64,
-                );
-                placed.z += point[2] as f64 * *size as f64;
-                placed
-            };
-            let mut previous = None;
-            for point in lines {
-                if point[0].is_nan() {
-                    previous = None;
-                    continue;
+    'search: loop {
+        for i in 0..pieces.len() {
+            for j in i + 1..pieces.len() {
+                let ((a0, a1), (b0, b1)) = (pieces[i], pieces[j]);
+                let joined = [(a1, a0, b0, b1), (a1, a0, b1, b0), (a0, a1, b0, b1), (a0, a1, b1, b0)]
+                    .into_iter()
+                    .find_map(|(end, far_a, start, far_b)| {
+                        same_point(end, start).then(|| join(end, far_a, far_b)).flatten()
+                    });
+                if let Some(piece) = joined {
+                    pieces[i] = piece;
+                    pieces.remove(j);
+                    continue 'search;
                 }
-                let current = custom_pt(point);
-                if let Some(previous) = previous {
-                    out.push(dim_seg(previous, current, common));
-                }
-                previous = Some(current);
-            }
-            for triangle in fill.chunks_exact(3) {
-                tri(
-                    custom_pt(&triangle[0]),
-                    custom_pt(&triangle[1]),
-                    custom_pt(&triangle[2]),
-                    &mut out,
-                );
             }
         }
+        return pieces;
     }
-    out
-}
-
-/// A dot terminator: a 16-gon ring outline, optionally filled with a triangle fan.
-fn terminator_circle(
-    center: Vector3,
-    r: f64,
-    filled: bool,
-    common: &document::entities::EntityCommon,
-    out: &mut Vec<EntityType>,
-) {
-    const N: usize = 16;
-    let ring: Vec<Vector3> = (0..=N)
-        .map(|i| {
-            let a = i as f64 * std::f64::consts::TAU / N as f64;
-            Vector3::new(center.x + a.cos() * r, center.y + a.sin() * r, center.z)
-        })
-        .collect();
-    for w in ring.windows(2) {
-        out.push(dim_seg(w[0], w[1], common));
-    }
-    if filled {
-        for i in 0..N {
-            let mut s = document::entities::Solid::triangle(center, ring[i], ring[i + 1]);
-            s.common = common.clone();
-            s.common.handle = Handle::NULL;
-            out.push(EntityType::Solid(s));
-        }
-    }
-}
-
-/// Arc from angle `a1` to `a2` (radians, swept the short way) at `radius` about
-/// `center`, approximated by straight chords (world f64).
-fn dim_arc_segs(
-    center: Vector3,
-    radius: f64,
-    a1: f64,
-    a2: f64,
-    common: &document::entities::EntityCommon,
-) -> Vec<EntityType> {
-    use std::f64::consts::PI;
-    let mut sweep = a2 - a1;
-    while sweep > PI {
-        sweep -= 2.0 * PI;
-    }
-    // Half-open at -PI so an exact 180° span sweeps the same way as the
-    // terminator code and the live render (CCW), not the opposite semicircle.
-    while sweep <= -PI {
-        sweep += 2.0 * PI;
-    }
-    dim_arc_segs_with_sweep(center, radius, a1, sweep, common)
-}
-
-fn dim_arc_segs_with_sweep(
-    center: Vector3,
-    radius: f64,
-    start: f64,
-    sweep: f64,
-    common: &document::entities::EntityCommon,
-) -> Vec<EntityType> {
-    use std::f64::consts::PI;
-    let steps = 12usize.max((sweep.abs() / (PI / 36.0)).ceil() as usize);
-    let pt = |a: f64| {
-        Vector3::new(
-            center.x + radius * a.cos(),
-            center.y + radius * a.sin(),
-            center.z,
-        )
-    };
-    let mut out = Vec::new();
-    let mut prev = pt(start);
-    for i in 1..=steps {
-        let cur = pt(start + sweep * (i as f64 / steps as f64));
-        out.push(dim_seg(prev, cur, common));
-        prev = cur;
-    }
-    out
 }
 
 /// Resolved, DIMSCALE-applied dimension metrics for baking.
 struct DimMetrics {
-    dimasz: f64,
-    dimexo: f64,
-    dimexe: f64,
-    dimtsz: f64,
-    dimdle: f64,
-    dimfxl: f64,
-    dimfxlon: bool,
-    dimse1: bool,
-    dimse2: bool,
-    dimsd1: bool,
-    dimsd2: bool,
-    dimsoxd: bool,
     dimclrd: i16,
     dimclre: i16,
     dimclrt: i16,
@@ -1962,18 +1794,6 @@ fn dim_metrics(dim: &Dimension, doc: &Document) -> DimMetrics {
         (a.clone(), a)
     };
     DimMetrics {
-        dimasz,
-        dimexo: style.map(|s| s.dimexo * scale).unwrap_or(0.0),
-        dimexe: style.map(|s| s.dimexe * scale).unwrap_or(0.0),
-        dimtsz,
-        dimdle: style.map(|s| s.dimdle * scale).unwrap_or(0.0),
-        dimfxl: style.map(|s| s.dimfxl * scale).unwrap_or(1.0),
-        dimfxlon: style.map(|s| s.dimfxlon).unwrap_or(false),
-        dimse1: style.map(|s| s.dimse1).unwrap_or(false),
-        dimse2: style.map(|s| s.dimse2).unwrap_or(false),
-        dimsd1: style.map(|s| s.dimsd1).unwrap_or(false),
-        dimsd2: style.map(|s| s.dimsd2).unwrap_or(false),
-        dimsoxd: style.map(|s| s.dimsoxd).unwrap_or(false),
         dimclrd: style.map(|s| s.dimclrd).unwrap_or(0),
         dimclre: style.map(|s| s.dimclre).unwrap_or(0),
         dimclrt: style.map(|s| s.dimclrt).unwrap_or(0),
@@ -2026,196 +1846,6 @@ fn with_dim_linetype(
         .unwrap_or_else(|| "Continuous".to_string());
     common.linetype_handle = (!handle.is_null()).then_some(handle);
     common
-}
-
-/// Geometry for a three-point angle or arc-length dimension block.
-fn angular_block_segs(
-    vertex: Vector3,
-    p1: Vector3,
-    p2: Vector3,
-    arc_loc: Vector3,
-    met: &DimMetrics,
-    ext_c: [&document::entities::EntityCommon; 2],
-    dim_c: &document::entities::EntityCommon,
-    explicit_sweep: Option<(f64, f64)>,
-) -> Vec<EntityType> {
-    use std::f64::consts::PI;
-    let measured_a1 = (p1.y - vertex.y).atan2(p1.x - vertex.x);
-    let measured_a2 = (p2.y - vertex.y).atan2(p2.x - vertex.x);
-    let (a1, a2) = explicit_sweep.unwrap_or((measured_a1, measured_a2));
-    let radius = ((arc_loc.x - vertex.x).powi(2) + (arc_loc.y - vertex.y).powi(2)).sqrt();
-    let mut out = Vec::new();
-    if radius < 1e-9 {
-        out.push(dim_seg(p1, vertex, ext_c[0]));
-        out.push(dim_seg(p2, vertex, ext_c[1]));
-        return out;
-    }
-    // Extension lines run flush from each measured ray point out to the arc.
-    let e1 = Vector3::new(
-        vertex.x + a1.cos() * radius,
-        vertex.y + a1.sin() * radius,
-        vertex.z,
-    );
-    let e2 = Vector3::new(
-        vertex.x + a2.cos() * radius,
-        vertex.y + a2.sin() * radius,
-        vertex.z,
-    );
-    // A ray point on the arc itself needs no extension line.
-    for ((from, to), ext_c) in [(p1, e1), (p2, e2)].into_iter().zip(ext_c) {
-        let gap = ((to.x - from.x).powi(2) + (to.y - from.y).powi(2)).sqrt();
-        if gap > 1e-9 * radius.max(1.0) {
-            out.push(dim_seg(from, to, ext_c));
-        }
-    }
-    let mut sweep = a2 - a1;
-    if explicit_sweep.is_some() {
-        while sweep <= 0.0 {
-            sweep += 2.0 * PI;
-        }
-        out.extend(dim_arc_segs_with_sweep(vertex, radius, a1, sweep, dim_c));
-    } else {
-        out.extend(dim_arc_segs(vertex, radius, a1, a2, dim_c));
-    }
-    // Terminators tangent to the arc at each end, pointing along the sweep.
-    if explicit_sweep.is_none() {
-        while sweep > PI {
-            sweep -= 2.0 * PI;
-        }
-        while sweep <= -PI {
-            sweep += 2.0 * PI;
-        }
-    }
-    let sgn = if sweep >= 0.0 { 1.0 } else { -1.0 };
-    out.extend(dim_terminator(
-        e1,
-        -a1.sin() * sgn,
-        a1.cos() * sgn,
-        &met.arrow1,
-        dim_c,
-    ));
-    out.extend(dim_terminator(
-        e2,
-        a2.sin() * sgn,
-        -a2.cos() * sgn,
-        &met.arrow2,
-        dim_c,
-    ));
-    out
-}
-
-/// The parts of segment `a`→`b` outside a rotated box (centre, half width,
-/// half height, rotation), clipped in the box's frame.
-fn outside_box(
-    a: Vector3,
-    b: Vector3,
-    gap: Option<(DVec3, f64, f64, f64)>,
-) -> Vec<(Vector3, Vector3)> {
-    let Some((centre, half_width, half_height, rotation)) = gap else {
-        return vec![(a, b)];
-    };
-    let (sin, cos) = rotation.sin_cos();
-    let local = |p: &Vector3| {
-        let (x, y) = (p.x - centre.x, p.y - centre.y);
-        (x * cos + y * sin, -x * sin + y * cos)
-    };
-    let (p, q) = (local(&a), local(&b));
-    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
-    // Liang-Barsky: the parameter range where the segment is inside.
-    let (mut enter, mut leave) = (0.0f64, 1.0f64);
-    for (step, room) in [
-        (-dx, p.0 + half_width),
-        (dx, half_width - p.0),
-        (-dy, p.1 + half_height),
-        (dy, half_height - p.1),
-    ] {
-        if step.abs() < 1e-12 {
-            if room < 0.0 {
-                return vec![(a, b)];
-            }
-        } else if step < 0.0 {
-            enter = enter.max(room / step);
-        } else {
-            leave = leave.min(room / step);
-        }
-    }
-    if enter >= leave {
-        return vec![(a, b)];
-    }
-    let at = |t: f64| {
-        Vector3::new(
-            a.x + (b.x - a.x) * t,
-            a.y + (b.y - a.y) * t,
-            a.z + (b.z - a.z) * t,
-        )
-    };
-    let mut parts = Vec::new();
-    if enter > 1e-9 {
-        parts.push((a, at(enter)));
-    }
-    if leave < 1.0 - 1e-9 {
-        parts.push((at(leave), b));
-    }
-    parts
-}
-
-/// The text anchor for a radial leader: the saved text middle point when set,
-/// else the midpoint of `a` and `b` — mirroring the live `dimension_text_position`.
-fn dim_text_anchor(
-    base: &document::entities::dimension::DimensionBase,
-    a: Vector3,
-    b: Vector3,
-) -> Vector3 {
-    let p = base.text_middle_point;
-    if p.x * p.x + p.y * p.y + p.z * p.z > 1e-8 {
-        p
-    } else {
-        Vector3::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5)
-    }
-}
-
-/// The (start, end) of a linear/aligned extension line. `origin` is the
-/// measured point, `land` its landing on the dim line, `sign` the perpendicular
-/// direction, `(edx,edy)` the (possibly oblique) extension direction. Normally
-/// the line runs from `origin + DIMEXO` to `land + DIMEXE`; with DIMFXLON it is
-/// a fixed length DIMFXL back from the dim line instead. DIM-FXL.
-fn ext_endpoints(
-    origin: Vector3,
-    land: Vector3,
-    sign: f64,
-    edx: f64,
-    edy: f64,
-    met: &DimMetrics,
-) -> (Vector3, Vector3) {
-    let end = Vector3::new(
-        land.x + edx * (sign * met.dimexe),
-        land.y + edy * (sign * met.dimexe),
-        land.z,
-    );
-    let start = if met.dimfxlon {
-        Vector3::new(
-            land.x - edx * (sign * met.dimfxl),
-            land.y - edy * (sign * met.dimfxl),
-            land.z,
-        )
-    } else {
-        Vector3::new(
-            origin.x + edx * (sign * met.dimexo),
-            origin.y + edy * (sign * met.dimexo),
-            origin.z,
-        )
-    };
-    (start, end)
-}
-
-/// Normalise `(dx,dy)`, falling back to `(fx,fy)` when it is ~zero length.
-fn norm2(dx: f64, dy: f64, fx: f64, fy: f64) -> (f64, f64) {
-    let m = (dx * dx + dy * dy).sqrt();
-    if m > 1e-9 {
-        (dx / m, dy / m)
-    } else {
-        (fx, fy)
-    }
 }
 
 pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
@@ -2274,16 +1904,6 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
     let dim_c = dim_common(&base.common, met.dimclrd, met.dimlwd);
     // DIMLTEX1 / DIMLTEX2 / DIMLTYPE go into the baked block; an unset one keeps
     // the dimension's own linetype.
-    let with_linetype = |common: &EntityCommon, linetype: Handle| {
-        if linetype.is_null() {
-            common.clone()
-        } else {
-            with_dim_linetype(common.clone(), doc, linetype)
-        }
-    };
-    let ext1_c = with_linetype(&ext_c, met.dimltex1);
-    let ext2_c = with_linetype(&ext_c, met.dimltex2);
-    let dim_line_c = with_linetype(&dim_c, met.dimltype);
     let mut result: Vec<EntityType> = Vec::new();
 
     // Helper: make a line segment with a given common.
@@ -2298,221 +1918,32 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
         })
     };
 
-    let v3 = |x: f64, y: f64, z: f64| Vector3::new(x, y, z);
-
-    // Dimension line for a linear/aligned dim, between d1 and d2 with the unit
-    // direction (ux,uy): DIMDLE overshoot when ticks are used, omitted when both
-    // halves are suppressed. When the arrows don't fit between the extension
-    // lines (gap < 2·DIMASZ, arrows only) they flip to the outside with short
-    // stubs unless DIMSOXD — matching the live fit logic. DIM-ARROWS-OUTSIDE.
-    // The dimension line stays open around the text, as drawn live.
-    let text_break = crate::entities::dimension::dimension_text_break_world(dim, doc);
-    let push_dim_line =
-        |result: &mut Vec<EntityType>, d1: Vector3, d2: Vector3, ux: f64, uy: f64| {
-            let ticks = met.dimtsz > 1e-9;
-            if !(met.dimsd1 && met.dimsd2) {
-                let dle = if ticks { met.dimdle } else { 0.0 };
-                let a = v3(d1.x - ux * dle, d1.y - uy * dle, d1.z);
-                let b = v3(d2.x + ux * dle, d2.y + uy * dle, d2.z);
-                for (a, b) in outside_box(a, b, text_break) {
-                    result.push(make_seg(&a, &b, &dim_line_c));
-                }
-            }
-            let gap = ((d2.x - d1.x).powi(2) + (d2.y - d1.y).powi(2)).sqrt();
-            let outside = !ticks && met.dimasz > 1e-6 && gap < 2.0 * met.dimasz;
-            // Flip Arrow turns an arrowhead to the other side of its line.
-            let (out1, out2) = (outside != base.flip_arrow1, outside != base.flip_arrow2);
-            // Outside, arrow bodies extend outward (tips still at the origins).
-            let (s1, s2) = (if out1 { -1.0 } else { 1.0 }, if out2 { -1.0 } else { 1.0 });
-            result.extend(dim_terminator(d1, ux * s1, uy * s1, &met.arrow1, &dim_c));
-            result.extend(dim_terminator(d2, -ux * s2, -uy * s2, &met.arrow2, &dim_c));
-            if !met.dimsoxd {
-                let stub = 2.0 * met.dimasz;
-                if out1 {
-                    result.push(make_seg(
-                        &v3(d1.x - ux * stub, d1.y - uy * stub, d1.z),
-                        &d1,
-                        &dim_line_c,
-                    ));
-                }
-                if out2 {
-                    result.push(make_seg(
-                        &d2,
-                        &v3(d2.x + ux * stub, d2.y + uy * stub, d2.z),
-                        &dim_line_c,
-                    ));
-                }
-            }
-        };
-
-    match dim {
-        Dimension::Aligned(d) => {
-            let fx = d.first_point.x;
-            let fy = d.first_point.y;
-            let sx = d.second_point.x;
-            let sy = d.second_point.y;
-            let axis_angle = (sy - fy).atan2(sx - fx);
-            let perp_x = -(axis_angle.sin());
-            let perp_y = axis_angle.cos();
-            let offset =
-                (d.definition_point.x - fx) * perp_x + (d.definition_point.y - fy) * perp_y;
-            let d1 = v3(fx + perp_x * offset, fy + perp_y * offset, d.first_point.z);
-            let d2 = v3(sx + perp_x * offset, sy + perp_y * offset, d.second_point.z);
-            let s = if offset >= 0.0 { 1.0 } else { -1.0 };
-            // DIMEDIT "Oblique": extension lines slant by ext_line_rotation (the
-            // dim line itself stays on the unrotated perp). DIM-EXT-OBLIQUE.
-            let (es, ec) = d.ext_line_rotation.sin_cos();
-            let edx = perp_x * ec - perp_y * es;
-            let edy = perp_x * es + perp_y * ec;
-            let (e1a, e1b) = ext_endpoints(d.first_point, d1, s, edx, edy, &met);
-            let (e2a, e2b) = ext_endpoints(d.second_point, d2, s, edx, edy, &met);
-            if !met.dimse1 {
-                result.push(make_seg(&e1a, &e1b, &ext1_c));
-            }
-            if !met.dimse2 {
-                result.push(make_seg(&e2a, &e2b, &ext2_c));
-            }
-            let ml = ((d2.x - d1.x).powi(2) + (d2.y - d1.y).powi(2))
-                .sqrt()
-                .max(1e-12);
-            let (ux, uy) = ((d2.x - d1.x) / ml, (d2.y - d1.y) / ml);
-            push_dim_line(&mut result, d1, d2, ux, uy);
+    let geometry = crate::entities::dimension::baked_dimension_geometry(
+        dim,
+        doc,
+        annotative_picture_scale(dim, doc),
+        &met.arrow1,
+        &met.arrow2,
+        crate::entities::dimension::dimension_source_style(doc, dim).map_or(1.5, |style| {
+            crate::scene::creation_style::dim_style_extras(doc, style.handle).jog_height
+        }),
+    );
+    let line_common = |common: &EntityCommon, linetype: Handle| {
+        if linetype.is_null() && !matches!(dim, Dimension::Diameter(_) | Dimension::LargeRadial(_))
+        {
+            common.clone()
+        } else {
+            with_dim_linetype(common.clone(), doc, linetype)
         }
-        Dimension::Linear(d) => {
-            // `rotation` is the dimension-line angle, already in radians.
-            let angle = d.rotation;
-            let perp_x = -(angle.sin());
-            let perp_y = angle.cos();
-            let fx = d.first_point.x;
-            let fy = d.first_point.y;
-            let sx = d.second_point.x;
-            let sy = d.second_point.y;
-            // Project each extension origin onto the dim line independently — a
-            // shared offset tilts the line over non-level origins (#181).
-            let dperp = d.definition_point.x * perp_x + d.definition_point.y * perp_y;
-            let off1 = dperp - (fx * perp_x + fy * perp_y);
-            let off2 = dperp - (sx * perp_x + sy * perp_y);
-            let d1 = v3(fx + perp_x * off1, fy + perp_y * off1, d.first_point.z);
-            let d2 = v3(sx + perp_x * off2, sy + perp_y * off2, d.second_point.z);
-            // Extension lines: DIMEXO start gap from the point, DIMEXE overshoot
-            // past the dim line, in the perp direction toward it. #181 / DIM-023.
-            let s1 = if off1 >= 0.0 { 1.0 } else { -1.0 };
-            let s2 = if off2 >= 0.0 { 1.0 } else { -1.0 };
-            // DIMEDIT "Oblique": extension lines slant by ext_line_rotation.
-            let (es, ec) = d.ext_line_rotation.sin_cos();
-            let edx = perp_x * ec - perp_y * es;
-            let edy = perp_x * es + perp_y * ec;
-            let (e1a, e1b) = ext_endpoints(d.first_point, d1, s1, edx, edy, &met);
-            let (e2a, e2b) = ext_endpoints(d.second_point, d2, s2, edx, edy, &met);
-            if !met.dimse1 {
-                result.push(make_seg(&e1a, &e1b, &ext1_c));
-            }
-            if !met.dimse2 {
-                result.push(make_seg(&e2a, &e2b, &ext2_c));
-            }
-            let ml = ((d2.x - d1.x).powi(2) + (d2.y - d1.y).powi(2))
-                .sqrt()
-                .max(1e-12);
-            let (ux, uy) = ((d2.x - d1.x) / ml, (d2.y - d1.y) / ml);
-            push_dim_line(&mut result, d1, d2, ux, uy);
-        }
-        Dimension::Radius(d) => {
-            let (center, point) = (d.angle_vertex, d.definition_point);
-            result.push(make_seg(&center, &point, &dim_c));
-            let len = ((center.x - point.x).powi(2) + (center.y - point.y).powi(2))
-                .sqrt()
-                .max(1e-12);
-            result.extend(dim_terminator(
-                point,
-                (center.x - point.x) / len,
-                (center.y - point.y) / len,
-                &met.arrow1,
-                &dim_c,
-            ));
-            // Leader from the arrow tip toward the text — to the text anchor when
-            // leader_length is 0, else that far along the text direction (matches
-            // the live radius render). DIM-RAD-LEADER.
-            let anchor = dim_text_anchor(base, center, point);
-            let ld = norm2(anchor.x - point.x, anchor.y - point.y, 1.0, 0.0);
-            let leader = if d.leader_length.abs() > 1e-9 {
-                v3(
-                    point.x + ld.0 * d.leader_length,
-                    point.y + ld.1 * d.leader_length,
-                    point.z,
-                )
-            } else {
-                anchor
-            };
-            result.push(make_seg(&point, &leader, &dim_c));
-            // The dimension line reaches the centre, so no centre mark.
-        }
-        Dimension::Angular3Pt(d) => {
-            result.extend(angular_block_segs(
-                d.angle_vertex,
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-                &met,
-                [&ext1_c, &ext2_c],
-                &dim_c,
-                None,
-            ));
-        }
-        Dimension::Ordinate(d) => {
-            if !met.dimse1 {
-                let fixed_length = met.dimfxlon.then_some(met.dimfxl);
-                let points = d.leader_polyline(met.dimasz * 2.0, met.dimexo, fixed_length);
-                for pair in points.windows(2) {
-                    if (pair[1] - pair[0]).length() > 1e-12 {
-                        result.push(make_seg(&pair[0], &pair[1], &ext1_c));
-                    }
-                }
-            }
-        }
-        Dimension::Arc(d) => {
-            let explicit_sweep = crate::entities::dimension::arc_dimension_angles(d)
-                .map(|(start, end)| (start as f64, end as f64));
-            result.extend(angular_block_segs(
-                d.center_point,
-                d.first_extension_point,
-                d.second_extension_point,
-                d.definition_point,
-                &met,
-                [&ext1_c, &ext2_c],
-                &dim_c,
-                explicit_sweep,
-            ));
-            if d.has_leader {
-                result.push(make_seg(
-                    &d.first_leader_point,
-                    &d.second_leader_point,
-                    &dim_c,
-                ));
-            }
-        }
-        Dimension::Angular2Ln(_) | Dimension::Diameter(_) | Dimension::LargeRadial(_) => {
-            let geometry = crate::entities::dimension::baked_dimension_geometry(
-                dim,
-                doc,
-                annotative_picture_scale(dim, doc),
-                &met.arrow1,
-                &met.arrow2,
-            );
-            let line_common = |common: &EntityCommon, linetype: Handle| {
-                if linetype.is_null() && matches!(dim, Dimension::Angular2Ln(_)) {
-                    common.clone()
-                } else {
-                    with_dim_linetype(common.clone(), doc, linetype)
-                }
-            };
-            result.extend(dim_geom_entities(
-                &geometry,
-                &line_common(&ext_c, met.dimltex1),
-                &line_common(&ext_c, met.dimltex2),
-                &line_common(&dim_c, met.dimltype),
-            ));
-        }
-    }
+    };
+    result.extend(dim_geom_entities(
+        &geometry,
+        &line_common(&ext_c, met.dimltex1),
+        &line_common(&ext_c, met.dimltex2),
+        &line_common(&dim_c, met.dimltype),
+        // A diameter keeps the two halves that meet at the centre.
+        matches!(dim, Dimension::Linear(_) | Dimension::Aligned(_)),
+    ));
 
     let symbol_points = crate::entities::dimension::baked_arc_length_symbol_points(dim, doc, 1.0);
     if symbol_points.len() > 1 {
@@ -3336,6 +2767,22 @@ mod tests {
     // extension origins project onto the same line. Regression test for #181,
     // where a shared offset tilted the dimension line.
     #[test]
+    fn dimension_line_pieces_join_only_where_nothing_breaks_them() {
+        let p = |x: f32, y: f32| [x, y, 0.0];
+        // Halves built toward the middle, from each end.
+        assert_eq!(
+            super::join_collinear(vec![(p(0.0, 3.0), p(5.0, 3.0)), (p(10.0, 3.0), p(5.0, 3.0))]),
+            vec![(p(0.0, 3.0), p(10.0, 3.0))]
+        );
+        // A gap left for the text stays.
+        let gap = vec![(p(0.0, 3.0), p(4.0, 3.0)), (p(6.0, 3.0), p(10.0, 3.0))];
+        assert_eq!(super::join_collinear(gap.clone()), gap);
+        // A corner, as at a jog, stays.
+        let corner = vec![(p(0.0, 0.0), p(5.0, 0.0)), (p(5.0, 0.0), p(6.0, 1.0))];
+        assert_eq!(super::join_collinear(corner.clone()), corner);
+    }
+
+    #[test]
     fn linear_dim_line_stays_level_over_sloped_points() {
         let mut doc = Document::new();
         let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 5.0, 0.0));
@@ -3607,6 +3054,211 @@ mod tests {
             .entities()
             .filter(|e| matches!(e, EntityType::Solid(s) if s.common.owner_handle == owner));
         assert_eq!(arrows.count(), 1, "only the near side gets an arrow");
+    }
+
+    /// A drawing with imperial dimension sizes and horizontal, centred text.
+    fn imperial_dimension_document() -> Document {
+        let mut doc = Document::new();
+        let style = doc.dim_styles.get_mut("Standard").unwrap();
+        style.dimasz = 0.18;
+        style.dimtxt = 0.18;
+        style.dimgap = 0.09;
+        style.dimtih = true;
+        style.dimtoh = true;
+        style.dimtad = 0;
+        style.dimdec = 2;
+        doc
+    }
+
+    /// Saves `doc` as DXF, reopens it and returns the line segments and the
+    /// arrowhead centroids of the picture saved for dimension `handle`.
+    fn reopened_picture(
+        doc: &Document,
+        handle: Handle,
+        name: &str,
+    ) -> (Vec<(Vector3, Vector3)>, Vec<Vector3>) {
+        let path = std::env::temp_dir().join(format!("ocs_{name}_{}.dxf", std::process::id()));
+        crate::io::save_as_version(doc, &path, document::DxfVersion::AC1024).expect("save DXF");
+        let loaded = crate::io::load_file(&path).expect("reopen DXF");
+        let _ = std::fs::remove_file(path);
+        let Some(EntityType::Dimension(d)) = loaded.get_entity(handle) else {
+            panic!("dimension missing after reopen");
+        };
+        let block = &d.base().block_name;
+        let owner = loaded.block_records.get(block).expect("picture block").handle;
+        let arrows = loaded
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Solid(s) if s.common.owner_handle == owner => Some(Vector3::new(
+                    (s.first_corner.x + s.second_corner.x + s.third_corner.x) / 3.0,
+                    (s.first_corner.y + s.second_corner.y + s.third_corner.y) / 3.0,
+                    0.0,
+                )),
+                _ => None,
+            })
+            .collect();
+        (baked_segments(&loaded, block), arrows)
+    }
+
+    #[test]
+    fn radius_leader_outside_the_arc_survives_dxf_save_and_reopen() {
+        let mut doc = imperial_dimension_document();
+        let center = Vector3::new(0.0, 0.0, 0.0);
+        let rim = Vector3::new(2.0_f64.sqrt(), 2.0_f64.sqrt(), 0.0);
+        let mut d = document::entities::DimensionRadius::new(center, rim);
+        d.base.text_user_positioned = true;
+        d.base.text_middle_point = Vector3::new(4.0, 3.0, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Radius(d))))
+            .unwrap();
+
+        let (lines, arrows) = reopened_picture(&doc, handle, "radius_leader");
+        assert!(
+            !lines
+                .iter()
+                .any(|(a, b)| a.distance(&center) < 1e-5 || b.distance(&center) < 1e-5),
+            "text outside the arc leaves no line to the centre: {lines:?}"
+        );
+        assert_eq!(arrows.len(), 1);
+        assert!(
+            arrows[0].distance(&center) > 2.0,
+            "the arrowhead's body is outside the arc, toward the text: {arrows:?}"
+        );
+        assert!(
+            lines.iter().any(|(a, b)| {
+                (a.y - b.y).abs() < 1e-5 && (a.x - b.x).abs() > 0.1 && a.distance(&rim) > 0.5
+            }),
+            "missing the horizontal landing at the text: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn linear_arrows_outside_the_text_survive_dxf_save_and_reopen() {
+        let mut doc = imperial_dimension_document();
+        // Room for the text or for the arrowheads between the extension
+        // lines, not for both.
+        let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(0.8, 0.0, 0.0));
+        d.definition_point = Vector3::new(0.0, 1.0, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
+            .unwrap();
+
+        let (_, arrows) = reopened_picture(&doc, handle, "linear_arrows");
+        assert_eq!(arrows.len(), 2);
+        assert!(
+            arrows.iter().all(|arrow| arrow.x < 0.0 || arrow.x > 0.8),
+            "the arrowheads stay outside the extension lines: {arrows:?}"
+        );
+    }
+
+    #[test]
+    fn linear_line_to_text_beside_it_survives_dxf_save_and_reopen() {
+        let mut doc = imperial_dimension_document();
+        let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(0.8, 0.0, 0.0));
+        d.definition_point = Vector3::new(0.0, 1.0, 0.0);
+        d.base.text_user_positioned = true;
+        d.base.text_middle_point = Vector3::new(2.0, 1.0, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
+            .unwrap();
+
+        let (lines, _) = reopened_picture(&doc, handle, "linear_text_beside");
+        let second_extension = Vector3::new(0.8, 1.0, 0.0);
+        assert!(
+            lines.iter().any(|(a, b)| {
+                a.distance(&second_extension) < 1e-5 && (b.y - 1.0).abs() < 1e-5 && b.x > 1.3
+            }),
+            "the dimension line runs on from the extension line to the text: {lines:?}"
+        );
+    }
+
+    /// Whether every arrowhead lies outside the angle from the X axis to
+    /// `degrees`, about the origin.
+    fn arrowheads_outside_the_angle(arrows: &[Vector3], degrees: f64) -> bool {
+        arrows.iter().all(|arrow| {
+            let angle = arrow.y.atan2(arrow.x).to_degrees();
+            angle < 0.0 || angle > degrees
+        })
+    }
+
+    #[test]
+    fn three_point_angular_arrows_outside_a_narrow_angle_survive_dxf_save_and_reopen() {
+        use document::entities::DimensionAngular3Pt;
+        let mut doc = imperial_dimension_document();
+        // A 10 degree arc of radius 1 is shorter than its two arrowheads.
+        let (sin, cos) = 10.0_f64.to_radians().sin_cos();
+        let mut d = DimensionAngular3Pt::new(
+            Vector3::ZERO,
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(cos, sin, 0.0),
+        );
+        let (sin, cos) = 5.0_f64.to_radians().sin_cos();
+        d.definition_point = Vector3::new(cos, sin, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Angular3Pt(d))))
+            .unwrap();
+
+        let (_, arrows) = reopened_picture(&doc, handle, "angular_arrows");
+        assert_eq!(arrows.len(), 2);
+        assert!(
+            arrowheads_outside_the_angle(&arrows, 10.0),
+            "the arrowheads stay outside the angle: {arrows:?}"
+        );
+    }
+
+    #[test]
+    fn arc_length_arrows_outside_a_short_arc_survive_dxf_save_and_reopen() {
+        let mut doc = imperial_dimension_document();
+        let (sin, cos) = 10.0_f64.to_radians().sin_cos();
+        let (mid_sin, mid_cos) = 5.0_f64.to_radians().sin_cos();
+        let d = document::entities::DimensionArc {
+            center_point: Vector3::ZERO,
+            first_extension_point: Vector3::new(1.0, 0.0, 0.0),
+            second_extension_point: Vector3::new(cos, sin, 0.0),
+            definition_point: Vector3::new(1.2 * mid_cos, 1.2 * mid_sin, 0.0),
+            arc_start_parameter: 0.0,
+            arc_end_parameter: 10.0_f64.to_radians(),
+            ..Default::default()
+        };
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Arc(d))))
+            .unwrap();
+
+        let (_, arrows) = reopened_picture(&doc, handle, "arc_length_arrows");
+        assert_eq!(arrows.len(), 2);
+        assert!(
+            arrowheads_outside_the_angle(&arrows, 10.0),
+            "the arrowheads stay outside the arc: {arrows:?}"
+        );
+    }
+
+    #[test]
+    fn linear_jog_survives_dxf_save_and_reopen() {
+        use document::xdata::{ExtendedDataRecord, XDataValue};
+        let mut doc = imperial_dimension_document();
+        let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(6.0, 0.0, 0.0));
+        d.definition_point = Vector3::new(0.0, 1.0, 0.0);
+        let mut jog = ExtendedDataRecord::new("ACAD_DSTYLE_DIMJAG_POSITION");
+        for value in [
+            XDataValue::Integer16(387),
+            XDataValue::Integer16(3),
+            XDataValue::Integer16(389),
+            XDataValue::Point3D(Vector3::new(1.0, 1.0, 0.0)),
+        ] {
+            jog.add_value(value);
+        }
+        d.base.common.extended_data.add_record(jog);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
+            .unwrap();
+
+        let (lines, _) = reopened_picture(&doc, handle, "linear_jog");
+        assert!(
+            lines.iter().any(|(a, b)| {
+                (a.x - b.x).abs() > 1e-3 && (a.y - b.y).abs() > 1e-3 && a.x > 0.3 && a.x < 1.7
+            }),
+            "the jog's slanted stroke is in the dimension line: {lines:?}"
+        );
     }
 
     // Diameter endpoints stay equidistant from the circle center.

@@ -482,7 +482,7 @@ impl OpenCADStudio {
         }
 
         self.command_line.input.clear();
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         self.command_line.close_history();
         self.reset_space_interaction_state();
         if tasks.is_empty() {

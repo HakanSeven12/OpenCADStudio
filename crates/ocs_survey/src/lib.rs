@@ -6,9 +6,13 @@
 //! outside it, in the controller file as it came in.
 //!
 //! Stage 1 reads the reduced points of a Trimble JobXML file
-//! ([`jobxml::read`]). Raw observations, the least squares adjustment and
-//! its report come in later stages.
+//! ([`jobxml::read`]); stage 2 its raw observations and their reduction
+//! ([`observations`], [`reduce`]); stage 3 the least squares adjustment of
+//! a network of them and its report ([`adjust`]). Trimble feature
+//! libraries are read by [`fxl`] (#4698).
 
+pub mod adjust;
+pub mod fxl;
 pub mod geodesy;
 pub mod jobxml;
 pub mod model;

@@ -2278,8 +2278,11 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
         viewport: Option<Handle>,
-    ) -> Vec<HatchModel> {
-        self.instanced_hatch_models_filtered(
+    ) -> Vec<(Handle, HatchModel)> {
+        // Each fill with the top-level reference that places it, so a cache
+        // can tell which references to watch.
+        self.instanced_hatch_models_hosted_for_document(
+            &self.session.document,
             layout_block,
             hatch_bg,
             tint_selected,

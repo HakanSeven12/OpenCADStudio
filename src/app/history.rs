@@ -271,6 +271,22 @@ impl OpenCADStudio {
         }
     }
 
+    /// Whether the most recent undo entry created `handle` (and no redo entries
+    /// sit above it), so an asynchronous completion can fold into that same
+    /// creation step.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn top_undo_created_entity(&self, i: usize, handle: Handle) -> bool {
+        if !self.tabs[i].history.redo_stack.is_empty() {
+            return false;
+        }
+        let Some(HistorySnapshot::Delta(delta)) = self.tabs[i].history.last_undo() else {
+            return false;
+        };
+        delta.entities.iter().any(|(entry_handle, before, after)| {
+            *entry_handle == handle && before.is_none() && after.is_some()
+        })
+    }
+
     pub(super) fn finish_live_entity_history(&mut self, i: usize, handle: Handle) {
         let Some(after) = self.tabs[i].scene.session.document.get_entity_arc(handle) else {
             return;

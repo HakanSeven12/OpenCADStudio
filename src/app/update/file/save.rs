@@ -111,7 +111,7 @@ impl OpenCADStudio {
         let extract = move || -> Result<document::Document, String> {
             use crate::modules::insert::{block_cmdline::WblockSource, wblock};
             let mut extracted = match source {
-                WblockSource::Block(name) => wblock::extract_block_to_doc(&document, &name),
+                WblockSource::Block(name) => wblock::extract_block_to_doc(&document, &name, unit),
                 WblockSource::Drawing => Ok(document),
                 WblockSource::Objects { handles, base, .. } => {
                     wblock::extract_entities_to_doc_with_base(&document, &handles, base, unit, &ucs)
@@ -207,6 +207,7 @@ impl OpenCADStudio {
                         crate::modules::insert::wblock::extract_block_to_doc(
                             &document,
                             &worker_name,
+                            document.header.insertion_units,
                         )
                     }
                     .map_err(|e| e.to_string())?;
@@ -229,7 +230,11 @@ impl OpenCADStudio {
             let extracted = if block_name == "*" {
                 crate::modules::insert::wblock::extract_entities_to_doc(&document, &handles)
             } else {
-                crate::modules::insert::wblock::extract_block_to_doc(&document, &block_name)
+                crate::modules::insert::wblock::extract_block_to_doc(
+                    &document,
+                    &block_name,
+                    document.header.insertion_units,
+                )
             }
             .map_err(|e| e.to_string());
             let document = match extracted {

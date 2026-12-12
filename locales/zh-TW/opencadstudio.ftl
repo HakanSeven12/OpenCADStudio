@@ -363,7 +363,7 @@ options =
     .right-click-mode-shortcut-menu = 快捷功能表
     .right-click-mode-time-sensitive = 時間敏感（快速按一下 = Enter）
     .right-click-mode-enter-first = 先 Enter，第二次按一下 = 功能表
-    .caption = OPTIONS
+    .caption = 選項
     .unapplied = 尚未套用的變更
     .restore-ask = 所有設定都會恢復為預設值。您的最近檔案會保留。在您按下「套用」或「確定」之前不會儲存任何變更。
     .restore-go = 還原
@@ -1941,6 +1941,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = 應用程式
     .installed-plugins-and-their-sources = 已安裝的外掛程式及其來源
+    .check-for-updates-at-startup = 啟動時檢查更新
     .plugins-2 = 外掛程式…
     .keyboard-shortcuts-2 = 鍵盤快速鍵
     .keyboard-shortcuts-3 = 鍵盤快速鍵…
@@ -1959,6 +1960,10 @@ common =
     .temporary-prompt-lines-shown-above-the-command-window-clipromptlines = 在指令視窗上方顯示的暫時提示行（CLIPROMPTLINES）。
     .suggest-commands-while-typing = 輸入時建議指令
     .autocompletemode-description = 輸入時在指令列下方列出符合的指令與圖面中的名稱。關閉後，輸入的指令名稱或別名會依輸入內容直接執行 (AUTOCOMPLETEMODE)。
+    .system-variables = 系統變數
+    .hatch-patterns = 剖面線圖案
+    .text-styles = 文字型式
+    .dimension-styles = 標註型式
     .history-fade-time = 歷程淡出時間
     .how-long-overlay-history-lines-stay-visible-0-never-fades-commandlinefadetime = 歷程行保持顯示的時間；0 表示永不淡出（COMMANDLINEFADETIME）。
     .never = 永不
@@ -1969,6 +1974,9 @@ common =
     .user-preferences = 使用者偏好設定
     .zoom = 縮放
     .reverse-mouse-wheel-zoom-zoomwheel = 反轉滑鼠滾輪縮放方向（ZOOMWHEEL）
+    .lock-the-model-view-to-the-drafting-plane = 將模型視圖鎖定到繪圖平面
+    .unlock-the-model-view = 解鎖模型視圖
+    .orbit-gestures-pan-instead-and-a-command-that-tilts-the-view-asks-first = 環繞手勢改為平移，使視圖傾斜的命令會先詢問。
     .navigation-style = 導覽樣式
     .nav-style-cad = CAD：Shift + 中鍵旋轉
     .nav-style-blender = Blender：中鍵旋轉，Shift 平移
@@ -2401,10 +2409,10 @@ common =
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
     .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
     .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__° · { common.end }=__ocs_fmt_5__°
+    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
     .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
     .h-4-at-4-4 = 「__ocs_fmt_0__」 · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=「__ocs_fmt_0__」 · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__°
+    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=「__ocs_fmt_0__」 · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
     .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }: __ocs_fmt_1__ · { properties.closed }: __ocs_fmt_2__
     .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }: __ocs_fmt_2__ · { properties.radius-ratio }: __ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
@@ -7519,7 +7527,7 @@ style-manager =
     .on-apply = 套用時
     .sample-text = 範例文字
     .where-used = 使用位置
-    .current-badge = current
+    .current-badge = 目前
     .kind-single-line-text = 單行文字
     .kind-mtext = 多行文字（MTEXT）
     .kind-attribute-definitions = 屬性定義
@@ -9432,10 +9440,10 @@ table-style-cells =
     .copy-of = { $name } 的複本
     .copy-n-of = { $name } 的複本（{ $n }）
     .table-styles = 表格型式
-    .rows = Rows
+    .rows = 列
     .table-count = { $count ->
-        [one] { $count } table
-       *[other] { $count } tables
+        [one] { $count } 個表格
+       *[other] { $count } 個表格
     }
     .cell-style-of = 儲存格型式
     .change = 變更…
@@ -11225,10 +11233,45 @@ civil-cmd =
     .importjobxml-file-name = 輸入 JobXML 檔案名稱：
     .importjobxml-filter = JobXML 檔案 (*.jxl)
     .importjobxml-title = 匯入 JobXML
+    .importfxl-file-name = Enter feature library file name:
+    .importfxl-filter = Feature libraries (*.fxl)
+    .importfxl-title = Import Feature Library
+    .importfxl-unreadable = IMPORTFXL: cannot read __ocs_fmt_0__: __ocs_fmt_1__
+    .importfxl-unwritable = IMPORTFXL: cannot write beside __ocs_fmt_0__: __ocs_fmt_1__
+    .importfxl-done = IMPORTFXL: __ocs_fmt_0__ point code(s), __ocs_fmt_1__ line code(s), __ocs_fmt_2__ control code(s), __ocs_fmt_3__ symbol(s), __ocs_fmt_4__ linetype(s), __ocs_fmt_5__ warning(s).
+    .importfxl-written = IMPORTFXL: code table __ocs_fmt_0__ and library __ocs_fmt_1__ written; PROCESSLINEWORK uses the table.
+    .importfxl-ltscale = IMPORTFXL: linetypes are paper millimetres; in a metre drawing set LTSCALE to the scale / 1000 (0.5 at 1:500).
     .importjobxml-unreadable = 無法讀取 JobXML 檔案：__ocs_fmt_0__
     .importjobxml-no-points = IMPORTJOBXML：此檔案沒有可匯入的點。
     .importjobxml-done = IMPORTJOBXML：已建立 __ocs_fmt_0__ 個點（__ocs_fmt_1__ 個 GNSS、__ocs_fmt_2__ 個全測站、__ocs_fmt_3__ 個手動輸入或複製），__ocs_fmt_4__ 個已指派新編號（保留名稱），略過 __ocs_fmt_5__ 個已刪除的點。
     .importjobxml-skipped = IMPORTJOBXML：略過無座標的點：__ocs_fmt_0__
+    .adjustnetwork-the-observations-do-not-tie = ADJUSTNETWORK：觀測值未將這些點位與固定點連結：__ocs_fmt_0__
+    .adjustnetwork-not-tied-to-the-held = ADJUSTNETWORK：未連結至固定點，已略過：__ocs_fmt_0__
+    .importjobxml-points-imported-from = 已從 __ocs_fmt_0__ 匯入點位
+    .importjobxml-point-group-holds-the-imported = IMPORTJOBXML：點群組 __ocs_fmt_0__ 包含已匯入的點位。
+    .adjustnetwork-control-points-not-held-left = ADJUSTNETWORK：控制點未固定，保留原位置：__ocs_fmt_0__
+    .adjustnetwork-hold-needs-the-names-of = HOLD 需要指定要固定的點位名稱。
+    .adjustnetwork-free-takes-no-point-or = FREE 不需要點位，或需指定固定點與方位角參考點。
+    .adjustnetwork-unknown-option = ADJUSTNETWORK：未知選項：__ocs_fmt_0__
+    .adjustnetwork-adjust-3d-2d-1d-3d = 調整 [3D/2D/1D] <3D>:
+    .adjustnetwork-points-to-hold-comma-separated = 要固定的點位，以逗號分隔，或 [Free]:
+    .adjustnetwork-points-to-hold-comma-separated-2 = 要固定的點位，以逗號分隔，或 [Free] <__ocs_fmt_0__>:
+    .adjustnetwork-point-to-hold-and-point = 固定點與方位角參考點，以逗號分隔 <none: free network>:
+    .adjustnetwork-title = 網形平差
+    .adjustnetwork-the-file-has-no-point = ADJUSTNETWORK：檔案中沒有名為 __ocs_fmt_0__ 的點位
+    .adjustnetwork-error = ADJUSTNETWORK：__ocs_fmt_0__
+    .adjustnetwork-the-adjustment-did-not-converge = ADJUSTNETWORK：平差在 __ocs_fmt_0__ 次迭代後未收斂；未做任何變更。
+    .adjustnetwork-passed = 通過
+    .adjustnetwork-failed = 失敗
+    .adjustnetwork-not-tested-no-redundancy = 未檢定（無多餘觀測）
+    .adjustnetwork-observation-s-point-s-degree = ADJUSTNETWORK：__ocs_fmt_0__ __ocs_fmt_1__ 個觀測值，__ocs_fmt_2__ 個點位，__ocs_fmt_3__ 個自由度，參考因數 __ocs_fmt_4__，卡方檢定 __ocs_fmt_5__，標記 __ocs_fmt_6__ 個觀測值。
+    .adjustnetwork-flagged = ADJUSTNETWORK：已標記：__ocs_fmt_0__
+    .adjustnetwork-point-s-moved-in-the = ADJUSTNETWORK：圖面中已移動 __ocs_fmt_0__ 個點位（最大移動量 __ocs_fmt_1__ m）。
+    .adjustnetwork-not-in-the-drawing-importjobxml = ADJUSTNETWORK：不在圖面中（IMPORTJOBXML 會將其加入）：__ocs_fmt_0__
+    .adjustnetwork-record-s-left-out = ADJUSTNETWORK：已略過 __ocs_fmt_0__ 筆記錄：__ocs_fmt_1__
+    .adjustnetwork-report-saved = ADJUSTNETWORK：已儲存報告：__ocs_fmt_0__
+    .adjustnetwork-unable-to-save-the-report = ADJUSTNETWORK：無法儲存報告：__ocs_fmt_0__
+    .adjustnetwork-check-the-report-before-using = ADJUSTNETWORK：使用這些座標前請先檢查報告；U 可復原移動。
     .processlinework-prompt = PROCESSLINEWORK  要處理的點 [群組(Group)/表格(Table)/輸出(Output)] <Group>:
     .processlinework-group-name = 點群組名稱 <_All Points>:
     .processlinework-table-name = 輸入代碼表檔案名稱：
@@ -12575,27 +12618,27 @@ parcel-cmd =
     .parcel-parcel-has-no-site = 此宗地沒有工址。
 
 bscale =
-    .mode = Specify type of scaling [Absolute (final)/Relative (multiply)] <Absolute>:
+    .mode = 指定縮放類型 [Absolute (final)/Relative (multiply)] <Absolute>:
     .uniform = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } X scale or [XYZ] <1>:
+        [relative] 相對
+       *[absolute] 絕對
+    } X 比例或 [XYZ] <1>:
     .x = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } X scale <1>:
+        [relative] 相對
+       *[absolute] 絕對
+    } X 比例 <1>:
     .y = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } Y scale <use X scale>:
+        [relative] 相對
+       *[absolute] 絕對
+    } Y 比例 <use X scale>:
     .z = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } Z scale <use X scale>:
-    .invalid-keyword = Invalid option keyword.
-    .nonzero = Value must be nonzero.
-    .number = Requires a number or option keyword.
-    .changed = { $count } block references changed
+        [relative] 相對
+       *[absolute] 絕對
+    } Z 比例 <use X scale>:
+    .invalid-keyword = 無效的選項關鍵字。
+    .nonzero = 數值不得為零。
+    .number = 需要輸入數字或選項關鍵字。
+    .changed = 已變更 { $count } 個圖塊參考
 
 quick-profile =
     .title = 快速縱斷面

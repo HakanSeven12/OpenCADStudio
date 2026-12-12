@@ -45,8 +45,9 @@ impl BuiltinPlugin for OpenCadLispPlugin {
         if let Some(sender) = host.plugin_request_sender() {
             context::set_global_sender(Some(std::sync::Arc::from(sender)));
         }
-        let handles = interactive::get_cached_selection();
-        interactive::update_selection(handles);
+        let tab_id = host.tab_id();
+        let handles = interactive::get_cached_selection_for_tab(tab_id);
+        interactive::update_selection_for_tab(tab_id, handles);
         dispatcher::dispatch_command(host, cmd)
     }
 
@@ -61,11 +62,12 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 context::set_active_tab_id(tab_id);
                 reactor_events::selection_changed(tab_id);
                 let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
-                interactive::update_selection(u64s.clone());
+                interactive::update_selection_for_tab(tab_id, u64s.clone());
                 ide::server::ide_selection_changed(u64s);
             }
             HostNotification::DocumentOpened { tab_id } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::invalidate_ent_next_cache();
                 let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
@@ -82,11 +84,15 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             }
             HostNotification::DocumentChangedDelta { tab_id, added, modified, deleted, full_refresh_required, .. } => {
                 context::set_active_tab_id(tab_id);
+                if !added.is_empty() || !deleted.is_empty() || full_refresh_required {
+                    rust_lisp::invalidate_ent_next_cache();
+                }
                 let values = |hs: Vec<ocs_plugin_api::host::Handle>| hs.into_iter().map(|h| h.value()).collect();
                 reactor_events::document_changed(tab_id, values(added), values(modified), values(deleted), full_refresh_required);
             }
             HostNotification::DocumentChangedRegions { tab_id, entities, .. } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::invalidate_ent_next_cache();
                 // An empty list means the host does not know what changed.
                 let all = entities.is_empty();
                 reactor_events::document_changed(tab_id, Vec::new(), entities.into_iter().map(|h| h.value()).collect(), Vec::new(), all);
@@ -94,6 +100,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             HostNotification::DocumentChangedV4 { tab_id, .. }
             | HostNotification::DrawingChanged { tab_id, .. } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::invalidate_ent_next_cache();
             }
             HostNotification::PanelAction { panel_id, control_id, action, value } => {
                 rust_lisp::handle_panel_action(&panel_id, &control_id, &action, value.as_ref());

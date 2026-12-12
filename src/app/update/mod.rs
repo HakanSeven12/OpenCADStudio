@@ -243,6 +243,8 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod image_attach_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
 pub(crate) mod qselect;
 mod style;
@@ -679,6 +681,19 @@ impl OpenCADStudio {
         }
     }
 
+    /// The drawing in front changed since the plugins were last told (API
+    /// v65): tell them which tab is in front now. Checked at the message
+    /// boundary, so a tab switch is announced once, whichever way it was made.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn notify_plugins_tab_activated(&mut self) {
+        let tab_id = self.tabs[self.active_tab].id;
+        if self.plugin_ui.last_plugin_tab_in_front == Some(tab_id) {
+            return;
+        }
+        self.plugin_ui.last_plugin_tab_in_front = Some(tab_id);
+        crate::plugin::v4_support::publish_tab_activated(tab_id);
+    }
+
     /// Emit `SelectionChangedV4` to V4 plugins when the active tab's selection
     /// set actually changed since the last broadcast.
     #[cfg(not(target_arch = "wasm32"))]
@@ -741,6 +756,7 @@ impl OpenCADStudio {
         if self.active_tab >= self.tabs.len() {
             return;
         }
+        self.notify_plugins_tab_activated();
         let tab = &self.tabs[self.active_tab];
         let key = (tab.id, tab.scene.epochs.geometry_epoch);
         if self.plugin_ui.last_plugin_document == Some(key) {
@@ -878,6 +894,8 @@ impl OpenCADStudio {
             )
         });
         let mut task = self.update_message(msg);
+        // The 2D lock (PLANLOCK) checks the view once the message is handled.
+        self.enforce_plan_lock();
         // A selection or a refresh in the Xref Manager asked for a preview:
         // it decodes on a worker.
         if let Some(request) = self.xref_ui.xref_manager.take_preview_request() {
@@ -1575,6 +1593,8 @@ impl OpenCADStudio {
         // layer or an object changed.
         self.refresh_named_selections_palette();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);
         // Let V4 plugins observe selection changes that happened while handling
         // this message (picking, window select, QSELECT, SELECTALL, grip edits,
         // and plugin request draining).
@@ -1596,11 +1616,14 @@ impl OpenCADStudio {
         // running; drop them once neither is active so the temporary tracking
         // points / vectors disappear when the command ends (issue #64). A grip
         // drag's polar/ortho guide sets the vector with no tracking point, so
-        // it is dropped too. (#1456)
+        // it is dropped too (#1456), and so is an acquired Parallel
+        // reference, whose ∥ marker otherwise stays on the drawing (#4741).
         let i = self.active_tab;
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
-            && (!self.snapper.tracking_points.is_empty() || self.otrack.otrack_active.is_some())
+            && (!self.snapper.tracking_points.is_empty()
+                || self.otrack.otrack_active.is_some()
+                || self.snapper.parallel_ref.is_some())
         {
             self.snapper.clear_tracking();
             self.otrack.otrack_active = None;
@@ -1925,8 +1948,9 @@ impl OpenCADStudio {
                 .is_some_and(|old| self.scale_units_locked(self.active_tab, old))
     }
 
-    /// A scale in use, the current one and the drawing's unit scale keep
-    /// their ratio: the card shows their units greyed (measured).
+    /// A scale in use (by objects or as a viewport's annotation scale), the
+    /// current one and the drawing's unit scale keep their ratio: the card
+    /// shows their units greyed (measured).
     pub(in crate::app) fn scale_units_locked(&self, i: usize, name: &str) -> bool {
         !name.is_empty()
             && (self.anno_scale_referenced(i, name)

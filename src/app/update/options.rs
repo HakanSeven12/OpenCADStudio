@@ -45,6 +45,11 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
+            OptionsMsg::PlanLockChanged(on) => {
+                self.set_plan_lock(on);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::TabChanged(tab) => {
                 // Picking a page from the search results shows that page.
                 self.options_dialog.search.clear();

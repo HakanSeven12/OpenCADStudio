@@ -124,6 +124,14 @@ fn root_key(normalized: &str) -> String {
         return lower;
     }
     if lower.starts_with('/') {
+        // A Flatpak document portal folder (`/run/user/<uid>/doc/<id>`)
+        // holds one file the sandbox was granted for this session: a path
+        // relative to it (`../../../../host/var/home/...`, #4709) leads
+        // nowhere once the drawing is opened again, so it is a root of its own.
+        let parts: Vec<&str> = lower[1..].split('/').take(5).collect();
+        if let ["run", "user", _, "doc", id] = parts.as_slice() {
+            return format!("/run/user/{}/doc/{id}", parts[2]);
+        }
         return "/".to_string();
     }
     String::new()

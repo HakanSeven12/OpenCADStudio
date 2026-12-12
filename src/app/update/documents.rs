@@ -430,9 +430,7 @@ impl OpenCADStudio {
                     ext.as_str(),
                     "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
                 ) {
-                    return self.update(Message::Image(ImageMsg::PickResult(
-                        crate::io::image_file_size(path),
-                    )));
+                    return self.read_image_for_attach(path);
                 }
                 if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
                     && ocs_save::external_format(&ext).is_none()
@@ -1318,27 +1316,198 @@ impl OpenCADStudio {
 // ── image ──
 // How the application handles `ImageMsg`, the messages of `crate::ui::messages`.
 
+pub(in crate::app) const IMAGE_ATTACH_TASK: &str = "IMAGEATTACH";
+pub(in crate::app) const IMAGE_EMBED_TASK: &str = "IMAGEEMBED";
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_embedded_image_file(
+    path: &std::path::Path,
+) -> Result<crate::io::ole_embed::EmbeddedImage, String> {
+    crate::io::ole_embed::EmbeddedImage::from_file(path)
+}
+
 impl OpenCADStudio {
+    fn start_image_attach_command(
+        &mut self,
+        i: usize,
+        path: std::path::PathBuf,
+        pw: u32,
+        ph: u32,
+    ) {
+        use crate::command::CadCommand;
+        use crate::modules::draw::draw::raster_image::ImageCommand;
+        let path_str = path.to_string_lossy().into_owned();
+        let short = std::path::Path::new(&path_str)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&path_str)
+            .to_string();
+        self.command_line
+            .push_output(crate::tf!("IMAGE  \"{short}\": {pw}×{ph} px").as_ref());
+        let cmd = ImageCommand::new(path_str, pw, ph);
+        self.command_line.push_info(&cmd.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+
+    fn start_image_embed_command(
+        &mut self,
+        i: usize,
+        image: crate::io::ole_embed::EmbeddedImage,
+    ) {
+        use crate::command::CadCommand;
+        use crate::modules::draw::draw::raster_image::ImageCommand;
+        self.command_line.push_output(
+            crate::tf!(
+                "IMAGEEMBED  \"{name}\": {w}×{h} px (embedded)",
+                name = image.name.as_str(),
+                w = image.pixel_width,
+                h = image.pixel_height,
+            )
+            .as_ref(),
+        );
+        let cmd = ImageCommand::new_embedded(image);
+        self.command_line.push_info(&cmd.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+
+    /// Decode an image file and measure its pixel size off the UI thread, then
+    /// start `ImageCommand` on the drawing where the operation started.
+    pub(in crate::app) fn read_image_for_attach(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        self.read_image_for_attach_with(path, crate::io::image_file_size)
+    }
+
+    /// [`Self::read_image_for_attach`] with an injectable reader for tests.
+    pub(in crate::app) fn read_image_for_attach_with(
+        &mut self,
+        path: std::path::PathBuf,
+        reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String>,
+    ) -> Task<Message> {
+        let tab = &self.tabs[self.active_tab];
+        let (tab_id, generation) = (tab.id, tab.document_generation);
+        self.file_jobs.pending_image_reads += 1;
+        self.command_line.push_info(&format!(
+            "Reading {}…",
+            crate::entities::underlay::display_path(&path.to_string_lossy())
+        ));
+        crate::app::update::background_task(
+            IMAGE_ATTACH_TASK,
+            move || reader(path),
+            move |result| Message::Image(ImageMsg::AttachRead(tab_id, generation, result)),
+        )
+    }
+
+    fn finish_image_attach_read(
+        &mut self,
+        tab_id: u64,
+        generation: u64,
+        result: Result<(std::path::PathBuf, u32, u32), String>,
+    ) -> Task<Message> {
+        self.file_jobs.pending_image_reads =
+            self.file_jobs.pending_image_reads.saturating_sub(1);
+        let Some(i) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == tab_id && tab.document_generation == generation)
+        else {
+            return Task::none();
+        };
+        match result {
+            Ok((path, pw, ph)) => self.start_image_attach_command(i, path, pw, ph),
+            Err(e) if e != "Cancelled" => {
+                self.command_line
+                    .push_error(crate::tf!("IMAGE: {e}").as_ref());
+            }
+            Err(_) => {}
+        }
+        Task::none()
+    }
+
+    /// Read and encode an embedded image file off the UI thread, then start
+    /// `ImageCommand::new_embedded` on the drawing where the operation started.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn read_embedded_image(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        self.read_embedded_image_with(path, read_embedded_image_file)
+    }
+
+    /// [`Self::read_embedded_image`] with an injectable reader for tests.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn read_embedded_image_with(
+        &mut self,
+        path: std::path::PathBuf,
+        reader: fn(&std::path::Path) -> Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ) -> Task<Message> {
+        let tab = &self.tabs[self.active_tab];
+        let (tab_id, generation) = (tab.id, tab.document_generation);
+        self.file_jobs.pending_image_reads += 1;
+        self.command_line.push_info(&format!(
+            "Reading {}…",
+            crate::entities::underlay::display_path(&path.to_string_lossy())
+        ));
+        crate::app::update::background_task(
+            IMAGE_EMBED_TASK,
+            move || reader(&path),
+            move |result| Message::Image(ImageMsg::EmbedRead(tab_id, generation, result)),
+        )
+    }
+
+    fn finish_embedded_image_read(
+        &mut self,
+        tab_id: u64,
+        generation: u64,
+        result: Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ) -> Task<Message> {
+        self.file_jobs.pending_image_reads =
+            self.file_jobs.pending_image_reads.saturating_sub(1);
+        let Some(i) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == tab_id && tab.document_generation == generation)
+        else {
+            return Task::none();
+        };
+        match result {
+            Ok(image) => self.start_image_embed_command(i, image),
+            Err(e) if e != "Cancelled" => {
+                self.command_line
+                    .push_error(crate::tf!("IMAGEEMBED: {e}").as_ref());
+            }
+            Err(_) => {}
+        }
+        Task::none()
+    }
+
     pub(super) fn update_image(&mut self, msg: ImageMsg) -> Task<Message> {
         match msg {
-            ImageMsg::Pick => Task::perform(crate::io::pick_image_file(), |v0| {
-                Message::Image(ImageMsg::PickResult(v0))
-            }),
+            ImageMsg::Pick => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    Task::perform(crate::io::pick_image_path(), |v0| {
+                        Message::Image(ImageMsg::PathPicked(v0))
+                    })
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Task::perform(crate::io::pick_image_file(), |v0| {
+                        Message::Image(ImageMsg::PickResult(v0))
+                    })
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ImageMsg::PathPicked(Ok(path)) => self.read_image_for_attach(path),
+            #[cfg(not(target_arch = "wasm32"))]
+            ImageMsg::PathPicked(Err(e)) => {
+                if e != "Cancelled" {
+                    self.command_line
+                        .push_error(crate::tf!("IMAGE: {e}").as_ref());
+                }
+                Task::none()
+            }
+            ImageMsg::AttachRead(tab_id, generation, result) => {
+                self.finish_image_attach_read(tab_id, generation, result)
+            }
             ImageMsg::PickResult(Ok((path, pw, ph))) => {
-                use crate::command::CadCommand;
-                use crate::modules::draw::draw::raster_image::ImageCommand;
-                let path_str = path.to_string_lossy().into_owned();
-                let short = std::path::Path::new(&path_str)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&path_str)
-                    .to_string();
-                self.command_line
-                    .push_output(crate::tf!("IMAGE  \"{short}\": {pw}×{ph} px").as_ref());
-                let cmd = ImageCommand::new(path_str, pw, ph);
                 let i = self.active_tab;
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
+                self.start_image_attach_command(i, path, pw, ph);
                 Task::none()
             }
             ImageMsg::PickResult(Err(e)) => {
@@ -1348,25 +1517,36 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            ImageMsg::EmbedPick => Task::perform(crate::io::pick_embedded_image_file(), |v0| {
-                Message::Image(ImageMsg::EmbedPickResult(v0))
-            }),
+            ImageMsg::EmbedPick => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    Task::perform(crate::io::pick_embedded_image_path(), |v0| {
+                        Message::Image(ImageMsg::EmbedPathPicked(v0))
+                    })
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Task::perform(crate::io::pick_embedded_image_file(), |v0| {
+                        Message::Image(ImageMsg::EmbedPickResult(v0))
+                    })
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ImageMsg::EmbedPathPicked(Ok(path)) => self.read_embedded_image(path),
+            #[cfg(not(target_arch = "wasm32"))]
+            ImageMsg::EmbedPathPicked(Err(e)) => {
+                if e != "Cancelled" {
+                    self.command_line
+                        .push_error(crate::tf!("IMAGEEMBED: {e}").as_ref());
+                }
+                Task::none()
+            }
+            ImageMsg::EmbedRead(tab_id, generation, result) => {
+                self.finish_embedded_image_read(tab_id, generation, result)
+            }
             ImageMsg::EmbedPickResult(Ok(image)) => {
-                use crate::command::CadCommand;
-                use crate::modules::draw::draw::raster_image::ImageCommand;
-                self.command_line.push_output(
-                    crate::tf!(
-                        "IMAGEEMBED  \"{name}\": {w}×{h} px (embedded)",
-                        name = image.name.as_str(),
-                        w = image.pixel_width,
-                        h = image.pixel_height,
-                    )
-                    .as_ref(),
-                );
-                let cmd = ImageCommand::new_embedded(image);
                 let i = self.active_tab;
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
+                self.start_image_embed_command(i, image);
                 Task::none()
             }
             ImageMsg::EmbedPickResult(Err(e)) => {
@@ -1651,7 +1831,7 @@ impl OpenCADStudio {
                     "XREF Path Find ".to_string()
                 };
                 self.command_line.input = prefill;
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.cancel_history_navigation();
                 self.command_line.push_info(
                     crate::t!("Specify replacement path: XREF Path Find <old> <new>").as_ref(),
@@ -1662,7 +1842,7 @@ impl OpenCADStudio {
                 // No fields in the panel: prefill the command line so the
                 // existing `XREF Path Find <old> <new>` parsing runs it.
                 self.command_line.input = "XREF Path Find ".to_string();
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.cancel_history_navigation();
                 self.focus_cmd_input()
             }

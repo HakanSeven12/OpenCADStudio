@@ -1941,6 +1941,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Applicazioni
     .installed-plugins-and-their-sources = Plug-in installati e relative origini
+    .check-for-updates-at-startup = Controlla gli aggiornamenti all'avvio
     .plugins-2 = Plug-in…
     .keyboard-shortcuts-2 = Scorciatoie da tastiera
     .keyboard-shortcuts-3 = Scorciatoie da tastiera…
@@ -1959,6 +1960,10 @@ common =
     .temporary-prompt-lines-shown-above-the-command-window-clipromptlines = Righe di richiesta temporanee sopra la finestra dei comandi (CLIPROMPTLINES).
     .suggest-commands-while-typing = Suggerisci comandi durante la digitazione
     .autocompletemode-description = Elenca sotto la riga di comando i comandi e i nomi del disegno corrispondenti mentre si digita. Disattivato, un nome di comando o alias digitato viene eseguito così com'è (AUTOCOMPLETEMODE).
+    .system-variables = Variabili di sistema
+    .hatch-patterns = Modelli di tratteggio
+    .text-styles = Stili di testo
+    .dimension-styles = Stili di quota
     .history-fade-time = Tempo di dissolvenza della cronologia
     .how-long-overlay-history-lines-stay-visible-0-never-fades-commandlinefadetime = Per quanto restano visibili le righe di cronologia; con 0 non scompaiono mai (COMMANDLINEFADETIME).
     .never = Mai
@@ -1969,6 +1974,9 @@ common =
     .user-preferences = Preferenze utente
     .zoom = Zoom
     .reverse-mouse-wheel-zoom-zoomwheel = Inverti lo zoom con la rotellina (ZOOMWHEEL)
+    .lock-the-model-view-to-the-drafting-plane = Blocca la vista del modello sul piano di disegno
+    .unlock-the-model-view = Sblocca la vista del modello
+    .orbit-gestures-pan-instead-and-a-command-that-tilts-the-view-asks-first = I gesti di orbita eseguono invece una panoramica, e un comando che inclina la vista chiede prima conferma.
     .navigation-style = Stile di navigazione
     .nav-style-cad = CAD: Maiusc + tasto centrale ruota
     .nav-style-blender = Blender: tasto centrale ruota, Maiusc sposta
@@ -2401,10 +2409,10 @@ common =
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
     .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
     .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__° · { common.end }=__ocs_fmt_5__°
+    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
     .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
     .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__°
+    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
     .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
     .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
@@ -11189,10 +11197,45 @@ civil-cmd =
     .importjobxml-file-name = Enter JobXML file name:
     .importjobxml-filter = JobXML files (*.jxl)
     .importjobxml-title = Import JobXML
+    .importfxl-file-name = Enter feature library file name:
+    .importfxl-filter = Feature libraries (*.fxl)
+    .importfxl-title = Import Feature Library
+    .importfxl-unreadable = IMPORTFXL: cannot read __ocs_fmt_0__: __ocs_fmt_1__
+    .importfxl-unwritable = IMPORTFXL: cannot write beside __ocs_fmt_0__: __ocs_fmt_1__
+    .importfxl-done = IMPORTFXL: __ocs_fmt_0__ point code(s), __ocs_fmt_1__ line code(s), __ocs_fmt_2__ control code(s), __ocs_fmt_3__ symbol(s), __ocs_fmt_4__ linetype(s), __ocs_fmt_5__ warning(s).
+    .importfxl-written = IMPORTFXL: code table __ocs_fmt_0__ and library __ocs_fmt_1__ written; PROCESSLINEWORK uses the table.
+    .importfxl-ltscale = IMPORTFXL: linetypes are paper millimetres; in a metre drawing set LTSCALE to the scale / 1000 (0.5 at 1:500).
     .importjobxml-unreadable = Unable to read the JobXML file: __ocs_fmt_0__
     .importjobxml-no-points = IMPORTJOBXML: the file has no points to import.
     .importjobxml-done = IMPORTJOBXML: __ocs_fmt_0__ point(s) created (__ocs_fmt_1__ GNSS, __ocs_fmt_2__ total station, __ocs_fmt_3__ keyed in or copied), __ocs_fmt_4__ given a new number (name kept), __ocs_fmt_5__ deleted point(s) left out.
     .importjobxml-skipped = IMPORTJOBXML: points without coordinates left out: __ocs_fmt_0__
+    .adjustnetwork-the-observations-do-not-tie = ADJUSTNETWORK: the observations do not tie these points to the held ones: __ocs_fmt_0__
+    .adjustnetwork-not-tied-to-the-held = ADJUSTNETWORK: not tied to the held points, left out: __ocs_fmt_0__
+    .importjobxml-points-imported-from = Points imported from __ocs_fmt_0__
+    .importjobxml-point-group-holds-the-imported = IMPORTJOBXML: point group __ocs_fmt_0__ holds the imported points.
+    .adjustnetwork-control-points-not-held-left = ADJUSTNETWORK: Control points not held, left where they are: __ocs_fmt_0__
+    .adjustnetwork-hold-needs-the-names-of = HOLD needs the names of the points to hold.
+    .adjustnetwork-free-takes-no-point-or = FREE takes no point, or the point to hold and the point to hold the azimuth to.
+    .adjustnetwork-unknown-option = ADJUSTNETWORK: unknown option: __ocs_fmt_0__
+    .adjustnetwork-adjust-3d-2d-1d-3d = Adjust [3D/2D/1D] <3D>:
+    .adjustnetwork-points-to-hold-comma-separated = Points to hold, comma separated, or [Free]:
+    .adjustnetwork-points-to-hold-comma-separated-2 = Points to hold, comma separated, or [Free] <__ocs_fmt_0__>:
+    .adjustnetwork-point-to-hold-and-point = Point to hold and point to hold the azimuth to, comma separated <none: free network>:
+    .adjustnetwork-title = Adjust Network
+    .adjustnetwork-the-file-has-no-point = ADJUSTNETWORK: the file has no point called: __ocs_fmt_0__
+    .adjustnetwork-error = ADJUSTNETWORK: __ocs_fmt_0__
+    .adjustnetwork-the-adjustment-did-not-converge = ADJUSTNETWORK: the adjustment did not converge in __ocs_fmt_0__ iterations; nothing was changed.
+    .adjustnetwork-passed = passed
+    .adjustnetwork-failed = FAILED
+    .adjustnetwork-not-tested-no-redundancy = not tested (no redundancy)
+    .adjustnetwork-observation-s-point-s-degree = ADJUSTNETWORK: __ocs_fmt_0__ __ocs_fmt_1__ observation(s), __ocs_fmt_2__ point(s), __ocs_fmt_3__ degree(s) of freedom, reference factor __ocs_fmt_4__, chi-square test __ocs_fmt_5__, __ocs_fmt_6__ observation(s) flagged.
+    .adjustnetwork-flagged = ADJUSTNETWORK: flagged: __ocs_fmt_0__
+    .adjustnetwork-point-s-moved-in-the = ADJUSTNETWORK: __ocs_fmt_0__ point(s) moved in the drawing (largest move __ocs_fmt_1__ m).
+    .adjustnetwork-not-in-the-drawing-importjobxml = ADJUSTNETWORK: not in the drawing (IMPORTJOBXML adds them): __ocs_fmt_0__
+    .adjustnetwork-record-s-left-out = ADJUSTNETWORK: __ocs_fmt_0__ record(s) left out: __ocs_fmt_1__
+    .adjustnetwork-report-saved = ADJUSTNETWORK: report saved: __ocs_fmt_0__
+    .adjustnetwork-unable-to-save-the-report = ADJUSTNETWORK: unable to save the report: __ocs_fmt_0__
+    .adjustnetwork-check-the-report-before-using = ADJUSTNETWORK: check the report before using these coordinates; U undoes the move.
     .processlinework-prompt = PROCESSLINEWORK  Points to process [Group/Table/Output] <Group>:
     .processlinework-group-name = Point group name <_All Points>:
     .processlinework-table-name = Enter code table file name:

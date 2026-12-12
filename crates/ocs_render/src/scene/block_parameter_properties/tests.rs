@@ -351,3 +351,23 @@ fn block_reference_property_values_print_at_the_drawing_precision() {
     assert_eq!(text(Component::Distance), "14.14");
     assert_eq!(text(Component::Angle), "45.0");
 }
+
+#[test]
+fn midpoint_linear_distance_property_keeps_the_midpoint() {
+    let (mut doc, def, insert, p) = fixture(1, true);
+    distance::set_base_location(&mut doc, def, p.handle, true).unwrap();
+    let before = instance::frame(&doc, insert, &p).unwrap();
+    let mid = (before.base + before.end) * 0.5;
+    let length = before.end.distance(before.base) + 4.0;
+    let field = key(&doc, insert, Component::Distance);
+    let changed = evaluate(&doc, None, field, Input::Number(length))
+        .unwrap()
+        .unwrap();
+    let after = instance::frame(&changed, insert, &p).unwrap();
+    assert!(
+        (after.end.distance(after.base) - length).abs() < 1e-8,
+        "typed distance {length}, frame length {}",
+        after.end.distance(after.base)
+    );
+    close((after.base + after.end) * 0.5, mid);
+}

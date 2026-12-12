@@ -317,6 +317,7 @@ pub(crate) fn private_descriptor(_: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::random_id;
     #[cfg(unix)]
     #[test]
     fn private_descriptor_rejects_symlinks_and_group_readable_modes() {

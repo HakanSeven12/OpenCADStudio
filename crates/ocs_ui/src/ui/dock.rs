@@ -60,6 +60,8 @@ pub enum DockMsg {
     EdgeMenuAtPointer(DockSide),
     /// The pointer moved over the icon strip, at this point in it.
     StripPointer(iced::Point),
+    /// The icon strip of an edge scrolled to this offset (#4737).
+    StripScroll(DockSide, f32),
     /// Pallet menu pick: hide `panel` when it shows, else open it docked on
     /// the edge (as a new group unless it already has a group there).
     EdgeMenuToggle(DockSide, PanelId),
@@ -676,6 +678,10 @@ pub struct DockState {
     /// as icons and names).
     #[serde(alias = "strip_labels", deserialize_with = "strip_names_compat")]
     pub strip_names: StripNames,
+    /// Pallets with no setting of their own that were open when the
+    /// settings were saved; they open again on the next start (#4738).
+    #[serde(with = "panel_keyed")]
+    pub reopen: BTreeMap<PanelId, bool>,
 }
 
 /// A map keyed by pallet, written with string keys: a plugin pallet's
@@ -773,6 +779,7 @@ impl Default for DockState {
             detached: BTreeMap::new(),
             tool_windows: BTreeMap::new(),
             strip_names: StripNames::Icons,
+            reopen: BTreeMap::new(),
         }
     }
 }

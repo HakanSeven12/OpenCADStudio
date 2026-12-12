@@ -32,7 +32,7 @@ pub(crate) mod context_menu;
 mod raw_paragraph_codes;
 pub(crate) mod prefs;
 mod raw_tools;
-mod import_text;
+pub(crate) mod import_text;
 mod tool_dialogs;
 pub(in crate::app) use raw_tools::ClearMode;
 mod ribbon;

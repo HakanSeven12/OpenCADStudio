@@ -537,11 +537,18 @@ impl OpenCADStudio {
                 Some(base) => {
                     let mut base = base.clone();
                     crate::modules::insert::wblock::extract_block_into(
-                        &document, block, &mut base,
+                        &document,
+                        block,
+                        &mut base,
+                        document.header.insertion_units,
                     )?;
                     Ok(base)
                 }
-                None => crate::modules::insert::wblock::extract_block_to_doc(&document, block),
+                None => crate::modules::insert::wblock::extract_block_to_doc(
+                    &document,
+                    block,
+                    document.header.insertion_units,
+                ),
             }
         } else if let Some(listed) = req["handles"].as_array() {
             let handles: Result<Vec<document::Handle>, Value> = listed

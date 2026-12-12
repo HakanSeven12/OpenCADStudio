@@ -58,6 +58,8 @@ mod ifc_xref_actions;
 #[cfg(test)]
 mod layer_variable_tests;
 #[cfg(test)]
+mod list_units_tests;
+#[cfg(test)]
 mod named_selection_reveal_tests;
 #[cfg(test)]
 mod named_selection_unhide_tests;
@@ -96,6 +98,9 @@ pub(crate) use log_file::{
 };
 mod anno_scale_prompt;
 mod surface_list;
+mod adjust_network;
+mod point_status;
+mod import_fxl;
 mod import_jobxml;
 mod import_points;
 mod process_linework;
@@ -1497,6 +1502,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QPMODE",
         "QPLOCATION",
         "ZOOMWHEEL",
+        "PLANLOCK",
         "MBUTTONPAN",
         "ZOOMFACTOR",
         "SHORTCUTMENU",

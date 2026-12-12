@@ -30,7 +30,7 @@ pub fn dxf_to_lisp(records: &[(i16, DxfValue)]) -> Value {
                 pairs.push(Value::cons(code_val, Value::Real(*r)));
             }
             DxfValue::Handle(h) => {
-                if matches!(*code, -2 | -1 | 330..=333 | 340 | 350 | 360) {
+                if matches!(*code, -2 | -1 | 330..=369) {
                     pairs.push(Value::cons(code_val, Value::Ename(*h)));
                 } else {
                     pairs.push(Value::cons(code_val, Value::Str(format!("{:X}", h))));
@@ -97,7 +97,9 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                 let cdr = &c.cdr;
 
                 let code = match car {
-                    Value::Int(n) => *n as i16,
+                    Value::Int(n) => i16::try_from(*n).map_err(|_| {
+                        LispError::Eval(format!("DXF group code out of 16-bit range: {n}"))
+                    })?,
                     other => {
                         return Err(LispError::TypeError {
                             expected: "integer DXF group code",
@@ -122,27 +124,24 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                                 for elem in &app_elements[1..] {
                                     if let Value::Cons(elem_c) = elem {
                                         let elem_code = match elem_c.car {
-                                            Value::Int(n) => n as i16,
+                                            Value::Int(n) => i16::try_from(n).map_err(|_| {
+                                                LispError::Eval(format!("XData group code out of 16-bit range: {n}"))
+                                            })?,
                                             _ => continue,
                                         };
                                         let elem_cdr = &elem_c.cdr;
                                         if let Some(pt_coords) = elem_cdr.to_vec() {
-                                            if pt_coords.len() >= 2 {
-                                                let x = match pt_coords.first() {
-                                                    Some(Value::Real(r)) => *r,
-                                                    Some(Value::Int(n)) => *n as f64,
+                                            if (pt_coords.len() == 2 || pt_coords.len() == 3)
+                                                && pt_coords.iter().all(|v| matches!(v, Value::Int(_) | Value::Real(_)))
+                                            {
+                                                let num = |v: &Value| match v {
+                                                    Value::Real(r) => *r,
+                                                    Value::Int(n) => *n as f64,
                                                     _ => 0.0,
                                                 };
-                                                let y = match pt_coords.get(1) {
-                                                    Some(Value::Real(r)) => *r,
-                                                    Some(Value::Int(n)) => *n as f64,
-                                                    _ => 0.0,
-                                                };
-                                                let z = match pt_coords.get(2) {
-                                                    Some(Value::Real(r)) => *r,
-                                                    Some(Value::Int(n)) => *n as f64,
-                                                    _ => 0.0,
-                                                };
+                                                let x = num(&pt_coords[0]);
+                                                let y = num(&pt_coords[1]);
+                                                let z = pt_coords.get(2).map(num).unwrap_or(0.0);
                                                 app_records.push((elem_code, DxfValue::Point([x, y, z])));
                                                 continue;
                                             }
@@ -164,46 +163,24 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                     continue;
                 }
 
-                // Check if cdr is a proper list (point) or a scalar (dotted pair)
+                // Check if cdr is a proper numeric list (2D/3D point) or a scalar (dotted pair)
                 if let Value::Cons(p0) = cdr {
                     if let Value::Cons(p1) = &p0.cdr {
                         let as_f64 = |v: &Value| match v {
-                            Value::Real(r) => *r,
-                            Value::Int(n) => *n as f64,
-                            _ => 0.0,
+                            Value::Real(r) => Some(*r),
+                            Value::Int(n) => Some(*n as f64),
+                            _ => None,
                         };
-                        let (is_proper_pt, z) = match &p1.cdr {
-                            Value::Nil => (true, 0.0),
-                            Value::Cons(p2) if p2.cdr.is_nil() => (true, as_f64(&p2.car)),
-                            _ => (false, 0.0),
-                        };
-                        if is_proper_pt {
-                            records.push((
-                                code,
-                                DxfValue::Point([as_f64(&p0.car), as_f64(&p1.car), z]),
-                            ));
-                            continue;
-                        }
-                    }
-                    if let Some(coords) = cdr.to_vec() {
-                        if coords.len() >= 2 {
-                            let x = match coords.first() {
-                                Some(Value::Real(r)) => *r,
-                                Some(Value::Int(n)) => *n as f64,
-                                _ => 0.0,
+                        if let (Some(x), Some(y)) = (as_f64(&p0.car), as_f64(&p1.car)) {
+                            let z = match &p1.cdr {
+                                Value::Nil => Some(0.0),
+                                Value::Cons(p2) if p2.cdr.is_nil() => as_f64(&p2.car),
+                                _ => None,
                             };
-                            let y = match coords.get(1) {
-                                Some(Value::Real(r)) => *r,
-                                Some(Value::Int(n)) => *n as f64,
-                                _ => 0.0,
-                            };
-                            let z = match coords.get(2) {
-                                Some(Value::Real(r)) => *r,
-                                Some(Value::Int(n)) => *n as f64,
-                                _ => 0.0,
-                            };
-                            records.push((code, DxfValue::Point([x, y, z])));
-                            continue;
+                            if let Some(z) = z {
+                                records.push((code, DxfValue::Point([x, y, z])));
+                                continue;
+                            }
                         }
                     }
                 }

@@ -94,8 +94,10 @@ impl Scene {
         true
     }
 
+    /// Copy `handle`'s own geometry into the representation it is drawn at:
+    /// the sheet's scale for an object on the sheet, else the displayed one.
     pub fn sync_displayed_annotation_context(&mut self, handle: Handle) -> bool {
-        let scale = self.displayed_annotation_scale_handle();
+        let scale = self.drawn_annotation_scale_handle(handle);
         crate::scene::annotative::sync_annotation_context_from_entity(
             &mut self.session.document,
             handle,
@@ -2191,13 +2193,9 @@ impl Scene {
         if style.as_ref().map(|style| style.dimtmove).unwrap_or(0) != 0 {
             return None;
         }
-        let anno_scale = self
-            .displayed_annotation_scale_handle()
-            .and_then(|handle| match document.objects.get(&handle) {
-                Some(document::objects::ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
-                _ => None,
-            })
-            .unwrap_or(self.display_settings.annotation_scale as f64);
+        // The multiplier the dimension is drawn with: 1 on the sheet,
+        // whatever scale the sheet stores.
+        let anno_scale = self.drawn_annotation_multiplier(handle);
         let p = crate::entities::dimension::dimension_text_grip_position(dim, document, anno_scale)?;
         Some(glam::DVec3::new(p.x, p.y, p.z))
     }
@@ -2225,7 +2223,9 @@ impl Scene {
             }
             return;
         }
-        let displayed_scale = self.displayed_annotation_scale_handle();
+        // The representation the grips were taken from: the sheet's for an
+        // object on the sheet, whatever viewport is picked with it.
+        let displayed_scale = self.drawn_annotation_scale_handle(handle);
         let whole_insert_before = (grip_id == 0)
             .then(|| self.session.document.get_entity(handle))
             .flatten()

@@ -267,6 +267,24 @@ pub fn corners_from_placement(origin: Vector3, width: f64, aspect: f64) -> (Vect
     )
 }
 
+/// Build an empty embedded OLE2FRAME spanning `upper_left` → `lower_right` in
+/// world space, with no storage payload yet (used as an immediate placeholder
+/// while a picture is read and decoded off the UI thread).
+pub fn build_placeholder_ole(upper_left: Vector3, lower_right: Vector3) -> Ole2Frame {
+    let mut ole = Ole2Frame::new();
+    ole.ole_object_type = OleObjectType::Embedded;
+    ole.source_application = "OpenCADStudio".to_string();
+    ole.upper_left_corner = upper_left;
+    ole.lower_right_corner = lower_right;
+    ole.envelope = OleFrameEnvelope::Geometry {
+        marker: GEOMETRY_MARKER,
+        upper_right: Vector3::new(lower_right.x, upper_left.y, upper_left.z),
+        lower_left: Vector3::new(upper_left.x, lower_right.y, lower_right.z),
+        extension_records: BinaryRecord::split(&EMBEDDED_HEADER, 4096),
+    };
+    ole
+}
+
 /// Pack `image` into an OLE2FRAME spanning `upper_left` → `lower_right` in
 /// world space. A picture rides in an `\x01Ole10Native` stream as OLE 1.0
 /// native data behind the geometry envelope document writes around it, with
@@ -327,17 +345,7 @@ pub fn build_embedded_ole(
         },
     };
 
-    let mut ole = Ole2Frame::new();
-    ole.ole_object_type = OleObjectType::Embedded;
-    ole.source_application = "OpenCADStudio".to_string();
-    ole.upper_left_corner = upper_left;
-    ole.lower_right_corner = lower_right;
-    ole.envelope = OleFrameEnvelope::Geometry {
-        marker: GEOMETRY_MARKER,
-        upper_right: Vector3::new(lower_right.x, upper_left.y, upper_left.z),
-        lower_left: Vector3::new(upper_left.x, lower_right.y, lower_right.z),
-        extension_records: BinaryRecord::split(&EMBEDDED_HEADER, 4096),
-    };
+    let mut ole = build_placeholder_ole(upper_left, lower_right);
     ole.storage = StructuredStoragePayload {
         leading_records: Vec::new(),
         compound_file: Some(file),

@@ -1697,6 +1697,10 @@ pub(super) struct ScaleSnapshot {
     scales: Vec<(Handle, ObjectType)>,
     scalelist: Option<(Handle, ObjectType)>,
     current: String,
+    /// The scale each viewport keeps: deleting a scale moves the viewports
+    /// that kept it, a sheet's among them, and that scale decides what the
+    /// sheet shows.
+    viewport_scales: Vec<(Handle, Option<Handle>)>,
 }
 
 /// An in-progress scale-manager transaction (baseline restored on discard).
@@ -1724,10 +1728,21 @@ impl OpenCADStudio {
         let scalelist_h = self.tabs[i].scene.scalelist_dict_handle();
         let scalelist = scalelist_h.and_then(|h| doc.objects.get(&h).map(|o| (h, o.clone())));
         let current = doc.header.current_annotation_scale.clone();
+        let viewport_scales = doc
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Viewport(viewport) => Some((
+                    viewport.common.handle,
+                    doc.viewport_annotation_scale(viewport.common.handle),
+                )),
+                _ => None,
+            })
+            .collect();
         ScaleSnapshot {
             scales,
             scalelist,
             current,
+            viewport_scales,
         }
     }
 
@@ -1754,6 +1769,22 @@ impl OpenCADStudio {
             root.entries.retain(|(k, _)| k != "ACAD_SCALELIST");
             if let Some(h) = baseline_scalelist_h {
                 root.entries.push(("ACAD_SCALELIST".to_string(), h));
+            }
+        }
+        for &(viewport, scale) in &snap.viewport_scales {
+            if doc.viewport_annotation_scale(viewport) == scale {
+                continue;
+            }
+            match scale {
+                Some(scale) => doc.set_viewport_annotation_scale(viewport, scale),
+                None => {
+                    if let Some(record) =
+                        doc.xrecord_mut(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+                    {
+                        // Also drops the record's DWG reference to the scale.
+                        record.remove_by_code(340);
+                    }
+                }
             }
         }
         // Repair a dangling current-scale pointer. A staged rename/delete of the

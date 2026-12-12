@@ -185,6 +185,7 @@ struct Letters {
     height: f64,
     rotation: f64,
     normal: Vector3,
+    wcs_origin: bool,
 }
 
 impl Letters {
@@ -193,11 +194,15 @@ impl Letters {
         let plane = Matrix3::arbitrary_axis(self.normal);
         let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j)| {
             let (x, y) = (i * self.width - self.left, j * self.height - self.down);
-            plane.transform_point(Vector3::new(
-                self.at.x + x * cos - y * sin,
-                self.at.y + x * sin + y * cos,
-                self.at.z,
-            ))
+            let rx = x * cos - y * sin;
+            let ry = x * sin + y * cos;
+            if self.wcs_origin {
+                // MTEXT insertion_point is already in WCS; only rotate/extrude local box offsets.
+                let offset = plane.transform_point(Vector3::new(rx, ry, 0.0));
+                Vector3::new(self.at.x + offset.x, self.at.y + offset.y, self.at.z + offset.z)
+            } else {
+                plane.transform_point(Vector3::new(self.at.x + rx, self.at.y + ry, self.at.z))
+            }
         });
         BoundingBox3D::from_points(&corners)
     }
@@ -244,6 +249,7 @@ fn line(
         height,
         rotation,
         normal,
+        wcs_origin: false,
     }
     .boxed()
 }
@@ -336,6 +342,7 @@ fn mtext(t: &MText) -> Option<BoundingBox3D> {
         height,
         rotation: t.rotation,
         normal: t.normal,
+        wcs_origin: true,
     }
     .boxed()
 }
@@ -614,5 +621,23 @@ mod tests {
                 "{value}: {got:?}"
             );
         }
+    }
+
+    #[test]
+    fn mtext_with_wcs_origin_does_not_extrude_insertion_point() {
+        let mut mt = MText::default();
+        mt.value = "HI".to_string();
+        mt.height = 2.0;
+        mt.insertion_point = Vector3::new(100.0, 200.0, 50.0);
+        mt.normal = Vector3::new(0.0, 1.0, 0.0);
+        mt.attachment_point = ocs_plugin_api::host::codec::entities::AttachmentPoint::TopLeft;
+        let bb = mtext(&mt).expect("bbox");
+        assert!(
+            (bb.max.x - 100.0).abs() < 1e-9
+                && (bb.max.y - 200.0).abs() < 1e-9
+                && (bb.max.z - 50.0).abs() < 1e-9
+                && bb.min.x >= 80.0,
+            "MTEXT bbox origin should remain at WCS insertion_point, got {bb:?}"
+        );
     }
 }

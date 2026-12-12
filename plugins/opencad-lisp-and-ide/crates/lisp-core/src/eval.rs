@@ -445,7 +445,15 @@ fn eval_quote(op_name: &str, expr: &Value, cdr: &Value) -> Result<Value, LispErr
         }
         return Err(LispError::Syntax("Invalid quote syntax".into()));
     };
-    if !is_proper_list(&c.cdr) {
+    if !c.cdr.is_nil() {
+        if let Some(extra) = proper_list_len(&c.cdr) {
+            record_error_primitive(op_name);
+            record_failing_expr(expr);
+            return Err(LispError::WrongArgCount {
+                expected: "1",
+                actual: 1 + extra,
+            });
+        }
         return Err(LispError::Syntax("Invalid quote syntax".into()));
     }
     Ok(c.car.clone())
@@ -867,6 +875,9 @@ fn eval_defun_q(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispEr
     let Value::Cons(rest) = &c.cdr else {
         return Err(LispError::WrongArgCount { expected: "at least 2 (name args body...)", actual: 1 });
     };
+    if !is_proper_list(&rest.cdr) {
+        return Err(LispError::Syntax("Invalid defun-q body".into()));
+    }
     parse_param_list(&rest.car)?;
     Env::setq(env, name, c.cdr.clone());
     Ok(Value::Sym(name))
@@ -994,12 +1005,14 @@ fn eval_repeat(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Re
         return Err(LispError::Syntax("Invalid repeat syntax".into()));
     }
     let count = match eval_with_depth(&c.car, env, call_depth)? {
+        // Verified in real CAD: despite docs saying "positive integer", a count
+        // below one (0 or negative) does NOT error—it runs the body no times and
+        // returns nil. Do not change negative counts to an error.
         Value::Int(n) => n.max(0) as usize,
-        Value::Real(r) => r.max(0.0) as usize,
         other => {
             record_error_primitive("REPEAT");
             return Err(LispError::TypeError {
-                expected: "count number",
+                expected: "integer count",
                 actual: other.to_string(),
             });
         }

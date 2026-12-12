@@ -145,10 +145,12 @@ pub fn set_unit_context(ctx: UnitContext) {
 
 /// Runs `f` with DIMZIN off: a command-line measurement shows every place
 /// LUPREC asks for (`Area = 5000.0000`); zero suppression is for the
-/// Properties palette.
+/// Properties palette. Feet and inches keep the form the command line has
+/// always written, no zero feet and the inches always (`6"`, `1'-0"`):
+/// DIMZIN 3, where 0 would drop the zero inches too.
 pub fn with_all_places<T>(f: impl FnOnce() -> T) -> T {
     let saved = unit_context();
-    set_unit_context(UnitContext { dimzin: 0, ..saved });
+    set_unit_context(UnitContext { dimzin: 3, ..saved });
     let out = f();
     set_unit_context(saved);
     out
@@ -191,7 +193,7 @@ fn format_signed_length(value: f64) -> String {
     let ctx = unit_context();
     let prec = ctx.luprec.max(0).min(15) as usize;
     match ctx.lunits {
-        1 => format!("{:.*e}", prec, value),
+        1 => crate::entities::dimension::scientific_text(value, prec),
         3 => {
             // Round before splitting so twelve inches carries into feet.
             let sign = if value < 0.0 { "-" } else { "" };
@@ -201,11 +203,8 @@ fn format_signed_length(value: f64) -> String {
             let per_foot = 12.0 * scale;
             let feet = (total / per_foot).trunc();
             let rem = (total - feet * per_foot) / scale;
-            if feet == 0.0 {
-                format!("{}{:.*}\"", sign, prec, rem)
-            } else {
-                format!("{}{:.0}'-{:.*}\"", sign, feet, prec, rem)
-            }
+            let inches = format!("{:.*}\"", prec, rem);
+            feet_and_inches(sign, feet, inches, rem == 0.0, ctx.dimzin)
         }
         4 | 5 => {
             // Architectural and fractional read LUPREC as the power of two
@@ -232,16 +231,37 @@ fn format_signed_length(value: f64) -> String {
             } else {
                 format!(" {}/{}", n, d)
             };
-            let unit_suffix = if ctx.lunits == 4 { "\"" } else { "" };
             match feet {
-                Some(f) if f == 0.0 => {
-                    format!("{}{:.0}{}{}", sign, whole, frac_str, unit_suffix)
+                Some(feet) => {
+                    let inches = format!("{:.0}{}\"", whole, frac_str);
+                    let inches_zero = whole == 0.0 && frac_str.is_empty();
+                    feet_and_inches(sign, feet, inches, inches_zero, ctx.dimzin)
                 }
-                Some(f) => format!("{}{:.0}'-{:.0}{}{}", sign, f, whole, frac_str, unit_suffix),
                 None => format!("{}{:.0}{}", sign, whole, frac_str),
             }
         }
         _ => trailing_zeros(fixed(value, prec), ctx.dimzin),
+    }
+}
+
+/// Feet and inches joined as DIMZIN's low two bits ask, as the dimension text
+/// joins them (`format_architectural`): 0 drops zero feet and zero inches
+/// (`6"`, `1'`), 1 keeps both (`0'-6"`, `1'-0"`), 2 keeps zero feet and drops
+/// zero inches, 3 drops zero feet and keeps zero inches. A zero length keeps
+/// its inches (`0"`).
+fn feet_and_inches(
+    sign: &str,
+    feet: f64,
+    inches: String,
+    inches_zero: bool,
+    dimzin: i16,
+) -> String {
+    let show_feet = feet != 0.0 || !matches!(dimzin & 3, 0 | 3);
+    let show_inches = !inches_zero || !matches!(dimzin & 3, 0 | 2);
+    match (show_feet, show_inches) {
+        (true, true) => format!("{sign}{feet:.0}'-{inches}"),
+        (true, false) => format!("{sign}{feet:.0}'"),
+        (false, _) => format!("{sign}{inches}"),
     }
 }
 
@@ -281,7 +301,7 @@ pub fn format_area(value: f64) -> String {
     let ctx = unit_context();
     let precision = ctx.luprec.max(0).min(15) as usize;
     if ctx.lunits == 1 {
-        format!("{:.*e}", precision, value)
+        crate::entities::dimension::scientific_text(value, precision)
     } else {
         trailing_zeros(fixed(value, precision), ctx.dimzin)
     }
@@ -1493,10 +1513,13 @@ mod typed_range_tests {
 mod length_format_tests {
     use super::*;
 
+    /// DIMZIN 3 keeps the zero inches (`1'-0"`), so these tests show the
+    /// carry; `dimzin_feet_inch_tests` covers the other DIMZIN values.
     fn with_units(lunits: i16, luprec: i16, value: f64) -> String {
         let mut ctx = unit_context();
         ctx.lunits = lunits;
         ctx.luprec = luprec;
+        ctx.dimzin = 3;
         set_unit_context(ctx);
         format_length(value)
     }

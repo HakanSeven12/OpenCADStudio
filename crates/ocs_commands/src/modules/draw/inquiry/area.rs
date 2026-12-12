@@ -199,18 +199,20 @@ impl AreaCommand {
         Some((AreaMeasurement { area, perimeter }, handles))
     }
 
+    /// A command-line result: every LUPREC place and the zero inches,
+    /// whatever DIMZIN says, as MEASUREGEOM writes its Area.
     fn result_message(measurement: AreaMeasurement) -> String {
         match measurement.perimeter {
             Some(perimeter) => crate::tr!(
                 "area",
                 "result",
-                area = crate::entities::common::format_area(measurement.area),
-                perimeter = crate::entities::common::format_length(perimeter),
+                area = crate::entities::prompt_values::area(measurement.area),
+                perimeter = crate::entities::prompt_values::length(perimeter),
             ),
             None => crate::tr!(
                 "area",
                 "result-area-only",
-                area = crate::entities::common::format_area(measurement.area),
+                area = crate::entities::prompt_values::area(measurement.area),
             ),
         }
     }
@@ -220,16 +222,16 @@ impl AreaCommand {
             Some(perimeter) => crate::tr!(
                 "area",
                 "running-result",
-                area = crate::entities::common::format_area(measurement.area),
-                perimeter = crate::entities::common::format_length(perimeter),
-                total_area = crate::entities::common::format_area(self.total_area),
-                total_perimeter = crate::entities::common::format_length(self.total_perimeter),
+                area = crate::entities::prompt_values::area(measurement.area),
+                perimeter = crate::entities::prompt_values::length(perimeter),
+                total_area = crate::entities::prompt_values::area(self.total_area),
+                total_perimeter = crate::entities::prompt_values::length(self.total_perimeter),
             ),
             None => crate::tr!(
                 "area",
                 "running-result-area-only",
-                area = crate::entities::common::format_area(measurement.area),
-                total_area = crate::entities::common::format_area(self.total_area),
+                area = crate::entities::prompt_values::area(measurement.area),
+                total_area = crate::entities::prompt_values::area(self.total_area),
             ),
         }
     }
@@ -588,6 +590,44 @@ mod measurement_tests {
         command.on_text_input("OBJECTS");
         command.selection_entities_mut().map(|c| c.inject_selection_entities(Vec::new()));
         assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
+    }
+    /// AREA's result is a command-line result: DIMZIN 0 leaves the zero
+    /// inches out of a dimension, not out of the perimeter, and DIMZIN 8
+    /// leaves the trailing zeros in.
+    #[test]
+    fn result_keeps_the_zero_inches_and_places_whatever_dimzin_says() {
+        use crate::entities::common::{set_unit_context, unit_context};
+        let previous = unit_context();
+        let measure = |lunits, dimzin| {
+            set_unit_context(crate::entities::common::UnitContext {
+                lunits,
+                luprec: 4,
+                dimzin,
+                ..previous
+            });
+            // A 4" by 2" rectangle: perimeter 12", area 8 square inches.
+            let mut command = AreaCommand::new();
+            for p in [
+                DVec3::ZERO,
+                DVec3::X * 4.0,
+                DVec3::new(4.0, 2.0, 0.0),
+                DVec3::Y * 2.0,
+            ] {
+                command.on_point(p);
+            }
+            let CmdResult::Measurement(text) = command.on_enter() else {
+                panic!("result");
+            };
+            text
+        };
+
+        let text = measure(4, 0);
+        assert!(text.contains("1'-0\""), "{text}");
+
+        let text = measure(2, 8);
+        assert!(text.contains("8.0000"), "{text}");
+        assert!(text.contains("12.0000"), "{text}");
+        set_unit_context(previous);
     }
 }
 

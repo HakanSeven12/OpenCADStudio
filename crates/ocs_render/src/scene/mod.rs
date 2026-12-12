@@ -2153,7 +2153,14 @@ struct PaperSheetRenderCache {
     layout: String,
     selected: u64,
     paper_bg: [f32; 4],
+    /// The sheet's annotation scale and whether its layout shows every scale:
+    /// together they decide which annotative fills the sheet shows.
+    annotation_scale: Option<Handle>,
+    annotation_all_visible: bool,
     hatches: Arc<Vec<HatchModel>>,
+    /// The block references that placed fills in `hatches`: one repointed to
+    /// a block without fills (BLOCKREPLACE) still changes them.
+    fill_hosts: rustc_hash::FxHashSet<Handle>,
     wipeouts: Arc<Vec<HatchModel>>,
     images: Arc<Vec<ImageModel>>,
 }
@@ -6807,10 +6814,27 @@ impl Scene {
                     matches!(
                         self.session.document.get_entity(*handle),
                         Some(EntityType::Viewport(_))
-                    )
+                    ) && !self.is_sheet_viewport_handle(*handle)
                 })
             })
             .or_else(|| self.first_viewport_handle())
+    }
+
+    /// Whether `handle` is a layout's own sheet viewport. A viewport of the
+    /// current layout is compared with the sheet kept with that layout's
+    /// viewports, not looked up among all the drawing's objects: the picked
+    /// viewport is asked about on every frame.
+    pub fn is_sheet_viewport_handle(&self, handle: Handle) -> bool {
+        let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) else {
+            return false;
+        };
+        if self.session.current_layout != "Model" {
+            let (layout_block, sheet, _) = self.paper_viewport_handles();
+            if sheet.is_valid() && viewport.common.owner_handle == layout_block {
+                return handle == sheet;
+            }
+        }
+        Self::is_sheet_viewport(&self.session.document, viewport)
     }
 
     fn explicit_viewport_handle(&self) -> Option<Handle> {
@@ -6829,7 +6853,7 @@ impl Scene {
                     matches!(
                         self.session.document.get_entity(*handle),
                         Some(EntityType::Viewport(_))
-                    )
+                    ) && !self.is_sheet_viewport_handle(*handle)
                 })
             })
     }
@@ -7002,13 +7026,15 @@ impl Scene {
             .collect()
     }
 
-    /// Content viewports only, excluding the layout's own sheet viewport.
+    /// Content viewports only, excluding the layout's own sheet viewport. The
+    /// sheet is told by the layout's stored order, not by its number: some
+    /// drawings number it 2 and a viewport onto the model 1.
     pub fn layout_viewport_handles(&self) -> Vec<Handle> {
         let layout_block = self.current_layout_block_handle();
         self.session.document
             .entities()
             .filter_map(|entity| match entity {
-                EntityType::Viewport(vp) if vp.id > 1 && vp.common.owner_handle == layout_block => {
+                EntityType::Viewport(vp) if self.is_content_viewport_in_layout(vp, layout_block) => {
                     Some(vp.common.handle)
                 }
                 _ => None,
@@ -7057,6 +7083,12 @@ impl Scene {
     }
 
     pub fn set_viewport_scale_named_for(&mut self, viewport: Handle, name: &str) -> Option<Handle> {
+        // A viewport scale is for a viewport onto the model. The sheet's own
+        // viewport shows the paper, and the scale it stores decides which
+        // annotative objects on the sheet show.
+        if self.is_sheet_viewport_handle(viewport) {
+            return None;
+        }
         let scale_handle = self.scale_handle_ensuring(name)?;
 
         // Honor legacy standard ratios without converting custom/file ratios twice.
@@ -7110,6 +7142,9 @@ impl Scene {
     /// Scale `viewport` to `factor` paper units per model unit, as
     /// [`Self::set_viewport_scale_factor`] does for the active one.
     pub fn set_viewport_scale_factor_for(&mut self, viewport: Handle, factor: f64) -> bool {
+        if self.is_sheet_viewport_handle(viewport) {
+            return false;
+        }
         let named = self
             .session.document
             .objects
@@ -7164,7 +7199,10 @@ impl Scene {
     pub fn sync_viewport_annotation_scale(&mut self) -> bool {
         // Same fallback as the pill and the displayed scale name: an active
         // viewport wins, then a picked one, then the first with content.
-        let Some(viewport) = self.target_viewport_handle() else {
+        let Some(viewport) = self
+            .target_viewport_handle()
+            .filter(|viewport| !self.is_sheet_viewport_handle(*viewport))
+        else {
             return false;
         };
         let Some(scale_handle) = self.viewport_scale_handle(viewport) else {
@@ -9227,7 +9265,7 @@ impl Scene {
             })
         });
         let walk = Self::layer_walk_sig(self.session.visibility.layer_walk.visible.get(&base));
-        let scale = self.displayed_annotation_scale_handle().map_or(0, |handle| handle.value());
+        let scale = self.interaction_annotation_scale_handle().map_or(0, |handle| handle.value());
         self.interaction_block_handle().value()
             ^ frozen.rotate_left(47)
             ^ walk.rotate_left(11)
@@ -9322,10 +9360,12 @@ impl Scene {
                 return Arc::clone(meshes);
             }
         }
+        // Meshes on the sheet are picked where the sheet places them: at the
+        // scale it stores, whatever viewport is picked.
         let meshes = Arc::new(self.mesh_models(
             block,
             None,
-            self.displayed_annotation_scale_handle(),
+            self.interaction_annotation_scale_handle(),
             self.annotation_all_visible(),
             self.session.active_viewport,
         ));
@@ -10819,7 +10859,11 @@ impl Scene {
         candidate_handles: Option<&HashSet<Handle>>,
     ) -> HashMap<Handle, HatchModel> {
         let interactive = self.hatch_interaction_filter();
-        let visible = |h: Handle, m: &HatchModel| interactive(h).then(|| (h, m.clone()));
+        // A fill on the sheet is picked where the sheet draws it.
+        let drawn = self.sheet_drawn_hatch_model();
+        let visible = |h: Handle, m: &HatchModel| {
+            interactive(h).then(|| (h, drawn(h, m).unwrap_or_else(|| m.clone())))
+        };
         if let Some(handles) = candidate_handles {
             handles
                 .iter()
@@ -10869,6 +10913,42 @@ impl Scene {
                 return false;
             }
             self.belongs_to_visible_block(handle, common.owner_handle, block)
+        }
+    }
+
+    /// The fill the sheet draws for a hatch on it: the representation of the
+    /// scale the sheet stores, rebuilt as `paper_canvas_hatches` does, while
+    /// the cache holds the displayed scale's. `None` where the cached fill is
+    /// the drawn one. The sheet and its scale are resolved once per call.
+    fn sheet_drawn_hatch_model(&self) -> impl Fn(Handle, &HatchModel) -> Option<HatchModel> + '_ {
+        let sheet = self
+            .current_sheet_block_handle()
+            .map(|block| (block, self.session.paper_annotation_scale_handle()));
+        move |handle: Handle, model: &HatchModel| {
+            let (block, scale) = sheet?;
+            let entity = self.session.document.get_entity(handle)?;
+            if !matches!(entity, EntityType::Hatch(_))
+                || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
+            {
+                return None;
+            }
+            // Only an object with representations draws another fill.
+            crate::scene::annotative::active_object_context_for_scale(
+                &self.session.document,
+                handle,
+                scale,
+            )?;
+            let contextual = crate::scene::annotative::entity_for_annotation_context(
+                &self.session.document,
+                entity,
+                scale,
+            );
+            let EntityType::Hatch(dxf) = contextual.as_ref() else {
+                return None;
+            };
+            let mut drawn = Self::hatch_model_from_dxf(dxf, model.color)?;
+            drawn.entity = model.entity;
+            Some(drawn)
         }
     }
 
@@ -10975,7 +11055,9 @@ impl Scene {
         // is memoised across instances.
         let mut hatch_memo: std::collections::HashMap<String, bool> =
             std::collections::HashMap::new();
-        let annotation_scale_handle = self.displayed_annotation_scale_handle();
+        // Fills placed as the space worked in draws them: the sheet at the
+        // scale it stores, whatever viewport is picked.
+        let annotation_scale_handle = self.interaction_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
         let depth_map = self.draw_depth_map();
         let frozen: HashSet<Handle> = self
@@ -12237,11 +12319,16 @@ impl Scene {
         let rebuild_started = crate::perf::enabled().then(iced::time::Instant::now);
         let mut entries: Vec<(u64, [f64; 6])> = Vec::new();
         let interactive = self.hatch_interaction_filter();
+        // A fill on the sheet is picked where the sheet draws it.
+        let drawn = self.sheet_drawn_hatch_model();
         for (&handle, hatch) in &self.models.hatches {
             if !interactive(handle) {
                 continue;
             }
-            if let Some([min_x, min_y, max_x, max_y]) = hatch_interaction_aabb(hatch) {
+            let on_sheet = drawn(handle, hatch);
+            if let Some([min_x, min_y, max_x, max_y]) =
+                hatch_interaction_aabb(on_sheet.as_ref().unwrap_or(hatch))
+            {
                 entries.push((handle.value(), [min_x, min_y, 0.0, max_x, max_y, 0.0]));
             }
         }

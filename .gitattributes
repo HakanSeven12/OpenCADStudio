@@ -4,3 +4,7 @@
 # Binary files must never be line-ending normalized.
 *.png binary
 *.ttf binary
+
+# Captured synthetic V3 XREF used for the V4 adoption regression.
+tests/fixtures/ifc-xref/saved-v3-xref.dxf -text whitespace=cr-at-eol linguist-generated=true
+tests/fixtures/ifc-xref/saved-v3-source.ifc -text

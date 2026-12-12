@@ -32,9 +32,7 @@ impl OpenCADStudio {
                     return Some(Task::done(Message::Image(ImageMsg::Pick)));
                 }
                 let path = std::path::PathBuf::from(rest.trim_matches('"'));
-                Some(self.update(Message::Image(ImageMsg::PickResult(
-                    crate::io::image_file_size(path),
-                ))))
+                Some(self.read_image_for_attach(path))
             }
 
             _ => None,

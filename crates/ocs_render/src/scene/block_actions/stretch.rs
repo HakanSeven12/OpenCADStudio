@@ -72,16 +72,24 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             .collect(),
         EntityType::Hatch(hatch) => {
             let axes = hatch_stretch_axes(hatch)?;
-            let [path] = hatch.paths.as_slice() else {
-                unreachable!("validated a single hatch loop");
-            };
-            path.edges
+            hatch
+                .paths
                 .iter()
-                .map(|edge| match edge {
-                    BoundaryEdge::Line(line) => {
-                        v(axes * Vector3::new(line.start.x, line.start.y, hatch.elevation))
-                    }
-                    _ => unreachable!("validated a linear hatch loop"),
+                .flat_map(|path| match path.edges.as_slice() {
+                    [BoundaryEdge::Polyline(poly)] => poly
+                        .vertices
+                        .iter()
+                        .map(|p| v(axes * Vector3::new(p.x, p.y, hatch.elevation)))
+                        .collect::<Vec<_>>(),
+                    edges => edges
+                        .iter()
+                        .map(|edge| match edge {
+                            BoundaryEdge::Line(line) => {
+                                v(axes * Vector3::new(line.start.x, line.start.y, hatch.elevation))
+                            }
+                            _ => unreachable!("validated hatch boundaries"),
+                        })
+                        .collect::<Vec<_>>(),
                 })
                 .collect()
         }
@@ -97,26 +105,55 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
     Ok(points)
 }
 
-/// A native line-loop Hatch binding numbers the corners in boundary order.
+/// A native Hatch binding numbers the corners in boundary order across
+/// all paths: line-loop corners for line boundaries, vertices for a
+/// single-polyline boundary.
 fn hatch_stretch_axes(hatch: &Hatch) -> Result<document::types::Matrix3, &'static str> {
-    let error = "Stretch requires a planar Hatch with one closed line boundary.";
-    let [path] = hatch.paths.as_slice() else {
-        return Err(error);
-    };
-    if hatch.normal.x.abs() > 1e-10
+    let error = "Stretch requires a planar Hatch with closed line or polyline boundaries.";
+    if hatch.paths.is_empty()
+        || hatch.normal.x.abs() > 1e-10
         || hatch.normal.y.abs() > 1e-10
         || !hatch.normal.z.is_finite()
         || hatch.normal.z.abs() < 1e-10
-        || path.edges.len() < 3
     {
         return Err(error);
     }
-    for (edge, next) in path.edges.iter().zip(path.edges.iter().cycle().skip(1)) {
-        let (BoundaryEdge::Line(edge), BoundaryEdge::Line(next)) = (edge, next) else {
-            return Err(error);
-        };
-        if (edge.end.x - next.start.x).hypot(edge.end.y - next.start.y) > 1e-8 {
-            return Err(error);
+    for path in &hatch.paths {
+        match path.edges.as_slice() {
+            [BoundaryEdge::Polyline(poly)] => {
+                if poly.vertices.len() < 2
+                    || poly
+                        .vertices
+                        .iter()
+                        .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    return Err(error);
+                }
+            }
+            edges => {
+                if edges.len() < 3 {
+                    return Err(error);
+                }
+                for (edge, next) in edges.iter().zip(edges.iter().cycle().skip(1)) {
+                    let (BoundaryEdge::Line(edge), BoundaryEdge::Line(next)) = (edge, next)
+                    else {
+                        return Err(error);
+                    };
+                    let scale = edge
+                        .end
+                        .x
+                        .abs()
+                        .max(edge.end.y.abs())
+                        .max(next.start.x.abs())
+                        .max(next.start.y.abs())
+                        .max(1.0);
+                    if (edge.end.x - next.start.x).hypot(edge.end.y - next.start.y)
+                        > 1e-8 + 1e-9 * scale
+                    {
+                        return Err(error);
+                    }
+                }
+            }
         }
     }
     Ok(document::types::Matrix3::arbitrary_axis(hatch.normal))
@@ -357,10 +394,16 @@ fn basepoint_target(
         return Ok(None);
     };
     let node = basepoint.parameter.parameter.element.eval.node_id;
-    let mut bindings = action.codes.iter().filter(|binding| binding.code == node);
+    // Reference files list the base point parameter (and its node in
+    // action_ids) without a (node, [0]) secondary binding; that binding
+    // only marks the cases where a Stretch also carries the base point.
+    // A binding for this node in any other shape is still malformed.
     if !action.action.action_ids.contains(&node)
-        || bindings.next().is_none_or(|binding| binding.indexes != [0])
-        || bindings.next().is_some()
+        || action
+            .codes
+            .iter()
+            .filter(|binding| binding.code == node)
+            .any(|binding| binding.indexes != [0])
     {
         return Err("The Stretch action has an invalid Base Point binding.");
     }
@@ -452,6 +495,30 @@ pub fn validate_polar(
     Ok(())
 }
 
+fn frame_inside(p: DVec3, polygon: &[Vector3]) -> bool {
+    let mut crossing = false;
+    for (a, b) in polygon
+        .iter()
+        .zip(polygon.iter().cycle().skip(1))
+        .take(polygon.len())
+    {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let cross = (p.x - a.x) * dy - (p.y - a.y) * dx;
+        if cross.abs() < 1e-8
+            && p.x >= a.x.min(b.x) - 1e-8
+            && p.x <= a.x.max(b.x) + 1e-8
+            && p.y >= a.y.min(b.y) - 1e-8
+            && p.y <= a.y.max(b.y) + 1e-8
+        {
+            return true;
+        }
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            crossing = !crossing;
+        }
+    }
+    crossing
+}
+
 pub fn apply(
     e: &mut EntityType,
     a: &BlockStretchAction,
@@ -460,16 +527,47 @@ pub fn apply(
     if delta == DVec3::ZERO {
         return Ok(());
     }
-    let Some(binding) = a
+    let synthetic;
+    let binding = match a
         .handles
         .iter()
         .find(|b| b.handle == e.common().handle && !b.indexes.is_empty())
-    else {
-        crate::entities::dispatch::apply_transform(
-            e,
-            &crate::entities::transform::EntityTransform::Translate(delta),
-        );
-        return Ok(());
+    {
+        Some(b) => b,
+        None => {
+            // No frozen binding. Reference-authored Hatch dependencies may
+            // omit the vertex binding while the frame splits the boundary:
+            // membership is then decided by the frame at evaluation time.
+            // Every other unbound target moves as a whole, as authored.
+            if !matches!(e, EntityType::Hatch(_)) {
+                crate::entities::dispatch::apply_transform(
+                    e,
+                    &crate::entities::transform::EntityTransform::Translate(delta),
+                );
+                return Ok(());
+            }
+            let points = control_points(e)?;
+            let plane = points.first().map_or(0.0, |p| p.z);
+            let polygon = outline(&a.points, plane);
+            let indexes: Vec<i32> = points
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| frame_inside(**p, &polygon))
+                .map(|(i, _)| i as i32)
+                .collect();
+            if indexes.is_empty() || indexes.len() == points.len() {
+                crate::entities::dispatch::apply_transform(
+                    e,
+                    &crate::entities::transform::EntityTransform::Translate(delta),
+                );
+                return Ok(());
+            }
+            synthetic = BlockStretchHandle {
+                handle: e.common().handle,
+                indexes,
+            };
+            &synthetic
+        }
     };
     match e {
         EntityType::Arc(arc) => {
@@ -569,18 +667,32 @@ pub fn apply(
         EntityType::Hatch(hatch) => {
             let delta = hatch_stretch_axes(hatch)?.transpose() * native(delta);
             let delta = Vector2::new(delta.x, delta.y);
-            let edges = &mut hatch.paths[0].edges;
-            let count = edges.len();
-            for (index, edge) in edges.iter_mut().enumerate() {
-                let BoundaryEdge::Line(line) = edge else {
-                    unreachable!("validated a linear hatch loop");
-                };
-                if binding.indexes.contains(&(index as i32)) {
-                    line.start = line.start + delta;
+            let mut offset = 0i32;
+            for path in &mut hatch.paths {
+                if let [BoundaryEdge::Polyline(poly)] = path.edges.as_mut_slice() {
+                    for (i, vertex) in poly.vertices.iter_mut().enumerate() {
+                        if binding.indexes.contains(&(offset + i as i32)) {
+                            vertex.x += delta.x;
+                            vertex.y += delta.y;
+                        }
+                    }
+                    offset += poly.vertices.len() as i32;
+                    continue;
                 }
-                if binding.indexes.contains(&(((index + 1) % count) as i32)) {
-                    line.end = line.end + delta;
+                let count = path.edges.len() as i32;
+                for (index, edge) in path.edges.iter_mut().enumerate() {
+                    let BoundaryEdge::Line(line) = edge else {
+                        unreachable!("validated hatch boundaries");
+                    };
+                    if binding.indexes.contains(&(offset + index as i32)) {
+                        line.start = line.start + delta;
+                    }
+                    if binding.indexes.contains(&(offset + ((index + 1) % count as usize) as i32))
+                    {
+                        line.end = line.end + delta;
+                    }
                 }
+                offset += count;
             }
         }
         EntityType::Solid(s) => {

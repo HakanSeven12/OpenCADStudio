@@ -46,7 +46,8 @@ impl OpenCADStudio {
             return self.keys.angle_override.map(|dir| (base, dir));
         }
         // A typed `<angle` locks the way from the last point.
-        if let (Some(dir), Some(base)) = (self.keys.angle_override, self.point_input.last_point) {
+        let base = self.point_input.last_point.or_else(|| self.pending_anchor(i));
+        if let (Some(dir), Some(base)) = (self.keys.angle_override, base) {
             return Some((base, dir));
         }
         // OTRACK already exposes its acquired world-space ray.

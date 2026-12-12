@@ -715,6 +715,16 @@ impl OpenCADStudio {
             .filter(|c| matches!(c.name(), "FROM" | "TRACKING"))
             .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
             .or(self.point_input.last_point)
+            .or_else(|| self.pending_anchor(i))
+    }
+
+    /// The provisional click of a deferred pick the active command holds,
+    /// which typed input measures from while there is no last point (#4808).
+    pub(in crate::app) fn pending_anchor(&self, i: usize) -> Option<glam::DVec3> {
+        self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|c| c.point_step_details().and_then(|cap| cap.pending_anchor()))
     }
 
     /// Apply a command replacement without deleting a one-to-one entity edit.

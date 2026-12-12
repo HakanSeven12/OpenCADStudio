@@ -397,7 +397,10 @@ impl OpenCADStudio {
             return false;
         };
         // The direction runs from the last point, or from a hot grip.
-        if self.point_input.last_point.is_none() && !self.grip_point_prompt(self.active_tab) {
+        if self.point_input.last_point.is_none()
+            && self.pending_anchor(self.active_tab).is_none()
+            && !self.grip_point_prompt(self.active_tab)
+        {
             return false;
         }
         let Some(angle) = crate::entities::common::parse_typed_direction(angle) else {
@@ -462,7 +465,8 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
                 .or(self.tabs[i].dyn_anchor)
-                .or(self.point_input.last_point)?;
+                .or(self.point_input.last_point)
+                .or_else(|| self.pending_anchor(i))?;
             let w = self.tabs[i].last_cursor_world;
             let xf = self.tabs[i].ucs_xform();
             let d_ucs = xf.vec_to_ucs(w - anchor);

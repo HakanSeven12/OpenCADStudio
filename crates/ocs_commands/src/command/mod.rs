@@ -2964,6 +2964,13 @@ pub trait PointStepDetails {
     fn resolved_anchor(&self) -> Option<DVec3> {
         None
     }
+    /// The provisional click of a pick whose real point is not known yet
+    /// (LINE's deferred TAN/PER start). While it is set the host keeps no
+    /// rubber-band anchor, so labels, polar tracking and snaps do not measure
+    /// from the click; typed input still starts there. (#4808)
+    fn pending_anchor(&self) -> Option<DVec3> {
+        None
+    }
     /// Last point to restore when a point modifier is cancelled; outer None
     /// leaves it unchanged, while Some(None) restores an unset last point.
     fn modifier_restore_point(&self) -> Option<Option<DVec3>> {

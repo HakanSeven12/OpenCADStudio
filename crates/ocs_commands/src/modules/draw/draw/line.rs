@@ -398,7 +398,11 @@ impl CadCommand for LineCommand {
 
 impl crate::command::PointStepDetails for LineCommand {
     fn resolved_anchor(&self) -> Option<DVec3> {
-        self.points.last().copied()
+        // A deferred start is only the provisional click (#4808).
+        self.points.last().copied().filter(|_| self.deferred.is_none())
+    }
+    fn pending_anchor(&self) -> Option<DVec3> {
+        self.deferred.map(|d| d.at)
     }
 }
 

@@ -127,6 +127,8 @@ mod model_ops;
 mod civil;
 #[cfg(test)]
 mod civil_tests;
+#[cfg(test)]
+mod surface_tie_tests;
 mod civil_packages;
 mod civil_query;
 mod objects_query;

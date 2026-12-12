@@ -51,6 +51,7 @@ pub mod reaper;
 pub mod render_graph;
 pub mod section_cull;
 pub mod sub_select;
+pub mod surface_tie;
 pub mod text;
 pub mod view;
 

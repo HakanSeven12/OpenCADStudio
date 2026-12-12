@@ -137,13 +137,14 @@ impl<T: Transformable + ?Sized> Transformable for Box<T> {
 /// Inquiry-time mass / area / perimeter properties for entities whose
 /// 2D footprint has a meaningful area or perimeter (Circle, Arc, Line,
 /// LwPolyline, Ellipse). Entities outside this set get `None` via the
-/// dispatcher.
+/// dispatcher. The centroid is a world point.
 #[derive(Clone, Copy, Debug)]
 pub struct MassProps {
     pub area: f64,
     pub perimeter: f64,
     pub cx: f64,
     pub cy: f64,
+    pub cz: f64,
 }
 
 pub trait MassPropsCalc {

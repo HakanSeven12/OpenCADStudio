@@ -145,6 +145,63 @@ impl MassProperties {
         self.centroid = [0, 1, 2].map(|k| old[k] + delta[k]);
         self
     }
+
+    /// The same properties measured in `plane` (the current UCS): the centroid in its
+    /// coordinates, the moments, products and radii about its origin and axes, and the
+    /// principal directions along its axes. The principal moments do not change.
+    pub fn in_frame(self, plane: ocs_model::entities::transform::WorkingPlane) -> Self {
+        let axes = [plane.x, plane.y, plane.z].map(|axis| axis.to_array());
+        let [m, p] = [self.moment_of_inertia, self.product_of_inertia];
+        let origin_tensor = [[m[0], p[0], p[2]], [p[0], m[1], p[1]], [p[2], p[1], m[2]]];
+        let central = shift_tensor(origin_tensor, self.centroid, -self.volume);
+        // Rotate the central tensor: A · T · Aᵀ, with the plane's axes as the rows of A.
+        let rotated: [[f64; 3]; 3] = std::array::from_fn(|row| {
+            std::array::from_fn(|column| {
+                (0..3)
+                    .map(|i| {
+                        (0..3)
+                            .map(|j| axes[row][i] * central[i][j] * axes[column][j])
+                            .sum::<f64>()
+                    })
+                    .sum()
+            })
+        });
+        let centroid = plane
+            .to_local(glam::DVec3::from_array(self.centroid))
+            .to_array();
+        let tensor = shift_tensor(rotated, centroid, self.volume);
+        let moment_of_inertia = [tensor[0][0], tensor[1][1], tensor[2][2]];
+        let rotate = |v: [f64; 3]| plane.vector_to_local(glam::DVec3::from_array(v)).to_array();
+        let d = self.principal_directions;
+        let directions = [[d[0], d[1], d[2]], [d[3], d[4], d[5]], [d[6], d[7], d[8]]].map(rotate);
+        Self {
+            centroid,
+            moment_of_inertia,
+            product_of_inertia: [tensor[0][1], tensor[1][2], tensor[2][0]],
+            principal_directions: std::array::from_fn(|k| directions[k / 3][k % 3]),
+            // A body with no volume (a failed measurement) keeps radii of zero, not NaN.
+            radii_of_gyration: moment_of_inertia.map(|value| {
+                if self.volume > 0.0 {
+                    (value.max(0.0) / self.volume).sqrt()
+                } else {
+                    0.0
+                }
+            }),
+            ..self
+        }
+    }
+}
+
+/// `tensor` moved by the parallel axis rule for `mass` at `offset` from the new origin:
+/// a positive mass moves a central tensor to the origin, a negative one moves it back.
+fn shift_tensor(tensor: [[f64; 3]; 3], offset: [f64; 3], mass: f64) -> [[f64; 3]; 3] {
+    let squared: f64 = offset.iter().map(|c| c * c).sum();
+    std::array::from_fn(|row| {
+        std::array::from_fn(|column| {
+            let diagonal = if row == column { squared } else { 0.0 };
+            tensor[row][column] + mass * (diagonal - offset[row] * offset[column])
+        })
+    })
 }
 
 /// The area and area-weighted centroid of a mesh's triangles.

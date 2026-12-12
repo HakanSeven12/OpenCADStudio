@@ -1485,6 +1485,7 @@ impl crate::entities::traits::MassPropsCalc for document::entities::LwPolyline {
                 perimeter: 0.0,
                 cx: 0.0,
                 cy: 0.0,
+                cz: 0.0,
             };
         }
         // Kernel measurement includes bulges, closes open curves only for
@@ -1498,12 +1499,13 @@ impl crate::entities::traits::MassPropsCalc for document::entities::LwPolyline {
             let y = p.vertices.iter().map(|v| v.location.y).sum::<f64>() / n as f64;
             [x, y]
         });
-        let [cx, cy, _] = curve.plane.point_at(center);
+        let [cx, cy, cz] = curve.plane.point_at(center);
         crate::entities::traits::MassProps {
             area,
             perimeter,
             cx,
             cy,
+            cz,
         }
     }
 }

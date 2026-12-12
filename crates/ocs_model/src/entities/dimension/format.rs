@@ -598,7 +598,7 @@ pub fn format_with_unit(
     alternate: bool,
 ) -> String {
     match unit {
-        1 => format!("{:.*e}", dec, value),
+        1 => scientific_text(value, dec),
         3 => format_engineering(value, dec, zin),
         4 => format_architectural(value, dec, if alternate { 0 } else { dimfrac }, zin),
         5 => format_fractional(value, dec, if alternate { 0 } else { dimfrac }),
@@ -619,6 +619,60 @@ pub fn decimal_text(value: f64, decimals: usize) -> String {
         decimals,
         (scaled + scaled.signum() * tolerance).round() / scale
     )
+}
+
+/// Scientific text as the Reference Application writes it: one digit before
+/// the point, then `E`, the exponent's sign and at least two exponent digits
+/// (17.5 at 4 places is `1.7500E+01`; Rust's `{:e}` writes `1.7500e1`). The
+/// mantissa rounds half away from zero, as `decimal_text` does, read from 15
+/// significant digits so a tie stored a hair off rounds the way it reads.
+pub fn scientific_text(value: f64, decimals: usize) -> String {
+    if !value.is_finite() {
+        return format!("{value}");
+    }
+    let keep = decimals.min(15) + 1;
+    let text = format!("{:.14e}", value.abs());
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let mut exponent: i32 = exponent.parse().unwrap_or(0);
+    let mut digits: Vec<u8> = mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .map(|digit| digit - b'0')
+        .collect();
+    let round_up = digits.get(keep).is_some_and(|&digit| digit >= 5);
+    digits.resize(keep, 0);
+    if round_up {
+        let mut at = keep;
+        loop {
+            if at == 0 {
+                // 9.99 rounded up to 10.0: one digit before the point again.
+                digits.insert(0, 1);
+                digits.truncate(keep);
+                exponent += 1;
+                break;
+            }
+            at -= 1;
+            if digits[at] == 9 {
+                digits[at] = 0;
+            } else {
+                digits[at] += 1;
+                break;
+            }
+        }
+    }
+    let mut out = String::new();
+    // A scientific mantissa never rounds to zero, and -0.0 is not below 0.
+    if value < 0.0 {
+        out.push('-');
+    }
+    out.push(char::from(b'0' + digits[0]));
+    if keep > 1 {
+        out.push('.');
+        out.extend(digits[1..].iter().map(|&digit| char::from(b'0' + digit)));
+    }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    out.push_str(&format!("E{sign}{:02}", exponent.abs()));
+    out
 }
 
 pub fn format_engineering(inches: f64, dec: usize, zin: i16) -> String {

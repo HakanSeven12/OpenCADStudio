@@ -102,15 +102,15 @@ fn engineering_zero_feet_and_inches_follow_dimzin() {
 }
 
 // DIMZIN 8 drops the zeros of a scientific value's mantissa, not of its
-// exponent: 5 reads "5e0", not "5.0000e", and 1e10 keeps its magnitude.
+// exponent: 5 reads "5E+00", not "5.0000E+", and 1e10 keeps its magnitude.
 #[test]
 fn scientific_keeps_its_exponent_when_zeros_are_dropped() {
     let sci = |v: f64| apply_linear_zero_suppression(&format_with_unit(v, 1, 4, 0, 8, false), 8);
-    assert_eq!(sci(5.0), "5e0");
-    assert_eq!(sci(12.5), "1.25e1");
-    assert_eq!(sci(1.0e10), "1e10");
-    assert_eq!(sci(0.05), "5e-2");
-    assert_eq!(format_with_unit(5.0, 1, 4, 0, 0, false), "5.0000e0");
+    assert_eq!(sci(5.0), "5E+00");
+    assert_eq!(sci(12.5), "1.25E+01");
+    assert_eq!(sci(1.0e10), "1E+10");
+    assert_eq!(sci(0.05), "5E-02");
+    assert_eq!(format_with_unit(5.0, 1, 4, 0, 0, false), "5.0000E+00");
 }
 
 // A magnitude that rounds away to zero must not keep a lone minus sign.

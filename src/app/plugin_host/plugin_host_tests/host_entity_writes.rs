@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn a_plugin_image_of_a_region_decoded_format_takes_the_decoders_size() {
+    ocs_model::media::region_decoder::PatternDecoder::install();
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+
+    let image = |path: &str| {
+        EntityType::RasterImage(document::entities::RasterImage::new(
+            path,
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            1.0,
+            1.0,
+        ))
+    };
+    let handles = host.add_entities(vec![
+        image("orthophoto-40x20.pattern"),
+        image("nothing_reads_this.unknown"),
+    ]);
+
+    assert!(handles[1].is_null(), "an unreadable reference stays refused");
+    let Some(EntityType::RasterImage(added)) = host.document().get_entity(handles[0]) else {
+        panic!("the decoded image was refused");
+    };
+    assert_eq!((added.size.x, added.size.y), (40.0, 20.0));
+    let definition = added.definition_handle.expect("an image definition");
+    assert!(matches!(
+        host.document().objects.get(&definition),
+        Some(document::objects::ObjectType::ImageDefinition(d)) if d.file_name == "orthophoto-40x20.pattern"
+    ));
+}
+
+#[test]
 fn add_entities_batch_assigns_handles_and_publishes_once() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;

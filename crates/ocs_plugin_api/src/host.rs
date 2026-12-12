@@ -1539,6 +1539,9 @@ pub trait BuiltinPlugin: Send + Sync {
     ///   manifest's `xdata_apps`, the host shows them as their own group at
     ///   the end of its right-click menu; picking one calls
     ///   [`Self::on_context_menu`] with the entry's `id`.
+    /// - `region_decoders` (API v66): a list of `{ "name", "extensions" }`
+    ///   entries. Images of files with one of the extensions are drawn
+    ///   through [`Self::region_info`] and [`Self::decode_region`].
     fn declarations(&self) -> Option<&'static str> {
         None
     }
@@ -1578,6 +1581,60 @@ pub trait BuiltinPlugin: Send + Sync {
     fn on_context_menu(&mut self, _host: &mut dyn HostApi, _id: &str, _handles: &[Handle]) -> bool {
         false
     }
+
+    /// Size and georeference of the raster at `path`, for a plugin that
+    /// declares a region decoder (API v66): the `region_decoders` key of its
+    /// declarations lists the file extensions it reads, and the host asks
+    /// only for those. `None` when the plugin does not read this file; the
+    /// host then tries its other decoders.
+    ///
+    /// The host asks a second instance of the plugin that it starts for
+    /// decoding alone, the first time a file of a declared extension needs
+    /// it, from a worker or plot thread. That instance gets no notifications
+    /// and serves no document, so this method and [`Self::decode_region`]
+    /// must not rely on what a command or a panel set up. The runner only
+    /// calls this for plugins whose exported `ocs_plugin_api_version`
+    /// reports API major 66 or newer.
+    fn region_info(&mut self, _path: &str) -> Option<RegionRasterInfo> {
+        None
+    }
+
+    /// The source pixels `rect` (`[x, y, w, h]`, top-left origin, full
+    /// resolution, inside the raster) of `path` resampled to `out`
+    /// (`width, height`): exactly `out.0 × out.1` RGBA pixels, top row first
+    /// (API v66). The runner hands them to the host through shared memory.
+    /// Called from the decoding instance described at
+    /// [`Self::region_info`]; a view or a plot asks for the part it shows,
+    /// at the pixels it needs, so `out` is at most 4096 pixels along a side.
+    fn decode_region(
+        &mut self,
+        _path: &str,
+        _rect: [u32; 4],
+        _out: (u32, u32),
+    ) -> Result<Vec<u8>, String> {
+        Err("this plugin decodes no rasters".to_string())
+    }
+}
+
+/// What a plugin's region decoder knows of a raster before reading pixels
+/// (API v66): see [`BuiltinPlugin::region_info`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RegionRasterInfo {
+    /// Full-resolution size in pixels.
+    pub width: u32,
+    pub height: u32,
+    /// The placement the file carries in itself, when it has one.
+    pub georef: Option<RegionRasterGeoref>,
+}
+
+/// A raster's own placement (API v66): the affine map from the upper-left
+/// corners of its pixels to map coordinates (`x = t0 + t1·col + t2·row`,
+/// `y = t3 + t4·col + t5·row`, the GDAL order), and whether those
+/// coordinates are in metres.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RegionRasterGeoref {
+    pub transform: [f64; 6],
+    pub metres: bool,
 }
 
 /// One operation a plugin offers to AI clients (API v25): see

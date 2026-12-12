@@ -395,7 +395,21 @@
 /// plugin no longer registers its panel again to reload its table. A plugin
 /// that sends it declares v65.
 ///
-pub const API_VERSION: u32 = 65;
+/// v66 lets a plugin read rasters for the host: a region decoder. A plugin
+/// lists the file extensions it reads under the `region_decoders` key of its
+/// declarations (`[{"name": "...", "extensions": ["..."]}]`) and implements
+/// the `BuiltinPlugin` defaults `region_info` and `decode_region`. The host
+/// then draws an image of such a file through the plugin, whole and again
+/// for the part a view or a plot shows at the pixels it needs (the
+/// `ocs_model::media::region_decoder` registry), from a second instance of
+/// the plugin it starts for decoding alone, so a decode neither waits for a
+/// command of the plugin nor holds the plugin's connection. The pixels come
+/// back in a host-created file the runner maps (`HostRequest::DecodeRegion`,
+/// request tag 26, after `HostRequest::RegionInfo`, tag 25;
+/// `HostResponse::RegionInfo`, response tag 17). A plugin that declares a
+/// region decoder declares v66.
+///
+pub const API_VERSION: u32 = 66;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

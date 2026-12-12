@@ -28,3 +28,4 @@ To measure objects:
 - Closed curves, polylines, splines, regions and solid surfaces can be measured. A perimeter is shown when the object has one.
 - If none of the selected objects has a measurable area, a message says so.
 - Points are measured in 3D, so a region that does not lie flat in the XY plane gives its true area, not its projection.
+- The area and perimeter show every place [`LUPREC`](LUPREC-System-Variable) sets, and the perimeter keeps the zero inches whatever [`DIMZIN`](DIMZIN-System-Variable) sets (`1'-0"`).

@@ -1158,6 +1158,7 @@ pub(crate) struct DialogStates {
     /// FIND dialog inputs and current result cursor.
     find_replace: FindReplaceState,
     overkill_dialog: Option<crate::ui::window::overkill::State>,
+    conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
 }
 
 
@@ -2965,6 +2966,7 @@ impl OpenCADStudio {
                 qselect_input_pending: false,
                 find_replace: FindReplaceState::default(),
                 overkill_dialog: None,
+                conform_surface_dialog: None,
             }),
             attribute_dialogs: Box::new(AttributeDialogs {
                 attdef_dialog: None,

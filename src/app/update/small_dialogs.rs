@@ -187,6 +187,27 @@ impl OpenCADStudio {
     }
 }
 
+// ── conform_surface ──
+// How the application handles `ConformSurfaceMsg`, the messages of `crate::ui::window::conform_surface`.
+
+impl OpenCADStudio {
+    pub(super) fn update_conform_surface(&mut self, msg: crate::ui::window::conform_surface::ConformSurfaceMsg) -> Task<Message> {
+        use crate::ui::window::conform_surface::ConformSurfaceMsg;
+        if !matches!(msg, ConformSurfaceMsg::Ok) {
+            if let Some(state) = &mut self.dialogs.conform_surface_dialog {
+                state.update(msg);
+            }
+            return Task::none();
+        }
+        let Some(line) = self.dialogs.conform_surface_dialog.as_ref().and_then(|s| s.command()) else {
+            return Task::none();
+        };
+        self.dialogs.conform_surface_dialog = None;
+        self.close_active_modal();
+        self.dispatch_command(&line)
+    }
+}
+
 // ── text_inline ──
 // How the application handles `TextInlineMsg`, the messages of `crate::ui::messages`.
 

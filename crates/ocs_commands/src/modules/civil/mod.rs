@@ -24,6 +24,7 @@ pub mod parcel_layout;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod conform;
 mod typed;
 
 pub struct CivilModule;
@@ -551,6 +552,10 @@ impl CadModule for CivilModule {
                         tool("CREATEPIPENETWORK", "Create Pipe Network", icon!("pipenetwork")),
                         tool("CREATEPRESSURENETWORK", "Create Pressure Network", icon!("pressurenetwork")),
                     ],
+                },
+                RibbonGroup {
+                    title: "Conformance",
+                    tools: vec![tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface"))],
                 },
             ]
         })

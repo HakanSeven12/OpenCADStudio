@@ -69,6 +69,7 @@ pub mod quick_select;
 pub mod open_progress;
 pub mod options;
 pub mod overkill;
+pub mod conform_surface;
 pub mod parameters_manager;
 pub mod pc_manager;
 pub mod pdf_dialogs;

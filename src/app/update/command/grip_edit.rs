@@ -462,6 +462,11 @@ impl OpenCADStudio {
                         }
                         _ => GripEdit::lengthen(popup.handle, popup.grip_id, grip.world),
                     });
+                    // The value is measured from the grip: start it there, so
+                    // the field reads 0 and the end stays put until the
+                    // mouse moves. The last cursor point is the raw spot the
+                    // menu was opened from, a few pixels off the grip (#337).
+                    self.tabs[i].last_cursor_world = grip.world;
                 }
                 // Popup actions do not pass through the normal grip
                 // press handler, which is where dynamic fields are

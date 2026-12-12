@@ -18,6 +18,9 @@ struct BlitUniforms {
     // z = opacity of the highlight colour over the objects themselves
     // (SELECTIONEFFECT 0, when there is no halo).
     glow: vec4<f32>,
+    // The plain colour the frame is cleared to, w = 1 when there is one: the
+    // halo stays behind anything else the frame draws.
+    backdrop: vec4<f32>,
 }
 
 var<private> POSITIONS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
@@ -219,11 +222,27 @@ fn fs_halo_bake(in: VertexOutput) -> @location(0) vec4<f32> {
 
 // The full-resolution highlight mask, read by the composite.
 @group(0) @binding(3) var t_mask: texture_2d<f32>;
+// The frame the halo is laid over.
+@group(0) @binding(4) var t_frame: texture_2d<f32>;
+
+// How much of a pixel the frame draws something other than its plain
+// background: 0 on bare background, 1 on another object.
+fn drawn_over(p: vec2<i32>) -> f32 {
+    if u_blit.backdrop.w < 0.5 {
+        return 0.0;
+    }
+    let size = vec2<i32>(textureDimensions(t_frame));
+    let frame = textureLoad(t_frame, clamp(p, vec2<i32>(0), size - 1), 0).rgb;
+    let diff = abs(frame - u_blit.backdrop.rgb);
+    return smoothstep(0.02, 0.12, max(max(diff.r, diff.g), diff.b));
+}
 
 // Composite, every frame: `t_resolved` is the halo. The halo is at full
 // strength for the first pixel beside the object, so the object looks a
 // little thicker, then fades smoothly to a quarter of that and ends in a soft
-// edge about a pixel and a half wide at the reach. Where the object itself covers
+// edge about a pixel and a half wide at the reach. It is laid only over bare
+// background, so another object drawn beside or over the highlighted one
+// keeps its own colour. Where the object itself covers
 // a pixel the halo gives way by that coverage, so it meets the object's own
 // anti-aliased edge without a stair step; there the object is left as the
 // frame drew it, or takes the highlight colour by the same coverage.
@@ -249,7 +268,9 @@ fn fs_glow(in: VertexOutput) -> @location(0) vec4<f32> {
         let body = mix(1.0, 0.25, smoothstep(1.0, reach, distance));
         let edge = 1.0 - smoothstep(reach - 1.0, reach + 0.5, distance);
         let fade = body * edge;
-        glow = vec4<f32>(halo.rgb * fade, fade) * clamp(u_blit.glow.x, 0.0, 1.0);
+        // Off the object, the halo stays behind what else the frame draws.
+        let behind = select(1.0 - drawn_over(p), 1.0, cover > 0.0);
+        glow = vec4<f32>(halo.rgb * fade, fade) * clamp(u_blit.glow.x, 0.0, 1.0) * behind;
     }
     return mix(glow, object, cover);
 }

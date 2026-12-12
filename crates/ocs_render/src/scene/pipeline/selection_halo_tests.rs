@@ -36,6 +36,19 @@ fn render_halo(
     widen: f32,
     points: [[f32; 3]; 2],
 ) -> Vec<u8> {
+    render_halo_over(device, queue, halo, widen, points, Some([0.0, 0.0, 0.0]))
+}
+
+/// [`render_halo`] with the halo told that the frame's plain background is
+/// `backdrop` (the frame itself is cleared to black).
+fn render_halo_over(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    halo: f32,
+    widen: f32,
+    points: [[f32; 3]; 2],
+    backdrop: Option<[f32; 3]>,
+) -> Vec<u8> {
     let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
     let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
     let mut camera = Camera::default();
@@ -76,7 +89,7 @@ fn render_halo(
     );
     pipeline.prepare_wire_highlight_overlay(device, true, true);
     pipeline.upload_blit_uv(queue, [0.0, 0.0], [1.0, 1.0]);
-    pipeline.upload_halo(queue, 1.0, widen, halo, true);
+    pipeline.upload_halo(queue, 1.0, widen, halo, true, backdrop);
 
     let size = wgpu::Extent3d {
         width: SIZE,
@@ -354,4 +367,37 @@ fn a_nearly_flat_line_meets_its_halo_without_notches() {
         "the halo reaches the line's edge everywhere, darkest {fill} of the band"
     );
     assert!(block_on(validation.pop()).is_none(), "no validation error");
+}
+
+/// The halo is laid only over the frame's bare background: where the frame
+/// draws something else (another object over or beside the highlighted one)
+/// that keeps its own colour. Here the frame is all black; told the
+/// background is white, every pixel counts as another object's.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_halo_stays_behind_what_else_the_frame_draws() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    let (device, queue) =
+        block_on(adapter.request_device(&Default::default())).expect("GPU device");
+    let line = [[10.0, 50.0, 0.0], [90.0, 50.0, 0.0]];
+    // Pixels lit more than two rows away from the line: its own edge
+    // pixels keep their share of the halo.
+    let lit = |bytes: &[u8]| {
+        bytes
+            .chunks(4)
+            .enumerate()
+            .filter(|(i, px)| (i / SIZE as usize).abs_diff(SIZE as usize / 2) > 2 && px[0] > 8)
+            .count()
+    };
+    let over_background = render_halo_over(&device, &queue, 8.0, 0.0, line, Some([0.0; 3]));
+    let over_objects = render_halo_over(&device, &queue, 8.0, 0.0, line, Some([1.0; 3]));
+    let unknown = render_halo_over(&device, &queue, 8.0, 0.0, line, None);
+    assert!(lit(&over_background) > 1000, "the halo is drawn over bare background");
+    assert_eq!(lit(&over_objects), 0, "the halo stays behind other objects");
+    assert_eq!(
+        lit(&unknown),
+        lit(&over_background),
+        "without a plain background the halo is laid over everything"
+    );
 }

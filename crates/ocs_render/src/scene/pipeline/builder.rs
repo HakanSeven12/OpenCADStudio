@@ -2028,6 +2028,7 @@ impl Pipeline {
                 blit_entries[1],
                 blit_entries[2],
                 wgpu::BindGroupLayoutEntry { binding: 3, ..blit_entries[0] },
+                wgpu::BindGroupLayoutEntry { binding: 4, ..blit_entries[0] },
             ],
         });
         let glow_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
@@ -2043,7 +2044,7 @@ impl Pipeline {
             device,
             queue,
             "blit.uniform_buffer",
-            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 8.0, 0.0, 0.0],
+            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
 

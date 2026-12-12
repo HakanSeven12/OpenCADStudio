@@ -47,7 +47,9 @@ use std::sync::Arc;
 
 mod entity_hooks;
 mod manager;
+mod region;
 mod v4;
+pub use region::RegionDecoderSpec;
 pub use manager::{
     AttachOutcome, DispatchResult, NotificationHandler, PluginManager, RecordSchemaLookup,
     RecordSchemaRef,
@@ -513,7 +515,11 @@ fn base_max_floor(base: Duration, kind: &'static str) -> Duration {
         | "GetRibbon"
         | "GetRibbonTabs"
         | "GetRibbonTitle"
-        | "GetDeclarations" => Duration::from_secs(5),
+        | "GetDeclarations"
+        | "RegionInfo" => Duration::from_secs(5),
+        // A region decode runs on a worker or plot thread, never in the UI
+        // loop; a large source region read at full resolution takes seconds.
+        "DecodeRegion" => Duration::from_secs(60),
         "Dispatch" | "CustomGripSettle" | "DoubleClick" | "ContextMenu" => Duration::from_secs(10),
         "InteractiveEvent" | "GetPrompt" | "NeedsEntityPick" | "CustomGripBegin"
         | "CustomGripCancel" => Duration::from_secs(2),
@@ -591,6 +597,8 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::GetInputKind { .. } => "GetInputKind",
         HostRequest::DoubleClick { .. } => "DoubleClick",
         HostRequest::ContextMenu { .. } => "ContextMenu",
+        HostRequest::RegionInfo { .. } => "RegionInfo",
+        HostRequest::DecodeRegion { .. } => "DecodeRegion",
         HostRequest::Shutdown => "Shutdown",
     }
 }

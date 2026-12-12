@@ -381,6 +381,17 @@ sequenceDiagram
 
 ---
 
+### Region pixels (API v66)
+
+A region decode (`HostRequest::DecodeRegion`) sends its pixels the other
+way, plugin to host, through a file the host creates for the one request
+(`process::region`): exactly `out_w × out_h × 4` bytes, which the runner maps
+and fills with the plugin's RGBA rows before it answers, and which the host
+reads back and removes. The request goes to a second runner of the plugin
+started for decoding alone (`PluginProcess::spawn_region_decoder`), because
+the views and the plot ask from worker threads while the loaded instance may
+be running a command.
+
 ## Notifications
 
 - **Host → plugin:** `HostNotification` in [`src/host.rs`](src/host.rs). V4-only delivery via `PluginManager::broadcast_notification`. Currently emitted examples: `DocumentChangedV4`, `SelectionChangedV4`, `DocumentTabClosed`, and — routed per endpoint instead of the legacy `DocumentChangedRegions` stream to manifests declaring API 27+ — `DocumentChangedDelta` (`broadcast_for_api`).

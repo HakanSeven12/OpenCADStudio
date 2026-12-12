@@ -654,6 +654,10 @@ fn handle_host_request(
         HostRequest::DoubleClick { .. } | HostRequest::ContextMenu { .. } => {
             HostResponse::Bool(false)
         }
+        HostRequest::RegionInfo { .. } => HostResponse::RegionInfo(None),
+        HostRequest::DecodeRegion { .. } => {
+            HostResponse::Error("region decoders require the V4 protocol".to_string())
+        }
         HostRequest::GetRibbonTitle => HostResponse::Text(String::new()),
         HostRequest::CallTool { .. } => {
             HostResponse::Error("AI tools require the V4 protocol".to_string())
@@ -675,6 +679,45 @@ fn handle_host_request(
             HostResponse::Bool(true)
         }
     }
+}
+
+/// Write a region decoder's RGBA rows into the file the host created for
+/// them (API v66): it holds exactly `out.0 × out.1 × 4` bytes.
+pub(crate) fn write_region_pixels(path: &str, out: (u32, u32), rgba: &[u8]) -> Result<(), String> {
+    let expected = u64::from(out.0) * u64::from(out.1) * 4;
+    if rgba.len() as u64 != expected {
+        return Err(format!(
+            "decode_region returned {} bytes for {}×{} RGBA pixels ({expected} expected)",
+            rgba.len(),
+            out.0,
+            out.1
+        ));
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|error| format!("region pixels {path}: {error}"))?;
+    let length = file
+        .metadata()
+        .map_err(|error| format!("region pixels {path}: {error}"))?
+        .len();
+    if length != expected {
+        return Err(format!(
+            "region pixels {path}: {length} bytes, {expected} expected"
+        ));
+    }
+    if expected == 0 {
+        return Ok(());
+    }
+    // SAFETY: the host created the file for this request alone and reads it
+    // only after the runner answers, so nothing else maps or resizes it while
+    // this mapping lives.
+    let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }
+        .map_err(|error| format!("region pixels {path}: {error}"))?;
+    map.copy_from_slice(rgba);
+    map.flush()
+        .map_err(|error| format!("region pixels {path}: {error}"))
 }
 
 fn handle_host_request_v4(
@@ -1041,6 +1084,37 @@ fn handle_host_request_v4(
             }));
             Some(HostResponse::Bool(handled.unwrap_or(false)))
         }
+        // API v66 gate: an older cdylib's vtable has no region slots. A panic
+        // counts as not reading the file.
+        HostRequest::RegionInfo { path } => {
+            if api_version < 66 {
+                return Some(HostResponse::RegionInfo(None));
+            }
+            let info = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                plugin.region_info(&path)
+            }));
+            Some(HostResponse::RegionInfo(info.unwrap_or(None)))
+        }
+        HostRequest::DecodeRegion {
+            path,
+            rect,
+            out,
+            pixels,
+        } => {
+            if api_version < 66 {
+                return Some(HostResponse::Error(
+                    "the plugin predates region decoders (API v66)".to_string(),
+                ));
+            }
+            let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                plugin.decode_region(&path, rect, out)
+            }))
+            .unwrap_or_else(|_| Err(format!("plugin decode_region panicked on {path}")));
+            Some(match decoded.and_then(|rgba| write_region_pixels(&pixels, out, &rgba)) {
+                Ok(()) => HostResponse::Bool(true),
+                Err(error) => HostResponse::Error(error),
+            })
+        }
         HostRequest::GetInputKind { command_id } => {
             if api_version < 28 {
                 return Some(HostResponse::InputKind(
@@ -1240,6 +1314,81 @@ mod tests {
         let server = listener.accept().expect("accept");
         let client = client_thread.join().expect("client thread");
         (server, client)
+    }
+
+    /// A plugin's region decoder answers through the runner: the info as it
+    /// is, the pixels into the host's file; a wrong pixel count and an API
+    /// older than v66 are refused.
+    #[test]
+    fn v4_runner_serves_a_region_decoder() {
+        struct DecodingPlugin;
+        impl BuiltinPlugin for DecodingPlugin {
+            fn manifest(&self) -> &'static PluginManifest {
+                &TEST_MANIFEST
+            }
+            fn ribbon(&self) -> Box<dyn CadModule> {
+                Box::new(EmptyModule)
+            }
+            fn dispatch(&self, _host: &mut dyn HostApi, _cmd: &str) -> bool {
+                false
+            }
+            fn region_info(&mut self, path: &str) -> Option<crate::host::RegionRasterInfo> {
+                path.ends_with(".ecw").then_some(crate::host::RegionRasterInfo {
+                    width: 8,
+                    height: 4,
+                    georef: None,
+                })
+            }
+            fn decode_region(
+                &mut self,
+                _path: &str,
+                rect: [u32; 4],
+                out: (u32, u32),
+            ) -> Result<Vec<u8>, String> {
+                // One pixel too few when asked for a 3-pixel-wide region.
+                let count = (out.0 * out.1) as usize - usize::from(rect[2] == 3);
+                Ok((0..count * 4).map(|i| i as u8).collect())
+            }
+        }
+        let (host_stream, runner_stream) = connect_pair();
+        let client = V4Client::from_stream_for_test(runner_stream);
+        let interactive: InteractiveRegistry = Rc::new(RefCell::new(HashMap::new()));
+        let mut plugin = DecodingPlugin;
+        let info = |path: &str, api| {
+            let req = HostRequest::RegionInfo { path: path.into() };
+            match handle_host_request_v4(&mut DecodingPlugin, &interactive, &client, 1, api, req) {
+                Some(HostResponse::RegionInfo(info)) => info,
+                other => panic!("expected region info, got {other:?}"),
+            }
+        };
+        assert_eq!(info("a.ecw", 66).map(|i| (i.width, i.height)), Some((8, 4)));
+        assert_eq!(info("a.tif", 66), None);
+        assert_eq!(info("a.ecw", 65), None, "a v65 plugin has no region slot");
+
+        let file = std::env::temp_dir().join(format!(
+            "ocs_runner_region_test_{}_{}.rgba",
+            std::process::id(),
+            unique_socket_name()
+        ));
+        let mut decode = |rect: [u32; 4], api| {
+            std::fs::write(&file, vec![0u8; 2 * 2 * 4]).expect("host file");
+            let req = HostRequest::DecodeRegion {
+                path: "a.ecw".into(),
+                rect,
+                out: (2, 2),
+                pixels: file.to_string_lossy().into_owned(),
+            };
+            handle_host_request_v4(&mut plugin, &interactive, &client, 2, api, req)
+        };
+        assert!(matches!(decode([0, 0, 4, 4], 66), Some(HostResponse::Bool(true))));
+        assert_eq!(
+            std::fs::read(&file).expect("pixels"),
+            (0..16).collect::<Vec<u8>>()
+        );
+        assert!(matches!(decode([0, 0, 3, 4], 66), Some(HostResponse::Error(e)) if e.contains("expected")));
+        assert!(matches!(decode([0, 0, 4, 4], 65), Some(HostResponse::Error(e)) if e.contains("v66")));
+        let _ = std::fs::remove_file(&file);
+        drop(host_stream);
     }
 
     #[test]

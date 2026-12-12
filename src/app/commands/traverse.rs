@@ -1817,7 +1817,7 @@ impl OpenCADStudio {
         match trv::adjust(&t, &req, &w.settings.methods()) {
             Ok(a) => {
                 w.result = Some(a);
-                w.points = t.points;
+                w.points = t.points.into();
                 w.descriptions = t.descriptions;
                 w.error = None;
             }

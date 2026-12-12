@@ -215,7 +215,7 @@ impl CadCommand for ZoomWindowCommand {
                     [max.x, max.y, 0.0],
                     [min.x, max.y, 0.0],
                     [min.x, min.y, 0.0],
-                ],
+                ].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

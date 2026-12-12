@@ -656,7 +656,18 @@ impl Primitive {
                 }
             }
         }
+        let profile_memory = !headless && frame_memory_enabled();
         for (i, vp) in self.viewports.iter().enumerate() {
+            let frame_memory = (profile_memory
+                && pipeline.inners[slots[i]].cached_wire_id == u64::MAX
+                && vp.wire_content_id != 0)
+                .then(|| self.content_key());
+            let memory_stage = |stage| {
+                if let Some(frame) = frame_memory {
+                    report_frame_memory(frame, Some(i), stage, Some(device));
+                }
+            };
+            memory_stage("before-viewport");
             let _viewport_timer = ViewportTimer(crate::perf::enabled().then(iced::time::Instant::now), i);
             // What the wire arena draws: the shared scale-free base when the
             // view has one (and the slot holds storage arenas), else the
@@ -1187,6 +1198,7 @@ impl Primitive {
             };
             inner.cached_solid_visibility =
                 (vp.wire_content_id, view_dir_key, solid_visibility_key);
+            memory_stage("before-fills");
             let fill_changed = inner.cached_fill_mode != fill_mode;
             let hatch_changed = inner
                 .cached_hatch_source
@@ -1271,6 +1283,7 @@ impl Primitive {
             // the text itself stays the same; the atlas follows on its own so
             // the new letters do not sample blank tiles (#4175).
             inner.sync_text_atlas(device, queue);
+            memory_stage("before-text");
             let text_source_changed = inner
                 .cached_text_source
                 .as_ref()
@@ -1385,6 +1398,17 @@ impl Primitive {
             // camera moves and the vertex re-pack + GPU write is skipped. Kept
             // independent of the `cur_key` block so a preview/interim wire change
             // still uploads even when the camera didn't move.
+            memory_stage("before-wire-upload");
+            let split_upload = !headless
+                && inner.cached_wire_id == u64::MAX
+                && vp_wires.len() >= 100_000
+                && split_dx12_upload_enabled(device);
+            if split_upload {
+                // Retire copies for fills and glyphs while the CPU packs the
+                // wire arena. The first draw still uses the same resources.
+                queue.submit([]);
+                memory_stage("after-text-submit");
+            }
             if let Some(owner) = arena_owner.filter(|_| arena_content != inner.cached_arena_id) {
                 // Borrow the owner's buffers; its own arena would be a copy.
                 inner.wire_arena = None;
@@ -1745,6 +1769,14 @@ impl Primitive {
                         // `None` means the three uploads this slot holds are
                         // still the answer, so they are left alone.
                         if let Some(partitioned) = &partitioned {
+                            memory_stage("before-block-upload");
+                            if split_upload {
+                                // Start the wire copies before packing block
+                                // definitions. Submitting also reclaims staging
+                                // from any earlier submission that has finished.
+                                queue.submit([]);
+                                memory_stage("after-arena-submit");
+                            }
                             let track = crate::scene::pipeline::analytic_patch_enabled();
                             let (block_gpus, block_tracking) = if track {
                                 inner.upload_block_wires_tracked(
@@ -1767,6 +1799,7 @@ impl Primitive {
                                 )
                             };
                             inner.gpu_block_wires = std::sync::Arc::new(block_gpus);
+                            memory_stage("after-block-upload");
                             blk_ms = t_blk.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
                             let t_curve = _perf.then(iced::time::Instant::now);
                             let (circle_gpus, circle_slots) = if track {
@@ -1984,6 +2017,7 @@ retained_contributors={}",
             inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
             inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
             inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
+            memory_stage("after-wire-upload");
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
             if inner
@@ -2088,6 +2122,7 @@ retained_contributors={}",
                 inner.compute_wipeout_lod(view_rot, eye, clip_size.width, clip_size.height);
                 inner.wipeout_lod_key = wipeout_lod_key;
             }
+            memory_stage("before-overlay");
             // Over a shared base, the block, circle and ellipse uploads come
             // from the base (shared with the slots drawing it), or for a view
             // freezing layers from its own set, which leaves those out.
@@ -2124,18 +2159,14 @@ retained_contributors={}",
             // hundred, uploaded when they change and drawn unculled.
             match &base_wires {
                 Some((base, _)) if inner.overlay_id != base.overlay_id => {
-                    inner.upload_overlay_wires(device, queue, &base.overlay, &draw_depths);
-                    if base.hidden.is_some() {
-                        // Its own block, circle and ellipse uploads draw these.
-                        inner.gpu_overlay_block_wires.clear();
-                        inner.gpu_overlay_circles.clear();
-                        inner.gpu_overlay_ellipses.clear();
-                    }
+                    inner.upload_overlay_wires(
+                        device, queue, &base.overlay, &draw_depths, base.hidden.is_none(),
+                    );
                     inner.upload_overlay_text(device, queue, &base.overlay_text, &base.overlay, &draw_depths);
                     inner.overlay_id = base.overlay_id;
                 }
                 None if inner.overlay_id != 0 => {
-                    inner.upload_overlay_wires(device, queue, &[], &draw_depths);
+                    inner.upload_overlay_wires(device, queue, &[], &draw_depths, false);
                     inner.upload_overlay_text(device, queue, &[], &[], &draw_depths);
                     inner.overlay_id = 0;
                 }
@@ -2209,6 +2240,7 @@ retained_contributors={}",
                 );
             }
 
+            memory_stage("after-viewport");
             // A rejected allocation leaves buffers that are invalid but
             // indistinguishable from good ones at every cache key. Forget
             // them all, so the next frame rebuilds this slot instead of
@@ -2216,6 +2248,9 @@ retained_contributors={}",
             // sent a user to REGENALL to get the model back.
             if !headless && crate::scene::pipeline::gpu_errors_seen() != slot_errors_before {
                 inner.forget_cached_keys();
+            }
+            if let Some(frame) = frame_memory {
+                pipeline.pending_frame_memory.store(frame, std::sync::atomic::Ordering::Relaxed);
             }
         }
         if !headless {
@@ -2326,6 +2361,17 @@ retained_contributors={}",
             }
         }
         if !headless {
+            if frame_memory_enabled() {
+                use std::sync::atomic::Ordering::Relaxed;
+                let frame = self.content_key();
+                if pipeline.pending_frame_memory.compare_exchange(frame, 0, Relaxed, Relaxed).is_ok() {
+                    // Attach to the encoder so the callback includes this
+                    // frame's uploads and draw, without an extra submit or wait.
+                    encoder.on_submitted_work_done(move || {
+                        report_frame_memory(frame, None, "frame-complete", None);
+                    });
+                }
+            }
             let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
             crate::perf::note_frame_render(render_ms);
             if let Some(sample) = self.nav_perf {
@@ -2733,7 +2779,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
     for w in wires {
         w.name.hash(h);
         w.points_low.hash_into(h);
-        for data in [&w.points, &w.fill_tris, &w.fill_tris_low] {
+        for data in [w.points.as_slice(), w.fill_tris.as_slice(), w.fill_tris_low.as_slice()] {
             bytemuck::cast_slice::<_, u8>(data).hash(h);
         }
         for data in [
@@ -3393,6 +3439,50 @@ fn solar_direction(
 #[cfg(all(test, feature = "performance-audit"))]
 pub fn performance_audit_report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
     report_gpu_live(pipeline);
+}
+
+/// Separate the three biggest cold-copy batches on DX12. Keep the normal
+/// one-submit path for small views and other backends.
+fn split_dx12_upload_enabled(device: &iced::wgpu::Device) -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("OCS_DX12_SPLIT_UPLOAD").as_deref() != Some("0".as_ref()))
+        && device.adapter_info().backend == iced::wgpu::Backend::Dx12
+}
+
+fn frame_memory_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::perf::enabled() && *ENABLED.get_or_init(|| {
+        !cfg!(target_arch = "wasm32") && std::env::var_os("PERF_FRAME_MEMORY").is_some()
+    })
+}
+
+fn report_frame_memory(
+    frame: u64,
+    viewport: Option<usize>,
+    stage: &str,
+    device: Option<&iced::wgpu::Device>,
+) {
+    let (rss, commit) = ocs_base::sysinfo::process_memory_bytes();
+    // The allocator report excludes resources not managed by wgpu's backend
+    // allocator. Collect it outside the submission callback.
+    let allocator = device.and_then(iced::wgpu::Device::generate_allocator_report);
+    let gpu = allocator.as_ref().map(|report| serde_json::json!({
+        "allocated_bytes": report.total_allocated_bytes,
+        "reserved_bytes": report.total_reserved_bytes,
+        "allocations": report.allocations.len(),
+        "blocks": report.blocks.len(),
+        "labeled_staging_bytes": report.allocations.iter()
+            .filter(|allocation| allocation.name == "(wgpu internal) Staging")
+            .map(|allocation| allocation.size).sum::<u64>(),
+    }));
+    crate::perf_record!("[perf] frame-memory-json {}", serde_json::json!({
+        "frame": frame,
+        "viewport": viewport,
+        "stage": stage,
+        "process_rss_bytes": rss,
+        "process_private_commit_bytes": commit,
+        "wgpu_allocator": gpu,
+    }));
 }
 
 fn report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
@@ -5378,6 +5468,14 @@ impl Scene {
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         use std::sync::Arc;
+        let remember_content = |vertices: &Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>| {
+            let mut cache = self.memos.sdf_text_cache.borrow_mut();
+            // Both newly gathered and reused vertices create a content key.
+            if cache.len() >= 8 {
+                cache.clear();
+            }
+            cache.insert(wire_content_id, Arc::clone(vertices));
+        };
         {
             let cache = self.memos.sdf_text_cache.borrow();
             if let Some(verts) = cache.get(&wire_content_id) {
@@ -5405,9 +5503,7 @@ impl Scene {
                 }
             };
             if let Some(arc) = reuse {
-                self.memos.sdf_text_cache
-                    .borrow_mut()
-                    .insert(wire_content_id, arc.clone());
+                remember_content(&arc);
                 self.tessellation.last_sdf_text
                     .borrow_mut()
                     .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
@@ -5449,14 +5545,7 @@ impl Scene {
                 .collect()
         };
         let verts = Arc::new(out);
-        {
-            let mut cache = self.memos.sdf_text_cache.borrow_mut();
-            // Ids change on rebuild, so old keys die naturally; cap bounds churn.
-            if cache.len() > 8 {
-                cache.clear();
-            }
-            cache.insert(wire_content_id, verts.clone());
-        }
+        remember_content(&verts);
         {
             let mut last = self.tessellation.last_sdf_text.borrow_mut();
             if last.len() > 8 {
@@ -7856,10 +7945,11 @@ impl Scene {
         all_wires: &Arc<Vec<WireModel>>,
         view_content: u64,
     ) -> Option<ArenaBase> {
-        // The Block Editor's view draws the edited block, not the model: the
-        // model base under it showed model space in the editor once the
-        // drawing held an annotative object (#4704).
-        if inst.tile_idx.is_some() && self.block_edit.block_edit_block.is_some() {
+        // Model tiles already share the complete resident set. Block Editor
+        // tiles draw the edited block and must never borrow the model arena.
+        if inst.tile_idx.is_some()
+            && (self.session.current_layout == "Model" || self.block_edit.block_edit_block.is_some())
+        {
             return None;
         }
         // First: it rebuilds a dropped dependency index the hidden set needs.

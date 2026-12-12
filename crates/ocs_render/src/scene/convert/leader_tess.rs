@@ -102,7 +102,7 @@ impl LeaderTess for Leader {
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    points: vec![],
+                    points: vec![].into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],
@@ -283,7 +283,7 @@ impl LeaderTess for Leader {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                points,
+                points: points.into(),
                 points_low: points_low.into(),
                 snap_pts: vec![],
                 tangent_geoms: tangents,

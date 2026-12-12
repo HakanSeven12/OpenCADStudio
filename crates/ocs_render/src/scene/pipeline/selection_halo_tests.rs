@@ -65,7 +65,7 @@ fn render_halo_over(
     let line = WireModel {
         name: "line".into(),
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points: points.to_vec(),
+            points: points.to_vec().into(),
             ..crate::scene::WireGeom::default()
         }),
         ..Default::default()

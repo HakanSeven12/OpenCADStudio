@@ -1089,6 +1089,18 @@ pub fn emit_wire_native(
     color: [f32; 4],
     draw_depth: f32,
 ) -> (Vec<WireInstance>, WireConst) {
+    let mut instances = Vec::with_capacity(wire.points.len().saturating_sub(1));
+    let constants = append_wire_native(&mut instances, wire, wire_id, color, draw_depth);
+    (instances, constants)
+}
+
+fn append_wire_native(
+    instances: &mut Vec<WireInstance>,
+    wire: &WireModel,
+    wire_id: u32,
+    color: [f32; 4],
+    draw_depth: f32,
+) -> WireConst {
     let n = wire.points.len();
     let seg_count = n.saturating_sub(1);
     let has_pattern = wire.pattern_length > 1e-6 && seg_count > 0;
@@ -1129,7 +1141,7 @@ pub fn emit_wire_native(
         marker_normal_scale,
     };
     if seg_count == 0 {
-        return (Vec::new(), cst);
+        return cst;
     }
     let low = |i: usize| -> [f32; 3] { wire.points_low.get(i).unwrap_or([0.0; 3]) };
     let snorm = |v: f32| -> i16 { (v.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16 };
@@ -1143,7 +1155,6 @@ pub fn emit_wire_native(
     };
     // A constant-width band reuses the slot for its joint miters.
     let miters = band_miters(wire, marker_normal_scale);
-    let mut instances: Vec<WireInstance> = Vec::with_capacity(seg_count);
     for i in 0..seg_count {
         let a = wire.points[i];
         let b = wire.points[i + 1];
@@ -1173,7 +1184,7 @@ pub fn emit_wire_native(
             },
         });
     }
-    (instances, cst)
+    cst
 }
 
 /// Fast ASCII decimal parsing for handle IDs, avoiding standard library unicode/formatting overhead.
@@ -2437,24 +2448,28 @@ impl WireGpu {
                 .collect();
         };
         use crate::par::prelude::*;
-        let per: Vec<(Vec<WireInstance>, WireConst)> = wires
-            .par_iter()
+        const WIRES_PER_PACK: usize = 512;
+        let packs: Vec<_> = wires
+            .par_chunks(WIRES_PER_PACK)
             .enumerate()
-            .map(|(idx, &wire)| {
-                let depth = if mesh_edge {
-                    0.0
-                } else {
-                    wire_draw_depth(wire, depth_map)
-                };
-                emit_wire_native(wire, idx as u32, wire.color, depth)
+            .map(|(pack, wires)| {
+                let mut instances = Vec::with_capacity(wires.len());
+                let mut constants = Vec::with_capacity(wires.len());
+                for (index, &wire) in wires.iter().enumerate() {
+                    let depth = if mesh_edge { 0.0 } else { wire_draw_depth(wire, depth_map) };
+                    let wire_id = (pack * WIRES_PER_PACK + index) as u32;
+                    constants.push(append_wire_native(
+                        &mut instances, wire, wire_id, wire.color, depth,
+                    ));
+                }
+                (instances, constants)
             })
             .collect();
-        let mut instances: Vec<WireInstance> =
-            Vec::with_capacity(per.iter().map(|(items, _)| items.len()).sum());
-        let mut consts = Vec::with_capacity(per.len());
-        for (mut items, constant) in per {
-            instances.append(&mut items);
-            consts.push(constant);
+        let mut instances = Vec::with_capacity(packs.iter().map(|(items, _)| items.len()).sum());
+        let mut consts = Vec::with_capacity(wires.len());
+        for (items, constants) in packs {
+            instances.extend(items);
+            consts.extend(constants);
         }
         if instances.is_empty() {
             return Vec::new();

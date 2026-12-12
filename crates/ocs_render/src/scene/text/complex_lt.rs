@@ -509,7 +509,7 @@ fn apply_stretched(
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    points: pts,
+                    points: pts.into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],
@@ -565,7 +565,7 @@ fn apply_stretched(
             aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: Vec::new(),
+                points: Vec::new().into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

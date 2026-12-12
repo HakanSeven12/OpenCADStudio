@@ -5843,7 +5843,7 @@ mod ext_tests {
         snapper.grid_spacing = 1000.0;
         let wire = WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+                points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]].into(),
                 ..crate::scene::WireGeom::default()
             }),
             ..Default::default()
@@ -5992,7 +5992,7 @@ mod ext_tests {
         // midpoint and any extension foot are not.
         let wire = WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+                points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]].into(),
                 ..crate::scene::WireGeom::default()
             }),
             ..Default::default()
@@ -6600,7 +6600,7 @@ mod ext_tests {
                 points: vec![
                     [a[0] as f32, a[1] as f32, a[2] as f32],
                     [b[0] as f32, b[1] as f32, b[2] as f32],
-                ],
+                ].into(),
                 points_low: Default::default(),
                 ..crate::scene::WireGeom::default()
             }),
@@ -6950,7 +6950,7 @@ mod ext_tests {
             .collect();
         let line = WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: points.to_vec(),
+                points: points.to_vec().into(),
                 points_low: low.into(),
                 tangent_geoms: vec![TangentGeom::Line {
                     p1: points[0],
@@ -6990,7 +6990,7 @@ mod ext_tests {
         let line = WireModel {
             aabb: [0.0, 0.0, 100.0, 100.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]],
+                points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]].into(),
                 key_vertices: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]],
                 tangent_geoms: vec![TangentGeom::Line {
                     p1: [0.0, 0.0, 0.0],
@@ -7060,7 +7060,7 @@ mod ext_tests {
         let line = WireModel {
             aabb: [0.0, 0.0, 100.0, 100.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]],
+                points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]].into(),
                 key_vertices: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]],
                 ..crate::scene::WireGeom::default()
             }),
@@ -7116,7 +7116,7 @@ mod ext_tests {
         let line = WireModel {
             aabb: [0.0, 0.0, 10.0, 10.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 0.0, 0.0], [10.0, 10.0, 0.0]],
+                points: vec![[0.0, 0.0, 0.0], [10.0, 10.0, 0.0]].into(),
                 key_vertices: vec![[0.0, 0.0, 0.0], [10.0, 10.0, 0.0]],
                 ..crate::scene::WireGeom::default()
             }),
@@ -7159,7 +7159,7 @@ mod ext_tests {
         let line1 = WireModel {
             aabb: [0.0, 0.0, 100.0, 100.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]],
+                points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]].into(),
                 key_vertices: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]],
                 ..crate::scene::WireGeom::default()
             }),
@@ -7168,7 +7168,7 @@ mod ext_tests {
         let line2 = WireModel {
             aabb: [0.0, 0.0, 100.0, 100.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 100.0, 0.0], [100.0, 0.0, 0.0]],
+                points: vec![[0.0, 100.0, 0.0], [100.0, 0.0, 0.0]].into(),
                 key_vertices: vec![[0.0, 100.0, 0.0], [100.0, 0.0, 0.0]],
                 ..crate::scene::WireGeom::default()
             }),
@@ -7231,7 +7231,7 @@ mod ext_tests {
                     p1[1].max(p2[1]),
                 ],
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    points: vec![p1, p2],
+                    points: vec![p1, p2].into(),
                     key_vertices: vec![p1_f64, p2_f64],
                     ..crate::scene::WireGeom::default()
                 }),
@@ -8045,7 +8045,7 @@ mod ext_tests {
         let line = WireModel {
             aabb: [47.0, -30.0, 47.0, 0.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[47.0, -30.0, 0.0], [47.0, 0.0, 0.0]],
+                points: vec![[47.0, -30.0, 0.0], [47.0, 0.0, 0.0]].into(),
                 ..crate::scene::WireGeom::default()
             }),
             ..Default::default()
@@ -8158,7 +8158,7 @@ mod ext_tests {
         let ellipse_arc = WireModel {
             aabb: [-100.0, -50.0, 100.0, 50.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points,
+                points: points.into(),
                 tangent_geoms: vec![TangentGeom::PlanarEllipse {
                     center,
                     major_axis,

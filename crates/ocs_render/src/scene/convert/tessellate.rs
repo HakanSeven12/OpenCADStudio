@@ -613,7 +613,7 @@ fn split_mixed_polyline(
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    points,
+                    points: points.into(),
                     points_low: points_low.into(),
                     snap_pts: Vec::new(),
                     tangent_geoms: vec![tg.clone()],
@@ -755,7 +755,7 @@ fn split_mixed_polyline(
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                points: line_pts,
+                points: line_pts.into(),
                 points_low: line_pts_low.into(),
                 snap_pts,
                 tangent_geoms: straight_tangents,
@@ -965,7 +965,7 @@ fn point_cloud_wires(
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-            points,
+            points: points.into(),
             points_low: points_low.into(),
             snap_pts: rendered.snap_pts,
             tangent_geoms: rendered.tangent_geoms,
@@ -1016,7 +1016,7 @@ pub fn shift_wire_to_world(w: &mut WireModel, origin: [f64; 3]) {
             hi.push(h);
             lo.push(l);
         }
-        w.points = hi;
+        w.points = hi.into();
         w.points_low = lo.into();
     }
     if !w.text_verts.is_empty() {
@@ -1259,7 +1259,7 @@ fn tessellate_wires(
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: Vec::new(),
+                        points: Vec::new().into(),
                         points_low: Default::default(),
                         snap_pts: Vec::new(),
                         tangent_geoms: Vec::new(),
@@ -1326,7 +1326,7 @@ fn tessellate_wires(
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: false,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: pts,
+                        points: pts.into(),
                         points_low: pts_low.into(),
                         snap_pts: Vec::new(),
                         tangent_geoms: Vec::new(),
@@ -1828,7 +1828,7 @@ fn tessellate_wires(
                                         aabb: WireModel::UNBOUNDED_AABB,
                                         plinegen: true,
                                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                            points: vec![],
+                                            points: vec![].into(),
                                             points_low: Default::default(),
                                             snap_pts: vec![],
                                             tangent_geoms: vec![],
@@ -1884,7 +1884,7 @@ fn tessellate_wires(
                                         aabb: WireModel::UNBOUNDED_AABB,
                                         plinegen: true,
                                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                            points: fp,
+                                            points: fp.into(),
                                             points_low: fpl.into(),
                                             snap_pts: vec![],
                                             tangent_geoms: vec![],
@@ -1943,7 +1943,7 @@ fn tessellate_wires(
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
                             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                points: pts,
+                                points: pts.into(),
                                 points_low: low.into(),
                                 snap_pts: Vec::new(),
                                 tangent_geoms: Vec::new(),
@@ -1990,7 +1990,7 @@ fn tessellate_wires(
                         aabb: text_aabb,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: Vec::new(),
+                            points: Vec::new().into(),
                             points_low: Default::default(),
                             snap_pts,
                             tangent_geoms: te.tangent_geoms,
@@ -2063,7 +2063,7 @@ fn tessellate_wires(
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
                             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                points: bin.pts,
+                                points: bin.pts.into(),
                                 points_low: bin.pts_low.into(),
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
@@ -2111,7 +2111,7 @@ fn tessellate_wires(
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
                             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                points: Vec::new(),
+                                points: Vec::new().into(),
                                 points_low: Default::default(),
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
@@ -2163,7 +2163,7 @@ fn tessellate_wires(
                         aabb: text_aabb,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: Vec::new(),
+                            points: Vec::new().into(),
                             points_low: Default::default(),
                             snap_pts: Vec::new(),
                             tangent_geoms: Vec::new(),
@@ -2203,7 +2203,7 @@ fn tessellate_wires(
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: Vec::new(),
+                            points: Vec::new().into(),
                             points_low: Default::default(),
                             snap_pts,
                             tangent_geoms: te.tangent_geoms,
@@ -2271,7 +2271,7 @@ fn tessellate_wires(
                                     [f32::NAN; 3],
                                     [x, y - s, z],
                                     [x, y + s, z],
-                                ],
+                                ].into(),
                                 // All four cross points share the Point's residual
                                 // (the cross arms are tiny, < 0.1 m, so the low
                                 // component of the centre is also the right one
@@ -2432,7 +2432,7 @@ fn tessellate_wires(
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
                             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                points: local_pts,
+                                points: local_pts.into(),
                                 points_low: local_pts_low.into(),
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
@@ -2481,7 +2481,7 @@ fn tessellate_wires(
                         snap_only: false,
                         plot_visible: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: Vec::new(),
+                            points: Vec::new().into(),
                             points_low: Default::default(),
                             snap_pts: snap,
                             tangent_geoms: tangents,
@@ -2528,7 +2528,7 @@ fn tessellate_wires(
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: Vec::new(),
+                            points: Vec::new().into(),
                             points_low: Default::default(),
                             snap_pts,
                             tangent_geoms: te.tangent_geoms,
@@ -2582,7 +2582,7 @@ fn tessellate_wires(
                     plinegen,
                     aabb: WireModel::UNBOUNDED_AABB,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: local_pts,
+                        points: local_pts.into(),
                         points_low: local_pts_low.into(),
                         snap_pts: te.snap_pts,
                         tangent_geoms: te.tangent_geoms,
@@ -2608,7 +2608,7 @@ fn tessellate_wires(
                             wires.push(WireModel {
                                 plinegen: true,
                                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                                    points: base.points[start..end].to_vec(),
+                                    points: base.points[start..end].to_vec().into(),
                                     points_low: base
                                         .points_low
                                         .iter()
@@ -2636,7 +2636,7 @@ fn tessellate_wires(
                         pattern_length: 0.0,
                         pattern: [0.0; 8],
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: solid_pts,
+                            points: solid_pts.into(),
                             points_low: solid_pts_low.into(),
                             snap_pts: base.snap_pts.clone(),
                             tangent_geoms: base.tangent_geoms.clone(),
@@ -2735,7 +2735,7 @@ fn tessellate_wires(
                     plinegen: false,
                     aabb: WireModel::UNBOUNDED_AABB,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: local_pts,
+                        points: local_pts.into(),
                         points_low: local_pts_low.into(),
                         snap_pts,
                         tangent_geoms: te.tangent_geoms,
@@ -2814,7 +2814,7 @@ fn tessellate_wires(
                     plinegen: true,
                     aabb: WireModel::UNBOUNDED_AABB,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: local_pts,
+                        points: local_pts.into(),
                         points_low: local_pts_low.into(),
                         snap_pts,
                         tangent_geoms: te.tangent_geoms,
@@ -2902,7 +2902,7 @@ fn tessellate_wires(
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-            points,
+            points: points.into(),
             points_low: points_low.into(),
             snap_pts,
             tangent_geoms,

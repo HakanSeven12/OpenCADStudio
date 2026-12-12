@@ -95,7 +95,7 @@ impl CadCommand for PlotWindowCommand {
                     [c2.x, c2.y, pt.z],
                     [c2.x, c2.y, pt.z],
                     [p1.x, p1.y, p1.z],
-                ],
+                ].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

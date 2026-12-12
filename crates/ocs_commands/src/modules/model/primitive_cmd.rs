@@ -3737,7 +3737,7 @@ fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

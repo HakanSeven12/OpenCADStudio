@@ -1429,7 +1429,7 @@ fn tessellate_entity_inner(
             aabb: [x0 as f32, y0 as f32, x1 as f32, y1 as f32],
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points,
+                points: points.into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
@@ -1690,7 +1690,7 @@ fn tessellate_entity_inner(
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![],
+                points: vec![].into(),
                 points_low: Default::default(),
                 snap_pts: vec![(ip, model::wire_model::SnapHint::Insertion)],
                 tangent_geoms: vec![],
@@ -2148,7 +2148,7 @@ fn lod_stub_wire(
             // flatten to z=0 and pop in front of objects that sit at a
             // different elevation. 2D entities (text fallbacks) pass
             // z_min = z_max = 0 to keep the historical behaviour.
-            points: vec![[ax, ay, z_min], [bx, by, z_max]],
+            points: vec![[ax, ay, z_min], [bx, by, z_max]].into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],
@@ -2236,7 +2236,7 @@ fn lod_stub_wire_3d(
         aabb,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

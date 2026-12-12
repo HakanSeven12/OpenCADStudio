@@ -330,7 +330,7 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

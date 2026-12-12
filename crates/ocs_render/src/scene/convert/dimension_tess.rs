@@ -563,7 +563,7 @@ pub fn tessellate_dimension_inner(
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: ext1,
+                        points: ext1.into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -596,7 +596,7 @@ pub fn tessellate_dimension_inner(
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: ext2,
+                        points: ext2.into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -629,7 +629,7 @@ pub fn tessellate_dimension_inner(
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    points: geom.ext_lines,
+                    points: geom.ext_lines.into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],
@@ -663,7 +663,7 @@ pub fn tessellate_dimension_inner(
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-            points: geom.dim_lines,
+            points: geom.dim_lines.into(),
             points_low: Default::default(),
             snap_pts,
             tangent_geoms: vec![],
@@ -686,7 +686,7 @@ pub fn tessellate_dimension_inner(
     if !geom.arrow_lines.is_empty() {
         if let Some(line) = wires.last() {
             let mut arrows = line.clone();
-            arrows.points = std::mem::take(&mut geom.arrow_lines);
+            arrows.points = std::mem::take(&mut geom.arrow_lines).into();
             arrows.pattern_length = 0.0;
             arrows.pattern = [0.0; 8];
             if let Some(extras) = arrows.geom_mut().extras.as_deref_mut() {
@@ -740,7 +740,7 @@ pub fn tessellate_dimension_inner(
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                points,
+                points: points.into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
@@ -795,7 +795,7 @@ pub fn tessellate_dimension_inner(
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: vec![],
+                        points: vec![].into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -853,7 +853,7 @@ pub fn tessellate_dimension_inner(
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    points: vec![p1, p2, p2, p3, p3, p4, p4, p1],
+                    points: vec![p1, p2, p2, p3, p3, p4, p4, p1].into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],

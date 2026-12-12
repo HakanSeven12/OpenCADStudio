@@ -714,6 +714,130 @@ pub enum DashClosure {
     Polyline { start: u32 },
 }
 
+type WirePoint = [f32; 3];
+
+/// Immutable resident points can borrow a range of a batch. Editing a wire
+/// detaches only its own range, so other wires and selection snapshots keep
+/// seeing their original coordinates.
+#[derive(Clone, Debug)]
+pub struct WirePoints(PointStorage);
+
+#[derive(Clone, Debug)]
+enum PointStorage {
+    Owned(Vec<WirePoint>),
+    Shared {
+        points: std::sync::Arc<Vec<WirePoint>>,
+        range: std::ops::Range<u32>,
+    },
+}
+
+impl Default for WirePoints {
+    fn default() -> Self {
+        Vec::new().into()
+    }
+}
+
+impl From<Vec<WirePoint>> for WirePoints {
+    fn from(points: Vec<WirePoint>) -> Self {
+        Self(PointStorage::Owned(points))
+    }
+}
+
+impl FromIterator<WirePoint> for WirePoints {
+    fn from_iter<T: IntoIterator<Item = WirePoint>>(points: T) -> Self {
+        points.into_iter().collect::<Vec<_>>().into()
+    }
+}
+
+impl WirePoints {
+    pub fn as_slice(&self) -> &[WirePoint] {
+        self
+    }
+
+    pub fn into_vec(self) -> Vec<WirePoint> {
+        match self.0 {
+            PointStorage::Owned(points) => points,
+            PointStorage::Shared { points, range } => points[range.start as usize..range.end as usize].to_vec(),
+        }
+    }
+
+    fn owned_mut(&mut self) -> &mut Vec<WirePoint> {
+        if matches!(self.0, PointStorage::Shared { .. }) {
+            self.0 = PointStorage::Owned(self.to_vec());
+        }
+        match &mut self.0 {
+            PointStorage::Owned(points) => points,
+            PointStorage::Shared { .. } => unreachable!("detached above"),
+        }
+    }
+
+    pub fn push(&mut self, point: WirePoint) {
+        self.owned_mut().push(point);
+    }
+
+    pub fn clear(&mut self) {
+        match &mut self.0 {
+            PointStorage::Owned(points) => points.clear(),
+            PointStorage::Shared { .. } => *self = Self::default(),
+        }
+    }
+
+    fn retained_bytes(&self) -> usize {
+        let count = match &self.0 {
+            PointStorage::Owned(points) => points.capacity(),
+            PointStorage::Shared { range, .. } => (range.end - range.start) as usize,
+        };
+        count * std::mem::size_of::<WirePoint>()
+    }
+}
+
+impl AsRef<[WirePoint]> for WirePoints {
+    fn as_ref(&self) -> &[WirePoint] {
+        self
+    }
+}
+
+impl<T: AsRef<[WirePoint]>> PartialEq<T> for WirePoints {
+    fn eq(&self, other: &T) -> bool {
+        self.as_slice() == other.as_ref()
+    }
+}
+
+impl std::ops::Deref for WirePoints {
+    type Target = [WirePoint];
+
+    fn deref(&self) -> &Self::Target {
+        match &self.0 {
+            PointStorage::Owned(points) => points,
+            PointStorage::Shared { points, range } => &points[range.start as usize..range.end as usize],
+        }
+    }
+}
+
+impl std::ops::DerefMut for WirePoints {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.owned_mut()
+    }
+}
+
+impl<'a> IntoIterator for &'a WirePoints {
+    type Item = &'a WirePoint;
+    type IntoIter = std::slice::Iter<'a, WirePoint>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut WirePoints {
+    type Item = &'a mut WirePoint;
+    type IntoIter = std::slice::IterMut<'a, WirePoint>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
 /// The geometry a wire carries but rarely changes: point strips, snap aids,
 /// filled surfaces and glyph quads a tessellation produced. Held behind one
 /// `Arc` so a wire clone shares it and a write to one wire copies it first --
@@ -724,7 +848,7 @@ pub struct WireGeom {
     /// Ordered world-space positions forming a strip of quads. Each entry is
     /// the "high" half of a double-single f32 pair; [`points_low`] carries the
     /// matching residual so the shader can reconstruct the f64 source.
-    pub points: Vec<[f32; 3]>,
+    pub points: WirePoints,
     /// Low-bit residual paired index-for-index with [`points`]. Empty means
     /// "all-zero residual" (interactive draw / preview wires whose coordinates
     /// don't need sub-f32 precision). Tessellation from CAD f64 fills it.
@@ -1143,6 +1267,44 @@ impl WireModel {
             + self.geom.estimated_bytes()
     }
 
+    /// Pool short resident line and polyline paths without touching residuals
+    /// or full-precision snap vertices. Small batches bound the bytes retained
+    /// by a surviving range after edits or erases.
+    pub fn pack_resident_points(wires: &mut [Self]) {
+        for batch in wires.chunks_mut(256) {
+            fn eligible(wire: &mut WireModel) -> Option<&mut WireGeom> {
+                std::sync::Arc::get_mut(&mut wire.geom)
+                    .filter(|geom| matches!(geom.points.0, PointStorage::Owned(_)))
+                    .filter(|geom| (2..=32).contains(&geom.points.len()))
+            }
+            let mut length = 0;
+            let mut count = 0;
+            for wire in batch.iter_mut() {
+                if let Some(geom) = eligible(wire) {
+                    length += geom.points.len();
+                    count += 1;
+                }
+            }
+            if count < 2 {
+                continue;
+            }
+            let mut points = Vec::with_capacity(length);
+            for geom in batch.iter_mut().filter_map(eligible) {
+                points.extend_from_slice(&geom.points);
+            }
+            let points = std::sync::Arc::new(points);
+            let mut start = 0;
+            for geom in batch.iter_mut().filter_map(eligible) {
+                let end = start + geom.points.len() as u32;
+                geom.points = WirePoints(PointStorage::Shared {
+                    points: std::sync::Arc::clone(&points),
+                    range: start..end,
+                });
+                start = end;
+            }
+        }
+    }
+
     pub fn compact_resident_geometry(&mut self) {
         if let Some(geom) = std::sync::Arc::get_mut(&mut self.geom) {
             geom.points_low.compact_planar();
@@ -1304,7 +1466,7 @@ impl WireModel {
             color,
             selected,
             geom: std::sync::Arc::new(WireGeom {
-                points,
+                points: points.into(),
                 ..WireGeom::default()
             }),
             ..Self::default()
@@ -1667,7 +1829,7 @@ impl WireModel {
             points.push(high.to_array());
             low.push((p - high.as_dvec3()).as_vec3().to_array());
         }
-        self.points = points;
+        self.points = points.into();
         self.points_low = low.into();
     }
 
@@ -1901,7 +2063,7 @@ impl WireGeom {
                         .as_ref()
                         .map_or(0, String::capacity)
             })
-            + bytes(&self.points)
+            + self.points.retained_bytes()
             + self.points_low.allocated_bytes()
             + bytes(&self.snap_pts)
             + bytes(&self.tangent_geoms)
@@ -2300,3 +2462,30 @@ mod tests {
 
 /// Packed 0xRRGGBB of the hover highlight colour; `u32::MAX` = the default.
 static HOVER_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+#[cfg(test)]
+mod packed_point_tests {
+    use super::*;
+
+    #[test]
+    fn resident_points_share_storage_and_detach_on_edit() {
+        let points = vec![[1_000_000.125, 0.0, 0.0], [1_000_002.5, 1.0, 0.0]];
+        let mut wires = [
+            WireModel::solid_f64("1".into(), points.clone(), WireModel::WHITE, false),
+            WireModel::solid_f64("2".into(), points, WireModel::WHITE, false),
+        ];
+        let original = wires[0].point_world(0, 1.0);
+        WireModel::pack_resident_points(&mut wires);
+        let (PointStorage::Shared { points: first, .. }, PointStorage::Shared { points: second, .. }) =
+            (&wires[0].points.0, &wires[1].points.0)
+        else {
+            panic!("both point ranges should be packed");
+        };
+        assert!(std::sync::Arc::ptr_eq(first, second));
+        assert_eq!(wires[0].point_world(0, 1.0), original);
+        let snapshot = wires[0].clone();
+        wires[0].points[0][0] += 10.0;
+        assert_eq!(wires[1].point_world(0, 1.0), original);
+        assert_eq!(snapshot.point_world(0, 1.0), original);
+    }
+}

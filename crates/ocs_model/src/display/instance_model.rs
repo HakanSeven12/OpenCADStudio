@@ -497,7 +497,7 @@ mod nested_stub_perf_tests {
         let mut leaf = WireModel::default();
         leaf.name = "original".to_string().into();
         leaf.aabb = [0.0, 0.0, 1.0, 1.0];
-        leaf.points = vec![[0.5, 0.5, 0.0]];
+        leaf.points = vec![[0.5, 0.5, 0.0]].into();
         leaf.key_vertices = vec![[0.5, 0.5, 0.0]];
         leaf.depth_override = Some(4.0);
         leaf.render_instance = Some(Box::new(RenderInstance {

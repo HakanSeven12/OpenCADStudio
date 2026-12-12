@@ -427,7 +427,7 @@ impl Scene {
                     v.color = super::viewport_color::projected_color([tr, tg, tb, ta], plot);
                 }
                 let mut out = wire.clone();
-                out.points = clipped;
+                out.points = clipped.into();
                 // A wide polyline's band width is a geometric width in model
                 // units; the points were just projected into paper units, so
                 // the band (and any per-point taper) must follow the same

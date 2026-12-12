@@ -822,6 +822,27 @@ impl OpenCADStudio {
         crate::plugin::v4_support::publish_document_opened(self.tabs[i].id);
     }
 
+    fn trim_inactive_drawing_views(&mut self, previous: Option<u64>) {
+        let active_bytes = self.tabs.get(self.active_tab)
+            .map_or(0, |tab| tab.scene.retained_view_bytes());
+        let mut remaining = crate::scene::IDLE_CPU_VIEW_BUDGET.saturating_sub(active_bytes);
+        // Keep the view just left first. Other inactive tabs share what's
+        // left of the allowance rather than each having a full allowance.
+        let active = self.active_tab;
+        let mut inactive: Vec<_> = self.tabs.iter_mut().enumerate()
+            .filter(|(index, tab)| *index != active && !tab.is_start)
+            .collect();
+        inactive.sort_by_key(|(_, tab)| Some(tab.id) != previous);
+        for (_, tab) in inactive {
+            let bytes = tab.scene.retained_view_bytes();
+            if bytes > remaining {
+                tab.scene.discard_idle_view_caches();
+            } else {
+                remaining -= bytes;
+            }
+        }
+    }
+
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         crate::sys::startup_times::update_tick();
         // Whatever makes another document active (switching, opening,
@@ -940,6 +961,7 @@ impl OpenCADStudio {
         }
         if self.tabs.get(self.active_tab).map(|tab| tab.id) != before {
             self.sync_underlay_tab();
+            self.trim_inactive_drawing_views(before);
         }
         if !pointer_motion {
             self.sync_frame_dropdown();

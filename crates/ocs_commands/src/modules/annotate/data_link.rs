@@ -171,7 +171,7 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: Vec::new(),
             tangent_geoms: Vec::new(),

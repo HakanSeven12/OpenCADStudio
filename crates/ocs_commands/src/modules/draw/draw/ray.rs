@@ -114,7 +114,7 @@ impl CadCommand for RayCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[base.x, base.y, base.z], [far.x, far.y, far.z]],
+                points: vec![[base.x, base.y, base.z], [far.x, far.y, far.z]].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
@@ -444,7 +444,7 @@ impl CadCommand for XLineCommand {
                 points: vec![
                     [far_neg.x, far_neg.y, far_neg.z],
                     [far_pos.x, far_pos.y, far_pos.z],
-                ],
+                ].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

@@ -511,7 +511,7 @@ impl MultiLeaderFrameTess for MultiLeader {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                points,
+                points: points.into(),
                 points_low: Default::default(),
                 snap_pts,
                 tangent_geoms: tangents,
@@ -1035,7 +1035,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: deco_pts,
+                            points: deco_pts.into(),
                             points_low: Default::default(),
                             snap_pts: vec![(
                                 glam::DVec3::new(local_ins_x as f64, local_ins_y as f64, z as f64),
@@ -1071,7 +1071,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         line_weight_px,
                         aabb,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points,
+                            points: points.into(),
                             extras: crate::display::wire_model::WireExtras {
                                 strokes_by_layer: by_layer,
                                 fill_tris,
@@ -1172,7 +1172,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: pts,
+                        points: pts.into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -1267,7 +1267,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: vec![],
+                            points: vec![].into(),
                             points_low: Default::default(),
                             snap_pts: vec![],
                             tangent_geoms: vec![],
@@ -1313,7 +1313,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: frame_points,
+                            points: frame_points.into(),
                             points_low: Default::default(),
                             snap_pts: vec![],
                             tangent_geoms: vec![],

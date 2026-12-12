@@ -6164,6 +6164,11 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
+            if self.tessellation.transient_prune_floor.get() == 0
+                && self.retained_view_bytes() > resident_wires::IDLE_CPU_VIEW_BUDGET
+            {
+                self.discard_idle_view_caches();
+            }
             self.session.persist_current_layout_state();
             self.session.current_layout = name;
             self.load_current_layout_state();
@@ -7425,6 +7430,7 @@ impl Scene {
 }
 
 mod resident_wires;
+pub use resident_wires::IDLE_CPU_VIEW_BUDGET;
 
 /// What [`Scene::tessellation_context`] resolves: the background colour, the
 /// annotation scale and its handle, the block cache, and whether the layout
@@ -11961,7 +11967,7 @@ impl Scene {
                 bounds,
                 category,
             ),
-            None => index.query_screen(wires, screen_rect, view_rot, eye, bounds),
+            None => index.query_pick_screen(wires, screen_rect, view_rot, eye, bounds),
         };
         if let Some((base_epoch, base, changes)) = self.full_space_interaction_overlay(&wires) {
             let perf = crate::perf::enabled();

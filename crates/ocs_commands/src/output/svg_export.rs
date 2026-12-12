@@ -2402,7 +2402,7 @@ mod tests {
     #[test]
     fn wire_plot_clip_emits_evenodd_clip_path() {
         let mut wire = WireModel::default();
-        wire.points = vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]];
+        wire.points = vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]].into();
         wire.color = [0.0, 0.0, 0.0, 1.0];
         wire.plot_clip = Some(std::sync::Arc::from(
             [[10.0, 10.0], [90.0, 10.0], [50.0, 90.0]].as_slice(),

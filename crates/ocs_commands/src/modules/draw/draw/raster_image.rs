@@ -244,7 +244,7 @@ impl CadCommand for ImageCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![p0, p1, p2, p3, p0],
+                points: vec![p0, p1, p2, p3, p0].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

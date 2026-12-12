@@ -449,7 +449,7 @@ fn preview_wire(pts: &[Vec3], arrow_size: f32) -> WireModel {
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

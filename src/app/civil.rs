@@ -882,6 +882,63 @@ impl OpenCADStudio {
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Profile {} created.", profile).into_owned()
             }
+            "SURFACETIE" => {
+                use crate::scene::surface_tie::{self as tie, Corners, Missing, TieLink, TieSettings, TieSide};
+                let base = req.objects[0].first().copied().ok_or_else(|| crate::t!("Select a base string.").into_owned())?;
+                let target = req.objects[1].first().copied().ok_or_else(|| crate::t!("Select a TIN surface.").into_owned())?;
+                let slope = |key: &str, default: &str| tie::parse_slope(req.text(key).unwrap_or(default)).ok_or_else(|| crate::t!("A slope is 1 in x, x:1 or a percentage.").into_owned());
+                let (cut_grade, fill_grade) = (slope("cut", "1 in 2")?, slope("fill", "1 in 4")?);
+                let (interval, max_distance) = (req.value("interval", 1.0), req.value("max_distance", 50.0));
+                if !(interval > 0.0 && interval.is_finite() && max_distance > 0.0 && max_distance.is_finite()) {
+                    return Err(crate::t!("The interval and the longest batter must be more than 0.").into_owned());
+                }
+                let chainage = |key: &str| match req.text(key).map(str::trim) {
+                    None | Some(".") => Ok(None),
+                    Some(text) => crate::entities::common::parse_typed_length(text).filter(|v| v.is_finite()).map(Some).ok_or_else(|| crate::t!("A chainage is a number, or . for the end of the string.").into_owned()),
+                };
+                let (start, stop) = (chainage("start")?, chainage("stop")?);
+                if matches!((start, stop), (Some(a), Some(b)) if b < a) {
+                    return Err(crate::t!("The end chainage is before the start chainage.").into_owned());
+                }
+                let side = match req.text("side") {
+                    Some("Left") => TieSide::Left,
+                    Some("Both") => TieSide::Both,
+                    _ => TieSide::Right,
+                };
+                let corners = if req.text("corners") == Some("Square") { Corners::Square } else { Corners::Round };
+                let yes = |key: &str| req.text(key) == Some("Yes");
+                let settings = TieSettings { side, cut_grade, fill_grade, interval, corners, start, stop, max_distance, batter_lines: yes("lines") };
+                let link = TieLink { base, target, alignment: req.objects[2].first().copied(), surface: None, settings };
+                let layer = self.tabs[i].active_layer.clone();
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let (h, report) = tie::create(doc, link, &layer, yes("surface"))?;
+                changes.push((h, ChangeKind::Added));
+                let mut message = crate::tf!("Surface tie: {} batter(s), {} daylight string(s).", report.stations, report.strings).into_owned();
+                if !report.missing.is_empty() {
+                    let why = |m: Missing| match m {
+                        Missing::OffSurface => crate::t!("off the surface"),
+                        Missing::NotReached => crate::t!("not reached"),
+                        Missing::InGap => crate::t!("in a gap"),
+                    };
+                    let mut listed: Vec<String> = report.missing.iter().take(20).map(|m| format!("{} ({})", crate::entities::common::format_length(m.chainage), why(m.why))).collect();
+                    if report.missing.len() > 20 {
+                        listed.push("...".into());
+                    }
+                    message.push(' ');
+                    message.push_str(&crate::tf!("No daylight at {} station(s): {}.", report.missing.len(), listed.join(", ")));
+                }
+                if report.trimmed > 0 {
+                    message.push(' ');
+                    message.push_str(&crate::tf!("{} batter(s) cut off at inside corners.", report.trimmed));
+                }
+                if let Some(surface) = report.surface {
+                    changes.push((surface, ChangeKind::Added));
+                    message.push(' ');
+                    message.push_str(&crate::t!("The batters' TIN surface is made too."));
+                }
+                message
+            }
             "CREATESURFACEPROFILE" => {
                 let alignment = *req.objects[0].first().ok_or("no alignment")?;
                 let surface = *req.objects[1].first().ok_or_else(|| crate::t!("Select a TIN surface.").into_owned())?;

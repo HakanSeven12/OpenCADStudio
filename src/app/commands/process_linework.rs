@@ -16,6 +16,14 @@
 //!   database and stop when it has none; a line a survey figure or feature
 //!   line cannot be is drawn as a 3D polyline, with a warning at its first
 //!   point.
+//!
+//! The code table's optional columns draw the codes (#4698): lines take
+//! their code's linetype, linetype scale and colour; each shot left as a
+//! point gets its code's symbol, a block inserted at the point on the
+//! code's layer at the symbol size (paper millimetres) times the
+//! annotation scale. A block or linetype the drawing lacks is copied from
+//! the table's library drawing, as DesignCenter copies it; one the
+//! library lacks too is left out with a warning.
 
 use document::classes::civil as c3d;
 use document::types::Vector3;
@@ -23,7 +31,9 @@ use document::{EntityType, Handle};
 use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::civil::linework::{self, CodeTable, Figure, Line, Output, Shot, Warning};
+use crate::modules::civil::linework::{
+    self, CodeTable, Colour, Figure, Line, Output, Shot, Style, Warning,
+};
 
 /// The example code table in `assets/`, used until the user picks one.
 pub const EXAMPLE_TABLE: &str = include_str!("../../../assets/linework/linework_codes_example.csv");
@@ -151,6 +161,202 @@ fn put_on_layer(doc: &mut document::Document, h: Handle, layer: &str) {
         x.common.layer = layer.to_string();
         x.common.layer_handle = layer_handle;
     }
+}
+
+/// The drawing colour of a table colour.
+fn colour(c: Colour) -> document::types::Color {
+    use document::types::Color as C;
+    match c {
+        Colour::ByLayer => C::ByLayer,
+        Colour::ByBlock => C::ByBlock,
+        Colour::Index(n) => C::Index(n),
+        Colour::Rgb(r, g, b) => C::Rgb { r, g, b },
+    }
+}
+
+/// Linetypes every drawing has, never looked for in a library.
+fn fixed_linetype(name: &str) -> bool {
+    ["BYLAYER", "BYBLOCK", "CONTINUOUS"]
+        .iter()
+        .any(|f| name.eq_ignore_ascii_case(f))
+}
+
+/// The style of a line put on entity `h`: its linetype when the drawing
+/// has it, its linetype scale and colour.
+fn style_entity(doc: &mut document::Document, h: Handle, style: &Style) {
+    let linetype = (!style.linetype.is_empty())
+        .then(|| {
+            if fixed_linetype(&style.linetype) {
+                Some(style.linetype.clone())
+            } else {
+                doc.line_types.get(&style.linetype).map(|l| l.name.clone())
+            }
+        })
+        .flatten();
+    let Some(entity) = doc.get_entity_mut(h) else {
+        return;
+    };
+    let common = entity.common_mut();
+    if let Some(name) = linetype {
+        common.linetype = name;
+        common.linetype_handle = None;
+    }
+    if let Some(scale) = style.ltscale {
+        common.linetype_scale = scale;
+    }
+    if let Some(c) = style.colour {
+        common.color = colour(c);
+    }
+}
+
+/// A block (`true`) or linetype the drawing lacks, by name, with the first
+/// point that needs it.
+type Need = (bool, String, u32);
+
+/// The blocks and linetypes `work` draws with that the drawing lacks, each
+/// with the first point that needs it.
+fn missing_names(doc: &document::Document, work: &linework::Linework) -> Vec<Need> {
+    let mut out: Vec<Need> = Vec::new();
+    let mut need = |block: bool, name: &str, point: u32| {
+        let have = if block {
+            doc.block_records.contains(name)
+        } else {
+            fixed_linetype(name) || doc.line_types.contains(name)
+        };
+        if !have
+            && !out
+                .iter()
+                .any(|(b, n, _)| *b == block && n.eq_ignore_ascii_case(name))
+        {
+            out.push((block, name.to_string(), point));
+        }
+    };
+    for line in &work.lines {
+        if !line.style.linetype.is_empty() {
+            need(
+                false,
+                &line.style.linetype,
+                line.points.first().copied().unwrap_or(0),
+            );
+        }
+    }
+    for p in &work.points {
+        if !p.style.symbol.is_empty() {
+            need(true, &p.style.symbol, p.number);
+        }
+    }
+    out
+}
+
+/// Copies `names` (blocks and linetypes, with what they need: nested
+/// blocks, layers, the text styles and shape files of complex linetypes)
+/// from the library drawing at `library` into `doc`, as DesignCenter adds
+/// them. A shape file the drawing would not find next to itself is pointed
+/// at the one beside the library. A linetype the library lacks comes from
+/// the program's linetype catalog when that has it (`DASHED`, `FENCELINE1`
+/// …). A warning for each name it could not copy.
+fn copy_from_library(
+    doc: &mut document::Document,
+    library: Option<&std::path::Path>,
+    names: &[Need],
+) -> (Vec<Warning>, bool) {
+    let mut warnings = Vec::new();
+    let missing =
+        |doc: &mut document::Document, names: &[&Need], why: &str, warnings: &mut Vec<Warning>| {
+            for (block, name, point) in names {
+                if !*block && crate::catalog::linetypes::ensure_catalog_linetype(doc, name) {
+                    continue;
+                }
+                let what = if *block { "block" } else { "linetype" };
+                warnings.push(Warning {
+                    point: *point,
+                    message: format!("{what} {name} {why}; left out"),
+                });
+            }
+        };
+    let all: Vec<&Need> = names.iter().collect();
+    let Some(path) = library else {
+        missing(
+            doc,
+            &all,
+            "is not in the drawing and the code table names no library",
+            &mut warnings,
+        );
+        return (warnings, false);
+    };
+    let source = match crate::io::load_file(path) {
+        Ok(source) => source,
+        Err(e) => {
+            missing(
+                doc,
+                &all,
+                &format!(
+                    "is not in the drawing and the library {} cannot be read ({e})",
+                    path.display()
+                ),
+                &mut warnings,
+            );
+            return (warnings, false);
+        }
+    };
+    let (found, absent): (Vec<&Need>, Vec<&Need>) =
+        all.into_iter().partition(|(block, name, _)| {
+            if *block {
+                source.block_records.contains(name)
+            } else {
+                source.line_types.contains(name)
+            }
+        });
+    missing(
+        doc,
+        &absent,
+        &format!("is not in the drawing or the library {}", path.display()),
+        &mut warnings,
+    );
+    if found.is_empty() {
+        return (warnings, false);
+    }
+    use document::entities::{Insert, Line as CadLine};
+    let probes: Vec<EntityType> = found
+        .iter()
+        .map(|(block, name, _)| {
+            let mut e = if *block {
+                EntityType::Insert(Insert::new(name.clone(), Vector3::ZERO))
+            } else {
+                let mut line = CadLine::new();
+                line.common.linetype = name.clone();
+                EntityType::Line(line)
+            };
+            // Layer 0 is in every drawing, so the probe brings no other layer.
+            e.common_mut().layer = "0".to_string();
+            e
+        })
+        .collect();
+    let deps = crate::app::ClipboardDeps::capture(&source, &probes);
+    let blocks_before = doc.block_records.len();
+    crate::app::command_driver::clipboard::merge_named_content(doc, &deps);
+    let library_dir = path.parent();
+    let drawing_dir = crate::io::drawing_dir(doc).map(std::path::Path::to_path_buf);
+    // Shape-file styles often have no name, so they are matched by their file.
+    let files: Vec<&str> = deps
+        .linetype_styles
+        .iter()
+        .filter(|s| s.is_shape_file && !s.font_file.is_empty())
+        .map(|s| s.font_file.as_str())
+        .collect();
+    for own in doc.text_styles.iter_mut() {
+        if !own.is_shape_file || !files.iter().any(|f| f.eq_ignore_ascii_case(&own.font_file)) {
+            continue;
+        }
+        let file = own.font_file.clone();
+        if crate::text::shape_files::find_shape_file(&file, drawing_dir.as_deref()).is_some() {
+            continue;
+        }
+        if let Some(found) = crate::text::shape_files::find_shape_file(&file, library_dir) {
+            own.font_file = found;
+        }
+    }
+    (warnings, doc.block_records.len() > blocks_before)
 }
 
 /// A warning at the first point of `line`.
@@ -331,14 +537,16 @@ impl OpenCADStudio {
         i: usize,
         work: &mut linework::Linework,
         output: Output,
+        library: Option<&std::path::Path>,
     ) -> Option<usize> {
-        if work.lines.is_empty() {
+        let symbols = work.points.iter().any(|p| !p.style.symbol.is_empty());
+        if work.lines.is_empty() && !symbols {
             return Some(0);
         }
         // Survey figures join the drawing's survey database; without one the choice stops
         // here, before anything is written.
         let survey = match output {
-            Output::Figures => {
+            Output::Figures if !work.lines.is_empty() => {
                 match super::super::civil::survey_database(&self.tabs[i].scene.session.document) {
                     Ok(db) => Some(db),
                     Err(e) => {
@@ -390,9 +598,26 @@ impl OpenCADStudio {
         let mut warnings: Vec<Warning> = Vec::new();
         let mut written = 0usize;
         let scene = &mut self.tabs[i].scene;
-        for line in &work.lines {
-            if !scene.session.document.layers.contains(&line.layer) {
-                scene.ensure_layer(&line.layer);
+        // Blocks and linetypes the drawing lacks come from the library, once.
+        let missing = missing_names(&scene.session.document, work);
+        if !missing.is_empty() {
+            let (lacking, new_blocks) =
+                copy_from_library(&mut scene.session.document, library, &missing);
+            warnings.extend(lacking);
+            if new_blocks {
+                scene.populate_meshes_from_document();
+                scene.bump_geometry();
+            }
+        }
+        let layers = work.lines.iter().map(|l| &l.layer).chain(
+            work.points
+                .iter()
+                .filter(|p| !p.style.symbol.is_empty())
+                .map(|p| &p.layer),
+        );
+        for layer in layers {
+            if !scene.session.document.layers.contains(layer) {
+                scene.ensure_layer(layer);
             }
         }
         let mut site = super::super::civil::last_site(&scene.session.document);
@@ -456,6 +681,38 @@ impl OpenCADStudio {
                     add_polyline(scene, line)
                 }
             };
+            style_entity(&mut scene.session.document, h, &line.style);
+            added.push((h, crate::scene::ChangeKind::Added));
+        }
+        // Point symbols: the code's block at each point, at its paper size.
+        let paper_to_model = f64::from(scene.display_settings.annotation_scale) / 1000.0;
+        let positions: std::collections::HashMap<u32, Vector3> = if symbols {
+            c3d::cogo_points(&scene.session.document)
+                .into_iter()
+                .map(|p| (p.number, p.position))
+                .collect()
+        } else {
+            Default::default()
+        };
+        for p in work.points.iter().filter(|p| !p.style.symbol.is_empty()) {
+            let doc = &scene.session.document;
+            let Some(block) = doc
+                .block_records
+                .get(&p.style.symbol)
+                .map(|b| b.name.clone())
+            else {
+                continue;
+            };
+            let Some(&at) = positions.get(&p.number) else {
+                continue;
+            };
+            let s = p.style.symbol_size * paper_to_model;
+            let mut insert = document::entities::Insert::new(block, at).with_scale(s, s, s);
+            insert.common.layer = p.layer.clone();
+            if let Some(c) = p.style.colour {
+                insert.common.color = colour(c);
+            }
+            let h = scene.add_entity(EntityType::Insert(insert));
             added.push((h, crate::scene::ChangeKind::Added));
         }
         work.warnings.extend(warnings);
@@ -483,7 +740,21 @@ impl OpenCADStudio {
         }
         let output = self.linework_output();
         let mut work = linework::process(&shots, &table);
-        let Some(written) = self.write_linework(i, &mut work, output) else {
+        let library = table.library.as_deref().map(|lib| {
+            let lib = std::path::Path::new(lib);
+            match self
+                .prefs
+                .linework_table
+                .as_deref()
+                .map(std::path::Path::new)
+            {
+                Some(file) if lib.is_relative() => file
+                    .parent()
+                    .map_or_else(|| lib.to_path_buf(), |dir| dir.join(lib)),
+                _ => lib.to_path_buf(),
+            }
+        });
+        let Some(written) = self.write_linework(i, &mut work, output, library.as_deref()) else {
             return;
         };
         self.command_line.push_info(&crate::tf!(
@@ -636,6 +907,18 @@ mod tests {
             log.contains("Point 11: TK1: a line code with one shot"),
             "{log}"
         );
+        let doc = &app.tabs[i].scene.session.document;
+        let plain = document::entities::Polyline3D::from_points(Vec::new()).common;
+        for e in doc.entities() {
+            if let EntityType::Polyline3D(p) = e {
+                assert_eq!(
+                    (&p.common.linetype, p.common.linetype_scale, p.common.color),
+                    (&plain.linetype, plain.linetype_scale, plain.color),
+                    "a table without the drawing columns draws as before"
+                );
+            }
+        }
+        assert_eq!(inserts(&app).len(), 0, "and inserts no symbols");
         let _ = app.update(crate::app::Message::History(
             crate::ui::messages::HistoryMsg::Undo,
         ));
@@ -843,6 +1126,283 @@ mod tests {
             app.linework_output(),
             Output::Figures,
             "a wrong word keeps the choice"
+        );
+    }
+
+    /// The drawing's block references: block, layer, insertion point, scale, colour.
+    fn inserts(app: &OpenCADStudio) -> Vec<(String, String, Vector3, f64, document::types::Color)> {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Insert(b) => Some((
+                    b.block_name.clone(),
+                    b.common.layer.clone(),
+                    b.insert_point,
+                    b.x_scale(),
+                    b.common.color,
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A linetype with a text element, as a `.lin` file writes it.
+    const FENCE_LIN: &str = "*FENCE-TEXT,Fence ---F---F---\nA,1.0,-0.25,[\"F\",STANDARD,S=0.2,R=0.0,X=-0.1,Y=-0.1],-0.25\n";
+
+    /// A library drawing `symbols.dxf` in `dir/lib`: a `VALVE` block (a
+    /// circle of radius 0.5) and the complex linetype `FENCE-TEXT`.
+    fn library(dir: &std::path::Path) {
+        let mut lib = OpenCADStudio::new_for_test();
+        lib.automation_op(r#"{"op":"new"}"#);
+        let i = lib.active_tab;
+        let mut circle = document::entities::Circle::new();
+        circle.radius = 0.5;
+        lib.tabs[i].scene.define_block_raw(
+            "VALVE",
+            Vector3::ZERO,
+            vec![EntityType::Circle(circle)],
+        );
+        let doc = &mut lib.tabs[i].scene.session.document;
+        assert_eq!(
+            crate::catalog::linetypes::populate_document_from_source(doc, FENCE_LIN, None),
+            1
+        );
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
+        crate::io::save(doc, &dir.join("lib").join("symbols.dxf")).unwrap();
+    }
+
+    fn log(app: &OpenCADStudio) -> String {
+        app.command_line
+            .history
+            .iter()
+            .map(|e| format!("{}\n", e.text))
+            .collect()
+    }
+
+    /// Valves at survey coordinates, a fence and a water main (both two
+    /// shots), and a tree whose symbol no drawing has.
+    fn styled_points() -> String {
+        let (e, n) = (500_000.0, 6_000_000.0);
+        [
+            (1, 0.0, 0.0, 10.0, "VALVE"),
+            (2, 3.25, 4.5, 10.5, "VALVE"),
+            (3, 0.0, 10.0, 11.0, "FL1"),
+            (4, 20.0, 10.0, 11.0, "FL1"),
+            (5, 0.0, 20.0, 9.0, "WM1"),
+            (6, 20.0, 20.0, 9.0, "WM1"),
+            (7, 9.0, 9.0, 12.0, "TREE"),
+        ]
+        .iter()
+        .map(|(p, x, y, z, d)| format!("{p},{},{},{z},{d}\n", n + y, e + x))
+        .collect()
+    }
+
+    const STYLED_TABLE: &str = "\
+code,type,layer,rule,description,linetype,ltscale,colour,symbol,symbol_size
+FL,line,FENCE,open,Fence,FENCE-TEXT,0.5,\"255,128,0\",,
+WM,line,WATER,open,Water main,DASHED,,blue,,
+VALVE,point,WATER,,Valve,,,,VALVE,
+TREE,point,VEGETATION,,Tree,,,green,TREE,3
+,library,,,lib/symbols.dxf
+";
+
+    /// `app` with the table `STYLED_TABLE` (library beside it) picked and
+    /// the annotation scale 1:500.
+    fn styled_app(name: &str) -> (OpenCADStudio, usize) {
+        let (mut app, i) = app_with_points(&styled_points(), name);
+        let dir = std::env::temp_dir().join(format!("ocs_linework_{}_{name}", std::process::id()));
+        library(&dir);
+        let table = dir.join("codes.csv");
+        std::fs::write(&table, STYLED_TABLE).unwrap();
+        run(
+            &mut app,
+            &format!("PROCESSLINEWORK TABLE {}", table.to_string_lossy()),
+        );
+        assert_eq!(app.command_line.last_error, None);
+        let doc = &mut app.tabs[i].scene.session.document;
+        crate::scene::annotative::ensure_scale_object(
+            doc,
+            &document::objects::Scale::new("1:500", 1.0, 500.0),
+        );
+        assert!(app.tabs[i]
+            .scene
+            .set_annotation_scale_named("1:500")
+            .is_some());
+        (app, i)
+    }
+
+    #[test]
+    fn symbols_and_linetypes_come_from_the_library_once_in_one_undo_step() {
+        let (mut app, i) = styled_app("styled");
+        {
+            let doc = &app.tabs[i].scene.session.document;
+            assert!(!doc.block_records.contains("VALVE") && !doc.line_types.contains("FENCE-TEXT"));
+        }
+        run(&mut app, "PROCESSLINEWORK GROUP _All Points");
+        assert_eq!(app.command_line.last_error, None);
+        let doc = &app.tabs[i].scene.session.document;
+        assert!(
+            doc.block_records.contains("VALVE"),
+            "the block is copied in"
+        );
+        let fence = doc
+            .line_types
+            .get("FENCE-TEXT")
+            .expect("the linetype is copied in");
+        let text = fence
+            .elements
+            .iter()
+            .find_map(|el| match &el.complex {
+                Some(c) => match &c.content {
+                    document::tables::LineTypeComplexContent::Text { text } => {
+                        Some((text.clone(), c.style_handle))
+                    }
+                    _ => None,
+                },
+                None => None,
+            })
+            .expect("with its text element");
+        assert_eq!(text.0, "F");
+        assert!(
+            doc.text_styles.iter().any(|s| s.handle == text.1),
+            "whose text style is in the drawing"
+        );
+        assert!(
+            doc.line_types.contains("DASHED"),
+            "from the program's catalog"
+        );
+        // Symbols: at the point, on the code's layer, 2 mm at 1:500 = 1 m.
+        let mut got = inserts(&app);
+        got.sort_by(|a, b| a.2.x.total_cmp(&b.2.x));
+        assert_eq!(got.len(), 2, "{got:?}");
+        for ((block, layer, at, scale, colour), (x, y, z)) in got.iter().zip([
+            (500_000.0, 6_000_000.0, 10.0),
+            (500_003.25, 6_000_004.5, 10.5),
+        ]) {
+            assert_eq!((block.as_str(), layer.as_str()), ("VALVE", "WATER"));
+            assert_eq!(*at, Vector3::new(x, y, z), "exactly at the COGO point");
+            assert!((scale - 1.0).abs() < 1e-12, "scale {scale}");
+            assert_eq!(*colour, document::types::Color::ByLayer);
+        }
+        // Lines: linetype, linetype scale and colour.
+        let doc = &app.tabs[i].scene.session.document;
+        let mut lines: Vec<(String, String, f64, document::types::Color)> = doc
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Polyline3D(p) => Some((
+                    p.common.layer.clone(),
+                    p.common.linetype.clone(),
+                    p.common.linetype_scale,
+                    p.common.color,
+                )),
+                _ => None,
+            })
+            .collect();
+        lines.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            lines,
+            vec![
+                (
+                    "FENCE".to_string(),
+                    "FENCE-TEXT".to_string(),
+                    0.5,
+                    document::types::Color::Rgb {
+                        r: 255,
+                        g: 128,
+                        b: 0
+                    }
+                ),
+                (
+                    "WATER".to_string(),
+                    "DASHED".to_string(),
+                    1.0,
+                    document::types::Color::Index(5)
+                ),
+            ]
+        );
+        let text = log(&app);
+        assert!(
+            text.contains("Point 7: block TREE is not in the drawing or the library"),
+            "{text}"
+        );
+        assert_eq!(
+            c3d::cogo_points(&app.tabs[i].scene.session.document).len(),
+            7,
+            "the COGO points stay"
+        );
+        // A second run uses what the first copied in: no second definition.
+        let blocks = app.tabs[i].scene.session.document.block_records.len();
+        let linetypes = app.tabs[i].scene.session.document.line_types.len();
+        run(&mut app, "PROCESSLINEWORK GROUP _All Points");
+        let doc = &app.tabs[i].scene.session.document;
+        assert_eq!(doc.block_records.len(), blocks);
+        assert_eq!(doc.line_types.len(), linetypes);
+        assert_eq!(inserts(&app).len(), 4);
+        // Each run is one undo step, the copied definitions with it.
+        let undo = |app: &mut OpenCADStudio| {
+            let _ = app.update(crate::app::Message::History(
+                crate::ui::messages::HistoryMsg::Undo,
+            ));
+        };
+        undo(&mut app);
+        assert_eq!(inserts(&app).len(), 2);
+        assert_eq!(polylines(&app).len(), 2);
+        undo(&mut app);
+        assert!(inserts(&app).is_empty() && polylines(&app).is_empty());
+        let doc = &app.tabs[i].scene.session.document;
+        assert!(!doc.block_records.contains("VALVE") && !doc.line_types.contains("FENCE-TEXT"));
+        assert_eq!(c3d::cogo_points(doc).len(), 7);
+    }
+
+    #[test]
+    fn feature_lines_take_the_style_and_a_missing_library_only_warns() {
+        let (mut app, i) = styled_app("styled_fl");
+        run(&mut app, "PROCESSLINEWORK OUTPUT featurelines");
+        run(&mut app, "PROCESSLINEWORK GROUP _All Points");
+        assert_eq!(app.command_line.last_error, None);
+        let doc = &app.tabs[i].scene.session.document;
+        let styled: Vec<(String, f64)> = civil_of(&app, "AECC_FEATURE_LINE")
+            .into_iter()
+            .filter_map(|h| doc.get_entity(h))
+            .map(|e| (e.common().linetype.clone(), e.common().linetype_scale))
+            .collect();
+        assert!(
+            styled.contains(&("FENCE-TEXT".to_string(), 0.5)) && styled.len() == 2,
+            "{styled:?}"
+        );
+        // A table whose library is not there: the lines and points are still drawn.
+        let (mut app, _) = app_with_points(&styled_points(), "nolib");
+        let dir = std::env::temp_dir().join(format!("ocs_linework_{}_nolib", std::process::id()));
+        let table = dir.join("codes.csv");
+        std::fs::write(
+            &table,
+            STYLED_TABLE.replace("lib/symbols.dxf", "nowhere.dxf"),
+        )
+        .unwrap();
+        run(
+            &mut app,
+            &format!("PROCESSLINEWORK TABLE {}", table.to_string_lossy()),
+        );
+        run(&mut app, "PROCESSLINEWORK GROUP _All Points");
+        assert_eq!(app.command_line.last_error, None);
+        assert_eq!(polylines(&app).len(), 2);
+        assert!(inserts(&app).is_empty());
+        let text = log(&app);
+        assert!(
+            text.contains("Point 1: block VALVE is not in the drawing and the library"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Point 3: linetype FENCE-TEXT is not in the drawing"),
+            "{text}"
+        );
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert!(
+            doc.line_types.contains("DASHED"),
+            "the catalog still serves"
         );
     }
 

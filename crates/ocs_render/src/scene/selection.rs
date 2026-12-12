@@ -488,7 +488,9 @@ impl Scene {
             }
         }
         let epoch = self.epochs.geometry_epoch;
-        let block = self.current_layout_block_handle();
+        // Inside a viewport the similar objects are looked for in the model,
+        // where the picked ones are, not on the sheet around the viewport.
+        let block = self.interaction_block_handle();
         let cached = self.caches.similar_matches.borrow().as_ref()
             .filter(|entry| entry.epoch == epoch && entry.block == block
                 && entry.mode == mode && entry.keys == keys)

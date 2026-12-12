@@ -925,18 +925,21 @@ impl OpenCADStudio {
             }
             GripMsg::ColorChanged(color) => {
                 self.theme.model_space.grip_color = color;
+                self.theme.model_space.grip_rgb = None;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             GripMsg::HotChanged(color) => {
                 self.theme.model_space.grip_hot = color;
+                self.theme.model_space.grip_hot_rgb = None;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             GripMsg::HoverChanged(color) => {
                 self.theme.model_space.grip_hover = color;
+                self.theme.model_space.grip_hover_rgb = None;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -995,12 +998,14 @@ impl OpenCADStudio {
             }
             SelectionMsg::HighlightColorChanged(color) => {
                 self.theme.model_space.selection_highlight_color = color;
+                self.theme.model_space.selection_highlight_rgb = None;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             SelectionMsg::HoverColorChanged(color) => {
                 self.theme.model_space.hover_highlight_color = color;
+                self.theme.model_space.hover_highlight_rgb = None;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()

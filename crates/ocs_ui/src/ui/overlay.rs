@@ -513,6 +513,10 @@ pub struct SelectionVisualOptions {
     pub grip_hot: u8,
     pub grip_hover: u8,
     pub grip_dynamic: u8,
+    /// True colours for the grips; each wins over its ACI index above.
+    pub grip_rgb: Option<[u8; 3]>,
+    pub grip_hot_rgb: Option<[u8; 3]>,
+    pub grip_hover_rgb: Option<[u8; 3]>,
 }
 
 impl Default for SelectionVisualOptions {
@@ -528,6 +532,9 @@ impl Default for SelectionVisualOptions {
             grip_hot: 0,
             grip_hover: 0,
             grip_dynamic: 140,
+            grip_rgb: None,
+            grip_hot_rgb: None,
+            grip_hover_rgb: None,
         }
     }
 }
@@ -1741,6 +1748,12 @@ fn draw_move_gizmo(frame: &mut canvas::Frame, grips: &[GripMarker]) {
     }
 }
 
+/// A grip colour set as a true colour or an ACI index; `None` for the
+/// theme's own colour.
+fn grip_display_color(rgb: Option<[u8; 3]>, aci: u8) -> Option<Color> {
+    crate::ui::prefs::display_rgb(rgb, aci).map(|[r, g, b]| Color::from_rgb8(r, g, b))
+}
+
 fn idle_grip_color(
     grip: &GripMarker,
     palette: &iced::theme::Palette,
@@ -1754,14 +1767,9 @@ fn idle_grip_color(
         // The table-cell fill grip and the alignment tag are light cyan, apart
         // from the cell range's square grips.
         Color::from_rgb8(0, 191, 255)
-    } else if visual.grip_color > 0 {
-        if let Some((r, g, b)) = document::types::aci_table::aci_to_rgb(visual.grip_color) {
-            Color::from_rgb8(r, g, b)
-        } else {
-            palette.primary.base.color
-        }
     } else {
-        palette.primary.base.color
+        grip_display_color(visual.grip_rgb, visual.grip_color)
+            .unwrap_or(palette.primary.base.color)
     }
 }
 
@@ -1892,27 +1900,13 @@ fn draw_grip_marker(
     };
 
     if grip.is_hot {
-        let hot_color = if visual.grip_hot > 0 {
-            if let Some((r, g, b)) = document::types::aci_table::aci_to_rgb(visual.grip_hot) {
-                Color::from_rgb8(r, g, b)
-            } else {
-                palette.danger.base.color
-            }
-        } else {
-            palette.danger.base.color
-        };
+        let hot_color = grip_display_color(visual.grip_hot_rgb, visual.grip_hot)
+            .unwrap_or(palette.danger.base.color);
         frame.fill(&path, hot_color);
     } else if grip.is_hovered {
         let pair = palette.primary.strong;
-        let hover_color = if visual.grip_hover > 0 {
-            if let Some((r, g, b)) = document::types::aci_table::aci_to_rgb(visual.grip_hover) {
-                Color::from_rgb8(r, g, b)
-            } else {
-                pair.color
-            }
-        } else {
-            pair.color
-        };
+        let hover_color =
+            grip_display_color(visual.grip_hover_rgb, visual.grip_hover).unwrap_or(pair.color);
         frame.fill(&path, hover_color);
         frame.stroke(
             &path,

@@ -1092,6 +1092,53 @@ pub fn view_window<'a>(
             .on_select(move |choice| on(choice.value))
             .width(CONTROL_WIDTH)
         };
+        // A colour that may also be any true colour: the quick list of index
+        // colours, and beside it a swatch that opens the Select Color panel.
+        // `fallback` is what the swatch shows for index 0 (the theme's own).
+        let custom_pick = |value: u8,
+                           rgb: Option<[u8; 3]>,
+                           fallback: [u8; 3],
+                           target: crate::ui::messages::UiColor,
+                           on: fn(u8) -> Message|
+         -> Element<'a, Message> {
+            let shown = crate::ui::prefs::display_rgb(rgb, value).unwrap_or(fallback);
+            let current = match rgb {
+                Some([r, g, b]) => Labelled {
+                    value,
+                    label: format!("#{r:02X}{g:02X}{b:02X}"),
+                },
+                None => color_choice(value),
+            };
+            let list = crate::ui::dropdown_list::pick_list(
+                Some(current),
+                color_choice_options.clone(),
+                |choice| choice.label.clone(),
+            ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
+            .on_select(move |choice| on(choice.value))
+            .width(CONTROL_WIDTH - 50.0);
+            let current_color = match (rgb, value) {
+                (Some([r, g, b]), _) => document::types::Color::Rgb { r, g, b },
+                (None, 0) => {
+                    let [r, g, b] = shown;
+                    document::types::Color::Rgb { r, g, b }
+                }
+                (None, index) => document::types::Color::Index(index),
+            };
+            let swatch = button(pl::swatch_chip(iced::Color::from_rgb8(shown[0], shown[1], shown[2])))
+                .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+                    crate::ui::messages::ColorPickTarget::Interface(target),
+                    current_color,
+                )))
+                .padding([6, 8])
+                .style(pl::field_button);
+            row![list, swatch].spacing(8).align_y(iced::Center).into()
+        };
+        let rgb8 = |c: [f32; 4]| {
+            [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+        };
+        let selected_default = rgb8(crate::scene::model::wire_model::WireModel::SELECTED);
+        let hover_default = rgb8(crate::scene::model::wire_model::WireModel::HOVER);
+        let grip_default = [128, 128, 128];
         vec![
             Section::new(
                 crate::t!("Selection"),
@@ -1239,15 +1286,23 @@ pub fn view_window<'a>(
                     .var("SELECTIONEFFECT"),
                     Setting::new(
                         crate::t!("Selection highlight color"),
-                        color_pick(model_space.selection_highlight_color, |v| {
-                            Message::Selection(SelectionMsg::HighlightColorChanged(v))
-                        }),
+                        custom_pick(
+                            model_space.selection_highlight_color,
+                            model_space.selection_highlight_rgb,
+                            selected_default,
+                            crate::ui::messages::UiColor::SelectionHighlight,
+                            |v| Message::Selection(SelectionMsg::HighlightColorChanged(v)),
+                        ),
                     ),
                     Setting::new(
                         crate::t!("Hover highlight color"),
-                        color_pick(model_space.hover_highlight_color, |v| {
-                            Message::Selection(SelectionMsg::HoverColorChanged(v))
-                        }),
+                        custom_pick(
+                            model_space.hover_highlight_color,
+                            model_space.hover_highlight_rgb,
+                            hover_default,
+                            crate::ui::messages::UiColor::HoverHighlight,
+                            |v| Message::Selection(SelectionMsg::HoverColorChanged(v)),
+                        ),
                     ),
                     Setting::new(
                         crate::t!("Selection highlight opacity"),
@@ -1352,15 +1407,33 @@ pub fn view_window<'a>(
                     )),
                     Setting::new(
                         crate::t!("Unselected grip color"),
-                        color_pick(model_space.grip_color, |v| Message::Grip(GripMsg::ColorChanged(v))),
+                        custom_pick(
+                            model_space.grip_color,
+                            model_space.grip_rgb,
+                            grip_default,
+                            crate::ui::messages::UiColor::Grip,
+                            |v| Message::Grip(GripMsg::ColorChanged(v)),
+                        ),
                     ),
                     Setting::new(
                         crate::t!("Selected/hot grip color"),
-                        color_pick(model_space.grip_hot, |v| Message::Grip(GripMsg::HotChanged(v))),
+                        custom_pick(
+                            model_space.grip_hot,
+                            model_space.grip_hot_rgb,
+                            grip_default,
+                            crate::ui::messages::UiColor::GripHot,
+                            |v| Message::Grip(GripMsg::HotChanged(v)),
+                        ),
                     ),
                     Setting::new(
                         crate::t!("Hover grip color"),
-                        color_pick(model_space.grip_hover, |v| Message::Grip(GripMsg::HoverChanged(v))),
+                        custom_pick(
+                            model_space.grip_hover,
+                            model_space.grip_hover_rgb,
+                            grip_default,
+                            crate::ui::messages::UiColor::GripHover,
+                            |v| Message::Grip(GripMsg::HoverChanged(v)),
+                        ),
                     ),
                 ],
             ),

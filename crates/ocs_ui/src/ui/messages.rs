@@ -31,6 +31,13 @@ pub enum UiColor {
     Crosshair,
     SnapMarker,
     CommandText,
+    /// The selection and hover highlights and the three grip states: these
+    /// keep an ACI index when one is picked, else the true colour.
+    SelectionHighlight,
+    HoverHighlight,
+    Grip,
+    GripHot,
+    GripHover,
 }
 
 /// Where a colour chosen in the standalone palette window should be applied.

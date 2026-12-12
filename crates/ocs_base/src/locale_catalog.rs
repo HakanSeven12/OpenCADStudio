@@ -4447,6 +4447,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "PASTESPEC  Specify insertion point:" => Some(("insert", "pastespec-specify-insertion-point")),
         "PASTEBLOCK: {e}" => Some(("insert", "pasteblock-e")),
         "PASTECLIP  Pick insertion point:" => Some(("clipboard", "pasteclip-pick-insertion-point")),
+        "PASTECLIP  Specify insertion point (%{name}):  " => Some(("draw", "pasteclip-specify-insertion-point-name")),
+        "PASTECLIP  Specify size (drag) <default size>:  " => Some(("draw", "pasteclip-specify-size-drag-default")),
         "PASTEORIG: clipboard is empty." => Some(("insert", "pasteorig-clipboard-is-empty")),
         "PASTEORIG: {} object(s) pasted at original coordinates." => Some(("insert", "pasteorig-object-s-pasted-at-original-coordina")),
         "PDMODE  new value [0=dot 1=none 2=+ 3=x 4=tick; +32 circle +64 square]:" => Some(("styles", "pdmode-new-value-0-dot-1-none-2-3-x-4-tick-32")),

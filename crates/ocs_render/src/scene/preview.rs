@@ -100,7 +100,10 @@ impl Scene {
             return std::sync::Arc::new(Vec::new());
         }
         let selection_sig = self.selected_hatch_sig();
-        if selection_sig == 0 {
+        // A hovered fill rings like a selected one: its pattern or solid
+        // fill joins the halo mask, not its boundary alone.
+        let hovered = self.hover_highlight_handles();
+        if selection_sig == 0 && hovered.is_empty() {
             return std::sync::Arc::new(Vec::new());
         }
         // The same selection draws other fills on another layout.
@@ -108,8 +111,17 @@ impl Scene {
             use std::hash::{Hash, Hasher};
             let mut hasher = rustc_hash::FxHasher::default();
             (selection_sig, self.session.current_layout.as_str()).hash(&mut hasher);
+            if !hovered.is_empty() {
+                self.highlights.hover_generation.hash(&mut hasher);
+            }
             hasher.finish()
         };
+        let halo_handles: rustc_hash::FxHashSet<Handle> = self
+            .session.selection_set.selected
+            .iter()
+            .copied()
+            .chain(hovered.iter().copied())
+            .collect();
         if let Some((epoch, sig, models)) = self.caches.selected_hatch_overlay_cache.borrow().as_ref() {
             if *epoch == self.epochs.geometry_epoch && *sig == selection_sig {
                 return std::sync::Arc::clone(models);
@@ -123,8 +135,7 @@ impl Scene {
         let all_visible = self.annotation_all_visible();
         // Same visibility and style sync as the resident set, so the tinted
         // copy lands exactly on the fill it covers.
-        let mut models: Vec<HatchModel> = self
-            .session.selection_set.selected
+        let mut models: Vec<HatchModel> = halo_handles
             .iter()
             .filter_map(|&handle| Some((handle, self.models.hatches.get(&handle)?)))
             .filter(|&(handle, _)| {
@@ -145,8 +156,7 @@ impl Scene {
             .collect();
         let own_ms = crate::perf::elapsed_ms(started);
         let own_models = models.len();
-        let selected_inserts: Vec<Handle> = self
-            .session.selection_set.selected
+        let selected_inserts: Vec<Handle> = halo_handles
             .iter()
             .copied()
             .filter(|&handle| {
@@ -163,7 +173,7 @@ impl Scene {
         models.extend(self.selected_insert_hatch_models(&selected_inserts));
         // Selected masks: their area into the halo mask, in the highlight
         // colour (the masks themselves stay the background).
-        let selected = &self.session.selection_set.selected;
+        let selected = &halo_handles;
         models.extend(
             self.wipeout_models_arc()
                 .iter()

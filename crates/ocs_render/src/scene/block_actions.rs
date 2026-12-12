@@ -37,6 +37,8 @@ mod frame_tests;
 mod polar_frame_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_grips_tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

@@ -292,6 +292,9 @@ pub fn action_grips(
     value: Value,
     testing: bool,
 ) -> Vec<crate::scene::block_grips::runtime::Grip> {
+    if !shown_in_state(doc, baseline, definition, insert, parameter.handle) {
+        return Vec::new();
+    }
     let mut grips =
         crate::scene::block_grips::runtime::action_grips(baseline, definition, parameter, value);
     if let Some(plan) = super::flip_graph::Plan::new(baseline, definition) {
@@ -305,6 +308,31 @@ pub fn action_grips(
         }
     }
     grips
+}
+
+/// Whether the reference's visibility state shows a parameter. States saved
+/// by other CAD programs list the parameters they show; a definition whose
+/// states list none (as this program's authoring leaves them) shows all.
+pub fn shown_in_state(
+    doc: &Document,
+    baseline: &Document,
+    definition: Handle,
+    insert: Handle,
+    parameter: Handle,
+) -> bool {
+    let Some(states) = crate::scene::block_visibility::parameter(baseline, definition) else {
+        return true;
+    };
+    if states
+        .states
+        .iter()
+        .all(|state| state.visible_params.is_empty())
+    {
+        return true;
+    }
+    super::representation::visibility_state(baseline, doc, definition, insert)
+        .and_then(|index| states.states.get(index))
+        .is_none_or(|state| state.visible_params.contains(&parameter))
 }
 
 pub fn value(doc: &Document, insert: Handle, p: &Parameter) -> Result<Value, &'static str> {

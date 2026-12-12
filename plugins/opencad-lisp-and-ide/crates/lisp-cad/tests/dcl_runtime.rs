@@ -458,3 +458,14 @@ fn nested_dialogs_isolate_list_and_image_state() {
         DialogControl::Svg { svg, .. } if svg.contains("<line")
     ));
 }
+
+#[test]
+fn set_tile_returns_the_assigned_string() {
+    let mut r = Run::new("set_tile_ret");
+    assert_eq!(r.eval(r#"(new_dialog "demo" id)"#), Value::T);
+    assert_eq!(r.eval(r#"(set_tile "w" "99")"#), Value::Str("99".into()));
+    assert_eq!(r.eval(r#"(get_tile "w")"#), Value::Str("99".into()));
+    r.event("accept", "submit", &[]);
+    let _ = r.eval("(start_dialog)");
+    let _ = r.eval("(unload_dialog id)");
+}

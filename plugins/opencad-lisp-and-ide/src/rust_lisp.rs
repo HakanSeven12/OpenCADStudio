@@ -1381,6 +1381,30 @@ pub struct OpenCadRustBridge {
     pending_insert_xdata: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
     /// XData `(-3 ...)` carried across `POLYLINE` .. `SEQEND`.
     pending_polyline_xdata: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
+    /// Cached flattened `entnext` handle order and handle->index lookup for O(1) traversal.
+    ent_next_cache: Mutex<Option<EntNextCache>>,
+}
+
+static ENT_NEXT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub(crate) fn invalidate_ent_next_cache() {
+    ENT_NEXT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct EntNextKey {
+    doc_ptr: usize,
+    doc_blocks_len: usize,
+    pending_len: usize,
+    pending_last_handle: Option<u64>,
+    epoch: u64,
+}
+
+struct EntNextCache {
+    key: EntNextKey,
+    handles: Vec<u64>,
+    index: HashMap<u64, usize>,
+    last_main_handle: Option<u64>,
 }
 
 /// A block definition being built by `entmake`: BLOCK, its entities, then ENDBLK.
@@ -2895,6 +2919,7 @@ impl OpenCadRustBridge {
             next_pending_seq: 1,
             pending_insert_xdata: None,
             pending_polyline_xdata: None,
+            ent_next_cache: Mutex::new(None),
         }
     }
 
@@ -3000,6 +3025,118 @@ impl OpenCadRustBridge {
         self.stream_state = None;
         self.active_host_command = None;
         self.init_dia_flag = false;
+        self.invalidate_ent_next_cache();
+    }
+
+    fn invalidate_ent_next_cache(&self) {
+        invalidate_ent_next_cache();
+        if let Ok(mut guard) = self.ent_next_cache.lock() {
+            *guard = None;
+        }
+    }
+
+    fn current_ent_next_key() -> Option<EntNextKey> {
+        let (doc_ptr, doc_blocks_len) = with_host(|h| {
+            let doc = h.document();
+            (doc as *const CadDocument as usize, doc.block_records.len())
+        })
+        .ok()?;
+        let (pending_len, pending_last_handle) = active_interactive()
+            .and_then(|bridge| {
+                bridge
+                    .coordinator
+                    .pending_entities
+                    .lock()
+                    .ok()
+                    .map(|list| (list.len(), list.last().map(|e| e.common().handle.value())))
+            })
+            .unwrap_or((0, None));
+        Some(EntNextKey {
+            doc_ptr,
+            doc_blocks_len,
+            pending_len,
+            pending_last_handle,
+            epoch: ENT_NEXT_EPOCH.load(std::sync::atomic::Ordering::Acquire),
+        })
+    }
+
+    fn build_ent_next_cache(key: EntNextKey) -> EntNextCache {
+        let mut handles: Vec<u64> = Vec::new();
+        let mut index: HashMap<u64, usize> = HashMap::new();
+        let mut last_main_handle: Option<u64> = None;
+        let _ = with_host(|h| {
+            let doc = h.document();
+            let chains = attrib_chains(doc);
+            let flat: std::collections::HashSet<u64> =
+                chains.iter().flat_map(|c| c.flat.iter().copied()).collect();
+            let chain_by_insert: HashMap<u64, usize> = chains
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (c.insert.value(), i))
+                .collect();
+            let layouts: std::collections::HashSet<u64> = doc
+                .block_records
+                .iter()
+                .filter(|r| r.is_layout())
+                .map(|r| r.handle.value())
+                .collect();
+            for ent in doc.entities() {
+                let owner = ent.common().owner_handle.value();
+                if owner != 0 && !layouts.contains(&owner) {
+                    continue;
+                }
+                let hv = ent.common().handle.value();
+                last_main_handle = Some(hv);
+                if matches!(ent, EntityType::AttributeEntity(_)) && flat.contains(&hv) {
+                    continue; // listed with its INSERT
+                }
+                index.entry(hv).or_insert(handles.len());
+                handles.push(hv);
+                if let EntityType::Insert(_) = ent {
+                    // An INSERT's ATTRIBs and closing SEQEND follow it, as in a drawing database.
+                    if let Some(&ci) = chain_by_insert.get(&hv) {
+                        let c = &chains[ci];
+                        for &ah in &c.attribs {
+                            index.entry(ah).or_insert(handles.len());
+                            handles.push(ah);
+                        }
+                        index.entry(c.seqend).or_insert(handles.len());
+                        handles.push(c.seqend);
+                    }
+                } else if matches!(ent, EntityType::Polyline2D(_) | EntityType::Polyline3D(_)) {
+                    // A heavy POLYLINE's VERTEX entities and closing SEQEND follow it.
+                    let start = handles.len();
+                    dxf_entities::push_polyline_children(ent, hv, &mut handles);
+                    for pos in start..handles.len() {
+                        index.entry(handles[pos]).or_insert(pos);
+                    }
+                }
+            }
+        });
+        if let Some(bridge) = active_interactive() {
+            if let Ok(list) = bridge.coordinator.pending_entities.lock() {
+                for ent in list.iter() {
+                    let hv = ent.common().handle.value();
+                    if !index.contains_key(&hv) {
+                        index.insert(hv, handles.len());
+                        handles.push(hv);
+                        if matches!(ent, EntityType::Polyline2D(_) | EntityType::Polyline3D(_)) {
+                            let start = handles.len();
+                            dxf_entities::push_polyline_children(ent, hv, &mut handles);
+                            for pos in start..handles.len() {
+                                index.entry(handles[pos]).or_insert(pos);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        EntNextCache {
+            key,
+            handles,
+            index,
+            last_main_handle,
+        }
     }
 
     pub fn current_layer(&self) -> String {
@@ -4732,6 +4869,17 @@ impl OpenCadRustBridge {
         if updates.is_empty() && deletes.is_empty() {
             return;
         }
+        let structural = !deletes.is_empty()
+            || updates.iter().any(|e| {
+                matches!(
+                    e,
+                    EntityType::Insert(_)
+                        | EntityType::Polyline2D(_)
+                        | EntityType::Polyline3D(_)
+                        | EntityType::AttributeEntity(_)
+                        | EntityType::Seqend(_)
+                )
+            });
         let mut flushed_any = false;
         let _ = with_host(|h| {
             if !updates.is_empty() {
@@ -4746,6 +4894,9 @@ impl OpenCadRustBridge {
         if flushed_any {
             self.host_geometry_dirty
                 .store(true, std::sync::atomic::Ordering::Relaxed);
+            if structural {
+                self.invalidate_ent_next_cache();
+            }
         }
     }
 
@@ -5425,6 +5576,7 @@ impl CadBridge for OpenCadRustBridge {
 
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
         self.flush_host_dirty_now();
+        self.invalidate_ent_next_cache();
         let Some((norm_args, prev_active)) = self.normalize_and_track_command(args) else {
             self.executed_commands.push(args.join(" "));
             return Ok(());
@@ -6053,6 +6205,23 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_mod(&mut self, elist: &[(i16, DxfValue)]) -> Result<(), String> {
+        let structural_type = elist
+            .iter()
+            .find(|(c, _)| *c == 0)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .is_none_or(|t| {
+                t.eq_ignore_ascii_case("INSERT")
+                    || t.eq_ignore_ascii_case("POLYLINE")
+                    || t.eq_ignore_ascii_case("ATTRIB")
+                    || t.eq_ignore_ascii_case("VERTEX")
+                    || t.eq_ignore_ascii_case("SEQEND")
+            });
+        if structural_type {
+            self.invalidate_ent_next_cache();
+        }
         let handle_val = elist
             .iter()
             .find(|(code, _)| *code == -1)
@@ -6335,15 +6504,66 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+        let is_simple_canvas_make = self.block_target.is_none()
+            && self.pending_block.is_none()
+            && self.pending_insert.is_none()
+            && self.pending_polyline.is_none()
+            && elist
+                .iter()
+                .find(|(c, _)| *c == 0)
+                .and_then(|(_, v)| match v {
+                    DxfValue::Str(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .is_some_and(|t| {
+                    !t.eq_ignore_ascii_case("BLOCK")
+                        && !t.eq_ignore_ascii_case("ENDBLK")
+                        && !t.eq_ignore_ascii_case("INSERT")
+                        && !t.eq_ignore_ascii_case("ATTRIB")
+                        && !t.eq_ignore_ascii_case("POLYLINE")
+                        && !t.eq_ignore_ascii_case("VERTEX")
+                        && !t.eq_ignore_ascii_case("SEQEND")
+                });
         let made = self.make_from_list(elist);
-        if made.is_err() {
-            // As in the reference, a list that fails inside a BLOCK, INSERT, or POLYLINE
-            // sequence drops that sequence: its ENDBLK / SEQEND then gives nil.
-            self.pending_block = None;
-            self.pending_insert = None;
-            self.pending_insert_xdata = None;
-            self.pending_polyline = None;
-            self.pending_polyline_xdata = None;
+        match &made {
+            Ok(hv) if *hv != 0 && is_simple_canvas_make => {
+                let hv = *hv;
+                let mut updated = false;
+                if let Ok(mut guard) = self.ent_next_cache.lock() {
+                    if let Some(cache) = guard.as_mut() {
+                        if let Some(cur_key) = Self::current_ent_next_key() {
+                            if cache.key.doc_ptr == cur_key.doc_ptr
+                                && cache.key.doc_blocks_len == cur_key.doc_blocks_len
+                                && cache.key.epoch == cur_key.epoch
+                            {
+                                if !cache.index.contains_key(&hv) {
+                                    cache.index.insert(hv, cache.handles.len());
+                                    cache.handles.push(hv);
+                                }
+                                cache.last_main_handle = Some(hv);
+                                cache.key = cur_key;
+                                updated = true;
+                            }
+                        }
+                    }
+                }
+                if !updated {
+                    self.invalidate_ent_next_cache();
+                }
+            }
+            Ok(_) => {
+                self.invalidate_ent_next_cache();
+            }
+            Err(_) => {
+                // As in the reference, a list that fails inside a BLOCK, INSERT, or POLYLINE
+                // sequence drops that sequence: its ENDBLK / SEQEND then gives nil.
+                self.pending_block = None;
+                self.pending_insert = None;
+                self.pending_insert_xdata = None;
+                self.pending_polyline = None;
+                self.pending_polyline_xdata = None;
+                self.invalidate_ent_next_cache();
+            }
         }
         made
     }
@@ -6353,6 +6573,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_del(&mut self, handle: u64) -> Result<(), String> {
+        self.invalidate_ent_next_cache();
         if self.dict_objects.remove(&handle).is_some() {
             if let Some((parent_h, key)) = self.dict_parents.remove(&handle) {
                 let path = self.dict_path_for(parent_h);
@@ -6458,72 +6679,68 @@ impl CadBridge for OpenCadRustBridge {
                 }
                 return with_document(|doc| block_objects::first_member(doc, name)).ok().flatten();
             }
+        }
+        let key = Self::current_ent_next_key();
+        if let Some(key) = key {
+            let mut guard = self.ent_next_cache.lock().unwrap_or_else(|e| e.into_inner());
+            let cache = match guard.as_ref() {
+                Some(c) if c.key == key => c,
+                _ => {
+                    *guard = Some(Self::build_ent_next_cache(key));
+                    guard.as_ref().unwrap()
+                }
+            };
+            match handle {
+                None => return cache.handles.first().copied(),
+                Some(prev) => {
+                    if let Some(&pos) = cache.index.get(&prev) {
+                        return cache.handles.get(pos + 1).copied();
+                    }
+                }
+            }
+        }
+        if let Some(prev) = handle {
             if let Ok(Some(next)) = with_document(|doc| block_objects::next_member(doc, prev)) {
                 return next;
             }
         }
-        let mut all_handles: Vec<u64> = Vec::new();
-        let _ = with_host(|h| {
-            let chains = attrib_chains(h.document());
-            let flat: std::collections::HashSet<u64> =
-                chains.iter().flat_map(|c| c.flat.iter().copied()).collect();
-            for ent in canvas_entities(h.document()) {
-                let hv = ent.common().handle.value();
-                if matches!(ent, EntityType::AttributeEntity(_)) && flat.contains(&hv) {
-                    continue; // listed with its INSERT
-                }
-                all_handles.push(hv);
-                if let EntityType::Insert(_) = ent {
-                    // An INSERT's ATTRIBs and closing SEQEND follow it, as in a drawing database.
-                    if let Some(c) = chains.iter().find(|c| c.insert.value() == hv) {
-                        all_handles.extend(c.attribs.iter().copied());
-                        all_handles.push(c.seqend);
-                    }
-                } else if matches!(ent, EntityType::Polyline2D(_) | EntityType::Polyline3D(_)) {
-                    // A heavy POLYLINE's VERTEX entities and closing SEQEND follow it.
-                    dxf_entities::push_polyline_children(ent, hv, &mut all_handles);
-                }
-            }
-        });
-        if let Some(bridge) = active_interactive() {
-            if let Ok(list) = bridge.coordinator.pending_entities.lock() {
-                for ent in list.iter() {
-                    let hv = ent.common().handle.value();
-                    if !all_handles.contains(&hv) {
-                        all_handles.push(hv);
-                        if matches!(ent, EntityType::Polyline2D(_) | EntityType::Polyline3D(_)) {
-                            dxf_entities::push_polyline_children(ent, hv, &mut all_handles);
-                        }
-                    }
-                }
-            }
-        }
-        match handle {
-            None => all_handles.first().copied(),
-            Some(prev) => {
-                let pos = all_handles.iter().position(|&hv| hv == prev)?;
-                all_handles.get(pos + 1).copied()
-            }
-        }
+        None
     }
 
     fn ent_last(&self) -> Option<u64> {
         self.flush_host_writes_now();
-        let mut last = None;
         if let Some(bridge) = active_interactive() {
             if let Ok(list) = bridge.coordinator.pending_entities.lock() {
                 if let Some(ent) = list.last() {
-                    last = Some(ent.common().handle.value());
+                    return Some(ent.common().handle.value());
                 }
             }
         }
-        if last.is_none() {
-            let _ = with_host(|h| {
-                if let Some(ent) = canvas_entities(h.document()).last().copied() {
+        if let Some(key) = Self::current_ent_next_key() {
+            if let Ok(guard) = self.ent_next_cache.lock() {
+                if let Some(cache) = guard.as_ref() {
+                    if cache.key == key {
+                        return cache.last_main_handle;
+                    }
+                }
+            }
+        }
+        let mut last = None;
+        let _ = with_host(|h| {
+            let doc = h.document();
+            let layouts: std::collections::HashSet<u64> = doc
+                .block_records
+                .iter()
+                .filter(|r| r.is_layout())
+                .map(|r| r.handle.value())
+                .collect();
+            for ent in doc.entities() {
+                let owner = ent.common().owner_handle.value();
+                if owner == 0 || layouts.contains(&owner) {
                     last = Some(ent.common().handle.value());
                 }
-            });
-        }
+            }
+        });
         last
     }
 
@@ -7526,6 +7743,51 @@ impl CadBridge for OpenCadRustBridge {
             let mut registered = self.registered_apps.iter().filter(|_| table.eq_ignore_ascii_case("APPID"));
             registered.find(|n| n.eq_ignore_ascii_case(symbol)).map(|n| appid_record(n))
         })
+    }
+
+    fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
+        let found = self.tbl_search(table, symbol);
+        if set_next && found.is_some() {
+            let tbl_upper = table.to_ascii_uppercase();
+            let sym = symbol.to_string();
+            let registered = &self.registered_apps;
+            let pos = crate::context::with_host(|h| {
+                let doc = h.document();
+                match tbl_upper.as_str() {
+                    "LAYER" => doc.layers.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "LTYPE" => doc
+                        .line_types
+                        .iter()
+                        .filter(|lt| !lt.name.eq_ignore_ascii_case("ByBlock") && !lt.name.eq_ignore_ascii_case("ByLayer"))
+                        .position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "STYLE" => doc.text_styles.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "BLOCK" => doc
+                        .block_records
+                        .iter()
+                        .filter(|b| !is_layout_block(&b.name))
+                        .position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "DIMSTYLE" => doc.dim_styles.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "APPID" => {
+                        let pending = registered.iter().filter(|n| !doc.app_ids.contains(n));
+                        doc.app_ids
+                            .iter()
+                            .map(|a| a.name.as_str())
+                            .chain(pending.map(|s| s.as_str()))
+                            .position(|n| n.eq_ignore_ascii_case(&sym))
+                    }
+                    "VIEW" => doc.views.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "VPORT" => doc.vports.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    "UCS" => doc.ucss.iter().position(|x| x.name.eq_ignore_ascii_case(&sym)),
+                    _ => None,
+                }
+            })
+            .ok()
+            .flatten();
+            if let Some(idx) = pos {
+                self.table_cursors.insert(tbl_upper, idx + 1);
+            }
+        }
+        found
     }
 
     fn tbl_next(&mut self, table: &str, rewind: bool) -> Option<Vec<(i16, DxfValue)>> {
@@ -15448,5 +15710,55 @@ mod ssget_early_filter_tests {
         println!("second runs: early={early2:?} exact={exact2:?}");
         println!("entities={total} selected={a} early={early:?} (lists {lists_a}) exact={exact:?} (lists {lists_b})");
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn test_entnext_cache_coherency_and_1000_entity_walk() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              ;; 1. Make 1000 lines and probe (entnext (entlast)) each iteration
+              (setq i 0 after_last_hits 0)
+              (while (< i 1000)
+                (entmake (list '(0 . "LINE") (list 10 (float i) 0.0 0.0) (list 11 (float i) 1.0 0.0)))
+                (if (entnext (entlast)) (setq after_last_hits (1+ after_last_hits)))
+                (setq i (1+ i)))
+              ;; 2. Walk all 1000 entities and entmod each one (non-structural update)
+              (setq e (entnext) walked 0 first_e e)
+              (while e
+                (setq d (entget e))
+                (entmod (subst '(62 . 3) (assoc 62 d) (append d '((62 . 3)))))
+                (setq walked (1+ walked))
+                (setq e (entnext e)))
+              ;; 3. Delete the first entity and verify entnext invalidates and skips it
+              (entdel first_e)
+              (setq e (entnext) after_del 0)
+              (while e
+                (setq after_del (1+ after_del))
+                (setq e (entnext e)))
+              ;; 4. Make a heavy POLYLINE with 2 vertices and walk its sub-entities from (entnext (entlast))
+              (entmake '((0 . "POLYLINE") (66 . 1) (10 0.0 0.0 0.0)))
+              (entmake '((0 . "VERTEX") (10 0.0 0.0 0.0)))
+              (entmake '((0 . "VERTEX") (10 5.0 0.0 0.0)))
+              (entmake '((0 . "SEQEND")))
+              (setq pl (entlast) sub (entnext pl) sub_types nil)
+              (while sub
+                (setq sub_types (cons (cdr (assoc 0 (entget sub))) sub_types))
+                (setq sub (entnext sub)))
+              (princ (strcat
+                "HITS=" (itoa after_last_hits)
+                " WALKED=" (itoa walked)
+                " AFTER_DEL=" (itoa after_del)
+                " SUBS=" (vl-prin1-to-string (reverse sub_types)))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("HITS=0 WALKED=1000 AFTER_DEL=999 SUBS=(\"VERTEX\" \"VERTEX\" \"SEQEND\")"),
+            "unexpected output: {out}"
+        );
     }
 }

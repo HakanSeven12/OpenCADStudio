@@ -104,12 +104,11 @@ pub(crate) fn invoke(
     match method {
         "ITEM" => {
             count_args(extra, 1, "1 (index)")?;
-            let index = activex::val_to_f64(&extra[0])?;
+            let idx = activex::collection_index(&extra[0])?;
             let all = items(br, name)?;
-            (index >= 0.0)
-                .then(|| all.get(index as usize).cloned())
-                .flatten()
-                .ok_or_else(|| LispError::Cad(format!("Collection index {index} out of range")))
+            all.get(idx)
+                .cloned()
+                .ok_or_else(|| LispError::Cad(format!("Collection index {idx} out of range")))
         }
         "GETEXTENSIONDICTIONARY" => {
             activex_dynamic::dictionary(activex_dynamic::definition_dictionary(br, name), extra)

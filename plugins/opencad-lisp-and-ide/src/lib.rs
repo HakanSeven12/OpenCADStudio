@@ -67,6 +67,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             }
             HostNotification::DocumentOpened { tab_id } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::invalidate_ent_next_cache();
                 let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
@@ -83,11 +84,15 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             }
             HostNotification::DocumentChangedDelta { tab_id, added, modified, deleted, full_refresh_required, .. } => {
                 context::set_active_tab_id(tab_id);
+                if !added.is_empty() || !deleted.is_empty() || full_refresh_required {
+                    rust_lisp::invalidate_ent_next_cache();
+                }
                 let values = |hs: Vec<ocs_plugin_api::host::Handle>| hs.into_iter().map(|h| h.value()).collect();
                 reactor_events::document_changed(tab_id, values(added), values(modified), values(deleted), full_refresh_required);
             }
             HostNotification::DocumentChangedRegions { tab_id, entities, .. } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::invalidate_ent_next_cache();
                 // An empty list means the host does not know what changed.
                 let all = entities.is_empty();
                 reactor_events::document_changed(tab_id, Vec::new(), entities.into_iter().map(|h| h.value()).collect(), Vec::new(), all);
@@ -95,6 +100,7 @@ impl BuiltinPlugin for OpenCadLispPlugin {
             HostNotification::DocumentChangedV4 { tab_id, .. }
             | HostNotification::DrawingChanged { tab_id, .. } => {
                 context::set_active_tab_id(tab_id);
+                rust_lisp::invalidate_ent_next_cache();
             }
             HostNotification::PanelAction { panel_id, control_id, action, value } => {
                 rust_lisp::handle_panel_action(&panel_id, &control_id, &action, value.as_ref());

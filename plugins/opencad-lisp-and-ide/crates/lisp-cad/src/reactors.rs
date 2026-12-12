@@ -231,6 +231,14 @@ fn matching(event: &str, keep: impl Fn(&Reactor) -> bool) -> Vec<(u64, Value)> {
     })
 }
 
+struct CurrentEventGuard;
+
+impl Drop for CurrentEventGuard {
+    fn drop(&mut self) {
+        CURRENT.with(|c| *c.borrow_mut() = None);
+    }
+}
+
 fn run(
     env: &mut Rc<RefCell<Env>>,
     event: &str,
@@ -239,8 +247,10 @@ fn run(
     let mut errors = Vec::new();
     for (callback, args) in calls {
         CURRENT.with(|c| *c.borrow_mut() = Some(event.to_string()));
-        let result = call(env, &callback, &args);
-        CURRENT.with(|c| *c.borrow_mut() = None);
+        let result = {
+            let _guard = CurrentEventGuard;
+            call(env, &callback, &args)
+        };
         if let Err(e) = result {
             errors.push(format!("reactor callback for {event}: {e}"));
         }
@@ -354,8 +364,28 @@ pub fn register(env: &mut Env) {
         let sym = Symbol::new(name);
         env.set_local(sym, Value::Sym(sym));
     }
-    for kind in KINDS {
-        let name: &'static str = Box::leak(format!("VLR-{kind}-REACTOR").into_boxed_str());
+    const KIND_SUBRS: [(&str, &str); 19] = [
+        ("ACDB", "VLR-ACDB-REACTOR"),
+        ("COMMAND", "VLR-COMMAND-REACTOR"),
+        ("DEEPCLONE", "VLR-DEEPCLONE-REACTOR"),
+        ("DOCMANAGER", "VLR-DOCMANAGER-REACTOR"),
+        ("DWG", "VLR-DWG-REACTOR"),
+        ("DXF", "VLR-DXF-REACTOR"),
+        ("EDITOR", "VLR-EDITOR-REACTOR"),
+        ("INSERT", "VLR-INSERT-REACTOR"),
+        ("LINKER", "VLR-LINKER-REACTOR"),
+        ("LISP", "VLR-LISP-REACTOR"),
+        ("MISCELLANEOUS", "VLR-MISCELLANEOUS-REACTOR"),
+        ("MOUSE", "VLR-MOUSE-REACTOR"),
+        ("OBJECT", "VLR-OBJECT-REACTOR"),
+        ("SYSVAR", "VLR-SYSVAR-REACTOR"),
+        ("TOOLBAR", "VLR-TOOLBAR-REACTOR"),
+        ("UNDO", "VLR-UNDO-REACTOR"),
+        ("WBLOCK", "VLR-WBLOCK-REACTOR"),
+        ("WINDOW", "VLR-WINDOW-REACTOR"),
+        ("XREF", "VLR-XREF-REACTOR"),
+    ];
+    for &(kind, name) in &KIND_SUBRS {
         if kind == "OBJECT" {
             // (vlr-object-reactor owners data callbacks)
             env.def_subr(name, move |args, _| {

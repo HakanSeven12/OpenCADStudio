@@ -264,7 +264,10 @@ impl OpenCADStudio {
                     if name == "PDMODE" || name == "PDSIZE" {
                         self.tabs[i].scene.invalidate_point_dependencies();
                     }
-                    if matches!(name.as_str(), "LUNITS" | "LUPREC" | "AUNITS" | "AUPREC") {
+                    if matches!(
+                        name.as_str(),
+                        "LUNITS" | "LUPREC" | "AUNITS" | "AUPREC" | "UNITMODE"
+                    ) {
                         crate::entities::common::set_unit_context(
                             crate::entities::common::UnitContext::from_header(
                                 &self.tabs[i].scene.session.document.header,

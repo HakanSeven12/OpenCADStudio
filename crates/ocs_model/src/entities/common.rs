@@ -36,6 +36,9 @@ pub struct UnitContext {
     /// MEASUREMENT — 0 imperial, 1 metric. Tells a unitless drawing which
     /// system a bare number belongs to.
     pub measurement: i16,
+    /// UNITMODE — 1 writes feet, inches and fractions in the form they are
+    /// typed (`1'5-1/2"`), 0 in the display form (`1'-5 1/2"`).
+    pub unitmode: i16,
 }
 
 impl UnitContext {
@@ -53,6 +56,7 @@ impl UnitContext {
             dimzin: header.dim_zero_suppression,
             insunits: header.insertion_units,
             measurement: header.measurement,
+            unitmode: header.unit_mode,
         }
     }
 }
@@ -70,6 +74,7 @@ impl UnitContext {
         dimzin: 0,
         insunits: 0,
         measurement: 1,
+        unitmode: 0,
     };
 }
 

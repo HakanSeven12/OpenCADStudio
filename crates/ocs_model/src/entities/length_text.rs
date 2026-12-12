@@ -52,6 +52,10 @@ pub struct LengthStyle {
     /// drawing's lengths and `1/2` in dimension text. Architectural inches
     /// write `0 1/2"` in both.
     pub zero_before_fraction: bool,
+    /// UNITMODE 1 in the drawing's lengths: feet, inches and fractions in the
+    /// form they are typed (`1'5-1/2"`, `1'5.50"`, `17-1/2`), not the display
+    /// form (`1'-5 1/2"`). Dimension text keeps the display form.
+    pub input_form: bool,
 }
 
 impl LengthStyle {
@@ -64,6 +68,7 @@ impl LengthStyle {
             fraction: Fraction::Inline,
             decimal_zeros_in_every_unit: false,
             zero_before_fraction: true,
+            input_form: ctx.unitmode & 1 != 0,
         }
     }
 
@@ -76,6 +81,7 @@ impl LengthStyle {
             fraction: Fraction::from_dimfrac(dimfrac),
             decimal_zeros_in_every_unit: true,
             zero_before_fraction: false,
+            input_form: false,
         }
     }
 
@@ -128,7 +134,7 @@ fn engineering(value: f64, style: &LengthStyle) -> String {
     let feet = (ticks / per_foot).trunc();
     let inches = (ticks - feet * per_foot) / scale;
     let inch_text = format!("{:.*}\"", precision, inches);
-    feet_and_inches(sign(value), feet, inch_text, inches == 0.0, style.zeros)
+    feet_and_inches(sign(value), feet, inch_text, inches == 0.0, style)
 }
 
 /// Architectural (feet and fractional inches) and fractional lengths.
@@ -150,19 +156,14 @@ fn fraction_units(value: f64, style: &LengthStyle, feet_too: bool) -> String {
     let units = match (fraction.is_empty(), drop_zero) {
         (true, _) => format!("{whole:.0}"),
         (false, true) => fraction.clone(),
+        (false, false) if style.input_form => format!("{whole:.0}-{fraction}"),
         (false, false) => format!("{whole:.0} {fraction}"),
     };
     if !feet_too {
         return format!("{}{units}", sign(value));
     }
     let inches_zero = whole == 0.0 && fraction.is_empty();
-    feet_and_inches(
-        sign(value),
-        feet,
-        format!("{units}\""),
-        inches_zero,
-        style.zeros,
-    )
+    feet_and_inches(sign(value), feet, format!("{units}\""), inches_zero, style)
 }
 
 /// `numerator/denominator` in lowest terms, in the form `form` asks; empty
@@ -186,12 +187,20 @@ fn fraction_text(numerator: f64, denominator: f64, form: Fraction) -> String {
 /// Feet and inches joined as DIMZIN's low two bits ask: 0 drops zero feet
 /// and zero inches (`6"`, `1'`), 1 keeps both (`0'-6"`, `1'-0"`), 2 keeps
 /// zero feet and drops zero inches, 3 drops zero feet and keeps zero inches.
-/// A zero length keeps its inches (`0"`) unless only its feet are kept.
-fn feet_and_inches(sign: &str, feet: f64, inches: String, inches_zero: bool, zeros: i16) -> String {
-    let show_feet = feet != 0.0 || !matches!(zeros & 3, 0 | 3);
-    let show_inches = !inches_zero || !matches!(zeros & 3, 0 | 2);
+/// A zero length keeps its inches (`0"`) unless only its feet are kept. The
+/// input form joins feet and inches with no hyphen (`1'5"`).
+fn feet_and_inches(
+    sign: &str,
+    feet: f64,
+    inches: String,
+    inches_zero: bool,
+    style: &LengthStyle,
+) -> String {
+    let show_feet = feet != 0.0 || !matches!(style.zeros & 3, 0 | 3);
+    let show_inches = !inches_zero || !matches!(style.zeros & 3, 0 | 2);
+    let joiner = if style.input_form { "" } else { "-" };
     match (show_feet, show_inches) {
-        (true, true) => format!("{sign}{feet:.0}'-{inches}"),
+        (true, true) => format!("{sign}{feet:.0}'{joiner}{inches}"),
         (true, false) => format!("{sign}{feet:.0}'"),
         (false, _) => format!("{sign}{inches}"),
     }

@@ -1555,6 +1555,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "LUPREC",
         "AUNITS",
         "AUPREC",
+        "UNITMODE",
         "THICKNESS",
         "ELEVATION",
         "INSUNITS",

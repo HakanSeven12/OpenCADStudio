@@ -1565,7 +1565,7 @@ mod tests {
             eval_str("(equal (lambda (x) x) (lambda (x) (+ x 1)))", &mut env).unwrap(),
             Value::Nil
         );
-        assert!(eval_str("(repeat -1 1)", &mut env).is_err());
+        assert_eq!(eval_str("(repeat -1 1)", &mut env).unwrap(), Value::Nil);
         assert!(eval_str("(repeat 1.5 1)", &mut env).is_err());
         assert!(eval_str("(quote a b)", &mut env).is_err());
         eval_str("(defun-q c:dqtest () 42)", &mut env).unwrap();

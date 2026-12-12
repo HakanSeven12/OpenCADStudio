@@ -1005,11 +1005,8 @@ fn eval_repeat(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Re
         return Err(LispError::Syntax("Invalid repeat syntax".into()));
     }
     let count = match eval_with_depth(&c.car, env, call_depth)? {
-        Value::Int(n) if n >= 0 => n as usize,
-        Value::Int(n) => {
-            record_error_primitive("REPEAT");
-            return Err(LispError::Eval(format!("bad argument value: non-negative: {n}")));
-        }
+        // A count below one runs the body no times and gives nil.
+        Value::Int(n) => n.max(0) as usize,
         other => {
             record_error_primitive("REPEAT");
             return Err(LispError::TypeError {

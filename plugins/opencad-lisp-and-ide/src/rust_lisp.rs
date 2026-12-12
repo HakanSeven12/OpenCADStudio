@@ -8026,6 +8026,7 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn copy_entity_to_layout_block(&mut self, handle: u64, block: &str) -> Result<u64, String> {
+        self.invalidate_ent_next_cache();
         self.flush_host_writes_now();
         match with_document(|doc| layout_copy::copy(doc, handle, block))?? {
             layout_copy::Copy::Existing(h) => Ok(h),

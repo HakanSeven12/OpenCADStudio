@@ -523,3 +523,122 @@ fn a_network_part_s_name_is_set_in_its_record() {
     };
     assert_eq!(name, "Inlet 1");
 }
+
+/// A TIN surface over the square 0..100 m (local to E 500,000 / N 6,000,000)
+/// of `n` by `n` cells at `z(x, y)` (local).
+fn grid_surface(app: &mut OpenCADStudio, name: &str, n: usize, z: impl Fn(f64, f64) -> f64) -> Handle {
+    let (e, north) = (500_000.0, 6_000_000.0);
+    let at = |i: usize, j: usize| {
+        let (x, y) = (100.0 * i as f64 / n as f64, 100.0 * j as f64 / n as f64);
+        document::types::Vector3::new(e + x, north + y, z(x, y))
+    };
+    let vertices: Vec<_> = (0..=n).flat_map(|i| (0..=n).map(move |j| (i, j))).map(|(i, j)| at(i, j)).collect();
+    let id = |i: usize, j: usize| i * (n + 1) + j;
+    let triangles: Vec<[usize; 3]> = (0..n)
+        .flat_map(|i| (0..n).map(move |j| (i, j)))
+        .flat_map(|(i, j)| [[id(i, j), id(i + 1, j), id(i + 1, j + 1)], [id(i, j), id(i + 1, j + 1), id(i, j + 1)]])
+        .collect();
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
+    c3d::add_tin_surface_from_triangles(doc, name, &vertices, &triangles, &vec![false; triangles.len()], None).expect("the surface is written")
+}
+
+/// The surface intersections in the drawing: each reference and the 3D
+/// polylines of its block.
+fn intersections(app: &OpenCADStudio) -> Vec<(Handle, Vec<document::entities::Polyline3D>)> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    doc.entities()
+        .filter(|e| crate::scene::surface_intersect::link_of(e).is_some())
+        .map(|e| {
+            let EntityType::Insert(insert) = e else { unreachable!() };
+            let record = doc.block_records.iter().find(|r| r.name == insert.block_name).expect("its block");
+            let strings = record
+                .entity_handles
+                .iter()
+                .filter_map(|h| match doc.get_entity(*h) {
+                    Some(EntityType::Polyline3D(p)) => Some(p.clone()),
+                    _ => None,
+                })
+                .collect();
+            (insert.common.handle, strings)
+        })
+        .collect()
+}
+
+/// Two surfaces crossing along x = 50 m: A rises 1 % east, B is flat 0.5 m
+/// above A's west edge.
+fn crossing_surfaces(app: &mut OpenCADStudio) -> (Handle, Handle) {
+    let a = grid_surface(app, "A", 10, |x, _| 100.0 + 0.01 * x);
+    let b = grid_surface(app, "B", 7, |_, _| 100.5);
+    (a, b)
+}
+
+#[test]
+fn surfaceintersect_draws_the_crossing_as_one_live_object() {
+    let (mut app, _) = app();
+    let (a, b) = crossing_surfaces(&mut app);
+    let message = run(&mut app, "SURFACEINTERSECT", [vec![a], vec![b], Vec::new()], &[], &[], &[]).expect("the intersection is created");
+    assert!(message.contains("1 string(s), 0 closed"), "{message}");
+    let made = intersections(&app);
+    assert_eq!(made.len(), 1);
+    let (insert, strings) = &made[0];
+    assert_eq!(strings.len(), 1);
+    for v in &strings[0].vertices {
+        assert!((v.position.x - 500_050.0).abs() < 1e-6 && (v.position.z - 100.5).abs() < 1e-9, "{:?}", v.position);
+    }
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let link = crate::scene::surface_intersect::link_of(doc.get_entity(*insert).unwrap()).unwrap();
+    assert_eq!((link.a, link.b), (a, b));
+    // The same surface twice, or no second surface, is refused.
+    assert!(run(&mut app, "SURFACEINTERSECT", [vec![a], vec![a], Vec::new()], &[], &[], &[]).is_err());
+    assert!(run(&mut app, "SURFACEINTERSECT", [vec![a], Vec::new(), Vec::new()], &[], &[], &[]).is_err());
+    assert_eq!(intersections(&app).len(), 1);
+}
+
+#[test]
+fn surfaceintersect_is_one_undo_step() {
+    let (mut app, _) = app();
+    let (a, b) = crossing_surfaces(&mut app);
+    run(&mut app, "SURFACEINTERSECT", [vec![a], vec![b], Vec::new()], &[], &[], &[]).unwrap();
+    assert_eq!(intersections(&app).len(), 1);
+    let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Undo));
+    assert!(intersections(&app).is_empty(), "one UNDO takes the intersection back");
+    assert_eq!(civil_of(&app, "AECC_TIN_SURFACE").len(), 2, "the surfaces stay");
+}
+
+#[test]
+fn surfaceintersect_follows_an_edited_surface() {
+    let (mut app, i) = app();
+    let (a, b) = crossing_surfaces(&mut app);
+    run(&mut app, "SURFACEINTERSECT", [vec![a], vec![b], Vec::new()], &[], &[], &[]).unwrap();
+    // B is raised to 100.8: the crossing moves to x = 80 m.
+    let raised = grid_surface(&mut app, "B raised", 7, |_, _| 100.8);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let mut edited = doc.get_entity(raised).unwrap().clone();
+    doc.remove_entity(raised);
+    edited.common_mut().handle = b;
+    *doc.get_entity_mut(b).unwrap() = edited;
+    app.tabs[i].scene.bump_entities(&[(b, crate::scene::ChangeKind::Modified)]);
+    let made = intersections(&app);
+    assert_eq!(made[0].1.len(), 1);
+    for v in &made[0].1[0].vertices {
+        assert!((v.position.x - 500_080.0).abs() < 1e-6 && (v.position.z - 100.8).abs() < 1e-9, "{:?}", v.position);
+    }
+}
+
+#[test]
+fn surfaceintersect_explodes_to_plain_3d_polylines() {
+    let (mut app, i) = app();
+    // A cone through a plane: one closed ring.
+    let a = grid_surface(&mut app, "Cone", 20, |x, y| 110.0 - 0.5 * (x - 50.0).hypot(y - 50.0));
+    let b = grid_surface(&mut app, "Plane", 3, |_, _| 105.0);
+    let message = run(&mut app, "SURFACEINTERSECT", [vec![a], vec![b], Vec::new()], &[], &[], &[]).unwrap();
+    assert!(message.contains("1 string(s), 1 closed"), "{message}");
+    let (insert, _) = intersections(&app)[0].clone();
+    let doc = &app.tabs[i].scene.session.document;
+    let pieces = crate::scene::explode::explode_entity(doc.get_entity(insert).unwrap(), doc);
+    assert_eq!(pieces.len(), 1);
+    let EntityType::Polyline3D(ring) = &pieces[0] else { panic!("not a 3D polyline: {:?}", pieces[0]) };
+    assert!(ring.flags.closed);
+    assert!(ring.vertices.iter().all(|v| (v.position.z - 105.0).abs() < 1e-9));
+    assert!(crate::scene::surface_intersect::link_of(&pieces[0]).is_none(), "the pieces are plain");
+}

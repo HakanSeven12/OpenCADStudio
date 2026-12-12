@@ -5992,7 +5992,6 @@ mod ext_tests {
         // midpoint and any extension foot are not.
         let wire = WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                text_verts: Vec::new(),
                 points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]].into(),
                 ..crate::scene::WireGeom::default()
             }),

@@ -382,16 +382,16 @@ pub fn translated_prototype_wire(
             },
         ));
     }
-    if let Some(instance) = wire.render_instance.as_mut() {
+    if let Some(instance) = wire.render_instance.as_deref_mut() {
         for axis in 0..3 {
             instance.translation[axis] += delta[axis];
         }
     }
     let geom = wire.geom_mut();
     translate_double_single(&mut geom.points, geom.points_low.dense_mut(), delta);
-    if let Some(surfaces) = geom.surfaces.as_deref_mut() {
-        translate_double_single(&mut surfaces.fill_tris, &mut surfaces.fill_tris_low, delta);
-        translate_double_single(&mut surfaces.pick_tris, &mut surfaces.pick_tris_low, delta);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        translate_double_single(&mut extras.fill_tris, &mut extras.fill_tris_low, delta);
+        translate_double_single(&mut extras.pick_tris, &mut extras.pick_tris_low, delta);
     }
     if let Some(marker) = &mut wire.point_marker {
         marker.origin += glam::DVec3::from_array(delta);
@@ -500,10 +500,10 @@ mod nested_stub_perf_tests {
         leaf.points = vec![[0.5, 0.5, 0.0]].into();
         leaf.key_vertices = vec![[0.5, 0.5, 0.0]];
         leaf.depth_override = Some(4.0);
-        leaf.render_instance = Some(RenderInstance {
+        leaf.render_instance = Some(Box::new(RenderInstance {
             source_id: 5,
             translation: [0.0; 3],
-        });
+        }));
         let inner = stub_wire(
             Arc::new(vec![leaf]),
             [0.0, 0.0, 1.0, 1.0],
@@ -529,7 +529,7 @@ mod nested_stub_perf_tests {
         assert_eq!(got.name, "77");
         assert!(got.selected);
         assert!(!got.display_visible);
-        assert_eq!(got.render_instance.unwrap().translation, [102.0, 40.0, 0.0]);
+        assert_eq!(got.render_instance.as_deref().unwrap().translation, [102.0, 40.0, 0.0]);
         assert_eq!(got.depth_override, Some(5.75));
         assert!((got.key_vertices[0][0] - 102.5).abs() < 1e-7);
         assert!((got.key_vertices[0][1] - 40.5).abs() < 1e-7);

@@ -150,9 +150,9 @@ pub fn translate_wire_from_origin(wire: &mut WireModel, origin: Vector3) {
     };
     let geom = wire.geom_mut();
     translate(&mut geom.points, geom.points_low.dense_mut());
-    if let Some(surfaces) = geom.surfaces.as_deref_mut() {
-        translate(&mut surfaces.fill_tris, &mut surfaces.fill_tris_low);
-        translate(&mut surfaces.pick_tris, &mut surfaces.pick_tris_low);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        translate(&mut extras.fill_tris, &mut extras.fill_tris_low);
+        translate(&mut extras.pick_tris, &mut extras.pick_tris_low);
     }
     for point in &mut wire.key_vertices {
         point[0] += origin.x;

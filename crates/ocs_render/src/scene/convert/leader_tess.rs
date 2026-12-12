@@ -90,7 +90,6 @@ impl LeaderTess for Leader {
                 plot_visible: true,
                 fill_is_3d: false,
                 fill_is_2d_solid: false,
-                solid_normal: None,
                 render_instance: None,
                 dash_from_start: false,
                 name: name.into(),
@@ -103,15 +102,12 @@ impl LeaderTess for Leader {
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    taper_widths: Vec::new(),
-                    pattern_stations: Vec::new(),
-                    text_verts: Vec::new(),
                     points: vec![].into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],
                     key_vertices: vec![],
-                    ..crate::display::wire_model::WireGeom::default()
+                    extras: None,
                 }),
                 ..Default::default()
             };
@@ -275,7 +271,6 @@ impl LeaderTess for Leader {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: name.into(),
@@ -288,21 +283,17 @@ impl LeaderTess for Leader {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: points.into(),
                 points_low: points_low.into(),
                 snap_pts: vec![],
                 tangent_geoms: tangents,
                 key_vertices,
-                surfaces: crate::display::wire_model::WireSurfaces {
+                extras: crate::display::wire_model::WireExtras {
                     fill_tris,
                     fill_tris_low,
                     ..Default::default()
                 }
                 .into_optional(),
-                ..crate::display::wire_model::WireGeom::default()
             }),
             ..Default::default()
         }

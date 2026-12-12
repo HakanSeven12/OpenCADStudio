@@ -281,10 +281,10 @@ fn layouts() -> Vec<WireModel> {
             }
         }
         instanced.name = (index + 90).to_string().into();
-        instanced.render_instance = Some(RenderInstance {
+        instanced.render_instance = Some(Box::new(RenderInstance {
             source_id: index as u64 + 90,
             translation: [0.0, 0.0, 0.0],
-        });
+        }));
         wires.push(instanced);
     }
     wires
@@ -311,10 +311,10 @@ fn tapered(name: u32, y: f32, instanced: bool) -> WireModel {
     wire.world_width = 0.04;
     wire.taper_widths = vec![0.02, 0.04];
     if instanced {
-        wire.render_instance = Some(RenderInstance {
+        wire.render_instance = Some(Box::new(RenderInstance {
             source_id: name as u64,
             translation: [0.0, 0.0, 0.0],
-        });
+        }));
     }
     wire
 }
@@ -330,10 +330,10 @@ fn dotted(name: u32, y: f32, weight: f32, instanced: bool) -> WireModel {
     wire.dash_from_start = true;
     wire.line_weight_px = weight;
     if instanced {
-        wire.render_instance = Some(RenderInstance {
+        wire.render_instance = Some(Box::new(RenderInstance {
             source_id: name as u64,
             translation: [0.0, 0.0, 0.0],
-        });
+        }));
     }
     wire
 }

@@ -428,61 +428,62 @@ impl Scene {
                 }
                 let mut out = wire.clone();
                 out.points = clipped.into();
-                out.plot_clip = plot_clip.clone();
                 // A wide polyline's band width is a geometric width in model
                 // units; the points were just projected into paper units, so
                 // the band (and any per-point taper) must follow the same
                 // scale or the PDF / print exporter strokes a 15-unit bus bar
                 // as 15 mm of paper. Negative values are fixed pixel widths
                 // and zero means "use the lineweight" — both stay as they are.
-                if out.world_width > 0.0 {
+                let taper_widths = if out.world_width > 0.0 {
                     out.world_width = wire.world_width * scale;
                     if wire.taper_widths.len() == out.points.len() {
-                        out.taper_widths = wire.taper_widths.iter().map(|w| w * scale).collect();
+                        wire.taper_widths.iter().map(|w| w * scale).collect()
                     } else {
                         // Clipping changed the vertex count, so the per-point
                         // widths no longer line up; fall back to a constant band.
-                        out.taper_widths.clear();
+                        Vec::new()
                     }
-                }
+                } else {
+                    wire.taper_widths.clone()
+                };
                 if out.points.len() != wire.points.len() {
                     out.dash_closure = crate::scene::model::wire_model::DashClosure::Open;
                 }
-                if let Some(source_length) = source_length {
+                let pattern_stations = if let Some(source_length) = source_length {
                     for station in &mut clipped_stations {
                         *station *= scale;
                     }
                     clipped_stations.push(source_length * scale);
-                    out.pattern_stations = clipped_stations;
+                    clipped_stations
                 } else {
-                    out.pattern_stations.clear();
-                }
-                out.text_verts = projected_text;
-                out.fill_tris = projected_fill;
-                out.fill_tris_low = Vec::new();
+                    Vec::new()
+                };
                 // Searchable runs ride the same projection through the shared
                 // helper (origin map + height/advance scale), then cull by
                 // run-rect overlap — a run straddling the viewport edge is
                 // kept, where origin-only culling would drop visible text.
-                out.searchable_text = wire.searchable_text.clone();
-                out.map_searchable_runs(
-                    &|p| {
-                        let q = proj_abs(p[0], p[1], p[2]);
-                        [q[0] as f64, q[1] as f64, q[2] as f64]
-                    },
-                    scale as f64,
-                    0.0,
-                );
-                out.searchable_text.retain(|run| {
-                    run.origin.iter().all(|v| v.is_finite())
-                        && crate::scene::model::wire_model::run_rect_overlap(
-                            [run.origin[0], run.origin[1]],
-                            run.rotation,
-                            run.adv_width as f64,
-                            run.height as f64,
-                            [vp_x0 as f64, vp_y0 as f64, vp_x1 as f64, vp_y1 as f64],
-                        )
-                });
+                let mut searchable_text = wire.searchable_text.clone();
+                if !searchable_text.is_empty() {
+                    crate::scene::model::wire_model::map_searchable_runs(
+                        &mut searchable_text,
+                        &|p| {
+                            let q = proj_abs(p[0], p[1], p[2]);
+                            [q[0] as f64, q[1] as f64, q[2] as f64]
+                        },
+                        scale as f64,
+                        0.0,
+                    );
+                    searchable_text.retain(|run| {
+                        run.origin.iter().all(|v| v.is_finite())
+                            && crate::scene::model::wire_model::run_rect_overlap(
+                                [run.origin[0], run.origin[1]],
+                                run.rotation,
+                                run.adv_width as f64,
+                                run.height as f64,
+                                [vp_x0 as f64, vp_y0 as f64, vp_x1 as f64, vp_y1 as f64],
+                            )
+                    });
+                }
                 // Paper coordinates are small sheet units — no relative-to-eye
                 // residual is needed, and keeping the model wire's points_low
                 // here would add a model-scale offset to the paper points.
@@ -500,8 +501,24 @@ impl Scene {
                 // model-scale offset — a stray catch somewhere out on the sheet.
                 // Drop them: an extruded entity inside a floating viewport stays
                 // selectable by its edges, which do get projected.
-                out.pick_tris = Vec::new();
-                out.pick_tris_low = Vec::new();
+                let prev_extras = wire.geom.extras.as_deref();
+                out.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
+                    plot_clip: plot_clip.clone(),
+                    fill_tris: projected_fill,
+                    fill_tris_low: Vec::new(),
+                    pick_tris: Vec::new(),
+                    pick_tris_low: Vec::new(),
+                    taper_widths,
+                    pattern_stations,
+                    text_verts: projected_text,
+                    text_by_layer: prev_extras.map_or_else(Vec::new, |e| e.text_by_layer.clone()),
+                    searchable_text,
+                    strokes_by_layer: prev_extras.is_some_and(|e| e.strokes_by_layer),
+                    element_linetype: prev_extras.and_then(|e| e.element_linetype.clone()),
+                    element_color: prev_extras.and_then(|e| e.element_color),
+                    solid_normal: prev_extras.and_then(|e| e.solid_normal),
+                }
+                .into_optional();
                 out.aabb = if pmnx.is_finite() {
                     [pmnx, pmny, pmxx, pmxy]
                 } else {
@@ -1045,8 +1062,10 @@ impl Scene {
                     high.push(split.map(|(h, _)| h));
                     low.push(split.map(|(_, l)| l));
                 }
-                wire.fill_tris = high;
-                wire.fill_tris_low = low;
+                if !high.is_empty() {
+                    wire.fill_tris = high;
+                    wire.fill_tris_low = low;
+                }
                 wire.fill_is_3d = true;
                 wire.effective_layer = layer.clone();
                 Some(wire)

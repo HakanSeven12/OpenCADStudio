@@ -183,7 +183,6 @@ impl MlineCommand {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: true,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: "mline_preview".into(),
@@ -196,21 +195,17 @@ impl MlineCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: points.into(),
                 points_low: points_low.into(),
                 snap_pts: Vec::new(),
                 tangent_geoms: Vec::new(),
                 key_vertices: Vec::new(),
-                surfaces: crate::scene::model::wire_model::WireSurfaces {
+                extras: crate::scene::model::wire_model::WireExtras {
                     fill_tris,
                     fill_tris_low,
                     ..Default::default()
                 }
                 .into_optional(),
-                ..crate::scene::WireGeom::default()
             }),
             ..Default::default()
         })

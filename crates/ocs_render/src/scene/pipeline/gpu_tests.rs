@@ -58,10 +58,10 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
     let mut block_geometry = wire_gpu::BlockGeometryCache::default();
     let block = |handle: u64, x: f64| WireModel {
         name: handle.to_string().into(),
-        render_instance: Some(crate::scene::model::instance_model::RenderInstance {
+        render_instance: Some(Box::new(crate::scene::model::instance_model::RenderInstance {
             source_id: 1,
             translation: [x, 0.0, 0.0],
-        }),
+        })),
         geom: std::sync::Arc::new(crate::scene::WireGeom {
             points: vec![[x as f32, 0.0, 0.0], [x as f32 + 1.0, 0.0, 0.0]].into(),
             ..crate::scene::WireGeom::default()
@@ -1722,10 +1722,10 @@ fn block_fills_share_their_gpu_buffers() {
         let x = source_id as f32;
         let mut wire = WireModel {
             name: (source_id * 10 + copy).to_string().into(),
-            render_instance: Some(crate::scene::model::instance_model::RenderInstance {
+            render_instance: Some(Box::new(crate::scene::model::instance_model::RenderInstance {
                 source_id,
                 translation: [0.0, copy as f64 * 5.0, 0.0],
-            }),
+            })),
             ..Default::default()
         };
         // One arrowhead triangle, a different shape in each block.
@@ -1916,10 +1916,10 @@ impl SheetViewports {
         let (lent, fallback) = (ranges(), ranges());
         let block = WireModel {
             name: "2".to_string().into(),
-            render_instance: Some(crate::scene::model::instance_model::RenderInstance {
+            render_instance: Some(Box::new(crate::scene::model::instance_model::RenderInstance {
                 source_id: 1,
                 translation: [10.0, 0.0, 0.0],
-            }),
+            })),
             geom: std::sync::Arc::new(crate::scene::WireGeom {
                 points: vec![[10.0, 0.0, 0.0], [11.0, 0.0, 0.0]],
                 ..crate::scene::WireGeom::default()

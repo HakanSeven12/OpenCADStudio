@@ -197,7 +197,6 @@ impl CadCommand for ZoomWindowCommand {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: "zoom_window_preview".into(),
@@ -210,9 +209,6 @@ impl CadCommand for ZoomWindowCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: vec![
                     [min.x, min.y, 0.0],
                     [max.x, min.y, 0.0],
@@ -224,7 +220,7 @@ impl CadCommand for ZoomWindowCommand {
                 snap_pts: vec![],
                 tangent_geoms: vec![],
                 key_vertices: vec![],
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         })

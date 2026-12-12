@@ -378,7 +378,7 @@ fn upload_block_chunks(
     let mut slots = rustc_hash::FxHashMap::default();
     let mut groups: Vec<(bool, Vec<&WireModel>)> = Vec::new();
     for wire in wires {
-        let Some(instance) = wire.render_instance else {
+        let Some(instance) = wire.render_instance.as_deref().copied() else {
             continue;
         };
         if wire.fill_tris.is_empty()
@@ -411,7 +411,7 @@ fn upload_block_chunks(
         let Some(&source) = group.first() else {
             continue;
         };
-        let Some(base) = source.render_instance else {
+        let Some(base) = source.render_instance.as_deref().copied() else {
             continue;
         };
         let (color, bg_rule) = super::wire_gpu::bg_rule_of(source, source.color);
@@ -435,7 +435,7 @@ fn upload_block_chunks(
         let instances: Vec<Face3DInstance> = group
             .iter()
             .filter_map(|wire| {
-                let instance = wire.render_instance?;
+                let instance = wire.render_instance.as_deref().copied()?;
                 let delta = [
                     instance.translation[0] - base.translation[0],
                     instance.translation[1] - base.translation[1],

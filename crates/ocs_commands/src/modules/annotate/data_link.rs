@@ -159,7 +159,6 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
         plot_visible: true,
         fill_is_3d: false,
         fill_is_2d_solid: false,
-        solid_normal: None,
         render_instance: None,
         dash_from_start: false,
         name: "data_link_preview".into(),
@@ -172,15 +171,12 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            taper_widths: Vec::new(),
-            pattern_stations: Vec::new(),
-            text_verts: Vec::new(),
             points: points.into(),
             points_low: Default::default(),
             snap_pts: Vec::new(),
             tangent_geoms: Vec::new(),
             key_vertices: Vec::new(),
-            ..crate::scene::WireGeom::default()
+            ..Default::default()
         }),
         ..Default::default()
     }

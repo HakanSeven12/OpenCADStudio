@@ -1523,7 +1523,7 @@ impl BlockWireGpu {
             let Some(source) = group.first().map(|block| block.wire) else {
                 continue;
             };
-            let Some(base) = source.render_instance else {
+            let Some(base) = source.render_instance.as_deref().copied() else {
                 continue;
             };
             let color = color_override.unwrap_or(source.color);
@@ -2037,7 +2037,7 @@ fn block_key(block: &BlockRef<'_>, color_override: Option<[f32; 4]>) -> Option<(
     if color_override.is_none() && !(wire.display_visible && block.named().display_visible) {
         return None;
     }
-    let instance = wire.render_instance?;
+    let instance = wire.render_instance.as_deref().copied()?;
     if wire.points.len() < 2 {
         return None;
     }
@@ -2053,6 +2053,7 @@ fn block_key(block: &BlockRef<'_>, color_override: Option<[f32; 4]>) -> Option<(
 pub fn relative_points(wire: &WireModel) -> (Vec<[f32; 3]>, f32) {
     let translation = wire
         .render_instance
+        .as_deref()
         .map_or([0.0; 3], |instance| instance.translation);
     let split = wire.points_low.len() == wire.points.len();
     let mut magnitude = 0.0f32;
@@ -2110,7 +2111,7 @@ pub fn new_blocks(
         .iter()
         .filter_map(|block| {
             let (source_id, mesh_edge) = block_key(block, None)?;
-            let instance = block.wire.render_instance?;
+            let instance = block.wire.render_instance.as_deref().copied()?;
             let (points, magnitude) = relative_points(block.wire);
             Some(super::analytic_slots::NewBlock {
                 source_id,
@@ -2236,7 +2237,7 @@ fn block_instances(
     group
         .iter()
         .filter_map(|block| {
-            let instance = block.wire.render_instance?;
+            let instance = block.wire.render_instance.as_deref().copied()?;
             let delta = [
                 instance.translation[0] + block.delta[0] - base.translation[0],
                 instance.translation[1] + block.delta[1] - base.translation[1],

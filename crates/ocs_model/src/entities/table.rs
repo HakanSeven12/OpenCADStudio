@@ -3234,7 +3234,6 @@ pub fn tessellate_table(
                 plot_visible: true,
                 fill_is_3d: false,
                 fill_is_2d_solid: false,
-                solid_normal: None,
                 render_instance: None,
                 dash_from_start: false,
                 name: name.clone().into(),
@@ -3247,9 +3246,6 @@ pub fn tessellate_table(
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    taper_widths: Vec::new(),
-                    pattern_stations: Vec::new(),
-                    text_verts: Vec::new(),
                     points: points.into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
@@ -3260,12 +3256,11 @@ pub fn tessellate_table(
                     // short low half as all-zero, so it draws at f32 precision
                     // (sub-metre error at UTM scale) — not a crash. Follow-up:
                     // double-single-split via points_to_ds to match emit_wire.
-                    surfaces: crate::display::wire_model::WireSurfaces {
+                    extras: crate::display::wire_model::WireExtras {
                         fill_tris,
                         ..Default::default()
                     }
                     .into_optional(),
-                    ..crate::display::wire_model::WireGeom::default()
                 }),
                 ..Default::default()
             }
@@ -3313,9 +3308,13 @@ pub fn tessellate_table(
         }
         let mut w = mk(entity_color, vec![], vec![], line_weight_px);
         w.aabb = [nx as f32, ny as f32, xx as f32, xy as f32];
-        w.text_verts = text_verts;
-        w.text_by_layer = text_by_layer;
-        w.searchable_text = searchable;
+        w.geom_mut().extras = crate::display::wire_model::WireExtras {
+            text_verts,
+            text_by_layer,
+            searchable_text: searchable,
+            ..Default::default()
+        }
+        .into_optional();
         out.push(w);
     }
     out

@@ -291,8 +291,10 @@ pub fn tessellate_entity(
                 if !wire.selected {
                     wire.color = [1.0, 0.25, 0.25, wire.color[3]];
                 }
-                wire.fill_tris.clear();
-                wire.fill_tris_low.clear();
+                if !wire.fill_tris.is_empty() || !wire.fill_tris_low.is_empty() {
+                    wire.fill_tris.clear();
+                    wire.fill_tris_low.clear();
+                }
             }
             wires.extend(construction);
         }
@@ -6097,7 +6099,7 @@ impl Scene {
                 // duplicate references get instance groups of their own.
                 // ponytail: tags the two top bits of the source id, which the
                 // id counter never reaches.
-                if let Some(instance) = w.render_instance.as_mut() {
+                if let Some(instance) = w.render_instance.as_deref_mut() {
                     instance.source_id |= class << 62;
                 }
             }
@@ -6108,9 +6110,11 @@ impl Scene {
                     .is_some_and(|handle| self.visibility_revealed(handle))
                 {
                     wire.color = crate::scene::cache::block_cache::fade_toward_bg(wire.color, bg);
-                    for vertex in &mut wire.text_verts {
-                        vertex.color =
-                            crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
+                    if !wire.text_verts.is_empty() {
+                        for vertex in &mut wire.text_verts {
+                            vertex.color =
+                                crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
+                        }
                     }
                 }
             }
@@ -6121,9 +6125,11 @@ impl Scene {
                     .is_some_and(|handle| self.reveal_only(handle))
                 {
                     wire.color = crate::scene::cache::block_cache::fade_toward_bg(wire.color, bg);
-                    for vertex in &mut wire.text_verts {
-                        vertex.color =
-                            crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
+                    if !wire.text_verts.is_empty() {
+                        for vertex in &mut wire.text_verts {
+                            vertex.color =
+                                crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
+                        }
                     }
                 }
             }

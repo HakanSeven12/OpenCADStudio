@@ -102,7 +102,6 @@ impl CadCommand for RayCommand {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: "ray_preview".into(),
@@ -115,15 +114,12 @@ impl CadCommand for RayCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: vec![[base.x, base.y, base.z], [far.x, far.y, far.z]].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
                 key_vertices: vec![],
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         })
@@ -433,7 +429,6 @@ impl CadCommand for XLineCommand {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: "xline_preview".into(),
@@ -446,9 +441,6 @@ impl CadCommand for XLineCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: vec![
                     [far_neg.x, far_neg.y, far_neg.z],
                     [far_pos.x, far_pos.y, far_pos.z],
@@ -457,7 +449,7 @@ impl CadCommand for XLineCommand {
                 snap_pts: vec![],
                 tangent_geoms: vec![],
                 key_vertices: vec![],
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         })

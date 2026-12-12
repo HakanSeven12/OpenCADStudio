@@ -466,10 +466,9 @@ pub fn expand_block_object(
             let polygon = pick::xclip::world_clip_polygon_for_transform(filter, &transform);
             pick::xclip::clip_wires(&mut wires, &polygon);
             for wire in &mut wires {
-                if let Some(mut instance) = wire.render_instance {
+                if let Some(instance) = wire.render_instance.as_deref_mut() {
                     instance.source_id =
                         cache.clip_source_id(instance.source_id, &polygon, instance.translation);
-                    wire.render_instance = Some(instance);
                 }
             }
             let frame_mode =
@@ -1418,7 +1417,6 @@ fn tessellate_entity_inner(
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: h.value().to_string().into(),
@@ -1431,21 +1429,17 @@ fn tessellate_entity_inner(
             aabb: [x0 as f32, y0 as f32, x1 as f32, y1 as f32],
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: points.into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
                 key_vertices: vec![[x0, y0, 0.0], [x1, y1, 0.0]],
-                surfaces: crate::scene::model::wire_model::WireSurfaces {
+                extras: crate::scene::model::wire_model::WireExtras {
                     pick_tris,
                     pick_tris_low,
                     ..Default::default()
                 }
                 .into_optional(),
-                ..crate::scene::WireGeom::default()
             }),
             ..Default::default()
         }];
@@ -1684,7 +1678,6 @@ fn tessellate_entity_inner(
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: h.value().to_string().into(),
@@ -1697,15 +1690,12 @@ fn tessellate_entity_inner(
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
                 points: vec![].into(),
                 points_low: Default::default(),
                 snap_pts: vec![(ip, model::wire_model::SnapHint::Insertion)],
                 tangent_geoms: vec![],
                 key_vertices: vec![],
-                ..crate::scene::WireGeom::default()
+                extras: None,
             }),
             ..Default::default()
         };
@@ -2141,7 +2131,6 @@ fn lod_stub_wire(
         plot_visible: true,
         fill_is_3d: false,
         fill_is_2d_solid: false,
-        solid_normal: None,
         render_instance: None,
         dash_from_start: false,
         name: name.into(),
@@ -2154,9 +2143,6 @@ fn lod_stub_wire(
         aabb,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            taper_widths: Vec::new(),
-            pattern_stations: Vec::new(),
-            text_verts: Vec::new(),
             // Diagonal of the entity's 3D AABB so depth tests against
             // shaded / hidden-line geometry are correct — the stub doesn't
             // flatten to z=0 and pop in front of objects that sit at a
@@ -2167,7 +2153,7 @@ fn lod_stub_wire(
             snap_pts: vec![],
             tangent_geoms: vec![],
             key_vertices: vec![[cx as f64, cy as f64, cz as f64]],
-            ..crate::scene::WireGeom::default()
+            extras: None,
         }),
         ..Default::default()
     }
@@ -2238,7 +2224,6 @@ fn lod_stub_wire_3d(
         plot_visible: true,
         fill_is_3d: false,
         fill_is_2d_solid: false,
-        solid_normal: None,
         render_instance: None,
         dash_from_start: false,
         name: name.into(),
@@ -2251,9 +2236,6 @@ fn lod_stub_wire_3d(
         aabb,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            taper_widths: Vec::new(),
-            pattern_stations: Vec::new(),
-            text_verts: Vec::new(),
             points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
@@ -2262,7 +2244,7 @@ fn lod_stub_wire_3d(
             // fill quad, and we don't want this stub painted as a solid
             // face. The wire pass still draws its 12 edges.
             key_vertices: vec![],
-            ..crate::scene::WireGeom::default()
+            extras: None,
         }),
         ..Default::default()
     }

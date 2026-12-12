@@ -191,8 +191,10 @@ impl Scene {
                 wire.color = color;
                 wire.bg_adapt = None;
                 wire.render_instance = None;
-                for vertex in &mut wire.text_verts {
-                    vertex.color = [color[0], color[1], color[2], vertex.color[3]];
+                if !wire.text_verts.is_empty() {
+                    for vertex in &mut wire.text_verts {
+                        vertex.color = [color[0], color[1], color[2], vertex.color[3]];
+                    }
                 }
             }
         }

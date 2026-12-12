@@ -853,13 +853,6 @@ pub struct WireGeom {
     /// "all-zero residual" (interactive draw / preview wires whose coordinates
     /// don't need sub-f32 precision). Tessellation from CAD f64 fills it.
     pub points_low: PointResiduals,
-    /// Per-point full band width (drawing units), aligned index-for-index with
-    /// [`points`], for a polyline whose width VARIES (a taper). Empty = a
-    /// constant band of `world_width`. The wire shader reads the two endpoint
-    /// widths of each segment and interpolates, so the band tapers smoothly.
-    pub taper_widths: Vec<f32>,
-    /// Centreline stations and optional source-piece transform metadata.
-    pub pattern_stations: Vec<f32>,
     /// Pre-baked snap candidates (Center, Node, Quadrant, Insertion).
     pub snap_pts: Vec<(glam::DVec3, SnapHint)>,
     /// Per-segment tangent geometry for Tangent snap.
@@ -869,37 +862,13 @@ pub struct WireGeom {
     /// Non-empty only for entities with distinct vertex positions (Line, LwPolyline).
     /// Empty for tessellated curves (Circle, Arc, Ellipse) which use snap_pts instead.
     pub key_vertices: Vec<[f64; 3]>,
-    /// Allocated only by wires that carry fills, pick surfaces or plot clips.
-    pub surfaces: Option<Box<WireSurfaces>>,
-    /// SDF glyph quads for this entity's text (TEXT / MTEXT / dimension text /
-    /// block-internal text). Non-empty only when SDF text is enabled and this
-    /// wire carries a text run. Rides with the wire so it is cached by the
-    /// tess memo, cloned on hit, and transformed by the block-expand loop
-    /// exactly like `points` — no separate collector pass. The renderer
-    /// gathers these across all wires into the text vertex buffer.
-    pub text_verts: Vec<crate::display::text_vertex::TextVertex>,
-    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs, in the
-    /// entity layer's colour. On layer 0 inside a block they take the colour
-    /// of the block reference's layer, which the block cache gives them.
-    pub text_by_layer: Vec<std::ops::Range<usize>>,
-    /// The wire is the strokes of a `\C256;` (ByLayer) run (shaped text,
-    /// which has no glyph quads); its colour is the entity layer's.
-    pub strokes_by_layer: bool,
-    /// Searchable text runs for PDF export (real text, not outlines).
-    ///
-    /// The SDF `text_verts` above carry only tessellated quads — the source
-    /// string is lost by the time the PDF exporter runs, so searchable text
-    /// was impossible without re-layout. Each entry preserves one laid-out
-    /// run (already positioned: MTEXT attachment/width/wrap, rotation and
-    /// block placement are baked into `origin`/`rotation`/`height`), letting
-    /// `output::pdf_export` emit `BT … Tj ET` with an embedded font instead of
-    /// vector outlines. Empty on non-text wires; transformed alongside
-    /// `text_verts` by the block-expand loop and preview clones.
-    pub searchable_text: Vec<SearchableTextRun>,
+    /// Allocated only by wires that carry fills, pick surfaces, plot clips,
+    /// tapers, pattern stations, text, or element/solid metadata.
+    pub extras: Option<Box<WireExtras>>,
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct WireSurfaces {
+pub struct WireExtras {
     /// Paper-space clip ring for a wire projected through a nonrectangular
     /// viewport for plotting. It clips the rendered ink, including pen caps
     /// and text, without cutting the path or changing its dash phase.
@@ -930,15 +899,68 @@ pub struct WireSurfaces {
     pub pick_tris: Vec<[f32; 3]>,
     /// Low residual paired with [`pick_tris`] (double-single). Empty = all-zero.
     pub pick_tris_low: Vec<[f32; 3]>,
+    /// Per-point full band width (drawing units), aligned index-for-index with
+    /// [`points`], for a polyline whose width VARIES (a taper). Empty = a
+    /// constant band of `world_width`. The wire shader reads the two endpoint
+    /// widths of each segment and interpolates, so the band tapers smoothly.
+    pub taper_widths: Vec<f32>,
+    /// Centreline stations and optional source-piece transform metadata.
+    pub pattern_stations: Vec<f32>,
+    /// SDF glyph quads for this entity's text (TEXT / MTEXT / dimension text /
+    /// block-internal text). Non-empty only when SDF text is enabled and this
+    /// wire carries a text run. Rides with the wire so it is cached by the
+    /// tess memo, cloned on hit, and transformed by the block-expand loop
+    /// exactly like `points` — no separate collector pass. The renderer
+    /// gathers these across all wires into the text vertex buffer.
+    pub text_verts: Vec<crate::display::text_vertex::TextVertex>,
+    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs, in the
+    /// entity layer's colour. On layer 0 inside a block they take the colour
+    /// of the block reference's layer, which the block cache gives them.
+    pub text_by_layer: Vec<std::ops::Range<usize>>,
+    /// Searchable text runs for PDF export (real text, not outlines).
+    ///
+    /// The SDF `text_verts` above carry only tessellated quads — the source
+    /// string is lost by the time the PDF exporter runs, so searchable text
+    /// was impossible without re-layout. Each entry preserves one laid-out
+    /// run (already positioned: MTEXT attachment/width/wrap, rotation and
+    /// block placement are baked into `origin`/`rotation`/`height`), letting
+    /// `output::pdf_export` emit `BT … Tj ET` with an embedded font instead of
+    /// vector outlines. Empty on non-text wires; transformed alongside
+    /// `text_verts` by the block-expand loop and preview clones.
+    pub searchable_text: Vec<SearchableTextRun>,
+    /// The wire is the strokes of a `\C256;` (ByLayer) run (shaped text,
+    /// which has no glyph quads); its colour is the entity layer's.
+    pub strokes_by_layer: bool,
+    /// An MLINE element's linetype as its style names it, for whoever walks a
+    /// complex one or inherits a ByBlock one. `None` on any other wire.
+    pub element_linetype: Option<String>,
+    /// An MLINE element's colour as its style names it, for whoever resolves it
+    /// in a viewport or block context. `None` on any other wire.
+    pub element_color: Option<document::types::Color>,
+    /// The direction a planar SOLID was drawn with, in the coordinates of the
+    /// space or block that holds it. The reference of a block turns the
+    /// triangles and leaves this alone: the fill shows when the view looks
+    /// along the solid's own direction, however its block is placed. `None`
+    /// for every other fill, whose triangles tell.
+    pub solid_normal: Option<[f32; 3]>,
 }
 
-impl WireSurfaces {
-    fn is_empty(&self) -> bool {
+impl WireExtras {
+    pub fn is_empty(&self) -> bool {
         self.plot_clip.is_none()
             && self.fill_tris.is_empty()
             && self.fill_tris_low.is_empty()
             && self.pick_tris.is_empty()
             && self.pick_tris_low.is_empty()
+            && self.taper_widths.is_empty()
+            && self.pattern_stations.is_empty()
+            && self.text_verts.is_empty()
+            && self.text_by_layer.is_empty()
+            && self.searchable_text.is_empty()
+            && !self.strokes_by_layer
+            && self.element_linetype.is_none()
+            && self.element_color.is_none()
+            && self.solid_normal.is_none()
     }
 
     pub fn into_optional(self) -> Option<Box<Self>> {
@@ -947,23 +969,32 @@ impl WireSurfaces {
 }
 
 impl std::ops::Deref for WireGeom {
-    type Target = WireSurfaces;
+    type Target = WireExtras;
 
     fn deref(&self) -> &Self::Target {
-        static EMPTY: WireSurfaces = WireSurfaces {
+        static EMPTY: WireExtras = WireExtras {
             plot_clip: None,
             fill_tris: Vec::new(),
             fill_tris_low: Vec::new(),
             pick_tris: Vec::new(),
             pick_tris_low: Vec::new(),
+            taper_widths: Vec::new(),
+            pattern_stations: Vec::new(),
+            text_verts: Vec::new(),
+            text_by_layer: Vec::new(),
+            searchable_text: Vec::new(),
+            strokes_by_layer: false,
+            element_linetype: None,
+            element_color: None,
+            solid_normal: None,
         };
-        self.surfaces.as_deref().unwrap_or(&EMPTY)
+        self.extras.as_deref().unwrap_or(&EMPTY)
     }
 }
 
 impl std::ops::DerefMut for WireGeom {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.surfaces.get_or_insert_with(Default::default)
+        self.extras.get_or_insert_with(Default::default)
     }
 }
 
@@ -1129,7 +1160,7 @@ pub struct WireModel {
     /// `None` retains the handle-based fallback for direct and synthetic wires.
     pub effective_layer: Option<std::sync::Arc<str>>,
     /// Source member used to resolve named plot styles on expanded INSERT wires.
-    pub block_member: Option<document::Handle>,
+    pub block_member: Option<std::num::NonZeroU64>,
     /// Point-marker scaling shared by the GPU, picking, and plotting paths.
     /// Boxed: four vectors (104 bytes) that only POINT wires carry, held
     /// inline by every wire of the drawing.
@@ -1170,12 +1201,6 @@ pub struct WireModel {
     /// from the START vertex with continuous phase and no A-type end forcing —
     /// DGN line styles are not end-aligned.
     pub dash_from_start: bool,
-    /// An MLINE element's linetype as its style names it, for whoever walks a
-    /// complex one or inherits a ByBlock one. `None` on any other wire.
-    pub element_linetype: Option<String>,
-    /// An MLINE element's colour as its style names it, for whoever resolves it
-    /// in a viewport or block context. `None` on any other wire.
-    pub element_color: Option<document::types::Color>,
     /// How the pattern closes around a closed path.
     pub dash_closure: DashClosure,
     /// Block-local composed draw-order offset in (-1, 1) for a wire that must
@@ -1213,14 +1238,8 @@ pub struct WireModel {
     /// `true` only for a planar SOLID entity's interior. Wireframe 3D omits
     /// this fill while preserving its perimeter and every other 2-D overlay.
     pub fill_is_2d_solid: bool,
-    /// The direction a planar SOLID was drawn with, in the coordinates of the
-    /// space or block that holds it. The reference of a block turns the
-    /// triangles and leaves this alone: the fill shows when the view looks
-    /// along the solid's own direction, however its block is placed. `None`
-    /// for every other fill, whose triangles tell.
-    pub solid_normal: Option<[f32; 3]>,
     /// Shared block-render source and this placement's translation.
-    pub render_instance: Option<super::instance_model::RenderInstance>,
+    pub render_instance: Option<Box<super::instance_model::RenderInstance>>,
     /// Set on a wire that stands for a translated copy of a nested block
     /// expansion; its own geometry is empty (see `InstanceStub`).
     pub stub: Option<std::sync::Arc<super::instance_model::InstanceStub>>,
@@ -1230,8 +1249,22 @@ pub struct WireModel {
 }
 
 impl WireModel {
+    pub fn block_member_handle(&self) -> Option<document::Handle> {
+        self.block_member.map(|id| document::Handle::new(id.get()))
+    }
+
     pub fn estimated_resident_bytes(&self) -> usize {
-        std::mem::size_of::<Self>() + self.name.heap_bytes() + self.geom.estimated_bytes()
+        std::mem::size_of::<Self>()
+            + self.name.heap_bytes()
+            + self
+                .point_marker
+                .as_ref()
+                .map_or(0, |_| std::mem::size_of::<PointMarker>())
+            + self
+                .render_instance
+                .as_ref()
+                .map_or(0, |_| std::mem::size_of::<super::instance_model::RenderInstance>())
+            + self.geom.estimated_bytes()
     }
 
     /// Pool short resident line and polyline paths without touching residuals
@@ -1275,11 +1308,13 @@ impl WireModel {
     pub fn compact_resident_geometry(&mut self) {
         if let Some(geom) = std::sync::Arc::get_mut(&mut self.geom) {
             geom.points_low.compact_planar();
-            if geom.surfaces.as_deref().is_some_and(WireSurfaces::is_empty) {
-                geom.surfaces = None;
-            }
-            if geom.text_verts.capacity() - geom.text_verts.len() >= 6 {
-                geom.text_verts.shrink_to_fit();
+            if let Some(extras) = geom.extras.as_deref_mut() {
+                if extras.text_verts.capacity() - extras.text_verts.len() >= 6 {
+                    extras.text_verts.shrink_to_fit();
+                }
+                if extras.is_empty() {
+                    geom.extras = None;
+                }
             }
         }
     }
@@ -1358,8 +1393,6 @@ impl WireModel {
             aabb: self.aabb,
             plinegen: self.plinegen,
             dash_from_start: self.dash_from_start,
-            element_linetype: self.element_linetype.clone(),
-            element_color: self.element_color,
             dash_closure: self.dash_closure,
             depth_override: self.depth_override,
             display_visible: self.display_visible,
@@ -1369,7 +1402,6 @@ impl WireModel {
             plot_visible: self.plot_visible,
             fill_is_3d: self.fill_is_3d,
             fill_is_2d_solid: self.fill_is_2d_solid,
-            solid_normal: self.solid_normal,
             render_instance: self.render_instance.clone(),
             stub: self.stub.clone(),
             geom: self.geom.clone(),
@@ -1491,7 +1523,7 @@ impl WireModel {
         }
         // Preview-only clone: searchable export runs are rebuilt from source
         // geometry, never carried on a rubber-band preview.
-        out.searchable_text.clear();
+        out.clear_searchable_text();
         out.tangent_geoms.clear();
         out
     }
@@ -1550,7 +1582,7 @@ impl WireModel {
             .iter()
             .map(|tg| tg.rotated(center.as_dvec3(), axis.as_dvec3(), angle_rad as f64))
             .collect();
-        out.searchable_text.clear();
+        out.clear_searchable_text();
         out
     }
 
@@ -1599,7 +1631,7 @@ impl WireModel {
             .iter()
             .map(|tg| tg.scaled(center, factor))
             .collect();
-        out.searchable_text.clear();
+        out.clear_searchable_text();
         out
     }
 
@@ -1665,7 +1697,7 @@ impl WireModel {
             .iter()
             .map(|tg| tg.mirrored(p1.as_dvec3(), plane_normal.as_dvec3()))
             .collect();
-        out.searchable_text.clear();
+        out.clear_searchable_text();
         out
     }
 
@@ -1877,7 +1909,23 @@ impl WireModel {
         height_scale: f64,
         rot_delta: f32,
     ) {
+        if self.searchable_text.is_empty() {
+            return;
+        }
         map_searchable_runs(&mut self.searchable_text, map, height_scale, rot_delta);
+    }
+
+    fn clear_searchable_text(&mut self) {
+        if self.searchable_text.is_empty() {
+            return;
+        }
+        let geom = self.geom_mut();
+        if let Some(extras) = geom.extras.as_deref_mut() {
+            extras.searchable_text.clear();
+            if extras.is_empty() {
+                geom.extras = None;
+            }
+        }
     }
 }
 
@@ -1998,23 +2046,28 @@ impl WireGeom {
             values.capacity() * std::mem::size_of::<T>()
         }
         std::mem::size_of::<Self>()
-            + self.surfaces.as_deref().map_or(0, |surfaces| {
-                std::mem::size_of::<WireSurfaces>()
-                    + surfaces.plot_clip.as_deref().map_or(0, std::mem::size_of_val)
-                    + bytes(&surfaces.fill_tris)
-                    + bytes(&surfaces.fill_tris_low)
-                    + bytes(&surfaces.pick_tris)
-                    + bytes(&surfaces.pick_tris_low)
+            + self.extras.as_deref().map_or(0, |extras| {
+                std::mem::size_of::<WireExtras>()
+                    + extras.plot_clip.as_deref().map_or(0, std::mem::size_of_val)
+                    + bytes(&extras.fill_tris)
+                    + bytes(&extras.fill_tris_low)
+                    + bytes(&extras.pick_tris)
+                    + bytes(&extras.pick_tris_low)
+                    + bytes(&extras.taper_widths)
+                    + bytes(&extras.pattern_stations)
+                    + bytes(&extras.text_verts)
+                    + bytes(&extras.text_by_layer)
+                    + bytes(&extras.searchable_text)
+                    + extras
+                        .element_linetype
+                        .as_ref()
+                        .map_or(0, String::capacity)
             })
             + self.points.retained_bytes()
             + self.points_low.allocated_bytes()
-            + bytes(&self.taper_widths)
-            + bytes(&self.pattern_stations)
             + bytes(&self.snap_pts)
             + bytes(&self.tangent_geoms)
             + bytes(&self.key_vertices)
-            + bytes(&self.text_verts)
-            + bytes(&self.searchable_text)
     }
 
     /// The empty geometry as a shared `Arc`: a wire built from `Default` costs
@@ -2045,8 +2098,6 @@ impl Default for WireModel {
             aabb: Self::UNBOUNDED_AABB,
             plinegen: true,
             dash_from_start: false,
-            element_linetype: None,
-            element_color: None,
             dash_closure: DashClosure::Open,
             depth_override: None,
             display_visible: true,
@@ -2056,7 +2107,6 @@ impl Default for WireModel {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             stub: None,
         }
@@ -2325,6 +2375,88 @@ mod tests {
         // Plain text survives verbatim (drawing codes stay searchable).
         assert_eq!(clean_searchable_text("CMa-03"), "CMa-03");
         assert_eq!(clean_searchable_text(""), "");
+    }
+
+    #[test]
+    fn wire_model_and_wire_geom_stay_compact() {
+        assert!(
+            std::mem::size_of::<WireModel>() <= 192,
+            "WireModel grew to {} B",
+            std::mem::size_of::<WireModel>()
+        );
+        assert!(
+            std::mem::size_of::<WireGeom>() <= 128,
+            "WireGeom grew to {} B",
+            std::mem::size_of::<WireGeom>()
+        );
+    }
+
+    #[test]
+    fn plain_wire_and_preview_transforms_never_allocate_extras() {
+        let mut wire = WireModel::solid(
+            "10".to_string(),
+            vec![[0.0, 0.0, 0.0], [10.0, 5.0, 0.0]],
+            WireModel::WHITE,
+            false,
+        );
+        assert!(wire.geom.extras.is_none());
+        wire.compact_resident_geometry();
+        assert!(wire.geom.extras.is_none());
+
+        for transformed in [
+            wire.translated(glam::Vec3::new(1.0, 2.0, 0.0)),
+            wire.mapped(|p| p + glam::DVec3::new(1.0, 2.0, 0.0)),
+            wire.rotated(glam::Vec3::ZERO, 0.5),
+            wire.scaled(glam::Vec3::ZERO, 2.0),
+            wire.mirrored(glam::Vec3::ZERO, glam::Vec3::X),
+        ] {
+            assert!(
+                transformed.geom.extras.is_none(),
+                "transform allocated WireExtras on a plain wire"
+            );
+        }
+    }
+
+    #[test]
+    fn compact_resident_geometry_drops_cleared_extras() {
+        let mut wire = WireModel::solid("11".to_string(), vec![], WireModel::WHITE, false);
+        wire.taper_widths.push(1.5);
+        wire.pattern_stations.push(2.0);
+        wire.strokes_by_layer = true;
+        assert!(wire.geom.extras.is_some());
+
+        {
+            let extras = wire.geom_mut().extras.as_deref_mut().unwrap();
+            extras.taper_widths.clear();
+            extras.pattern_stations.clear();
+            extras.strokes_by_layer = false;
+        }
+        wire.compact_resident_geometry();
+        assert!(wire.geom.extras.is_none());
+    }
+
+    #[test]
+    fn wire_extras_round_trips_rare_fields_and_block_member() {
+        let mut wire = WireModel::solid("12".to_string(), vec![], WireModel::WHITE, false);
+        let base_bytes = wire.estimated_resident_bytes();
+        wire.block_member = std::num::NonZeroU64::new(42);
+        wire.element_linetype = Some("DASHED".to_string());
+        wire.element_color = Some(document::types::Color::Index(3));
+        wire.solid_normal = Some([0.0, 0.0, 1.0]);
+        wire.taper_widths = vec![1.0, 2.0];
+        wire.pattern_stations = vec![0.0, 10.0];
+        wire.text_verts.push(bytemuck::Zeroable::zeroed());
+        wire.searchable_text.push(SearchableTextRun::default());
+
+        assert_eq!(wire.block_member_handle(), Some(document::Handle::new(42)));
+        assert_eq!(wire.element_linetype.as_deref(), Some("DASHED"));
+        assert_eq!(wire.element_color, Some(document::types::Color::Index(3)));
+        assert_eq!(wire.solid_normal, Some([0.0, 0.0, 1.0]));
+        assert_eq!(wire.taper_widths, vec![1.0, 2.0]);
+        assert_eq!(wire.pattern_stations, vec![0.0, 10.0]);
+        assert_eq!(wire.text_verts.len(), 1);
+        assert_eq!(wire.searchable_text.len(), 1);
+        assert!(wire.estimated_resident_bytes() > base_bytes);
     }
 }
 

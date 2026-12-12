@@ -660,7 +660,7 @@ mod tests {
                     center: [1000.0, 2000.0, 0.0],
                     radius: 5.0,
                 }],
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         }

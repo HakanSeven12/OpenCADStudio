@@ -497,7 +497,6 @@ fn apply_stretched(
                 plot_visible: true,
                 fill_is_3d: false,
                 fill_is_2d_solid: false,
-                solid_normal: None,
                 render_instance: None,
                 dash_from_start: false,
                 name: name.to_string().into(),
@@ -510,15 +509,16 @@ fn apply_stretched(
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    taper_widths,
-                    pattern_stations: Vec::new(),
-                    text_verts: Vec::new(),
                     points: pts.into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],
                     key_vertices: vec![],
-                    ..crate::scene::WireGeom::default()
+                    extras: crate::display::wire_model::WireExtras {
+                        taper_widths,
+                        ..Default::default()
+                    }
+                    .into_optional(),
                 }),
                 ..Default::default()
             }
@@ -550,16 +550,12 @@ fn apply_stretched(
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             stub: None,
             dash_from_start: false,
-            element_linetype: None,
-            element_color: None,
             dash_closure: Default::default(),
             name: name.to_string().into(),
             effective_layer: None,
-            block_member: None,
             color,
             selected,
             pattern_length: 0.0,
@@ -569,17 +565,19 @@ fn apply_stretched(
             aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts,
-                searchable_text: searchable,
                 points: Vec::new().into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
                 key_vertices: vec![],
-                ..crate::scene::WireGeom::default()
+                extras: crate::display::wire_model::WireExtras {
+                    text_verts,
+                    searchable_text: searchable,
+                    ..Default::default()
+                }
+                .into_optional(),
             }),
+            ..Default::default()
         });
     }
     out

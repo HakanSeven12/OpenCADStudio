@@ -2018,6 +2018,20 @@ bg={bg_ms:.1}ms n={view_count}"
                     _ => None,
                 };
 
+            // The centre of the circle or arc last hovered at a point prompt
+            // (#311), unless the snap marker already sits on it.
+            let centre_cue: Option<iced::Point> = match (otrack_proj, self.snapper.centre_cue) {
+                (Some((view_rot, eye, ob)), Some((centre, _))) if tab.active_cmd.is_some() => {
+                    let s = ost_project(centre, view_rot, eye, ob);
+                    let on_marker = tab.snap_result.is_some_and(|hit| {
+                        hit.snap_type == crate::snap::SnapType::Center
+                            && hit.world.distance(centre) < 1e-9
+                    });
+                    (s.x.is_finite() && s.y.is_finite() && !on_marker).then_some(s)
+                }
+                _ => None,
+            };
+
             // Model-space pane dividers (none in paper / single-pane layouts).
             let dividers = if !is_paper {
                 let (vw, vh) = sel_ref.view.vp_size;
@@ -2379,6 +2393,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 ost_points,
                 otrack_lines,
                 parallel_ref_marker,
+                centre_cue,
                 self.geometry_cleanup_markers(i)
                     .into_iter()
                     .map(|(index, pos)| crate::ui::overlay::CleanupMarker {

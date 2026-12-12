@@ -1763,6 +1763,14 @@ impl OpenCADStudio {
                 } else {
                     snap
                 };
+                self.snapper.update_centre_cue(
+                    cursor_world,
+                    p,
+                    &snap_candidates,
+                    view_rot,
+                    eye,
+                    bounds,
+                );
                 // Feed live point candidates into the OTRACK acquisition
                 // timer even while the expensive full snap pass is deferred.
                 // Previously the 250ms clock often started only after the

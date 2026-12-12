@@ -1485,6 +1485,7 @@ pub fn selection_overlay<'a>(
     ost_points: Vec<OstTrackPoint>,
     otrack_lines: Vec<(Point, Point)>,
     parallel_ref_marker: Option<Point>,
+    centre_cue: Option<Point>,
     cleanup_markers: Vec<CleanupMarker>,
     show_viewcube: bool,
     dividers: Vec<iced::Rectangle>,
@@ -1527,6 +1528,7 @@ pub fn selection_overlay<'a>(
         ost_points,
         otrack_lines,
         parallel_ref_marker,
+        centre_cue,
         cleanup_markers,
         show_viewcube,
         dividers,
@@ -1608,6 +1610,9 @@ struct SelectionCanvas {
     /// The acquired Parallel-snap reference point (screen), marked with a small
     /// ∥ glyph so the user sees which line is the parallel reference. (#277)
     parallel_ref_marker: Option<Point>,
+    /// The centre of the circle or arc last hovered with the Center snap on,
+    /// marked so it can be seen before the cursor reaches it (#311).
+    centre_cue: Option<Point>,
     /// The Geometry Cleanup errors in view, each marked with an X.
     cleanup_markers: Vec<CleanupMarker>,
     show_viewcube: bool,
@@ -3561,6 +3566,24 @@ impl canvas::Program<Message> for SelectionCanvas {
             }
             for marker in &self.cleanup_markers {
                 draw_cleanup_marker(frame, *marker);
+            }
+            // The hovered curve's centre: the Center snap glyph with a small
+            // cross, in the tracking colour, until the cursor moves away.
+            if let Some(c) = self.centre_cue {
+                let scale = self.crosshair.snap_size.clamp(1.0, 20.0) / 5.0;
+                let stroke = canvas::Stroke::default()
+                    .with_color(track_color)
+                    .with_width(1.5);
+                frame.stroke(&canvas::Path::circle(c, 5.5 * scale), stroke);
+                let h = 3.0 * scale;
+                frame.stroke(
+                    &canvas::Path::line(Point::new(c.x - h, c.y), Point::new(c.x + h, c.y)),
+                    stroke,
+                );
+                frame.stroke(
+                    &canvas::Path::line(Point::new(c.x, c.y - h), Point::new(c.x, c.y + h)),
+                    stroke,
+                );
             }
             // The acquired Parallel-snap reference — a small ∥ glyph on its line so
             // the user sees which line the parallel is measured from. (#277)

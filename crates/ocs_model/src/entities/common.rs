@@ -160,11 +160,12 @@ pub fn unit_context() -> UnitContext {
     UNIT_CTX.with(|c| c.get())
 }
 
-/// Format a linear length using LUNITS / LUPREC. Architectural / fractional
-/// produce "n'-d/D"" style strings (1 unit = 1 inch); decimal / scientific /
-/// engineering / Windows-desktop fall back to plain decimal at LUPREC places.
+/// Format a linear length using LUNITS, LUPREC and DIMZIN, through the one
+/// length formatter ([`crate::entities::length_text`]). Architectural and
+/// fractional lengths count 1 unit as 1 inch.
 pub fn format_length(value: f64) -> String {
-    without_negative_zero(format_signed_length(value))
+    use crate::entities::length_text::{length_text, LengthStyle};
+    length_text(value, &LengthStyle::drawing(&unit_context()))
 }
 
 /// Drop the sign from a formatted number whose digits all rounded to zero. A
@@ -187,82 +188,6 @@ pub fn without_negative_zero(text: String) -> String {
 pub fn coordinate_text(value: f64, precision: i16) -> String {
     let precision = precision.clamp(0, 8) as usize;
     without_negative_zero(format!("{:.*}", precision, value))
-}
-
-fn format_signed_length(value: f64) -> String {
-    let ctx = unit_context();
-    let prec = ctx.luprec.max(0).min(15) as usize;
-    match ctx.lunits {
-        1 => crate::entities::dimension::scientific_text(value, prec),
-        3 => {
-            // Round before splitting so twelve inches carries into feet.
-            let sign = if value < 0.0 { "-" } else { "" };
-            let abs = value.abs();
-            let scale = 10f64.powi(prec.min(15) as i32);
-            let total = (abs * scale).round();
-            let per_foot = 12.0 * scale;
-            let feet = (total / per_foot).trunc();
-            let rem = (total - feet * per_foot) / scale;
-            let inches = format!("{:.*}\"", prec, rem);
-            feet_and_inches(sign, feet, inches, rem == 0.0, ctx.dimzin)
-        }
-        4 | 5 => {
-            // Architectural and fractional read LUPREC as the power of two
-            // of the smallest fraction: 4 rounds to 1/16, 8 to 1/256.
-            let sign = if value < 0.0 { "-" } else { "" };
-            let abs = value.abs();
-            let denom = 2f64.powi(ctx.luprec.clamp(0, 8) as i32);
-            let ticks = (abs * denom).round();
-            let (feet, rest) = if ctx.lunits == 4 {
-                let per_foot = 12.0 * denom;
-                (Some((ticks / per_foot).floor()), ticks.rem_euclid(per_foot))
-            } else {
-                (None, ticks)
-            };
-            let whole = (rest / denom).floor();
-            let mut n = (rest - whole * denom).round() as u64;
-            let mut d = denom as u64;
-            while d > 1 && n.is_multiple_of(2) && d.is_multiple_of(2) {
-                n /= 2;
-                d /= 2;
-            }
-            let frac_str = if n == 0 || d == 1 {
-                String::new()
-            } else {
-                format!(" {}/{}", n, d)
-            };
-            match feet {
-                Some(feet) => {
-                    let inches = format!("{:.0}{}\"", whole, frac_str);
-                    let inches_zero = whole == 0.0 && frac_str.is_empty();
-                    feet_and_inches(sign, feet, inches, inches_zero, ctx.dimzin)
-                }
-                None => format!("{}{:.0}{}", sign, whole, frac_str),
-            }
-        }
-        _ => trailing_zeros(fixed(value, prec), ctx.dimzin),
-    }
-}
-
-/// Feet and inches joined as DIMZIN's low two bits ask, as the dimension text
-/// joins them (`format_architectural`): 0 drops zero feet and zero inches
-/// (`6"`, `1'`), 1 keeps both (`0'-6"`, `1'-0"`), 2 keeps zero feet and drops
-/// zero inches, 3 drops zero feet and keeps zero inches. A zero length keeps
-/// its inches (`0"`).
-fn feet_and_inches(
-    sign: &str,
-    feet: f64,
-    inches: String,
-    inches_zero: bool,
-    dimzin: i16,
-) -> String {
-    let show_feet = feet != 0.0 || !matches!(dimzin & 3, 0 | 3);
-    let show_inches = !inches_zero || !matches!(dimzin & 3, 0 | 2);
-    match (show_feet, show_inches) {
-        (true, true) => format!("{sign}{feet:.0}'-{inches}"),
-        (true, false) => format!("{sign}{feet:.0}'"),
-        (false, _) => format!("{sign}{inches}"),
-    }
 }
 
 /// `value` at `precision` decimals, a tie rounding away from zero as the

@@ -1,9 +1,20 @@
 // Tests for arch_forma.
 
-use super::{
-    apply_linear_zero_suppression, format_architectural, format_engineering, format_fractional,
-    format_with_unit,
-};
+use super::{apply_linear_zero_suppression, format_with_unit};
+
+// The unit formatters these tests were written for, now one call each to the
+// shared length formatter through `format_with_unit`.
+fn format_architectural(inches: f64, precision: usize, dimfrac: i16, zin: i16) -> String {
+    format_with_unit(inches, 4, precision, dimfrac, zin, false)
+}
+
+fn format_engineering(inches: f64, precision: usize, zin: i16) -> String {
+    format_with_unit(inches, 3, precision, 0, zin, false)
+}
+
+fn format_fractional(value: f64, precision: usize, dimfrac: i16) -> String {
+    format_with_unit(value, 5, precision, dimfrac, 0, false)
+}
 
 // A 3ft object that measures 35.99" (float noise) must carry the rounded
 // fraction up through inches into feet — not print "2'-11 1"". (Regression

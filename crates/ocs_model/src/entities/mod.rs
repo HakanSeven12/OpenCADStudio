@@ -40,6 +40,9 @@ pub mod hyperlink;
 pub mod insert;
 pub mod leader;
 pub mod layout_sheet;
+pub mod length_text;
+#[cfg(test)]
+mod length_text_tests;
 pub mod light;
 pub mod line;
 pub mod lwpolyline;

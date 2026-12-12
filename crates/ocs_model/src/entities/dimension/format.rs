@@ -250,8 +250,10 @@ pub fn alternate_units_text(measurement: f64, style: Option<&DimStyle>) -> Optio
         v = (v / s.dimaltrnd).round() * s.dimaltrnd;
     }
     let dec = s.dimaltd.max(0) as usize;
-    let raw = format_with_unit(v, s.dimaltu, dec, s.dimfrac, s.dimaltz, true);
-    let suppressed = apply_linear_zero_suppression(&raw, s.dimaltz);
+    let suppressed = crate::entities::length_text::length_text(
+        v,
+        &crate::entities::length_text::LengthStyle::alternate(s.dimaltu, dec, s.dimaltz),
+    );
     let mut sep_swapped = swap_decimal_sep(&suppressed, s.dimdsep);
     if use_sub_units {
         sep_swapped.push_str(&s.dimaltmzs);
@@ -572,8 +574,10 @@ pub fn format_linear_value(measurement: f64, style: Option<&DimStyle>) -> String
         v = (v / rnd).round() * rnd;
     }
     let dec = dec.max(0) as usize;
-    let raw = format_with_unit(v, lunit, dec, frac, zin, false);
-    let suppressed = apply_linear_zero_suppression(&raw, zin);
+    let suppressed = crate::entities::length_text::length_text(
+        v,
+        &crate::entities::length_text::LengthStyle::dimension(lunit, dec, frac, zin),
+    );
     let mut formatted = swap_decimal_sep(&suppressed, dsep);
     if use_sub_units {
         formatted.push_str(sub_suffix);
@@ -581,14 +585,10 @@ pub fn format_linear_value(measurement: f64, style: Option<&DimStyle>) -> String
     formatted
 }
 
-/// Dispatch on DIMLUNIT / DIMALTU.
-///   1 = Scientific
-///   2 = Decimal (default)
-///   3 = Engineering   (feet + decimal inches; 1 unit = 1 inch)
-///   4 = Architectural (feet + fractional inches)
-///   5 = Fractional    (integer + fractional inches)
-/// For alternate units, 4/5 are stacked and 6/7 are unstacked architectural
-/// and fractional forms. For primary units DIMFRAC selects the stack form.
+/// A dimension value in DIMLUNIT (or DIMALTU when `alternate`), before
+/// DIMZIN's decimal zeros are dropped: the one length formatter
+/// ([`crate::entities::length_text`]) with only the feet and inch bits of
+/// `zin`. DIMALTU 6 and 7 are the inline architectural and fractional forms.
 pub fn format_with_unit(
     value: f64,
     unit: i16,
@@ -597,15 +597,13 @@ pub fn format_with_unit(
     zin: i16,
     alternate: bool,
 ) -> String {
-    match unit {
-        1 => scientific_text(value, dec),
-        3 => format_engineering(value, dec, zin),
-        4 => format_architectural(value, dec, if alternate { 0 } else { dimfrac }, zin),
-        5 => format_fractional(value, dec, if alternate { 0 } else { dimfrac }),
-        6 if alternate => format_architectural(value, dec, 2, zin),
-        7 if alternate => format_fractional(value, dec, 2),
-        _ => decimal_text(value, dec),
-    }
+    use crate::entities::length_text::{length_text, LengthStyle};
+    let style = if alternate {
+        LengthStyle::alternate(unit, dec, zin & 3)
+    } else {
+        LengthStyle::dimension(unit, dec, dimfrac, zin & 3)
+    };
+    length_text(value, &style)
 }
 
 /// Fixed-point text rounded half away from zero. A few scaled ULPs settle
@@ -673,137 +671,6 @@ pub fn scientific_text(value: f64, decimals: usize) -> String {
     let sign = if exponent < 0 { '-' } else { '+' };
     out.push_str(&format!("E{sign}{:02}", exponent.abs()));
     out
-}
-
-pub fn format_engineering(inches: f64, dec: usize, zin: i16) -> String {
-    // Round to the printed precision *first*, then split, so inches that round
-    // up to a full foot carry into the feet instead of printing an
-    // out-of-range "2'-12.00"". Same reasoning as `format_architectural`,
-    // where the grid is the fraction denominator rather than a decimal place.
-    let scale = 10f64.powi(dec.min(15) as i32);
-    let ticks = (inches.abs() * scale).round();
-    let per_foot = 12.0 * scale;
-    let sign = if inches < 0.0 && ticks != 0.0 {
-        "-"
-    } else {
-        ""
-    };
-    let feet = (ticks / per_foot).trunc();
-    let rem_ticks = ticks - feet * per_foot;
-    let rem_in = rem_ticks / scale;
-    // DIMZIN's low two bits pick the zero feet and zero inches, as in
-    // `format_architectural`.
-    let show_feet = feet != 0.0 || !matches!(zin & 3, 0 | 3);
-    let show_inches = rem_ticks != 0.0 || !matches!(zin & 3, 0 | 2);
-    let inch_part = format!("{:.*}\"", dec, rem_in);
-    match (show_feet, show_inches) {
-        (true, true) => format!("{}{:.0}'-{}", sign, feet, inch_part),
-        (true, false) => format!("{}{:.0}'", sign, feet),
-        (false, _) => format!("{}{}", sign, inch_part),
-    }
-}
-
-pub fn format_architectural(
-    inches: f64,
-    precision: usize,
-    dimfrac: i16,
-    zin: i16,
-) -> String {
-    let denom = fractional_denominator(precision);
-    // Round to the nearest 1/denom inch *first*, in integer ticks, so a fraction
-    // that rounds up to a whole inch carries into the inches — and on into the
-    // feet — instead of printing an un-reduced "11 1/1". A 3ft object that
-    // measures 35.9999" (float) now reads 3'-0", not 2'-11 1".
-    let ticks = (inches.abs() * denom as f64).round() as u64;
-    let sign = if inches < 0.0 && ticks != 0 { "-" } else { "" };
-    let per_foot = 12 * denom;
-    let feet = ticks / per_foot;
-    let rem = ticks % per_foot;
-    let whole = rem / denom;
-    let frac_str = format_fraction_component(&reduce_fraction(rem % denom, denom), dimfrac);
-
-    // DIMZIN feet/inch suppression, in its low two bits (4 and 8 are the
-    // decimal flags):
-    //   0 suppress zero feet & zero inches, 1 include both,
-    //   2 include zero feet / suppress zero inches,
-    //   3 suppress zero feet / include zero inches.
-    let suppress_zero_feet = matches!(zin & 3, 0 | 3);
-    let suppress_zero_inches = matches!(zin & 3, 0 | 2);
-    let feet_zero = feet == 0;
-    let inches_zero = whole == 0 && frac_str.is_empty();
-    let show_feet = !feet_zero || !suppress_zero_feet;
-    let show_inches = !inches_zero || !suppress_zero_inches;
-
-    let feet_part = if show_feet {
-        format!("{}'", feet)
-    } else {
-        String::new()
-    };
-    let inch_part = if show_inches {
-        if frac_str.is_empty() {
-            format!("{}\"", whole)
-        } else {
-            format!("{} {}\"", whole, frac_str)
-        }
-    } else {
-        String::new()
-    };
-    let body = match (feet_part.is_empty(), inch_part.is_empty()) {
-        (false, false) => format!("{}-{}", feet_part, inch_part),
-        (false, true) => feet_part,
-        (true, false) => inch_part,
-        (true, true) => "0\"".to_string(),
-    };
-    format!("{}{}", sign, body)
-}
-
-pub fn format_fractional(value: f64, precision: usize, dimfrac: i16) -> String {
-    let denom = fractional_denominator(precision);
-    // Round on the fraction grid first (same carry reasoning as architectural).
-    let ticks = (value.abs() * denom as f64).round() as u64;
-    let sign = if value < 0.0 && ticks != 0 { "-" } else { "" };
-    let whole = ticks / denom;
-    let frac_str = format_fraction_component(&reduce_fraction(ticks % denom, denom), dimfrac);
-    if frac_str.is_empty() {
-        format!("{}{}", sign, whole)
-    } else if whole == 0 {
-        format!("{}{}", sign, frac_str)
-    } else {
-        format!("{}{} {}", sign, whole, frac_str)
-    }
-}
-
-/// Fraction precision maps 0..8 to whole units through 1/256. DIMFRAC controls
-/// only the visual stack form; it must not change the numeric denominator.
-pub fn fractional_denominator(precision: usize) -> u64 {
-    1u64 << precision.min(8)
-}
-
-pub fn format_fraction_component(value: &str, dimfrac: i16) -> String {
-    if value.is_empty() || dimfrac == 2 {
-        return value.to_string();
-    }
-    let separator = if dimfrac == 1 { '#' } else { '/' };
-    format!("\\S{};", value.replacen('/', &separator.to_string(), 1))
-}
-
-/// Reduce a power-of-two fraction numer/denom to display form. Empty for a zero
-/// numerator. Callers strip the whole units first, so `numer < denom` and the
-/// reduced denominator is always ≥ 2 — the carry that used to leak out as a bare
-/// "1/1" is handled upstream now.
-pub fn reduce_fraction(mut n: u64, mut d: u64) -> String {
-    if n == 0 {
-        return String::new();
-    }
-    while n.is_multiple_of(2) && d.is_multiple_of(2) {
-        n /= 2;
-        d /= 2;
-    }
-    if d == 1 {
-        format!("{}", n)
-    } else {
-        format!("{}/{}", n, d)
-    }
 }
 
 /// Format an angular measurement in degrees using the angular style settings.

@@ -7330,6 +7330,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Temporary prompt lines shown above the command window (CLIPROMPTLINES)." => Some(("common", "temporary-prompt-lines-shown-above-the-command-window-clipromptlines")),
         "Suggest commands while typing" => Some(("common", "suggest-commands-while-typing")),
         "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)." => Some(("common", "autocompletemode-description")),
+        "Show command descriptions" => Some(("common", "show-command-descriptions")),
+        "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)." => Some(("common", "cmddescriptions-description")),
         "System Variables" => Some(("common", "system-variables")),
         "Hatch Patterns" => Some(("common", "hatch-patterns")),
         "Text Styles" => Some(("common", "text-styles")),

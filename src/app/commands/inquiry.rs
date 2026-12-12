@@ -1974,8 +1974,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── MASSPROP — area, perimeter, centroid of selected entities ────
+///
+/// The values are in the current UCS, as the Reference Application measures
+/// them, and in the drawing's units with every place LUPREC asks for, as LIST
+/// writes them.
 fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::entities::prompt_values::{area, decimal, length};
     let selected = app.tabs[i].scene.selected_entities();
+    let plane = app.tabs[i].ucs_xform().working_plane();
     if selected.is_empty() {
         // Without a selection, ask for the objects first.
         use crate::modules::draw::select::SelectObjectsCommand;
@@ -1997,10 +2003,12 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     _ => None,
                 };
                 if let Some(acis) = acis {
-                    let properties =
-                        crate::scene::convert::solid3d_tess::acis_record(acis)
-                            .and_then(|body| ocs_solid::model::mass_properties(&body).ok())
-                            .map(|estimate| crate::scene::model::mass::MassProperties::from_estimate(&estimate));
+                    let properties = crate::scene::convert::solid3d_tess::acis_record(acis)
+                        .and_then(|body| ocs_solid::model::mass_properties(&body).ok())
+                        .map(|estimate| {
+                            crate::scene::model::mass::MassProperties::from_estimate(&estimate)
+                                .in_frame(plane)
+                        });
                     let Some(p) = properties else {
                         app.command_line.push_error(
                             crate::tf!(
@@ -2011,16 +2019,18 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         );
                         continue;
                     };
-                    let [x, y, z] = p.centroid;
-                    let [ix, iy, iz] = p.moment_of_inertia;
-                    let [pxy, pyz, pzx] = p.product_of_inertia;
-                    let [rx, ry, rz] = p.radii_of_gyration;
-                    let [i1, i2, i3] = p.principal_moments;
+                    // Volume and moments are not lengths: they keep the
+                    // decimal form at LUPREC in every LUNITS mode.
+                    let [x, y, z] = p.centroid.map(length);
+                    let [ix, iy, iz] = p.moment_of_inertia.map(decimal);
+                    let [pxy, pyz, pzx] = p.product_of_inertia.map(decimal);
+                    let [rx, ry, rz] = p.radii_of_gyration.map(length);
+                    let [i1, i2, i3] = p.principal_moments.map(decimal);
                     app.command_line.push_output(
                         crate::tf!(
-                            "{}  Volume={:.4}  Centroid=({:.4},{:.4},{:.4})",
+                            "{}  Volume={}  Centroid=({},{},{})",
                             crate::entities::names::dxf_name(entity),
-                            p.volume,
+                            decimal(p.volume),
                             x,
                             y,
                             z,
@@ -2028,52 +2038,36 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         .as_ref(),
                     );
                     app.command_line.push_output(
-                        crate::tf!(
-                            "Moments of inertia  X={:.4}  Y={:.4}  Z={:.4}",
-                            ix,
-                            iy,
-                            iz,
-                        )
-                        .as_ref(),
+                        crate::tf!("Moments of inertia  X={}  Y={}  Z={}", ix, iy, iz,).as_ref(),
+                    );
+                    app.command_line.push_output(
+                        crate::tf!("Products of inertia  XY={}  YZ={}  ZX={}", pxy, pyz, pzx,)
+                            .as_ref(),
+                    );
+                    app.command_line.push_output(
+                        crate::tf!("Radii of gyration  X={}  Y={}  Z={}", rx, ry, rz,).as_ref(),
                     );
                     app.command_line.push_output(
                         crate::tf!(
-                            "Products of inertia  XY={:.4}  YZ={:.4}  ZX={:.4}",
-                            pxy,
-                            pyz,
-                            pzx,
+                            "Principal moments about centroid  I={}  J={}  K={}",
+                            i1,
+                            i2,
+                            i3,
                         )
-                        .as_ref(),
-                    );
-                    app.command_line.push_output(
-                        crate::tf!(
-                            "Radii of gyration  X={:.4}  Y={:.4}  Z={:.4}",
-                            rx,
-                            ry,
-                            rz,
-                        )
-                        .as_ref(),
-                    );
-                    app.command_line.push_output(
-                        crate::tf!(
-                        "Principal moments about centroid  I={:.4}  J={:.4}  K={:.4}",
-                        i1,
-                        i2,
-                        i3,
-                    )
                         .as_ref(),
                     );
                     continue;
                 }
                 if let Some(props) = entity.mass_props() {
+                    let centroid = plane.to_local(DVec3::new(props.cx, props.cy, props.cz));
                     app.command_line.push_output(
                         crate::tf!(
-                            "{}  Area={:.4}  Perimeter={:.4}  Centroid=({:.4},{:.4})",
+                            "{}  Area={}  Perimeter={}  Centroid=({},{})",
                             crate::entities::names::dxf_name(entity),
-                            props.area,
-                            props.perimeter,
-                            props.cx,
-                            props.cy,
+                            area(props.area),
+                            length(props.perimeter),
+                            length(centroid.x),
+                            length(centroid.y),
                         )
                         .as_ref(),
                     );

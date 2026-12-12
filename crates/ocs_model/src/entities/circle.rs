@@ -371,6 +371,7 @@ impl crate::entities::traits::MassPropsCalc for Circle {
             perimeter: TAU * r,
             cx: center.x,
             cy: center.y,
+            cz: center.z,
         }
     }
 }

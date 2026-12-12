@@ -329,7 +329,7 @@ pub fn region_mass_props(region: &Region) -> crate::entities::traits::MassProps 
         Some([
             points.iter().map(|p| p.x).sum::<f64>() / n,
             points.iter().map(|p| p.y).sum::<f64>() / n,
-            0.0,
+            points.iter().map(|p| p.z).sum::<f64>() / n,
         ])
     })
     .unwrap_or_default();
@@ -338,6 +338,7 @@ pub fn region_mass_props(region: &Region) -> crate::entities::traits::MassProps 
         perimeter,
         cx: centroid[0],
         cy: centroid[1],
+        cz: centroid[2],
     }
 }
 

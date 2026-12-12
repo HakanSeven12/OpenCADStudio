@@ -408,6 +408,7 @@ impl crate::entities::traits::MassPropsCalc for document::entities::Ellipse {
                 perimeter: 0.0,
                 cx: e.center.x,
                 cy: e.center.y,
+                cz: e.center.z,
             };
         }
         let b = a * e.minor_axis_ratio.abs();
@@ -444,6 +445,7 @@ impl crate::entities::traits::MassPropsCalc for document::entities::Ellipse {
             perimeter,
             cx: e.center.x,
             cy: e.center.y,
+            cz: e.center.z,
         }
     }
 }

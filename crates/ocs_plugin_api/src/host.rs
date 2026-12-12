@@ -1539,6 +1539,9 @@ pub trait BuiltinPlugin: Send + Sync {
     ///   manifest's `xdata_apps`, the host shows them as their own group at
     ///   the end of its right-click menu; picking one calls
     ///   [`Self::on_context_menu`] with the entry's `id`.
+    /// - `region_decoders` (API v66): a list of `{ "name", "extensions" }`
+    ///   entries. Images of files with one of the extensions are drawn
+    ///   through [`Self::region_info`] and [`Self::decode_region`].
     fn declarations(&self) -> Option<&'static str> {
         None
     }

@@ -190,3 +190,27 @@ fn a_stretch_after_a_rotation_pulls_along_the_rotated_bar() {
     );
     assert!(arrow(&doc, insert, linear).distance(DVec3::new(15., 0., 0.)) < 1e-6);
 }
+
+#[test]
+fn an_unturned_frame_from_an_earlier_save_follows_the_rotation() {
+    let (doc, insert, linear, rotation) = bar();
+    let mut doc = instance::evaluate(&doc, insert, rotation, DVec3::new(0., 8., 0.))
+        .unwrap()
+        .unwrap();
+    // Earlier builds stored the carried frame along its definition.
+    let p = parameter(&doc, insert, linear);
+    let unturned = instance::ParameterFrame {
+        base: DVec3::ZERO,
+        end: DVec3::new(10., 0., 0.),
+    };
+    instance::save_frame(&mut doc, insert, &p, unturned).unwrap();
+    assert!(
+        arrow(&doc, insert, linear).distance(DVec3::new(0., 10., 0.)) < 1e-6,
+        "the stretch arrow sits at {:?}",
+        arrow(&doc, insert, linear)
+    );
+    let doc = instance::evaluate(&doc, insert, linear, DVec3::new(0., 15., 0.))
+        .unwrap()
+        .unwrap();
+    assert_shape(&doc, insert, &upright(15.));
+}

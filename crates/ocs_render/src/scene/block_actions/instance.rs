@@ -156,6 +156,28 @@ pub fn frame(
     insert: Handle,
     p: &Parameter,
 ) -> Result<ParameterFrame, &'static str> {
+    let cached = cached_frame(doc, insert, p)?;
+    if !p.linear {
+        return Ok(cached);
+    }
+    let Some(def) = definition(doc, insert) else {
+        return Ok(cached);
+    };
+    let parameters = all_parameters(doc, def);
+    let turn = super::carry::turn_of(doc, def, &parameters, p.handle, |rotation| {
+        cached_frame(doc, insert, rotation)
+    })?;
+    Ok(match turn {
+        Some(turn) => super::carry::shown(p, cached, turn),
+        None => cached,
+    })
+}
+
+fn cached_frame(
+    doc: &Document,
+    insert: Handle,
+    p: &Parameter,
+) -> Result<ParameterFrame, &'static str> {
     let Some(h) = cache(doc, insert, p.id)? else {
         return ParameterFrame {
             base: p.base,

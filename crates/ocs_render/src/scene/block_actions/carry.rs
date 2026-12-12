@@ -175,3 +175,42 @@ pub(super) fn is_carried(carriers: &[Carrier], parameter: Handle) -> bool {
         .iter()
         .any(|c| c.carried.iter().any(|p| p.handle == parameter))
 }
+
+/// The pivot and angle the current rotation turns a carried parameter by,
+/// with `rotation_frame` giving the rotation parameter's stored frame.
+pub(super) fn turn_of(
+    doc: &Document,
+    definition: Handle,
+    parameters: &[Parameter],
+    parameter: Handle,
+    rotation_frame: impl Fn(&Parameter) -> Result<ParameterFrame, &'static str>,
+) -> Result<Option<(DVec3, f64)>, &'static str> {
+    for carrier in carriers(doc, definition, parameters) {
+        if carrier.carried.iter().any(|c| c.handle == parameter) {
+            let frame = rotation_frame(&carrier.rotation)?;
+            return turn(doc, &carrier, frame).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+/// A carried Linear frame as it shows. Earlier builds stored it unturned,
+/// along its definition, while the rotation stood elsewhere; such a frame
+/// is turned by the rotation. A Linear frame keeps its definition's
+/// direction otherwise, so the two cannot be confused.
+pub(super) fn shown(p: &Parameter, stored: ParameterFrame, turn: (DVec3, f64)) -> ParameterFrame {
+    let direction = |base: DVec3, end: DVec3| {
+        let d = end - base;
+        (d.length() > 1e-12).then(|| d.y.atan2(d.x))
+    };
+    let apart = |a: f64, b: f64| {
+        let d = (a - b).rem_euclid(std::f64::consts::TAU);
+        d.min(std::f64::consts::TAU - d)
+    };
+    match (direction(stored.base, stored.end), direction(p.base, p.end)) {
+        (Some(now), Some(defined)) if apart(now, defined) < 1e-6 && apart(turn.1, 0.0) > 1e-6 => {
+            turned(stored, turn)
+        }
+        _ => stored,
+    }
+}

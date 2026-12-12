@@ -1359,6 +1359,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::draw::hatchedit::HatcheditCommand;
+    // Each edit shows the picked hatch's own values: what was typed into the
+    // panel for the last hatch must not stay in its boxes (#333).
+    app.hatch_ui.hatch_drafts = Default::default();
     // If a single hatch is already selected, skip the pick step.
     let sel = app.tabs[i].scene.selected_entities();
     if sel.len() == 1 {

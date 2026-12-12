@@ -58,10 +58,22 @@ pub(crate) struct CustomGrip {
     pub axis: Option<DVec3>,
     pub xy_plane: bool,
     pub shape: GripShape,
+    /// The point the drag's drafting aids measure from (API v70), when
+    /// declared; otherwise the grip's own point.
+    pub drafting_base: Option<DVec3>,
 }
 
 impl CustomGrip {
-    fn from_declared(declared: &PluginGrip) -> Result<Self, String> {
+    fn from_declared(declared: &PluginGrip, base: Option<[f64; 3]>) -> Result<Self, String> {
+        let drafting_base = match base.map(DVec3::from_array) {
+            Some(b) if !b.is_finite() => {
+                return Err(format!(
+                    "grip {} has a non-finite drafting base",
+                    declared.grip_id
+                ));
+            }
+            other => other,
+        };
         let point = DVec3::new(declared.point[0], declared.point[1], declared.point[2]);
         if !point.is_finite() {
             return Err(format!("grip {} has a non-finite point", declared.grip_id));
@@ -91,6 +103,7 @@ impl CustomGrip {
             axis,
             xy_plane: declared.xy_plane,
             shape,
+            drafting_base,
         })
     }
 }
@@ -105,6 +118,7 @@ pub(crate) struct GripCandidate {
     pub axis: Option<DVec3>,
     pub xy_plane: bool,
     pub shape: GripShape,
+    pub drafting_base: Option<DVec3>,
 }
 
 /// Uniform world-space hash grid over all declared grips, rebuilt only when
@@ -212,6 +226,15 @@ impl PluginGripStore {
     /// entries leave caches and the spatial index untouched; only a real
     /// change (add / remove / moved / re-shaped) marks the grid dirty.
     pub(crate) fn declare(&mut self, plugin: &str, grips: Vec<PluginGrip>) -> Result<(), String> {
+        self.declare_based(plugin, grips.into_iter().map(|grip| (grip, None)).collect())
+    }
+
+    /// [`Self::declare`] with each grip's drafting base (API v70).
+    pub(crate) fn declare_based(
+        &mut self,
+        plugin: &str,
+        grips: Vec<(PluginGrip, Option<[f64; 3]>)>,
+    ) -> Result<(), String> {
         if grips.len() > MAX_PLUGIN_GRIPS_PER_PLUGIN {
             return Err(format!(
                 "plugin {plugin} declares {} grips; the per-plugin cap is {MAX_PLUGIN_GRIPS_PER_PLUGIN}",
@@ -219,8 +242,8 @@ impl PluginGripStore {
             ));
         }
         let mut parsed = Vec::with_capacity(grips.len());
-        for grip in &grips {
-            let parsed_grip = CustomGrip::from_declared(grip)?;
+        for (grip, base) in &grips {
+            let parsed_grip = CustomGrip::from_declared(grip, *base)?;
             if let Some(other) = parsed
                 .iter()
                 .find(|g: &&CustomGrip| g.grip_id == parsed_grip.grip_id)
@@ -327,6 +350,7 @@ impl PluginGripStore {
                 axis: grip.axis,
                 xy_plane: grip.xy_plane,
                 shape: grip.shape,
+                drafting_base: grip.drafting_base,
             });
         }
         out
@@ -353,6 +377,7 @@ impl PluginGripStore {
                 axis: g.axis,
                 xy_plane: g.xy_plane,
                 shape: g.shape,
+                drafting_base: g.drafting_base,
             })
     }
 
@@ -373,6 +398,7 @@ impl PluginGripStore {
                     axis: grip.axis,
                     xy_plane: grip.xy_plane,
                     shape: grip.shape,
+                    drafting_base: grip.drafting_base,
                 });
             }
         }
@@ -516,6 +542,9 @@ pub(crate) struct ActivePluginGrip {
     pub axis: Option<DVec3>,
     /// Keep every delivered point at the grip's original world Z (XY plane).
     pub xy_plane: bool,
+    /// The point ortho, polar tracking and the axis lock measure the drag
+    /// from (API v70); the grip's own point when not declared.
+    pub drafting_base: Option<DVec3>,
     /// Latest (constrained) drag point.
     pub last_world: DVec3,
     /// Whether any move was delivered (a bare press-release settles without
@@ -763,6 +792,7 @@ mod tests {
             origin_world: DVec3::new(2.0, 3.0, 7.0),
             axis: None,
             xy_plane: true,
+            drafting_base: None,
             last_world: DVec3::new(2.0, 3.0, 7.0),
             moved: false,
         };

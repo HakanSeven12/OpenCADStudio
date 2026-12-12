@@ -1,7 +1,9 @@
 use super::*;
 use crate::app::update::qselect::QSelectMsg;
 use crate::command::result::DocumentEdit;
+use crate::command::WorkingPlane;
 use crate::ui::window::find_replace::FindMsg;
+use glam::DVec3;
 
 impl OpenCADStudio {
     /// Align every selected object or complete group by one edge or center.
@@ -540,89 +542,113 @@ fn add_selected_verb(entity: &document::EntityType) -> Option<&'static str> {
     })
 }
 
-fn entity_list_details(entity: &document::EntityType) -> String {
+/// The details LIST and DBLIST print for one object: points in the current
+/// UCS, as ID reports them, and numbers in the drawing's units with every
+/// place LUPREC and AUPREC ask for, as a prompt default shows them.
+fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> String {
+    use crate::entities::prompt_values::{angle, area, decimal, length};
     use std::f64::consts::PI;
+    let xyz = |world: DVec3| {
+        let p = plane.to_local(world);
+        [length(p.x), length(p.y), length(p.z)]
+    };
+    // A direction in the UCS XY plane, counted as DIST counts its angle.
+    let direction = |from: DVec3, to: DVec3| {
+        angle(crate::modules::draw::inquiry::dist::measure(plane, from, to).angle_xy)
+    };
     match entity {
-        document::EntityType::Line(l) => format!(
-            "{}  {}={}",
-            crate::tf!(
-                "from ({:.4},{:.4},{:.4}) to ({:.4},{:.4},{:.4})  len={:.4}",
-                l.start.x,
-                l.start.y,
-                l.start.z,
-                l.end.x,
-                l.end.y,
-                l.end.z,
-                ((l.end.x - l.start.x).powi(2)
-                    + (l.end.y - l.start.y).powi(2)
-                    + (l.end.z - l.start.z).powi(2))
-                .sqrt()
-            ),
-            crate::t!("Angle"),
-            crate::entities::common::format_direction(
-                (l.end.y - l.start.y).atan2(l.end.x - l.start.x)
+        document::EntityType::Line(l) => {
+            let (start, end) = (world_point(l.start), world_point(l.end));
+            let ([x1, y1, z1], [x2, y2, z2]) = (xyz(start), xyz(end));
+            format!(
+                "{}  {}={}",
+                crate::tf!(
+                    "from ({},{},{}) to ({},{},{})  len={}",
+                    x1,
+                    y1,
+                    z1,
+                    x2,
+                    y2,
+                    z2,
+                    length(start.distance(end))
+                ),
+                crate::t!("Angle"),
+                direction(start, end)
             )
-        ),
-        document::EntityType::Circle(c) => crate::tf!(
-            "center ({:.4},{:.4},{:.4})  r={:.4}  area={:.4}",
-            c.center.x,
-            c.center.y,
-            c.center.z,
-            c.radius,
-            PI * c.radius * c.radius
-        )
-        .into_owned(),
-        document::EntityType::Arc(a) => crate::tf!(
-            "center ({:.4},{:.4},{:.4})  r={:.4}  start={:.2}° end={:.2}°",
-            a.center.x,
-            a.center.y,
-            a.center.z,
-            a.radius,
-            a.start_angle.to_degrees(),
-            a.end_angle.to_degrees()
-        )
-        .into_owned(),
+        }
+        document::EntityType::Circle(c) => {
+            let [x, y, z] = xyz(ocs_point(c.center, c.normal));
+            crate::tf!(
+                "center ({},{},{})  r={}  area={}",
+                x,
+                y,
+                z,
+                length(c.radius),
+                area(PI * c.radius * c.radius)
+            )
+            .into_owned()
+        }
+        document::EntityType::Arc(a) => {
+            let center = ocs_point(a.center, a.normal);
+            let [x, y, z] = xyz(center);
+            crate::tf!(
+                "center ({},{},{})  r={}  start={} end={}",
+                x,
+                y,
+                z,
+                length(a.radius),
+                direction(center, center + ocs_direction(a.start_angle, a.normal)),
+                direction(center, center + ocs_direction(a.end_angle, a.normal))
+            )
+            .into_owned()
+        }
         document::EntityType::LwPolyline(p) => {
             let mut details = crate::tf!(
-                "{} vertices  closed={}  elevation={:.4}",
+                "{} vertices  closed={}  elevation={}",
                 p.vertices.len(),
                 p.is_closed,
-                p.elevation
+                length(p.elevation)
             )
             .into_owned();
             for v in &p.vertices {
-                details.push_str(&format!("\n    ({:.4},{:.4})", v.location.x, v.location.y));
+                let vertex = document::types::Vector3::new(v.location.x, v.location.y, p.elevation);
+                let [x, y, _] = xyz(ocs_point(vertex, p.normal));
+                details.push_str(&format!("\n    ({x},{y})"));
             }
             details
         }
-        document::EntityType::Text(t) => crate::tf!(
-            "\"{}\"  h={:.4}  at ({:.4},{:.4})",
-            t.value,
-            t.height,
-            t.insertion_point.x,
-            t.insertion_point.y
-        )
-        .into_owned(),
-        document::EntityType::MText(t) => crate::tf!(
-            "\"{}\"  h={:.4}  at ({:.4},{:.4})",
-            t.value.chars().take(40).collect::<String>(),
-            t.height,
-            t.insertion_point.x,
-            t.insertion_point.y
-        )
-        .into_owned(),
-        document::EntityType::Insert(ins) => crate::tf!(
-            "block=\"{}\"  at ({:.4},{:.4},{:.4})  scale=({:.4},{:.4},{:.4})  rot={:.2}°",
-            ins.block_name,
-            ins.insert_point.x,
-            ins.insert_point.y,
-            ins.insert_point.z,
-            ins.x_scale(),
-            ins.y_scale(),
-            ins.z_scale(),
-            ins.rotation.to_degrees()
-        )
-        .into_owned(),
+        document::EntityType::Text(t) => {
+            let [x, y, _] = xyz(ocs_point(t.insertion_point, t.normal));
+            crate::tf!("\"{}\"  h={}  at ({},{})", t.value, length(t.height), x, y).into_owned()
+        }
+        // MTEXT stores its insertion point in world coordinates.
+        document::EntityType::MText(t) => {
+            let [x, y, _] = xyz(world_point(t.insertion_point));
+            crate::tf!(
+                "\"{}\"  h={}  at ({},{})",
+                t.value.chars().take(40).collect::<String>(),
+                length(t.height),
+                x,
+                y
+            )
+            .into_owned()
+        }
+        document::EntityType::Insert(ins) => {
+            let base = ocs_point(ins.insert_point, ins.normal);
+            let [x, y, z] = xyz(base);
+            crate::tf!(
+                "block=\"{}\"  at ({},{},{})  scale=({},{},{})  rot={}",
+                ins.block_name,
+                x,
+                y,
+                z,
+                decimal(ins.x_scale()),
+                decimal(ins.y_scale()),
+                decimal(ins.z_scale()),
+                direction(base, base + ocs_direction(ins.rotation, ins.normal))
+            )
+            .into_owned()
+        }
         document::EntityType::Spline(s) => crate::tf!(
             "{} ctrl pts  degree={}  closed={}",
             s.control_points.len(),
@@ -630,16 +656,41 @@ fn entity_list_details(entity: &document::EntityType) -> String {
             s.flags.closed
         )
         .into_owned(),
-        document::EntityType::Ellipse(e) => crate::tf!(
-            "center ({:.4},{:.4})  major_len={:.4}  ratio={:.4}",
-            e.center.x,
-            e.center.y,
-            e.major_axis_length(),
-            e.minor_axis_ratio
-        )
-        .into_owned(),
+        // An ellipse stores its center in world coordinates.
+        document::EntityType::Ellipse(e) => {
+            let [x, y, _] = xyz(world_point(e.center));
+            crate::tf!(
+                "center ({},{})  major_len={}  ratio={}",
+                x,
+                y,
+                length(e.major_axis_length()),
+                decimal(e.minor_axis_ratio)
+            )
+            .into_owned()
+        }
         _ => String::new(),
     }
+}
+
+fn world_point(p: document::types::Vector3) -> DVec3 {
+    DVec3::new(p.x, p.y, p.z)
+}
+
+/// A point stored in the object coordinate system of `normal`, in world
+/// coordinates.
+fn ocs_point(p: document::types::Vector3, normal: document::types::Vector3) -> DVec3 {
+    let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
+        (p.x, p.y, p.z),
+        (normal.x, normal.y, normal.z),
+    );
+    DVec3::new(x, y, z)
+}
+
+/// The world direction at `angle` in the object coordinate plane of `normal`.
+fn ocs_direction(angle: f64, normal: document::types::Vector3) -> DVec3 {
+    let (ax, ay) = crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
+    let (cos, sin) = (angle.cos(), angle.sin());
+    DVec3::new(ax.0, ax.1, ax.2) * cos + DVec3::new(ay.0, ay.1, ay.2) * sin
 }
 
 #[cfg(test)]
@@ -1096,6 +1147,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     // Format every entity first so the immutable document borrow is
     // released before writing to the command line.
+    let plane = app.tabs[i].ucs_xform().working_plane();
     let lines: Vec<String> = app.tabs[i]
         .scene
         .session.document
@@ -1114,7 +1166,7 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
             } else {
                 common.linetype.clone()
             };
-            let details = entity_list_details(entity);
+            let details = entity_list_details(entity, plane);
             format!(
                 "{type_name}  {}:{:X}  {}:{}  {}:{}  LT:{}{}",
                 crate::t!("Handle"),
@@ -2193,6 +2245,7 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         app.tabs[i].active_cmd = Some(Box::new(cmd));
         return Some(Task::none());
     } else {
+        let plane = app.tabs[i].ucs_xform().working_plane();
         for (handle, _) in &selected {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
                 let type_name = crate::entities::names::dxf_name(entity);
@@ -2209,7 +2262,7 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
                         common.linetype.clone()
                     };
                 // Entity-specific details
-                let details = entity_list_details(entity);
+                let details = entity_list_details(entity, plane);
                 app.command_line.push_output(
                     crate::tf!(
                         "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}",

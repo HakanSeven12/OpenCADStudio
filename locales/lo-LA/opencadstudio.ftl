@@ -2415,10 +2415,10 @@ common =
     .handles = { "\u000A" }ແຮນເດິລ: __ocs_fmt_0__
     .from-4-4-4-to-4-4-4-len-4 = ຈາກ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ຫາ (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  ຄວາມຍາວ=__ocs_fmt_6__
     .center-4-4-4-r-4-area-4 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເນື້ອທີ່=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເລີ່ມ=__ocs_fmt_4__° ສິ້ນສຸດ=__ocs_fmt_5__°
+    .center-4-4-4-r-4-start-2-end-2 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເລີ່ມ=__ocs_fmt_4__ ສິ້ນສຸດ=__ocs_fmt_5__
     .vertices-closed-elevation-4 = __ocs_fmt_0__ ຈຸດຍອດ  ແບບປິດ=__ocs_fmt_1__  ລະດັບຄວາມສູງ=__ocs_fmt_2__
     .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  ທີ່ (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = ບລັອກ="__ocs_fmt_0__"  ທີ່ (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  ມາດຕາສ່ວນ=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  ໝຸນ=__ocs_fmt_7__°
+    .block-at-4-4-4-scale-4-4-4-rot-2 = ບລັອກ="__ocs_fmt_0__"  ທີ່ (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  ມາດຕາສ່ວນ=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  ໝຸນ=__ocs_fmt_7__
     .ctrl-pts-degree-closed = __ocs_fmt_0__ ຈຸດຄວບຄຸມ  ອົງສາ=__ocs_fmt_1__  ແບບປິດ=__ocs_fmt_2__
     .center-4-4-major-len-4-ratio-4 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__)  ຄວາມຍາວແກນຫຼັກ=__ocs_fmt_2__  ອັດຕາສ່ວນ=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ ຈຸດຍອດ

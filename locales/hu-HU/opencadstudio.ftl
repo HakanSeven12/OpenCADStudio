@@ -2408,10 +2408,10 @@ common =
     .handles = { "\u000A" }Azonosítók: __ocs_fmt_0__
     .from-4-4-4-to-4-4-4-len-4 = innen (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ide (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  hossz=__ocs_fmt_6__
     .center-4-4-4-r-4-area-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  terület=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  kezdet=__ocs_fmt_4__° vég=__ocs_fmt_5__°
+    .center-4-4-4-r-4-start-2-end-2 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  kezdet=__ocs_fmt_4__ vég=__ocs_fmt_5__
     .vertices-closed-elevation-4 = __ocs_fmt_0__ csúcs  zárt=__ocs_fmt_1__  emelés=__ocs_fmt_2__
     .h-4-at-4-4 = „__ocs_fmt_0__”  h=__ocs_fmt_1__  hely (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = blokk=„__ocs_fmt_0__”  hely (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  lépték=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  elforgatás=__ocs_fmt_7__°
+    .block-at-4-4-4-scale-4-4-4-rot-2 = blokk=„__ocs_fmt_0__”  hely (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  lépték=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  elforgatás=__ocs_fmt_7__
     .ctrl-pts-degree-closed = __ocs_fmt_0__ vezérlőpont  fokszám=__ocs_fmt_1__  zárt=__ocs_fmt_2__
     .center-4-4-major-len-4-ratio-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__)  nagytengely=__ocs_fmt_2__  arány=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ csúcs

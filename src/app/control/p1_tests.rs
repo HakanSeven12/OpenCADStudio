@@ -11,6 +11,312 @@ use crate::ui::properties::PropMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::HistoryMsg;
 
+
+/// EXPLODE breaks a multileader on the sheet as the sheet draws it, as the
+/// representation of the scale the sheet stores, even with a viewport onto
+/// the model at 1:50 picked along with it.
+#[test]
+fn a_multileader_on_the_sheet_explodes_where_the_sheet_draws_it() {
+    use document::entities::MultiLeader;
+    use document::types::Vector3;
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    let (at_1, at_50, viewport) = a_sheet_with_a_1_50_viewport(&mut app);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let document = &mut scene.session.document;
+    let note = document
+        .add_entity_to_layout(
+            EntityType::MultiLeader(Box::new(MultiLeader::with_text(
+                "NOTE",
+                Vector3::new(10.0, 5.0, 0.0),
+                vec![Vector3::ZERO],
+            ))),
+            "Layout1",
+        )
+        .unwrap();
+    let place = |document: &mut document::Document, x: f64| {
+        if let Some(EntityType::MultiLeader(leader)) = document.get_entity_mut(note) {
+            leader.context.text_location.x = x;
+        }
+    };
+    // Its text at x = 10 at 1:1, its own representation; at x = 500 at 1:50.
+    assert!(crate::scene::annotative::create_annotation_context(document, note, at_1));
+    place(document, 500.0);
+    assert!(crate::scene::annotative::create_annotation_context(document, note, at_50));
+    place(document, 10.0);
+    scene.bump_geometry();
+    scene.replace_selection([viewport, note].into_iter().collect());
+    let _ = app.dispatch_command("EXPLODE");
+
+    let document = &app.tabs[i].scene.session.document;
+    assert!(document.get_entity(note).is_none(), "the multileader is exploded");
+    let texts: Vec<f64> = document
+        .entities()
+        .filter_map(|entity| match entity {
+            EntityType::MText(text) if text.value == "NOTE" => Some(text.insertion_point.x),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !texts.is_empty() && texts.iter().all(|x| (x - 10.0).abs() < 1e-6),
+        "its text lands where the sheet draws it, at x = 10: {texts:?}"
+    );
+}
+
+
+/// The Properties palette shows a dimension on the sheet as the sheet draws it,
+/// even with a viewport onto the model at 1:50 picked along with it: its text
+/// where the representation of the scale the sheet stores puts it.
+#[test]
+fn the_properties_of_a_dimension_on_the_sheet_show_what_the_sheet_draws() {
+    use crate::entities::common::parse_shown_number;
+    use crate::scene::model::object::PropValue;
+    use document::types::Vector3;
+    use glam::DVec3;
+
+    let mut app = OpenCADStudio::new_for_test();
+    let (at_1, at_50, viewport) = a_sheet_with_a_1_50_viewport(&mut app);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let document = &mut scene.session.document;
+    let dimension = document
+        .add_entity_to_layout(
+            crate::modules::annotate::linear_dim::linear_dimension_entity(
+                DVec3::new(50.0, 50.0, 0.0),
+                DVec3::new(250.0, 50.0, 0.0),
+                DVec3::new(150.0, 100.0, 0.0),
+                DVec3::X,
+                None,
+            ),
+            "Layout1",
+        )
+        .unwrap();
+    let place_text = |document: &mut document::Document, y: f64| {
+        let base = document
+            .get_entity_mut(dimension)
+            .and_then(crate::entities::dimension::as_dimension_mut)
+            .expect("the dimension")
+            .base_mut();
+        base.text_middle_point = Vector3::new(150.0, y, 0.0);
+        base.text_user_positioned = true;
+    };
+    // Its text at y = 120 at 1:1, its own representation; at y = 300 at 1:50.
+    place_text(document, 120.0);
+    assert!(crate::scene::annotative::create_annotation_context(document, dimension, at_1));
+    place_text(document, 300.0);
+    assert!(crate::scene::annotative::create_annotation_context(document, dimension, at_50));
+    place_text(document, 120.0);
+    scene.bump_geometry();
+    scene.replace_selection([viewport, dimension].into_iter().collect());
+    app.refresh_properties();
+    let group = app.tabs[i]
+        .properties
+        .selection_groups
+        .iter()
+        .find(|group| group.handles == [dimension])
+        .cloned()
+        .expect("a group of the dimension alone");
+    let _ = app.update(crate::app::Message::Prop(PropMsg::SelectionGroupChanged(group)));
+
+    let shown: Vec<Option<f64>> = app.tabs[i]
+        .properties
+        .sections
+        .iter()
+        .flat_map(|section| section.props.iter())
+        .filter(|row| row.field == "text_y")
+        .map(|row| match &row.value {
+            PropValue::EditNumber(text, _) | PropValue::EditText(text) => parse_shown_number(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !shown.is_empty() && shown.iter().all(|y| y.is_some_and(|y| (y - 120.0).abs() < 1e-6)),
+        "the panel shows the text the sheet draws, at y = 120: {shown:?}"
+    );
+}
+
+
+/// A new drawing worked on in Layout1's paper space, whose sheet stores 1:1
+/// and holds a viewport onto the model at 1:50. Answers the 1:1 and 1:50
+/// scales and that viewport.
+fn a_sheet_with_a_1_50_viewport(
+    app: &mut OpenCADStudio,
+) -> (document::Handle, document::Handle, document::Handle) {
+    use crate::scene::annotative::ensure_scale_object;
+    use document::entities::Viewport;
+    use document::objects::Scale;
+    use document::EntityType;
+
+    let at_1 = work_on_a_sheet_storing(app, "1:1", 1.0);
+    let document = &mut app.tabs[app.active_tab].scene.session.document;
+    let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+    let mut viewport = Viewport::new();
+    viewport.id = 2;
+    viewport.width = 100.0;
+    viewport.height = 100.0;
+    viewport.view_height = 5000.0;
+    let viewport = document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Layout1")
+        .unwrap();
+    document.set_viewport_annotation_scale(viewport, at_50);
+    (at_1, at_50, viewport)
+}
+
+/// An object on the sheet shows its grips where the sheet draws it, as the
+/// representation of the scale the sheet stores, even with a viewport onto
+/// the model at 1:50 picked along with it.
+#[test]
+fn the_grips_of_an_object_on_the_sheet_sit_where_the_sheet_draws_it() {
+    use document::entities::Text;
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    let (at_1, at_50, viewport) = a_sheet_with_a_1_50_viewport(&mut app);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let document = &mut scene.session.document;
+    let mut note = Text::new();
+    note.value = "NOTE".to_string();
+    note.height = 2.5;
+    let note = document
+        .add_entity_to_layout(EntityType::Text(note), "Layout1")
+        .unwrap();
+    let place = |document: &mut document::Document, x: f64| {
+        if let Some(EntityType::Text(text)) = document.get_entity_mut(note) {
+            text.insertion_point.x = x;
+        }
+    };
+    // At x = 0 at 1:1, its own representation; at x = 500 at 1:50.
+    assert!(crate::scene::annotative::create_annotation_context(document, note, at_1));
+    place(document, 500.0);
+    assert!(crate::scene::annotative::create_annotation_context(document, note, at_50));
+    place(document, 0.0);
+    scene.bump_geometry();
+    scene.replace_selection([viewport, note].into_iter().collect());
+
+    let grips = app.entity_grips_for(i, note).expect("the note's grips");
+    let at = grips
+        .iter()
+        .find(|grip| grip.id == 0)
+        .expect("its insertion grip")
+        .world;
+    assert!(
+        at.x.abs() < 1e-9,
+        "the grip sits on the note the sheet draws, at x = 0; it sits at x = {}",
+        at.x
+    );
+}
+
+
+/// A new drawing worked on in Layout1's paper space, whose sheet stores the
+/// scale `name`: one paper unit to `drawing` units. Answers that scale.
+fn work_on_a_sheet_storing(app: &mut OpenCADStudio, name: &str, drawing: f64) -> document::Handle {
+    use crate::scene::annotative::ensure_scale_object;
+    use document::entities::Viewport;
+    use document::objects::Scale;
+    use document::EntityType;
+
+    app.automation_op(r#"{"op":"new"}"#);
+    let scene = &mut app.tabs[app.active_tab].scene;
+    scene.set_current_layout("Layout1".to_string());
+    let document = &mut scene.session.document;
+    let mut sheet = Viewport::new();
+    sheet.id = 1;
+    sheet.width = 420.0;
+    sheet.height = 297.0;
+    sheet.view_height = 297.0;
+    let sheet = document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(sheet)), "Layout1")
+        .unwrap();
+    ensure_scale_object(document, &Scale::new("1:1", 1.0, 1.0));
+    let scale = ensure_scale_object(document, &Scale::new(name, 1.0, drawing));
+    document.set_viewport_annotation_scale(sheet, scale);
+    scale
+}
+
+/// A dimension on a sheet that stores 1:100 is drawn at paper size: its text
+/// grip sits on the text the sheet draws, and sliding the text along the
+/// dimension line leaves the line where it is.
+#[test]
+fn a_dimension_on_a_1_100_sheet_keeps_its_text_grip_on_the_drawn_text() {
+    use glam::{DVec2, DVec3};
+
+    let mut app = OpenCADStudio::new_for_test();
+    let at_100 = work_on_a_sheet_storing(&mut app, "1:100", 100.0);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let document = &mut scene.session.document;
+    // Text above the dimension line, and a line that follows its text.
+    for style in document.dim_styles.iter_mut() {
+        style.dimtxt = 2.5;
+        style.dimgap = 0.625;
+        style.dimexe = 5.0;
+        style.dimtad = 1;
+        style.dimtmove = 0;
+    }
+    let dimension = document
+        .add_entity_to_layout(
+            crate::modules::annotate::linear_dim::linear_dimension_entity(
+                DVec3::ZERO,
+                DVec3::new(4000.0, 0.0, 0.0),
+                DVec3::new(2000.0, 100.0, 0.0),
+                DVec3::X,
+                None,
+            ),
+            "Layout1",
+        )
+        .unwrap();
+    assert!(crate::scene::annotative::create_annotation_context(document, dimension, at_100));
+    // Layout1 shows every scale, so the dimension is drawn whatever scale the
+    // sheet is taken to draw at.
+    scene.set_annotation_all_visible(true);
+    scene.bump_geometry();
+
+    let (mut low, mut high) = (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY));
+    let wires = scene.entity_wires();
+    for wire in wires
+        .iter()
+        .filter(|wire| crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(dimension))
+    {
+        let text = wire.text_verts.iter().map(|vertex| vertex.pos);
+        for [x, y, _] in wire.points.iter().copied().chain(text) {
+            if x.is_finite() && y.is_finite() {
+                let point = DVec2::new(f64::from(x), f64::from(y));
+                low = low.min(point);
+                high = high.max(point);
+            }
+        }
+    }
+    let grip = app
+        .entity_grips_for(i, dimension)
+        .expect("the dimension's grips")
+        .iter()
+        .find(|grip| grip.id == 3)
+        .expect("its text grip")
+        .world;
+    let at = grip.truncate();
+    assert!(
+        at.cmpge(low - 1.0).all() && at.cmple(high + 1.0).all(),
+        "the text grip sits on the dimension the sheet draws, within {low} to {high}; it sits at {at}"
+    );
+
+    app.tabs[i].scene.apply_grip(
+        dimension,
+        3,
+        crate::scene::GripApply::Absolute(grip + DVec3::new(50.0, 0.0, 0.0)),
+    );
+    let line = match app.tabs[i].scene.session.document.get_entity(dimension) {
+        Some(document::EntityType::Dimension(entity)) => entity.base().definition_point.y,
+        _ => panic!("the dimension"),
+    };
+    assert!(
+        (line - 100.0).abs() < 1e-6,
+        "sliding the text along the dimension line leaves the line at y = 100; it is at y = {line}"
+    );
+}
+
 /// Envelope mutation against the active document: fills `{doc}` with the
 /// document_id read from state, like every external client must.
 fn mutate(app: &mut OpenCADStudio, request: &str) -> Value {
@@ -5588,6 +5894,505 @@ fn page_setup_set_roll_width_auto_computes_sheet_length() {
         ps["result"]["paper"],
         "UserDefinedMetric_(900.00_x_1400.00_MM)",
         "{ps}"
+    );
+}
+
+/// The roll is measured as the layout shows its sheet: an annotative object
+/// on it without the sheet's scale counts when that layout shows every scale,
+/// even while the current layout filters them.
+#[test]
+fn page_setup_set_roll_width_measures_the_sheet_as_its_layout_shows_it() {
+    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
+    use document::entities::{Text, Viewport};
+    use document::objects::Scale;
+    use document::types::Vector3;
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let created = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"roll-anno-e1","document_id":{doc},"layout":"Layout1","entities":[{"type":"Line","start":[0,0],"end":[1350,600]}]}"#,
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    {
+        let scene = &mut app.tabs[app.active_tab].scene;
+        assert_eq!(scene.session.current_layout, "Model");
+        let document = &mut scene.session.document;
+        // The current layout filters annotative objects.
+        assert!(document.set_drawing_variable("ANNOALLVISIBLE", "0"));
+        let mut sheet = Viewport::new();
+        sheet.id = 1;
+        sheet.width = 420.0;
+        sheet.height = 297.0;
+        sheet.view_height = 297.0;
+        let sheet = document
+            .add_entity_to_layout(EntityType::Viewport(Box::new(sheet)), "Layout1")
+            .unwrap();
+        let at_1 = ensure_scale_object(document, &Scale::new("1:1", 1.0, 1.0));
+        let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+        document.set_viewport_annotation_scale(sheet, at_1);
+        let mut text = Text::new();
+        text.value = "X".to_string();
+        text.insertion_point = Vector3::new(3000.0, 0.0, 0.0);
+        text.height = 10.0;
+        let text = document
+            .add_entity_to_layout(EntityType::Text(text), "Layout1")
+            .unwrap();
+        assert!(create_annotation_context(document, text, at_50));
+        // Layout1 shows every scale, set as on that layout.
+        scene.with_transient_layout("Layout1", |scene| scene.set_annotation_all_visible(true));
+        assert!(
+            !scene.annotation_all_visible(),
+            "the current layout still filters them"
+        );
+        scene.bump_geometry();
+    }
+
+    let ps = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"page_setup_set","request_id":"roll-anno-ps1","document_id":{doc},"layout":"Layout1","roll_width":900,"roll_margin":25}"#,
+    );
+    assert_eq!(ps["ok"], true, "{ps}");
+    let length = ps["result"]["paper"]
+        .as_str()
+        .and_then(|paper| paper.strip_prefix("UserDefinedMetric_(900.00_x_"))
+        .and_then(|rest| rest.strip_suffix("_MM)"))
+        .and_then(|length| length.parse::<f64>().ok())
+        .unwrap_or_else(|| panic!("a roll paper: {ps}"));
+    assert!(
+        length > 3000.0,
+        "the text Layout1 shows counts in its length: {ps}"
+    );
+}
+
+/// Layout1 holds a 1350 x 600 line and a sheet that stores 1:1, and the text
+/// `contexts` places: (scale name, x) pairs, the first its own position.
+fn roll_drawing_with_note(contexts: &[(&str, f64)]) -> OpenCADStudio {
+    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
+    use document::entities::{Text, Viewport};
+    use document::objects::Scale;
+    use document::types::Vector3;
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let created = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"roll-note-e1","document_id":{doc},"layout":"Layout1","entities":[{"type":"Line","start":[0,0],"end":[1350,600]}]}"#,
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    let scene = &mut app.tabs[app.active_tab].scene;
+    let document = &mut scene.session.document;
+    let mut sheet = Viewport::new();
+    sheet.id = 1;
+    sheet.width = 420.0;
+    sheet.height = 297.0;
+    sheet.view_height = 297.0;
+    let sheet = document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(sheet)), "Layout1")
+        .unwrap();
+    let at_1 = ensure_scale_object(document, &Scale::new("1:1", 1.0, 1.0));
+    ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+    document.set_viewport_annotation_scale(sheet, at_1);
+    let mut text = Text::new();
+    text.value = "X".to_string();
+    text.height = 10.0;
+    let text = document
+        .add_entity_to_layout(EntityType::Text(text), "Layout1")
+        .unwrap();
+    // The first context created is the text's own representation.
+    for (name, x) in contexts {
+        if let Some(EntityType::Text(text)) = document.get_entity_mut(text) {
+            text.insertion_point = Vector3::new(*x, 0.0, 0.0);
+        }
+        let scale = crate::scene::annotative::scale_handle_by_name(document, name).unwrap();
+        assert!(create_annotation_context(document, text, scale));
+    }
+    if let Some(EntityType::Text(text)) = document.get_entity_mut(text) {
+        text.insertion_point = Vector3::new(contexts[0].1, 0.0, 0.0);
+    }
+    scene.bump_geometry();
+    app
+}
+
+fn roll_length(app: &mut OpenCADStudio) -> (f64, serde_json::Value) {
+    let ps = mutate(
+        app,
+        r#"{"protocol":1,"op":"page_setup_set","request_id":"roll-note-ps1","document_id":{doc},"layout":"Layout1","roll_width":900,"roll_margin":25}"#,
+    );
+    assert_eq!(ps["ok"], true, "{ps}");
+    let length = ps["result"]["paper"]
+        .as_str()
+        .and_then(|paper| paper.strip_prefix("UserDefinedMetric_(900.00_x_"))
+        .and_then(|rest| rest.strip_suffix("_MM)"))
+        .and_then(|length| length.parse::<f64>().ok())
+        .unwrap_or_else(|| panic!("a roll paper: {ps}"));
+    (length, ps)
+}
+
+/// The usual settings: Model shows every annotative object and Layout1 filters
+/// them. A note on the sheet without the sheet's scale is hidden there, so it
+/// does not lengthen the roll.
+#[test]
+fn page_setup_set_roll_width_leaves_out_a_note_the_sheet_hides() {
+    let mut app = roll_drawing_with_note(&[("1:50", 3000.0)]);
+    assert!(app.tabs[app.active_tab].scene.annotation_all_visible());
+    let (length, ps) = roll_length(&mut app);
+    assert!(
+        length < 3000.0,
+        "the note Layout1 hides does not lengthen its roll: {ps}"
+    );
+}
+
+/// The roll fits the note as the sheet draws it, at the sheet's 1:1, not as
+/// the current annotation scale (1:50) would place it.
+#[test]
+fn page_setup_set_roll_width_measures_a_note_at_the_sheet_scale() {
+    let mut app = roll_drawing_with_note(&[("1:1", 0.0), ("1:50", 3000.0)]);
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .header
+        .current_annotation_scale = "1:50".to_string();
+    let (length, ps) = roll_length(&mut app);
+    assert!(
+        length < 3000.0,
+        "the roll fits the note where the sheet draws it: {ps}"
+    );
+}
+
+/// Deleting the scale a sheet stores in the scale manager and closing it
+/// without OK gives the sheet that scale back; so does undoing the deletion
+/// after OK.
+#[test]
+fn the_scale_manager_gives_a_sheet_its_scale_back() {
+    use crate::scene::annotative::ensure_scale_object;
+    use document::entities::Viewport;
+    use document::objects::Scale;
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let (sheet, at_50) = {
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut sheet = Viewport::new();
+        sheet.id = 1;
+        sheet.width = 420.0;
+        sheet.height = 297.0;
+        sheet.view_height = 297.0;
+        let sheet = document
+            .add_entity_to_layout(EntityType::Viewport(Box::new(sheet)), "Layout1")
+            .unwrap();
+        let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+        ensure_scale_object(document, &Scale::new("1:100", 1.0, 100.0));
+        document.set_viewport_annotation_scale(sheet, at_50);
+        (sheet, at_50)
+    };
+    let stored = |app: &OpenCADStudio| {
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .viewport_annotation_scale(sheet)
+    };
+
+    app.scale_stage_begin();
+    assert!(app.tabs[i].scene.remove_scale("1:50"));
+    app.scale_stage_mark();
+    app.scale_stage_discard();
+    assert_eq!(
+        stored(&app),
+        Some(at_50),
+        "closing the scale manager without OK gives the sheet its scale back"
+    );
+
+    app.scale_stage_begin();
+    assert!(app.tabs[i].scene.remove_scale("1:50"));
+    app.scale_stage_mark();
+    app.scale_stage_commit();
+    app.scale_stage_discard();
+    assert_ne!(stored(&app), Some(at_50));
+    app.undo_active_tab();
+    assert_eq!(
+        stored(&app),
+        Some(at_50),
+        "undoing the deletion gives the sheet its scale back"
+    );
+}
+
+/// Deleting the only scale a sheet stores in the scale manager and pressing OK
+/// leaves the sheet's record no reference to the deleted scale.
+#[test]
+fn the_scale_manager_leaves_a_sheet_no_reference_to_a_deleted_scale() {
+    use crate::scene::annotative::ensure_scale_object;
+    use document::entities::Viewport;
+    use document::objects::Scale;
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let (sheet, at_50) = {
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut sheet = Viewport::new();
+        sheet.id = 1;
+        sheet.width = 420.0;
+        sheet.height = 297.0;
+        sheet.view_height = 297.0;
+        let sheet = document
+            .add_entity_to_layout(EntityType::Viewport(Box::new(sheet)), "Layout1")
+            .unwrap();
+        let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+        document.set_viewport_annotation_scale(sheet, at_50);
+        (sheet, at_50)
+    };
+
+    app.scale_stage_begin();
+    assert!(app.tabs[i].scene.remove_scale("1:50"));
+    app.scale_stage_mark();
+    app.scale_stage_commit();
+    app.scale_stage_discard();
+    let record = app.tabs[i]
+        .scene
+        .session
+        .document
+        .xrecord(sheet, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+        .expect("the sheet keeps its record");
+    assert!(
+        record
+            .object_references
+            .iter()
+            .all(|reference| reference.handle != at_50),
+        "the sheet's record keeps no reference to the deleted scale"
+    );
+}
+
+
+/// A viewport pasted (PASTECLIP) or copied (COPYTO) into another drawing
+/// points its annotation scale at that drawing's scale of the same name, not
+/// at the handle the scale has in the source; a drawing that owns no scales
+/// keeps offering every standard one.
+#[test]
+fn a_viewport_pasted_into_another_drawing_keeps_its_scale_by_name() {
+    use document::objects::{ObjectType, Scale};
+    use document::{EntityType, Handle};
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let source = app.active_tab;
+    let document = &mut app.tabs[source].scene.session.document;
+    let at_50 =
+        crate::scene::annotative::ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+    let mut viewport = document::entities::Viewport::new();
+    viewport.id = 2;
+    viewport.width = 100.0;
+    viewport.height = 100.0;
+    viewport.view_height = 5000.0;
+    let viewport = document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Layout1")
+        .unwrap();
+    document.set_viewport_annotation_scale(viewport, at_50);
+
+    // The name of the scale viewport `viewport` of drawing `i` keeps.
+    let kept = |app: &OpenCADStudio, i: usize, viewport: Handle| {
+        let document = &app.tabs[i].scene.session.document;
+        document
+            .viewport_annotation_scale(viewport)
+            .and_then(|scale| match document.objects.get(&scale) {
+                Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
+                _ => None,
+            })
+    };
+    // A new drawing on its paper layout, and how many scales it offers.
+    let add_drawing = |app: &mut OpenCADStudio, n: usize| {
+        app.tabs
+            .push(crate::app::tab_document::DocumentTab::new_drawing(n));
+        let i = app.tabs.len() - 1;
+        app.tabs[i].scene.session.current_layout = "Layout1".to_string();
+        (i, app.tabs[i].scene.scale_list().len())
+    };
+
+    app.copy_entities_to_clipboard(source, &[viewport], glam::DVec3::ZERO);
+    let (target, offered) = add_drawing(&mut app, 99);
+    app.active_tab = target;
+    app.push_undo_snapshot(target, "PASTECLIP");
+    let pasted = app.finalize_paste(target, None);
+    assert_eq!(
+        kept(&app, target, pasted[0]).as_deref(),
+        Some("1:50"),
+        "the pasted viewport keeps its 1:50"
+    );
+    assert_eq!(
+        app.tabs[target].scene.scale_list().len(),
+        offered,
+        "the drawing pasted into still offers every standard scale"
+    );
+
+    let (target, offered) = add_drawing(&mut app, 100);
+    let id = app.tabs[target].id;
+    app.active_tab = source;
+    let r = app.automation_op(&format!(
+        r#"{{"protocol":1,"op":"entities_copy_to","request_id":"vs1","document_id":{id},"handles":["{:X}"]}}"#,
+        viewport.value()
+    ));
+    assert_eq!(r["ok"], true, "{}", r["error"]);
+    let copied = app.tabs[target]
+        .scene
+        .session
+        .document
+        .entities()
+        .find_map(|entity| match entity {
+            EntityType::Viewport(viewport) => Some(viewport.common.handle),
+            _ => None,
+        })
+        .expect("the viewport arrived");
+    assert_eq!(
+        kept(&app, target, copied).as_deref(),
+        Some("1:50"),
+        "the viewport copied over keeps its 1:50"
+    );
+    assert_eq!(
+        app.tabs[target].scene.scale_list().len(),
+        offered,
+        "the drawing copied into still offers every standard scale"
+    );
+}
+
+/// PASTEBLOCK of a viewport into a drawing that owns no scales: the block's
+/// viewport keeps its scale by name, and the drawing still offers every
+/// standard scale, not just that one.
+#[test]
+fn a_viewport_pasted_as_a_block_keeps_its_scale_and_the_standard_scales() {
+    use document::objects::{ObjectType, Scale};
+    use document::EntityType;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let source = app.active_tab;
+    let document = &mut app.tabs[source].scene.session.document;
+    let at_50 =
+        crate::scene::annotative::ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+    let mut viewport = document::entities::Viewport::new();
+    viewport.id = 2;
+    viewport.width = 100.0;
+    viewport.height = 100.0;
+    viewport.view_height = 5000.0;
+    let viewport = document
+        .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Layout1")
+        .unwrap();
+    document.set_viewport_annotation_scale(viewport, at_50);
+    app.copy_entities_to_clipboard(source, &[viewport], glam::DVec3::ZERO);
+
+    app.tabs
+        .push(crate::app::tab_document::DocumentTab::new_drawing(99));
+    let target = app.tabs.len() - 1;
+    app.tabs[target].scene.session.current_layout = "Layout1".to_string();
+    let offered = app.tabs[target].scene.scale_list().len();
+    app.active_tab = target;
+    let roots = app.recreate_clipboard_ext_roots(target);
+
+    let document = &app.tabs[target].scene.session.document;
+    let kept = roots.values().find_map(|root| {
+        let Some(ObjectType::Dictionary(dictionary)) = document.objects.get(root) else {
+            return None;
+        };
+        let record = dictionary.get("ASDK_XREC_ANNOTATION_SCALE_INFO")?;
+        let Some(ObjectType::XRecord(record)) = document.objects.get(&record) else {
+            return None;
+        };
+        match document.objects.get(&record.annotation_scale_handle()?) {
+            Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
+            _ => None,
+        }
+    });
+    assert_eq!(kept.as_deref(), Some("1:50"), "the block's viewport keeps its 1:50");
+    assert_eq!(
+        app.tabs[target].scene.scale_list().len(),
+        offered,
+        "the drawing pasted into still offers every standard scale"
+    );
+}
+
+
+/// LAYOUT Template into a drawing that owns no scales: the viewports the
+/// layout brings keep their annotation scale, this drawing's scale of that
+/// name, and the drawing keeps offering every standard scale.
+#[test]
+fn a_layout_from_a_template_keeps_the_scales_of_its_viewports() {
+    use document::objects::{ObjectType, Scale};
+    use document::EntityType;
+
+    let mut template = document::Document::new();
+    template.add_layout("Plan").unwrap();
+    let at_50 = crate::scene::annotative::ensure_scale_object(
+        &mut template,
+        &Scale::new("1:50", 1.0, 50.0),
+    );
+    let mut viewport = document::entities::Viewport::new();
+    viewport.id = 2;
+    viewport.width = 100.0;
+    viewport.height = 100.0;
+    viewport.view_height = 5000.0;
+    let viewport = template
+        .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Plan")
+        .unwrap();
+    template.set_viewport_annotation_scale(viewport, at_50);
+    let path = std::env::temp_dir()
+        .join(format!("ocs_template_viewport_scales_{}.dxf", std::process::id()));
+    let bytes = crate::io::save_to_bytes(&template, "dxf", document::DxfVersion::AC1032)
+        .expect("save the template");
+    std::fs::write(&path, bytes).unwrap();
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    assert!(
+        !app.tabs[i].scene.session.has_own_scales(),
+        "a new drawing owns no scales"
+    );
+    let offered = app.tabs[i].scene.scale_list().len();
+    let _ = app.insert_template_layouts(&path.to_string_lossy(), "Plan");
+    let _ = std::fs::remove_file(&path);
+
+    let scene = &app.tabs[i].scene;
+    let document = &scene.session.document;
+    let (_, layout) = scene
+        .session
+        .find_layout(|name| name == "Plan")
+        .expect("the layout from the template");
+    let sheet = crate::scene::Scene::layout_sheet_viewport_handle(document, layout);
+    let kept: Vec<Option<String>> = document
+        .entities()
+        .filter_map(|entity| match entity {
+            EntityType::Viewport(viewport)
+                if viewport.common.owner_handle == layout.block_record
+                    && viewport.common.handle != sheet =>
+            {
+                Some(viewport.common.handle)
+            }
+            _ => None,
+        })
+        .map(|viewport| {
+            document
+                .viewport_annotation_scale(viewport)
+                .and_then(|scale| match document.objects.get(&scale) {
+                    Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
+                    _ => None,
+                })
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        vec![Some("1:50".to_string())],
+        "the viewport from the template keeps its 1:50"
+    );
+    assert_eq!(
+        scene.scale_list().len(),
+        offered,
+        "the drawing still offers every standard scale"
     );
 }
 

@@ -481,4 +481,38 @@ mod tests {
             Vector3::new(30.0, 40.0, 0.0)
         );
     }
+
+    /// Objects written out that keep an annotation scale by name, here a
+    /// viewport at 1:50, give the new drawing that scale and the standard
+    /// set, not that scale alone.
+    #[test]
+    fn written_objects_keep_their_scale_and_the_standard_scales() {
+        use document::objects::{ObjectType, Scale};
+        let mut doc = Document::new();
+        doc.add_layout("Sheet").expect("unique layout");
+        let at_50 =
+            crate::scene::annotative::ensure_scale_object(&mut doc, &Scale::new("1:50", 1.0, 50.0));
+        let mut viewport = document::entities::Viewport::new();
+        viewport.id = 2;
+        viewport.width = 100.0;
+        viewport.height = 100.0;
+        viewport.view_height = 5000.0;
+        let viewport = doc
+            .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "Sheet")
+            .unwrap();
+        doc.set_viewport_annotation_scale(viewport, at_50);
+
+        let out = extract_entities_to_doc(&doc, &[viewport]).expect("selection extract should succeed");
+
+        let names: Vec<&str> = out
+            .objects
+            .values()
+            .filter_map(|object| match object {
+                ObjectType::Scale(scale) => Some(scale.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(names.contains(&"1:50"), "the viewport's 1:50 is written: {names:?}");
+        assert!(names.contains(&"1:100"), "the standard scales are written too: {names:?}");
+    }
 }

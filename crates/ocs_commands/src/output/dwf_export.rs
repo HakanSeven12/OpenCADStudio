@@ -1183,11 +1183,11 @@ fn placed_quads<'a>(
     wire: &WireModel,
     glyphs: &'a GlyphSnapshot,
 ) -> Option<Vec<(PlacedQuad<'a>, [f32; 4])>> {
-    if !wire.text_verts.len().is_multiple_of(6) {
+    if !wire.text_verts.len().is_multiple_of(4) {
         return None;
     }
     let finite = |point: &[f32; 2]| point.iter().all(|v| v.is_finite());
-    let mut placed = Vec::with_capacity(wire.text_verts.len() / 6);
+    let mut placed = Vec::with_capacity(wire.text_verts.len() / 4);
     for quad in glyph_to_world::wire_quads(wire) {
         let color = quad[0].color;
         if !color[3].is_finite() {
@@ -1197,7 +1197,7 @@ fn placed_quads<'a>(
             continue;
         }
         // Lower left, lower right, upper right, upper left.
-        let corners = [0, 1, 2, 5].map(|index| {
+        let corners = [0, 1, 2, 3].map(|index| {
             let vertex = &quad[index];
             [
                 vertex.pos[0] as f64 + vertex.pos_low[0] as f64,
@@ -1944,7 +1944,7 @@ mod tests {
     /// The corners of a glyph quad: lower left, lower right, upper right,
     /// upper left.
     fn quad_corners(quad: &[crate::scene::pipeline::text_gpu::TextVertex]) -> [[f64; 2]; 4] {
-        [0, 1, 2, 5].map(|index| {
+        [0, 1, 2, 3].map(|index| {
             let vertex = &quad[index];
             [
                 vertex.pos[0] as f64 + vertex.pos_low[0] as f64,
@@ -2704,7 +2704,7 @@ mod tests {
     fn a_filled_glyph_stays_text_until_outlines_are_asked_for() {
         let (text, mut glyphs) = pen_text("A");
         glyphs.table.values_mut().for_each(fill_half);
-        let half_quad = quad_area(&text.text_verts[..6]) / 2.0;
+        let half_quad = quad_area(&text.text_verts[..4]) / 2.0;
         let mut written = page(wires(vec![text]), 297.0, 210.0);
 
         let as_text = read_with(&written, &glyphs);
@@ -2743,7 +2743,7 @@ mod tests {
             .values_mut()
             .filter(|glyph| glyph.ch == 'B')
             .for_each(fill_half);
-        let half_quad = quad_area(&text.text_verts[6..12]) / 2.0;
+        let half_quad = quad_area(&text.text_verts[4..8]) / 2.0;
 
         let sheet = read_with(&page(wires(vec![text]), 297.0, 210.0), &glyphs);
 

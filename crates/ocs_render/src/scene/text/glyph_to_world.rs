@@ -36,7 +36,7 @@ impl GlyphSnapshot {
 
 /// The affine basis of one placed glyph quad: the glyph plane's `plane_min`
 /// sits at `bl`, its +x at `br`, its +y at `tl` and its +x+y at `tr` (verts
-/// run [bl, br, tr, bl, tr, tl] — `tl` carries the uv-min corner and so the
+/// run [bl, br, tr, tl] — `tl` carries the uv-min corner and so the
 /// tile key).
 ///
 /// The glyph-space normalisation stays f32 (the step the atlas' own maths
@@ -56,7 +56,7 @@ impl QuadBasis {
     /// The basis of a quad against its tile's plane measure; `None` when the
     /// measure is degenerate — a width or height under 1e-9 glyph units draws
     /// nothing, and both exporters skip or reject such a quad.
-    pub fn of(quad: &[TextVertex; 6], glyph: &GlyphExport) -> Option<Self> {
+    pub fn of(quad: &[TextVertex; 4], glyph: &GlyphExport) -> Option<Self> {
         let xy = |v: &TextVertex| {
             [
                 v.pos[0] as f64 + v.pos_low[0] as f64,
@@ -73,7 +73,7 @@ impl QuadBasis {
             bl: xy(&quad[0]),
             br: xy(&quad[1]),
             tr: xy(&quad[2]),
-            tl: xy(&quad[5]),
+            tl: xy(&quad[3]),
             plane_min: pmin,
             sx,
             sy,
@@ -104,8 +104,8 @@ impl QuadBasis {
 }
 
 /// The tile a quad resolves to, through its uv-min corner (`tl`).
-pub fn quad_uv_key(quad: &[TextVertex; 6]) -> u64 {
-    sdf_atlas::uv_key([quad[5].uv[0], quad[5].uv[1]])
+pub fn quad_uv_key(quad: &[TextVertex; 4]) -> u64 {
+    sdf_atlas::uv_key([quad[3].uv[0], quad[3].uv[1]])
 }
 
 /// The atlas' nominal pen width of a stroke glyph, in world millimetres:
@@ -122,8 +122,8 @@ pub fn nominal_pen_world_mm(bold: bool, glyph_unit_mm: f32) -> f64 {
 /// One glyph-quad chunk of a wire's text vertices, for the exporters that
 /// iterate and classify quads themselves (the PDF text layer, the outline
 /// preflight).
-pub fn wire_quads(wire: &crate::scene::WireModel) -> impl Iterator<Item = &[TextVertex; 6]> {
+pub fn wire_quads(wire: &crate::scene::WireModel) -> impl Iterator<Item = &[TextVertex; 4]> {
     wire.text_verts
-        .chunks_exact(6)
-        .map(|chunk| <&[TextVertex; 6]>::try_from(chunk).expect("chunks_exact(6)"))
+        .chunks_exact(4)
+        .map(|chunk| <&[TextVertex; 4]>::try_from(chunk).expect("chunks_exact(4)"))
 }

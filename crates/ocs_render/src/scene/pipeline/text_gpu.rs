@@ -196,8 +196,6 @@ pub fn push_glyph_vertices_on_plane(
         out.push(mk(0, bl));
         out.push(mk(1, br));
         out.push(mk(2, tr));
-        out.push(mk(0, bl));
-        out.push(mk(2, tr));
         out.push(mk(3, tl));
     }
 }
@@ -691,7 +689,8 @@ pub fn upload_block_vertex_refs(
         }
         // A source too large to share a buffer keeps buffers of its own,
         // split to the budget as before.
-        if vertices.len() > max_vertices || instances.len() > max_instances {
+        let triangle_vertex_count = vertices.len() / 4 * 6;
+        if triangle_vertex_count > max_vertices || instances.len() > max_instances {
             batch.flush(device, queue, &mut out);
             let vertex_chunks = upload_vertices(device, queue, vertices);
             for chunk in instances.chunks(max_instances) {
@@ -712,14 +711,14 @@ pub fn upload_block_vertex_refs(
             }
             continue;
         }
-        if batch.vertices.len() + vertices.len() > max_vertices
+        if batch.vertices.len() + triangle_vertex_count > max_vertices
             || batch.instances.len() + instances.len() > max_instances
         {
             batch.flush(device, queue, &mut out);
         }
         let first_vertex = batch.vertices.len() as u32;
         let first_instance = batch.instances.len() as u32;
-        batch.vertices.extend_from_slice(vertices);
+        batch.vertices.extend(triangle_vertices(vertices));
         batch.instances.extend(instances);
         batch.draws.push((
             first_vertex..batch.vertices.len() as u32,
@@ -730,25 +729,34 @@ pub fn upload_block_vertex_refs(
     out
 }
 
-/// Upload whole glyph quads within the per-buffer budget.
+fn triangle_vertices(corners: &[TextVertex]) -> impl Iterator<Item = TextVertex> + '_ {
+    corners.as_chunks::<4>().0.iter().flat_map(|&[bl, br, tr, tl]| {
+        [bl, br, tr, bl, tr, tl]
+    })
+}
+
+/// Expand and upload whole glyph quads within the per-buffer budget.
 pub fn upload_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     verts: &[TextVertex],
 ) -> Vec<TextGpu> {
+    let quads_per_buffer = super::gpu_budget::max_elements_grouped::<TextVertex>(device, 6) / 6;
     verts
-        .chunks(super::gpu_budget::max_elements_grouped::<TextVertex>(
-            device, 6,
-        ))
-        .map(|chunk| TextGpu {
-            vertex_buffer: super::gpu_upload::upload_buffer(
-                device,
-                queue,
-                "text.vbuf",
-                chunk,
-                wgpu::BufferUsages::VERTEX,
-            ),
-            vertex_count: chunk.len() as u32,
+        .chunks(quads_per_buffer * 4)
+        .filter(|chunk| chunk.len() >= 4)
+        .map(|corners| {
+            let chunk: Vec<_> = triangle_vertices(corners).collect();
+            TextGpu {
+                vertex_buffer: super::gpu_upload::upload_buffer(
+                    device,
+                    queue,
+                    "text.vbuf",
+                    &chunk,
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                vertex_count: chunk.len() as u32,
+            }
         })
         .collect()
 }
@@ -785,7 +793,12 @@ mod tests {
             [1.0; 4],
             0.0,
         );
-        assert_eq!(out.len(), 6, "two triangles per glyph");
+        assert_eq!(out.len(), 4, "four stored corners per glyph");
+        let expanded: Vec<_> = triangle_vertices(&out).collect();
+        for (v, index) in expanded.iter().zip([0, 1, 2, 0, 2, 3]) {
+            assert_eq!(bytemuck::bytes_of(v), bytemuck::bytes_of(&out[index]));
+        }
+        assert_eq!(expanded.len(), 6);
 
         // Vertex 0 = BL corner (0,0) -> world origin, uv = (u_min, v_max).
         let bl = recon(&out[0]);

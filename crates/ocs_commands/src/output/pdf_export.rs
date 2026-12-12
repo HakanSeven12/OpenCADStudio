@@ -3927,7 +3927,7 @@ fn subset_family(
 
 /// Re-emit every wire's SDF text as vector geometry.
 ///
-/// Each visible glyph rides on `wire.text_verts` as one 6-vertex quad (two
+/// Each visible glyph rides on `wire.text_verts` as one 4-corner quad (two
 /// triangles) whose corners are the glyph's atlas `plane` rect run through the
 /// text transform. We recover the glyph's outline / fill from the atlas by the
 /// quad's `uv_min` and map it into that quad by affine interpolation of the
@@ -4001,7 +4001,7 @@ fn emit_text(
                 screening = ctb.resolve_style_screening(wire.aci);
             }
         }
-        for quad in verts.as_chunks::<6>().0 {
+        for quad in verts.as_chunks::<4>().0 {
             let a = quad[0].color[3];
             if a < 0.01 {
                 continue;
@@ -4142,7 +4142,7 @@ fn emit_text(
                 ops.push(Op::DrawPolygon {
                     polygon: Polygon {
                         rings: vec![PolygonRing {
-                            points: [corner(0), corner(1), corner(2), corner(5)]
+                            points: [corner(0), corner(1), corner(2), corner(3)]
                                 .iter()
                                 .map(|&c| LinePoint {
                                     p: point(c[0], c[1]),
@@ -4250,11 +4250,11 @@ impl TextFonts {
     ) -> bool {
         use crate::scene::text::sdf_atlas;
         let mut any = false;
-        for quad in verts.chunks_exact(6) {
+        for quad in verts.chunks_exact(4) {
             if quad[0].color[3] < 0.01 {
                 continue;
             }
-            let key = sdf_atlas::uv_key([quad[5].uv[0], quad[5].uv[1]]);
+            let key = sdf_atlas::uv_key([quad[3].uv[0], quad[3].uv[1]]);
             if key == solid_key {
                 continue;
             }
@@ -5430,15 +5430,15 @@ mod tests {
             .count()
     }
 
-    // Each glyph is one 6-vertex quad. Every quad of a stroke-font run is
+    // Each glyph is one four-corner quad. Every quad of a stroke-font run is
     // drawn, the run draws exactly what its quads draw one at a time, and
-    // 1 to 5 stray vertices after the last whole quad are ignored, not drawn
+    // 1 to 3 stray vertices after the last whole quad are ignored, not drawn
     // and not a panic.
     #[test]
     fn every_glyph_quad_is_drawn_and_a_partial_trailing_quad_is_ignored() {
         let verts = text_wire("HELLO", [20.0, 20.0, 0.0]).wire.text_verts.clone();
-        assert_eq!(verts.len() % 6, 0);
-        let per_quad: Vec<usize> = verts.chunks(6).map(glyph_draw_ops).collect();
+        assert_eq!(verts.len() % 4, 0);
+        let per_quad: Vec<usize> = verts.chunks(4).map(glyph_draw_ops).collect();
         assert_eq!(per_quad.len(), 5, "one quad per glyph");
         assert!(
             per_quad.iter().all(|&ops| ops > 0),
@@ -5446,7 +5446,7 @@ mod tests {
         );
         let whole = glyph_draw_ops(&verts);
         assert_eq!(whole, per_quad.iter().sum::<usize>());
-        for stray in 1..6 {
+        for stray in 1..4 {
             let mut padded = verts.clone();
             padded.extend_from_slice(&verts[..stray]);
             assert_eq!(glyph_draw_ops(&padded), whole, "{stray} stray vertices");

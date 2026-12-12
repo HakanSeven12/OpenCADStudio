@@ -715,7 +715,7 @@ impl WireIndexEntries {
             total_key_segs += wire.key_vertices.len().saturating_sub(1);
             total_fills += wire.fill_tris.len() / 3;
             total_picks += wire.pick_tris.len() / 3;
-            total_glyphs += wire.text_verts.len() / 6;
+            total_glyphs += wire.text_verts.len() / 4;
         }
 
         Self {
@@ -836,8 +836,8 @@ fn append_wire_index_entries(wire_idx: u32, wire: &WireModel, batch: &mut WireIn
         &wire.pick_tris_low,
         &mut batch.pick_triangles,
     );
-    for start in (0..wire.text_verts.len()).step_by(6) {
-        let Some(quad) = wire.text_verts.get(start..start + 6) else {
+    for start in (0..wire.text_verts.len()).step_by(4) {
+        let Some(quad) = wire.text_verts.get(start..start + 4) else {
             break;
         };
         let Some(aabb) = points_aabb3(quad.iter().map(|vertex| {

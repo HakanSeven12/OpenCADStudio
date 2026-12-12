@@ -26,7 +26,7 @@ pub fn split_ds(v: f64) -> (f32, f32) {
     (high, (v - high as f64) as f32)
 }
 
-/// Append the two triangles (6 vertices) for each glyph quad of one text run
+/// Append four corners (BL, BR, TR, TL) for each glyph quad of one text run
 /// into `out`, placing the run-local quad corners into world space:
 /// `world = corner * anno + origin`, then double-single split.
 ///
@@ -66,8 +66,6 @@ pub fn push_glyph_vertices(
         let tl = [q.uv_min[0], q.uv_min[1]];
         out.push(mk(0, bl));
         out.push(mk(1, br));
-        out.push(mk(2, tr));
-        out.push(mk(0, bl));
         out.push(mk(2, tr));
         out.push(mk(3, tl));
     }

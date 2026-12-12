@@ -184,12 +184,11 @@ fn text_quad_hit_area(
     bounds: Rectangle,
 ) -> Option<f32> {
     let mut best = f32::MAX;
-    for quad in verts.chunks_exact(6) {
-        // push_glyph_vertices emits BL, BR, TR, BL, TR, TL.
+    for quad in verts.chunks_exact(4) {
+        // push_glyph_vertices emits BL, BR, TR, TL.
         let mut screen = [Point::ORIGIN; 4];
         let mut visible = true;
-        for (dst, src) in screen.iter_mut().zip([0usize, 1, 2, 5]) {
-            let v = quad[src];
+        for (dst, v) in screen.iter_mut().zip(quad) {
             let world = glam::DVec3::new(
                 v.pos[0] as f64 + v.pos_low[0] as f64,
                 v.pos[1] as f64 + v.pos_low[1] as f64,
@@ -537,7 +536,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 continue;
             }
             let start = glyph.start as usize;
-            let Some(vertices) = wire.text_verts.get(start..start + 6) else {
+            let Some(vertices) = wire.text_verts.get(start..start + 4) else {
                 continue;
             };
             if let Some(area) = text_quad_hit_area(cursor, vertices, view_rot, eye, bounds) {
@@ -918,7 +917,7 @@ pub fn click_hits_all<W: WireSource + ?Sized>(
                 continue;
             }
             let start = glyph.start as usize;
-            let Some(vertices) = wire.text_verts.get(start..start + 6) else {
+            let Some(vertices) = wire.text_verts.get(start..start + 4) else {
                 continue;
             };
             if text_quad_hit_area(cursor, vertices, view_rot, eye, bounds).is_some() {
@@ -1690,9 +1689,9 @@ fn projected_text_quad(
     eye: glam::DVec3,
     bounds: Rectangle,
 ) -> Option<[Point; 6]> {
-    let vertices = wire.text_verts.get(start..start + 6)?;
+    let vertices = wire.text_verts.get(start..start + 4)?;
     let mut screen = [Point::ORIGIN; 6];
-    for (offset, dst) in screen.iter_mut().enumerate() {
+    for (dst, offset) in screen.iter_mut().zip([0, 1, 2, 0, 2, 3]) {
         let vertex = vertices[offset];
         *dst = projection::project_screen(
             view_rot,
@@ -2339,7 +2338,7 @@ pub fn box_hit<W: WireSource + ?Sized>(
                 }));
 
             let mut glyph_crosses = false;
-            for start in (0..wire.text_verts.len()).step_by(6) {
+            for start in (0..wire.text_verts.len()).step_by(4) {
                 let Some(screen) = projected_text_quad(wire, start, view_rot, eye, bounds) else {
                     continue;
                 };
@@ -2428,7 +2427,7 @@ pub fn box_hit<W: WireSource + ?Sized>(
             let glyphs_present = !wire.text_verts.is_empty();
             let mut glyphs_inside = true;
             if all_inside && glyphs_present {
-                for start in (0..wire.text_verts.len()).step_by(6) {
+                for start in (0..wire.text_verts.len()).step_by(4) {
                     let Some(screen) = projected_text_quad(wire, start, view_rot, eye, bounds)
                     else {
                         glyphs_inside = false;
@@ -2548,7 +2547,7 @@ pub fn poly_hit<'a, W: WireSource + ?Sized>(
             }
 
             let mut glyph_crosses = false;
-            for start in (0..wire.text_verts.len()).step_by(6) {
+            for start in (0..wire.text_verts.len()).step_by(4) {
                 let Some(screen) = projected_text_quad(wire, start, view_rot, eye, bounds) else {
                     continue;
                 };
@@ -2631,7 +2630,7 @@ pub fn poly_hit<'a, W: WireSource + ?Sized>(
             let glyphs_present = !wire.text_verts.is_empty();
             let mut glyphs_inside = true;
             if all_inside && glyphs_present {
-                for start in (0..wire.text_verts.len()).step_by(6) {
+                for start in (0..wire.text_verts.len()).step_by(4) {
                     let Some(screen) = projected_text_quad(wire, start, view_rot, eye, bounds)
                     else {
                         glyphs_inside = false;
@@ -3491,8 +3490,6 @@ mod aabb_reject_tests {
             vertex(-0.1, -0.1),
             vertex(0.1, -0.1),
             vertex(0.1, 0.1),
-            vertex(-0.1, -0.1),
-            vertex(0.1, 0.1),
             vertex(-0.1, 0.1),
         ];
 
@@ -4001,17 +3998,15 @@ mod behind_eye_tests {
             pen: 0.0,
             bg_rule: 0.0,
         };
-        let quad = |z: f32| -> [TextVertex; 6] {
+        let quad = |z: f32| -> [TextVertex; 4] {
             [
                 tv([-5.0, -5.0, z]),
                 tv([5.0, -5.0, z]),
                 tv([5.0, 5.0, z]),
-                tv([-5.0, -5.0, z]),
-                tv([5.0, 5.0, z]),
                 tv([-5.0, 5.0, z]),
             ]
         };
-        let make_text_wire = |name: &str, quads: Vec<[TextVertex; 6]>| WireModel {
+        let make_text_wire = |name: &str, quads: Vec<[TextVertex; 4]>| WireModel {
             name: name.to_string().into(),
             geom: std::sync::Arc::new(crate::scene::WireGeom {
                 extras: crate::display::wire_model::WireExtras {

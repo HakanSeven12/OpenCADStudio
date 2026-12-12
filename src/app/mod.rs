@@ -2514,6 +2514,8 @@ pub(crate) struct DockInteraction {
     pub(crate) dock_edge_menu_y: Option<f32>,
     /// Last pointer height over an icon strip.
     pub(crate) dock_strip_pointer_y: f32,
+    /// How far each icon strip (left, right) is scrolled.
+    pub(crate) dock_strip_scroll: (f32, f32),
     /// Floating pallet whose title-bar right-click menu is open.
     pub(crate) dock_float_menu: Option<crate::ui::dock::PanelId>,
     /// Desktop: the pallet window whose title-bar menu is open.
@@ -3588,6 +3590,7 @@ impl OpenCADStudio {
                 dock_edge_menu: None,
                 dock_edge_menu_y: None,
                 dock_strip_pointer_y: 0.0,
+                dock_strip_scroll: (0.0, 0.0),
                 dock_grip_hover: None,
                 dock_grip_lit: None,
                 dock_grip_gen: 0,

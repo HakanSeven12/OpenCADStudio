@@ -837,6 +837,7 @@ impl OpenCADStudio {
             dock: {
                 let mut dock = self.dock_ui.dock.clone();
                 dock.ensure_settings();
+                dock.reopen = self.dock_reopen_state();
                 dock
             },
             show_graphic_attributes: self.panels_shown.show_graphic_attributes,
@@ -927,6 +928,7 @@ impl OpenCADStudio {
         let mut dock = cfg.dock;
         dock.ensure_settings();
         self.dock_ui.dock = dock;
+        self.dock_restore_reopened();
         self.panels_shown.show_graphic_attributes = cfg.show_graphic_attributes;
         self.panels_shown.show_tool_palettes = cfg.show_tool_palettes;
         self.ribbon.show_tool_palettes = self.panels_shown.show_tool_palettes;

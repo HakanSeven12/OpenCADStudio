@@ -377,6 +377,14 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         },
     },
     HeaderVar {
+        name: "UNITMODE",
+        value: HeaderValue::Int {
+            get: |h| h.unit_mode,
+            set: |h, x| h.unit_mode = x,
+            limit: IntLimit::Range(0, 1),
+        },
+    },
+    HeaderVar {
         name: "QTEXTMODE",
         value: HeaderValue::Bool {
             get: |h| h.quick_text_mode,

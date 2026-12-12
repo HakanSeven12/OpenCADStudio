@@ -193,6 +193,7 @@ mod tests {
             dimzin: 0,
             insunits: 0,
             measurement: 1,
+            unitmode: 0,
         });
 
         assert!(matches!(
@@ -240,6 +241,7 @@ mod tests {
             dimzin: 0,
             insunits: 0,
             measurement: 1,
+            unitmode: 0,
         });
 
         assert!(matches!(
@@ -283,6 +285,7 @@ mod tests {
             dimzin: 0,
             insunits: 0,
             measurement: 1,
+            unitmode: 0,
         });
 
         assert!(matches!(
@@ -315,6 +318,7 @@ mod tests {
                 dimzin,
                 insunits: 0,
                 measurement: 1,
+                unitmode: 0,
             });
             let mut cmd = DistCommand::new();
             cmd.on_point(DVec3::ZERO);

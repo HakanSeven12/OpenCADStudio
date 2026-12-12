@@ -882,6 +882,25 @@ impl OpenCADStudio {
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Profile {} created.", profile).into_owned()
             }
+            "SURFACEINTERSECT" => {
+                let pick = |slot: usize| req.objects[slot].first().copied().ok_or_else(|| crate::t!("Select a TIN surface.").into_owned());
+                let (a, b) = (pick(0)?, pick(1)?);
+                let min_length = req.value("min_length", 0.001);
+                if min_length.is_nan() || min_length < 0.0 {
+                    return Err(crate::t!("The minimum length cannot be negative.").into_owned());
+                }
+                let layer = self.tabs[i].active_layer.clone();
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let (h, report) = crate::scene::surface_intersect::create(doc, a, b, &layer, min_length)?;
+                changes.push((h, ChangeKind::Added));
+                let mut message = crate::tf!("Surface intersection: {} string(s), {} closed, {} long.", report.strings, report.closed, crate::entities::common::format_length(report.length)).into_owned();
+                if report.coincident_edges > 0 {
+                    message.push(' ');
+                    message.push_str(&crate::tf!("The surfaces coincide over {}, outlined by {} grey string(s).", crate::entities::common::format_area(report.coincident_area), report.coincident_edges));
+                }
+                message
+            }
             "CREATESURFACEPROFILE" => {
                 let alignment = *req.objects[0].first().ok_or("no alignment")?;
                 let surface = *req.objects[1].first().ok_or_else(|| crate::t!("Select a TIN surface.").into_owned())?;

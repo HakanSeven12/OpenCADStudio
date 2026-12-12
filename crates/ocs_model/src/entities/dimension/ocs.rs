@@ -126,7 +126,7 @@ pub fn shift_dimension(dim: &Dimension, origin: Vector3) -> Dimension {
 /// the eye. Leaves `snap_pts` alone: those are absolute source points, not
 /// locally-computed geometry.
 pub fn translate_wire_from_origin(wire: &mut WireModel, origin: Vector3) {
-    let translate = |high: &mut Vec<[f32; 3]>, low: &mut Vec<[f32; 3]>| {
+    let translate = |high: &mut [[f32; 3]], low: &mut Vec<[f32; 3]>| {
         if high.is_empty() {
             return;
         }

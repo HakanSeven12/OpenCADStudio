@@ -334,7 +334,7 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

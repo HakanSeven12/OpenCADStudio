@@ -527,7 +527,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
                 hi.push([hx, hy, hz]);
                 lo.push([lx, ly, lz]);
             }
-            w.points = hi;
+            w.points = hi.into();
             w.points_low = lo.into();
             w.dash_closure = Default::default();
             if let Some(source_length) = source_length {
@@ -672,7 +672,7 @@ pub fn frame_wire(
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
-            points: hi,
+            points: hi.into(),
             points_low: lo.into(),
             snap_pts: vec![],
             tangent_geoms: vec![],

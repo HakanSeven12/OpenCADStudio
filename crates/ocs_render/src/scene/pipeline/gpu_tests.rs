@@ -63,7 +63,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
             translation: [x, 0.0, 0.0],
         }),
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points: vec![[x as f32, 0.0, 0.0], [x as f32 + 1.0, 0.0, 0.0]],
+            points: vec![[x as f32, 0.0, 0.0], [x as f32 + 1.0, 0.0, 0.0]].into(),
             ..crate::scene::WireGeom::default()
         }),
         ..Default::default()
@@ -170,7 +170,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
             let moved = WireModel {
                 aabb: [x, 0.0, x + 1.0, 0.0],
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    points: vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0]],
+                    points: vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0]].into(),
                     ..crate::scene::WireGeom::default()
                 }),
                 ..line.clone()
@@ -284,7 +284,7 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
 
     let line = WireModel {
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]].into(),
             ..crate::scene::WireGeom::default()
         }),
         ..Default::default()
@@ -1021,7 +1021,7 @@ fn tilted_3d_donut_and_thick_arc_gpu_rendering() {
     // Wide straight polyline segment on the 3D plane
     let mut straight_wide = WireModel::default();
     straight_wide.name = "wide_straight".into();
-    straight_wide.points = vec![[0.0, 0.0, 0.0], [50.0, 50.0, 0.0]];
+    straight_wide.points = vec![[0.0, 0.0, 0.0], [50.0, 50.0, 0.0]].into();
     straight_wide.world_width = 10.0;
     straight_wide.color = [0.9, 0.2, 0.3, 1.0];
 

@@ -669,7 +669,7 @@ fn explode_multileader(
                 points_low.push(l);
             }
         }
-        model.points = points;
+        model.points = points.into();
         model.points_low = points_low.into();
         pieces.extend(explode_leader_wire(&model, common));
     }

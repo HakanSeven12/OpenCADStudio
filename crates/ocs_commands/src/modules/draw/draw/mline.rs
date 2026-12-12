@@ -199,7 +199,7 @@ impl MlineCommand {
                 taper_widths: Vec::new(),
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
-                points,
+                points: points.into(),
                 points_low: points_low.into(),
                 snap_pts: Vec::new(),
                 tangent_geoms: Vec::new(),

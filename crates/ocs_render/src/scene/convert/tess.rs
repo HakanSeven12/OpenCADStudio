@@ -1434,7 +1434,7 @@ fn tessellate_entity_inner(
                 taper_widths: Vec::new(),
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
-                points,
+                points: points.into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
@@ -1700,7 +1700,7 @@ fn tessellate_entity_inner(
                 taper_widths: Vec::new(),
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
-                points: vec![],
+                points: vec![].into(),
                 points_low: Default::default(),
                 snap_pts: vec![(ip, model::wire_model::SnapHint::Insertion)],
                 tangent_geoms: vec![],
@@ -2162,7 +2162,7 @@ fn lod_stub_wire(
             // flatten to z=0 and pop in front of objects that sit at a
             // different elevation. 2D entities (text fallbacks) pass
             // z_min = z_max = 0 to keep the historical behaviour.
-            points: vec![[ax, ay, z_min], [bx, by, z_max]],
+            points: vec![[ax, ay, z_min], [bx, by, z_max]].into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],
@@ -2254,7 +2254,7 @@ fn lod_stub_wire_3d(
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

@@ -378,7 +378,7 @@ fn order_sensitive(wires: &[&WireModel], depth_map: &FxHashMap<u64, [f32; 2]>) -
 /// from the resident Vec (independent of the arena's slab layout).
 pub fn build_handle_index(wires: &[WireModel]) -> std::sync::Arc<FxHashMap<u64, Vec<u32>>> {
     let mut index: FxHashMap<u64, Vec<u32>> = FxHashMap::default();
-    index.reserve(wires.len());
+    index.reserve(wires.len().min(4096));
     for (idx, w) in wires.iter().enumerate() {
         if let Some(h) = crate::scene::pipeline::wire_gpu::fast_parse_u64(&w.name) {
             index.entry(h).or_default().push(idx as u32);
@@ -2472,7 +2472,7 @@ mod tests {
         let line = WireModel {
             name: "line".into(),
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0; 3], [1.0, 0.0, 0.0]],
+                points: vec![[0.0; 3], [1.0, 0.0, 0.0]].into(),
                 ..crate::scene::WireGeom::default()
             }),
             ..Default::default()
@@ -2629,7 +2629,7 @@ mod tests {
         use crate::scene::model::wire_model::TangentGeom;
 
         let mut circle = WireModel::default();
-        circle.points = vec![[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-10.0, 0.0, 0.0]];
+        circle.points = vec![[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-10.0, 0.0, 0.0]].into();
         circle.tangent_geoms.push(TangentGeom::PlanarCircle {
             center: [0.0, 0.0, 0.0],
             axis_x: [1.0, 0.0, 0.0],
@@ -2640,7 +2640,7 @@ mod tests {
         circle.pattern = [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
         let mut arc = WireModel::default();
-        arc.points = vec![[10.0, 0.0, 0.0], [7.0, 7.0, 0.0], [0.0, 10.0, 0.0]];
+        arc.points = vec![[10.0, 0.0, 0.0], [7.0, 7.0, 0.0], [0.0, 10.0, 0.0]].into();
         arc.tangent_geoms.push(TangentGeom::Arc {
             center: [0.0, 0.0, 0.0],
             axis_x: [1.0, 0.0, 0.0],

@@ -2103,18 +2103,14 @@ retained_contributors={}",
             // hundred, uploaded when they change and drawn unculled.
             match &base_wires {
                 Some((base, _)) if inner.overlay_id != base.overlay_id => {
-                    inner.upload_overlay_wires(device, queue, &base.overlay, &draw_depths);
-                    if base.hidden.is_some() {
-                        // Its own block, circle and ellipse uploads draw these.
-                        inner.gpu_overlay_block_wires.clear();
-                        inner.gpu_overlay_circles.clear();
-                        inner.gpu_overlay_ellipses.clear();
-                    }
+                    inner.upload_overlay_wires(
+                        device, queue, &base.overlay, &draw_depths, base.hidden.is_none(),
+                    );
                     inner.upload_overlay_text(device, queue, &base.overlay_text, &base.overlay, &draw_depths);
                     inner.overlay_id = base.overlay_id;
                 }
                 None if inner.overlay_id != 0 => {
-                    inner.upload_overlay_wires(device, queue, &[], &draw_depths);
+                    inner.upload_overlay_wires(device, queue, &[], &draw_depths, false);
                     inner.upload_overlay_text(device, queue, &[], &[], &draw_depths);
                     inner.overlay_id = 0;
                 }
@@ -2712,7 +2708,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
     for w in wires {
         w.name.hash(h);
         w.points_low.hash_into(h);
-        for data in [&w.points, &w.fill_tris, &w.fill_tris_low] {
+        for data in [w.points.as_slice(), w.fill_tris.as_slice(), w.fill_tris_low.as_slice()] {
             bytemuck::cast_slice::<_, u8>(data).hash(h);
         }
         for data in [
@@ -5353,6 +5349,14 @@ impl Scene {
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         use std::sync::Arc;
+        let remember_content = |vertices: &Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>| {
+            let mut cache = self.memos.sdf_text_cache.borrow_mut();
+            // Both newly gathered and reused vertices create a content key.
+            if cache.len() >= 8 {
+                cache.clear();
+            }
+            cache.insert(wire_content_id, Arc::clone(vertices));
+        };
         {
             let cache = self.memos.sdf_text_cache.borrow();
             if let Some(verts) = cache.get(&wire_content_id) {
@@ -5380,9 +5384,7 @@ impl Scene {
                 }
             };
             if let Some(arc) = reuse {
-                self.memos.sdf_text_cache
-                    .borrow_mut()
-                    .insert(wire_content_id, arc.clone());
+                remember_content(&arc);
                 self.tessellation.last_sdf_text
                     .borrow_mut()
                     .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
@@ -5424,14 +5426,7 @@ impl Scene {
                 .collect()
         };
         let verts = Arc::new(out);
-        {
-            let mut cache = self.memos.sdf_text_cache.borrow_mut();
-            // Ids change on rebuild, so old keys die naturally; cap bounds churn.
-            if cache.len() > 8 {
-                cache.clear();
-            }
-            cache.insert(wire_content_id, verts.clone());
-        }
+        remember_content(&verts);
         {
             let mut last = self.tessellation.last_sdf_text.borrow_mut();
             if last.len() > 8 {
@@ -7819,6 +7814,11 @@ impl Scene {
         all_wires: &Arc<Vec<WireModel>>,
         view_content: u64,
     ) -> Option<ArenaBase> {
+        // Model tiles already share the same complete resident set and arena.
+        // A second CPU set only pays off when sheet views share a subset.
+        if inst.tile_idx.is_some() && self.session.current_layout == "Model" {
+            return None;
+        }
         // First: it rebuilds a dropped dependency index the hidden set needs.
         let (base, gen, reached) = self.model_base_wires(None)?;
         let mut frozen_view = None;

@@ -175,7 +175,7 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: Vec::new(),
             tangent_geoms: Vec::new(),

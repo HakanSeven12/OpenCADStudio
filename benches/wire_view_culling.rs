@@ -74,7 +74,7 @@ fn wire_models() -> Vec<WireModel> {
             WireModel {
                 name: format!("line{i}").into(),
                 geom: std::sync::Arc::new(OpenCADStudio::scene::WireGeom {
-                    points,
+                    points: points.into(),
                     ..OpenCADStudio::scene::WireGeom::default()
                 }),
                 aabb: [x, y, x + 30.0, y + 30.0],

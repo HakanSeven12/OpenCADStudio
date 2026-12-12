@@ -1464,7 +1464,7 @@ fn preview_wire(pts: &[Vec3], arrow_size: f32) -> WireModel {
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
-            points,
+            points: points.into(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],

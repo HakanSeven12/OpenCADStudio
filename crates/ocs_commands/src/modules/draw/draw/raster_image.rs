@@ -248,7 +248,7 @@ impl CadCommand for ImageCommand {
                 taper_widths: Vec::new(),
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
-                points: vec![p0, p1, p2, p3, p0],
+                points: vec![p0, p1, p2, p3, p0].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

@@ -506,7 +506,14 @@ struct SpatialSet<T> {
 }
 
 impl<T: Copy + Ord + Sync> SpatialSet<T> {
-    fn build(entries: Vec<Entry3<T>>) -> Self {
+    fn build(mut entries: Vec<Entry3<T>>) -> Self {
+        // Reservations are upper bounds that include invalid points and
+        // empty runs. Avoid holding large unused tails in the finished index.
+        if entries.capacity().saturating_sub(entries.len()) > entries.len() / 4
+            && entries.capacity().saturating_sub(entries.len()) * std::mem::size_of::<Entry3<T>>() >= 64 * 1024
+        {
+            entries.shrink_to_fit();
+        }
         let xy = SpatialGrid::build(&entries);
         Self {
             entries,
@@ -613,7 +620,10 @@ pub struct InteractionIndex {
     screen_preparing: std::sync::atomic::AtomicBool,
     wires: SpatialSet<u32>,
     box_entities: SpatialSet<u64>,
-    box_entity_wires: rustc_hash::FxHashMap<u64, Vec<u32>>,
+    // Selection groups point into a single array of indices into the same
+    // WireModel snapshot the renderer uses, including noncontiguous groups.
+    box_entity_ranges: rustc_hash::FxHashMap<u64, std::ops::Range<usize>>,
+    box_wire_indices: Vec<u32>,
     box_anonymous_wires: SpatialSet<u32>,
     /// Stable entity handle for each source wire. Lets a stale-but-valid base
     /// index feed an incremental overlay after small edits without retaining
@@ -684,20 +694,19 @@ impl SnapQueryCategory {
 
 impl WireIndexEntries {
     fn with_capacity(chunk: &[WireModel]) -> Self {
-        let total_segs: usize = chunk
-            .iter()
-            .filter(|w| !w.is_display_only() && w.point_marker.is_none())
-            .map(|w| w.points.len().saturating_sub(1).div_ceil(SEGMENTS_PER_RUN))
-            .sum();
-        let total_snaps: usize = chunk.iter().map(|w| w.snap_pts.len()).sum();
-        let total_key_verts: usize = chunk.iter().map(|w| w.key_vertices.len()).sum();
-        let total_key_segs: usize = chunk
-            .iter()
-            .map(|w| w.key_vertices.len().saturating_sub(1))
-            .sum();
-        let total_fills: usize = chunk.iter().map(|w| w.fill_tris.len() / 3).sum();
-        let total_picks: usize = chunk.iter().map(|w| w.pick_tris.len() / 3).sum();
-        let total_glyphs: usize = chunk.iter().map(|w| w.text_verts.len() / 6).sum();
+        let (mut total_segs, mut total_snaps, mut total_key_verts, mut total_key_segs,
+            mut total_fills, mut total_picks, mut total_glyphs) = (0, 0, 0, 0, 0, 0, 0);
+        for wire in chunk.iter().filter(|wire| !wire.is_display_only()) {
+            if wire.point_marker.is_none() {
+                total_segs += wire.points.len().saturating_sub(1).div_ceil(SEGMENTS_PER_RUN);
+            }
+            total_snaps += wire.snap_pts.len();
+            total_key_verts += wire.key_vertices.len();
+            total_key_segs += wire.key_vertices.len().saturating_sub(1);
+            total_fills += wire.fill_tris.len() / 3;
+            total_picks += wire.pick_tris.len() / 3;
+            total_glyphs += wire.text_verts.len() / 6;
+        }
 
         Self {
             wire_entries: Vec::with_capacity(chunk.len()),
@@ -841,6 +850,10 @@ fn append_wire_index_entries(wire_idx: u32, wire: &WireModel, batch: &mut WireIn
 }
 
 impl InteractionHandleIndex {
+    pub(in crate::scene) fn estimated_bytes(&self) -> usize {
+        self.handles.estimated_bytes()
+    }
+
     pub fn build(entries: impl IntoIterator<Item = (u64, [f64; 6])>) -> Self {
         Self {
             handles: SpatialSet::build(
@@ -886,7 +899,8 @@ impl InteractionIndex {
             + self.fill_triangles.estimated_bytes()
             + self.pick_triangles.estimated_bytes()
             + self.glyphs.estimated_bytes()
-            + self.box_entity_wires.capacity() * 48
+            + self.box_entity_ranges.capacity() * std::mem::size_of::<(u64, std::ops::Range<usize>)>()
+            + self.box_wire_indices.capacity() * std::mem::size_of::<u32>()
             + self.wire_handles.capacity() * std::mem::size_of::<Option<u64>>()
             + self.wire_ordinals.capacity() * std::mem::size_of::<Option<u32>>()
     }
@@ -955,24 +969,37 @@ impl InteractionIndex {
 
         // Window/crossing selection starts with one conservative box per CAD
         // entity. Its wires remain grouped for exact boundary hit tests.
-        let mut box_bounds = rustc_hash::FxHashMap::<u64, [f64; 6]>::default();
-        let mut box_entity_wires = rustc_hash::FxHashMap::<u64, Vec<u32>>::default();
+        let mut box_bounds = rustc_hash::FxHashMap::<u64, ([f64; 6], usize)>::default();
         let mut box_anonymous = Vec::new();
         for entry in &wire_entries {
             let Some(handle) = wire_handles[entry.value as usize] else {
                 box_anonymous.push(*entry);
                 continue;
             };
-            box_entity_wires.entry(handle).or_default().push(entry.value);
-            box_bounds.entry(handle).and_modify(|bounds| {
-                for axis in 0..3 {
-                    bounds[axis] = bounds[axis].min(entry.aabb.at(axis));
-                    bounds[axis + 3] = bounds[axis + 3].max(entry.aabb.at(axis + 3));
-                }
-            }).or_insert_with(|| entry.aabb.xyz());
+            let (bounds, count) = box_bounds.entry(handle).or_insert_with(|| (entry.aabb.xyz(), 0));
+            *count += 1;
+            for axis in 0..3 {
+                bounds[axis] = bounds[axis].min(entry.aabb.at(axis));
+                bounds[axis + 3] = bounds[axis + 3].max(entry.aabb.at(axis + 3));
+            }
         }
-        let box_entities = SpatialSet::build(box_bounds.into_iter()
-            .map(|(value, aabb)| Entry3::new(aabb, value)).collect());
+        let mut box_entity_ranges = rustc_hash::FxHashMap::default();
+        box_entity_ranges.reserve(box_bounds.len());
+        let mut next = 0;
+        let box_entities = SpatialSet::build(box_bounds.into_iter().map(|(handle, (aabb, count))| {
+            // Start with an empty range, then fill it in source order.
+            box_entity_ranges.insert(handle, next..next);
+            next += count;
+            Entry3::new(aabb, handle)
+        }).collect());
+        let mut box_wire_indices = vec![0; next];
+        for entry in &wire_entries {
+            if let Some(handle) = wire_handles[entry.value as usize] {
+                let range = box_entity_ranges.get_mut(&handle).expect("counted above");
+                box_wire_indices[range.end] = entry.value;
+                range.end += 1;
+            }
+        }
         let box_anonymous_wires = SpatialSet::build(box_anonymous);
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -1049,7 +1076,8 @@ impl InteractionIndex {
             screen_preparing: std::sync::atomic::AtomicBool::new(false),
             wires,
             box_entities,
-            box_entity_wires,
+            box_entity_ranges,
+            box_wire_indices,
             box_anonymous_wires,
             wire_handles,
             wire_ordinals,
@@ -1720,15 +1748,15 @@ impl InteractionIndex {
     ) -> InteractionCandidates {
         let mut wire_indices = self.box_anonymous_wires.query_xy_unordered(aabb);
         for handle in self.box_entities.query_xy_unordered(aabb) {
-            if let Some(group) = self.box_entity_wires.get(&handle) {
-                wire_indices.extend_from_slice(group);
+            if let Some(range) = self.box_entity_ranges.get(&handle) {
+                wire_indices.extend_from_slice(&self.box_wire_indices[range.clone()]);
             }
         }
         wire_indices.extend_from_slice(&self.unbounded_wires);
         for &wire in &self.unbounded_wires {
             if let Some(handle) = self.wire_handles[wire as usize] {
-                if let Some(group) = self.box_entity_wires.get(&handle) {
-                    wire_indices.extend_from_slice(group);
+                if let Some(range) = self.box_entity_ranges.get(&handle) {
+                    wire_indices.extend_from_slice(&self.box_wire_indices[range.clone()]);
                 }
             }
         }
@@ -3005,6 +3033,19 @@ mod area_query_tests {
                 [-0.9, 0.2, -0.2, 0.9],
             ),
         ]
+    }
+
+    #[test]
+    fn box_selection_keeps_noncontiguous_wires_of_the_same_entity() {
+        let mut wires = sample();
+        wires[2].name = wires[0].name.clone();
+        let wires = Arc::new(wires);
+        let index = InteractionIndex::build(&wires);
+
+        let hit = index.query_xy_box_wires(Arc::clone(&wires), [-0.86, 0.23, -0.77, 0.33]);
+
+        assert_eq!(hit.wire_indices, Some(vec![0, 2]));
+        assert!(Arc::ptr_eq(&hit.snapshot_arc().unwrap(), &wires));
     }
 
     #[test]

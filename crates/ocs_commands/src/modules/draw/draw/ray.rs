@@ -118,7 +118,7 @@ impl CadCommand for RayCommand {
                 taper_widths: Vec::new(),
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
-                points: vec![[base.x, base.y, base.z], [far.x, far.y, far.z]],
+                points: vec![[base.x, base.y, base.z], [far.x, far.y, far.z]].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
@@ -452,7 +452,7 @@ impl CadCommand for XLineCommand {
                 points: vec![
                     [far_neg.x, far_neg.y, far_neg.z],
                     [far_pos.x, far_pos.y, far_pos.z],
-                ],
+                ].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],

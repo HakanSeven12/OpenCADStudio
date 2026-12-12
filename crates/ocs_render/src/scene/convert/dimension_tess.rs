@@ -567,7 +567,7 @@ pub fn tessellate_dimension_inner(
                         taper_widths: Vec::new(),
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
-                        points: ext1,
+                        points: ext1.into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -604,7 +604,7 @@ pub fn tessellate_dimension_inner(
                         taper_widths: Vec::new(),
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
-                        points: ext2,
+                        points: ext2.into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -641,7 +641,7 @@ pub fn tessellate_dimension_inner(
                     taper_widths: Vec::new(),
                     pattern_stations: Vec::new(),
                     text_verts: Vec::new(),
-                    points: geom.ext_lines,
+                    points: geom.ext_lines.into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],
@@ -679,7 +679,7 @@ pub fn tessellate_dimension_inner(
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
-            points: geom.dim_lines,
+            points: geom.dim_lines.into(),
             points_low: Default::default(),
             snap_pts,
             tangent_geoms: vec![],
@@ -703,7 +703,7 @@ pub fn tessellate_dimension_inner(
     if !geom.arrow_lines.is_empty() {
         if let Some(line) = wires.last() {
             let mut arrows = line.clone();
-            arrows.points = std::mem::take(&mut geom.arrow_lines);
+            arrows.points = std::mem::take(&mut geom.arrow_lines).into();
             arrows.pattern_length = 0.0;
             arrows.pattern = [0.0; 8];
             arrows.fill_tris = Vec::new();
@@ -756,7 +756,7 @@ pub fn tessellate_dimension_inner(
                 taper_widths: Vec::new(),
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
-                points,
+                points: points.into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
@@ -815,7 +815,7 @@ pub fn tessellate_dimension_inner(
                         taper_widths: Vec::new(),
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
-                        points: vec![],
+                        points: vec![].into(),
                         points_low: Default::default(),
                         snap_pts: vec![],
                         tangent_geoms: vec![],
@@ -878,7 +878,7 @@ pub fn tessellate_dimension_inner(
                     taper_widths: Vec::new(),
                     pattern_stations: Vec::new(),
                     text_verts: Vec::new(),
-                    points: vec![p1, p2, p2, p3, p3, p4, p4, p1],
+                    points: vec![p1, p2, p2, p3, p3, p4, p4, p1].into(),
                     points_low: Default::default(),
                     snap_pts: vec![],
                     tangent_geoms: vec![],

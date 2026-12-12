@@ -26,7 +26,7 @@ fn halo_reach(device: &wgpu::Device, queue: &wgpu::Queue, halo: f32, widen: f32)
     let line = WireModel {
         name: "line".into(),
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            points: vec![[10.0, 50.0, 0.0], [90.0, 50.0, 0.0]],
+            points: vec![[10.0, 50.0, 0.0], [90.0, 50.0, 0.0]].into(),
             ..crate::scene::WireGeom::default()
         }),
         ..Default::default()

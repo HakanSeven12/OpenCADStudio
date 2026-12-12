@@ -902,51 +902,42 @@ impl Pipeline {
         std::sync::Arc<Vec<CircleGpu>>,
         std::sync::Arc<Vec<EllipseGpu>>,
     ) {
-        // Batch the wire pass: instead of one GPU buffer + one draw call per
-        // WireModel (tens of thousands on a large drawing), merge maximal runs
-        // of *consecutive* wires that share scissor + mesh-edge state into one
-        // concatenated instance buffer each. The draw loop then issues one draw
-        // per run. Runs must be consecutive (not regrouped) so the original
-        // wire order — already sorted by draw order — is preserved; depth bias
-        // and alpha blending both depend on it. Scissor and mesh-edge stay
-        // grouping keys because the draw loop sets one scissor per batch and
-        let mut batches: Vec<WireGpu> = Vec::new();
-        let mut block_wires: Vec<wire_gpu::BlockRef<'_>> = Vec::new();
-        let mut i = 0;
-        while i < wires.len() {
-            let kind = wire_arena::classify_wire(&wires[i]);
+        // Keep the submission order of the ordinary wire pass. Wires for
+        // separate passes do not split a run: otherwise alternating blocks
+        // and lines create thousands of small buffers and bind groups.
+        use wire_arena::WireKind;
+        let mut batches = Vec::new();
+        let mut block_wires = Vec::new();
+        let mut run = Vec::new();
+        let mut run_kind = WireKind::Regular;
+        let mut flush = |run: &mut Vec<&WireModel>, kind| {
+            if !run.is_empty() {
+                batches.extend(WireGpu::from_run_refs(
+                    device,
+                    queue,
+                    run,
+                    depth_map,
+                    kind == WireKind::MeshEdge,
+                    self.wire_const_bgl.as_ref(),
+                ));
+                run.clear();
+            }
+        };
+        for wire in wires {
+            let kind = wire_arena::classify_wire(wire);
             match kind {
-                wire_arena::WireKind::Invisible
-                | wire_arena::WireKind::Circle
-                | wire_arena::WireKind::Ellipse
-                | wire_arena::WireKind::Empty => {
-                    i += 1;
-                    continue;
-                }
-                wire_arena::WireKind::Block => {
-                    wire_gpu::push_block_refs(&wires[i], &mut block_wires);
-                    i += 1;
-                    continue;
-                }
-                wire_arena::WireKind::Regular | wire_arena::WireKind::MeshEdge => {
-                    let mesh_edge = kind == wire_arena::WireKind::MeshEdge;
-                    let mut j = i + 1;
-                    while j < wires.len() && wire_arena::classify_wire(&wires[j]) == kind {
-                        j += 1;
+                WireKind::Block => wire_gpu::push_block_refs(wire, &mut block_wires),
+                WireKind::Regular | WireKind::MeshEdge => {
+                    if kind != run_kind {
+                        flush(&mut run, run_kind);
+                        run_kind = kind;
                     }
-                    let refs: Vec<&WireModel> = wires[i..j].iter().collect();
-                    batches.extend(WireGpu::from_run_refs(
-                        device,
-                        queue,
-                        &refs,
-                        depth_map,
-                        mesh_edge,
-                        self.wire_const_bgl.as_ref(),
-                    ));
-                    i = j;
+                    run.push(wire);
                 }
+                WireKind::Invisible | WireKind::Circle | WireKind::Ellipse | WireKind::Empty => {}
             }
         }
+        flush(&mut run, run_kind);
         let block_batches = BlockWireGpu::from_wires(
             device,
             queue,
@@ -960,34 +951,13 @@ impl Pipeline {
             Some(block_geometry),
         );
 
-        // Parse handles in parallel, preserving wire order for hover slot lists.
-        let t_index = crate::perf::enabled().then(iced::time::Instant::now);
-        let parsed: Vec<(u64, u32)> = {
-            use crate::par::prelude::*;
-            wires
-                .par_iter()
-                .enumerate()
-                .filter_map(|(idx, w)| wire_gpu::fast_parse_u64(&w.name).map(|h| (h, idx as u32)))
-                .collect()
-        };
-        let mut index: rustc_hash::FxHashMap<u64, Vec<u32>> = rustc_hash::FxHashMap::default();
-        index.reserve(parsed.len());
-        for (handle, idx) in parsed {
-            index.entry(handle).or_default().push(idx);
-        }
-        if let Some(started) = t_index {
-            crate::perf_record!(
-                "[perf] wire-handle-index {:.1}ms wires={}",
-                started.elapsed().as_secs_f64() * 1000.0,
-                wires.len(),
-            );
-        }
+        let index = wire_arena::build_handle_index(wires);
         let circle_batches = self.upload_circles(device, queue, wires, depth_map);
         let ellipse_batches = self.upload_ellipses(device, queue, wires, depth_map);
         (
             std::sync::Arc::new(batches),
             std::sync::Arc::new(block_batches),
-            std::sync::Arc::new(index),
+            index,
             std::sync::Arc::new(circle_batches),
             std::sync::Arc::new(ellipse_batches),
         )
@@ -1791,6 +1761,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         queue: &wgpu::Queue,
         wires: &[WireModel],
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        upload_analytical: bool,
     ) {
         let preview = (
             std::mem::take(&mut self.gpu_preview_wires),
@@ -1798,7 +1769,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             std::mem::take(&mut self.gpu_preview_circles),
             std::mem::take(&mut self.gpu_preview_ellipses),
         );
-        self.upload_preview_wires(device, queue, wires, depth_map);
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
         self.gpu_overlay_wires = std::mem::replace(&mut self.gpu_preview_wires, preview.0);
         self.gpu_overlay_block_wires = std::mem::replace(&mut self.gpu_preview_block_wires, preview.1);
         self.gpu_overlay_circles = std::mem::replace(&mut self.gpu_preview_circles, preview.2);
@@ -1833,6 +1804,17 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         wires: &[WireModel],
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) {
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, true);
+    }
+
+    fn upload_preview_wire_parts(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &[WireModel],
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        upload_analytical: bool,
+    ) {
         if wires.is_empty() {
             self.gpu_preview_wires.clear();
             self.gpu_preview_block_wires.clear();
@@ -1854,6 +1836,12 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     self.wire_const_bgl.as_ref(),
                 )
             };
+            if !upload_analytical {
+                self.gpu_preview_block_wires.clear();
+                self.gpu_preview_circles.clear();
+                self.gpu_preview_ellipses.clear();
+                return;
+            }
             // The preview partitioner takes nested/block wires out of the
             // ordinary buffer. Keep that geometry when STRETCH hides its source.
             self.gpu_preview_block_wires = BlockWireGpu::from_wires(
@@ -5450,13 +5438,18 @@ impl Pipeline {
             + counter.wires(&self.gpu_preview_wires)
             + counter.text(&self.text_highlight_gpu)
             + counter.text(&self.text_preview_gpu)
-            + counter.block_text(&self.block_text_highlight_gpu);
+            + counter.block_text(&self.block_text_highlight_gpu)
+            + counter.wires(&self.gpu_overlay_wires)
+            + counter.text(&self.overlay_text_gpu)
+            + counter.block_text(&self.overlay_block_text_gpu);
         bytes.block_geometry += counter.blocks(&self.gpu_selected_block_wires)
-            + counter.blocks(&self.gpu_preview_block_wires);
+            + counter.blocks(&self.gpu_preview_block_wires)
+            + counter.blocks(&self.gpu_overlay_block_wires);
         for circle in self
             .gpu_selected_circles
             .iter()
             .chain(&self.gpu_preview_circles)
+            .chain(&self.gpu_overlay_circles)
         {
             bytes.overlays += counter.buffer(&circle.instance_buffer);
         }
@@ -5464,6 +5457,7 @@ impl Pipeline {
             .gpu_selected_ellipses
             .iter()
             .chain(&self.gpu_preview_ellipses)
+            .chain(&self.gpu_overlay_ellipses)
         {
             bytes.overlays += counter.buffer(&ellipse.instance_buffer);
         }
@@ -5564,6 +5558,20 @@ impl MultiPipeline {
         // drawing on the GPU (~200 ms for a million segments). Viewports
         // showing the same content share one arena, so few slots own one.
         const KEPT_IDLE_ARENAS: usize = 4;
+        // Check the shared pipeline budget when there are cold slots to
+        // reclaim. Preserve this and the previous frame's sibling widgets.
+        const GPU_VIEW_BUDGET: u64 = 512 << 20;
+        let budget_pressure = !urgent
+            && self.slot_clock.is_multiple_of(16)
+            && self.inners.iter().enumerate().any(|(index, inner)| {
+                !reserved.contains(&index)
+                    && self.slot_clock.saturating_sub(self.slot_last_used[index]) >= 2
+                    && (inner.wire_arena.is_some()
+                        || inner.wire_arena_mesh.is_some()
+                        || inner.alloc_size != Size::new(0, 0))
+            })
+            && self.gpu_live_bytes().total() > GPU_VIEW_BUDGET;
+        let urgent = urgent || budget_pressure;
         let idle_frames = if urgent { 2 } else { IDLE_FRAMES };
         let kept_arenas: Vec<usize> = if urgent {
             Vec::new()

@@ -477,6 +477,31 @@ impl Clone for BlockPrototypeCache {
 }
 
 impl BlockPrototypeCache {
+    fn trim_completed(&self) {
+        const MAX_VARIANTS: usize = 64;
+        const BYTE_BUDGET: usize = 16 * 1024 * 1024;
+        let mut entries = self.entries.write().unwrap_or_else(|error| error.into_inner());
+        let mut variants = 0;
+        let mut bytes = 0;
+        entries.retain(|_, bucket| {
+            bucket.retain(|entry| {
+                let PrototypeState::Ready(expansion) = &entry.state else {
+                    return true;
+                };
+                let size = expansion.estimated_bytes();
+                // Keep one ready expansion even when its definition is huge.
+                // Wires already emitted by this build own their geometry.
+                if variants != 0 && (variants >= MAX_VARIANTS || size > BYTE_BUDGET.saturating_sub(bytes)) {
+                    return false;
+                }
+                variants += 1;
+                bytes = bytes.saturating_add(size);
+                true
+            });
+            !bucket.is_empty()
+        });
+    }
+
     fn get_ready(&self, hash: u64, key: ProtoKeyRef<'_>) -> Option<Arc<CachedExpansion>> {
         let store = self
             .entries
@@ -545,6 +570,17 @@ enum PrototypeRun {
 }
 
 impl CachedExpansion {
+    fn estimated_bytes(&self) -> usize {
+        self.runs.capacity() * std::mem::size_of::<PrototypeRun>()
+            + self.runs.iter().map(|run| {
+                let wires = match run {
+                    PrototypeRun::Shared(wires, _) => wires.as_slice(),
+                    PrototypeRun::Individual(wires) => wires.as_slice(),
+                };
+                wires.iter().map(WireModel::estimated_resident_bytes).sum::<usize>()
+            }).sum::<usize>()
+    }
+
     fn new(translation: [f64; 3], wires: &[WireModel]) -> Self {
         use crate::display::instance_model::{prototype_aabb, stubbable};
 
@@ -617,6 +653,14 @@ fn quantize_clip_coord(v: f64) -> i64 {
 }
 
 impl BlockCache {
+    pub(in crate::scene) fn trim_completed_prototypes(&self) {
+        for definition in self.defns.values() {
+            if definition.is_prototype {
+                definition.prototypes.trim_completed();
+            }
+        }
+    }
+
     pub fn disable_prototypes(&mut self) {
         self.prototypes_enabled = false;
     }
@@ -2155,7 +2199,7 @@ fn tessellate_sub_local(
         let surfaces = geom.surfaces.map(|surfaces| *surfaces).unwrap_or_default();
         result.push(LocalWire {
             plot_member: (!doc.header.plotstyle_mode).then_some(sub.common().handle),
-            points: geom.points,
+            points: geom.points.into_vec(),
             points_low: geom.points_low.into_dense(),
             is_point: matches!(sub, EntityType::Point(_)),
             point_marker: wire.point_marker.as_deref().copied(),
@@ -3208,7 +3252,7 @@ impl Batches {
                         pattern_stations: b.pattern_stations,
                         text_verts: b.text_verts,
                         searchable_text: b.searchable_text,
-                        points: b.points,
+                        points: b.points.into(),
                         points_low: b.points_low.into(),
                         snap_pts: b.snap_pts,
                         tangent_geoms: b.tangent_geoms,
@@ -3936,7 +3980,7 @@ fn emit_complex_walk(
     for wire in walked {
         let mut piece = plain.clone();
         let geom = std::sync::Arc::unwrap_or_clone(wire.geom);
-        piece.points = geom.points;
+        piece.points = geom.points.into_vec();
         piece.points_low = geom.points_low.into_dense();
         piece.world_width = wire.world_width;
         piece.taper_widths = geom.taper_widths;
@@ -3973,7 +4017,7 @@ fn emit_inherited_dash_path(
 fn set_path_points(wire: &mut LocalWire, path: &[[f64; 3]], band: Option<&[f32]>) {
     (wire.world_width, wire.taper_widths) =
         crate::scene::text::complex_lt::band_widths(band.unwrap_or_default());
-    let (points, points_low) = path
+    let (points, points_low): (Vec<_>, Vec<_>) = path
         .iter()
         .map(|p| {
             if p[0].is_nan() {
@@ -3985,7 +4029,7 @@ fn set_path_points(wire: &mut LocalWire, path: &[[f64; 3]], band: Option<&[f32]>
             ([hx, hy, hz], [lx, ly, lz])
         })
         .unzip();
-    wire.points = points;
+    wire.points = points.into();
     wire.points_low = points_low;
 }
 
@@ -4189,7 +4233,7 @@ fn directional_band(lw: &LocalWire, accum_xform: &Transform) -> Option<Direction
         )
     };
     let mut wire = lw.clone();
-    wire.points = Vec::with_capacity(count * 2);
+    wire.points = Vec::with_capacity(count * 2).into();
     wire.points_low = Vec::with_capacity(count * 2);
     wire.taper_widths = Vec::with_capacity(count * 2);
     let push = |wire: &mut LocalWire, point: [f32; 3], low: [f32; 3], width: f64| {
@@ -4537,7 +4581,7 @@ fn emit_wire(
                         taper_widths: final_taper_widths,
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
-                        points,
+                        points: points.into(),
                         points_low: points_low.into(),
                         snap_pts,
                         tangent_geoms: tangents,

@@ -252,7 +252,7 @@ fn format_signed_angle(value_rad: f64) -> String {
             format!("{}g", fixed(g, prec))
         }
         3 => format!("{}r", fixed(value_rad, prec)),
-        4 => surveyor(value_rad, prec),
+        4 => surveyor(value_rad, prec, ctx.unitmode & 1 != 0),
         // Decimal degrees carry no mark.
         _ => trailing_zeros(fixed(value_rad.to_degrees(), prec), ctx.dimzin),
     }
@@ -297,12 +297,14 @@ fn dms_unit_seconds(prec: usize) -> f64 {
 }
 
 /// Surveyor's units: a bearing away from north or south, toward east or west,
-/// so the angle is never more than a quarter turn — `N 45d0'0" E`.
+/// so the angle is never more than a quarter turn — `N 45d0'0" E`. In the
+/// input form (UNITMODE 1) the parts have no spaces — `N45d0'0"E` — as the
+/// bearing is typed.
 ///
 /// Due north, south, east and west have no bearing to quote and are written as
 /// the single letter, which is also what keeps a 90° angle from reading as the
 /// contradictory `N 90d0'0" E`.
-fn surveyor(value_rad: f64, prec: usize) -> String {
+fn surveyor(value_rad: f64, prec: usize, input_form: bool) -> String {
     // Quantize as the bearing is written, before choosing a cardinal or
     // quadrant: steps per degree.
     let scale = 3600.0 / dms_unit_seconds(prec);
@@ -334,7 +336,8 @@ fn surveyor(value_rad: f64, prec: usize) -> String {
     } else {
         ("S", deg - 270.0, "E")
     };
-    format!("{pole} {} {side}", dms(bearing, prec))
+    let gap = if input_form { "" } else { " " };
+    format!("{pole}{gap}{}{gap}{side}", dms(bearing, prec))
 }
 
 // ── Reading numbers back ───────────────────────────────────────────────────

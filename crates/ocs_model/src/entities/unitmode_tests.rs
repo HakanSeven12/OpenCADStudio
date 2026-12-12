@@ -5,7 +5,8 @@
 //! and `17 1/2`.
 
 use crate::entities::common::{
-    format_length, parse_typed_length, set_unit_context, unit_context, UnitContext,
+    format_angle, format_length, parse_typed_angle, parse_typed_length, set_unit_context,
+    unit_context, UnitContext,
 };
 use crate::entities::length_text::{length_text, LengthStyle};
 use crate::entities::prompt_values;
@@ -85,4 +86,45 @@ fn unitmode_comes_from_the_drawing_header() {
     };
     assert_eq!(UnitContext::from_header(&header).unitmode, 1);
     assert!(LengthStyle::drawing(&UnitContext::from_header(&header)).input_form);
+}
+
+/// `f` under AUNITS 4 (surveyor), AUPREC 0 and UNITMODE.
+fn surveyor_under<T>(unitmode: i16, f: impl FnOnce() -> T) -> T {
+    let saved = unit_context();
+    set_unit_context(UnitContext {
+        aunits: 4,
+        auprec: 0,
+        unitmode,
+        ..Default::default()
+    });
+    let out = f();
+    set_unit_context(saved);
+    out
+}
+
+/// The `angtos` help: with UNITMODE 0 a surveyor angle has spaces
+/// (`N 45d E`), with UNITMODE 1 it has none (`N45dE`).
+#[test]
+fn the_angtos_surveyor_examples_read_the_same() {
+    let quarter = std::f64::consts::FRAC_PI_4;
+    assert_eq!(surveyor_under(0, || format_angle(quarter)), "N 45d E");
+    assert_eq!(surveyor_under(1, || format_angle(quarter)), "N45dE");
+    assert_eq!(surveyor_under(0, || format_angle(-quarter)), "S 45d E");
+    assert_eq!(surveyor_under(1, || format_angle(-quarter)), "S45dE");
+}
+
+#[test]
+fn a_due_bearing_is_one_letter_in_both_forms() {
+    let north = std::f64::consts::FRAC_PI_2;
+    assert_eq!(surveyor_under(1, || format_angle(north)), "N");
+    assert_eq!(surveyor_under(0, || format_angle(north)), "N");
+}
+
+#[test]
+fn a_surveyor_angle_in_the_input_form_reads_back() {
+    let angle = 2.0_f64.to_radians() + std::f64::consts::FRAC_PI_2;
+    let text = surveyor_under(1, || format_angle(angle));
+    assert_eq!(text, "N2dW");
+    let read = surveyor_under(1, || parse_typed_angle(&text)).expect("the bearing reads");
+    assert!((read - angle).abs() < 1e-9, "{text} read as {read}");
 }

@@ -80,6 +80,8 @@ pub const COMMANDS: &[&str] = &[
     // The command-line form of Create Surface: a TIN from points, breaklines
     // and an outer boundary (CREATESURFACE opens the window).
     "-CREATESURFACE",
+    // Batters from a base string to a surface, kept live (#4699).
+    "SURFACETIE",
     "ADDDESIGNSPEEDS",
     "ADDSTATIONEQUATIONS",
     "ADDSUPERELEVATION",
@@ -249,6 +251,36 @@ const INTERSECT_OPTIONS: &[Opt] = &[Opt {
     kind: OptKind::Number,
 }];
 
+/// The sides SURFACETIE runs its batters on, looking along the base string.
+pub const TIE_SIDES: [&str; 3] = ["Right", "Left", "Both"];
+
+fn tie_sides() -> Vec<&'static str> {
+    TIE_SIDES.to_vec()
+}
+
+/// How SURFACETIE's batters go round the outside of a corner.
+pub const TIE_CORNERS: [&str; 2] = ["Round", "Square"];
+
+fn tie_corners() -> Vec<&'static str> {
+    TIE_CORNERS.to_vec()
+}
+
+fn no_yes() -> Vec<&'static str> {
+    vec!["No", "Yes"]
+}
+
+/// SURFACETIE's closing options.
+const TIE_OPTIONS: &[Opt] = &[
+    Opt { label: "Side", keyword: "SI", key: "side", prompt: "Side of the base string for the batters (? to list)", kind: OptKind::Choice(tie_sides) },
+    Opt { label: "Cut slope", keyword: "C", key: "cut", prompt: "Cut slope (1 in x, x:1 or %)", kind: OptKind::TextOr("1 in 2") },
+    Opt { label: "Fill slope", keyword: "F", key: "fill", prompt: "Fill slope (1 in x, x:1 or %)", kind: OptKind::TextOr("1 in 4") },
+    Opt { label: "Corners", keyword: "R", key: "corners", prompt: "Corners on the outside of a turn (? to list)", kind: OptKind::Choice(tie_corners) },
+    Opt { label: "Start chainage", keyword: "ST", key: "start", prompt: "Chainage the batters start at (. for the start)", kind: OptKind::TextOr(".") },
+    Opt { label: "End chainage", keyword: "E", key: "stop", prompt: "Chainage the batters end at (. for the end)", kind: OptKind::TextOr(".") },
+    Opt { label: "Batter lines", keyword: "B", key: "lines", prompt: "Draw the batter lines too (? to list)", kind: OptKind::Choice(no_yes) },
+    Opt { label: "Surface", keyword: "SU", key: "surface", prompt: "Make a TIN surface of the batters (? to list)", kind: OptKind::Choice(no_yes) },
+];
+
 /// The surfaces CREATECORRIDOR offers to build, by the link codes they follow.
 pub const CORRIDOR_SURFACES: [&str; 4] = ["Top", "Datum", "Top and Datum", "None"];
 
@@ -374,6 +406,14 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Objects { prompt: "Select the first surface:", filter: TinSurfaces, slot: 0 },
             Step::Objects { prompt: "Select the second surface:", filter: TinSurfaces, slot: 1 },
             Step::Accept { prompt: "Press Enter to create the intersection or [Minimum length]:", options: INTERSECT_OPTIONS },
+        ],
+        "SURFACETIE" => vec![
+            Step::Objects { prompt: "Select the base string (3D polyline, feature line or survey figure):", filter: BaseStrings, slot: 0 },
+            Step::Objects { prompt: "Select the target surface:", filter: TinSurfaces, slot: 1 },
+            Step::Objects { prompt: "Select an alignment for the chainages, or Enter for the base string's own:", filter: OptionalAlignments, slot: 2 },
+            Step::Value { prompt: "Interval between batters along the base string", key: "interval", default: 1.0 },
+            Step::Value { prompt: "Longest batter (plan distance)", key: "max_distance", default: 50.0 },
+            Step::Accept { prompt: "Press Enter to create the tie or [Side/Cut slope/Fill slope/Corners/Start chainage/End chainage/Batter lines/Surface]:", options: TIE_OPTIONS },
         ],
         "CREATESURFACEPROFILE" => vec![
             Step::Objects { prompt: "Select an alignment for the surface profile:", filter: Alignments, slot: 0 },
@@ -510,6 +550,7 @@ impl CadModule for CivilModule {
                                 ("CREATESURFACEFROMGISDATA", "Create Surface from GIS Data", icon!("surfaces/gis")),
                                 ("CREATEDETACHEDGRADINGSURF", "Create Surface from Grading", icon!("surfaces/grading")),
                                 ("CORRIDOREXTRACTSURFACES", "Create Surface from Corridor", icon!("surfaces/corridor")),
+                                ("SURFACETIE", "Surface Tie", icon!("surfaces/tie")),
                                 ("CREATECROPSURFACE", "Create Cropped Surface", icon!("surfaces/cropped")),
                                 ("SURFACEINTERSECT", "Surface Intersection", icon!("surfaces/intersect")),
                                 ("WATERDROP", "Water Drop", icon!("surfaces/waterdrop")),

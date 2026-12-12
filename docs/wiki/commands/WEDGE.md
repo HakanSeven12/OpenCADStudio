@@ -21,3 +21,4 @@ ribbon: Model tab › Create panel (Box drop-down › Wedge)
 - The sloped face falls along the base's length, from full height on the first corner's side to zero at the far end.
 - The default height is the height of the last wedge you made in the session.
 - A preview of the wedge follows the cursor.
+- The default height in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

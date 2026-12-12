@@ -879,13 +879,13 @@ impl PrimitiveCommand {
                 t!("CONE  Specify center point of base or [3P/2P/Ttr/Elliptical]:").into_owned()
             }
             ConeStep::BaseRadius => crate::tf!(
-                "CONE  Specify base radius or [Diameter] <{:.4}>:",
-                self.cone_defaults.base_x_radius
+                "CONE  Specify base radius or [Diameter] <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.base_x_radius)
             )
             .into_owned(),
             ConeStep::BaseDiameter => crate::tf!(
-                "CONE  Specify base diameter <{:.4}>:",
-                self.cone_defaults.base_x_radius * 2.0
+                "CONE  Specify base diameter <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.base_x_radius * 2.0)
             )
             .into_owned(),
             ConeStep::ThreePointFirst => t!("CONE  Specify first point on base:").into_owned(),
@@ -904,8 +904,8 @@ impl PrimitiveCommand {
             }
             ConeStep::EllipseCenter => t!("CONE  Specify center point:").into_owned(),
             ConeStep::EllipseCenterFirstAxis(_) => crate::tf!(
-                "CONE  Specify distance to first axis <{:.4}>:",
-                self.cone_defaults.base_x_radius
+                "CONE  Specify distance to first axis <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.base_x_radius)
             )
             .into_owned(),
             ConeStep::EllipseCenterSecondAxis(_, _) => {
@@ -920,18 +920,18 @@ impl PrimitiveCommand {
             ConeStep::TtrFirst => t!("CONE  Select first tangent object:").into_owned(),
             ConeStep::TtrSecond { .. } => t!("CONE  Select second tangent object:").into_owned(),
             ConeStep::TtrRadius { .. } => crate::tf!(
-                "CONE  Specify base radius <{:.4}>:",
-                self.cone_defaults.base_x_radius
+                "CONE  Specify base radius <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.base_x_radius)
             )
             .into_owned(),
             ConeStep::Height => crate::tf!(
-                "CONE  Specify height or [2Point/Axis endpoint/Top radius] <{:.4}>:",
-                self.cone_defaults.height
+                "CONE  Specify height or [2Point/Axis endpoint/Top radius] <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.height)
             )
             .into_owned(),
             ConeStep::HeightAfterTopRadius => crate::tf!(
-                "CONE  Specify height or [2Point/Axis endpoint] <{:.4}>:",
-                self.cone_defaults.height
+                "CONE  Specify height or [2Point/Axis endpoint] <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.height)
             )
             .into_owned(),
             ConeStep::HeightFirstPoint => t!("CONE  Specify first point for height:").into_owned(),
@@ -940,8 +940,8 @@ impl PrimitiveCommand {
             }
             ConeStep::AxisEndpoint => t!("CONE  Specify axis endpoint:").into_owned(),
             ConeStep::TopRadius => crate::tf!(
-                "CONE  Specify top radius <{:.4}>:",
-                self.cone_defaults.top_radius
+                "CONE  Specify top radius <{}>:",
+                crate::entities::prompt_values::length(self.cone_defaults.top_radius)
             )
             .into_owned(),
         }
@@ -1537,24 +1537,24 @@ impl PrimitiveCommand {
             PyramidStep::EdgeSecond => t!("PYRAMID  Specify second endpoint of edge:").into_owned(),
             PyramidStep::BaseRadius => match self.pyramid_type {
                 PyramidType::Circumscribed => crate::tf!(
-                    "PYRAMID  Specify base radius or [Inscribed] <{:.4}>:",
-                    base_default
+                    "PYRAMID  Specify base radius or [Inscribed] <{}>:",
+                    crate::entities::prompt_values::length(base_default)
                 )
                 .into_owned(),
                 PyramidType::Inscribed => crate::tf!(
-                    "PYRAMID  Specify base radius or [Circumscribed] <{:.4}>:",
-                    base_default
+                    "PYRAMID  Specify base radius or [Circumscribed] <{}>:",
+                    crate::entities::prompt_values::length(base_default)
                 )
                 .into_owned(),
             },
             PyramidStep::Height => crate::tf!(
-                "PYRAMID  Specify height or [2Point/Axis endpoint/Top radius] <{:.4}>:",
-                self.pyramid_defaults.height
+                "PYRAMID  Specify height or [2Point/Axis endpoint/Top radius] <{}>:",
+                crate::entities::prompt_values::length(self.pyramid_defaults.height)
             )
             .into_owned(),
             PyramidStep::HeightAfterTopRadius => crate::tf!(
-                "PYRAMID  Specify height or [2Point/Axis endpoint] <{:.4}>:",
-                self.pyramid_defaults.height
+                "PYRAMID  Specify height or [2Point/Axis endpoint] <{}>:",
+                crate::entities::prompt_values::length(self.pyramid_defaults.height)
             )
             .into_owned(),
             PyramidStep::HeightFirstPoint => {
@@ -1564,9 +1564,11 @@ impl PrimitiveCommand {
                 t!("PYRAMID  Specify second point for height:").into_owned()
             }
             PyramidStep::AxisEndpoint => t!("PYRAMID  Specify axis endpoint:").into_owned(),
-            PyramidStep::TopRadius => {
-                crate::tf!("PYRAMID  Specify top radius <{:.4}>:", top_default).into_owned()
-            }
+            PyramidStep::TopRadius => crate::tf!(
+                "PYRAMID  Specify top radius <{}>:",
+                crate::entities::prompt_values::length(top_default)
+            )
+            .into_owned(),
         }
     }
 
@@ -2200,7 +2202,7 @@ impl CadCommand for PrimitiveCommand {
                 BoxStep::Height if self.shape == Shape::Wedge => t!(
                     "%{n}  Specify height or [2Point] <%{height}>:",
                     n = n,
-                    height = format!("{:.4}", self.default_height())
+                    height = crate::entities::prompt_values::length(self.default_height())
                 ),
                 BoxStep::Height => t!("%{n}  Specify height or [2Point]:", n = n),
                 BoxStep::HeightFirstPoint => {
@@ -2218,13 +2220,13 @@ impl CadCommand for PrimitiveCommand {
                     t!("SPHERE  Specify center point or [3P/2P/Ttr]:").into_owned()
                 }
                 SphereStep::Radius(_) => crate::tf!(
-                    "SPHERE  Specify radius or [Diameter] <{:.4}>:",
-                    self.sphere_default_radius
+                    "SPHERE  Specify radius or [Diameter] <{}>:",
+                    crate::entities::prompt_values::length(self.sphere_default_radius)
                 )
                 .into_owned(),
                 SphereStep::Diameter(_) => crate::tf!(
-                    "SPHERE  Specify diameter <{:.4}>:",
-                    self.sphere_default_radius * 2.0
+                    "SPHERE  Specify diameter <{}>:",
+                    crate::entities::prompt_values::length(self.sphere_default_radius * 2.0)
                 )
                 .into_owned(),
                 SphereStep::TwoPointFirst => {
@@ -2247,8 +2249,8 @@ impl CadCommand for PrimitiveCommand {
                     t!("SPHERE  Select second tangent object:").into_owned()
                 }
                 SphereStep::TtrRadius { .. } => crate::tf!(
-                    "SPHERE  Specify radius <{:.4}>:",
-                    self.sphere_default_radius
+                    "SPHERE  Specify radius <{}>:",
+                    crate::entities::prompt_values::length(self.sphere_default_radius)
                 )
                 .into_owned(),
             };
@@ -2257,13 +2259,13 @@ impl CadCommand for PrimitiveCommand {
             return match self.torus_step {
                 TorusStep::Center => t!("TORUS  Specify center point or [3P/2P/Ttr]:").into_owned(),
                 TorusStep::Radius(_) => crate::tf!(
-                    "TORUS  Specify radius or [Diameter] <{:.4}>:",
-                    self.torus_defaults.major_radius
+                    "TORUS  Specify radius or [Diameter] <{}>:",
+                    crate::entities::prompt_values::length(self.torus_defaults.major_radius)
                 )
                 .into_owned(),
                 TorusStep::Diameter(_) => crate::tf!(
-                    "TORUS  Specify diameter <{:.4}>:",
-                    self.torus_defaults.major_radius * 2.0
+                    "TORUS  Specify diameter <{}>:",
+                    crate::entities::prompt_values::length(self.torus_defaults.major_radius * 2.0)
                 )
                 .into_owned(),
                 TorusStep::TwoPointFirst => {
@@ -2286,18 +2288,18 @@ impl CadCommand for PrimitiveCommand {
                     t!("TORUS  Select second tangent object:").into_owned()
                 }
                 TorusStep::TtrRadius { .. } => crate::tf!(
-                    "TORUS  Specify radius <{:.4}>:",
-                    self.torus_defaults.major_radius
+                    "TORUS  Specify radius <{}>:",
+                    crate::entities::prompt_values::length(self.torus_defaults.major_radius)
                 )
                 .into_owned(),
                 TorusStep::TubeRadius { .. } => crate::tf!(
-                    "TORUS  Specify tube radius or [2Point/Diameter] <{:.4}>:",
-                    self.torus_defaults.minor_radius
+                    "TORUS  Specify tube radius or [2Point/Diameter] <{}>:",
+                    crate::entities::prompt_values::length(self.torus_defaults.minor_radius)
                 )
                 .into_owned(),
                 TorusStep::TubeDiameter { .. } => crate::tf!(
-                    "TORUS  Specify tube diameter <{:.4}>:",
-                    self.torus_defaults.minor_radius * 2.0
+                    "TORUS  Specify tube diameter <{}>:",
+                    crate::entities::prompt_values::length(self.torus_defaults.minor_radius * 2.0)
                 )
                 .into_owned(),
                 TorusStep::TubeTwoPointFirst { .. } => {
@@ -3760,3 +3762,7 @@ fn box_centre(
 ) -> DVec3 {
     origin + x_axis * (length * 0.5) + y_axis * (width * 0.5) + DVec3::Z * (height * 0.5)
 }
+
+#[cfg(test)]
+#[path = "primitive_prompt_units_tests.rs"]
+mod prompt_units_tests;

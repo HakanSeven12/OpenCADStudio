@@ -105,6 +105,10 @@ pub struct AppPrefs {
     pub ribbon_wheel_tabs: bool,
     /// HPASSOC: new hatches follow their boundary objects.
     pub hatch_associative: bool,
+    /// INSUNITSDEFSOURCE: the units of inserted content with INSUNITS 0.
+    pub insunits_def_source: i16,
+    /// INSUNITSDEFTARGET: the units of a drawing with INSUNITS 0.
+    pub insunits_def_target: i16,
     /// ZOOMWHEEL: reverse the mouse-wheel zoom direction.
     pub zoom_wheel_reversed: bool,
     /// PLANLOCK: the model view stays on the drafting plane.
@@ -267,6 +271,37 @@ fn labelled<T>(choices: Vec<(T, &str)>) -> Vec<Labelled<T>> {
             label: crate::t!(label).into_owned(),
         })
         .collect()
+}
+
+/// A list of the insertion units (INSUNITS codes) for INSUNITSDEFSOURCE and
+/// INSUNITSDEFTARGET: the units of the Drawing Units dialog, and the current
+/// code when SETVAR gave one that the list does not offer.
+fn insertion_unit_list<'a>(current: i16, message: fn(i16) -> OptionsMsg) -> Element<'a, Message> {
+    let mut codes: Vec<i16> = crate::modules::draw::units::all()
+        .map(|(code, _)| code)
+        .collect();
+    if !codes.contains(&current) {
+        codes.push(current);
+    }
+    let choices = codes
+        .into_iter()
+        .map(|code| Labelled {
+            value: code,
+            label: crate::i18n::translate(crate::modules::draw::units::label(code)).into_owned(),
+        })
+        .collect::<Vec<_>>();
+    let selected = choices
+        .iter()
+        .find(|choice| choice.value == current)
+        .cloned();
+    crate::ui::dropdown_list::pick_list(selected, choices, |choice| choice.label.clone())
+        .style(crate::ui::style::panel_look::choice_style)
+        .menu_style(crate::ui::style::panel_look::choice_menu)
+        .text_size(crate::ui::style::panel_look::CHOICE_TEXT)
+        .padding(crate::ui::style::panel_look::CHOICE_PADDING)
+        .on_select(move |choice| Message::Options(message(choice.value)))
+        .width(CONTROL_WIDTH)
+        .into()
 }
 
 /// A colour swatch that opens the Select Color panel when clicked.
@@ -1857,6 +1892,27 @@ pub fn view_window<'a>(
                 )],
             ),
             Section::new(
+                crate::t!("Insertion scale"),
+                vec![
+                    Setting::new(
+                        crate::t!("Source content units"),
+                        insertion_unit_list(prefs.insunits_def_source, OptionsMsg::InsunitsDefSourceChanged),
+                    )
+                    .var("INSUNITSDEFSOURCE")
+                    .desc(crate::t!(
+                        "The units of an inserted block or drawing that has no insertion unit (INSUNITS 0). Unitless: it is not scaled."
+                    )),
+                    Setting::new(
+                        crate::t!("Target drawing units"),
+                        insertion_unit_list(prefs.insunits_def_target, OptionsMsg::InsunitsDefTargetChanged),
+                    )
+                    .var("INSUNITSDEFTARGET")
+                    .desc(crate::t!(
+                        "The units of the current drawing when it has no insertion unit (INSUNITS 0), for the scale of inserted content."
+                    )),
+                ],
+            ),
+            Section::new(
                 crate::t!("Hatch"),
                 vec![Setting::new(
                     crate::t!("New hatches follow their boundaries (HPASSOC)"),
@@ -2601,6 +2657,10 @@ pub enum OptionsMsg {
     ShiftToAddToggled(bool),
     PickDragModeChanged(u8),
     ScalePickModeChanged(u8),
+    /// INSUNITSDEFSOURCE, an INSUNITS code.
+    InsunitsDefSourceChanged(i16),
+    /// INSUNITSDEFTARGET, an INSUNITS code.
+    InsunitsDefTargetChanged(i16),
     PickAutoBitToggled(u8, bool),
     PickFirstToggled(bool),
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).

@@ -1558,6 +1558,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "THICKNESS",
         "ELEVATION",
         "INSUNITS",
+        "INSUNITSDEFSOURCE",
+        "INSUNITSDEFTARGET",
         "SPLINETYPE",
         "ISOLINES",
         "DIMASO",

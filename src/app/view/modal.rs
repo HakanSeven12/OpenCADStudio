@@ -394,6 +394,8 @@ impl OpenCADStudio {
                             ribbon_centered: self.ribbon.layout().centered,
                             ribbon_wheel_tabs: self.ribbon.layout().wheel_switches_tabs,
                             hatch_associative: self.prefs.hatch_associative,
+                            insunits_def_source: self.prefs.insunits_def_source,
+                            insunits_def_target: self.prefs.insunits_def_target,
                             zoom_wheel_reversed: self.prefs.zoom_wheel_reversed,
                             plan_lock: self.prefs.plan_lock,
                             navigation_style: self.prefs.navigation_style,

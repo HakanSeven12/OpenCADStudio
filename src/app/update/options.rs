@@ -417,6 +417,20 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::InsunitsDefSourceChanged(code) => {
+                crate::modules::draw::defaults::set_insunits_def_source(code);
+                self.prefs.insunits_def_source =
+                    crate::modules::draw::defaults::get_insunits_def_source();
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            OptionsMsg::InsunitsDefTargetChanged(code) => {
+                crate::modules::draw::defaults::set_insunits_def_target(code);
+                self.prefs.insunits_def_target =
+                    crate::modules::draw::defaults::get_insunits_def_target();
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ScalePickModeChanged(mode) => {
                 self.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);

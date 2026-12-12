@@ -88,6 +88,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_scalepickmode,
     },
     AppVar {
+        names: &["INSUNITSDEFSOURCE", "INSUNITSDEFTARGET"],
+        run: setvar_insunitsdef,
+    },
+    AppVar {
         names: &["PICKBOX"],
         run: setvar_pickbox,
     },
@@ -716,6 +720,45 @@ fn setvar_pickadd(
                     "{name}: integer from 0 to {max} required."
                 )),
             },
+        }
+    }
+}
+
+/// INSUNITSDEFSOURCE and INSUNITSDEFTARGET: the units that inserted content
+/// (SOURCE) and the current drawing (TARGET) are taken to have when their
+/// INSUNITS is 0. 0 = no scale.
+fn setvar_insunitsdef(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    use crate::modules::draw::defaults;
+    let source = name == "INSUNITSDEFSOURCE";
+    match &value {
+        Some(v) => match v.trim().parse::<i16>() {
+            Ok(code) if (0..=defaults::INSUNITS_DEF_MAX).contains(&code) => {
+                if source {
+                    app.prefs.insunits_def_source = code;
+                    defaults::set_insunits_def_source(code);
+                } else {
+                    app.prefs.insunits_def_target = code;
+                    defaults::set_insunits_def_target(code);
+                }
+                Ok((format!("{name} = {code}"), true))
+            }
+            _ => Err(format!(
+                "{name}: integer from 0 to {} required.",
+                defaults::INSUNITS_DEF_MAX
+            )),
+        },
+        None => {
+            let code = if source {
+                defaults::get_insunits_def_source()
+            } else {
+                defaults::get_insunits_def_target()
+            };
+            Ok((format!("{name} = {code}"), false))
         }
     }
 }

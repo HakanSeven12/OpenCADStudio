@@ -83,6 +83,8 @@ pub mod traits;
 pub mod transform;
 pub mod ucs_xform;
 pub mod underlay;
+#[cfg(test)]
+mod unitmode_tests;
 pub mod units;
 pub mod view_symbol;
 pub mod viewport;

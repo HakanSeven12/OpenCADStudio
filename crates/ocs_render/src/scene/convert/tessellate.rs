@@ -2835,8 +2835,9 @@ fn tessellate_wires(
 
     // ── Fallback for Viewport / Insert / Hatch / Ole2Frame ────────────────
     let (mut points_f64, snap_pts, tangent_geoms, mut key_vertices) = fallback_geometry(entity);
-    let clipped_viewport_polygon = match entity {
-        EntityType::Viewport(viewport) if !viewport.clip_boundary_handle.is_null() => {
+    // A clipped viewport's frame follows its clip boundary.
+    if let EntityType::Viewport(viewport) = entity {
+        if !viewport.clip_boundary_handle.is_null() {
             let polygon = crate::scene::project::clip_boundary_polygon_for_document(
                 document,
                 viewport.clip_boundary_handle,
@@ -2849,14 +2850,10 @@ fn tessellate_wires(
                     .collect();
                 points_f64 = polygon.clone();
                 points_f64.push(polygon[0]);
-                key_vertices = polygon.clone();
-                Some(polygon)
-            } else {
-                None
+                key_vertices = polygon;
             }
         }
-        _ => None,
-    };
+    }
     // `points_f64` are absolute world coords; split into the double-single
     // high/low pair so the outline reconstructs to f64 precision at UTM scale
     // (a NaN separator stays NaN in both buffers).
@@ -2880,24 +2877,9 @@ fn tessellate_wires(
         .into_iter()
         .map(|(p, h)| (p.as_dvec3(), h))
         .collect();
-    // Paper viewports are pickable inside their frames; the sheet viewport is not.
-    let (pick_tris, pick_tris_low) = match entity {
-        EntityType::Viewport(vp) if !crate::scene::Scene::is_sheet_viewport(document, vp) => {
-            if let Some(polygon) = clipped_viewport_polygon.as_ref() {
-                points_to_ds(crate::entities::mesh::triangulate_planar(polygon))
-            } else {
-                let (cx, cy, cz) = (vp.center.x, vp.center.y, vp.center.z);
-                let (hw, hh) = (vp.width / 2.0, vp.height / 2.0);
-                points_to_ds(crate::entities::common::quad_pick_tris(&[
-                    [cx - hw, cy - hh, cz],
-                    [cx + hw, cy - hh, cz],
-                    [cx + hw, cy + hh, cz],
-                    [cx - hw, cy + hh, cz],
-                ]))
-            }
-        }
-        _ => (Vec::new(), Vec::new()),
-    };
+    // A paper viewport is picked by its frame only: a click inside it starts
+    // a selection window, as on the rest of the sheet (#4771).
+    let (pick_tris, pick_tris_low) = (Vec::new(), Vec::new());
     let mut wires = vec![WireModel {
         bg_adapt: None,
         point_marker: None,

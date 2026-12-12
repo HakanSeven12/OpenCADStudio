@@ -47,6 +47,9 @@ pub(super) fn read(
             context = Some(source.context);
             source.outcome
         }),
+        IfccadExternalSourceFormat::Ifc => {
+            Err("IFC sources cannot be loaded as XREF drawings yet".into())
+        }
         IfccadExternalSourceFormat::Shx
         | IfccadExternalSourceFormat::Font
         | IfccadExternalSourceFormat::Ctb

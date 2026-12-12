@@ -3,7 +3,7 @@
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::command_line::{CommandLineMsg, EntryKind};
-use document::entities::{Circle, Solid3D};
+use document::entities::{Circle, Line, Solid3D};
 use document::types::Vector3;
 use document::{EntityType, Handle};
 
@@ -115,4 +115,148 @@ fn massprop_gives_the_height_of_a_curve_in_a_front_ucs() {
     // The circle is not in the UCS XY plane: its centroid has a UCS Z.
     let output = massprop(&mut app, i, circle);
     assert!(output.contains("Centroid=(2'-0\",10\",-5\")"), "{output}");
+}
+
+/// A 2-by-2 square region with its corner at the origin of `plane`.
+fn add_square_region(
+    app: &mut OpenCADStudio,
+    i: usize,
+    plane: crate::command::WorkingPlane,
+) -> Handle {
+    use ocs_geom::geom2d::{Curve, Line as KernelLine};
+    let corners = [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+    let sides = (0..4)
+        .map(|k| {
+            Curve::Line(KernelLine {
+                start: corners[k],
+                end: corners[(k + 1) % 4],
+            })
+        })
+        .collect();
+    let region = crate::scene::model::presspull_model::region_from_loops(&[sides], plane)
+        .expect("a square region");
+    app.tabs[i].scene.add_entity(region)
+}
+
+fn world_ucs() -> document::tables::Ucs {
+    document::tables::Ucs::new("MASSPROP-world")
+}
+
+#[test]
+fn massprop_gives_a_region_in_the_ucs_xy_plane_a_2d_centroid() {
+    let (mut app, i) = app(world_ucs());
+    let region = add_square_region(&mut app, i, crate::command::WorkingPlane::default());
+    let output = massprop(&mut app, i, region);
+    assert!(
+        output.contains("REGION  Area=4.0000  Perimeter=8\"  Centroid=(1\",1\")"),
+        "{output}"
+    );
+}
+
+#[test]
+fn massprop_gives_a_region_above_the_ucs_xy_plane_a_3d_centroid() {
+    let (mut app, i) = app(world_ucs());
+    let raised = crate::command::WorkingPlane {
+        origin: glam::DVec3::new(0.0, 0.0, 5.0),
+        ..Default::default()
+    };
+    let region = add_square_region(&mut app, i, raised);
+    let output = massprop(&mut app, i, region);
+    assert!(output.contains("Centroid=(1\",1\",5\")"), "{output}");
+}
+
+#[test]
+fn massprop_gives_a_region_across_the_ucs_xy_plane_a_3d_centroid() {
+    // A region in the world YZ plane with its centroid at the UCS origin:
+    // its centroid's Z is 0, but the region is not in the XY plane.
+    let (mut app, i) = app(world_ucs());
+    let side = crate::command::WorkingPlane {
+        origin: glam::DVec3::new(0.0, -1.0, -1.0),
+        x: glam::DVec3::Y,
+        y: glam::DVec3::Z,
+        z: glam::DVec3::X,
+    };
+    let region = add_square_region(&mut app, i, side);
+    let output = massprop(&mut app, i, region);
+    assert!(output.contains("Centroid=(0\",0\",0\")"), "{output}");
+}
+
+#[test]
+fn massprop_gives_a_tilted_circle_through_the_ucs_origin_a_3d_centroid() {
+    let (mut app, i) = app(world_ucs());
+    let circle = Circle {
+        radius: 1.0,
+        normal: Vector3::new(1.0, 0.0, 0.0),
+        ..Default::default()
+    };
+    let circle = app.tabs[i].scene.add_entity(EntityType::Circle(circle));
+    let output = massprop(&mut app, i, circle);
+    assert!(output.contains("Centroid=(0\",0\",0\")"), "{output}");
+}
+
+#[test]
+fn massprop_gives_a_line_a_3d_centroid_only_off_the_ucs_xy_plane() {
+    let (mut app, i) = app(world_ucs());
+    let flat = app.tabs[i]
+        .scene
+        .add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(4.0, 0.0, 0.0),
+        )));
+    let output = massprop(&mut app, i, flat);
+    assert!(output.contains("Centroid=(2\",0\")"), "{output}");
+
+    let rising = app.tabs[i]
+        .scene
+        .add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(4.0, 0.0, 2.0),
+        )));
+    let output = massprop(&mut app, i, rising);
+    assert!(output.contains("Centroid=(2\",0\",1\")"), "{output}");
+}
+
+/// Rounding noise in Z does not lift an object out of the XY plane: the
+/// tolerance grows with the coordinates (survey drawings) and stays above zero
+/// at the origin.
+#[test]
+fn massprop_keeps_a_2d_centroid_through_rounding_noise() {
+    let (mut app, i) = app(world_ucs());
+    let far = Circle {
+        center: Vector3::new(500_000.0, 4_000_000.0, 1e-8),
+        radius: 1.0,
+        ..Default::default()
+    };
+    let far = app.tabs[i].scene.add_entity(EntityType::Circle(far));
+    let output = massprop(&mut app, i, far);
+    assert!(
+        output.contains("Centroid=(41666'-8\",333333'-4\")"),
+        "{output}"
+    );
+
+    let near = app.tabs[i]
+        .scene
+        .add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 1e-12),
+            Vector3::new(4.0, 0.0, 0.0),
+        )));
+    let output = massprop(&mut app, i, near);
+    assert!(output.contains("Centroid=(2\",0\")"), "{output}");
+}
+
+/// A region with only display wires has no plane to read: its centroid decides.
+#[test]
+fn massprop_gives_a_region_with_only_wires_a_2d_centroid_at_z_0() {
+    let (mut app, i) = app(world_ucs());
+    let mut wire = document::entities::Wire::new();
+    wire.points = vec![
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(2.0, 0.0, 0.0),
+        Vector3::new(4.0, 0.0, 0.0),
+    ];
+    let mut region = document::entities::Region::new();
+    region.wires.push(wire);
+    let region = app.tabs[i].scene.add_entity(EntityType::Region(region));
+    let output = massprop(&mut app, i, region);
+    assert!(output.contains("Centroid=(2\",0\")"), "{output}");
 }

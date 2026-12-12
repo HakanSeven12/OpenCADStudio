@@ -64,6 +64,8 @@ mod layer_variable_tests;
 #[cfg(test)]
 mod list_units_tests;
 #[cfg(test)]
+mod massprop_units_tests;
+#[cfg(test)]
 mod named_selection_reveal_tests;
 #[cfg(test)]
 mod named_selection_unhide_tests;

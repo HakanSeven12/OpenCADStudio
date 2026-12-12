@@ -46,6 +46,8 @@ mod length_text_tests;
 pub mod light;
 pub mod line;
 pub mod lwpolyline;
+#[cfg(test)]
+mod mass_props_z_tests;
 pub mod match_props;
 pub mod mesh;
 pub mod mesh_edit;

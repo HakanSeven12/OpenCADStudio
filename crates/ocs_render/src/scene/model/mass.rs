@@ -272,3 +272,120 @@ fn principal_axes(mut matrix: [[f64; 3]; 3]) -> ([f64; 3], [f64; 9]) {
     };
     (moments, directions)
 }
+
+#[cfg(test)]
+mod in_frame_tests {
+    use super::MassProperties;
+    use glam::DVec3;
+    use ocs_model::entities::transform::WorkingPlane;
+
+    /// A box from `min` to `max` as a closed mesh wound outward.
+    fn box_mesh(
+        corner: impl Fn([f64; 3]) -> [f64; 3],
+        min: [f64; 3],
+        max: [f64; 3],
+    ) -> MassProperties {
+        let positions: Vec<[f64; 3]> = (0..8)
+            .map(|k| {
+                corner([0, 1, 2].map(|axis| {
+                    if k >> axis & 1 == 1 {
+                        max[axis]
+                    } else {
+                        min[axis]
+                    }
+                }))
+            })
+            .collect();
+        let triangles = [
+            [0, 2, 1],
+            [1, 2, 3],
+            [4, 5, 6],
+            [5, 7, 6],
+            [0, 1, 4],
+            [1, 5, 4],
+            [2, 6, 3],
+            [3, 6, 7],
+            [0, 4, 2],
+            [2, 4, 6],
+            [1, 3, 5],
+            [3, 7, 5],
+        ];
+        MassProperties::of_mesh(&positions, &triangles).expect("a closed box")
+    }
+
+    fn close(a: [f64; 3], b: [f64; 3]) -> bool {
+        a.iter()
+            .zip(b)
+            .all(|(x, y)| (x - y).abs() < 1e-9 * (1.0 + y.abs()))
+    }
+
+    #[test]
+    fn a_body_measured_in_a_turned_frame_matches_the_body_drawn_in_that_frame() {
+        let x = DVec3::new(1.0, 2.0, 2.0).normalize();
+        let y = DVec3::new(2.0, 1.0, -2.0).normalize();
+        let plane = WorkingPlane {
+            origin: DVec3::new(5.0, -3.0, 7.0),
+            x,
+            y,
+            z: x.cross(y),
+        };
+        let (min, max) = ([1.0, 2.0, -1.0], [4.0, 3.0, 5.0]);
+        let world = box_mesh(|p| p, min, max);
+        let expected = box_mesh(
+            |p| plane.to_local(DVec3::from_array(p)).to_array(),
+            min,
+            max,
+        );
+
+        let measured = world.in_frame(plane);
+        assert!((measured.volume - expected.volume).abs() < 1e-9);
+        assert!(
+            close(measured.centroid, expected.centroid),
+            "{measured:?}\n{expected:?}"
+        );
+        assert!(
+            close(measured.moment_of_inertia, expected.moment_of_inertia),
+            "{measured:?}\n{expected:?}"
+        );
+        assert!(
+            close(measured.product_of_inertia, expected.product_of_inertia),
+            "{measured:?}\n{expected:?}"
+        );
+        assert!(
+            close(measured.radii_of_gyration, expected.radii_of_gyration),
+            "{measured:?}\n{expected:?}"
+        );
+        assert!(
+            close(measured.principal_moments, expected.principal_moments),
+            "{measured:?}\n{expected:?}"
+        );
+        // Each principal direction is the expected one, or its negative.
+        for k in 0..3 {
+            let [a, b] = [measured, expected]
+                .map(|p| DVec3::from_slice(&p.principal_directions[3 * k..3 * k + 3]));
+            assert!(
+                (a.dot(b).abs() - 1.0).abs() < 1e-9,
+                "direction {k}: {a} against {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_world_frame_changes_nothing() {
+        let world = box_mesh(|p| p, [1.0, 2.0, -1.0], [4.0, 3.0, 5.0]);
+        let measured = world.in_frame(WorkingPlane::default());
+        assert!(close(measured.centroid, world.centroid));
+        assert!(close(measured.moment_of_inertia, world.moment_of_inertia));
+        assert!(close(measured.product_of_inertia, world.product_of_inertia));
+    }
+
+    #[test]
+    fn a_body_with_no_volume_keeps_radii_of_zero() {
+        let empty = MassProperties {
+            centroid: [1.0, 2.0, 3.0],
+            ..MassProperties::default()
+        };
+        let measured = empty.in_frame(WorkingPlane::default());
+        assert_eq!(measured.radii_of_gyration, [0.0; 3]);
+    }
+}

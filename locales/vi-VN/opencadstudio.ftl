@@ -1943,6 +1943,7 @@ common =
     .visual-effect-settings = Cài đặt Hiệu ứng Hình ảnh
     .applications = Ứng dụng
     .installed-plugins-and-their-sources = Plugin đã cài đặt và nguồn của chúng
+    .check-for-updates-at-startup = Kiểm tra cập nhật khi khởi động
     .plugins-2 = Plugin…
     .keyboard-shortcuts-2 = Phím tắt
     .keyboard-shortcuts-3 = Phím tắt…

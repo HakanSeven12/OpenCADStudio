@@ -1954,6 +1954,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = التطبيقات
     .installed-plugins-and-their-sources = الإضافات المثبتة ومصادرها
+    .check-for-updates-at-startup = البحث عن تحديثات عند بدء التشغيل
     .plugins-2 = الإضافات…
     .keyboard-shortcuts-2 = اختصارات لوحة المفاتيح
     .keyboard-shortcuts-3 = اختصارات لوحة المفاتيح…

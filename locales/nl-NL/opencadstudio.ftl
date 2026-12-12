@@ -1940,6 +1940,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Toepassingen
     .installed-plugins-and-their-sources = Geïnstalleerde plug-ins en hun bronnen
+    .check-for-updates-at-startup = Bij het opstarten op updates controleren
     .plugins-2 = Plug-ins…
     .keyboard-shortcuts-2 = Sneltoetsen
     .keyboard-shortcuts-3 = Sneltoetsen…

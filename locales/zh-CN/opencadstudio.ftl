@@ -1923,6 +1923,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = 应用程序
     .installed-plugins-and-their-sources = 已安装的插件及其来源
+    .check-for-updates-at-startup = 启动时检查更新
     .plugins-2 = 插件…
     .keyboard-shortcuts-2 = 键盘快捷键
     .keyboard-shortcuts-3 = 键盘快捷键…

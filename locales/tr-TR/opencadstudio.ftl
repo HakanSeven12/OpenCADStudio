@@ -1916,6 +1916,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Uygulamalar
     .installed-plugins-and-their-sources = Yüklü eklentiler ve kaynakları
+    .check-for-updates-at-startup = Başlangıçta güncellemeleri denetle
     .plugins-2 = Eklentiler…
     .keyboard-shortcuts-2 = Klavye kısayolları
     .keyboard-shortcuts-3 = Klavye kısayolları…

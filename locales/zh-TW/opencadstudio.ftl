@@ -1941,6 +1941,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = 應用程式
     .installed-plugins-and-their-sources = 已安裝的外掛程式及其來源
+    .check-for-updates-at-startup = 啟動時檢查更新
     .plugins-2 = 外掛程式…
     .keyboard-shortcuts-2 = 鍵盤快速鍵
     .keyboard-shortcuts-3 = 鍵盤快速鍵…

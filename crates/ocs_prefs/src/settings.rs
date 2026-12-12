@@ -575,6 +575,10 @@ pub struct UserSettings {
     /// when a drawing opens (see `crate::io::font_repo`).
     #[serde(default = "default_check_missing_fonts")]
     pub check_missing_fonts: bool,
+    /// Look for a newer release each time the program starts (#4739); off,
+    /// Help › Check for Updates still asks on demand.
+    #[serde(default = "default_true")]
+    pub check_updates_at_startup: bool,
     /// The application menu under the logo lists the recent drawings.
     #[serde(default = "default_true")]
     pub app_menu_recent: bool,
@@ -1111,6 +1115,7 @@ impl Default for UserSettings {
             otrack: false,
             default_assoc_prompted: false,
             check_missing_fonts: true,
+            check_updates_at_startup: true,
             app_menu_recent: true,
             start_recent: true,
             start_recent_centre: false,
@@ -1571,6 +1576,7 @@ impl UserSettings {
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
+            M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
             M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
             M::StartRecentChanged(on) => self.start_recent = on,
             M::StartRecentCentreChanged(on) => self.start_recent_centre = on,

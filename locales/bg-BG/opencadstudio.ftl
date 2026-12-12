@@ -1941,6 +1941,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Приложения
     .installed-plugins-and-their-sources = Инсталирани добавки и техните източници
+    .check-for-updates-at-startup = Проверка за актуализации при стартиране
     .plugins-2 = Добавки…
     .keyboard-shortcuts-2 = Клавишни комбинации
     .keyboard-shortcuts-3 = Клавишни комбинации…

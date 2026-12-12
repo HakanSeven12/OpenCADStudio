@@ -1932,6 +1932,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = アプリケーション
     .installed-plugins-and-their-sources = インストール済みプラグインとその提供元
+    .check-for-updates-at-startup = 起動時に更新を確認
     .plugins-2 = プラグイン…
     .keyboard-shortcuts-2 = キーボード ショートカット
     .keyboard-shortcuts-3 = キーボード ショートカット…

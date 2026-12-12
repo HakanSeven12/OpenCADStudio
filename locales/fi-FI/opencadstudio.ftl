@@ -1941,6 +1941,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Sovellukset
     .installed-plugins-and-their-sources = Asennetut laajennukset ja niiden lähteet
+    .check-for-updates-at-startup = Tarkista päivitykset käynnistyksen yhteydessä
     .plugins-2 = Laajennukset…
     .keyboard-shortcuts-2 = Pikanäppäimet
     .keyboard-shortcuts-3 = Pikanäppäimet…

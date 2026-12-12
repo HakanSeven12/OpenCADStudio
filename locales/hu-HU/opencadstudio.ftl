@@ -1940,6 +1940,7 @@ common =
     .visual-effect-settings = Vizuális hatások beállításai
     .applications = Alkalmazások
     .installed-plugins-and-their-sources = Telepített bővítmények és forrásaik
+    .check-for-updates-at-startup = Frissítések keresése indításkor
     .plugins-2 = Bővítmények…
     .keyboard-shortcuts-2 = Billentyűparancsok
     .keyboard-shortcuts-3 = Billentyűparancsok…

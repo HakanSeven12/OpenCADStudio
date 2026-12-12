@@ -1946,6 +1946,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Aplikace
     .installed-plugins-and-their-sources = Nainstalované zásuvné moduly a jejich zdroje
+    .check-for-updates-at-startup = Kontrolovat aktualizace při spuštění
     .plugins-2 = Zásuvné moduly…
     .keyboard-shortcuts-2 = Klávesové zkratky
     .keyboard-shortcuts-3 = Klávesové zkratky…

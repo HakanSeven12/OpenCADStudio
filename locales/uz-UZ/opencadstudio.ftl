@@ -1929,6 +1929,7 @@ common =
     .visual-effect-settings = Vizual effekt sozlamalari
     .applications = Dasturlar
     .installed-plugins-and-their-sources = Örnatilgan plaginlar va ularning manbalari
+    .check-for-updates-at-startup = Ishga tushganda yangilanishlarni tekshirish
     .plugins-2 = Plaginlar…
     .keyboard-shortcuts-2 = Klaviatura yorliqlari
     .keyboard-shortcuts-3 = Klaviatura yorliqlari…

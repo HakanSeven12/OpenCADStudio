@@ -1945,6 +1945,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Приложения
     .installed-plugins-and-their-sources = Установленные плагины и их источники
+    .check-for-updates-at-startup = Проверять обновления при запуске
     .plugins-2 = Плагины…
     .keyboard-shortcuts-2 = Сочетания клавиш
     .keyboard-shortcuts-3 = Сочетания клавиш…

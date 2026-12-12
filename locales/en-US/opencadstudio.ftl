@@ -1929,6 +1929,7 @@ common =
     .visual-effect-settings = Visual Effect Settings
     .applications = Applications
     .installed-plugins-and-their-sources = Installed plugins and their sources
+    .check-for-updates-at-startup = Check for updates at startup
     .plugins-2 = Plugins…
     .keyboard-shortcuts-2 = Keyboard shortcuts
     .keyboard-shortcuts-3 = Keyboard Shortcuts…

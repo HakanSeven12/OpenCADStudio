@@ -7303,6 +7303,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Visual Effect Settings" => Some(("common", "visual-effect-settings")),
         "Applications" => Some(("common", "applications")),
         "Installed plugins and their sources" => Some(("common", "installed-plugins-and-their-sources")),
+        "Check for updates at startup" => Some(("common", "check-for-updates-at-startup")),
         "Plugins…" => Some(("common", "plugins-2")),
         "Keyboard shortcuts" => Some(("common", "keyboard-shortcuts-2")),
         "Keyboard Shortcuts…" => Some(("common", "keyboard-shortcuts-3")),

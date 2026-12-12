@@ -1947,6 +1947,7 @@ common =
     .visual-effect-settings = ການຕັ້ງຄ່າເອັບເຟັກພາບ
     .applications = ແອັບພລິເຄຊັນ
     .installed-plugins-and-their-sources = ປລັກອິນທີ່ຕິດຕັ້ງ ແລະ ແຫຼ່ງທີ່ມາ
+    .check-for-updates-at-startup = ກວດຫາການອັບເດດເມື່ອເລີ່ມໂປຣແກຣມ
     .plugins-2 = ປລັກອິນ…
     .keyboard-shortcuts-2 = ປຸ່ມລັດແປ້ນພິມ
     .keyboard-shortcuts-3 = ປຸ່ມລັດແປ້ນພິມ…

@@ -1943,6 +1943,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = Εφαρμογές
     .installed-plugins-and-their-sources = Εγκατεστημένα πρόσθετα και οι πηγές τους
+    .check-for-updates-at-startup = Έλεγχος για ενημερώσεις κατά την εκκίνηση
     .plugins-2 = Πρόσθετα…
     .keyboard-shortcuts-2 = Συντομεύσεις πληκτρολογίου
     .keyboard-shortcuts-3 = Συντομεύσεις πληκτρολογίου…

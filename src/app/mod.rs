@@ -4194,7 +4194,7 @@ impl OpenCADStudio {
         s.windows.main_window = Some(id);
         tool_windows::set_main_window(id);
         let open_main = open_task.map(|_| Message::Noop);
-        let check_update = if crate::config::managed() {
+        let check_update = if crate::config::managed() || !s.prefs.check_updates_at_startup {
             Task::none()
         } else {
             Task::perform(

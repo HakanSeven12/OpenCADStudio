@@ -63,6 +63,7 @@ pub struct AppPrefs {
     pub backup_on_save: bool,
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
+    pub check_updates_at_startup: bool,
     /// The application menu lists the recent drawings.
     pub app_menu_recent: bool,
     /// The Start page shows the Recent Documents panel.
@@ -442,6 +443,12 @@ pub fn view_window<'a>(
                         ),
                     )
                     .desc(crate::t!("Installed plugins and their sources")),
+                    Setting::new(
+                        crate::t!("Check for updates at startup"),
+                        switch(prefs.check_updates_at_startup).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::CheckUpdatesAtStartupChanged(v0))
+                        }),
+                    ),
                     Setting::new(
                         crate::t!("Customize User Interface"),
                         row_button(
@@ -2526,6 +2533,8 @@ pub enum OptionsMsg {
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),
+    /// Look for a newer release each time the program starts.
+    CheckUpdatesAtStartupChanged(bool),
     AppMenuRecentChanged(bool),
     StartRecentChanged(bool),
     StartRecentCentreChanged(bool),

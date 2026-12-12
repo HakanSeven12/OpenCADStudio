@@ -36,6 +36,8 @@ Whatever format is set, you can type values in it: `5'-6 1/2"` in architectural 
 
 `INSUNITS` labels what one drawing unit measures. Nothing moves when you change it. Its job is to tell other drawings how to read this one: when a block, drawing or reference is inserted, its units and the target's units decide the scale, so a detail drawn in millimetres lands at the right size in a plan drawn in metres.
 
+A side with no units (Unitless) is not converted. To give it units, set [`INSUNITSDEFSOURCE`](INSUNITSDEFSOURCE-System-Variable) for inserted content and [`INSUNITSDEFTARGET`](INSUNITSDEFTARGET-System-Variable) for the current drawing, or **Options** › **User Preferences** › **Insertion scale**. Both are 0 by default, so a unitless block keeps its size.
+
 ## Converting a drawing
 
 `DWGUNITS` converts the drawing to another unit: it changes the unit label **and** scales the geometry, so a drawing in inches becomes the same drawing in millimetres. Use it when you really want the numbers to change.

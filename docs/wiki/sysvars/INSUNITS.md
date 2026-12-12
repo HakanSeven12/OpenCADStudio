@@ -3,7 +3,7 @@ summary: Sets the drawing units, used to scale blocks and drawings inserted from
 type: Integer
 saved: Drawing
 default: 6 (Meters) for a new drawing; 0 (Unitless) for a file that does not store it
-related: UNITS, DWGUNITS, LUNITS, CANNOSCALE
+related: UNITS, DWGUNITS, LUNITS, CANNOSCALE, INSUNITSDEFSOURCE, INSUNITSDEFTARGET
 ---
 
 ## Values
@@ -36,6 +36,6 @@ related: UNITS, DWGUNITS, LUNITS, CANNOSCALE
 | 24 | US survey miles |
 
 ## Notes
-- When you insert a block or drawing, it is scaled by the ratio of its units to this drawing's units. No scaling happens when either side is unitless.
+- When you insert a block or drawing, it is scaled by the ratio of its units to this drawing's units. No scaling happens when either side is unitless, unless [`INSUNITSDEFSOURCE`](INSUNITSDEFSOURCE-System-Variable) or [`INSUNITSDEFTARGET`](INSUNITSDEFTARGET-System-Variable) gives that side units.
 - The units also choose between metric and imperial scale lists, and they affect the annotation scale.
 - Setting this variable does not rescale existing objects. Use [`DWGUNITS`](DWGUNITS-Command) to convert the drawing.

@@ -879,12 +879,6 @@ fn eval_defun_q(cdr: &Value, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispEr
         return Err(LispError::Syntax("Invalid defun-q body".into()));
     }
     parse_param_list(&rest.car)?;
-    if name.as_str().starts_with("C:") {
-        let cmd_name = &name.as_str()[2..];
-        if let Some(hook) = env.borrow().root_command_hook() {
-            hook(cmd_name);
-        }
-    }
     Env::setq(env, name, c.cdr.clone());
     Ok(Value::Sym(name))
 }

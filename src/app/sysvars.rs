@@ -1193,6 +1193,7 @@ fn setvar_selectioneffectcolor(
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.selection_highlight_color = color;
+                    app.theme.model_space.selection_highlight_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("SELECTIONEFFECTCOLOR = {color}"), true))
                 }
@@ -1507,6 +1508,7 @@ fn setvar_gripcolor(
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.grip_color = color;
+                    app.theme.model_space.grip_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPCOLOR = {color}"), true))
                 }
@@ -1533,6 +1535,7 @@ fn setvar_griphot(
             match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.grip_hot = color;
+                    app.theme.model_space.grip_hot_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOT = {color}"), true))
                 }
@@ -1558,6 +1561,7 @@ fn setvar_griphover(
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.grip_hover = color;
+                    app.theme.model_space.grip_hover_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOVER = {color}"), true))
                 }

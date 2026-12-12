@@ -2875,6 +2875,54 @@ mod tests {
     }
 
     #[test]
+    fn highlight_and_grip_colours_take_a_true_colour_or_an_index() {
+        use crate::app::UiColor;
+        let mut app = fresh_app();
+        // A true colour from the Select Color panel is kept as RGB.
+        assert!(app.set_highlight_color(
+            UiColor::GripHot,
+            document::types::Color::Rgb { r: 10, g: 20, b: 30 }
+        ));
+        assert_eq!(app.theme.model_space.grip_hot_rgb, Some([10, 20, 30]));
+        assert_eq!(app.theme.model_space.grip_hot, 0);
+        // The system variable sets an index and drops the true colour.
+        let _ = app.run_command_line("GRIPHOT 3");
+        assert_eq!(app.theme.model_space.grip_hot, 3);
+        assert_eq!(app.theme.model_space.grip_hot_rgb, None);
+        // An index picked in the panel stays an index.
+        assert!(app.set_highlight_color(
+            UiColor::SelectionHighlight,
+            document::types::Color::Index(30)
+        ));
+        assert_eq!(app.theme.model_space.selection_highlight_color, 30);
+        assert_eq!(app.theme.model_space.selection_highlight_rgb, None);
+        assert!(app.set_highlight_color(
+            UiColor::HoverHighlight,
+            document::types::Color::Rgb { r: 0, g: 255, b: 128 }
+        ));
+        assert_eq!(app.theme.model_space.resolve_hover_rgb(), Some((0, 255, 128)));
+        // The quick list sets an index and drops the true colour.
+        let _ = app.update(crate::app::Message::Selection(
+            crate::ui::messages::SelectionMsg::HoverColorChanged(2),
+        ));
+        assert_eq!(app.theme.model_space.hover_highlight_rgb, None);
+        // Restore Defaults clears them all.
+        let _ = app.set_highlight_color(
+            UiColor::Grip,
+            document::types::Color::Rgb { r: 1, g: 1, b: 1 },
+        );
+        let _ = app.update(crate::app::Message::Options(
+            crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults,
+        ));
+        assert_eq!(app.theme.model_space.grip_rgb, None);
+        // Not a highlight colour: left to the interface colour path.
+        assert!(!app.set_highlight_color(
+            UiColor::Crosshair,
+            document::types::Color::Index(1)
+        ));
+    }
+
+    #[test]
     fn bare_commandlinefadetime_stays_active_until_value_or_cancel() {
         let mut app = fresh_app();
         let _ = app.run_command_line("COMMANDLINEFADETIME");

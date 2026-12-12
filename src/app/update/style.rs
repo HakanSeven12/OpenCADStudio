@@ -934,6 +934,40 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// Store a colour picked for a highlight or grip: an index colour as its
+    /// ACI number (what the system variables read back), any other as a true
+    /// colour. `false` when `target` is not one of these.
+    pub(crate) fn set_highlight_color(
+        &mut self,
+        target: crate::app::UiColor,
+        color: document::types::Color,
+    ) -> bool {
+        use crate::app::UiColor;
+        let (aci, rgb) = match color {
+            document::types::Color::Index(index @ 1..=255) => (index, None),
+            other => match crate::ui::color_select::math::color_rgb(other) {
+                Some((r, g, b)) => (0, Some([r, g, b])),
+                None => return true,
+            },
+        };
+        let ms = &mut self.theme.model_space;
+        let (aci_field, rgb_field) = match target {
+            UiColor::SelectionHighlight => {
+                (&mut ms.selection_highlight_color, &mut ms.selection_highlight_rgb)
+            }
+            UiColor::HoverHighlight => (&mut ms.hover_highlight_color, &mut ms.hover_highlight_rgb),
+            UiColor::Grip => (&mut ms.grip_color, &mut ms.grip_rgb),
+            UiColor::GripHot => (&mut ms.grip_hot, &mut ms.grip_hot_rgb),
+            UiColor::GripHover => (&mut ms.grip_hover, &mut ms.grip_hover_rgb),
+            _ => return false,
+        };
+        *aci_field = aci;
+        *rgb_field = rgb;
+        self.sync_model_space_theme(false);
+        self.persist_settings_if_changed();
+        true
+    }
+
     pub(super) fn on_color_window_pick(
         &mut self,
         color: document::types::Color,
@@ -945,6 +979,9 @@ impl OpenCADStudio {
             .map(|picker| picker.target.clone())
         {
             self.colors.color_picker = None;
+            if self.set_highlight_color(target, color) {
+                return Task::none();
+            }
             let Some((r, g, b)) = crate::ui::color_select::math::color_rgb(color) else {
                 return Task::none();
             };
@@ -963,6 +1000,12 @@ impl OpenCADStudio {
                 UiColor::Crosshair => Message::Options(OptionsMsg::CrosshairColorChanged(hex)),
                 UiColor::SnapMarker => Message::Snap(SnapMsg::MarkerColorChanged(hex)),
                 UiColor::CommandText => Message::Options(OptionsMsg::CommandTextColorChanged(hex)),
+                // Handled by set_highlight_color above.
+                UiColor::SelectionHighlight
+                | UiColor::HoverHighlight
+                | UiColor::Grip
+                | UiColor::GripHot
+                | UiColor::GripHover => return Task::none(),
             });
         }
         if matches!(

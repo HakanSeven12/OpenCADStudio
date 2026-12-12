@@ -268,6 +268,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::CommandDescriptionsChanged(on) => {
+                self.prefs.command_descriptions = on;
+                self.command_line.set_show_descriptions(on);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ClipromptLinesChanged(lines) => {
                 let lines = crate::app::settings::clamp_clipromptlines(lines);
                 self.prefs.cliprompt_lines = lines;

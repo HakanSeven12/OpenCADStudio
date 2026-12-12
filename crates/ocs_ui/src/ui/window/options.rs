@@ -84,6 +84,8 @@ pub struct AppPrefs {
     pub commandline_fade_ms: i32,
     /// AUTOCOMPLETEMODE: typing lists the matching command names.
     pub autocomplete: bool,
+    /// CMDDESCRIPTIONS: the list shows each command's description.
+    pub command_descriptions: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
     pub command_line_opacity: u8,
     /// Command line font family ("" = interface font) and size in pixels.
@@ -1019,6 +1021,16 @@ pub fn view_window<'a>(
                     .var("AUTOCOMPLETEMODE")
                     .desc(crate::t!(
                         "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)."
+                    )),
+                    Setting::new(
+                        crate::t!("Show command descriptions"),
+                        switch(prefs.command_descriptions).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::CommandDescriptionsChanged(v0))
+                        }),
+                    )
+                    .var("CMDDESCRIPTIONS")
+                    .desc(crate::t!(
+                        "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)."
                     )),
                     Setting::new(
                         crate::t!("History fade time"),
@@ -2496,6 +2508,7 @@ pub enum OptionsMsg {
     DoubleClickBlockAtteditChanged(bool),
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
+    CommandDescriptionsChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.

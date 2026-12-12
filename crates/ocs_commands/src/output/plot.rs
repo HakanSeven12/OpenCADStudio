@@ -686,7 +686,7 @@ mod tests {
         }
         // A wire that is not a circle or arc keeps its chords.
         let mut polygon = arc_wire(std::f64::consts::TAU, 6);
-        polygon.tangent_geoms.clear();
+        polygon.clear_tangent_geometry();
         assert!(super::wire_arc_beziers(&polygon, 1.0).is_none());
     }
 

@@ -1196,11 +1196,14 @@ impl OpenCADStudio {
                     let shared = kind == ModalKind::MTextDialog
                         || kind == ModalKind::PluginDialog
                         || kind.fixed_size();
-                    WindowPlacement {
-                        w: if shared { natural_w } else { placement.w.max(natural_w) },
-                        h: if shared { natural_h } else { placement.h.max(natural_h) },
-                        ..placement
-                    }
+                    let (w, h) = if shared {
+                        (natural_w, natural_h)
+                    } else if fills_its_window(kind) {
+                        (placement.w, placement.h)
+                    } else {
+                        (placement.w.max(natural_w), placement.h.max(natural_h))
+                    };
+                    WindowPlacement { w, h, ..placement }
                 })
                 // A remembered size as big as the main window or bigger
                 // shrinks to just inside it instead of being dropped, which
@@ -1218,7 +1221,12 @@ impl OpenCADStudio {
                     let resize = if kind.fixed_size() { Vector::ZERO } else { resize };
                     let w = natural_w + resize.x;
                     let h = natural_h + resize.y;
-                    let (w, h) = if fits(w, h) {
+                    let (w, h) = if fills_its_window(kind) && known {
+                        // Laid out to fill whatever it gets: no bigger than
+                        // most of the main window, so its frame and the
+                        // taskbar leave it whole on a small screen (#4766).
+                        (w.min(main_w * 0.85), h.min(main_h * 0.85))
+                    } else if fits(w, h) {
                         (w, h)
                     } else {
                         let cap = |v: f32, main: f32| if v < main { v } else { main * 0.8 };
@@ -1524,6 +1532,14 @@ const WINDOW_PAD: f32 = 10.0;
 /// Room a dialog's window gets past its measured content.
 #[cfg(not(target_arch = "wasm32"))]
 const WINDOW_SLACK: f32 = 8.0;
+
+/// A dialog whose page fills whatever window it gets (its lists scroll, its
+/// footer stays whole when narrow): its window keeps the size the user left
+/// it at, even below the size it measures at (#4766).
+#[cfg(not(target_arch = "wasm32"))]
+fn fills_its_window(kind: ModalKind) -> bool {
+    kind == ModalKind::RibbonCustomize
+}
 
 /// What a dialog's window adds around its content: padding and slack, or
 /// nothing for the dialogs that draw their own edge to edge (Customize User

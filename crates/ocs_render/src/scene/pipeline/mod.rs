@@ -378,7 +378,6 @@ pub struct Pipeline {
     /// The highlight is a halo (SELECTIONEFFECT 1), not the objects drawn
     /// in its colour; set by `upload_halo`.
     halo_glow: std::sync::atomic::AtomicBool,
-    halo_down_pipeline: wgpu::RenderPipeline,
     halo_rows_pipeline: wgpu::RenderPipeline,
     halo_bake_pipeline: wgpu::RenderPipeline,
     blit_bind_group_layout: wgpu::BindGroupLayout,
@@ -3233,6 +3232,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// halo, and the extra width adds to the halo width up to 14 px.
     /// Without `glow` (SELECTIONEFFECT 0) the highlighted objects are drawn
     /// in their highlight colour at that opacity instead, with no halo.
+    /// `backdrop` is the plain colour the frame is cleared to: the halo stays
+    /// behind whatever else the frame draws there. None (a background image,
+    /// a clipped or transparent viewport) lays the halo over everything.
     pub fn upload_halo(
         &self,
         queue: &wgpu::Queue,
@@ -3240,6 +3242,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         widen: f32,
         halo: f32,
         glow: bool,
+        backdrop: Option<[f32; 3]>,
     ) {
         let opacity = opacity.clamp(0.1, 1.0);
         let (strength, recolour) = if glow { (0.85 * opacity, 0.0) } else { (0.0, opacity) };
@@ -3249,6 +3252,13 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             &self.blit_uniform_buffer,
             16,
             bytemuck::cast_slice(&[strength, reach, recolour, 0.0f32]),
+        );
+        let [r, g, b] = backdrop.unwrap_or([0.0; 3]);
+        let known = if backdrop.is_some() { 1.0 } else { 0.0 };
+        queue.write_buffer(
+            &self.blit_uniform_buffer,
+            32,
+            bytemuck::cast_slice(&[r, g, b, known]),
         );
     }
 
@@ -4609,8 +4619,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 Some(&targets.mask),
             );
             let passes = [
-                ("halo_down.render_pass", &targets.down, &self.halo_down_pipeline, &targets.mask_input),
-                ("halo_rows.render_pass", &targets.rows, &self.halo_rows_pipeline, &targets.down_input),
+                ("halo_rows.render_pass", &targets.rows, &self.halo_rows_pipeline, &targets.mask_input),
                 ("halo_bake.render_pass", &targets.halo, &self.halo_bake_pipeline, &targets.rows_input),
             ];
             for (label, view, pipeline, input) in passes {
@@ -5045,18 +5054,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 create_resolve_texture(device, size, format)
                     .create_view(&wgpu::TextureViewDescriptor::default())
             };
-            let half = Size::new(self.alloc_size.width.div_ceil(2), self.alloc_size.height.div_ceil(2));
             let mask = view(self.alloc_size, self.surface_format);
-            let down = view(half, self.surface_format);
-            let rows = view(half, HALO_FORMAT);
-            let halo = view(half, HALO_FORMAT);
+            let rows = view(self.alloc_size, HALO_FORMAT);
+            let halo = view(self.alloc_size, HALO_FORMAT);
             self.wire_highlight_target = Some(HaloTargets {
                 mask_input: self.resolve_blit_bind_group(device, &mask),
-                down_input: self.resolve_blit_bind_group(device, &down),
                 rows_input: self.resolve_blit_bind_group(device, &rows),
                 glow_input: self.glow_bind_group(device, &halo, &mask),
                 mask,
-                down,
                 rows,
                 halo,
             });
@@ -5089,6 +5094,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(mask),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.resolve_view),
                 },
             ],
         })
@@ -5479,7 +5488,7 @@ impl Pipeline {
             + counter.texture(self.msaa_view.texture())
             + counter.texture(self.resolve_view.texture())
             + self.wire_highlight_target.as_ref().map_or(0, |targets| {
-                [&targets.mask, &targets.down, &targets.rows, &targets.halo]
+                [&targets.mask, &targets.rows, &targets.halo]
                     .into_iter()
                     .map(|view| counter.texture(view.texture()))
                     .sum::<u64>()
@@ -5920,21 +5929,18 @@ fn create_depth_texture(device: &wgpu::Device, size: Size<u32>) -> wgpu::Texture
     })
 }
 
-/// The half-size row-distance buffer and finished halo.
+/// The row-distance buffer and finished halo.
 const HALO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The highlight overlay (`mask`, the highlighted objects in their
-/// highlight colour) and the half-size textures the halo is found in: the
-/// mask halved (`down`), the nearest highlight per row (`rows`) and the
-/// halo itself (`halo`). Each `_input` bind group lets the next pass read
-/// its texture; `glow_input` gives the composite the halo and the mask.
+/// highlight colour) and the full-size textures the halo is found in: the
+/// nearest highlight per row (`rows`) and the halo itself (`halo`). Each
+/// `_input` bind group lets the next pass read its texture; `glow_input` gives the composite the halo and the mask.
 struct HaloTargets {
     mask: wgpu::TextureView,
-    down: wgpu::TextureView,
     rows: wgpu::TextureView,
     halo: wgpu::TextureView,
     mask_input: wgpu::BindGroup,
-    down_input: wgpu::BindGroup,
     rows_input: wgpu::BindGroup,
     glow_input: wgpu::BindGroup,
 }

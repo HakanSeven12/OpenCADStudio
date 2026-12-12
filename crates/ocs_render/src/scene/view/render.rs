@@ -971,12 +971,21 @@ impl Primitive {
                 .viewcube
                 .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
             inner.upload_blit_uv(queue, placement.uv_offset, placement.uv_scale);
+            // The halo stays behind other objects only where the frame is
+            // cleared to a known plain colour.
+            let plain = vp.background_image.is_none()
+                && vp.environment_image.is_none()
+                && vp.clip_boundary_ndc.is_empty()
+                && !inner.skip_background
+                && self.bg_color[3] >= 1.0;
+            let [r, g, b, _] = self.bg_color;
             inner.upload_halo(
                 queue,
                 self.selection_color[3],
                 self.selection_widen,
                 self.selection_halo,
                 self.selection_glow,
+                plain.then_some([r, g, b]),
             );
             inner.upload_background_images(
                 device,

@@ -2028,6 +2028,7 @@ impl Pipeline {
                 blit_entries[1],
                 blit_entries[2],
                 wgpu::BindGroupLayoutEntry { binding: 3, ..blit_entries[0] },
+                wgpu::BindGroupLayoutEntry { binding: 4, ..blit_entries[0] },
             ],
         });
         let glow_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
@@ -2043,7 +2044,7 @@ impl Pipeline {
             device,
             queue,
             "blit.uniform_buffer",
-            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 8.0, 0.0, 0.0],
+            &[0.0f32, 0.0, 1.0, 1.0, 0.85, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
 
@@ -2092,7 +2093,7 @@ impl Pipeline {
             cache: None,
         });
 
-        // The halo is found at half size, and only when the mask changes.
+        // The halo is found at full size, and only when the mask changes.
         let halo_pass = |label: &'static str, entry: &'static str, target: wgpu::TextureFormat| {
             crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -2123,7 +2124,6 @@ impl Pipeline {
                 cache: None,
             })
         };
-        let halo_down_pipeline = halo_pass("halo_down.pipeline", "fs_halo_down", format);
         let halo_rows_pipeline =
             halo_pass("halo_rows.pipeline", "fs_halo_rows", super::HALO_FORMAT);
         let halo_bake_pipeline =
@@ -2176,7 +2176,7 @@ impl Pipeline {
             ..Default::default()
         });
 
-        // Filters the half-size halo up to the frame.
+        // Bound with the halo; the composite reads it pixel for pixel.
         let halo_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("halo.sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -2311,7 +2311,6 @@ impl Pipeline {
             blit_pipeline,
             glow_pipeline,
             halo_glow: std::sync::atomic::AtomicBool::new(true),
-            halo_down_pipeline,
             halo_rows_pipeline,
             halo_bake_pipeline,
             blit_bind_group_layout: blit_bgl,

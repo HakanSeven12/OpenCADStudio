@@ -112,17 +112,8 @@ const COLUMNS: [LayerSortCol; 10] = [
     LayerSortCol::Description,
 ];
 
-/// The columns a narrow pallet keeps (#2610, under 420 px): what is changed
-/// most, the rest stays reachable by widening the pallet.
-const NARROW_COLUMNS: [LayerSortCol; 4] = [
-    LayerSortCol::On,
-    LayerSortCol::Freeze,
-    LayerSortCol::Lock,
-    LayerSortCol::Color,
-];
-
 /// The pallet's width band: wide shows labelled toolbar buttons, medium and
-/// narrow icon buttons with tooltips, narrow also only the main columns.
+/// narrow icon buttons with tooltips.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WidthBand {
     Wide,
@@ -142,15 +133,11 @@ impl WidthBand {
     }
 }
 
-/// The columns shown, in order, for the pallet's width.
-fn shown_columns(band: WidthBand) -> Vec<LayerSortCol> {
-    column_layout()
-        .into_iter()
-        .filter(|(col, shown)| {
-            *shown && (band != WidthBand::Narrow || NARROW_COLUMNS.contains(col))
-        })
-        .map(|(col, _)| col)
-        .collect()
+/// The columns shown, in order. A narrow pallet keeps them all and the
+/// table scrolls sideways, so Plot and the rest stay reachable (#4770);
+/// the header's menu hides the ones not wanted.
+fn shown_columns() -> Vec<LayerSortCol> {
+    column_layout().into_iter().filter(|(_, shown)| *shown).map(|(col, _)| col).collect()
 }
 
 thread_local! {
@@ -1348,7 +1335,7 @@ impl LayerPanel {
         let active_vp = active_vp.filter(|h| self.vp_cols.iter().any(|vp| vp.handle == *h));
         let band = WidthBand::of(inner_w);
         let compact = band != WidthBand::Wide;
-        let columns = shown_columns(band);
+        let columns = shown_columns();
         // Delete is off when every selected layer is one that can't go;
         // Set Current is off for the current layer and a frozen one (#2610).
         let can_delete = self
@@ -2800,18 +2787,15 @@ mod column_layout_tests {
 mod width_band_tests {
     use super::*;
 
-    /// #2610: labelled buttons only when wide; the narrow pallet keeps On,
-    /// Freeze, Lock and Color.
+    /// #2610: labelled buttons only when wide. #4770: every shown column
+    /// stays, Plot included, however narrow the pallet.
     #[test]
-    fn width_bands_and_narrow_columns() {
+    fn width_bands_and_columns() {
         assert_eq!(WidthBand::of(900.0), WidthBand::Wide);
         assert_eq!(WidthBand::of(600.0), WidthBand::Medium);
         assert_eq!(WidthBand::of(300.0), WidthBand::Narrow);
-        let narrow = shown_columns(WidthBand::Narrow);
-        assert!(narrow.iter().all(|col| NARROW_COLUMNS.contains(col)));
-        assert!(narrow.contains(&LayerSortCol::On) && narrow.contains(&LayerSortCol::Color));
-        let wide = shown_columns(WidthBand::Wide);
-        assert!(wide.contains(&LayerSortCol::Description) && wide.contains(&LayerSortCol::Objects));
+        let shown = shown_columns();
+        assert!(shown.contains(&LayerSortCol::Plot) && shown.contains(&LayerSortCol::Description));
     }
 }
 

@@ -516,7 +516,11 @@ pub fn create_pipelines(
         create(
             "text.highlight.pipeline",
             Some(false),
-            Some(wgpu::CompareFunction::Always),
+            // Depth-tested like the text itself (same vertices, same depth):
+            // the highlight shows where the text shows. Through-everything
+            // drew the hidden part of a glyph, and its halo edge, over a fill
+            // drawn in front (panel numbers under a string arrow).
+            Some(wgpu::CompareFunction::LessEqual),
         ),
         create_block(
             "block_text.pipeline",
@@ -526,7 +530,11 @@ pub fn create_pipelines(
         create_block(
             "block_text.highlight.pipeline",
             Some(false),
-            Some(wgpu::CompareFunction::Always),
+            // Depth-tested like the text itself (same vertices, same depth):
+            // the highlight shows where the text shows. Through-everything
+            // drew the hidden part of a glyph, and its halo edge, over a fill
+            // drawn in front (panel numbers under a string arrow).
+            Some(wgpu::CompareFunction::LessEqual),
         ),
     )
 }

@@ -48,6 +48,8 @@ pub mod mesh_gpu;
 mod paper_lineweight_tests;
 #[cfg(test)]
 mod selection_halo_tests;
+#[cfg(test)]
+mod text_highlight_depth_tests;
 pub mod point_cloud_gpu;
 pub mod text_gpu;
 pub mod uniforms;

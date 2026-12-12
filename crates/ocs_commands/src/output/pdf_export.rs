@@ -1127,9 +1127,10 @@ pub fn render_pdf_document(
     // One optional-content group per drawing layer, shared by every page.
     let mut layer_ids = std::collections::HashMap::new();
     let mut shadings = GradientShadings::default();
+    let mut tagged = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
         shadings.page = index;
-        append_pdf_page(
+        let page_tags = append_pdf_page(
             &mut doc,
             &mut image_resources,
             &mut text_fonts,
@@ -1140,6 +1141,7 @@ pub fn render_pdf_document(
             &fonts,
         )
         .map_err(|error| format!("Page {}: {error}", index + 1))?;
+        tagged.push(page_tags);
     }
     // Subset and embed the TrueType faces the text was drawn with, now that
     // every page has recorded which glyphs it uses.
@@ -1230,7 +1232,97 @@ pub fn render_pdf_document(
         .filter_map(|(index, page)| Some((index, page.content.destination.clone()?)))
         .collect();
     install_links(&mut lo, annotations, destinations);
+    install_object_data(&mut lo, pages, &tagged);
     Ok(lo)
+}
+
+/// List the data of the tagged block references in the structure tree, as
+/// ISO 32000-1 user properties (14.7.5.4): one `/Figure` element per object
+/// and page, its marked-content ids as kids and its properties as a
+/// `/UserProperties` attribute object. `tagged[page][mcid]` is the index of
+/// the object in that page's `object_data`.
+fn install_object_data(doc: &mut lopdf::Document, pages: &[PdfPageInput], tagged: &[Vec<usize>]) {
+    use lopdf::{Dictionary, Object};
+    if tagged.iter().all(Vec::is_empty) {
+        return;
+    }
+    let page_ids: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    let root_id = doc.new_object_id();
+    let mut kids = Vec::new();
+    let mut parent_tree = Vec::new();
+    let mut key = 0i64;
+    for ((page, tags), &page_id) in pages.iter().zip(tagged).zip(&page_ids) {
+        if tags.is_empty() {
+            continue;
+        }
+        // One element per object; its id for every marked content it owns.
+        let mut elements: std::collections::BTreeMap<usize, (lopdf::ObjectId, Vec<Object>)> =
+            std::collections::BTreeMap::new();
+        let mut by_mcid = Vec::with_capacity(tags.len());
+        for (mcid, &object) in tags.iter().enumerate() {
+            let entry = elements
+                .entry(object)
+                .or_insert_with(|| (doc.new_object_id(), Vec::new()));
+            entry.1.push(Object::Integer(mcid as i64));
+            by_mcid.push(Object::Reference(entry.0));
+        }
+        for (object, (id, mcids)) in elements {
+            let Some(data) = page.content.object_data.get(object) else {
+                continue;
+            };
+            let properties = data
+                .properties
+                .iter()
+                .map(|(name, value)| {
+                    Object::Dictionary(Dictionary::from_iter([
+                        ("N", pdf_text_string(name)),
+                        ("V", pdf_text_string(value)),
+                    ]))
+                })
+                .collect();
+            let attributes = Dictionary::from_iter([
+                ("O", Object::Name(b"UserProperties".to_vec())),
+                ("P", Object::Array(properties)),
+            ]);
+            let element = Dictionary::from_iter([
+                ("Type", Object::Name(b"StructElem".to_vec())),
+                ("S", Object::Name(b"Figure".to_vec())),
+                ("T", pdf_text_string(&data.name)),
+                ("P", Object::Reference(root_id)),
+                ("Pg", Object::Reference(page_id)),
+                ("K", Object::Array(mcids)),
+                ("A", Object::Dictionary(attributes)),
+            ]);
+            doc.objects.insert(id, Object::Dictionary(element));
+            kids.push(Object::Reference(id));
+        }
+        if let Ok(page) = doc.get_dictionary_mut(page_id) {
+            page.set("StructParents", Object::Integer(key));
+        }
+        parent_tree.push(Object::Integer(key));
+        parent_tree.push(Object::Array(by_mcid));
+        key += 1;
+    }
+    let root = Dictionary::from_iter([
+        ("Type", Object::Name(b"StructTreeRoot".to_vec())),
+        ("K", Object::Array(kids)),
+        (
+            "ParentTree",
+            Object::Dictionary(Dictionary::from_iter([("Nums", Object::Array(parent_tree))])),
+        ),
+        ("ParentTreeNextKey", Object::Integer(key)),
+    ]);
+    doc.objects.insert(root_id, Object::Dictionary(root));
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set(
+            "MarkInfo",
+            Dictionary::from_iter([
+                ("Marked", Object::Boolean(true)),
+                ("UserProperties", Object::Boolean(true)),
+            ]),
+        );
+        catalog.set("StructTreeRoot", Object::Reference(root_id));
+    }
 }
 
 /// printpdf embeds the font programs uncompressed, tens of kilobytes a face
@@ -1531,7 +1623,7 @@ fn append_pdf_page(
     page: &PdfPageInput,
     fallback_plot_style: Option<&PlotStyleTable>,
     fonts: &SearchableFontSet,
-) -> Result<(), String> {
+) -> Result<Vec<usize>, String> {
     // Paper dimensions are validated like the content coordinates below: a
     // NaN/inf/zero sheet (`width < MIN` compares false for NaN) would be
     // serialized verbatim into a MediaBox no conforming viewer can display,
@@ -1551,8 +1643,11 @@ fn append_pdf_page(
         group_splits,
         entity_layers,
         entity_plot_styles,
+        object_of,
         ..
     } = &page.content;
+    // The object each marked-content id of this page tags (`/MCID` = index).
+    let mut tagged: Vec<usize> = Vec::new();
     let (paper_w, paper_h) = (page.paper_w as f32, page.paper_h as f32);
     let (ox, oy) = (page.offset_x, page.offset_y);
     let (rotation_deg, scale, clip) = (page.rotation_deg, page.scale, page.clip);
@@ -1810,6 +1905,10 @@ fn append_pdf_page(
         // The viewport clip in force: consecutive objects of one viewport
         // share one `q clip W* n … Q` instead of each restating the clip.
         let mut open_clip: Option<std::sync::Arc<[[f32; 2]]>> = None;
+        // An item of a block reference with object data is its own
+        // marked-content sequence, inside the layer run and the viewport
+        // clip, so a viewer finds the reference's properties under it.
+        let mut item_tag_open = false;
 
         for (_, _, _, item) in draw_items {
             if item_state_open {
@@ -1822,6 +1921,10 @@ fn append_pdf_page(
                 last_cap = None;
                 last_join = None;
                 last_dash = None;
+            }
+            if item_tag_open {
+                ops.push(Op::EndMarkedContent);
+                item_tag_open = false;
             }
             let layer = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
@@ -1907,6 +2010,17 @@ fn append_pdf_page(
                     .collect();
                 clip_path(&mut ops, vec![points]);
                 open_clip = Some(ring);
+            }
+            if let Some(&object) = style_key.and_then(|(handle, _)| object_of.get(&handle)) {
+                let mcid = printpdf::DictItem::Int(tagged.len() as i64);
+                ops.push(Op::BeginMarkedContentWithProperties {
+                    tag: "Figure".into(),
+                    properties: printpdf::DictItem::Dict {
+                        map: std::collections::BTreeMap::from([("MCID".to_string(), mcid)]),
+                    },
+                });
+                tagged.push(object);
+                item_tag_open = true;
             }
             if alpha.is_some() {
                 ops.push(Op::SaveGraphicsState);
@@ -2341,6 +2455,9 @@ fn append_pdf_page(
         if item_state_open {
             ops.push(Op::RestoreGraphicsState);
         }
+        if item_tag_open {
+            ops.push(Op::EndMarkedContent);
+        }
         if open_clip.is_some() {
             ops.push(Op::RestoreGraphicsState);
         }
@@ -2361,7 +2478,7 @@ fn append_pdf_page(
 
     let page = PdfPage::new(Mm(paper_w), Mm(paper_h), ops);
     doc.pages.push(page);
-    Ok(())
+    Ok(tagged)
 }
 
 /// Slack around the export window, in sheet mm, so a stroke whose centreline

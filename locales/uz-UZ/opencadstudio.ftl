@@ -825,9 +825,9 @@ common =
     .break = Uziş
     .brightness = Yorqinlik
     .by-layer = Qatlam böyiça
-    .byblock = ByBlock
-    .bycolor = ByColor
-    .bylayer = ByLayer
+    .byblock = Blok böyiça
+    .bycolor = Rang böyiça
+    .bylayer = Qatlam böyiça
     .coords-mode-label = COORDS = __ocs_fmt_0__ (__ocs_fmt_1__)
     .copy-specify-destination-count-copies-so-far-a = COPY  Manzilni belgilang  [hozirça __ocs_arg_count__ ta nusxa | Massiv | Enter=tayyor | tayanç __ocs_arg_bx__,__ocs_arg_by__]:
     .cancel = Bekor qiliş

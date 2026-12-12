@@ -58,6 +58,12 @@ const AUTOCOMPLETE_LIMIT: usize = 8;
 /// How many drawing names the suggestion popup shows under the commands.
 const CONTENT_LIMIT: usize = 4;
 
+/// The badge a command a LISP routine defined wears in the suggestions, the
+/// λ of the LISP plugin, so it stands out from the built-in commands.
+const LISP_COMMAND_ICON: &[u8] = include_bytes!("../../../../assets/icons/lisp_command.svg");
+/// The line beside a LISP command in the suggestions.
+const LISP_COMMAND_SUMMARY: &str = "A command defined by a loaded LISP routine.";
+
 /// The kind of a drawing name that the command line suggests while no
 /// command runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -587,6 +593,14 @@ impl iced::advanced::text::Highlighter for HistoryHighlighter {
 }
 
 impl CommandLine {
+    /// Whether `name` is a command a LISP routine registered while running
+    /// (a `c:` function after APPLOAD), rather than a built-in one.
+    fn is_lisp_command(&self, name: &str) -> bool {
+        self.registered_commands
+            .iter()
+            .any(|cmd| cmd.eq_ignore_ascii_case(name))
+    }
+
     /// Keys typed faster than a redraw (a keyboard macro, a fast typist)
     /// lose or scramble letters: the first keys reach the command line through
     /// the global key subscription while the field is unfocused, and the next
@@ -1630,7 +1644,8 @@ impl CommandLine {
                                     crate::modules::registry::command_icon(target)
                                 })
                             })
-                            .or_else(|| crate::ui::user_commands::face(&name).map(|(_, icon)| icon));
+                            .or_else(|| crate::ui::user_commands::face(&name).map(|(_, icon)| icon))
+                            .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_ICON));
                         let icon: Element<'_, Message> = match icon_bytes {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
                             None => Space::new().width(ICON_SLOT).into(),
@@ -1641,9 +1656,9 @@ impl CommandLine {
                     label = label.push(text(name.clone()).size(ui_text::UI));
                     if details.is_none() {
                         let target = self.command_aliases.get(name.as_str()).map(String::as_str);
-                        if let Some(summary) =
-                            crate::command::command_summary(target.unwrap_or(&name))
-                        {
+                        let summary = crate::command::command_summary(target.unwrap_or(&name))
+                            .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_SUMMARY));
+                        if let Some(summary) = summary {
                             label = label
                                 .align_y(iced::Top)
                                 .push(suggestion_summary(summary, is_selected));
@@ -2972,6 +2987,18 @@ mod tests {
         let used = ["HATCHEDIT".to_string(), "hatchedit".to_string(), "HATCH".to_string()];
         let m = super::ranked_matches_used("HA", names, &[], &none, &used);
         assert_eq!(m, ["HATCHEDIT", "HATCH", "HALOGAP", "CHAMFER"]);
+    }
+
+    #[test]
+    fn lisp_commands_are_told_apart_from_built_in_ones() {
+        let mut line = CommandLine::new();
+        line.registered_commands.push("CS".to_string());
+        assert!(line.is_lisp_command("CS"));
+        assert!(line.is_lisp_command("cs"));
+        assert!(!line.is_lisp_command("LINE"));
+        assert!(!line.is_lisp_command("C"));
+        // The badge is an SVG the icon renderer can draw.
+        assert!(super::LISP_COMMAND_ICON.starts_with(b"<svg"));
     }
 
     #[test]

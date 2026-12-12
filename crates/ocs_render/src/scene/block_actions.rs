@@ -12,6 +12,7 @@ mod array;
 pub mod association;
 pub mod chain;
 mod chains;
+mod carry;
 pub mod feedback;
 mod flip_frames;
 pub(super) mod flip_graph;
@@ -35,6 +36,8 @@ mod frame_evaluation_tests;
 mod frame_tests;
 #[cfg(test)]
 mod polar_frame_tests;
+#[cfg(test)]
+mod rotate_transport_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -2741,6 +2744,25 @@ fn action_schedule(
             predecessors[next] += 1;
         }
     }
+    // A Rotate that carries a parameter turns what that parameter's own
+    // actions produced, so it runs after them. Only the run order takes this
+    // edge; the chain list stays as the file names it.
+    let parameters = all_parameters(doc, definition);
+    let mut ordering = successors.clone();
+    for (rotate, (_, binding, kind, rotate_id)) in all.iter().enumerate() {
+        if *kind != Kind::Rotate {
+            continue;
+        }
+        for (before, (_, _, _, id)) in all.iter().enumerate() {
+            if before != rotate
+                && !ordering[before].contains(&rotate)
+                && carry::carries_parameter_of(&parameters, binding, *rotate_id, *id)
+            {
+                ordering[before].push(rotate);
+                predecessors[rotate] += 1;
+            }
+        }
+    }
     let mut order = Vec::with_capacity(all.len());
     let heads: Vec<_> = predecessors
         .iter()
@@ -2753,7 +2775,7 @@ fn action_schedule(
             order.push(index);
             // A join runs once all named predecessors have run. When a
             // branch releases several actions together, keep its list order.
-            for &next in &successors[index] {
+            for &next in &ordering[index] {
                 predecessors[next] -= 1;
                 if predecessors[next] == 0 {
                     queue.push_back(next);
@@ -2762,7 +2784,7 @@ fn action_schedule(
         }
     }
     if order.len() < all.len() {
-        chain::append_retained_cycles(&successors, &predecessors, &mut order);
+        chain::append_retained_cycles(&ordering, &predecessors, &mut order);
     }
     Ok((order, successors))
 }

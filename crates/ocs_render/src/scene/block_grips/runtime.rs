@@ -40,11 +40,29 @@ pub fn grips(doc: &Document, definition: Handle, p: &Parameter, value: Value) ->
             end: p.end,
         },
     };
+    // A Linear frame turned away from its definition (by a Rotate that
+    // carries it) turns its grips' offsets and directions with it.
+    let turn = (p.linear)
+        .then(|| {
+            let original = (p.end - p.base).try_normalize()?;
+            let current = (frame.end - frame.base).try_normalize()?;
+            Some((
+                original.x * current.x + original.y * current.y,
+                original.x * current.y - original.y * current.x,
+            ))
+        })
+        .flatten();
+    let turned = |v: DVec3| match turn {
+        Some((cosine, sine)) => {
+            DVec3::new(v.x * cosine - v.y * sine, v.x * sine + v.y * cosine, v.z)
+        }
+        None => v,
+    };
     config::locations(doc, definition, p.handle)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|native| {
-            let offset = actions::v(native.point - native.key_point);
+            let offset = turned(actions::v(native.point - native.key_point));
             let key = if p.point {
                 frame.end
             } else {
@@ -63,17 +81,10 @@ pub fn grips(doc: &Document, definition: Handle, p: &Parameter, value: Value) ->
                 direction: if p.flip {
                     actions::grip_direction(p, value)
                 } else if p.linear {
-                    native.direction.map(actions::v).and_then(|direction| {
-                        let original = (p.end - p.base).try_normalize()?;
-                        let current = (frame.end - frame.base).try_normalize()?;
-                        let cosine = original.x * current.x + original.y * current.y;
-                        let sine = original.x * current.y - original.y * current.x;
-                        Some(DVec3::new(
-                            direction.x * cosine - direction.y * sine,
-                            direction.x * sine + direction.y * cosine,
-                            direction.z,
-                        ))
-                    })
+                    native
+                        .direction
+                        .filter(|_| turn.is_some())
+                        .map(|direction| turned(actions::v(direction)))
                 } else {
                     native.direction.map(actions::v)
                 },

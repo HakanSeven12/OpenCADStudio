@@ -26,7 +26,7 @@ A drawing's geometry is just numbers. Three separate settings decide what those 
 
 **Precision** (`LUPREC`, `AUPREC`) sets how many decimals (or how fine a fraction) are shown.
 
-The command line uses these settings too: prompt defaults and the values that `ID`, `DIST`, `LIST` and `DBLIST` show.
+The command line uses these settings too: prompt defaults and the values that `ID`, `DIST`, `LIST`, `DBLIST` and `MASSPROP` show.
 
 **Angle direction.** `ANGBASE` sets where 0° points (east by default) and `ANGDIR` whether angles count counter-clockwise (default) or clockwise. Survey drawings often use north as 0° and clockwise angles.
 

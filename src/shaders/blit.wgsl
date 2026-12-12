@@ -220,29 +220,36 @@ fn fs_halo_bake(in: VertexOutput) -> @location(0) vec4<f32> {
 // The full-resolution highlight mask, read by the composite.
 @group(0) @binding(3) var t_mask: texture_2d<f32>;
 
-// Composite, every frame: `t_resolved` is the halo. A pixel the object
-// itself draws is left alone, or takes the highlight colour when there is no
-// halo. The halo is a band of even strength, a little brighter at the
-// object, with a soft outer edge about a pixel and a half wide at the reach.
+// Composite, every frame: `t_resolved` is the halo. The halo is at full
+// strength for the first pixel beside the object, so the object looks a
+// little thicker, then fades smoothly to a quarter of that and ends in a soft
+// edge about a pixel and a half wide at the reach. Where the object itself covers
+// a pixel the halo gives way by that coverage, so it meets the object's own
+// anti-aliased edge without a stair step; there the object is left as the
+// frame drew it, or takes the highlight colour by the same coverage.
 @fragment
 fn fs_glow(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv = in.uv * u_blit.uv_scale + u_blit.uv_offset;
     let size = vec2<i32>(textureDimensions(t_mask));
     let p = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
     let own = textureLoad(t_mask, p, 0);
+    var cover = 0.0;
+    var object = vec4<f32>(0.0);
     if is_object(own) {
+        cover = clamp(own.a, 0.0, 1.0);
         let colour = unpremultiplied(own);
         let recolour = clamp(u_blit.glow.z, 0.0, 1.0);
-        return vec4<f32>(colour / peak(colour) * recolour, recolour);
+        object = vec4<f32>(colour / peak(colour) * recolour, recolour);
     }
-    if u_blit.glow.x <= 0.0 {
-        return vec4<f32>(0.0);
+    var glow = vec4<f32>(0.0);
+    if u_blit.glow.x > 0.0 && cover < 1.0 {
+        let halo = textureLoad(t_resolved, p, 0);
+        let reach = f32(glow_radius());
+        let distance = max(halo.a * (reach + 2.0), 0.0);
+        let body = mix(1.0, 0.25, smoothstep(1.0, reach, distance));
+        let edge = 1.0 - smoothstep(reach - 1.0, reach + 0.5, distance);
+        let fade = body * edge;
+        glow = vec4<f32>(halo.rgb * fade, fade) * clamp(u_blit.glow.x, 0.0, 1.0);
     }
-    let halo = textureLoad(t_resolved, p, 0);
-    let reach = f32(glow_radius());
-    let distance = max(halo.a * (reach + 2.0), 0.0);
-    let band = mix(1.0, 0.6, clamp(distance / reach, 0.0, 1.0));
-    let edge = 1.0 - smoothstep(reach - 1.0, reach + 0.5, distance);
-    let fade = band * edge;
-    return vec4<f32>(halo.rgb * fade, fade) * clamp(u_blit.glow.x, 0.0, 1.0);
+    return mix(glow, object, cover);
 }

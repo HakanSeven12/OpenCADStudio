@@ -301,3 +301,57 @@ fn a_slanted_line_gets_a_smooth_halo() {
     );
     assert!(block_on(validation.pop()).is_none(), "no validation error");
 }
+
+/// How a nearly flat line's halo meets the line: the darkest pixel just
+/// outside the line (0.75 to 1.25 px from its centre) over the brightest a
+/// little farther out (1.5 to 2.5 px). A halo cut out of the line pixel by
+/// pixel leaves black notches there, stepping along the line.
+fn inner_edge_fill(bytes: &[u8], from: (f32, f32), to: (f32, f32)) -> f32 {
+    let n = SIZE as usize;
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    let (mut low, mut high) = (f32::MAX, 0.0_f32);
+    for x in n / 4..n * 3 / 4 {
+        for y in 0..n {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let distance = ((px - from.0) * dy - (py - from.1) * dx).abs() / len;
+            if (0.75..1.25).contains(&distance) {
+                low = low.min(red(bytes, x, y));
+            } else if (1.5..2.5).contains(&distance) {
+                high = high.max(red(bytes, x, y));
+            }
+        }
+    }
+    assert!(high > 32.0, "the halo is drawn beside the line");
+    low / high
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_nearly_flat_line_meets_its_halo_without_notches() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    let (device, queue) =
+        block_on(adapter.request_device(&Default::default())).expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    // A shallow slope steps one pixel row every few dozen columns, like a
+    // long arc near its bottom.
+    let bytes = render_halo(
+        &device,
+        &queue,
+        8.0,
+        0.0,
+        [[5.0, 48.0, 0.0], [95.0, 50.5, 0.0]],
+    );
+    // Screen space of those model points: the camera fits 0..100 to the frame.
+    let to_px = |x: f32, y: f32| {
+        let s = SIZE as f32 / 100.0;
+        (x * s, SIZE as f32 - y * s)
+    };
+    let fill = inner_edge_fill(&bytes, to_px(5.0, 48.0), to_px(95.0, 50.5));
+    assert!(
+        fill > 0.5,
+        "the halo reaches the line's edge everywhere, darkest {fill} of the band"
+    );
+    assert!(block_on(validation.pop()).is_none(), "no validation error");
+}

@@ -1560,6 +1560,15 @@ impl OpenCADStudio {
                 if key == "SPACE" && self.cycle_lasso_mode() {
                     return Task::none();
                 }
+                // Literal spaces (the `>` toggle, or a line starting with `>`
+                // or `(`) keep Space in the line whatever SPACE is bound to,
+                // e.g. FINALIZE. (#4769)
+                if key == "SPACE"
+                    && self.command_line.allows_literal_spaces()
+                    && self.text_entry_mode() == crate::app::TextEntryMode::Command
+                {
+                    return self.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Space));
+                }
                 if key == "ESCAPE" && self.cancel_layer_manager_edit() {
                     return Task::none();
                 }

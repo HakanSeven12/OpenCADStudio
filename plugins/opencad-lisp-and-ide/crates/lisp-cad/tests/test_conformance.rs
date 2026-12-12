@@ -991,7 +991,14 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     assert_eq!(eval_str("(vlax-variant-type ms)", &mut env).unwrap(), Value::Int(9));
     assert_eq!(eval_str("(vlax-variant-type :vlax-true)", &mut env).unwrap(), Value::Int(11));
     eval_str("(setq tm (vlax-tmatrix '((1 0 0 5) (0 1 0 6) (0 0 1 0) (0 0 0 1))))", &mut env).unwrap();
-    assert_eq!(eval_str("(nth 3 (car tm))", &mut env).unwrap(), Value::Real(5.0));
+    assert_eq!(
+        eval_str("(= (vlax-variant-type tm) (+ vlax-vbArray vlax-vbDouble))", &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str("(nth 3 (car (vlax-safearray->list (vlax-variant-value tm))))", &mut env).unwrap(),
+        Value::Real(5.0)
+    );
     assert_eq!(eval_str("vlax-vbArray", &mut env).unwrap(), Value::Int(8192));
     assert_eq!(eval_str("(= (vlax-variant-type '(1.0 2.0)) (+ vlax-vbArray vlax-vbDouble))", &mut env).unwrap(), Value::T);
     // vla-transformby with vlax-tmatrix translates entity in place

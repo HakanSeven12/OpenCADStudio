@@ -656,7 +656,18 @@ impl Primitive {
                 }
             }
         }
+        let profile_memory = !headless && frame_memory_enabled();
         for (i, vp) in self.viewports.iter().enumerate() {
+            let frame_memory = (profile_memory
+                && pipeline.inners[slots[i]].cached_wire_id == u64::MAX
+                && vp.wire_content_id != 0)
+                .then(|| self.content_key());
+            let memory_stage = |stage| {
+                if let Some(frame) = frame_memory {
+                    report_frame_memory(frame, Some(i), stage, Some(device));
+                }
+            };
+            memory_stage("before-viewport");
             let _viewport_timer = ViewportTimer(crate::perf::enabled().then(iced::time::Instant::now), i);
             // What the wire arena draws: the shared scale-free base when the
             // view has one (and the slot holds storage arenas), else the
@@ -1178,6 +1189,7 @@ impl Primitive {
             };
             inner.cached_solid_visibility =
                 (vp.wire_content_id, view_dir_key, solid_visibility_key);
+            memory_stage("before-fills");
             let fill_changed = inner.cached_fill_mode != fill_mode;
             let hatch_changed = inner
                 .cached_hatch_source
@@ -1262,6 +1274,7 @@ impl Primitive {
             // the text itself stays the same; the atlas follows on its own so
             // the new letters do not sample blank tiles (#4175).
             inner.sync_text_atlas(device, queue);
+            memory_stage("before-text");
             let text_source_changed = inner
                 .cached_text_source
                 .as_ref()
@@ -1376,6 +1389,17 @@ impl Primitive {
             // camera moves and the vertex re-pack + GPU write is skipped. Kept
             // independent of the `cur_key` block so a preview/interim wire change
             // still uploads even when the camera didn't move.
+            memory_stage("before-wire-upload");
+            let split_upload = !headless
+                && inner.cached_wire_id == u64::MAX
+                && vp_wires.len() >= 100_000
+                && split_dx12_upload_enabled(device);
+            if split_upload {
+                // Retire copies for fills and glyphs while the CPU packs the
+                // wire arena. The first draw still uses the same resources.
+                queue.submit([]);
+                memory_stage("after-text-submit");
+            }
             if let Some(owner) = arena_owner.filter(|_| arena_content != inner.cached_arena_id) {
                 // Borrow the owner's buffers; its own arena would be a copy.
                 inner.wire_arena = None;
@@ -1736,6 +1760,14 @@ impl Primitive {
                         // `None` means the three uploads this slot holds are
                         // still the answer, so they are left alone.
                         if let Some(partitioned) = &partitioned {
+                            memory_stage("before-block-upload");
+                            if split_upload {
+                                // Start the wire copies before packing block
+                                // definitions. Submitting also reclaims staging
+                                // from any earlier submission that has finished.
+                                queue.submit([]);
+                                memory_stage("after-arena-submit");
+                            }
                             let track = crate::scene::pipeline::analytic_patch_enabled();
                             let (block_gpus, block_tracking) = if track {
                                 inner.upload_block_wires_tracked(
@@ -1758,6 +1790,7 @@ impl Primitive {
                                 )
                             };
                             inner.gpu_block_wires = std::sync::Arc::new(block_gpus);
+                            memory_stage("after-block-upload");
                             blk_ms = t_blk.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
                             let t_curve = _perf.then(iced::time::Instant::now);
                             let (circle_gpus, circle_slots) = if track {
@@ -1975,6 +2008,7 @@ retained_contributors={}",
             inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
             inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
             inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
+            memory_stage("after-wire-upload");
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
             if inner
@@ -2079,6 +2113,7 @@ retained_contributors={}",
                 inner.compute_wipeout_lod(view_rot, eye, clip_size.width, clip_size.height);
                 inner.wipeout_lod_key = wipeout_lod_key;
             }
+            memory_stage("before-overlay");
             // Over a shared base, the block, circle and ellipse uploads come
             // from the base (shared with the slots drawing it), or for a view
             // freezing layers from its own set, which leaves those out.
@@ -2196,6 +2231,7 @@ retained_contributors={}",
                 );
             }
 
+            memory_stage("after-viewport");
             // A rejected allocation leaves buffers that are invalid but
             // indistinguishable from good ones at every cache key. Forget
             // them all, so the next frame rebuilds this slot instead of
@@ -2203,6 +2239,9 @@ retained_contributors={}",
             // sent a user to REGENALL to get the model back.
             if !headless && crate::scene::pipeline::gpu_errors_seen() != slot_errors_before {
                 inner.forget_cached_keys();
+            }
+            if let Some(frame) = frame_memory {
+                pipeline.pending_frame_memory.store(frame, std::sync::atomic::Ordering::Relaxed);
             }
         }
         if !headless {
@@ -2313,6 +2352,17 @@ retained_contributors={}",
             }
         }
         if !headless {
+            if frame_memory_enabled() {
+                use std::sync::atomic::Ordering::Relaxed;
+                let frame = self.content_key();
+                if pipeline.pending_frame_memory.compare_exchange(frame, 0, Relaxed, Relaxed).is_ok() {
+                    // Attach to the encoder so the callback includes this
+                    // frame's uploads and draw, without an extra submit or wait.
+                    encoder.on_submitted_work_done(move || {
+                        report_frame_memory(frame, None, "frame-complete", None);
+                    });
+                }
+            }
             let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
             crate::perf::note_frame_render(render_ms);
             if let Some(sample) = self.nav_perf {
@@ -3380,6 +3430,50 @@ fn solar_direction(
 #[cfg(all(test, feature = "performance-audit"))]
 pub fn performance_audit_report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
     report_gpu_live(pipeline);
+}
+
+/// Separate the three biggest cold-copy batches on DX12. Keep the normal
+/// one-submit path for small views and other backends.
+fn split_dx12_upload_enabled(device: &iced::wgpu::Device) -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("OCS_DX12_SPLIT_UPLOAD").as_deref() != Some("0".as_ref()))
+        && device.adapter_info().backend == iced::wgpu::Backend::Dx12
+}
+
+fn frame_memory_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::perf::enabled() && *ENABLED.get_or_init(|| {
+        !cfg!(target_arch = "wasm32") && std::env::var_os("PERF_FRAME_MEMORY").is_some()
+    })
+}
+
+fn report_frame_memory(
+    frame: u64,
+    viewport: Option<usize>,
+    stage: &str,
+    device: Option<&iced::wgpu::Device>,
+) {
+    let (rss, commit) = ocs_base::sysinfo::process_memory_bytes();
+    // The allocator report excludes resources not managed by wgpu's backend
+    // allocator. Collect it outside the submission callback.
+    let allocator = device.and_then(iced::wgpu::Device::generate_allocator_report);
+    let gpu = allocator.as_ref().map(|report| serde_json::json!({
+        "allocated_bytes": report.total_allocated_bytes,
+        "reserved_bytes": report.total_reserved_bytes,
+        "allocations": report.allocations.len(),
+        "blocks": report.blocks.len(),
+        "labeled_staging_bytes": report.allocations.iter()
+            .filter(|allocation| allocation.name == "(wgpu internal) Staging")
+            .map(|allocation| allocation.size).sum::<u64>(),
+    }));
+    crate::perf_record!("[perf] frame-memory-json {}", serde_json::json!({
+        "frame": frame,
+        "viewport": viewport,
+        "stage": stage,
+        "process_rss_bytes": rss,
+        "process_private_commit_bytes": commit,
+        "wgpu_allocator": gpu,
+    }));
 }
 
 fn report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {

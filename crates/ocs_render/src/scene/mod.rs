@@ -11961,7 +11961,7 @@ impl Scene {
                 bounds,
                 category,
             ),
-            None => index.query_screen(wires, screen_rect, view_rot, eye, bounds),
+            None => index.query_pick_screen(wires, screen_rect, view_rot, eye, bounds),
         };
         if let Some((base_epoch, base, changes)) = self.full_space_interaction_overlay(&wires) {
             let perf = crate::perf::enabled();

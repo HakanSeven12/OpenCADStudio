@@ -6024,6 +6024,7 @@ pub struct MultiPipeline {
     slot_drawn_epoch: Vec<u64>,
     slot_clock: u64,
     pub frame_rendered: std::sync::atomic::AtomicBool,
+    pub(in crate::scene) pending_frame_memory: std::sync::atomic::AtomicU64,
     /// The frames whose draw panicked, so that their data is not drawn again.
     pub draw_faults: crate::scene::view::draw_guard::DrawFaults,
     pub gpu_error_epoch: usize,
@@ -6547,6 +6548,7 @@ impl MultiPipeline {
             slot_drawn_epoch: vec![u64::MAX],
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
+            pending_frame_memory: std::sync::atomic::AtomicU64::new(0),
             draw_faults: Default::default(),
             gpu_error_epoch: 0,
             gpu_error_streak: 0,
@@ -6572,6 +6574,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             slot_drawn_epoch: vec![u64::MAX],
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
+            pending_frame_memory: std::sync::atomic::AtomicU64::new(0),
             draw_faults: Default::default(),
             gpu_error_epoch: gpu_errors_seen(),
             gpu_error_streak: 0,

@@ -501,12 +501,18 @@ impl SpatialGrid {
 
 struct SpatialSet<T> {
     entries: Vec<Entry3<T>>,
-    xy: SpatialGrid,
+    xy: std::sync::OnceLock<SpatialGrid>,
     xyz: std::sync::OnceLock<SpatialBvh3>,
 }
 
 impl<T: Copy + Ord + Sync> SpatialSet<T> {
-    fn build(mut entries: Vec<Entry3<T>>) -> Self {
+    fn build(entries: Vec<Entry3<T>>) -> Self {
+        let set = Self::deferred(entries);
+        set.xy_grid();
+        set
+    }
+
+    fn deferred(mut entries: Vec<Entry3<T>>) -> Self {
         // Reservations are upper bounds that include invalid points and
         // empty runs. Avoid holding large unused tails in the finished index.
         if entries.capacity().saturating_sub(entries.len()) > entries.len() / 4
@@ -514,24 +520,28 @@ impl<T: Copy + Ord + Sync> SpatialSet<T> {
         {
             entries.shrink_to_fit();
         }
-        let xy = SpatialGrid::build(&entries);
         Self {
             entries,
-            xy,
+            xy: std::sync::OnceLock::new(),
             xyz: std::sync::OnceLock::new(),
         }
     }
 
+    fn xy_grid(&self) -> &SpatialGrid {
+        self.xy.get_or_init(|| SpatialGrid::build(&self.entries))
+    }
+
     fn estimated_bytes(&self) -> usize {
-        let grid = &self.xy;
         self.entries.capacity() * std::mem::size_of::<Entry3<T>>()
-            + (grid.cell_offsets.capacity() + grid.cell_entries.capacity()) * 4
-            + grid.oversized.ids.capacity() * 96
+            + self.xy.get().map_or(0, |grid| {
+                (grid.cell_offsets.capacity() + grid.cell_entries.capacity()) * 4
+                    + grid.oversized.ids.capacity() * 96
+            })
             + self.xyz.get().map_or(0, |_| self.entries.len() * 128)
     }
 
     fn query_xy(&self, aabb: [f64; 4]) -> Vec<T> {
-        self.xy.query(&self.entries, aabb)
+        self.xy_grid().query(&self.entries, aabb)
     }
 
     fn screen_ready(&self) -> bool {
@@ -540,7 +550,7 @@ impl<T: Copy + Ord + Sync> SpatialSet<T> {
 
     /// See [`SpatialGrid::query_unordered`] — same set, no sort, duplicates in.
     fn query_xy_unordered(&self, aabb: [f64; 4]) -> Vec<T> {
-        self.xy.query_unordered(&self.entries, aabb)
+        self.xy_grid().query_unordered(&self.entries, aabb)
     }
 
     fn query_xy_selection(&self, aabb: [f64; 4], ordered: bool) -> Vec<T> {
@@ -1017,8 +1027,8 @@ impl InteractionIndex {
                     },
                     || {
                         crate::par::join(
-                            || SpatialSet::build(snap_point_entries),
-                            || SpatialSet::build(key_vertex_entries),
+                            || SpatialSet::deferred(snap_point_entries),
+                            || SpatialSet::deferred(key_vertex_entries),
                         )
                     },
                 )
@@ -1027,7 +1037,7 @@ impl InteractionIndex {
                 crate::par::join(
                     || {
                         crate::par::join(
-                            || SpatialSet::build(key_segment_entries),
+                            || SpatialSet::deferred(key_segment_entries),
                             || SpatialSet::build(fill_triangle_entries),
                         )
                     },
@@ -1053,9 +1063,9 @@ impl InteractionIndex {
         ) = (
             SpatialSet::build(wire_entries),
             SegmentSet(SpatialSet::build(segment_entries)),
-            SpatialSet::build(snap_point_entries),
-            SpatialSet::build(key_vertex_entries),
-            SpatialSet::build(key_segment_entries),
+            SpatialSet::deferred(snap_point_entries),
+            SpatialSet::deferred(key_vertex_entries),
+            SpatialSet::deferred(key_segment_entries),
             SpatialSet::build(fill_triangle_entries),
             SpatialSet::build(pick_triangle_entries),
             SpatialSet::build(glyph_entries),
@@ -1116,55 +1126,31 @@ impl InteractionIndex {
         }
     }
 
-    /// Whether a projected query answers without first building its broad
-    /// phases (see [`Self::prepare_screen`]).
+    /// Whether projected entity picking can answer without building indexes.
+    /// Snap-only trees are built by the first projected object-snap query.
     pub fn screen_ready(&self) -> bool {
         self.wires.screen_ready()
             && self.segments.0.screen_ready()
-            && self.snap_points.screen_ready()
-            && self.key_vertices.screen_ready()
-            && self.key_segments.screen_ready()
             && self.fill_triangles.screen_ready()
             && self.pick_triangles.screen_ready()
             && self.glyphs.screen_ready()
     }
 
-    /// Prewarm the projected broad phases when entering a 3D view.
+    /// Prewarm only the projected broad phases used by entity picking.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn prepare_screen(&self) {
         crate::par::join(
-            || {
-                crate::par::join(
-                    || {
-                        crate::par::join(
-                            || self.wires.prepare_screen(),
-                            || self.segments.0.prepare_screen(),
-                        )
-                    },
-                    || {
-                        crate::par::join(
-                            || self.snap_points.prepare_screen(),
-                            || self.key_vertices.prepare_screen(),
-                        )
-                    },
-                )
-            },
-            || {
-                crate::par::join(
-                    || {
-                        crate::par::join(
-                            || self.key_segments.prepare_screen(),
-                            || self.fill_triangles.prepare_screen(),
-                        )
-                    },
-                    || {
-                        crate::par::join(
-                            || self.pick_triangles.prepare_screen(),
-                            || self.glyphs.prepare_screen(),
-                        )
-                    },
-                )
-            },
+            || crate::par::join(
+                || self.wires.prepare_screen(),
+                || self.segments.0.prepare_screen(),
+            ),
+            || crate::par::join(
+                || self.fill_triangles.prepare_screen(),
+                || crate::par::join(
+                    || self.pick_triangles.prepare_screen(),
+                    || self.glyphs.prepare_screen(),
+                ),
+            ),
         );
     }
 
@@ -1671,27 +1657,9 @@ impl InteractionIndex {
                 |value| value.wire,
                 |value, wire| value.wire = wire,
             )),
-            snap_points: Some(Self::remap_refs(
-                self.snap_points
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-                &mut cache,
-                |value| value.wire,
-                |value, wire| value.wire = wire,
-            )),
-            key_vertices: Some(Self::remap_refs(
-                self.key_vertices
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-                &mut cache,
-                |value| value.wire,
-                |value, wire| value.wire = wire,
-            )),
-            key_segments: Some(Self::remap_refs(
-                self.key_segments
-                    .query_screen(screen_rect, view_rot, eye, bounds),
-                &mut cache,
-                |value| value.wire,
-                |value, wire| value.wire = wire,
-            )),
+            snap_points: None,
+            key_vertices: None,
+            key_segments: None,
             fill_triangles: Some(Self::remap_refs(
                 self.fill_triangles
                     .query_screen(screen_rect, view_rot, eye, bounds),
@@ -1926,6 +1894,29 @@ impl InteractionIndex {
         eye: DVec3,
         bounds: Rectangle,
     ) -> InteractionCandidates {
+        self.query_screen_with_features(wires, screen_rect, view_rot, eye, bounds, true)
+    }
+
+    pub(in crate::scene) fn query_pick_screen(
+        &self,
+        wires: Arc<Vec<WireModel>>,
+        screen_rect: [f32; 4],
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+    ) -> InteractionCandidates {
+        self.query_screen_with_features(wires, screen_rect, view_rot, eye, bounds, false)
+    }
+
+    fn query_screen_with_features(
+        &self,
+        wires: Arc<Vec<WireModel>>,
+        screen_rect: [f32; 4],
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+        include_snap: bool,
+    ) -> InteractionCandidates {
         let perf = crate::perf::enabled();
         let t_total = perf.then(iced::time::Instant::now);
         let mut stages = String::new();
@@ -1946,14 +1937,14 @@ impl InteractionIndex {
         let segments = self.segments.query_screen(screen_rect, view_rot, eye, bounds);
         timed("segments", t, segments.len());
         let t = perf.then(iced::time::Instant::now);
-        let snap_points = self.snap_points.query_screen(screen_rect, view_rot, eye, bounds);
-        timed("snaps", t, snap_points.len());
+        let snap_points = include_snap.then(|| self.snap_points.query_screen(screen_rect, view_rot, eye, bounds));
+        timed("snaps", t, snap_points.as_ref().map_or(0, Vec::len));
         let t = perf.then(iced::time::Instant::now);
-        let key_vertices = self.key_vertices.query_screen(screen_rect, view_rot, eye, bounds);
-        timed("keyv", t, key_vertices.len());
+        let key_vertices = include_snap.then(|| self.key_vertices.query_screen(screen_rect, view_rot, eye, bounds));
+        timed("keyv", t, key_vertices.as_ref().map_or(0, Vec::len));
         let t = perf.then(iced::time::Instant::now);
-        let key_segments = self.key_segments.query_screen(screen_rect, view_rot, eye, bounds);
-        timed("keys", t, key_segments.len());
+        let key_segments = include_snap.then(|| self.key_segments.query_screen(screen_rect, view_rot, eye, bounds));
+        timed("keys", t, key_segments.as_ref().map_or(0, Vec::len));
         let t = perf.then(iced::time::Instant::now);
         let fill_triangles = self.fill_triangles.query_screen(screen_rect, view_rot, eye, bounds);
         timed("fills", t, fill_triangles.len());
@@ -1970,9 +1961,9 @@ impl InteractionIndex {
             wires: CandidateWires::Snapshot(wires),
             wire_indices: Some(wire_indices),
             segments: Some(segments),
-            snap_points: Some(snap_points),
-            key_vertices: Some(key_vertices),
-            key_segments: Some(key_segments),
+            snap_points,
+            key_vertices,
+            key_segments,
             fill_triangles: Some(fill_triangles),
             pick_triangles: Some(pick_triangles),
             glyphs: Some(glyphs),
@@ -3125,13 +3116,25 @@ mod area_query_tests {
             height: 200.0,
         };
         let screen_rect = [98.0, 98.0, 102.0, 102.0];
-        let full = index.query_screen(
+        assert!(index.snap_points.xy.get().is_none());
+        assert!(index.key_vertices.xy.get().is_none());
+        assert!(index.key_segments.xy.get().is_none());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            index.prepare_screen();
+            assert!(index.screen_ready());
+        }
+        let full = index.query_pick_screen(
             Arc::clone(&wires),
             screen_rect,
             glam::Mat4::IDENTITY,
             glam::DVec3::ZERO,
             bounds,
         );
+        assert!(full.snap_points().is_none());
+        assert!(!index.snap_points.screen_ready());
+        assert!(!index.key_vertices.screen_ready());
+        assert!(!index.key_segments.screen_ready());
         let snap = index.query_snap_screen_with_category(
             Arc::clone(&wires),
             screen_rect,
@@ -3143,6 +3146,13 @@ mod area_query_tests {
 
         assert_eq!(full.len(), 2, "the general pick query includes markers");
         assert_eq!(snap.len(), 1, "OSNAP includes only the nearby node");
+        assert!(index.snap_points.screen_ready());
+        assert!(index.snap_points.xy.get().is_none());
+        assert_eq!(
+            index.snap_points.query_xy([-1.0, -1.0, 1.0, 1.0]),
+            vec![SnapPointRef { wire: 1, index: 0 }],
+        );
+        assert!(index.snap_points.xy.get().is_some());
         assert_eq!(
             snap.snap_points(),
             Some(&[SnapPointRef { wire: 1, index: 0 }][..])

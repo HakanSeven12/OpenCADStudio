@@ -298,6 +298,41 @@ mod tests {
             _ => panic!("Expected CmdResult::Measurement"),
         }
     }
+
+    /// DIST's result is a command-line result: DIMZIN 0 leaves the zero
+    /// inches out of a dimension, not out of DIST, and DIMZIN 8 leaves its
+    /// trailing zeros in.
+    #[test]
+    fn dist_keeps_the_zero_inches_and_places_whatever_dimzin_says() {
+        let measure = |lunits, dimzin, to: DVec3| {
+            set_unit_context(UnitContext {
+                lunits,
+                luprec: 4,
+                aunits: 0,
+                auprec: 0,
+                angbase: 0.0,
+                angdir_cw: false,
+                dimzin,
+                insunits: 0,
+                measurement: 1,
+            });
+            let mut cmd = DistCommand::new();
+            cmd.on_point(DVec3::ZERO);
+            match cmd.on_point(to) {
+                CmdResult::Measurement(msg) => msg,
+                _ => panic!("Expected CmdResult::Measurement"),
+            }
+        };
+
+        let msg = measure(4, 0, DVec3::new(12.0, 0.0, 0.0));
+        assert!(msg.contains("Distance = 1'-0\","), "{msg}");
+        assert!(msg.contains("Delta X = 1'-0\","), "{msg}");
+        assert!(msg.contains("Delta Y = 0\""), "{msg}");
+
+        let msg = measure(2, 8, DVec3::new(10.0, 0.0, 0.0));
+        assert!(msg.contains("Distance = 10.0000,"), "{msg}");
+        assert!(msg.contains("Delta Y = 0.0000"), "{msg}");
+    }
 }
 
 #[cfg(test)]

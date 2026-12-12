@@ -20,6 +20,8 @@ pub mod dictionary_owners;
 pub mod dim_inspect;
 pub mod dim_override;
 pub mod dimension;
+#[cfg(test)]
+mod dimzin_feet_inch_tests;
 pub mod dispatch;
 pub mod drawing_vars;
 pub mod doc_edit;

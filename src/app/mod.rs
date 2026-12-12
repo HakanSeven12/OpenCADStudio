@@ -73,6 +73,8 @@ mod insert_units_tests;
 #[cfg(test)]
 mod ifccad_instance_clip_tests;
 #[cfg(test)]
+mod insunits_default_tests;
+#[cfg(test)]
 mod work_count_tests;
 pub(crate) use command_driver::{copy_to_clipboard_kernel, paste_entities_kernel, PasteSpace};
 mod assistant;

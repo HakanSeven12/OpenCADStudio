@@ -60,6 +60,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_autocompletemode,
     },
     AppVar {
+        names: &["CMDDESCRIPTIONS"],
+        run: setvar_cmddescriptions,
+    },
+    AppVar {
         names: &["QUAD"],
         run: setvar_quad,
     },
@@ -575,6 +579,30 @@ fn setvar_autocompletemode(
         },
         None => Ok((
             format!("AUTOCOMPLETEMODE = {}", if app.prefs.autocomplete { 5 } else { 0 }),
+            false,
+        )),
+    }
+}
+
+/// CMDDESCRIPTIONS: 1 shows each command's description beside its name in
+/// the command line's suggestion list, 0 shows the names only.
+fn setvar_cmddescriptions(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.prefs.command_descriptions = on;
+                app.command_line.set_show_descriptions(on);
+                Ok((format!("CMDDESCRIPTIONS = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((
+            format!("CMDDESCRIPTIONS = {}", app.prefs.command_descriptions as i32),
             false,
         )),
     }

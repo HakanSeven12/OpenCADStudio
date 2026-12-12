@@ -414,6 +414,9 @@ pub struct CommandLine {
     /// Typing lists matching command and drawing names (AUTOCOMPLETEMODE).
     /// Off, only a running command's own suggestions show (#4637).
     suggest_commands: bool,
+    /// Whether the suggestion list shows the commands' descriptions
+    /// (CMDDESCRIPTIONS); off, only their names.
+    show_descriptions: bool,
     /// Layers, blocks, hatch patterns, named views and styles that contain
     /// `content_input`, shown under the command names while no command runs.
     content_matches: Vec<ContentMatch>,
@@ -494,6 +497,7 @@ impl Default for CommandLine {
             collapsed_this_query: rustc_hash::FxHashSet::default(),
             contextual_suggestions: Vec::new(),
             suggest_commands: true,
+            show_descriptions: true,
             content_matches: Vec::new(),
             content_input: String::new(),
             autocomplete_needle: String::new(),
@@ -928,6 +932,16 @@ impl CommandLine {
     pub fn set_suggest_commands(&mut self, on: bool) {
         self.suggest_commands = on;
         self.reset_autocomplete();
+    }
+
+    /// Show or hide the commands' descriptions in the suggestion list.
+    pub fn set_show_descriptions(&mut self, on: bool) {
+        self.show_descriptions = on;
+    }
+
+    /// Whether the suggestion list shows the commands' descriptions.
+    pub fn shows_descriptions(&self) -> bool {
+        self.show_descriptions
     }
 
     pub fn set_cliprompt_lines(&mut self, n: u8) {
@@ -1654,7 +1668,7 @@ impl CommandLine {
                     }
 
                     label = label.push(text(name.clone()).size(ui_text::UI));
-                    if details.is_none() {
+                    if details.is_none() && self.show_descriptions {
                         let target = self.command_aliases.get(name.as_str()).map(String::as_str);
                         let summary = crate::command::command_summary(target.unwrap_or(&name))
                             .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_SUMMARY));
@@ -1724,7 +1738,9 @@ impl CommandLine {
                     let mut label = row![icon, text(var.clone()).size(ui_text::UI)]
                         .spacing(ITEM_GAP)
                         .align_y(iced::Center);
-                    if let Some(summary) = crate::command::command_summary(&var) {
+                    if let Some(summary) = crate::command::command_summary(&var)
+                        .filter(|_| self.show_descriptions)
+                    {
                         label = label
                             .align_y(iced::Top)
                             .push(suggestion_summary(summary, is_selected));

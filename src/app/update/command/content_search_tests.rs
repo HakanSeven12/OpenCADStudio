@@ -533,6 +533,21 @@ fn toggling_group_header_keeps_typed_input_and_autocompletemode_zero_disables_in
 }
 
 #[test]
+fn cmddescriptions_hides_and_shows_the_command_descriptions() {
+    let mut app = fresh_app();
+    assert!(app.command_line.shows_descriptions(), "on by default");
+    let _ = app.run_command_line("CMDDESCRIPTIONS 0");
+    assert!(!app.prefs.command_descriptions);
+    assert!(!app.command_line.shows_descriptions());
+    // The list itself still offers the commands, by name only.
+    let _ = app.update(Message::CommandInput("ha".to_string()));
+    assert!(!app.command_line.autocomplete_matches().is_empty());
+    let _ = app.run_command_line("CMDDESCRIPTIONS 1");
+    assert!(app.prefs.command_descriptions);
+    assert!(app.command_line.shows_descriptions());
+}
+
+#[test]
 fn space_runs_inline_top_match_and_arrow_selected_command() {
     use crate::ui::command_line::CommandHistoryMsg;
 

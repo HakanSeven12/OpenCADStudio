@@ -941,6 +941,35 @@ mod mission_m058_tests {
 
         assert!(all_output(&app).contains("switch to a paper layout first"));
     }
+
+    #[test]
+    fn maximizing_centres_the_viewport_on_the_printable_area() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        enter_layout(&mut app);
+        let _ = app.run_command_line("VPORTS SINGLE");
+        let _ = app.feed_active_cmd("F");
+        let handles = viewports(&app);
+        assert_eq!(handles.len(), 1, "{}", all_output(&app));
+        let i = app.active_tab;
+        let ((x0, y0), (x1, y1)) = app.tabs[i].scene.printable_area_limits().unwrap();
+        app.tabs[i].scene.session.active_viewport = Some(handles[0]);
+
+        let _ = app.run_command_line("VPMAX");
+
+        let center = vp(&app, handles[0]).center;
+        let expected = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0);
+        assert!(
+            (center.x - expected.0).abs() < 1e-6
+                && (center.y - expected.1).abs() < 1e-6
+                && center.z.abs() < 1e-6,
+            "the maximized viewport is centred on the printable area at {expected:?}; \
+             its centre is ({}, {}, {})",
+            center.x,
+            center.y,
+            center.z
+        );
+    }
 }
 
 #[cfg(test)]

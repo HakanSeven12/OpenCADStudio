@@ -191,7 +191,7 @@ fn format_signed_length(value: f64) -> String {
     let ctx = unit_context();
     let prec = ctx.luprec.max(0).min(15) as usize;
     match ctx.lunits {
-        1 => format!("{:.*e}", prec, value),
+        1 => crate::entities::dimension::scientific_text(value, prec),
         3 => {
             // Round before splitting so twelve inches carries into feet.
             let sign = if value < 0.0 { "-" } else { "" };
@@ -281,7 +281,7 @@ pub fn format_area(value: f64) -> String {
     let ctx = unit_context();
     let precision = ctx.luprec.max(0).min(15) as usize;
     if ctx.lunits == 1 {
-        format!("{:.*e}", precision, value)
+        crate::entities::dimension::scientific_text(value, precision)
     } else {
         trailing_zeros(fixed(value, precision), ctx.dimzin)
     }

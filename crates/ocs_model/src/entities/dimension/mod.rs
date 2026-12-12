@@ -96,6 +96,8 @@ mod dimtmove_leader_tests;
 #[cfg(test)]
 mod limits_format_tests;
 #[cfg(test)]
+mod scientific_format_tests;
+#[cfg(test)]
 mod text_width_factor_tests;
 
 /// The dimension an entity is, if it is one. The variant holds it boxed, so

@@ -587,6 +587,11 @@ pub struct Snapper {
     /// marks the reference on screen. Works with only the Parallel object snap
     /// on — independent of OTRACK (#277).
     pub parallel_ref: Option<(DVec3, DVec3)>,
+    /// The centre of the circle, arc or ellipse whose curve was last hovered
+    /// with the Center snap on, and how far (px) it lay from the cursor then:
+    /// marked on screen so the centre can be seen before the cursor is on it,
+    /// and dropped once the cursor moves well away from that curve (#311).
+    pub centre_cue: Option<(DVec3, f32)>,
     /// Dwell state for acquiring/removing `parallel_ref`: the candidate line
     /// direction + point under the cursor, when it was first hovered, and
     /// whether this dwell has already fired (so it acquires/toggles once).
@@ -667,6 +672,7 @@ impl Default for Snapper {
             dwell_observations: 0,
             from_point: None,
             parallel_ref: None,
+            centre_cue: None,
             parallel_dwell: None,
             override_saved: None,
             osnap_z_plane: None,
@@ -1791,6 +1797,7 @@ impl Snapper {
             dwell_observations: 0,
             from_point: None,
             parallel_ref: None,
+            centre_cue: None,
             parallel_dwell: None,
             override_saved: None,
             osnap_z_plane: None,
@@ -1960,6 +1967,55 @@ impl Snapper {
     /// Keep an acquired discrete point only while it is independently found
     /// among this frame's *real* candidates. Hysteresis avoids oscillation
     /// between nearly equidistant block vertices without phantom old snaps.
+    /// Keep [`Self::centre_cue`] current for the cursor: the hovered curve
+    /// with a centre (circle, arc, ellipse) marks its centre; with none
+    /// hovered the last one stays until the cursor goes half its radius
+    /// (and a little more) past the curve.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_centre_cue<W: WireSource + ?Sized>(
+        &mut self,
+        cursor_world: DVec3,
+        cursor_screen: Point,
+        wires: &W,
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+    ) {
+        if !(self.snap_enabled && self.is_on(SnapType::Center)) {
+            self.centre_cue = None;
+            return;
+        }
+        let radius2 = self.osnap_radius_px * self.osnap_radius_px;
+        let mut hovered: Option<(f32, DVec3)> = None;
+        for wire in wires.iter() {
+            let Some(centre) = wire
+                .snap_pts
+                .iter()
+                .find(|(_, hint)| matches!(hint, SnapHint::Center))
+                .map(|&(c, _)| c)
+            else {
+                continue;
+            };
+            let mut d2 = f32::INFINITY;
+            for k in 0..wire.points.len().saturating_sub(1) {
+                let foot = nearest_on_segment(cursor_world, wp_f64(wire, k), wp_f64(wire, k + 1));
+                d2 = d2.min(dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen));
+            }
+            if d2 < radius2 && hovered.is_none_or(|(best, _)| d2 < best) {
+                hovered = Some((d2, centre));
+            }
+        }
+        if let Some((_, centre)) = hovered {
+            let screen = world_to_screen(centre, view_rot, eye, bounds);
+            self.centre_cue = Some((centre, dist2(screen, cursor_screen).sqrt()));
+        } else if let Some((centre, reach)) = self.centre_cue {
+            let screen = world_to_screen(centre, view_rot, eye, bounds);
+            if dist2(screen, cursor_screen).sqrt() > reach * 1.5 + 40.0 {
+                self.centre_cue = None;
+            }
+        }
+    }
+
     pub fn snap_discrete_preview_stable<W: WireSource + ?Sized>(
         &self,
         cursor_screen: Point,

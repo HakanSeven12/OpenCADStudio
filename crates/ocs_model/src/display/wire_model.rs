@@ -912,6 +912,7 @@ pub struct WireExtras {
     /// tess memo, cloned on hit, and transformed by the block-expand loop
     /// exactly like `points` — no separate collector pass. The renderer
     /// gathers these across all wires into the text vertex buffer.
+    /// Four original corners per SDF glyph in BL, BR, TR, TL order.
     pub text_verts: Vec<crate::display::text_vertex::TextVertex>,
     /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs, in the
     /// entity layer's colour. On layer 0 inside a block they take the colour
@@ -1309,7 +1310,7 @@ impl WireModel {
         if let Some(geom) = std::sync::Arc::get_mut(&mut self.geom) {
             geom.points_low.compact_planar();
             if let Some(extras) = geom.extras.as_deref_mut() {
-                if extras.text_verts.capacity() - extras.text_verts.len() >= 6 {
+                if extras.text_verts.capacity() - extras.text_verts.len() >= 4 {
                     extras.text_verts.shrink_to_fit();
                 }
                 if extras.is_empty() {

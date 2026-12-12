@@ -336,7 +336,7 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
 
     let vertices = vec![
         bytemuck::Zeroable::zeroed();
-        gpu_budget::max_elements_grouped::<text_gpu::TextVertex>(&device, 6) + 6
+        (gpu_budget::max_elements_grouped::<text_gpu::TextVertex>(&device, 6) / 6 + 1) * 4
     ];
     let text = text_gpu::upload_vertices(&device, &queue, &vertices);
     assert_eq!(text.len(), 2);
@@ -344,7 +344,7 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
         text.iter()
             .map(|chunk| chunk.vertex_count as usize)
             .sum::<usize>(),
-        vertices.len()
+        vertices.len() / 4 * 6
     );
     assert!(text
         .iter()

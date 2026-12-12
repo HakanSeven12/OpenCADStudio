@@ -263,12 +263,12 @@ impl Scene {
                         let p = proj_abs(x, y, z);
                         (p[0] as f64, p[1] as f64, p[2] as f64)
                     })
-                    .chunks_exact(6)
+                    .chunks_exact(4)
                     .filter(|quad| {
                         let (sx, sy) = quad.iter().fold((0.0f32, 0.0f32), |(ax, ay), v| {
                             (ax + v.pos[0] + v.pos_low[0], ay + v.pos[1] + v.pos_low[1])
                         });
-                        let (cx, cy) = (sx / 6.0, sy / 6.0);
+                        let (cx, cy) = (sx / 4.0, sy / 4.0);
                         cx.is_finite() && cy.is_finite() && in_vp(cx, cy)
                     })
                     .flatten()

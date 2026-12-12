@@ -573,13 +573,13 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             w.fill_tris = hi;
             w.fill_tris_low = lo;
         }
-        // Clip SDF text: keep each glyph quad (6 verts = 2 triangles) whose
+        // Clip SDF text: keep each four-corner glyph quad whose
         // centroid is inside the boundary. Whole-glyph granularity so block-
         // instance text is bounded by the xclip region instead of bleeding past
         // it — the stroke path clips per-segment, but per-glyph reads cleanly.
         if !w.text_verts.is_empty() {
             let mut kept = Vec::with_capacity(w.text_verts.len());
-            for quad in w.text_verts.chunks(6) {
+            for quad in w.text_verts.chunks_exact(4) {
                 let n = quad.len() as f64;
                 let (mut cx, mut cy) = (0.0f64, 0.0f64);
                 for v in quad {

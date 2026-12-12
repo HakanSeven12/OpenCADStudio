@@ -880,7 +880,7 @@ impl TableCommand {
             plot_visible: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
                 points,
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         }

@@ -968,7 +968,6 @@ fn preview_wire(pts: &[Vec3]) -> WireModel {
         plot_visible: true,
         fill_is_3d: false,
         fill_is_2d_solid: false,
-        solid_normal: None,
         render_instance: None,
         dash_from_start: false,
         name: "mleader_edit_preview".into(),
@@ -981,15 +980,12 @@ fn preview_wire(pts: &[Vec3]) -> WireModel {
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            taper_widths: Vec::new(),
-            pattern_stations: Vec::new(),
-            text_verts: Vec::new(),
             points: pts.iter().map(|p| [p.x, p.y, p.z]).collect(),
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],
             key_vertices: vec![],
-            ..crate::scene::WireGeom::default()
+            ..Default::default()
         }),
         ..Default::default()
     }

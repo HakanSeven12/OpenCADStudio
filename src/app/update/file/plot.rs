@@ -859,7 +859,7 @@ pub(crate) fn plot_entity_styles(
         .iter()
         .filter_map(|wire| {
             crate::scene::Scene::handle_from_wire_name(&wire.name)
-                .map(|handle| (handle, wire.block_member, wire.effective_layer.as_deref()))
+                .map(|handle| (handle, wire.block_member_handle(), wire.effective_layer.as_deref()))
         })
         .chain(
             hatches

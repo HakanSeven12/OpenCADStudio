@@ -1012,10 +1012,10 @@ fn a_highlight_shows_over_its_own_edge_but_not_over_one_in_front() {
             for wire in &mut highlights {
                 wire.selected = true;
                 if placed {
-                    wire.render_instance = Some(RenderInstance {
+                    wire.render_instance = Some(Box::new(RenderInstance {
                         source_id: next_source_id(),
                         translation: [0.; 3],
-                    });
+                    }));
                 }
             }
             pipeline.upload_selected_wires(

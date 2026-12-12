@@ -25,8 +25,10 @@ pub fn style_wires(wires: &mut [super::WireModel]) {
         wire.pattern = pattern;
         wire.bg_adapt = None;
         wire.render_instance = None;
-        for vertex in &mut wire.text_verts {
-            vertex.color = color;
+        if !wire.text_verts.is_empty() {
+            for vertex in &mut wire.text_verts {
+                vertex.color = color;
+            }
         }
     }
 }

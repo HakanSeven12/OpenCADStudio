@@ -2483,10 +2483,10 @@ mod tests {
             ..line.clone()
         };
         let block = WireModel {
-            render_instance: Some(crate::scene::model::instance_model::RenderInstance {
+            render_instance: Some(Box::new(crate::scene::model::instance_model::RenderInstance {
                 source_id: 1,
                 translation: [0.0; 3],
-            }),
+            })),
             ..line.clone()
         };
         let block_mesh = WireModel {

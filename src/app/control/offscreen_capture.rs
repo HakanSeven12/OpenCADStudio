@@ -507,18 +507,22 @@ fn highlight_plot_content(content: &mut PlotContent, hl: &rustc_hash::FxHashSet<
             pw.wire.color = HIGHLIGHT_COLOR;
             pw.wire.aci = 0;
             pw.wire.line_weight_px = pw.wire.line_weight_px.max(2.5);
-            for vert in &mut pw.wire.text_verts {
-                if vert.color[3] >= 0.01 {
-                    vert.color[0] = HIGHLIGHT_COLOR[0];
-                    vert.color[1] = HIGHLIGHT_COLOR[1];
-                    vert.color[2] = HIGHLIGHT_COLOR[2];
+            if !pw.wire.text_verts.is_empty() {
+                for vert in &mut pw.wire.text_verts {
+                    if vert.color[3] >= 0.01 {
+                        vert.color[0] = HIGHLIGHT_COLOR[0];
+                        vert.color[1] = HIGHLIGHT_COLOR[1];
+                        vert.color[2] = HIGHLIGHT_COLOR[2];
+                    }
                 }
             }
-            for run in &mut pw.wire.searchable_text {
-                if run.color[3] >= 0.01 {
-                    run.color[0] = HIGHLIGHT_COLOR[0];
-                    run.color[1] = HIGHLIGHT_COLOR[1];
-                    run.color[2] = HIGHLIGHT_COLOR[2];
+            if !pw.wire.searchable_text.is_empty() {
+                for run in &mut pw.wire.searchable_text {
+                    if run.color[3] >= 0.01 {
+                        run.color[0] = HIGHLIGHT_COLOR[0];
+                        run.color[1] = HIGHLIGHT_COLOR[1];
+                        run.color[2] = HIGHLIGHT_COLOR[2];
+                    }
                 }
             }
         }

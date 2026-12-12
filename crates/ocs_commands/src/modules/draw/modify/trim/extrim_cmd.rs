@@ -318,7 +318,6 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
         plot_visible: true,
         fill_is_3d: false,
         fill_is_2d_solid: false,
-        solid_normal: None,
         render_instance: None,
         dash_from_start: false,
         name: name.into(),
@@ -331,15 +330,12 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            taper_widths: Vec::new(),
-            pattern_stations: Vec::new(),
-            text_verts: Vec::new(),
             points,
             points_low: Default::default(),
             snap_pts: vec![],
             tangent_geoms: vec![],
             key_vertices: vec![],
-            ..crate::scene::WireGeom::default()
+            ..Default::default()
         }),
         ..Default::default()
     }

@@ -685,7 +685,9 @@ impl OpenCADStudio {
             added.push((h, crate::scene::ChangeKind::Added));
         }
         // Point symbols: the code's block at each point, at its paper size.
-        let paper_to_model = f64::from(scene.display_settings.annotation_scale) / 1000.0;
+        // The annotation scale is already drawing units per paper unit (a
+        // metre drawing's 1:500 is 1 mm = 0.5 m), as annotative text uses it.
+        let paper_to_model = f64::from(scene.display_settings.annotation_scale);
         let positions: std::collections::HashMap<u32, Vector3> = if symbols {
             c3d::cogo_points(&scene.session.document)
                 .into_iter()
@@ -1225,7 +1227,8 @@ TREE,point,VEGETATION,,Tree,,,green,TREE,3
         let doc = &mut app.tabs[i].scene.session.document;
         crate::scene::annotative::ensure_scale_object(
             doc,
-            &document::objects::Scale::new("1:500", 1.0, 500.0),
+            // A metre drawing: 1 mm on paper is 0.5 m.
+            &document::objects::Scale::new("1:500", 1.0, 0.5),
         );
         assert!(app.tabs[i]
             .scene

@@ -100,6 +100,7 @@ mod anno_scale_prompt;
 mod surface_list;
 mod adjust_network;
 mod point_status;
+mod import_fxl;
 mod import_jobxml;
 mod import_points;
 mod process_linework;

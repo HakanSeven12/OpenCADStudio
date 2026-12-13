@@ -5,7 +5,9 @@
 //! lines as 3D polylines and the triangles as 3D faces, each on the layer
 //! it has in the drawing. "With string
 //! names" also writes each line's name into the DXF the way field
-//! controllers read it. Nothing in the drawing changes.
+//! controllers read it. The 12da archives beside them carry the lines (one
+//! model per layer) and, in a file of their own, the surfaces. Nothing in
+//! the drawing changes.
 //!
 //! The design is checked before it is written (`ocs_survey::mc_export`):
 //! names given and made unique, flat or broken triangles dropped, short
@@ -17,11 +19,11 @@
 use document::classes::civil as c3d;
 use document::{EntityType, Handle};
 use iced::Task;
-use ocs_survey::mc_export::{self as mc, dxf, landxml};
+use ocs_survey::mc_export::{self as mc, da12, dxf, landxml};
 
 use super::conform_surface::{civil, safe, today};
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::civil::mc_export::{parse, Layers, Request, NAME};
+use crate::modules::civil::mc_export::{parse, Archives, Layers, Request, NAME};
 
 /// Arcs become chords no farther than 5 mm from them.
 const MID_ORDINATE_M: f64 = 0.005;
@@ -144,6 +146,11 @@ fn default_file(current: Option<&std::path::Path>) -> Option<String> {
     Some(path.with_file_name(format!("{} MC.xml", safe(&stem))).to_string_lossy().into_owned())
 }
 
+/// The design's name: the LandXML file's name without its extension.
+fn design_name_of(path: &std::path::Path) -> String {
+    path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// The local time of day, `HH:MM:SS`.
 fn now() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
@@ -179,6 +186,7 @@ fn start_mcexport(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         names: prefs.mc_string_names,
         tag: prefs.mc_name_tag.clone(),
         faces: prefs.mc_faces,
+        archives: Archives::from_word(&prefs.mc_12da),
         file: default_file(app.tabs[i].current_path.as_deref()).unwrap_or_default(),
     });
     app.active_modal = Some(crate::app::ModalKind::McExport);
@@ -222,6 +230,7 @@ impl OpenCADStudio {
             return fail(self, crate::t!("\"with string names\" needs the name tag your field controllers read the names under (TAG \"<name tag>\").").into_owned());
         }
         let faces = request.faces.unwrap_or(prefs.mc_faces);
+        let archives = request.archives.unwrap_or_else(|| Archives::from_word(&prefs.mc_12da));
 
         let current = self.tabs[i].current_path.clone();
         let Some(file) = request.file.clone().or_else(|| default_file(current.as_deref())) else {
@@ -229,7 +238,7 @@ impl OpenCADStudio {
         };
         let xml_path = std::path::PathBuf::from(&file);
         let dxf_path = xml_path.with_extension("dxf");
-        let design_name = xml_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.tabs[i].tab_title.clone());
+        let design_name = Some(design_name_of(&xml_path)).filter(|n| !n.is_empty()).unwrap_or_else(|| self.tabs[i].tab_title.clone());
 
         let design = mc::Design { name: design_name, units, surfaces, lines };
         let (prepared, findings) = mc::prepare(&design);
@@ -244,14 +253,32 @@ impl OpenCADStudio {
             decimals,
         };
         let drawing = dxf::write(&prepared, &options);
-        let written = std::fs::write(&xml_path, xml).and_then(|()| std::fs::write(&dxf_path, drawing));
-        if let Err(e) = written {
-            return fail(self, crate::tf!("unable to save {}: {}", xml_path.display(), e).into_owned());
+        // The 12da archives: separate, the lines as `<name>.12da` and the
+        // surfaces as `<name> TIN.12da`; in one, both as `<name>.12da`.
+        let mut files = vec![(xml_path.clone(), xml), (dxf_path.clone(), drawing)];
+        let options = da12::Options { decimals };
+        match archives {
+            Archives::Off => {}
+            Archives::Separate => {
+                if da12::has_lines(&prepared) {
+                    files.push((xml_path.with_extension("12da"), da12::write(&prepared, &options)));
+                }
+                if let Some(tins) = da12::write_tins(&prepared, &options) {
+                    files.push((xml_path.with_file_name(format!("{} TIN.12da", safe(&design_name_of(&xml_path)))), tins));
+                }
+            }
+            Archives::One => files.push((xml_path.with_extension("12da"), da12::write_one(&prepared, &options))),
+        }
+        for (path, text) in &files {
+            if let Err(e) = std::fs::write(path, text) {
+                return fail(self, crate::tf!("unable to save {}: {}", path.display(), e).into_owned());
+            }
         }
 
         self.prefs.mc_string_names = names_on;
         self.prefs.mc_name_tag = tag;
         self.prefs.mc_faces = faces;
+        self.prefs.mc_12da = archives.word().to_string();
         self.save_config();
 
         let faces_written: usize = prepared.surfaces.iter().map(|s| s.surface.faces.len()).sum();
@@ -288,7 +315,9 @@ impl OpenCADStudio {
                 findings.short_lines.join(", ")
             ));
         }
-        self.command_line.push_info(&crate::tf!("{}: saved {} and {}", NAME, xml_path.display(), dxf_path.display()));
+        for (path, _) in &files {
+            self.command_line.push_info(&crate::tf!("{}: saved {}", NAME, path.display()));
+        }
     }
 }
 

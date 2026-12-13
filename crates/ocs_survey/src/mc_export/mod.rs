@@ -1,6 +1,7 @@
 //! Machine-control export: one design (TIN surfaces and named lines) as a
 //! LandXML 1.2 file ([`landxml`]) and a matching DXF ([`dxf`]), the two
-//! formats machine-control upload pages accept and convert.
+//! formats machine-control upload pages accept and convert, and the lines
+//! as a 12da text archive ([`da12`]) for the controller's design folder.
 //!
 //! [`prepare`] checks the design first and reports what it changed,
 //! instead of handing an importer something it refuses: every name set and
@@ -11,6 +12,7 @@
 //! Coordinates are `[east, north, level]` in drawing units throughout;
 //! LandXML writes them northing first, as its schema says.
 
+pub mod da12;
 pub mod dxf;
 pub mod landxml;
 

@@ -225,8 +225,8 @@ fn pit(id: &str, x: f64, y: f64, z: f64) -> Shot {
 fn pits_paired_and_unpaired() {
     let design = vec![pit("P1", 0.0, 0.0, 11.0), pit("P2", 20.0, 0.0, 10.8), pit("P3", 20.0, 10.0, 10.7)];
     let built = vec![
-        // P1 by ID: 30 east, 40 north: 50 mm, on the limit; 5 mm high.
-        pit("P1", 0.03, 0.04, 11.005),
+        // Nearest P1: 30 east, 40 north: 50 mm, on the limit; 5 mm high.
+        pit("201", 0.03, 0.04, 11.005),
         // Far from everything: no design pit.
         pit("206", 40.0, 0.0, 10.0),
         // Nearest P2: 60 east, 10 south: 60.8 mm, off; 15 mm low.
@@ -235,7 +235,7 @@ fn pits_paired_and_unpaired() {
     let rows = drainage_pits::check(&design, &built, &drainage_pits::Settings::default());
     let ids: Vec<(Option<&str>, Option<&str>)> =
         rows.iter().map(|r| (r.design.as_ref().map(|d| d.id.as_str()), r.built.as_ref().map(|b| b.id.as_str()))).collect();
-    assert_eq!(ids, vec![(Some("P1"), Some("P1")), (Some("P2"), Some("205")), (Some("P3"), None), (None, Some("206"))]);
+    assert_eq!(ids, vec![(Some("P1"), Some("201")), (Some("P2"), Some("205")), (Some("P3"), None), (None, Some("206"))]);
     close(rows[0].de_mm, 30.0);
     close(rows[0].dn_mm, 40.0);
     close(rows[0].distance_mm, 50.0);

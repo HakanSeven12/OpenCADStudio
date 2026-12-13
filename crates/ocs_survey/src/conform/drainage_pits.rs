@@ -3,8 +3,9 @@
 //! the level difference, with design pits that have no shot and shots
 //! that have no design pit listed at the end.
 //!
-//! Pairing: the same point ID first, then the nearest within the search
-//! distance, closest pairs first. This is a small stand-in for the point
+//! Pairing: by distance in plan, closest pairs first, each design pit and
+//! shot used once, within the search distance. (Two points in one drawing
+//! never share an ID, so IDs can't pair them.) This is a small stand-in for the point
 //! report's pairing (#4776 part 3) until both are in.
 
 use super::surface::Shot;
@@ -18,8 +19,8 @@ pub struct Settings {
     pub plan: f64,
     /// How far its level may be above / below the design level, in mm.
     pub level: Tolerance,
-    /// The furthest apart (drawing units) a design pit and a shot with
-    /// another ID are paired.
+    /// The furthest apart (drawing units) a design pit and a shot are
+    /// paired.
     pub search: f64,
     /// Millimetres in one drawing unit.
     pub mm_per_unit: f64,
@@ -79,19 +80,12 @@ impl Row {
     }
 }
 
-/// Pairs: (design index, as-built index), same ID first, then the
-/// closest pairs within `search`, each pit and shot used once.
+/// Pairs: (design index, as-built index), the closest pairs within
+/// `search` first, each pit and shot used once.
 pub fn pair(design: &[Shot], built: &[Shot], search: f64) -> Vec<(usize, usize)> {
     let mut pairs = Vec::new();
     let mut used_d = vec![false; design.len()];
     let mut used_b = vec![false; built.len()];
-    for (i, d) in design.iter().enumerate() {
-        if let Some(j) = (0..built.len()).find(|&j| !used_b[j] && built[j].id == d.id) {
-            used_d[i] = true;
-            used_b[j] = true;
-            pairs.push((i, j));
-        }
-    }
     let mut near: Vec<(f64, usize, usize)> = Vec::new();
     for (i, d) in design.iter().enumerate().filter(|(i, _)| !used_d[*i]) {
         for (j, b) in built.iter().enumerate().filter(|(j, _)| !used_b[*j]) {
@@ -157,7 +151,7 @@ pub fn report(rows: &[Row], design: &str, built: &str, unit: &str, settings: &Se
     let header = vec![
         ("Design pits".to_string(), design.to_string()),
         ("As-built pits".to_string(), built.to_string()),
-        ("Paired".to_string(), format!("by the same point ID, then the nearest within {}", length(settings.search))),
+        ("Paired".to_string(), format!("nearest in plan within {}, closest pairs first", length(settings.search))),
         ("Tolerance plan".to_string(), format!("{:.1} mm from the design centre", settings.plan)),
         (
             "Tolerance level".to_string(),

@@ -32,6 +32,10 @@ impl OpenCADStudio {
             return None;
         };
         let extracted = crate::io::ole_embed::extract_ole_file(ole)?;
+        if is_runnable_file(&extracted.file.name) {
+            self.refuse_runnable_ole(&extracted.file.name);
+            return Some(Task::none());
+        }
         let prompt = crate::tr!("ole-props", "open-package", name = extracted.file.name);
         let flow: crate::command::PromptFlow = Box::new(move |answers| {
             let mut q = crate::command::PromptAnswers::new(answers);
@@ -63,6 +67,11 @@ impl OpenCADStudio {
         };
         let extracted = crate::io::ole_embed::extract_ole_file(ole)?;
         let file = extracted.file;
+        // `OLEOPEN <handle>` from a script skips the prompt; still no programs.
+        if is_runnable_file(&file.name) {
+            self.refuse_runnable_ole(&file.name);
+            return Some(Task::none());
+        }
         let tab = self.tabs[i].id;
         let dir = std::env::temp_dir().join(format!(
             "ocs-ole-{}-{tab}-{:X}",
@@ -79,11 +88,19 @@ impl OpenCADStudio {
             self.command_line.push_error(&format!("OLE: {e}"));
             return Some(Task::none());
         }
+        mark_downloaded(&path);
         let seen = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         self.ole_edits
             .retain(|(t, h, ..)| !(*t == tab && *h == handle));
         self.ole_edits.push((tab, handle, path.clone(), seen));
         Some(crate::sys::open_local_path(&path, self.windows.main_window))
+    }
+
+    fn refuse_runnable_ole(&mut self, name: &str) {
+        self.command_line.push_error(&crate::tf!(
+            "OLEOPEN: the embedded file '{}' is a program or script and is not opened. Save it with OLEEXPORT and check it before you run it.",
+            name
+        ));
     }
 
     /// Every XNOTIFYTIME minutes: an attached drawing reference whose file
@@ -2516,5 +2533,64 @@ mod tests {
 
         let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
         assert!(!app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+    }
+}
+
+/// A program, script or shortcut that the operating system runs, not opens:
+/// an embedded package of one of these types is never started from a
+/// drawing (#4851). Only the last extension counts, so `report.pdf.exe` is
+/// a program.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_runnable_file(name: &str) -> bool {
+    const RUNNABLE: &[&str] = &[
+        "app", "appimage", "application", "bat", "cmd", "com", "command", "cpl", "dll",
+        "exe", "gadget", "hta", "inf", "jar", "js", "jse", "lnk", "msc", "msi", "msp",
+        "pif", "ps1", "psm1", "reg", "run", "scf", "scr", "sh", "url", "vb", "vbe", "vbs",
+        "ws", "wsc", "wsf", "wsh",
+    ];
+    let name = name.trim_end_matches(['.', ' ']);
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| RUNNABLE.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Tags an unpacked OLE file as coming from elsewhere, so the operating
+/// system and the opening program apply their own checks (Windows
+/// Mark-of-the-Web, macOS quarantine). Best effort: a file system without
+/// streams or attributes keeps the file untagged.
+#[cfg(not(target_arch = "wasm32"))]
+fn mark_downloaded(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_os_string();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let _ = std::process::Command::new("xattr")
+            .args(["-w", "com.apple.quarantine"])
+            .arg(format!("0081;{secs:x};OpenCADStudio;"))
+            .arg(path)
+            .status();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = path;
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod runnable_tests {
+    #[test]
+    fn programs_and_scripts_are_runnable_documents_are_not() {
+        for name in ["setup.exe", "report.pdf.exe", "RUN.BAT", "a.ps1", "doc.lnk", "x.vbs.", "y.cmd "] {
+            assert!(super::is_runnable_file(name), "{name}");
+        }
+        for name in ["report.pdf", "sheet.xlsx", "book.xlsm", "notes", "exe"] {
+            assert!(!super::is_runnable_file(name), "{name}");
+        }
     }
 }

@@ -371,3 +371,7 @@ impl FilesPalette {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "files_palette_keys_tests.rs"]
+mod files_palette_keys_tests;

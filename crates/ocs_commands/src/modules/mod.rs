@@ -41,6 +41,8 @@ pub mod text_editor;
 pub mod view;
 
 #[cfg(test)]
+mod prompt_default_format_tests;
+#[cfg(test)]
 pub(crate) mod prompt_units_test_support;
 
 // ── Core module registry ─────────────────────────────────────────────────

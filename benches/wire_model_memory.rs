@@ -139,7 +139,9 @@ fn heap_breakdown(wires: &[WireModel]) -> Vec<(&'static str, usize)> {
     let mut taper = 0;
     for wire in wires {
         let elem = |n: usize, bytes: usize| n * bytes;
-        points += elem(wire.points.capacity(), v3);
+        // WirePoints has no public capacity (owned Vec cap or shared range
+        // is private); count the resident slice length instead.
+        points += elem(wire.points.len(), v3);
         points_low += wire.points_low.allocated_bytes();
         tris += elem(
             wire.fill_tris.capacity() + wire.fill_tris_low.capacity(),

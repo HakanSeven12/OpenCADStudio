@@ -1637,12 +1637,20 @@ impl WireModel {
 
     /// Return a clone with every point rotated around `center` by `angle_rad`.
     pub fn rotated(&self, center: glam::Vec3, angle_rad: f32) -> Self {
-        self.rotated_about_axis(center, glam::Vec3::Z, angle_rad)
+        self.rotated_about_axis(center.as_dvec3(), glam::DVec3::Z, angle_rad as f64)
     }
 
     /// Return a clone rotated about an arbitrary world-space axis.
-    pub fn rotated_about_axis(&self, center: glam::Vec3, axis: glam::Vec3, angle_rad: f32) -> Self {
-        let rotation = glam::Quat::from_axis_angle(axis.normalize_or_zero(), angle_rad);
+    pub fn rotated_about_axis(
+        &self,
+        center: glam::DVec3,
+        axis: glam::DVec3,
+        angle_rad: f64,
+    ) -> Self {
+        // f64 throughout: a centre rounded to f32 far from the origin
+        // (0.5 unit steps at 6.5e6) tears a small rotated shape apart.
+        let axis = axis.normalize_or(glam::DVec3::Z);
+        let rotation = glam::DQuat::from_axis_angle(axis, angle_rad);
         let (s, c) = angle_rad.sin_cos();
         let mut out = self.clone();
         out.name = self.name.prefixed("preview_");
@@ -1652,29 +1660,18 @@ impl WireModel {
         // remap (and its geom_mut deep clone); the marker block below
         // still runs, so marker normalisation is unchanged.
         if angle_rad != 0.0 {
-            for p in &mut out.points {
-                let mapped = center + rotation * (glam::Vec3::from_array(*p) - center);
-                *p = mapped.to_array();
-            }
-            for p in out.points_low.dense_mut() {
-                *p = (rotation * glam::Vec3::from_array(*p)).to_array();
-            }
+            let geom = out.geom_mut();
+            map_points(&mut geom.points, geom.points_low.dense_mut(), |point| {
+                center + rotation * (point - center)
+            });
         }
         if let Some(marker) = &mut out.point_marker {
-            let center = center.as_dvec3();
-            let rotation = glam::DQuat::from_axis_angle(
-                axis.as_dvec3().normalize_or(glam::DVec3::Z),
-                angle_rad as f64,
-            );
             marker.origin = center + rotation * (marker.origin - center);
             marker.normal = (rotation * marker.normal).normalize_or(glam::DVec3::Z);
             marker.axis_x = (rotation * marker.axis_x).normalize_or(glam::DVec3::X);
             marker.axis_y = (rotation * marker.axis_y).normalize_or(glam::DVec3::Y);
         }
         if angle_rad != 0.0 && !out.text_verts.is_empty() {
-            let center = center.as_dvec3();
-            let axis = axis.as_dvec3().normalize_or_zero();
-            let (s, c) = (s as f64, c as f64);
             out.text_verts = map_text_verts(&self.text_verts, |x, y, z| {
                 let v = glam::DVec3::new(x, y, z) - center;
                 let mapped = center + v * c + axis.cross(v) * s + axis * axis.dot(v) * (1.0 - c);
@@ -1683,7 +1680,7 @@ impl WireModel {
         }
         if angle_rad != 0.0 {
             for tg in &mut out.tangent_geoms {
-                let rotated = tg.rotated(center.as_dvec3(), axis.as_dvec3(), angle_rad as f64);
+                let rotated = tg.rotated(center, axis, angle_rad);
                 *tg = rotated;
             }
         }

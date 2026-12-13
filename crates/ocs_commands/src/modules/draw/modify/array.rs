@@ -555,19 +555,16 @@ impl CadCommand for ArrayPolarCommand {
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
-        let pt = pt.as_vec3();
         let (center, count, total_deg) = match &self.step {
             PolarStep::Center => (pt, self.default_count, self.default_angle),
-            PolarStep::Count { center } => {
-                (center.as_vec3(), self.default_count, self.default_angle)
-            }
-            PolarStep::Angle { center, count } => (center.as_vec3(), *count, self.default_angle),
+            PolarStep::Count { center } => (*center, self.default_count, self.default_angle),
+            PolarStep::Angle { center, count } => (*center, *count, self.default_angle),
         };
         let step_rad = total_deg.to_radians() / count as f64;
-        let axis = self.plane.z.as_vec3();
+        let axis = self.plane.z;
         let mut out: Vec<WireModel> = (1..count)
             .flat_map(|n| {
-                let angle_rad = (step_rad * n as f64) as f32;
+                let angle_rad = step_rad * n as f64;
                 self.wire_models
                     .iter()
                     .map(move |wire| wire.rotated_about_axis(center, axis, angle_rad))
@@ -577,7 +574,7 @@ impl CadCommand for ArrayPolarCommand {
         if matches!(self.step, PolarStep::Center) {
             out.push(WireModel::solid(
                 "rubber_band".into(),
-                vec![[center.x, center.y, center.z], [pt.x, pt.y, pt.z]],
+                vec![center.as_vec3().to_array(), pt.as_vec3().to_array()],
                 WireModel::CYAN,
                 false,
             ));

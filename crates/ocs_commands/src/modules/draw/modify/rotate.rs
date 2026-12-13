@@ -400,7 +400,7 @@ impl CadCommand for RotateCommand {
             .wire_models
             .iter()
             .map(|w| {
-                w.rotated_about_axis(center.as_vec3(), self.plane.z.as_vec3(), angle_rad as f32)
+                w.rotated_about_axis(center, self.plane.z, angle_rad)
             })
             .collect();
         let radius = self.plane.vector_to_local(pt - center).truncate().length();

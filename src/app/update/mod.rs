@@ -307,6 +307,10 @@ impl OpenCADStudio {
         if self.active_modal == Some(DocxDrop) {
             self.dialogs.import_dialogs.docx_drop = None;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.active_modal == Some(SpreadsheetDrop) {
+            self.dialogs.import_dialogs.spreadsheet_drop = None;
+        }
         if self.active_modal == Some(IfccadAlphaWarning) {
             self.pending.pending_ifccad_alpha_save = None;
             self.pending.pending_conversion_save = None;
@@ -1190,6 +1194,16 @@ impl OpenCADStudio {
                     if matches!(key.as_str(), "ENTER" | "RETURN")))
             {
                 return self.choose_docx_drop(true);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.active_modal == Some(super::ModalKind::SpreadsheetDrop)
+                && (matches!(
+                    &msg,
+                    Message::CommandLine(CommandLineMsg::Submit | CommandLineMsg::Finalize)
+                ) || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
+                    if matches!(key.as_str(), "ENTER" | "RETURN")))
+            {
+                return self.choose_spreadsheet_drop(false);
             }
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {

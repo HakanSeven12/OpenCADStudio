@@ -45,9 +45,12 @@ impl OpenCADStudio {
         if tab.active_cmd.is_some()
             || self.active_modal.is_some()
             || self.dialog_open(ModalKind::DocxDrop)
+            || self.dialog_open(ModalKind::SpreadsheetDrop)
             || self.dialog_open(ModalKind::PdfImportFile)
             || self.dialog_open(ModalKind::PdfPassword)
             || self.dialogs.import_dialogs.docx_drop_read == Some(self.file_jobs.import_window_read)
+            || self.dialogs.import_dialogs.spreadsheet_drop_read
+                == Some(self.file_jobs.import_window_read)
         {
             return false;
         }

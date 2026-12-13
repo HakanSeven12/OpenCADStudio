@@ -158,8 +158,8 @@ impl EmbeddedImage {
         })
     }
 
-    /// Embed the whole document. A DOCX can use a file card when a first-page
-    /// preview is unavailable.
+    /// Embed the whole document. DOCX and spreadsheet files can use a file card
+    /// when a first-page preview is unavailable.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_document(path: &Path) -> Result<Self, String> {
         Self::from_document_with_preview(path, render_first_page)
@@ -176,13 +176,18 @@ impl EmbeddedImage {
             .and_then(|n| n.to_str())
             .unwrap_or("document")
             .to_string();
-        let is_docx = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"));
+        let allows_file_card = path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("docx")
+                || ext.eq_ignore_ascii_case("xlsx")
+                || ext.eq_ignore_ascii_case("xlsm")
+                || ext.eq_ignore_ascii_case("xlsb")
+                || ext.eq_ignore_ascii_case("xls")
+                || ext.eq_ignore_ascii_case("ods")
+        });
         let mut embedded =
             match preview(path).and_then(|picture| Self::from_bytes(name.clone(), picture)) {
                 Ok(image) => image,
-                Err(error) if is_docx => {
+                Err(error) if allows_file_card => {
                     log::info!("Using a file card for {name}: {error}");
                     Self::from_bytes(name.clone(), document_card(&name)?)?
                 }
@@ -487,7 +492,13 @@ fn ascii_contains_ci(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 fn classify_zip_package(bytes: &[u8]) -> Option<(&'static str, EmbeddedFileKind)> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    classify_zip_package_reader(std::io::Cursor::new(bytes))
+}
+
+fn classify_zip_package_reader<R: std::io::Read + std::io::Seek>(
+    reader: R,
+) -> Option<(&'static str, EmbeddedFileKind)> {
+    let mut archive = zip::ZipArchive::new(reader).ok()?;
     let mut has_xl = false;
     let mut has_xl_bin = false;
     let mut has_vba = false;
@@ -548,6 +559,273 @@ fn classify_zip_package(bytes: &[u8]) -> Option<(&'static str, EmbeddedFileKind)
         }
     }
     None
+}
+
+/// Zero-copy `Read + Seek` view over `BinaryRecord` chunks so ZIP headers and
+/// OLE packager headers can be inspected without copying the whole stream.
+struct BinaryRecordsReader<'a> {
+    records: &'a [BinaryRecord],
+    total_len: u64,
+    pos: u64,
+}
+
+impl<'a> BinaryRecordsReader<'a> {
+    fn new(records: &'a [BinaryRecord]) -> Self {
+        let total_len = records.iter().map(|r| r.data.len() as u64).sum();
+        Self {
+            records,
+            total_len,
+            pos: 0,
+        }
+    }
+
+    fn byte_at(&self, offset: usize) -> Option<u8> {
+        let mut remaining = offset;
+        for record in self.records {
+            if remaining < record.data.len() {
+                return Some(record.data[remaining]);
+            }
+            remaining -= record.data.len();
+        }
+        None
+    }
+
+    fn read_exact_at(&self, offset: usize, out: &mut [u8]) -> Option<()> {
+        let end = offset.checked_add(out.len())?;
+        if end as u64 > self.total_len {
+            return None;
+        }
+        let mut cur_offset = offset;
+        let mut written = 0;
+        for record in self.records {
+            if written == out.len() {
+                break;
+            }
+            if cur_offset >= record.data.len() {
+                cur_offset -= record.data.len();
+                continue;
+            }
+            let avail = record.data.len() - cur_offset;
+            let take = avail.min(out.len() - written);
+            out[written..written + take].copy_from_slice(&record.data[cur_offset..cur_offset + take]);
+            written += take;
+            cur_offset = 0;
+        }
+        (written == out.len()).then_some(())
+    }
+}
+
+impl std::io::Read for BinaryRecordsReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.total_len || buf.is_empty() {
+            return Ok(0);
+        }
+        let mut skip = self.pos;
+        let mut written = 0;
+        for record in self.records {
+            if written == buf.len() {
+                break;
+            }
+            let rec_len = record.data.len() as u64;
+            if skip >= rec_len {
+                skip -= rec_len;
+                continue;
+            }
+            let start = skip as usize;
+            let take = (record.data.len() - start).min(buf.len() - written);
+            buf[written..written + take].copy_from_slice(&record.data[start..start + take]);
+            written += take;
+            skip = 0;
+        }
+        self.pos += written as u64;
+        Ok(written)
+    }
+}
+
+impl std::io::Seek for BinaryRecordsReader<'_> {
+    fn seek(&mut self, style: std::io::SeekFrom) -> std::io::Result<u64> {
+        let next = match style {
+            std::io::SeekFrom::Start(offset) => Some(offset),
+            std::io::SeekFrom::End(delta) => self.total_len.checked_add_signed(delta),
+            std::io::SeekFrom::Current(delta) => self.pos.checked_add_signed(delta),
+        }
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid seek to a negative or overflowing position",
+            )
+        })?;
+        self.pos = next;
+        Ok(next)
+    }
+}
+
+fn packaged_header_valid(
+    total_len: usize,
+    mut byte_at: impl FnMut(usize) -> Option<u8>,
+    mut u32_at: impl FnMut(usize) -> Option<usize>,
+) -> bool {
+    let Some(body_len) = total_len.checked_sub(4) else {
+        return false;
+    };
+    if body_len < 2 || byte_at(4) != Some(2) || byte_at(5) != Some(0) {
+        return false;
+    }
+    let mut at = 2usize;
+    let skip_z_string = |at: &mut usize, byte_at: &mut dyn FnMut(usize) -> Option<u8>| -> bool {
+        let mut cur = *at;
+        while cur < body_len {
+            if byte_at(4 + cur) == Some(0) {
+                *at = cur + 1;
+                return true;
+            }
+            cur += 1;
+        }
+        false
+    };
+    if !skip_z_string(&mut at, &mut byte_at) || !skip_z_string(&mut at, &mut byte_at) {
+        return false;
+    }
+    let Some(next) = at.checked_add(4) else {
+        return false;
+    };
+    at = next;
+    let Some(path_len) = u32_at(4 + at) else {
+        return false;
+    };
+    let Some(next) = at.checked_add(4).and_then(|v| v.checked_add(path_len)) else {
+        return false;
+    };
+    at = next;
+    let Some(size) = u32_at(4 + at) else {
+        return false;
+    };
+    let Some(data_end) = at.checked_add(4).and_then(|v| v.checked_add(size)) else {
+        return false;
+    };
+    data_end <= body_len
+}
+
+fn has_packaged_file(ole: &Ole2Frame) -> bool {
+    let Some(file) = ole.storage.compound_file.as_ref() else {
+        return false;
+    };
+    let Some(stream) = file.root.entries.iter().find_map(|entry| match entry {
+        CompoundEntry::Stream(stream) if stream.name == OLE10NATIVE => Some(stream),
+        _ => None,
+    }) else {
+        return false;
+    };
+    match &stream.content {
+        CompoundStreamContent::Binary(records) => {
+            let reader = BinaryRecordsReader::new(records);
+            let Ok(total_len) = usize::try_from(reader.total_len) else {
+                return false;
+            };
+            packaged_header_valid(
+                total_len,
+                |idx| reader.byte_at(idx),
+                |idx| {
+                    let mut raw = [0u8; 4];
+                    reader.read_exact_at(idx, &mut raw)?;
+                    usize::try_from(u32::from_le_bytes(raw)).ok()
+                },
+            )
+        }
+        _ => {
+            let bytes = stream.content.encode();
+            packaged_header_valid(
+                bytes.len(),
+                |idx| bytes.get(idx).copied(),
+                |idx| {
+                    let raw: [u8; 4] = bytes.get(idx..idx + 4)?.try_into().ok()?;
+                    usize::try_from(u32::from_le_bytes(raw)).ok()
+                },
+            )
+        }
+    }
+}
+
+fn has_known_zip_package<R: std::io::Read + std::io::Seek>(reader: R) -> bool {
+    let Ok(mut archive) = zip::ZipArchive::new(reader) else {
+        return false;
+    };
+    for idx in 0..archive.len() {
+        let Ok(mut entry) = archive.by_index(idx) else {
+            continue;
+        };
+        let Ok(raw_name) = entry.name() else {
+            continue;
+        };
+        let name = raw_name.to_ascii_lowercase();
+        if name == "xl/workbook.bin"
+            || name == "xl/workbook.xml"
+            || name.starts_with("xl/")
+            || name == "word/document.xml"
+            || name.starts_with("word/")
+            || name == "ppt/presentation.xml"
+            || name.starts_with("ppt/")
+        {
+            return true;
+        }
+        if name == "mimetype" {
+            use std::io::Read as _;
+            let mut buf = String::new();
+            let _ = (&mut entry).take(256).read_to_string(&mut buf);
+            if buf.contains("oasis.opendocument.spreadsheet")
+                || buf.contains("oasis.opendocument.text")
+                || buf.contains("oasis.opendocument.presentation")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Fast, allocation-minimal check matching `extract_ole_file(ole).is_some()`.
+///
+/// Used by UI hot paths (such as the right-click context menu, which rebuilds
+/// every frame while open) so large embedded Office files are not copied into a
+/// contiguous `Vec<u8>` on every frame.
+pub fn has_extractable_ole_file(ole: &Ole2Frame) -> bool {
+    if has_packaged_file(ole) {
+        return true;
+    }
+
+    let Some(compound) = ole.storage.compound_file.as_ref() else {
+        return false;
+    };
+
+    if let Some(pkg) = find_stream(&compound.root, "Package") {
+        let src = ole.source_application.as_bytes();
+        if ascii_contains_ci(src, b"excel")
+            || ascii_contains_ci(src, b"word")
+            || ascii_contains_ci(src, b"powerpoint")
+        {
+            return true;
+        }
+        if let Some(comp_obj) = find_stream(&compound.root, COMP_OBJ) {
+            let comp_obj_bytes = comp_obj.content.encode();
+            if ascii_contains_ci(&comp_obj_bytes, b"excel")
+                || ascii_contains_ci(&comp_obj_bytes, b"word")
+                || ascii_contains_ci(&comp_obj_bytes, b"powerpoint")
+            {
+                return true;
+            }
+        }
+        return match &pkg.content {
+            CompoundStreamContent::Binary(records) => {
+                has_known_zip_package(BinaryRecordsReader::new(records))
+            }
+            _ => has_known_zip_package(std::io::Cursor::new(pkg.content.encode())),
+        };
+    }
+
+    find_stream(&compound.root, "Workbook").is_some()
+        || find_stream(&compound.root, "Book").is_some()
+        || find_stream(&compound.root, "WordDocument").is_some()
+        || find_stream(&compound.root, "PowerPoint Document").is_some()
 }
 
 /// Extract an embedded document, spreadsheet, presentation, or packaged file
@@ -1062,5 +1340,117 @@ mod tests {
             Vector3::new(2.0, 0.0, 0.0),
         );
         assert!(extract_ole_file(&raster_only).is_none());
+        assert!(!has_extractable_ole_file(&raster_only));
+    }
+
+    #[test]
+    fn has_extractable_ole_file_matches_extract_ole_file_across_variants() {
+        // Multi-chunk (> 8 KiB) OOXML Package spanning 3+ BinaryRecord chunks.
+        let large_sheet = vec![b' '; 9000];
+        let large_xlsx = zip_of(&[
+            ("xl/workbook.xml", b"<workbook/>"),
+            ("xl/worksheets/sheet1.xml", &large_sheet),
+        ]);
+        let ole_large_xlsx = ole_with_stream("Package", &large_xlsx);
+        assert!(has_extractable_ole_file(&ole_large_xlsx));
+        assert!(extract_ole_file(&ole_large_xlsx).is_some());
+
+        // Large multi-chunk Ole10Native packaged file.
+        let large_pkg = build_embedded_ole(
+            &EmbeddedImage {
+                bytes: png_bytes(2, 2),
+                pixel_width: 2,
+                pixel_height: 2,
+                name: "large.docx".into(),
+                source: Some(PackagedFile {
+                    name: "large.docx".into(),
+                    bytes: vec![0x41; 9000],
+                }),
+            },
+            Vector3::new(0.0, 2.0, 0.0),
+            Vector3::new(2.0, 0.0, 0.0),
+        );
+        assert!(has_extractable_ole_file(&large_pkg));
+        assert!(extract_ole_file(&large_pkg).is_some());
+
+        // ODF spreadsheet (mimetype entry).
+        let ods = zip_of(&[(
+            "mimetype",
+            b"application/vnd.oasis.opendocument.spreadsheet",
+        )]);
+        let ole_ods = ole_with_stream("Package", &ods);
+        assert!(has_extractable_ole_file(&ole_ods));
+        assert_eq!(
+            extract_ole_file(&ole_ods).unwrap().file.name,
+            "ole_workbook.ods"
+        );
+
+        // Hint-only Package (non-ZIP body, source_application hint).
+        let mut ole_hint = ole_with_stream("Package", b"not-a-zip");
+        ole_hint.source_application = "Microsoft Excel".to_string();
+        assert!(has_extractable_ole_file(&ole_hint));
+        assert!(extract_ole_file(&ole_hint).is_some());
+
+        // Unknown non-Office Package must return false even if BIFF8 streams exist.
+        let ole_unknown_pkg = ole_with_stream("Package", b"not-a-zip");
+        assert!(!has_extractable_ole_file(&ole_unknown_pkg));
+        assert!(extract_ole_file(&ole_unknown_pkg).is_none());
+
+        // Classic BIFF8 streams.
+        for stream_name in ["Workbook", "Book", "WordDocument", "PowerPoint Document"] {
+            let ole_biff = ole_with_stream(stream_name, b"legacy-stream");
+            assert!(has_extractable_ole_file(&ole_biff), "{stream_name}");
+            assert!(extract_ole_file(&ole_biff).is_some(), "{stream_name}");
+        }
+
+        // Empty / placeholder Ole2Frame.
+        let empty = build_placeholder_ole(Vector3::new(0.0, 1.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+        assert!(!has_extractable_ole_file(&empty));
+        assert!(extract_ole_file(&empty).is_none());
+
+        // Overflow Ole10Native length.
+        let mut body = vec![2, 0];
+        body.extend_from_slice(b"a\0b\0");
+        body.extend_from_slice(&[0, 0, 3, 0]);
+        body.extend_from_slice(&u32::MAX.to_le_bytes());
+        body.extend_from_slice(&[0u8; 8]);
+        let mut native = (body.len() as u32).to_le_bytes().to_vec();
+        native.extend(body);
+        let overflow_ole = ole_with_stream(OLE10NATIVE, &native);
+        assert!(!has_extractable_ole_file(&overflow_ole));
+        assert!(extract_ole_file(&overflow_ole).is_none());
+    }
+
+    #[test]
+    fn spreadsheets_without_a_page_preview_keep_their_original_bytes_in_dwg() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file_name, payload) in [
+            ("schedule.xlsx", b"test XLSX payload".as_slice()),
+            ("budget.ods", b"test ODS payload".as_slice()),
+        ] {
+            let path = dir.path().join(file_name);
+            std::fs::write(&path, payload).unwrap();
+            let image =
+                EmbeddedImage::from_document_with_preview(&path, |_| Err("no converter".into()))
+                    .unwrap();
+            assert_eq!((image.pixel_width, image.pixel_height), (520, 104));
+
+            let mut doc = document::Document::new();
+            let handle =
+                add_embedded_image(&mut doc, &image, Vector3::new(0.0, 0.0, 0.0), 52.0).unwrap();
+            let dwg_path = dir.path().join(format!("{file_name}.dwg"));
+            document::DwgWriter::write_to_file(&dwg_path, &doc).unwrap();
+            let reopened = document::DwgReader::from_file(&dwg_path)
+                .unwrap()
+                .read()
+                .unwrap();
+            let Some(document::EntityType::Ole2Frame(ole)) = reopened.get_entity(handle) else {
+                panic!("expected the embedded {file_name}");
+            };
+            assert!(has_extractable_ole_file(ole));
+            let extracted = extract_ole_file(ole).unwrap();
+            assert_eq!(extracted.kind, EmbeddedFileKind::Spreadsheet);
+            assert_eq!(extracted.file.bytes, payload);
+        }
     }
 }

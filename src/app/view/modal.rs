@@ -168,6 +168,8 @@ impl OpenCADStudio {
             Some(K::PdfImportFile) => crate::t!("Import PDF").into_owned(),
             #[cfg(not(target_arch = "wasm32"))]
             Some(K::DocxDrop) => crate::tr!("docx-drop", "title"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(K::SpreadsheetDrop) => crate::tr!("spreadsheet-drop", "title"),
             Some(K::ImportFile) => crate::t!("Import File").into_owned(),
             Some(K::IfcPlan) => crate::tr!("ifc2plan", "title"),
             Some(K::DgnImport) => crate::t!("DGN Import").into_owned(),
@@ -1071,6 +1073,39 @@ impl OpenCADStudio {
                         dialog_button(
                             crate::tr!("docx-drop", "embed"),
                             Message::FileImport(FileImportMsg::DocxDropEmbed),
+                            button::primary,
+                        ),
+                    ]
+                    .spacing(8);
+                    container(content.push(actions))
+                        .padding(20)
+                        .width(flow.width)
+                        .height(flow.height)
+                        .into()
+                })
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            super::super::ModalKind::SpreadsheetDrop => {
+                use crate::ui::messages::FileImportMsg;
+                let state = self.dialogs.import_dialogs.spreadsheet_drop.as_ref()?;
+                let name = state.path.file_name()?.to_string_lossy().into_owned();
+                sized_flow(ex, 540, 230, |flow| {
+                    let content = column![
+                        text(name.clone()).size(17),
+                        text(crate::tr!("spreadsheet-drop", "table-detail")).size(14),
+                        text(crate::tr!("spreadsheet-drop", "embed-detail")).size(14),
+                    ]
+                    .spacing(12);
+                    let actions = row![
+                        dialog_button(t!("Cancel"), Message::CloseModal, button::secondary),
+                        dialog_button(
+                            crate::tr!("spreadsheet-drop", "embed"),
+                            Message::FileImport(FileImportMsg::SpreadsheetDropEmbed),
+                            button::secondary,
+                        ),
+                        dialog_button(
+                            crate::tr!("spreadsheet-drop", "table"),
+                            Message::FileImport(FileImportMsg::SpreadsheetDropTable),
                             button::primary,
                         ),
                     ]

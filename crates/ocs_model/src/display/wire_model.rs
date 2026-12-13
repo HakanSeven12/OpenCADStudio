@@ -1302,6 +1302,11 @@ pub struct WireModel {
 }
 
 impl WireModel {
+    pub fn has_text_geometry(&self) -> bool {
+        !self.text_verts.is_empty()
+            || self.stub.as_ref().is_some_and(|stub| stub.prototype.iter().any(Self::has_text_geometry))
+    }
+
     pub fn block_member_handle(&self) -> Option<document::Handle> {
         self.block_member.map(|id| document::Handle::new(id.get()))
     }

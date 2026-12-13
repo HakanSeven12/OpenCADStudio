@@ -289,6 +289,12 @@ pub fn partition_run<'a>(
                 contributors.insert(handle);
             }
             super::wire_gpu::push_block_refs(wire, &mut instanced);
+            super::wire_gpu::push_stub_analytical_instances(
+                wire, depth_map, &mut circle_instances, &mut ellipse_instances,
+            );
+            let owner = handle_of(wire).unwrap_or(Handle::NULL);
+            circle_owners.resize(circle_instances.len(), owner);
+            ellipse_owners.resize(ellipse_instances.len(), owner);
             continue;
         }
         // Resolve draw depth only for wires eligible for analytical extraction.
@@ -2622,6 +2628,41 @@ mod tests {
         assert_eq!(partitioned.circle_instances.len(), 2);
         assert_eq!(partitioned.ellipse_instances.len(), 1);
         assert_eq!(partitioned.regular.len(), 1);
+    }
+
+    #[test]
+    fn stubbed_analytical_curve_keeps_its_draw_pipeline_and_owner() {
+        use crate::display::instance_model::stub_wire;
+        use crate::scene::model::wire_model::TangentGeom;
+
+        let mut wire = WireModel::default();
+        wire.depth_override = Some(0.25);
+        wire.tangent_geoms.push(TangentGeom::PlanarCircle {
+            center: [1_000_000.125, 2.0, 3.0],
+            axis_x: [1.0, 0.0, 0.0],
+            axis_y: [0.0, 1.0, 0.0],
+            radius: 10.0,
+        });
+        let mut stub = stub_wire(
+            std::sync::Arc::new(vec![wire]),
+            [0.0, 0.0, 1.0, 1.0],
+            [10.01, -20.0, -3.0],
+            0.125,
+        );
+        stub.name = "42".to_owned().into();
+        let depth_map = [(42, [0.5, 0.25])].into_iter().collect();
+        let wires = [stub];
+        let partitioned = partition_wires(&wires, &depth_map);
+        assert!(partitioned.regular.is_empty());
+        assert!(partitioned.instanced.is_empty());
+        assert_eq!(partitioned.circle_owners, [Handle::new(42)]);
+        let [circle] = partitioned.circle_instances.as_slice() else {
+            panic!("expected one analytical circle");
+        };
+        let x = f64::from(circle.center_high[0]) + f64::from(circle.center_low[0]);
+        assert!((x - 1_000_010.135).abs() < 1e-8);
+        assert_eq!(circle.center_high[1..], [-18.0, 0.0]);
+        assert_eq!(circle.params[2], 0.59375);
     }
 
     #[test]

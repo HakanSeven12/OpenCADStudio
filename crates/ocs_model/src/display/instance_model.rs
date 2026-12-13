@@ -30,19 +30,18 @@ pub struct InstanceStub {
 /// Whether a prototype wire may be represented by a stub: one the block
 /// renderer draws from its source geometry alone (no glyphs, fills or
 /// markers of its own), or a stub already.
-pub fn stubbable(wire: &WireModel) -> bool {
+pub fn stubbable(wire: &WireModel, analytical: bool) -> bool {
     // Kill-switch: `OCS_NO_BLOCK_STUBS` keeps every copy as its own wires.
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *OFF.get_or_init(|| std::env::var("OCS_NO_BLOCK_STUBS").is_ok()) {
         return false;
     }
     wire.stub.is_some()
-        || (wire.render_instance.is_some()
-            && wire.text_verts.is_empty()
+        || ((wire.render_instance.is_some() || analytical)
             && wire.fill_tris.is_empty()
             && !wire.fill_is_3d
             && wire.point_marker.is_none()
-            && wire.searchable_text.is_empty())
+            && (wire.searchable_text.is_empty() || !wire.text_verts.is_empty()))
 }
 
 /// The XY box a prototype's wires cover, before any copy's offset.

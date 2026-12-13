@@ -1081,6 +1081,19 @@ impl Pipeline {
         for (&wire, (wire_circles, wire_ellipses, is_block)) in wires.iter().zip(per) {
             if is_block {
                 wire_gpu::push_block_refs(wire, &mut blocks);
+                let circle_start = circles.len();
+                let ellipse_start = ellipses.len();
+                wire_gpu::push_stub_analytical_instances(wire, depth_map, &mut circles, &mut ellipses);
+                if let Some(color) = color {
+                    for instance in &mut circles[circle_start..] {
+                        instance.color = color;
+                        instance.extra[0] = 0.0;
+                    }
+                    for instance in &mut ellipses[ellipse_start..] {
+                        instance.color = color;
+                        instance.params[3] = 0.0;
+                    }
+                }
                 continue;
             }
             let shaped = wire_circles.is_some() || wire_ellipses.is_some();
@@ -1765,7 +1778,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             if let Some(idxs) = index.get(&handle_val) {
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
-                        if w.render_instance.is_some() {
+                        if w.render_instance.is_some() || w.stub.is_some() {
                             blocks.push(w);
                             continue;
                         }

@@ -982,7 +982,7 @@ fn drop_stale_text(
         memo.retain(|_, run| {
             scene
                 .resolve_memo_run(run)
-                .is_some_and(|hit| hit.wires().iter().all(|w| w.text_verts.is_empty()))
+                .is_some_and(|hit| !hit.wires().iter().any(WireModel::has_text_geometry))
         });
         cell.set(now);
     }

@@ -264,3 +264,20 @@ fn a_pit_shot_is_paired_once_and_closest_first() {
     // Further than the search distance: unpaired.
     assert_eq!(drainage_pits::pair(&design, &built, 0.2), Vec::<(usize, usize)>::new());
 }
+
+/// A curved pipe (one half-circle arc of radius 5 about (10, 0), from
+/// (5, 0) to (15, 0)) and a shot exactly at its centre: no panic; the
+/// shot is 5 m from the arc, so outside a 1 m search; with a 3 m search
+/// and a straight pipe starting 2 m away, it goes to the straight.
+#[test]
+fn a_shot_at_the_centre_of_a_curved_pipe() {
+    let arc = Vertex { east: E + 5.0, north: N, level: 10.0, bulge: 1.0 };
+    let end = Vertex { east: E + 15.0, north: N, level: 9.9, bulge: 0.0 };
+    let curved = Pipe { name: "C".into(), line: DesignString::new(&[arc, end], false).unwrap() };
+    let c = check(&[shot("c", 10.0, 0.0, Some(9.9))], &[curved.clone()], &Settings::default());
+    assert_eq!((c.rows.len(), c.unmatched), (0, 1));
+    let straight = line("S", &[(10.0, 2.0, 9.0), (20.0, 2.0, 8.9)]);
+    let wide = Settings { search: 3.0, ..Settings::default() };
+    let c = check(&[shot("c", 10.0, 0.0, Some(9.0))], &[curved, straight], &wide);
+    assert_eq!((c.rows.len(), c.rows[0].pipe), (1, 1));
+}

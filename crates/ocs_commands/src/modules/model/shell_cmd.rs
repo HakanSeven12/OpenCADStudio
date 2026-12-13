@@ -81,8 +81,8 @@ impl CadCommand for ShellCommand {
                 crate::t!("Select faces to add [Undo/Remove/ALL] <done>:").into_owned()
             }
             ShellStep::Distance => crate::tf!(
-                "Specify the shell offset distance <{:.3}>:",
-                self.default_distance
+                "Specify the shell offset distance <{}>:",
+                crate::entities::prompt_values::length(self.default_distance)
             )
             .into_owned(),
         }

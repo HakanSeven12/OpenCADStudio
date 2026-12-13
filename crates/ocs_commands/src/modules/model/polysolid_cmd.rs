@@ -394,8 +394,16 @@ impl CadCommand for PolysolidCommand {
                 t!("Specify start point or [Object/Height/Width/Justify] <Object>:")
             )
             .into_owned(),
-            Step::Height => crate::tf!("Specify height <{:.4}>:", self.height).into_owned(),
-            Step::Width => crate::tf!("Specify width <{:.4}>:", self.width).into_owned(),
+            Step::Height => crate::tf!(
+                "Specify height <{}>:",
+                crate::entities::prompt_values::length(self.height)
+            )
+            .into_owned(),
+            Step::Width => crate::tf!(
+                "Specify width <{}>:",
+                crate::entities::prompt_values::length(self.width)
+            )
+            .into_owned(),
             Step::Justify => crate::tf!(
                 "Enter justification [Left/Center/Right] <{}>:",
                 match self.justification {

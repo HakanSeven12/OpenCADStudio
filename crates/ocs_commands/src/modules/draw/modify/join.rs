@@ -394,9 +394,10 @@ pub fn join_to_source(
     (!consumed.is_empty()).then_some((result, consumed))
 }
 
-/// Endpoint-match tolerance (model units). Segments split from a shared
-/// vertex meet exactly, so this only absorbs float noise.
-const JOIN_EPS: f64 = 1e-6;
+/// Endpoint-match tolerance (model units). Absorbs float noise, including
+/// the few 1e-6 left by GIS exports at large projected coordinates, while
+/// staying far below any gap drawn on purpose.
+const JOIN_EPS: f64 = 1e-4;
 
 /// One directed segment of the join chain. `bulge` is the LwPolyline bulge
 /// for the arc from `a` to `b` (0 for a straight line); it is only

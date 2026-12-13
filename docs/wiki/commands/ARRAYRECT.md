@@ -25,3 +25,4 @@ A preview of the copies follows each value you enter. The array is created after
 - An associative array is one object. Select it to change counts and spacing with its grips or in the Properties palette, and use [`ARRAYEDIT`](ARRAYEDIT-Command) to edit its source objects or single items.
 - When the UCS is rotated, separate copies are made even if Associative is on.
 - One array can hold at most 100,000 items. Larger counts are refused with an error.
+- The default row and column spacing in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

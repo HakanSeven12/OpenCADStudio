@@ -27,3 +27,4 @@ ribbon: Draw tab › Modify panel
 
 ## Notes
 - The command is also on the right-click menu of a selected hatch.
+- The default pattern angle in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the default pattern scale is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

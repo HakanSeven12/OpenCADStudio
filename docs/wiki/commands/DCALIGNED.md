@@ -22,3 +22,4 @@ The geometry changes to match the value you enter.
 ## Notes
 - The value can be a number, an expression, or the name of an existing parameter. Manage parameters with [`PARAMETERS`](PARAMETERS-Command).
 - The new constraint uses the current constraint form, dynamic or annotational. Change it with [`DCFORM`](DCFORM-Command) or [`CCONSTRAINTFORM`](CCONSTRAINTFORM-System-Variable).
+- The default distance in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

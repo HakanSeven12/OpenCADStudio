@@ -17,3 +17,4 @@ related: VIEW, 3DORBIT, PLAN
 ## Notes
 - The command only sets the twist. It does not move the camera or target, and it has no clipping or perspective options.
 - In a layout with an active viewport, the viewport's view is turned.
+- The default twist angle in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)) and shows every place `AUPREC` asks for.

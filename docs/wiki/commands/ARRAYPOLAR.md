@@ -24,3 +24,4 @@ A preview of the copies follows the cursor and each value you enter. The array i
 - An associative array is one object. Select it to change the item count, angle and radius with its grips or in the Properties palette, and use [`ARRAYEDIT`](ARRAYEDIT-Command) to edit its source objects or single items.
 - When the UCS is rotated, separate copies are made even if Associative is on.
 - One array can hold at most 100,000 items.
+- The default fill angle in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)).

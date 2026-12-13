@@ -18,3 +18,4 @@ related: PLINE, SOLID, PEDIT
 - The width must be greater than zero. If you pick a point at the width prompt, the shown width is used.
 - All points lie on the working plane at the height of the first point.
 - Esc cancels the command and draws nothing. Enter with fewer than two points also draws nothing.
+- The default width in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

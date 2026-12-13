@@ -43,3 +43,4 @@ For a multiple-line attribute you specify the location and the opposite corner o
 - The tag may not contain spaces.
 - The modes and the Annotative setting are kept for the next attribute definition. Multiple lines is turned off again each time.
 - Use [`BLOCK`](BLOCK-Command) to put attribute definitions into a block. Double-click an attribute definition to edit its tag, prompt and default value.
+- The defaults in angle brackets use the drawing's units: the text height uses the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), the rotation uses the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)) from [`ANGBASE`](ANGBASE-System-Variable), and the line spacing factor is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

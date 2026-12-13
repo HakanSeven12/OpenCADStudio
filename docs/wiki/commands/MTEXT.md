@@ -34,3 +34,4 @@ At the opposite-corner prompt:
 - The column **count** and the **highlight colour** channels are whole numbers.
 - The indents and the spacing in the **Paragraph** menu are in text heights: they are numbers, not lengths.
 - When the text in a box does not read, the box shows a red edge. Put the pointer on the box to see the reason.
+- The defaults in angle brackets use the drawing's units: the heights and widths use the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), the rotation uses the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the line spacing factor is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

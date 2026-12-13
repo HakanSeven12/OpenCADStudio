@@ -19,3 +19,4 @@ ribbon: Draw tab › Modify panel
 ## Notes
 - [`MIRRTEXT`](MIRRTEXT-System-Variable) controls text: when it is on, text is reflected like other geometry; when it is off, text keeps reading left to right.
 - The mirror line lies in the current working plane.
+- The first point in the prompt uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `1'-6",6"` where a decimal drawing shows `18.0000,6.0000`.

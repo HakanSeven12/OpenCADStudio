@@ -1020,7 +1020,7 @@ fn render_pdf_bytes_impl(
     title: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
-    set_document_info(&mut lo, title, std::time::SystemTime::now());
+    set_document_info(&mut lo, title, ocs_base::sys::now());
     let precise = if include_geopdf {
         crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
     } else {
@@ -3014,14 +3014,10 @@ fn emit_wire_fills(
 }
 
 fn emit_plot_stamp(ops: &mut Vec<Op>) {
-    // `SystemTime::now` panics on wasm32-unknown-unknown.
-    #[cfg(not(target_arch = "wasm32"))]
-    let timestamp = std::time::SystemTime::now()
+    let timestamp = ocs_base::sys::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
-    #[cfg(target_arch = "wasm32")]
-    let timestamp = (js_sys::Date::now() / 1000.0) as u64;
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "user".into());

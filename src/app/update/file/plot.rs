@@ -2482,7 +2482,7 @@ impl OpenCADStudio {
             .and_then(|p| p.file_stem())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "drawing".into());
-        let ts = std::time::SystemTime::now()
+        let ts = crate::sys::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);

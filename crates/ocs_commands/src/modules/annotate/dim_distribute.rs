@@ -76,7 +76,7 @@ impl CadCommand for DimDistributeCommand {
             return crate::tr!(
                 "dim-cmd",
                 "offset-distance",
-                offset = format!("{:.6}", self.offset)
+                offset = crate::entities::prompt_values::length(self.offset)
             );
         }
         match self.step {

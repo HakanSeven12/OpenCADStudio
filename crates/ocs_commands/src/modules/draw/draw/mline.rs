@@ -243,7 +243,10 @@ impl CadCommand for MlineCommand {
             )
             .into_owned(),
             Step::Scale => {
-                crate::tf!("MLINE  Enter scale factor <{}>:", self.scale).into_owned()
+                crate::tf!(
+                    "MLINE  Enter scale factor <{}>:",
+                    crate::entities::prompt_values::decimal(self.scale)
+                ).into_owned()
             }
             Step::Style => {
                 crate::tf!("MLINE  Enter style name or [?] <{}>:", self.style_name).into_owned()

@@ -106,7 +106,7 @@ impl CadCommand for TraceCommand {
 
     fn prompt(&self) -> String {
         if !self.width_set {
-            let w = format!("{:.4}", self.width);
+            let w = crate::entities::prompt_values::length(self.width);
             return t!("TRACE  Specify trace width <%{w}>:", w = w).into_owned();
         }
         match self.points.len() {

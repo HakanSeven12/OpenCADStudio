@@ -553,12 +553,18 @@ impl CadCommand for PdfAttachCommand {
             Step::ListPages => format!("Enter {item}(s) to list <*>:"),
             Step::Conversion => "Specify conversion units [Master/Sub] <Master>:".to_string(),
             Step::Insertion => "Specify insertion point:".to_string(),
-            Step::Scale => format!("Specify scale factor or [Unit] <{}>:", self.default_scale),
+            Step::Scale => format!(
+                "Specify scale factor or [Unit] <{}>:",
+                crate::entities::prompt_values::decimal(self.default_scale)
+            ),
             Step::Unit => format!(
                 "Enter unit [MM/Centimeter/Meter/Kilometer/Inch/Foot/Yard/MILe/Unitless] <{}>:",
                 UNITS[self.unit].0
             ),
-            Step::Rotation => format!("Specify rotation <{}>:", last_rotation()),
+            Step::Rotation => format!(
+                "Specify rotation <{}>:",
+                crate::entities::prompt_values::angle(last_rotation().to_radians())
+            ),
         }
     }
 

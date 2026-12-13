@@ -344,7 +344,11 @@ impl CadCommand for RevCloudCommand {
                 CreationMode::Freehand => crate::tr!("revcloud-cmd", "guide"),
             },
             Stage::ArcLength(None) => {
-                crate::tr!("revcloud-cmd", "arc", length = length_text(self.arc_length))
+                crate::tr!(
+                    "revcloud-cmd",
+                    "arc",
+                    length = crate::entities::prompt_values::length(self.arc_length)
+                )
             }
             Stage::ArcLength(Some(_)) => crate::tr!("revcloud-cmd", "second"),
             Stage::Style => crate::tr!(

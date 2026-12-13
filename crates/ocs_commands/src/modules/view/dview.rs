@@ -32,7 +32,7 @@ impl CadCommand for DviewCommand {
 
     fn prompt(&self) -> String {
         if self.twist_prompt {
-            let current = crate::entities::common::format_angle(self.current);
+            let current = crate::entities::prompt_values::angle(self.current);
             crate::tf!("DVIEW  Specify view twist angle <{current}>:").into_owned()
         } else {
             t!("DVIEW  Enter option [TWist/Undo]:").into_owned()

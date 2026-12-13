@@ -970,7 +970,7 @@ impl CadCommand for TableCommand {
             Step::Width { .. } => t!(
                 "%{n}  Enter cell width <%{width}>:",
                 n = n,
-                width = crate::entities::common::format_length(self.cell_width)
+                width = crate::entities::prompt_values::length(self.cell_width)
             )
             .into_owned(),
             Step::Height { .. } => t!(

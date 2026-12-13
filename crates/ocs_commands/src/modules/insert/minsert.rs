@@ -180,12 +180,12 @@ impl CadCommand for MinsertCommand {
                 .into_owned(),
                 ParamIdx::RowSpacing => t!(
                     "MINSERT  Enter row spacing <%{val}>:",
-                    val = self.row_spacing
+                    val = crate::entities::prompt_values::length(self.row_spacing)
                 )
                 .into_owned(),
                 ParamIdx::ColumnSpacing => t!(
                     "MINSERT  Enter column spacing <%{val}>:",
-                    val = self.column_spacing
+                    val = crate::entities::prompt_values::length(self.column_spacing)
                 )
                 .into_owned(),
             },

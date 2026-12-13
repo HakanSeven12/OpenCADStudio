@@ -295,7 +295,11 @@ impl CadCommand for ActionCommand {
     fn prompt(&self) -> String {
         if let Some(multiplier) = self.override_input {
             return if multiplier {
-                crate::tf!("BACTION  Enter distance multiplier <{}>:", self.multiplier).into_owned()
+                crate::tf!(
+                    "BACTION  Enter distance multiplier <{}>:",
+                    crate::entities::prompt_values::decimal(self.multiplier)
+                )
+                .into_owned()
             } else {
                 crate::tf!(
                     "BACTION  Enter angle offset in degrees <{}>:",

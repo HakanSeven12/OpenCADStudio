@@ -488,10 +488,10 @@ impl CadCommand for MLeaderCommand {
     }
 
     fn prompt(&self) -> String {
+        use crate::entities::prompt_values;
         use crate::tr;
-        let num = |v: f64| format!("{v:.4}");
-        let angle =
-            |a: Option<f64>| a.map_or("0".to_string(), |r| format!("{}", r.to_degrees().round()));
+        // No angle constraint is the 0 choice.
+        let angle = |a: Option<f64>| prompt_values::angle(a.unwrap_or(0.0));
         match self.step {
             Step::Options => {
                 let default = match self.last_option {
@@ -526,7 +526,7 @@ impl CadCommand for MLeaderCommand {
                 tr!(
                     "mleader-prompt",
                     "landing-distance",
-                    current = num(self.landing_length)
+                    current = prompt_values::length(self.landing_length)
                 )
             }
             Step::ContentType => {

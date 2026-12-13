@@ -30,7 +30,8 @@ impl BaseCommand {
 }
 
 fn point_text(p: DVec3) -> String {
-    format!("{:.4},{:.4},{:.4}", p.x, p.y, p.z)
+    use crate::entities::prompt_values::length;
+    format!("{},{},{}", length(p.x), length(p.y), length(p.z))
 }
 
 impl CadCommand for BaseCommand {

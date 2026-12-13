@@ -303,8 +303,18 @@ impl CadCommand for HatcheditCommand {
             {
                 match input {
                     "pattern" => return format!("Enter a pattern name or [Solid] <{name}>:"),
-                    "scale" => return format!("Specify a scale for the pattern <{scale:.4}>:"),
-                    "angle" => return format!("Specify an angle for the pattern <{angle:.4}>:"),
+                    "scale" => {
+                        return format!(
+                            "Specify a scale for the pattern <{}>:",
+                            crate::entities::prompt_values::decimal(f64::from(*scale))
+                        )
+                    }
+                    "angle" => {
+                        return format!(
+                            "Specify an angle for the pattern <{}>:",
+                            crate::entities::prompt_values::angle(f64::from(*angle).to_radians())
+                        )
+                    }
                     _ => {}
                 }
             }

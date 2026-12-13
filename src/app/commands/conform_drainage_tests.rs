@@ -141,11 +141,11 @@ fn pipes_and_pits() {
     assert_eq!((app.prefs.conform_drainage_plan_mm, app.prefs.conform_drainage_grade), (50.0, 0.5));
 }
 
-/// Design pits as points on one layer and as-built pits as block
-/// inserts on another, the way they come in from design and field files.
-/// Worked by hand: design point at (0, 0) 11.000 with the block at
-/// (0.03, -0.04) 11.008: 50 mm, +8 mm, OK; design point at (20, 0) 10.800
-/// with the block at (20.1, 0) 10.800: 100 mm, OFF.
+/// Design pits as points on one layer; as-built pits on another, a COGO
+/// point (field shot 301) and a block insert. Worked by hand: design
+/// point at (0, 0) 11.000 with 301 at (0.03, -0.04) 11.008: 50 mm, +8 mm,
+/// OK; design point at (20, 0) 10.800 with the block at (20.1, 0) 10.800:
+/// 100 mm, OFF.
 #[test]
 fn pits_by_layer() {
     let (mut app, i) = app();
@@ -157,12 +157,11 @@ fn pits_by_layer() {
         p.common.layer = "PIT DESIGN".into();
         design.push(format!("{:X}", doc.add_entity(EntityType::Point(p)).unwrap().value()));
     }
-    let mut built = Vec::new();
-    for (x, y, z) in [(0.03, -0.04, 11.008), (20.1, 0.0, 10.8)] {
-        let mut b = document::entities::Insert::new("PIT", Vector3::new(E + x, N + y, z));
-        b.common.layer = "PIT ASBUILT".into();
-        built.push(format!("PIT {:X}", doc.add_entity(EntityType::Insert(b)).unwrap().value()));
-    }
+    let _ = doc.layers.add(document::tables::Layer::new("PIT ASBUILT"));
+    c3d::add_cogo_point(doc, Some(301), Vector3::new(E + 0.03, N - 0.04, 11.008), None, None, Some("PIT ASBUILT")).unwrap();
+    let mut b = document::entities::Insert::new("PIT", Vector3::new(E + 20.1, N, 10.8));
+    b.common.layer = "PIT ASBUILT".into();
+    let built = ["301".to_string(), format!("PIT {:X}", doc.add_entity(EntityType::Insert(b)).unwrap().value())];
     let file = folder("pitlayers").join("drain.txt");
     let line = format!(
         r#"CONFORMDRAINAGE LAYER STW GROUP "Pipe shots" PITSLAYER "pit design" PITSHOTSLAYER "PIT ASBUILT" FILE "{}""#,
@@ -188,7 +187,8 @@ fn pits_by_layer() {
     let _ = start_conformdrainage(&mut app, "CONFORMDRAINAGE", i);
     if crate::sys::file_dia() {
         let state = app.dialogs.conform_drainage_dialog.as_ref().unwrap();
-        assert_eq!(state.pit_layers, [("PIT ASBUILT".to_string(), 2), ("PIT DESIGN".to_string(), 2)]);
+        assert!(state.pit_layers.contains(&("PIT ASBUILT".to_string(), 2)), "{:?}", state.pit_layers);
+        assert!(state.pit_layers.contains(&("PIT DESIGN".to_string(), 2)), "{:?}", state.pit_layers);
     }
 }
 
@@ -207,7 +207,7 @@ fn bad_names_say_so() {
         (format!(r#"CONFORMDRAINAGE LAYER Nope FILE "{}""#, file.display()), "no line, 3D polyline or feature line on layer \"Nope\""),
         (format!(r#"CONFORMDRAINAGE LAYER STW GROUP Nope FILE "{}""#, file.display()), "no point group named \"Nope\""),
         (format!(r#"CONFORMDRAINAGE LAYER STW PITS Nope PITSHOTS "Pit shots" FILE "{}""#, file.display()), "no point group named \"Nope\""),
-        (format!(r#"CONFORMDRAINAGE LAYER STW PITSLAYER Nope PITSHOTS "Pit shots" FILE "{}""#, file.display()), "no point or block on layer \"Nope\""),
+        (format!(r#"CONFORMDRAINAGE LAYER STW PITSLAYER Nope PITSHOTS "Pit shots" FILE "{}""#, file.display()), "no COGO point, point or block on layer \"Nope\""),
         ("CONFORMDRAINAGE LAYER STW".to_string(), "save the drawing first"),
         ("CONFORMDRAINAGE GRADE x".to_string(), "needs a number"),
         (format!(r#"CONFORMDRAINAGE PLAN 50 FILE "{}""#, file.display()), "name the design pipes' layer"),

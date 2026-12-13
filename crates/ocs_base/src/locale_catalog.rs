@@ -797,7 +797,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "the pipes on layer \"{}\" have no length." => Some(("civil-cmd", "conform-pipes-no-length")),
         "{}: {} pipe shot(s): {} OK, {} not OK, {} past the ends of their pipe; {} not near a pipe." => Some(("civil-cmd", "conform-drainage-summary")),
         "{}: {} pit row(s): {} OK, {} not OK." => Some(("civil-cmd", "conform-pits-summary")),
-        "no point or block on layer \"{}\"." => Some(("civil-cmd", "conform-no-pit-layer")),
+        "no COGO point, point or block on layer \"{}\"." => Some(("civil-cmd", "conform-no-pit-layer")),
         "Create Ground Data" => Some(("civil-cmd", "create-ground-data")),
         "<Create a new drawing>" => Some(("civil-cmd", "surf-new-drawing-placeholder")),
         "Select template" => Some(("civil-cmd", "surf-select-template")),

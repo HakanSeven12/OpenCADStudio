@@ -4,8 +4,8 @@
 //! drawn in the flow direction at invert level) and is compared with it:
 //! its offset in plan, its level, and the as-built grade from the shot
 //! before it against the design grade. Design pits and as-built pits
-//! (each a point group, or the points and block inserts on a layer) are
-//! compared centre to centre. The report is saved
+//! (each a point group, or the COGO points, points and block inserts on a
+//! layer) are compared centre to centre. The report is saved
 //! as text, with a CSV of each table. Nothing in the drawing changes.
 //!
 //! Bare, the command opens its dialog; with options
@@ -69,11 +69,18 @@ fn pipe_layers(doc: &document::Document) -> Vec<(String, usize)> {
     layers
 }
 
-/// The layers that hold points or block inserts (pits), with how many,
-/// by name.
+/// The COGO point number `e` draws, if it is a COGO point.
+fn cogo_number(e: &EntityType) -> Option<u32> {
+    let EntityType::Extended(x) = e else { return None };
+    let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+    a.cogo_point_number()
+}
+
+/// The layers that hold COGO points, points or block inserts (pits),
+/// with how many, by name.
 fn pit_layers(doc: &document::Document) -> Vec<(String, usize)> {
     let mut layers: Vec<(String, usize)> = Vec::new();
-    for e in doc.entities().filter(|e| matches!(e, EntityType::Point(_) | EntityType::Insert(_))) {
+    for e in doc.entities().filter(|e| matches!(e, EntityType::Point(_) | EntityType::Insert(_)) || cogo_number(e).is_some()) {
         let layer = &e.common().layer;
         match layers.iter_mut().find(|(l, _)| l == layer) {
             Some(entry) => entry.1 += 1,
@@ -84,10 +91,12 @@ fn pit_layers(doc: &document::Document) -> Vec<(String, usize)> {
     layers
 }
 
-/// The points and block inserts on `layer` (case ignored) as pits: a
-/// point by its handle (hex), a block by its name and handle; with the
-/// layer's name as the drawing has it.
+/// The COGO points, points and block inserts on `layer` (case ignored)
+/// as pits: a COGO point by its point ID, a point by its handle (hex), a
+/// block by its name and handle; with the layer's name as the drawing
+/// has it.
 fn layer_pits(doc: &document::Document, layer: &str) -> Option<(Vec<conform::surface::Shot>, String)> {
+    let cogo: std::collections::HashMap<u32, c3d::CogoPoint> = c3d::cogo_points(doc).into_iter().map(|p| (p.number, p)).collect();
     let mut name = None;
     let mut pits = Vec::new();
     for e in doc.entities() {
@@ -98,7 +107,17 @@ fn layer_pits(doc: &document::Document, layer: &str) -> Option<(Vec<conform::sur
         let (id, at) = match e {
             EntityType::Point(p) => (hex, p.location),
             EntityType::Insert(b) => (format!("{} {hex}", b.block_name), b.insert_point),
-            _ => continue,
+            _ => {
+                let Some(p) = cogo_number(e).and_then(|n| cogo.get(&n)) else { continue };
+                name.get_or_insert_with(|| e.common().layer.clone());
+                pits.push(conform::surface::Shot {
+                    id: point_id(p),
+                    east: p.position.x,
+                    north: p.position.y,
+                    level: (p.position.z != c3d::NO_ELEVATION).then_some(p.position.z),
+                });
+                continue;
+            }
         };
         name.get_or_insert_with(|| e.common().layer.clone());
         pits.push(conform::surface::Shot { id, east: at.x, north: at.y, level: Some(at.z) });
@@ -235,7 +254,7 @@ impl OpenCADStudio {
             Source::Group(g) => shots(doc, Some(g)),
             Source::Layer(l) => layer_pits(doc, l)
                 .map(|(pits, name)| (pits, format!("{} {name}", crate::t!("Layer"))))
-                .ok_or_else(|| crate::tf!("no point or block on layer \"{}\".", l).into_owned()),
+                .ok_or_else(|| crate::tf!("no COGO point, point or block on layer \"{}\".", l).into_owned()),
         };
         let pits = match (&request.pits, &request.pit_shots) {
             (Some(d), Some(b)) => match (pit_source(d), pit_source(b)) {

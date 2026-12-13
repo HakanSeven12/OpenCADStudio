@@ -229,6 +229,27 @@ impl OpenCADStudio {
     }
 }
 
+// ── mc_export ──
+// How the application handles `McExportMsg`, the messages of `crate::ui::window::mc_export`.
+
+impl OpenCADStudio {
+    pub(super) fn update_mc_export(&mut self, msg: crate::ui::window::mc_export::McExportMsg) -> Task<Message> {
+        use crate::ui::window::mc_export::McExportMsg;
+        if !matches!(msg, McExportMsg::Ok) {
+            if let Some(state) = &mut self.dialogs.mc_export_dialog {
+                state.update(msg);
+            }
+            return Task::none();
+        }
+        let Some(line) = self.dialogs.mc_export_dialog.as_ref().and_then(|s| s.command()) else {
+            return Task::none();
+        };
+        self.dialogs.mc_export_dialog = None;
+        self.close_active_modal();
+        self.dispatch_command(&line)
+    }
+}
+
 // ── text_inline ──
 // How the application handles `TextInlineMsg`, the messages of `crate::ui::messages`.
 

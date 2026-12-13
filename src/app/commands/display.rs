@@ -406,7 +406,7 @@ fn xml_unescape(text: &str) -> String {
 /// triangles kept as given. A face is turned counter-clockwise in plan; one
 /// with no plan area is left out, as it covers nothing. A surface with no
 /// faces (one holding only its source data) is skipped.
-fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, String> {
+pub(super) fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, String> {
     let mut out = Vec::new();
     for (attrs, body) in xml_elements(xml, "Surface") {
         let name = xml_unescape(xml_attr(attrs, "name").unwrap_or_default());

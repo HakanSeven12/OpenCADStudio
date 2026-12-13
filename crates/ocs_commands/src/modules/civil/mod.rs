@@ -26,6 +26,7 @@ pub mod linework;
 pub mod quick_profile;
 pub mod conform;
 pub mod conform_string;
+pub mod mc_export;
 mod typed;
 
 pub struct CivilModule;
@@ -560,6 +561,10 @@ impl CadModule for CivilModule {
                         tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface")),
                         tool("CONFORMSTRING", "String Conformance", icon!("conformance/string")),
                     ],
+                },
+                RibbonGroup {
+                    title: "Machine Control",
+                    tools: vec![tool("MCEXPORT", "Machine Control Export", icon!("mcexport"))],
                 },
             ]
         })

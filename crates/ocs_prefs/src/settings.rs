@@ -513,6 +513,12 @@ pub struct UserSettings {
     pub conform_out_mm: f64,
     pub conform_string_above_mm: f64,
     pub conform_string_below_mm: f64,
+    /// MCEXPORT: the DXF "with string names", the name tag the names go
+    /// under (as the field controllers expect it) and the surfaces'
+    /// triangles in the DXF, as last chosen.
+    pub mc_string_names: bool,
+    pub mc_name_tag: String,
+    pub mc_faces: bool,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1132,6 +1138,9 @@ impl Default for UserSettings {
             conform_out_mm: 20.0,
             conform_string_above_mm: 10.0,
             conform_string_below_mm: 10.0,
+            mc_string_names: false,
+            mc_name_tag: String::new(),
+            mc_faces: true,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

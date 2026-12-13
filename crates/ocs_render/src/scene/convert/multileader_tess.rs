@@ -1015,6 +1015,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         display_visible: true,
                         snap_only: false,
                         region_boundary_click: false,
+                        tangent_from_points: false,
                         reference_only: false,
                         plot_visible: true,
                         fill_is_3d: false,

@@ -547,9 +547,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             } else {
                 Vec::new()
             };
-            if !w.tangent_geoms.is_empty() {
-                w.tangent_geoms.clear();
-            }
+            w.clear_tangent_geometry();
         }
         if !w.fill_tris.is_empty() {
             let local: Vec<[f32; 3]> = (0..w.fill_tris.len())

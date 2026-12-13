@@ -3444,7 +3444,8 @@ impl Snapper {
             };
             let mut eval_tangent = |wire: &WireModel| {
                 let mut line_cursor = 0usize;
-                for tg in &wire.tangent_geoms {
+                let implicit = wire.implicit_line_tangent();
+                for tg in wire.tangent_geoms.iter().chain(implicit.iter()) {
                     // A tangent point computed from the rubber-band base.
                     let mut exact = false;
                     let (world_pt, mut d2) = match tg {
@@ -4103,7 +4104,8 @@ impl Snapper {
                 Box::new(wires.iter().filter(|w| wire_in_range(w)))
             };
             for wire in deferred_wires {
-                for tg in &wire.tangent_geoms {
+                let implicit = wire.implicit_line_tangent();
+                for tg in wire.tangent_geoms.iter().chain(implicit.iter()) {
                     let Some((curve, at)) = deferred_curve_at(
                         tg,
                         wire,
@@ -4577,7 +4579,7 @@ fn live_intersection_fits<'a>(
         if indexed_segments.is_none() {
             segments += wire.points.len().saturating_sub(1);
         }
-        tangent_geometries += wire.tangent_geoms.len();
+        tangent_geometries += wire.tangent_geoms.len().max(usize::from(wire.tangent_from_points));
         key_vertices += wire.key_vertices.len();
         if segments > MAX_SEGMENTS
             || tangent_geometries > MAX_TANGENT_GEOMETRIES
@@ -4814,7 +4816,7 @@ fn tangent_line_endpoints(
     p2: [f32; 3],
     cursor: &mut usize,
 ) -> (DVec3, DVec3) {
-    if wire.points.len() == 2 && wire.tangent_geoms.len() == 1 {
+    if wire.points.len() == 2 && (wire.tangent_from_points || wire.tangent_geoms.len() == 1) {
         return (wp_f64(wire, 0), wp_f64(wire, 1));
     }
 
@@ -7051,7 +7053,7 @@ mod ext_tests {
             .into_iter()
             .collect();
 
-        let line = WireModel {
+        let mut line = WireModel {
             aabb: [0.0, 0.0, 100.0, 100.0],
             geom: std::sync::Arc::new(crate::scene::WireGeom {
                 points: vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]].into(),
@@ -7064,6 +7066,8 @@ mod ext_tests {
             }),
             ..Default::default()
         };
+        line.compact_resident_geometry();
+        assert!(line.implicit_line_tangent().is_some());
         let wires = vec![line];
 
         let view_rot = Mat4::IDENTITY;
@@ -7503,6 +7507,41 @@ mod ext_tests {
             p1: [a[0] as f32, a[1] as f32, a[2] as f32],
             p2: [b[0] as f32, b[1] as f32, b[2] as f32],
         }
+    }
+
+    #[test]
+    fn compact_resident_line_keeps_precise_deferred_perpendicular_geometry() {
+        let start = [1_000_000.01, 2_000_000.02, 0.0];
+        let end = [1_000_010.03, 2_000_010.04, 0.0];
+        let mut wire = WireModel::solid_f64("line".into(), vec![start, end], WireModel::WHITE, false);
+        wire.key_vertices = vec![start, end];
+        wire.tangent_geoms = vec![line_geom(start, end)];
+
+        let eye = DVec3::new(start[0], start[1], 500.0);
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 1000.0, height: 1000.0 };
+        let cursor = DVec3::from(start).lerp(DVec3::from(end), 0.4);
+        let cursor_screen = world_to_screen(cursor, Mat4::IDENTITY, eye, bounds);
+        let solve = |wire: &WireModel, tangent: &TangentGeom| {
+            let (curve, at) = deferred_curve_at(
+                tangent, wire, cursor, cursor_screen, Mat4::IDENTITY, eye, bounds,
+            )
+            .unwrap();
+            let DeferredCurve::Line { p1, p2 } = curve else {
+                panic!("expected a straight deferred candidate");
+            };
+            (p1, p2, at)
+        };
+        let before = solve(&wire, &wire.tangent_geoms[0]);
+
+        wire.compact_resident_geometry();
+        assert_eq!(wire.tangent_geoms.capacity(), 0);
+        let implicit = wire.implicit_line_tangent().expect("compact straight tangent");
+        assert_eq!(solve(&wire, &implicit), before);
+        assert!((before.0 - DVec3::from(start)).length() < 1e-8);
+        assert!((before.1 - DVec3::from(end)).length() < 1e-8);
+
+        wire.clear_tangent_geometry();
+        assert!(wire.implicit_line_tangent().is_none());
     }
 
     /// A center mark (`entities/line.rs`) stores two `key_vertices` per

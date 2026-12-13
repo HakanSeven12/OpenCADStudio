@@ -2809,6 +2809,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
             }
             marker.viewport_percent.to_bits().hash(h);
         }
+        w.tangent_from_points.hash(h);
         w.tangent_geoms.len().hash(h);
         for geometry in &w.tangent_geoms {
             std::mem::discriminant(geometry).hash(h);

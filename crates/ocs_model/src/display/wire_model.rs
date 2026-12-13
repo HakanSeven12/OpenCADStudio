@@ -856,7 +856,8 @@ pub struct WireGeom {
     /// Pre-baked snap candidates (Center, Node, Quadrant, Insertion).
     pub snap_pts: Vec<(glam::DVec3, SnapHint)>,
     /// Per-segment tangent geometry for Tangent snap.
-    /// Line/Arc entities: 1 entry.  LwPolyline: 1 entry per segment.
+    /// Arc entities have one entry. Straight resident wires can use their two
+    /// points via `WireModel::tangent_from_points`.
     pub tangent_geoms: Vec<TangentGeom>,
     /// True polyline vertices used for Endpoint/Midpoint snap.
     /// Non-empty only for entities with distinct vertex positions (Line, LwPolyline).
@@ -1222,6 +1223,8 @@ pub struct WireModel {
     /// Exact decomposed REGION boundary: hidden snap geometry also eligible
     /// for edge clicks. Does not enable surface hits or other snap-only wires.
     pub region_boundary_click: bool,
+    /// The resident straight tangent is exactly the two stored wire points.
+    pub tangent_from_points: bool,
     /// Plugin-owned reference-only source (API v9): the entity is display
     /// geometry the built-in edit paths must not pick — clicks fall through
     /// to the editable entity underneath. Rendering and snapping are
@@ -1309,6 +1312,23 @@ impl WireModel {
     pub fn compact_resident_geometry(&mut self) {
         if let Some(geom) = std::sync::Arc::get_mut(&mut self.geom) {
             geom.points_low.compact_planar();
+            if self.point_marker.is_none()
+                && self.stub.is_none()
+                && self.world_width <= 0.0
+                && geom.points.len() == 2
+                && geom.key_vertices.len() == 2
+                && matches!(geom.tangent_geoms.as_slice(), [TangentGeom::Line { p1, p2 }]
+                    if *p1 == geom.points[0] && *p2 == geom.points[1]
+                       && p1.iter().chain(p2).all(|value| value.is_finite()))
+                && geom.extras.as_deref().is_none_or(|extras| {
+                    extras.fill_tris.is_empty()
+                        && extras.pick_tris.is_empty()
+                        && extras.text_verts.is_empty()
+                })
+            {
+                geom.tangent_geoms = Vec::new();
+                self.tangent_from_points = true;
+            }
             if let Some(extras) = geom.extras.as_deref_mut() {
                 if extras.text_verts.capacity() - extras.text_verts.len() >= 4 {
                     extras.text_verts.shrink_to_fit();
@@ -1318,6 +1338,23 @@ impl WireModel {
                 }
             }
         }
+    }
+
+    /// Supply the straight tangent to snap queries without keeping a heap record.
+    pub fn implicit_line_tangent(&self) -> Option<TangentGeom> {
+        if self.tangent_from_points && self.tangent_geoms.is_empty() && self.points.len() == 2 {
+            Some(TangentGeom::Line {
+                p1: self.points[0],
+                p2: self.points[1],
+            })
+        } else {
+            None
+        }
+    }
+
+    pub fn clear_tangent_geometry(&mut self) {
+        self.tangent_from_points = false;
+        self.tangent_geoms.clear();
     }
 
     pub const WHITE: [f32; 4] = [1.00, 1.00, 1.00, 1.0];
@@ -1399,6 +1436,7 @@ impl WireModel {
             display_visible: self.display_visible,
             snap_only: self.snap_only,
             region_boundary_click: self.region_boundary_click,
+            tangent_from_points: self.tangent_from_points,
             reference_only: self.reference_only,
             plot_visible: self.plot_visible,
             fill_is_3d: self.fill_is_3d,
@@ -1525,7 +1563,7 @@ impl WireModel {
         // Preview-only clone: searchable export runs are rebuilt from source
         // geometry, never carried on a rubber-band preview.
         out.clear_searchable_text();
-        out.tangent_geoms.clear();
+        out.clear_tangent_geometry();
         out
     }
 
@@ -2104,6 +2142,7 @@ impl Default for WireModel {
             display_visible: true,
             snap_only: false,
             region_boundary_click: false,
+            tangent_from_points: false,
             reference_only: false,
             plot_visible: true,
             fill_is_3d: false,

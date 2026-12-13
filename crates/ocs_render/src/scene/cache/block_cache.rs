@@ -3225,6 +3225,7 @@ impl Batches {
                     display_visible: !b.snap_only && (!b.hide_unselected || selected),
                     snap_only: b.snap_only,
                     region_boundary_click: b.region_boundary_click,
+                    tangent_from_points: false,
                     reference_only: false,
                     plot_visible: b.plot_visible,
                     fill_is_3d: b.fill_is_3d,

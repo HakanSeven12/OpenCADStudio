@@ -494,7 +494,7 @@ impl Scene {
                 // Tangent geometry is in model space and can't be trivially
                 // re-expressed in paper coords — drop it (no tangent snap on
                 // projected viewport content) rather than snap to UTM.
-                out.tangent_geoms = Vec::new();
+                out.clear_tangent_geometry();
                 // Same for thickness walls: `points` above were projected and
                 // clipped into paper coords, and the clone's wall triangles are
                 // still model-space. Left in place they would hit-test at a

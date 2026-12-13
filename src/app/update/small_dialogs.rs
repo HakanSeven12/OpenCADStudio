@@ -208,6 +208,27 @@ impl OpenCADStudio {
     }
 }
 
+// ── conform_string ──
+// How the application handles `ConformStringMsg`, the messages of `crate::ui::window::conform_string`.
+
+impl OpenCADStudio {
+    pub(super) fn update_conform_string(&mut self, msg: crate::ui::window::conform_string::ConformStringMsg) -> Task<Message> {
+        use crate::ui::window::conform_string::ConformStringMsg;
+        if !matches!(msg, ConformStringMsg::Ok) {
+            if let Some(state) = &mut self.dialogs.conform_string_dialog {
+                state.update(msg);
+            }
+            return Task::none();
+        }
+        let Some(line) = self.dialogs.conform_string_dialog.as_ref().and_then(|s| s.command()) else {
+            return Task::none();
+        };
+        self.dialogs.conform_string_dialog = None;
+        self.close_active_modal();
+        self.dispatch_command(&line)
+    }
+}
+
 // ── text_inline ──
 // How the application handles `TextInlineMsg`, the messages of `crate::ui::messages`.
 

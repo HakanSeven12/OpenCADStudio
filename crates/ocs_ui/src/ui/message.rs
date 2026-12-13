@@ -38,6 +38,8 @@ pub enum Message {
     Overkill(crate::ui::window::overkill::OverkillMsg),
     /// The CONFORMSURFACE dialog.
     ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
+    /// The CONFORMSTRING dialog.
+    ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The in-place MText editor.
     MText(crate::ui::messages::MTextMsg),
     /// The single-line TEXT editor.

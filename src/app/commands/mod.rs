@@ -108,6 +108,7 @@ mod adjust_network;
 mod point_status;
 mod import_fxl;
 mod conform_surface;
+mod conform_string;
 mod import_jobxml;
 mod import_points;
 mod process_linework;

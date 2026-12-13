@@ -5,8 +5,10 @@
 //! The shared engine is here: a [`Report`] of rows under a header, with
 //! [`Stats`] in the footer, written out as fixed-width text ([`text`]) and
 //! as CSV with the same rows ([`csv`]). Each kind of report builds its
-//! rows; the pavement / surface report is [`surface`].
+//! rows; the pavement / surface report is [`surface`], the kerb / barrier
+//! / edge line report [`string`].
 
+pub mod string;
 pub mod surface;
 
 /// What a shot may be off the design: above (high) and below (low), both
@@ -80,9 +82,19 @@ pub struct Stats {
     pub above: usize,
     pub within: usize,
     pub below: usize,
+    /// What the text report calls the counts above and below the
+    /// tolerance (`Above tolerance`, `Below tolerance`).
+    pub words: [&'static str; 2],
 }
 
 impl Stats {
+    /// The same statistics, with the counts above and below the tolerance
+    /// called `above` and `below` (`Out past tolerance`, say).
+    pub fn worded(mut self, above: &'static str, below: &'static str) -> Stats {
+        self.words = [above, below];
+        self
+    }
+
     /// The statistics of `values` against `tolerance`; none when there are
     /// no values.
     pub fn of(values: &[f64], tolerance: Tolerance) -> Option<Stats> {
@@ -102,6 +114,7 @@ impl Stats {
             above: 0,
             within: 0,
             below: 0,
+            words: ["Above tolerance", "Below tolerance"],
         };
         for &v in values {
             match Verdict::of(v, tolerance) {
@@ -148,6 +161,9 @@ pub struct Report {
     pub statistics: Vec<(String, Option<Stats>)>,
     /// Lines under the statistics.
     pub notes: Vec<String>,
+    /// Breaks in the table: before the row at the index, a line with the
+    /// text (a gap between runs of shots, say).
+    pub breaks: Vec<(usize, String)>,
 }
 
 /// A signed number to `decimals`, with `+` before a positive one
@@ -212,7 +228,14 @@ pub fn text(report: &Report) -> String {
     out.push('\n');
     out.push_str(&"-".repeat(total));
     out.push('\n');
-    for row in &report.rows {
+    for (r, row) in report.rows.iter().enumerate() {
+        for (_, label) in report.breaks.iter().filter(|(at, _)| *at == r) {
+            let mark = format!(".. {label} ");
+            let fill = total.saturating_sub(mark.chars().count()).max(2);
+            out.push_str(&mark);
+            out.push_str(&".".repeat(fill));
+            out.push('\n');
+        }
         out.push_str(&line(row.iter().map(String::as_str).collect()));
         out.push('\n');
     }
@@ -234,9 +257,9 @@ pub fn text(report: &Report) -> String {
             ("Standard deviation", s.sd.map_or_else(|| "-".to_string(), |v| format!("{v:.d$}"))),
             ("Minimum", signed(s.min, d)),
             ("Maximum", signed(s.max, d)),
-            ("Above tolerance", s.above.to_string()),
+            (s.words[0], s.above.to_string()),
             ("Within tolerance", s.within.to_string()),
-            ("Below tolerance", s.below.to_string()),
+            (s.words[1], s.below.to_string()),
         ];
         let vw = rows.iter().map(|(_, v)| v.chars().count()).max().unwrap_or(0);
         for (label, value) in rows {
@@ -263,7 +286,7 @@ fn csv_field(cell: &str) -> String {
 }
 
 /// The report's table as CSV: the headings, then the same rows the text
-/// report shows.
+/// report shows; a break is a line of one field, `# ` and its text.
 pub fn csv(report: &Report) -> String {
     let mut out = String::new();
     let mut push = |cells: Vec<&str>| {
@@ -271,7 +294,11 @@ pub fn csv(report: &Report) -> String {
         out.push_str("\r\n");
     };
     push(report.columns.iter().map(|c| c.heading.as_str()).collect());
-    for row in &report.rows {
+    for (r, row) in report.rows.iter().enumerate() {
+        for (_, label) in report.breaks.iter().filter(|(at, _)| *at == r) {
+            let mark = format!("# {label}");
+            push(vec![mark.as_str()]);
+        }
         push(row.iter().map(String::as_str).collect());
     }
     out
@@ -340,6 +367,7 @@ mod tests {
             rows: vec![vec!["1".into(), "+2.0".into()], vec!["PT,10".into(), "-12.4".into()]],
             statistics: vec![("Level difference (mm)".into(), Stats::of(&[2.0, -12.4], Tolerance::default()))],
             notes: vec!["1 shot off the surface.".into()],
+            breaks: Vec::new(),
         }
     }
 
@@ -377,6 +405,20 @@ Level difference (mm)
     #[test]
     fn the_csv_has_the_same_rows() {
         assert_eq!(csv(&sample()), "Point,Diff\r\n1,+2.0\r\n\"PT,10\",-12.4\r\n");
+    }
+
+    #[test]
+    fn breaks_and_worded_counts() {
+        let mut r = sample();
+        r.breaks = vec![(1, "gap 20.000 m".into())];
+        r.statistics = vec![(
+            "Offset (mm)".into(),
+            Stats::of(&[2.0, -12.4], Tolerance::default()).map(|s| s.worded("Out past tolerance", "In past tolerance")),
+        )];
+        let t = text(&r);
+        assert!(t.contains("1       +2.0\n.. gap 20.000 m ..\nPT,10  -12.4\n"), "{t}");
+        assert!(t.contains("  Out past tolerance      0\n  Within tolerance        2\n  In past tolerance       0\n"), "{t}");
+        assert_eq!(csv(&r), "Point,Diff\r\n1,+2.0\r\n# gap 20.000 m\r\n\"PT,10\",-12.4\r\n");
     }
 
     #[test]

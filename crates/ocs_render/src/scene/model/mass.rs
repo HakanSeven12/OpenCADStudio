@@ -14,7 +14,8 @@ pub struct MassProperties {
     pub principal_directions: [f64; 9],
     /// The principal moments about the centroid, increasing.
     pub principal_moments: [f64; 3],
-    /// Ixy, Iyz, Izx about the origin.
+    /// The products of inertia about the origin: the integrals of xy, yz and zx over the
+    /// body. They are the inertia tensor's off-diagonal terms with the sign changed.
     pub product_of_inertia: [f64; 3],
     pub radii_of_gyration: [f64; 3],
 }
@@ -35,7 +36,7 @@ impl MassProperties {
             }
         }
         let moment_of_inertia = [origin[0][0], origin[1][1], origin[2][2]];
-        let product_of_inertia = [origin[0][1], origin[1][2], origin[2][0]];
+        let product_of_inertia = [-origin[0][1], -origin[1][2], -origin[2][0]];
         let radii_of_gyration = moment_of_inertia.map(|value| (value.max(0.0) / volume).sqrt());
         let out = Self {
             volume,
@@ -138,9 +139,9 @@ impl MassProperties {
         self.moment_of_inertia[1] += self.volume * (square_change(0) + square_change(2));
         self.moment_of_inertia[2] += self.volume * (square_change(0) + square_change(1));
         let product_change = |first: usize, second: usize| old[first] * delta[second] + old[second] * delta[first] + delta[first] * delta[second];
-        self.product_of_inertia[0] -= self.volume * product_change(0, 1);
-        self.product_of_inertia[1] -= self.volume * product_change(1, 2);
-        self.product_of_inertia[2] -= self.volume * product_change(2, 0);
+        self.product_of_inertia[0] += self.volume * product_change(0, 1);
+        self.product_of_inertia[1] += self.volume * product_change(1, 2);
+        self.product_of_inertia[2] += self.volume * product_change(2, 0);
         self.radii_of_gyration = self.moment_of_inertia.map(|m| (m.max(0.0) / self.volume).sqrt());
         self.centroid = [0, 1, 2].map(|k| old[k] + delta[k]);
         self
@@ -151,7 +152,7 @@ impl MassProperties {
     /// principal directions along its axes. The principal moments do not change.
     pub fn in_frame(self, plane: ocs_model::entities::transform::WorkingPlane) -> Self {
         let axes = [plane.x, plane.y, plane.z].map(|axis| axis.to_array());
-        let [m, p] = [self.moment_of_inertia, self.product_of_inertia];
+        let [m, p] = [self.moment_of_inertia, self.product_of_inertia.map(|v| -v)];
         let origin_tensor = [[m[0], p[0], p[2]], [p[0], m[1], p[1]], [p[2], p[1], m[2]]];
         let central = shift_tensor(origin_tensor, self.centroid, -self.volume);
         // Rotate the central tensor: A · T · Aᵀ, with the plane's axes as the rows of A.
@@ -177,7 +178,7 @@ impl MassProperties {
         Self {
             centroid,
             moment_of_inertia,
-            product_of_inertia: [tensor[0][1], tensor[1][2], tensor[2][0]],
+            product_of_inertia: [-tensor[0][1], -tensor[1][2], -tensor[2][0]],
             principal_directions: std::array::from_fn(|k| directions[k / 3][k % 3]),
             // A body with no volume (a failed measurement) keeps radii of zero, not NaN.
             radii_of_gyration: moment_of_inertia.map(|value| {
@@ -280,7 +281,7 @@ mod in_frame_tests {
     use ocs_model::entities::transform::WorkingPlane;
 
     /// A box from `min` to `max` as a closed mesh wound outward.
-    fn box_mesh(
+    pub(super) fn box_mesh(
         corner: impl Fn([f64; 3]) -> [f64; 3],
         min: [f64; 3],
         max: [f64; 3],
@@ -387,5 +388,41 @@ mod in_frame_tests {
         };
         let measured = empty.in_frame(WorkingPlane::default());
         assert_eq!(measured.radii_of_gyration, [0.0; 3]);
+    }
+}
+
+#[cfg(test)]
+mod products_of_inertia_tests {
+    use super::in_frame_tests::box_mesh;
+
+    /// The products of inertia are the integrals of xy, yz and zx: positive for a body in
+    /// the first octant, as the Reference Application gives them (mass times the distances
+    /// of the centroid from two planes, for a body away from the origin).
+    #[test]
+    fn a_unit_cube_in_the_first_octant_has_positive_products() {
+        let cube = box_mesh(|p| p, [0.0; 3], [1.0; 3]);
+        for product in cube.product_of_inertia {
+            assert!(
+                (product - 0.25).abs() < 1e-12,
+                "{:?}",
+                cube.product_of_inertia
+            );
+        }
+    }
+
+    #[test]
+    fn a_moved_body_has_the_products_of_the_body_drawn_there() {
+        let (min, max) = ([1.0, 2.0, -1.0], [4.0, 3.0, 5.0]);
+        let delta = [2.0, -5.0, 3.0];
+        let moved = box_mesh(|p| p, min, max).translated(delta);
+        let drawn = box_mesh(|p| [0, 1, 2].map(|k| p[k] + delta[k]), min, max);
+        for k in 0..3 {
+            assert!(
+                (moved.product_of_inertia[k] - drawn.product_of_inertia[k]).abs() < 1e-9,
+                "{:?} against {:?}",
+                moved.product_of_inertia,
+                drawn.product_of_inertia
+            );
+        }
     }
 }

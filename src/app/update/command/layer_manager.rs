@@ -428,6 +428,48 @@ impl OpenCADStudio {
         }
     }
 
+    /// Up or Down after a click in the External References list: the
+    /// reference above or below, selected alone, as a click selects it
+    /// (highlight, details, preview); the list scrolls to keep it in view.
+    /// `None` leaves the key to the rest of the app.
+    pub(in crate::app) fn xref_manager_arrow(
+        &mut self,
+        direction: crate::ui::messages::ArrowKey,
+    ) -> Option<Task<Message>> {
+        use crate::ui::messages::ArrowKey;
+        if !self.xref_ui.xref_manager.keys_active
+            || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
+            || !self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences)
+        {
+            return None;
+        }
+        // At the first or the last reference the key does nothing, but it is
+        // still the list's.
+        let Some((row, count)) = self.xref_ui.xref_manager.arrow(direction) else {
+            return Some(Task::none());
+        };
+        self.highlight_selected_references();
+        let details = self.select_ifc_reference_details();
+        let scroll = match self
+            .xref_ui
+            .xref_manager
+            .list_view
+            .as_mut()
+            .and_then(|view| Some((view.offset_for_row(row, count)?, view)))
+        {
+            Some((offset, view)) => {
+                // Known at once, for the next key before the list reports back.
+                view.offset = offset;
+                iced::widget::operation::scroll_to(
+                    crate::ui::window::xref_manager::list_id(),
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+                )
+            }
+            None => Task::none(),
+        };
+        Some(Task::batch([details, scroll]))
+    }
+
     /// Keys for the External References list after a click in it: Delete
     /// detaches the selected references (one undo step), Esc gives the keys
     /// back. `None` leaves the key to the rest of the app.

@@ -1695,6 +1695,10 @@ impl OpenCADStudio {
                 self.highlight_selected_references();
                 self.select_ifc_reference_details()
             }
+            XrefMsg::ManagerListScrolled(view) => {
+                self.xref_ui.xref_manager.list_view = Some(view);
+                Task::none()
+            }
             XrefMsg::IfcInspectSelection => self.select_ifc_reference_details(),
             XrefMsg::IfcInspect(row) => self.inspect_ifc_reference(row),
             XrefMsg::IfcMethodChoice(row, method) => self.choose_ifc_reference_method(row, method),

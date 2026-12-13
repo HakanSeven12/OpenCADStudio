@@ -996,7 +996,25 @@ impl OpenCADStudio {
                 self.dock_drag_cancel()
             }
             Some(Detached::Panel(crate::ui::dock::PanelId::ExternalReferences)) => {
-                self.xref_manager_key(&key).unwrap_or_else(Task::none)
+                let arrow = match key.as_str() {
+                    "ARROWUP" => self.xref_manager_arrow(crate::ui::messages::ArrowKey::Up),
+                    "ARROWDOWN" => self.xref_manager_arrow(crate::ui::messages::ArrowKey::Down),
+                    _ => None,
+                };
+                arrow
+                    .or_else(|| self.xref_manager_key(&key))
+                    .unwrap_or_else(Task::none)
+            }
+            // The Files palette in a window of its own: Up and Down in its
+            // list, as when it is docked.
+            Some(Detached::Panel(crate::ui::dock::PanelId::Files)) => {
+                let direction = match key.as_str() {
+                    "ARROWUP" => crate::ui::messages::ArrowKey::Up,
+                    "ARROWDOWN" => crate::ui::messages::ArrowKey::Down,
+                    _ => return Task::none(),
+                };
+                self.files_palette_arrow(direction)
+                    .unwrap_or_else(Task::none)
             }
             // The Layer manager in a window of its own: its rows' keys, as
             // when it is docked.

@@ -863,7 +863,7 @@ impl OpenCADStudio {
                 | Message::ViewCube(ViewCubeMsg::CursorMoved(..))
         );
         // A click in the drawing or typing a command hands the keys back
-        // from the Layer manager's table.
+        // from the Layer manager's table and the panel lists.
         if matches!(
             &msg,
             Message::Viewport(ViewportMsg::LeftPressAt(_))
@@ -877,6 +877,7 @@ impl OpenCADStudio {
                 tab.layers.keys_active = false;
             }
             self.xref_ui.xref_manager.keys_active = false;
+            self.palettes.files_palette.keys_active = false;
         }
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
@@ -1370,6 +1371,14 @@ impl OpenCADStudio {
             let down = matches!(direction, crate::app::ArrowKey::Down);
             if self.layer_manager_arrow(down, *extend_selection) {
                 return Task::none();
+            }
+            // After a click in the Files palette's or the External
+            // References list.
+            if let Some(task) = self.files_palette_arrow(*direction) {
+                return task;
+            }
+            if let Some(task) = self.xref_manager_arrow(*direction) {
+                return task;
             }
         }
         // With Dynamic Input on, Down opens the running command's options at
@@ -2161,3 +2170,7 @@ mod typed_row_reads_tests;
 
 #[cfg(test)]
 mod dialog_tab_tests;
+#[cfg(test)]
+mod files_palette_keys_tests;
+#[cfg(test)]
+mod xref_manager_keys_tests;

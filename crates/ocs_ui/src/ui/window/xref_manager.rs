@@ -119,6 +119,18 @@ pub struct DisplayRow {
 /// and selection ignores it.
 pub const HOST_ROW: usize = usize::MAX;
 
+/// The id of the reference list (or tree: one shows at a time), to scroll
+/// it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("xref-manager-list")
+}
+
+fn on_list_scroll(viewport: iced::widget::scrollable::Viewport) -> Message {
+    Message::Xref(XrefMsg::ManagerListScrolled(
+        crate::ui::list_keys::ListView::from_viewport(viewport),
+    ))
+}
+
 /// Palette state for the Reference Manager.
 ///
 /// Session state (unloaded set, stat cache) lives per-tab on `DocumentTab`
@@ -172,6 +184,9 @@ pub struct XrefManagerPanel {
     /// Esc gives them back) until the drawing or the command line is used,
     /// as the Layer manager's table does.
     pub keys_active: bool,
+    /// Where the reference list (or tree) is scrolled, as it last reported
+    /// it.
+    pub list_view: Option<crate::ui::list_keys::ListView>,
     /// Decoded preview images keyed by `(entry key, resolved path)` — rebuilt
     /// on every refresh for the anchor entry only, so the per-frame `view`
     /// stays pure and file I/O never happens during rendering.
@@ -238,6 +253,7 @@ impl Default for XrefManagerPanel {
             path_open: false,
             row_change_path_open: false,
             keys_active: false,
+            list_view: None,
             previews: HashMap::new(),
             preview_request: None,
             preview_pending: std::collections::HashSet::new(),
@@ -458,6 +474,34 @@ impl XrefManagerPanel {
 
     /// Resolve a row id to its current display index (entries reorder on
     /// every rescan). `None` = row gone meanwhile; callers no-op (#49).
+    /// Up or Down after a click in the list: selects the one reference
+    /// above or below the anchor, in the order shown, and stops at the first
+    /// and the last. The host drawing's row is passed over: a click does not
+    /// select it either. Gives the display row reached and the count of
+    /// display rows, to scroll to it.
+    pub fn arrow(&mut self, direction: crate::ui::messages::ArrowKey) -> Option<(usize, usize)> {
+        use crate::ui::messages::ArrowKey;
+        if !matches!(direction, ArrowKey::Up | ArrowKey::Down) {
+            return None;
+        }
+        let rows = self.display_rows();
+        // Display rows that hold a reference, in the order shown: all but
+        // the host row.
+        let picks: Vec<usize> = (0..rows.len())
+            .filter(|&r| rows[r].index != HOST_ROW)
+            .collect();
+        let at = self
+            .anchor
+            .and_then(|anchor| picks.iter().position(|&r| rows[r].index == anchor));
+        let to = picks[crate::ui::list_keys::step(at, picks.len(), 1, direction)?];
+        let index = rows[to].index;
+        self.selected.clear();
+        self.selected.insert(index);
+        self.anchor = Some(index);
+        self.ensure_preview_for_anchor();
+        Some((to, rows.len()))
+    }
+
     pub fn row_index(&self, id: &XrefRowId) -> Option<usize> {
         self.entries
             .iter()
@@ -1118,6 +1162,8 @@ impl XrefManagerPanel {
                 ));
             }
             scrollable(tree_col)
+                .id(list_id())
+                .on_scroll(on_list_scroll)
                 .style(kit::scroll_style)
                 .height(Length::Fixed(self.table_h))
                 .into()
@@ -1126,6 +1172,8 @@ impl XrefManagerPanel {
                 column![
                     col_header,
                     scrollable(rows_col)
+                        .id(list_id())
+                        .on_scroll(on_list_scroll)
                         .style(kit::scroll_style)
                         .height(Length::Fixed(self.table_h)),
                 ]
@@ -2077,6 +2125,8 @@ pub enum XrefMsg {
     ManagerRefresh,
     /// Toggle one palette row (stable row id) in the multi-selection set.
     ManagerSelect(XrefRowId),
+    /// The reference list (or tree) scrolled.
+    ManagerListScrolled(crate::ui::list_keys::ListView),
     /// Right-click on a palette row: single-select it when outside the
     /// selection (the context menu then acts on the selection).
     RowRightClick(XrefRowId),
@@ -2862,3 +2912,7 @@ impl XrefUi {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "xref_manager_keys_tests.rs"]
+mod xref_manager_keys_tests;

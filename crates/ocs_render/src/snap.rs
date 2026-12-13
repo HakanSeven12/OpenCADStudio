@@ -2872,8 +2872,39 @@ impl Snapper {
             if (through - origin).length_squared() <= 1e-18 {
                 return;
             }
+            // A curved wire meets the ray where its exact curve does, not
+            // where a chord of its tessellation does (#4847); `None` leaves a
+            // straight wire to its segments, which are exact already.
+            let exact_ray = |wire: &WireModel| {
+                let points = exact_ray_intersections(wire, origin, through)?;
+                Some(
+                    points
+                        .into_iter()
+                        .filter(|point| (*point - origin).length_squared() > 1e-18)
+                        .collect::<Vec<_>>(),
+                )
+            };
             if let Some(segments) = &local_segments {
+                let mut solved: HashMap<usize, bool> = HashMap::default();
                 for segment in segments {
+                    if let Some(wire) = wires.source_wire(segment.wire) {
+                        let key = wire as *const WireModel as usize;
+                        let exact = match solved.get(&key) {
+                            Some(&exact) => exact,
+                            None => {
+                                let points = exact_ray(wire);
+                                let exact = points.is_some();
+                                for point in points.into_iter().flatten() {
+                                    try_pt(point, SnapType::Intersection, wire_source(wire), None);
+                                }
+                                solved.insert(key, exact);
+                                exact
+                            }
+                        };
+                        if exact {
+                            continue;
+                        }
+                    }
                     if let Some(point) =
                         ray_segment_intersect_3d(origin, through, segment.a, segment.b)
                     {
@@ -2889,6 +2920,12 @@ impl Snapper {
                 }
             } else {
                 for wire in in_range_wires.iter() {
+                    if let Some(points) = exact_ray(wire) {
+                        for point in points {
+                            try_pt(point, SnapType::Intersection, wire_source(wire), None);
+                        }
+                        continue;
+                    }
                     let src = wire_source(wire);
                     for index in 0..wire.points.len().saturating_sub(1) {
                         if let Some(point) = ray_segment_intersect_3d(
@@ -5118,6 +5155,46 @@ fn deferred_curve_at(
     at.is_finite().then_some((curve, at))
 }
 
+/// Where a forward ray from `origin` through `through` crosses a wire's
+/// exact curves. `None` when the wire has no curve (its segments are exact),
+/// or the ray leaves the wire's plane.
+fn exact_ray_intersections(wire: &WireModel, origin: DVec3, through: DVec3) -> Option<Vec<DVec3>> {
+    const PLANE_TOL: f64 = 1e-7;
+    let frame = wire_plane(wire)?;
+    if !frame.contains(origin, PLANE_TOL) || !frame.contains(through, PLANE_TOL) {
+        return None;
+    }
+    let curves = curves_in_frame(wire, &frame, PLANE_TOL)?;
+    if curves.iter().all(|c| matches!(c, Curve::Line(_))) {
+        return None;
+    }
+    let dir = (through - origin).normalize_or_zero();
+    if dir == DVec3::ZERO {
+        return None;
+    }
+    // A segment that runs well past every point of the wire stands in for
+    // the ray (a preview wire's bounds are unbounded, so not those).
+    let reach = (0..wire.points.len())
+        .map(|i| wp_f64(wire, i))
+        .filter(|p| p.is_finite())
+        .map(|p| (p - origin).length())
+        .fold(0.0, f64::max)
+        * 2.0
+        + 1.0;
+    let ray = Curve::Line(ocs_geom::geom2d::Line {
+        start: frame.to_2d(origin),
+        end: frame.to_2d(origin + dir * reach),
+    });
+    let tolerance = ocs_geom::geom2d::Tolerance::new(1e-9_f64.max(PLANE_TOL));
+    Some(
+        curves
+            .iter()
+            .flat_map(|curve| ocs_geom::geom2d::intersect(&ray, curve, tolerance))
+            .map(|crossing| frame.to_3d(crossing.point))
+            .collect(),
+    )
+}
+
 fn exact_perpendicular_feet(wire: &WireModel, from: DVec3) -> Option<Vec<DVec3>> {
     let frame = wire_plane(wire)?;
     let curves = curves_in_frame(wire, &frame, 1e-7)?;
@@ -6724,6 +6801,40 @@ mod ext_tests {
             exact_curve_intersections(&arc, &line).expect("the line crosses the arc's own sweep");
         assert_eq!(pts.len(), 1);
         assert!((pts[0] - DVec3::new(0.0, 4.0, 0.0)).length() < 1e-9);
+    }
+
+    #[test]
+    fn a_tracking_ray_meets_an_arc_on_the_curve_not_on_a_chord() {
+        // #4847: the ray from (-10, 2) along +X crosses the quarter arc of
+        // radius 4 at x = sqrt(12); a chord of the tessellation would stop
+        // short of it.
+        let arc = WireModel {
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                // A coarse tessellation: its one chord meets y = 2 at x = 2.
+                points: vec![[4.0, 0.0, 0.0], [0.0, 4.0, 0.0]].into(),
+                tangent_geoms: vec![TangentGeom::Arc {
+                    center: [0.0, 0.0, 0.0],
+                    axis_x: [1.0, 0.0, 0.0],
+                    axis_y: [0.0, 1.0, 0.0],
+                    radius: 4.0,
+                    start_angle: 0.0,
+                    end_angle: std::f64::consts::FRAC_PI_2,
+                }],
+                ..crate::scene::WireGeom::default()
+            }),
+            ..Default::default()
+        };
+        let origin = DVec3::new(-10.0, 2.0, 0.0);
+        let pts = exact_ray_intersections(&arc, origin, origin + DVec3::X)
+            .expect("an arc is solved exactly");
+        assert_eq!(pts.len(), 1);
+        assert!((pts[0] - DVec3::new(12f64.sqrt(), 2.0, 0.0)).length() < 1e-9);
+        // Backwards along the ray there is nothing.
+        let behind = exact_ray_intersections(&arc, origin, origin - DVec3::X).unwrap();
+        assert!(behind.is_empty());
+        // A straight wire is left to its segments.
+        let line = plain_line([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(exact_ray_intersections(&line, origin, origin + DVec3::Y).is_none());
     }
 
     #[test]

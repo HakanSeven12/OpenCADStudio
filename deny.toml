@@ -1,0 +1,58 @@
+# Configuration for `cargo deny check` (https://embarkstudios.github.io/cargo-deny/).
+# The CI audit job runs it; it does not block a pull request yet.
+
+[advisories]
+# Report unsound and unmaintained crates anywhere in the tree, not only
+# the direct dependencies of the workspace.
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    { id = "RUSTSEC-2026-0235", reason = "ocs_plugin_api uses rkyv 0.7 with only the validation and std features: the rc feature is off and no Rc or Arc pointers are archived. rkyv 0.8 needs a coordinated breaking plugin API bump." },
+]
+
+[licenses]
+# The licences that Cargo.lock needs today. A crate with a choice ("MIT OR
+# Apache-2.0") needs only one of them here. Check a new licence against
+# GPL-3.0-or-later before you add it.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "BlueOak-1.0.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "NCSA",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# Workspace crates with `publish = false` need no licence field.
+[licenses.private]
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# The git dependencies in Cargo.lock today.
+allow-git = [
+    "https://github.com/HakanSeven12/iced.git",
+    "https://github.com/HakanSeven12/iced_aw.git",
+    "https://github.com/HakanSeven12/opencaddocument.git",
+    "https://github.com/HakanSeven12/opencadgraph.git",
+    "https://github.com/HakanSeven12/winit.git",
+    "https://github.com/OpenAEC-Foundation/ifccad.git",
+    "https://github.com/OpenAEC-Foundation/open-bim-drawing.git",
+    "https://github.com/hakanaktt/acadrust.git",
+    "https://github.com/iced-rs/cryoglyph.git",
+    "https://github.com/tangency-labs/solidcore.git",
+]

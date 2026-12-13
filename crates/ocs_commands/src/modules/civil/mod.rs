@@ -25,6 +25,7 @@ pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
 pub mod conform;
+pub mod conform_drainage;
 pub mod conform_string;
 mod typed;
 
@@ -559,6 +560,7 @@ impl CadModule for CivilModule {
                     tools: vec![
                         tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface")),
                         tool("CONFORMSTRING", "String Conformance", icon!("conformance/string")),
+                        tool("CONFORMDRAINAGE", "Drainage Conformance", icon!("conformance/drainage")),
                     ],
                 },
             ]

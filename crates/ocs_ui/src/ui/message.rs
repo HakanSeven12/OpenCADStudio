@@ -40,6 +40,8 @@ pub enum Message {
     ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
+    /// The CONFORMDRAINAGE dialog.
+    ConformDrainage(crate::ui::window::conform_drainage::ConformDrainageMsg),
     /// The in-place MText editor.
     MText(crate::ui::messages::MTextMsg),
     /// The single-line TEXT editor.

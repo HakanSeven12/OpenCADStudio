@@ -513,6 +513,18 @@ pub struct UserSettings {
     pub conform_out_mm: f64,
     pub conform_string_above_mm: f64,
     pub conform_string_below_mm: f64,
+    /// CONFORMDRAINAGE: the last tolerances in plan, above and below
+    /// (millimetres) and grade (%), height of the shots above the invert
+    /// and search distance (drawing units), and the pits' tolerances in
+    /// plan and level (millimetres).
+    pub conform_drainage_plan_mm: f64,
+    pub conform_drainage_above_mm: f64,
+    pub conform_drainage_below_mm: f64,
+    pub conform_drainage_grade: f64,
+    pub conform_drainage_height: f64,
+    pub conform_drainage_search: f64,
+    pub conform_pit_plan_mm: f64,
+    pub conform_pit_level_mm: f64,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1132,6 +1144,14 @@ impl Default for UserSettings {
             conform_out_mm: 20.0,
             conform_string_above_mm: 10.0,
             conform_string_below_mm: 10.0,
+            conform_drainage_plan_mm: 50.0,
+            conform_drainage_above_mm: 10.0,
+            conform_drainage_below_mm: 10.0,
+            conform_drainage_grade: 0.5,
+            conform_drainage_height: 0.0,
+            conform_drainage_search: 1.0,
+            conform_pit_plan_mm: 50.0,
+            conform_pit_level_mm: 10.0,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

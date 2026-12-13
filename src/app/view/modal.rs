@@ -53,6 +53,7 @@ impl OpenCADStudio {
             Some(K::Overkill) => crate::t!("Delete Duplicate Objects").into_owned(),
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
+            Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
@@ -561,6 +562,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.conform_string_dialog.as_ref()?;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::conform_string::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::ConformDrainage => {
+                let state = self.dialogs.conform_drainage_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::conform_drainage::view_window(state, flow)
                 })
             }
             super::super::ModalKind::GeometryCleanupSettings => {

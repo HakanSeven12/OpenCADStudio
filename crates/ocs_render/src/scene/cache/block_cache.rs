@@ -87,23 +87,11 @@ pub struct LocalWire {
     /// sub-f32 precision once the renderer translates them to world space.
     pub points_low: Vec<[f32; 3]>,
     pub is_point: bool,
-    pub point_marker: Option<PointMarker>,
-    /// SDF glyph quads for block-internal text, in block-local coordinates.
-    /// Non-empty only when SDF text is on and this sub is a TEXT/MTEXT. The
-    /// expand-time transform (`emit_wire`) maps each vertex to world exactly
-    /// like `points`, so block-instance text lands at the right place/scale.
-    pub text_verts: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
-    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs of a
-    /// member on layer 0: like a `color_l0` wire, they take the colour of the
-    /// layer the block reference is on. Empty for members on other layers,
-    /// whose runs already carry their own layer's colour.
-    pub text_by_layer: Vec<std::ops::Range<usize>>,
-    pub searchable_text: Vec<crate::display::wire_model::SearchableTextRun>,
+    pub point_marker: Option<Box<PointMarker>>,
+    details: Option<Box<LocalWireDetails>>,
     pub key_vertices: Vec<[f64; 3]>,
     pub snap_pts: Vec<(glam::DVec3, SnapHint)>,
     pub tangent_geoms: Vec<TangentGeom>,
-    pub fill_tris: Vec<[f32; 3]>,
-    pub fill_tris_low: Vec<[f32; 3]>,
     pub fill_is_3d: bool,
     /// Preserves the planar SOLID classification through block expansion so
     /// it never gets merged with unrelated annotation fills of the same style.
@@ -111,11 +99,6 @@ pub struct LocalWire {
     /// The direction the SOLID was drawn with in its block; a reference of
     /// the block does not turn it.
     pub solid_normal: Option<[f32; 3]>,
-    /// Thickness-wall pick geometry, transformed by the insert like `points`
-    /// so a block child's extruded wall stays selectable at the instance's
-    /// place and scale. Never reaches the GPU.
-    pub pick_tris: Vec<[f32; 3]>,
-    pub pick_tris_low: Vec<[f32; 3]>,
     /// Per-wire colour from the tessellator output. For most entities this
     /// equals the sub-entity's resolved colour. For colour-split MTEXT
     /// (`\C`/`\c` inline overrides) each wire carries its own override colour.
@@ -191,6 +174,64 @@ pub struct LocalWire {
     /// between them or level with either. Strokes that then also look alike
     /// at expand time share that depth, and with it a batch (`emit_wire`).
     pub follows_previous_stroke: bool,
+}
+
+// Most block members only carry strokes. Keep the optional lists out of
+// each LocalSub slot, including slots that hold nested INSERT references.
+#[derive(Clone, Debug)]
+struct LocalWireDetails {
+    /// SDF glyph quads for block-internal text, in block-local coordinates.
+    /// Non-empty only when SDF text is on and this sub is a TEXT/MTEXT. The
+    /// expand-time transform (`emit_wire`) maps each vertex to world exactly
+    /// like `points`, so block-instance text lands at the right place/scale.
+    pub text_verts: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
+    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs of a
+    /// member on layer 0: like a `color_l0` wire, they take the colour of the
+    /// layer the block reference is on. Empty for members on other layers,
+    /// whose runs already carry their own layer's colour.
+    pub text_by_layer: Vec<std::ops::Range<usize>>,
+    pub searchable_text: Vec<crate::display::wire_model::SearchableTextRun>,
+    pub fill_tris: Vec<[f32; 3]>,
+    pub fill_tris_low: Vec<[f32; 3]>,
+    /// Thickness-wall pick geometry, transformed by the insert like `points`
+    /// so a block child's extruded wall stays selectable at the instance's
+    /// place and scale. Never reaches the GPU.
+    pub pick_tris: Vec<[f32; 3]>,
+    pub pick_tris_low: Vec<[f32; 3]>,
+}
+
+impl LocalWireDetails {
+    const EMPTY: Self = Self {
+        text_verts: Vec::new(),
+        text_by_layer: Vec::new(),
+        searchable_text: Vec::new(),
+        fill_tris: Vec::new(),
+        fill_tris_low: Vec::new(),
+        pick_tris: Vec::new(),
+        pick_tris_low: Vec::new(),
+    };
+
+    fn into_optional(self) -> Option<Box<Self>> {
+        if self.text_verts.is_empty()
+            && self.text_by_layer.is_empty()
+            && self.searchable_text.is_empty()
+            && self.fill_tris.is_empty()
+            && self.fill_tris_low.is_empty()
+            && self.pick_tris.is_empty()
+            && self.pick_tris_low.is_empty()
+        {
+            None
+        } else {
+            Some(Box::new(self))
+        }
+    }
+}
+
+impl LocalWire {
+    fn details(&self) -> &LocalWireDetails {
+        static EMPTY: LocalWireDetails = LocalWireDetails::EMPTY;
+        self.details.as_deref().unwrap_or(&EMPTY)
+    }
 }
 
 /// The linetype side of a nested INSERT's style, resolved the way
@@ -1560,9 +1601,9 @@ fn is_plain_stroke(wire: &LocalWire) -> bool {
     wire.points.len() >= 2
         && !wire.is_point
         && wire.point_marker.is_none()
-        && wire.text_verts.is_empty()
-        && wire.fill_tris.is_empty()
-        && wire.pick_tris.is_empty()
+        && wire.details().text_verts.is_empty()
+        && wire.details().fill_tris.is_empty()
+        && wire.details().pick_tris.is_empty()
         && wire
             .tangent_geoms
             .iter()
@@ -1821,9 +1862,9 @@ fn inline_wire_point_cost(wire: &LocalWire) -> Option<usize> {
     (line_tangents_only
         && !wire.is_point
         && wire.point_marker.is_none()
-        && wire.text_verts.is_empty()
-        && wire.fill_tris.is_empty()
-        && wire.pick_tris.is_empty()
+        && wire.details().text_verts.is_empty()
+        && wire.details().fill_tris.is_empty()
+        && wire.details().pick_tris.is_empty()
         && wire.pattern_stations.is_empty()
         && wire.world_width == 0.0
         && matches!(wire.complex_walk, ComplexWalk::None))
@@ -2210,29 +2251,28 @@ fn tessellate_sub_local(
                 None => (lt_is_byblock, lt_l0, own_complex.clone(), complex_walk),
             };
         let extras = geom.extras.map(|extras| *extras).unwrap_or_default();
+        let details = LocalWireDetails {
+            text_verts: extras.text_verts,
+            text_by_layer: if on_l0 { extras.text_by_layer } else { Vec::new() },
+            searchable_text: extras.searchable_text,
+            fill_tris: extras.fill_tris,
+            fill_tris_low: extras.fill_tris_low,
+            pick_tris: extras.pick_tris,
+            pick_tris_low: extras.pick_tris_low,
+        }.into_optional();
         result.push(LocalWire {
             plot_member: (!doc.header.plotstyle_mode).then_some(sub.common().handle),
             points: geom.points.into_vec(),
             points_low: geom.points_low.into_dense(),
             is_point: matches!(sub, EntityType::Point(_)),
-            point_marker: wire.point_marker.as_deref().copied(),
-            text_verts: extras.text_verts,
-            text_by_layer: if on_l0 {
-                extras.text_by_layer
-            } else {
-                Vec::new()
-            },
-            searchable_text: extras.searchable_text,
+            point_marker: wire.point_marker,
+            details,
             key_vertices: geom.key_vertices,
             snap_pts: geom.snap_pts,
             tangent_geoms: geom.tangent_geoms,
-            fill_tris: extras.fill_tris,
-            fill_tris_low: extras.fill_tris_low,
             fill_is_3d: wire.fill_is_3d,
             fill_is_2d_solid: wire.fill_is_2d_solid,
             solid_normal: extras.solid_normal,
-            pick_tris: extras.pick_tris,
-            pick_tris_low: extras.pick_tris_low,
             color: wire_color,
             layer_locked,
             contrast_bg,
@@ -3410,7 +3450,7 @@ fn expand_defn(
                     // SDF text wires carry glyph quads but no points; they
                     // render at every zoom (no text LOD), so exempt them from
                     // the sub-pixel cull that drops tiny stroke / fill geometry.
-                    let is_text = !lw.text_verts.is_empty();
+                    let is_text = !lw.details().text_verts.is_empty();
                     if !is_text && aabb_pixel_size(local, wpp) < MIN_PIXEL_SIZE {
                         continue;
                     }
@@ -4001,8 +4041,11 @@ fn emit_complex_walk(
         piece.points_low = geom.points_low.into_dense();
         piece.world_width = wire.world_width;
         piece.taper_widths = extras.taper_widths;
-        piece.text_verts = extras.text_verts;
-        piece.searchable_text = extras.searchable_text;
+        let mut details = piece.details.take().map(|details| *details)
+            .unwrap_or(LocalWireDetails::EMPTY);
+        details.text_verts = extras.text_verts;
+        details.searchable_text = extras.searchable_text;
+        piece.details = details.into_optional();
         emit_wire(&piece, &identity, ctx, out, d_range, None);
     }
 }
@@ -4129,9 +4172,12 @@ fn emit_path_reference(
     plain.key_vertices = Vec::new();
     plain.snap_pts = Vec::new();
     plain.tangent_geoms = Vec::new();
-    plain.pick_tris = Vec::new();
-    plain.pick_tris_low = Vec::new();
-    plain.searchable_text = Vec::new();
+    if let Some(mut details) = plain.details.take() {
+        details.pick_tris = Vec::new();
+        details.pick_tris_low = Vec::new();
+        details.searchable_text = Vec::new();
+        plain.details = (*details).into_optional();
+    }
     Some((path, closure, band, plain))
 }
 
@@ -4378,9 +4424,9 @@ fn emit_wire(
     previous: Option<&LocalWire>,
 ) {
     if lw.points.is_empty()
-        && lw.fill_tris.is_empty()
-        && lw.text_verts.is_empty()
-        && lw.pick_tris.is_empty()
+        && lw.details().fill_tris.is_empty()
+        && lw.details().text_verts.is_empty()
+        && lw.details().pick_tris.is_empty()
         && lw.snap_pts.is_empty()
     {
         return;
@@ -4477,9 +4523,9 @@ fn emit_wire(
     // wire in extra_wires. This lets partition_wires extract it into CircleGpu / EllipseGpu for
     // pixel-perfect analytical rendering on the GPU instead of segmented lines.
     if !lw.tangent_geoms.is_empty()
-        && lw.fill_tris.is_empty()
-        && lw.pick_tris.is_empty()
-        && lw.text_verts.is_empty()
+        && lw.details().fill_tris.is_empty()
+        && lw.details().pick_tris.is_empty()
+        && lw.details().text_verts.is_empty()
     {
         let transformed_tangents: Option<Vec<TangentGeom>> = lw
             .tangent_geoms
@@ -4570,7 +4616,7 @@ fn emit_wire(
                 // analytical arc pipeline draws both (`circle_gpu`).
                 let wire = WireModel {
                     bg_adapt,
-                    point_marker: lw.point_marker.map(Box::new),
+                    point_marker: lw.point_marker.clone(),
                     world_width: final_world_width,
                     depth_override: local_depth,
                     display_visible: !lw.snap_only && (!lw.hide_unselected || ctx.selected),
@@ -4672,7 +4718,8 @@ fn emit_wire(
 
     let marker_transform = lw
         .point_marker
-        .map(|marker| transformed_point_marker(marker, accum_xform));
+        .as_deref()
+        .map(|&marker| transformed_point_marker(marker, accum_xform));
     let point_marker = marker_transform.map(|(marker, _)| marker);
 
     // Band wires take a per-child composed depth: their solid area is what
@@ -4875,7 +4922,7 @@ fn emit_wire(
                 p[2] as f64 + pl[2] as f64,
             );
             let mapped = if let (Some(source_marker), Some((target_marker, axial_scale))) =
-                (lw.point_marker, marker_transform)
+                (lw.point_marker.as_deref().copied(), marker_transform)
             {
                 transformed_marker_point(source, source_marker, target_marker, axial_scale)
             } else {
@@ -4941,19 +4988,19 @@ fn emit_wire(
     // real bug — keep the tripwire for that, but permit the empty case so debug
     // builds don't panic on legitimate geometry.
     debug_assert!(
-        lw.fill_tris_low.is_empty() || lw.fill_tris.len() == lw.fill_tris_low.len(),
+        lw.details().fill_tris_low.is_empty() || lw.details().fill_tris.len() == lw.details().fill_tris_low.len(),
         "fill_tris_low must be empty or the same length as fill_tris (got {} vs {})",
-        lw.fill_tris.len(),
-        lw.fill_tris_low.len(),
+        lw.details().fill_tris.len(),
+        lw.details().fill_tris_low.len(),
     );
-    for (idx, p) in lw.fill_tris.iter().enumerate() {
+    for (idx, p) in lw.details().fill_tris.iter().enumerate() {
         // Empty/short fill_tris_low means "no low half" (all-zero), per the
         // WireModel contract — same panic-safe access the other fill consumers
         // use (face3d_gpu, xclip). A Leader with a filled arrowhead nested in a
         // block reaches here with populated fill_tris but empty fill_tris_low;
         // a raw `[idx]` would panic in release (bounds checks are not gated by
         // debug-assertions). The debug_assert above stays as a tripwire.
-        let pl = lw.fill_tris_low.get(idx).copied().unwrap_or([0.0; 3]);
+        let pl = lw.details().fill_tris_low.get(idx).copied().unwrap_or([0.0; 3]);
         let v = accum_xform.apply(Vector3::new(
             p[0] as f64 + pl[0] as f64,
             p[1] as f64 + pl[1] as f64,
@@ -4977,13 +5024,13 @@ fn emit_wire(
     // Thickness walls: same reconstruct → transform → re-split as the fills
     // above, so a block child's wall tracks the insert's placement and scale.
     debug_assert!(
-        lw.pick_tris_low.is_empty() || lw.pick_tris.len() == lw.pick_tris_low.len(),
+        lw.details().pick_tris_low.is_empty() || lw.details().pick_tris.len() == lw.details().pick_tris_low.len(),
         "pick_tris_low must be empty or the same length as pick_tris (got {} vs {})",
-        lw.pick_tris.len(),
-        lw.pick_tris_low.len(),
+        lw.details().pick_tris.len(),
+        lw.details().pick_tris_low.len(),
     );
-    for (idx, p) in lw.pick_tris.iter().enumerate() {
-        let pl = lw.pick_tris_low.get(idx).copied().unwrap_or([0.0; 3]);
+    for (idx, p) in lw.details().pick_tris.iter().enumerate() {
+        let pl = lw.details().pick_tris_low.get(idx).copied().unwrap_or([0.0; 3]);
         let v = accum_xform.apply(Vector3::new(
             p[0] as f64 + pl[0] as f64,
             p[1] as f64 + pl[1] as f64,
@@ -5002,8 +5049,8 @@ fn emit_wire(
     // Glyphs of a layer-0 member's `\C256;` runs take the colour layer 0
     // inherits here, as the member's own ByLayer colour would.
     let by_layer_color =
-        (!lw.text_by_layer.is_empty()).then(|| resolve_color(lw, ctx, false, true));
-    for (index, tv) in lw.text_verts.iter().enumerate() {
+        (!lw.details().text_by_layer.is_empty()).then(|| resolve_color(lw, ctx, false, true));
+    for (index, tv) in lw.details().text_verts.iter().enumerate() {
         let wx = tv.pos[0] as f64 + tv.pos_low[0] as f64;
         let wy = tv.pos[1] as f64 + tv.pos_low[1] as f64;
         let wz = tv.pos[2] as f64 + tv.pos_low[2] as f64;
@@ -5030,7 +5077,7 @@ fn emit_wire(
         // wire's base — keeps it, so block-nested colour-split MTEXT stays
         // multi-colour. Per-vertex analogue of PR #301's wire-level gate.
         let by_layer =
-            by_layer_color.filter(|_| lw.text_by_layer.iter().any(|run| run.contains(&index)));
+            by_layer_color.filter(|_| lw.details().text_by_layer.iter().any(|run| run.contains(&index)));
         let rgb = if let Some(color) = by_layer {
             [color[0], color[1], color[2]]
         } else if [tv.color[0], tv.color[1], tv.color[2]] == [lw.color[0], lw.color[1], lw.color[2]]
@@ -5064,7 +5111,7 @@ fn emit_wire(
     // tracking are approximated by the mean scale here; exact reproduction
     // needs `Tz`/`Tc`/skewed `Tm` (follow-up — selection-only mismatch on the
     // invisible layer, never a visual defect).
-    if !lw.searchable_text.is_empty() {
+    if !lw.details().searchable_text.is_empty() {
         let x_axis = accum_xform.apply_rotation(Vector3::new(1.0, 0.0, 0.0));
         let y_axis = accum_xform.apply_rotation(Vector3::new(0.0, 1.0, 0.0));
         let sx = (x_axis.x * x_axis.x + x_axis.y * x_axis.y + x_axis.z * x_axis.z).sqrt();
@@ -5074,7 +5121,7 @@ fn emit_wire(
         let base_len = entry.searchable_text.len();
         entry
             .searchable_text
-            .extend(lw.searchable_text.iter().cloned());
+            .extend(lw.details().searchable_text.iter().cloned());
         crate::display::wire_model::map_searchable_runs(
             &mut entry.searchable_text[base_len..],
             &|p| {

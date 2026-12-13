@@ -7,8 +7,10 @@
 //! as CSV with the same rows ([`csv`]). Each kind of report builds its
 //! rows; the pavement / surface report is [`surface`], the kerb / barrier
 //! / edge line report [`string`], the pit / pile / set-out point report
-//! [`point`].
+//! [`point`], the pipe and pit report [`drainage`].
 
+pub mod drainage;
+pub mod drainage_pits;
 pub mod point;
 pub mod string;
 pub mod surface;
@@ -41,9 +43,9 @@ pub enum Verdict {
 /// a shot the report shows at +15.0 mm is inside a 15 mm tolerance.
 pub const DIFF_DECIMALS: usize = 1;
 
-/// `value` rounded to [`DIFF_DECIMALS`].
-fn as_printed(value: f64) -> f64 {
-    let scale = 10f64.powi(DIFF_DECIMALS as i32);
+/// `value` rounded to `decimals`.
+fn printed_to(value: f64, decimals: usize) -> f64 {
+    let scale = 10f64.powi(decimals as i32);
     (value * scale).round() / scale
 }
 
@@ -52,10 +54,16 @@ impl Verdict {
     /// judged at the decimals the report prints; a shot on the limit is
     /// inside.
     pub fn of(diff: f64, tolerance: Tolerance) -> Verdict {
-        let d = as_printed(diff);
-        if d > as_printed(tolerance.above) {
+        Verdict::of_to(diff, tolerance, DIFF_DECIMALS)
+    }
+
+    /// The same, judged at `decimals` (a grade difference in % is printed
+    /// to two).
+    pub fn of_to(diff: f64, tolerance: Tolerance, decimals: usize) -> Verdict {
+        let d = printed_to(diff, decimals);
+        if d > printed_to(tolerance.above, decimals) {
             Verdict::Above
-        } else if d < -as_printed(tolerance.below) {
+        } else if d < -printed_to(tolerance.below, decimals) {
             Verdict::Below
         } else {
             Verdict::Within
@@ -88,6 +96,8 @@ pub struct Stats {
     /// tolerance (`Above tolerance`, `Below tolerance`); an empty one is
     /// left out (a distance is never below its tolerance).
     pub words: [&'static str; 2],
+    /// The decimals the values are printed and judged to.
+    pub decimals: usize,
 }
 
 impl Stats {
@@ -101,6 +111,11 @@ impl Stats {
     /// The statistics of `values` against `tolerance`; none when there are
     /// no values.
     pub fn of(values: &[f64], tolerance: Tolerance) -> Option<Stats> {
+        Stats::of_to(values, tolerance, DIFF_DECIMALS)
+    }
+
+    /// The same, printed and judged to `decimals`.
+    pub fn of_to(values: &[f64], tolerance: Tolerance, decimals: usize) -> Option<Stats> {
         if values.is_empty() {
             return None;
         }
@@ -118,9 +133,10 @@ impl Stats {
             within: 0,
             below: 0,
             words: ["Above tolerance", "Below tolerance"],
+            decimals,
         };
         for &v in values {
-            match Verdict::of(v, tolerance) {
+            match Verdict::of_to(v, tolerance, decimals) {
                 Verdict::Above => stats.above += 1,
                 Verdict::Within => stats.within += 1,
                 Verdict::Below => stats.below += 1,
@@ -253,7 +269,7 @@ pub fn text(report: &Report) -> String {
             out.push_str("  No shots compared.\n");
             continue;
         };
-        let d = DIFF_DECIMALS;
+        let d = s.decimals;
         let rows = [
             ("Count", s.count.to_string()),
             ("Mean", signed(s.mean, d)),

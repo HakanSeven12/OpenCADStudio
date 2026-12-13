@@ -327,6 +327,8 @@ pub enum ModalKind {
     ConformSurface,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
+    /// CONFORMDRAINAGE: the drainage conformance report's settings.
+    ConformDrainage,
     /// MCEXPORT: the machine-control export's settings.
     McExport,
     /// CONFORMPOINT: the point conformance report's settings.

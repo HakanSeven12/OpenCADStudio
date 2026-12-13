@@ -71,6 +71,7 @@ pub mod options;
 pub mod overkill;
 pub mod conform_surface;
 pub mod conform_string;
+pub mod conform_drainage;
 pub mod mc_export;
 pub mod conform_point;
 pub mod parameters_manager;

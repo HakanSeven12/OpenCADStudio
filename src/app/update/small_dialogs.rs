@@ -208,6 +208,27 @@ impl OpenCADStudio {
     }
 }
 
+// ── conform_drainage ──
+// How the application handles `ConformDrainageMsg`, the messages of `crate::ui::window::conform_drainage`.
+
+impl OpenCADStudio {
+    pub(super) fn update_conform_drainage(&mut self, msg: crate::ui::window::conform_drainage::ConformDrainageMsg) -> Task<Message> {
+        use crate::ui::window::conform_drainage::ConformDrainageMsg;
+        if !matches!(msg, ConformDrainageMsg::Ok) {
+            if let Some(state) = &mut self.dialogs.conform_drainage_dialog {
+                state.update(msg);
+            }
+            return Task::none();
+        }
+        let Some(line) = self.dialogs.conform_drainage_dialog.as_ref().and_then(|s| s.command()) else {
+            return Task::none();
+        };
+        self.dialogs.conform_drainage_dialog = None;
+        self.close_active_modal();
+        self.dispatch_command(&line)
+    }
+}
+
 // ── conform_string ──
 // How the application handles `ConformStringMsg`, the messages of `crate::ui::window::conform_string`.
 

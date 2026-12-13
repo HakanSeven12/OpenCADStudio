@@ -5,9 +5,10 @@ name: Tests
 # runner swaps through the main crate's test build (#3059). A separate lint job
 # reports rustfmt and clippy results without blocking merges, a health job
 # reports code-health deltas, the architecture job blocks new upward layer
-# dependencies (docs/architecture/RULES.md), an audit job reports advisories
-# (informational: a new advisory upstream must not turn every pull request
-# red) and a scripts job runs the release and site check scripts.
+# dependencies (docs/architecture/RULES.md), an audit job reports advisories,
+# licences and dependency sources (informational: a new advisory upstream must
+# not turn every pull request red) and a scripts job runs the release and site
+# check scripts.
 
 on:
   push:
@@ -119,10 +120,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
-          tool: cargo-audit
+          tool: cargo-audit,cargo-deny
       - name: cargo audit
         continue-on-error: true
         run: cargo audit
+      # Checks advisories, licences, duplicate crates and git sources against
+      # deny.toml. Informational until deny.toml lists, with a reason, each
+      # advisory that cannot be fixed yet.
+      - name: cargo deny
+        continue-on-error: true
+        run: cargo deny --locked check
 
   scripts:
     name: check scripts

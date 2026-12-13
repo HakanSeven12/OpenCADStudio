@@ -1381,7 +1381,7 @@ impl Scene {
         // `false` once there are more changes than `LIMIT`.
         let mut note = |handle: Handle, kind: ChangeKind, old: &[WireModel], new: &[WireModel]| {
             face_pass_changed |= old.iter().chain(new).any(|wire| !wire.fill_tris.is_empty());
-            text_pass_changed |= old.iter().chain(new).any(|wire| !wire.text_verts.is_empty());
+            text_pass_changed |= old.iter().chain(new).any(WireModel::has_text_geometry);
             changes.push((handle, kind));
             runs.insert(handle, Arc::new(new.to_vec()));
             changes.len() <= LIMIT

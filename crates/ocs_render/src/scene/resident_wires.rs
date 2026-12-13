@@ -1660,7 +1660,7 @@ impl Scene {
                 if start + len <= layout.marker_start {
                     for wire in &owned[start..start + len] {
                         old_face_pass_changed |= !wire.fill_tris.is_empty();
-                        old_text_pass_changed |= !wire.text_verts.is_empty();
+                        old_text_pass_changed |= wire.has_text_geometry();
                         if old_face_pass_changed && old_text_pass_changed {
                             break;
                         }
@@ -2036,7 +2036,7 @@ impl Scene {
         let text_pass_changed = old_text_pass_changed
             || gpu_runs
                 .values()
-                .any(|run| run.iter().any(|wire| !wire.text_verts.is_empty()));
+                .any(|run| run.iter().any(WireModel::has_text_geometry));
 
         let place_done = t_patch.elapsed();
         let arc = Arc::new(reclaim.wires.take().unwrap_or_default());

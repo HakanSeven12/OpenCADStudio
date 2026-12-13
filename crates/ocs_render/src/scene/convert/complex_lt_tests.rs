@@ -829,7 +829,8 @@ fn cached_stations(document: &Document, inserts: &[Insert], start: [f64; 2]) -> 
                 insert.insert_point.x + start[0],
                 insert.insert_point.y + start[1],
             ];
-            glyph_stations(&wires, origin, 0.5)
+            let expanded = crate::display::instance_model::expand_stubs(&wires);
+            glyph_stations(&expanded, origin, 0.5)
         })
         .collect()
 }

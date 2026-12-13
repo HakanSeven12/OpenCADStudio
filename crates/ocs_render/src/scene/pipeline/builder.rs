@@ -2454,11 +2454,14 @@ impl Pipeline {
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) -> Vec<CircleGpu> {
         let mut instances: Vec<CircleInstance> = Vec::new();
+        let mut unused_ellipses = Vec::new();
         for wire in wires {
             if !wire.display_visible {
                 continue;
             }
             let depth = wire_gpu::wire_draw_depth(wire, depth_map);
+            wire_gpu::push_stub_analytical_instances(wire, depth_map, &mut instances, &mut unused_ellipses);
+            unused_ellipses.clear();
             if let Some(insts) = circle_gpu::extract_circle_instances(wire, depth) {
                 instances.extend(insts);
             }
@@ -2505,11 +2508,14 @@ impl Pipeline {
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) -> Vec<EllipseGpu> {
         let mut instances: Vec<EllipseInstance> = Vec::new();
+        let mut unused_circles = Vec::new();
         for wire in wires {
             if !wire.display_visible {
                 continue;
             }
             let depth = wire_gpu::wire_draw_depth(wire, depth_map);
+            wire_gpu::push_stub_analytical_instances(wire, depth_map, &mut unused_circles, &mut instances);
+            unused_circles.clear();
             if let Some(insts) = ellipse_gpu::extract_ellipse_instances(wire, depth) {
                 instances.extend(insts);
             }

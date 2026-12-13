@@ -623,7 +623,7 @@ impl CachedExpansion {
     }
 
     fn new(translation: [f64; 3], wires: &[WireModel]) -> Self {
-        use crate::display::instance_model::{prototype_aabb, stubbable};
+        use crate::display::instance_model::prototype_aabb;
 
         // Preserve the position of individual surfaces, text and curves
         // in the submission order when replaying a cached cell.
@@ -2798,6 +2798,14 @@ fn aabb_pixel_size(local_aabb: [f32; 4], world_per_pixel: f32) -> f32 {
     w.max(h) / world_per_pixel
 }
 
+fn stubbable(wire: &WireModel) -> bool {
+    let analytical = wire.render_instance.is_none()
+        && wire.pick_tris.is_empty()
+        && (crate::scene::pipeline::circle_gpu::can_extract_circle_instances(wire)
+            || crate::scene::pipeline::ellipse_gpu::can_extract_ellipse_instances(wire));
+    crate::display::instance_model::stubbable(wire, analytical)
+}
+
 fn is_standalone_analytical_curve(wire: &WireModel) -> bool {
     wire.tangent_geoms.len() == 1
         && wire.fill_tris.is_empty()
@@ -3711,7 +3719,7 @@ fn expand_defn(
                             // stub instead of a wire per primitive (#1698).
                             let (stubbed, repeated): (Vec<_>, Vec<_>) = wires
                                 .into_iter()
-                                .partition(crate::display::instance_model::stubbable);
+                                .partition(stubbable);
                             let stubbed = (!stubbed.is_empty()).then(|| {
                                 let aabb =
                                     crate::display::instance_model::prototype_aabb(&stubbed);

@@ -918,6 +918,28 @@ mod copy_layout_page_tests {
     }
 }
 
+/// The paper layouts of `document` whose names match `pattern` (wildcards,
+/// comma-separated; `*` for all), in tab order.
+pub fn sheet_layouts(document: &document::Document, pattern: &str) -> Vec<String> {
+    let mut found: Vec<(i16, String)> = document
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            document::objects::ObjectType::Layout(layout)
+                if !layout.name.eq_ignore_ascii_case("Model")
+                    && pattern
+                        .split(',')
+                        .any(|p| ocs_base::wildcard::wildcard_match(&layout.name, p.trim())) =>
+            {
+                Some((layout.tab_order, layout.name.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
 /// The paper-space objects of layout `name` of `document`, without its
 /// sheet viewport.
 pub fn paper_entities_of(document: &document::Document, name: &str) -> Vec<Handle> {

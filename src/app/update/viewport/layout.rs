@@ -395,32 +395,32 @@ impl OpenCADStudio {
         } else {
             pattern.trim()
         };
-        let mut wanted: Vec<(i16, String)> = template
-            .objects
-            .values()
-            .filter_map(|object| match object {
-                document::objects::ObjectType::Layout(layout)
-                    if !layout.name.eq_ignore_ascii_case("Model")
-                        && pattern.split(',').any(|p| {
-                            crate::wildcard::wildcard_match(&layout.name, p.trim())
-                        }) =>
-                {
-                    Some((layout.tab_order, layout.name.clone()))
-                }
-                _ => None,
-            })
-            .collect();
-        wanted.sort();
+        let wanted = crate::scene::layout::sheet_layouts(&template, pattern);
         if wanted.is_empty() {
             self.command_line.push_error(
                 crate::tf!("No layout in {} matches \"{}\"", path, pattern).as_ref(),
             );
             return Task::none();
         }
+        self.insert_layouts_from(&template, wanted)
+    }
+
+    /// The layouts `wanted` of `template` are added with their page setup
+    /// and paper-space objects, and what those objects use (layers, blocks,
+    /// styles). A name already taken gets a ` (n)` suffix.
+    pub(in crate::app) fn insert_layouts_from(
+        &mut self,
+        template: &document::Document,
+        wanted: Vec<String>,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        if self.tabs[i].is_start || wanted.is_empty() {
+            return Task::none();
+        }
         let cancel_task = self.cancel_active_command_for_space_change();
         self.push_undo_snapshot(i, "LAYOUT");
         let mut added = Vec::new();
-        for (_, source) in wanted {
+        for source in wanted {
             let existing = self.tabs[i].scene.layout_names();
             let name = std::iter::once(source.clone())
                 .chain((2..).map(|n| format!("{source} ({n})")))
@@ -436,9 +436,9 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("Failed to create layout: {e}").as_ref());
                 continue;
             }
-            scene.copy_layout_page_from(&template, &source, &name);
-            let handles = crate::scene::layout::paper_entities_of(&template, &source);
-            let (entities, deps) = crate::app::copy_to_clipboard_kernel(&template, &handles);
+            scene.copy_layout_page_from(template, &source, &name);
+            let handles = crate::scene::layout::paper_entities_of(template, &source);
+            let (entities, deps) = crate::app::copy_to_clipboard_kernel(template, &handles);
             if deps.keeps_annotation_scales() {
                 // The paste matches those scales by name and adds the ones
                 // this drawing lacks: one that owns none gets its standard
@@ -459,7 +459,7 @@ impl OpenCADStudio {
                     let mut vp = *vp;
                     crate::scene::layout::rebase_viewport(
                         &mut vp,
-                        &template,
+                        template,
                         &scene.session.document,
                         &map,
                     );

@@ -287,6 +287,7 @@ pub fn report(rows: &[Row], header: &Header, settings: &Settings, decimals: usiz
         rows: table,
         statistics: vec![("Level difference (mm)".into(), Stats::of(&diffs, settings.tolerance))],
         notes,
+        breaks: Vec::new(),
     }
 }
 

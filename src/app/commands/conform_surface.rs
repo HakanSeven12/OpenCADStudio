@@ -18,18 +18,18 @@ use crate::app::{Message, OpenCADStudio};
 use crate::modules::civil::conform::{parse, Request, NAME};
 
 /// The name a point is reported by: its name, else its number.
-fn point_id(p: &c3d::CogoPoint) -> String {
+pub(super) fn point_id(p: &c3d::CogoPoint) -> String {
     p.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| p.number.to_string())
 }
 
-fn civil<'a>(e: &'a EntityType, dxf_name: &str) -> Option<&'a document::classes::arch::ArchEntityData> {
+pub(super) fn civil<'a>(e: &'a EntityType, dxf_name: &str) -> Option<&'a document::classes::arch::ArchEntityData> {
     let EntityType::Extended(x) = e else { return None };
     let ExtendedEntityData::Arch(a) = &x.data else { return None };
     (a.dxf_name == dxf_name).then_some(a)
 }
 
 /// The drawing's alignments: name and handle.
-fn alignments(doc: &document::Document) -> Vec<(String, Handle)> {
+pub(super) fn alignments(doc: &document::Document) -> Vec<(String, Handle)> {
     doc.entities()
         .filter_map(|e| civil(e, "AECC_ALIGNMENT").map(|a| (a.alignment_name().unwrap_or_default(), e.common().handle)))
         .collect()
@@ -45,7 +45,7 @@ fn choices(doc: &document::Document) -> (Vec<String>, Vec<String>, Vec<String>) 
 
 /// Millimetres in a drawing unit, and the unit's mark, from the drawing's
 /// insertion units; a unitless drawing is taken as metres.
-fn units(insertion_units: i16) -> (f64, &'static str) {
+pub(super) fn units(insertion_units: i16) -> (f64, &'static str) {
     match insertion_units {
         1 => (25.4, "in"),
         2 => (304.8, "ft"),
@@ -58,7 +58,7 @@ fn units(insertion_units: i16) -> (f64, &'static str) {
 }
 
 /// A file name piece made safe for any file system.
-fn safe(name: &str) -> String {
+pub(super) fn safe(name: &str) -> String {
     name.chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect::<String>().trim().to_string()
 }
 
@@ -71,7 +71,7 @@ fn default_file(current: Option<&std::path::Path>, surface: &str) -> Option<Stri
 }
 
 /// Today's local date, `yyyy-mm-dd`.
-fn today() -> String {
+pub(super) fn today() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);

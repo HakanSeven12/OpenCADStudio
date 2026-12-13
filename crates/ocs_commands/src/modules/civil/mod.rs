@@ -25,6 +25,7 @@ pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
 pub mod conform;
+pub mod conform_string;
 mod typed;
 
 pub struct CivilModule;
@@ -555,7 +556,10 @@ impl CadModule for CivilModule {
                 },
                 RibbonGroup {
                     title: "Conformance",
-                    tools: vec![tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface"))],
+                    tools: vec![
+                        tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface")),
+                        tool("CONFORMSTRING", "String Conformance", icon!("conformance/string")),
+                    ],
                 },
             ]
         })

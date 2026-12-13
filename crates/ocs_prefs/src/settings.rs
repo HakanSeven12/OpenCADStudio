@@ -504,6 +504,15 @@ pub struct UserSettings {
     pub conform_depth: f64,
     pub conform_above_mm: f64,
     pub conform_below_mm: f64,
+    /// CONFORMSTRING: the last depth below the design string and gap
+    /// between runs (drawing units), and tolerances in, out, above and
+    /// below (millimetres).
+    pub conform_string_depth: f64,
+    pub conform_string_gap: f64,
+    pub conform_in_mm: f64,
+    pub conform_out_mm: f64,
+    pub conform_string_above_mm: f64,
+    pub conform_string_below_mm: f64,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1117,6 +1126,12 @@ impl Default for UserSettings {
             conform_depth: 0.0,
             conform_above_mm: 15.0,
             conform_below_mm: 15.0,
+            conform_string_depth: 0.0,
+            conform_string_gap: 15.0,
+            conform_in_mm: 20.0,
+            conform_out_mm: 20.0,
+            conform_string_above_mm: 10.0,
+            conform_string_below_mm: 10.0,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

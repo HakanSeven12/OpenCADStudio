@@ -27,7 +27,7 @@ pub struct Request {
 
 /// The words of `text`: runs of non-blanks, or quoted runs (quotes
 /// dropped).
-fn words(text: &str) -> Result<Vec<String>, String> {
+pub(crate) fn words(text: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     while let Some(&c) = chars.peek() {
@@ -59,7 +59,7 @@ fn words(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn number(keyword: &str, text: &str) -> Result<f64, String> {
+pub(crate) fn number(keyword: &str, text: &str) -> Result<f64, String> {
     text.trim()
         .parse::<f64>()
         .ok()
@@ -103,12 +103,12 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
 
 /// A name as the command line takes it: in quotes (a quote inside it
 /// cannot be written and is dropped).
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('"', ""))
 }
 
 /// A number as typed, without trailing zeros.
-fn plain(v: f64) -> String {
+pub(crate) fn plain(v: f64) -> String {
     let s = format!("{v:.6}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }

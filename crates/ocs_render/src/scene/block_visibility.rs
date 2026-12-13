@@ -22,6 +22,62 @@ use super::Scene;
 
 use super::block_authoring::*;
 
+/// Gives `target`'s members the draw order their `source` members have
+/// (`pairs` = source member → target member), so a representation keeps
+/// a wipeout the definition sent behind its lines behind them too (#4838).
+/// Members that already draw in that order by handle need no table.
+pub(crate) fn follow_draw_order(
+    doc: &mut Document,
+    source: Handle,
+    target: Handle,
+    pairs: &[(Handle, Handle)],
+) {
+    let table_of = |doc: &Document, block: Handle| {
+        doc.objects.iter().find_map(|(handle, object)| match object {
+            ObjectType::SortEntitiesTable(t) if t.block_owner_handle == block => Some(*handle),
+            _ => None,
+        })
+    };
+    let order = match table_of(doc, source).and_then(|h| doc.objects.get(&h)) {
+        Some(ObjectType::SortEntitiesTable(t)) => Some(t),
+        _ => None,
+    };
+    let key = |from: Handle| order.map_or(from, |t| t.effective_sort_handle(from)).value();
+    let mut ranked: Vec<(u64, Handle)> = pairs.iter().map(|&(from, to)| (key(from), to)).collect();
+    ranked.sort_by_key(|&(key, to)| (key, to.value()));
+    let mut slots: Vec<Handle> = pairs.iter().map(|&(_, to)| to).collect();
+    slots.sort_by_key(|h| h.value());
+    let existing = table_of(doc, target);
+    if ranked.iter().zip(&slots).all(|((_, to), slot)| to == slot) {
+        if let Some(ObjectType::SortEntitiesTable(t)) = existing.and_then(|h| doc.objects.get_mut(&h)) {
+            t.clear();
+        }
+        return;
+    }
+    let handle = existing.unwrap_or_else(|| {
+        let xdict = doc.ensure_extension_dictionary(target);
+        let handle = doc.allocate_handle();
+        let mut table = document::objects::SortEntitiesTable::for_block(target);
+        table.handle = handle;
+        table.owner_handle = xdict;
+        doc.objects.insert(handle, ObjectType::SortEntitiesTable(table));
+        if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&xdict) {
+            d.entries
+                .retain(|(k, _)| !k.eq_ignore_ascii_case(document::objects::SortEntitiesTable::DICTIONARY_KEY));
+            d.add_entry(document::objects::SortEntitiesTable::DICTIONARY_KEY, handle);
+        }
+        handle
+    });
+    if let Some(ObjectType::SortEntitiesTable(t)) = doc.objects.get_mut(&handle) {
+        t.clear();
+        for ((_, to), slot) in ranked.into_iter().zip(slots) {
+            if to != slot {
+                t.add_entry(to, slot);
+            }
+        }
+    }
+}
+
 impl Scene {
     /// BVMODE and BVSHOW picking reveal only state-controlled members of BEDIT.
     pub fn visibility_revealed(&self, handle: Handle) -> bool {
@@ -776,6 +832,7 @@ impl Scene {
         record.flags.anonymous = true;
         let copy = record.handle;
         let copies = members(&self.session.document, copy);
+        let pairs: Vec<_> = originals.iter().copied().zip(copies.iter().copied()).collect();
         self.session.own_copied_xdicts(originals, copies);
         // The copies keep their element ids, now naming themselves.
         super::block_authoring::retag_members(&mut self.session.document, copy);
@@ -784,6 +841,7 @@ impl Scene {
         tag.add_value(XDataValue::Handle(definition));
         self.session.document.set_object_xdata_record(copy, tag);
         self.session.document.ensure_extension_dictionary(copy);
+        follow_draw_order(&mut self.session.document, source, copy, &pairs);
         if !direct {
             // Already linked to its definition; only its block changes.
             self.session.repoint_representation(insert, source, copy, &name);

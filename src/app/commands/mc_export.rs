@@ -115,13 +115,19 @@ fn lines(doc: &document::Document, layers: &Layers, mid_ordinate: f64) -> Vec<mc
         Layers::None => false,
         Layers::Only(list) => list.iter().any(|l| l.eq_ignore_ascii_case(layer)),
     };
-    doc.entities().filter(|e| wanted(&e.common().layer)).filter_map(|e| line_of(doc, e, mid_ordinate)).collect()
+    model_space(doc).filter(|e| wanted(&e.common().layer)).filter_map(|e| line_of(doc, e, mid_ordinate)).collect()
+}
+
+/// The model-space entities: lines inside block definitions or on a
+/// layout are not part of the design.
+fn model_space(doc: &document::Document) -> impl Iterator<Item = &EntityType> {
+    let owner = doc.block_records.get("*Model_Space").map(|r| r.handle);
+    doc.entities().filter(move |e| Some(e.common().owner_handle) == owner)
 }
 
 /// The layers holding feature lines or 3D polylines, sorted.
 fn line_layers(doc: &document::Document) -> Vec<String> {
-    let mut out: Vec<String> = doc
-        .entities()
+    let mut out: Vec<String> = model_space(doc)
         .filter(|e| matches!(e, EntityType::Polyline3D(_)) || civil(e, "AECC_FEATURE_LINE").is_some())
         .map(|e| e.common().layer.clone())
         .collect();

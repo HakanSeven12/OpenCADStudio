@@ -343,6 +343,7 @@ const COMMAND_ICON_ALIASES: &[(&str, &str)] = &[
     ("JPGOUT", "EXPORT"),
     ("BMPOUT", "EXPORT"),
     ("TIFOUT", "EXPORT"),
+    ("SVGOUT", "EXPORT"),
     ("ETRANSMIT", "EXPORT"),
     ("ARCHIVE", "EXPORT"),
     ("IMPORT", "IMPORTOBJ"),

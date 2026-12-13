@@ -728,7 +728,10 @@ impl OpenCADStudio {
             let Some(content) = self.modal_content_for(kind, tool.resize) else {
                 continue;
             };
-            let content = content.map(move |msg| Message::ToolWindow(kind, Box::new(msg)));
+            let content = focus_scope(
+                kind,
+                content.map(move |msg| Message::ToolWindow(kind, Box::new(msg))),
+            );
             layers.push(crate::ui::modal::tool_frame(
                 self.modal_title_for(kind),
                 content,
@@ -816,6 +819,17 @@ impl OpenCADStudio {
         }
         Task::none()
     }
+}
+
+/// `content` of dialog `kind` in a container with the dialog's focus id, so
+/// Tab steps through its text fields (see `ui::modal::dialog_focus_step`).
+pub(crate) fn focus_scope<'a>(
+    kind: ModalKind,
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
+    iced::widget::container(content)
+        .id(crate::ui::modal::dialog_focus_id(kind))
+        .into()
 }
 
 // ── Windows of their own (desktop) ──────────────────────────────────────────
@@ -1345,11 +1359,14 @@ impl OpenCADStudio {
                     (window.placement.h - natural.height.ceil() - frame).max(0.0),
                 );
                 let content = self.modal_content_for(kind, extra)?;
-                let body: Element<'_, Message> =
-                    container(content.map(move |msg| Message::ToolWindow(kind, Box::new(msg))))
-                        .padding(if frame > 0.0 { WINDOW_PAD } else { 0.0 })
-                        .center_x(Fill)
-                        .into();
+                let content = focus_scope(
+                    kind,
+                    content.map(move |msg| Message::ToolWindow(kind, Box::new(msg))),
+                );
+                let body: Element<'_, Message> = container(content)
+                    .padding(if frame > 0.0 { WINDOW_PAD } else { 0.0 })
+                    .center_x(Fill)
+                    .into();
                 // The colour picker a dialog opened is drawn over that dialog.
                 match self.colors.color_picker.as_ref() {
                     Some(picker)

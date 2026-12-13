@@ -1184,7 +1184,14 @@ impl OpenCADStudio {
         if let Some(task) = self.modal_list_arrow(&msg) {
             return task;
         }
-        if self.active_modal.is_some() {
+        if let Some(kind) = self.active_modal {
+            // Tab and Shift+Tab move between the dialog's text fields; the
+            // key is not swallowed with the other shortcuts below.
+            if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
+                if matches!(key.as_str(), "TAB" | "SHIFT+TAB") {
+                    return crate::ui::modal::dialog_focus_step(kind, key == "TAB");
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             if self.active_modal == Some(super::ModalKind::DocxDrop)
                 && (matches!(
@@ -2151,3 +2158,6 @@ mod shortcut_suggestion_tests;
 mod typed_numbers_tests;
 #[cfg(test)]
 mod typed_row_reads_tests;
+
+#[cfg(test)]
+mod dialog_tab_tests;

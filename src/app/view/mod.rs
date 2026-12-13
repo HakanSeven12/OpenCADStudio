@@ -650,6 +650,15 @@ pub(crate) fn window_event_with_context(
                     }
                     arrow
                 }
+                // Tab and Shift+Tab step through a dialog's text fields; a
+                // text editor that takes Tab keeps it.
+                keyboard::Key::Named(keyboard::key::Named::Tab) if status == Status::Ignored => {
+                    if modifiers.shift() {
+                        "SHIFT+TAB"
+                    } else {
+                        "TAB"
+                    }
+                }
                 // A pallet's list in a window of its own (the External
                 // References list detaches on Delete); a text field keeps it.
                 keyboard::Key::Named(keyboard::key::Named::Delete) if status == Status::Ignored => {
@@ -4607,6 +4616,11 @@ bg={bg_ms:.1}ms n={view_count}"
                     crate::ui::modal::ModalOptions::NOTICE
                 } else {
                     crate::ui::modal::ModalOptions::STANDARD
+                };
+                // The id scopes Tab to this dialog (see `dialog_focus_step`).
+                let content = match self.active_modal {
+                    Some(kind) => crate::app::tool_windows::focus_scope(kind, content),
+                    None => content,
                 };
                 crate::ui::modal::modal(
                     modal_underlay,

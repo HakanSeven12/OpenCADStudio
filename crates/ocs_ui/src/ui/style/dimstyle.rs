@@ -941,15 +941,7 @@ fn create_card<'a>(draft: &'a CreateDraft, v: &View<'a>) -> Element<'a, Message>
         .filter(|s| !s.xref && family_member(&s.name).is_none())
         .map(|s| s.name.clone())
         .collect();
-    // A style for one kind of dimension takes its start style's name.
-    let name = text_input("", &draft.name)
-        .id(iced::widget::Id::new("ds-new-name"))
-        .on_input_maybe((draft.use_for == 0).then_some(|value| msg(DsMsg::CreateName(value))))
-        .on_submit(msg(DsMsg::CreateContinue))
-        .size(12)
-        .padding([5, 8])
-        .style(input_style)
-        .width(Fill);
+    let name = new_name_field(draft);
     let start = crate::ui::dropdown_list::pick_list(
         Some(draft.start_with.clone()),
         starts,
@@ -1012,6 +1004,24 @@ fn create_card<'a>(draft: &'a CreateDraft, v: &View<'a>) -> Element<'a, Message>
     ]
     .spacing(10);
     panel(body.into(), 440.0)
+}
+
+/// The New Style name field. A style for one kind of dimension takes its
+/// start style's name, so the field cannot be edited and Tab passes it.
+fn new_name_field(draft: &CreateDraft) -> Element<'_, Message> {
+    let name = text_input("", &draft.name)
+        .id(iced::widget::Id::new("ds-new-name"))
+        .on_input_maybe((draft.use_for == 0).then_some(|value| msg(DsMsg::CreateName(value))))
+        .on_submit(msg(DsMsg::CreateContinue))
+        .size(12)
+        .padding([5, 8])
+        .style(input_style)
+        .width(Fill);
+    if draft.use_for == 0 {
+        name.into()
+    } else {
+        crate::ui::modal::skipped_by_tab(name)
+    }
 }
 
 /// The short label a family member made by Use for goes by.
@@ -1218,7 +1228,7 @@ fn input<'a>(e: &'a Edit, field: &'static str, enabled: bool) -> Element<'a, Mes
         .padding([4, 8])
         .width(Fill);
     if !enabled {
-        return i.style(input_style).into();
+        return crate::ui::modal::skipped_by_tab(i.style(input_style));
     }
     let i = i.on_input(move |value| msg(DsMsg::Text(field, value)));
     match field_kind(field) {
@@ -2870,3 +2880,7 @@ pub fn ds_toggle(e: &mut Edit, field: &str, on: bool) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dimstyle_tab_tests.rs"]
+mod dimstyle_tab_tests;

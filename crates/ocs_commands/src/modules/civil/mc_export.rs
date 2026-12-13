@@ -1,14 +1,16 @@
 //! MCEXPORT's command line: what its dialog writes and a script types.
 //!
 //! `MCEXPORT [SURFACE "<name>"|NONE]... [LAYERS "<layer>,<layer>"|ALL|NONE]
-//! [NAMES ON|OFF] [TAG "<name tag>"] [FACES ON|OFF] [FILE
+//! [NAMES ON|OFF] [TAG "<name tag>"] [FACES ON|OFF] [12DA OFF|SEPARATE|ONE] [FILE
 //! "<design.xml>"]`. SURFACE may be given more than once;
 //! without it the drawing's only surface is written. LAYERS picks the
 //! layers whose feature lines and 3D polylines are written (all of them
 //! without it). NAMES ON writes the DXF "with string names": each line's
 //! name under the name TAG; every line keeps its drawing layer either
-//! way. The DXF goes beside the LandXML file. Without NAMES, TAG or FACES
-//! the last values are used.
+//! way. The DXF goes beside the LandXML file, and the 12da archives too:
+//! 12DA SEPARATE (or ON) the lines and the surfaces in two archives, 12DA
+//! ONE both in one. Without NAMES, TAG, FACES or 12DA the
+//! last values are used.
 
 use super::conform::{quoted, words};
 
@@ -23,6 +25,36 @@ pub enum Layers {
     Only(Vec<String>),
 }
 
+/// Which 12da archives are written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Archives {
+    #[default]
+    Off,
+    /// The lines and the surfaces in two archives.
+    Separate,
+    /// The surfaces and the lines in one archive.
+    One,
+}
+
+impl Archives {
+    /// The word a remembered choice is kept as; SEPARATE for anything else.
+    pub fn from_word(word: &str) -> Archives {
+        match word.to_ascii_uppercase().as_str() {
+            "OFF" => Archives::Off,
+            "ONE" => Archives::One,
+            _ => Archives::Separate,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Archives::Off => "OFF",
+            Archives::Separate => "SEPARATE",
+            Archives::One => "ONE",
+        }
+    }
+}
+
 /// What an MCEXPORT line asks for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Request {
@@ -34,6 +66,8 @@ pub struct Request {
     pub tag: Option<String>,
     /// The surfaces' triangles in the DXF.
     pub faces: Option<bool>,
+    /// The 12da archives beside the LandXML file.
+    pub archives: Option<Archives>,
     /// The LandXML file; the DXF goes beside it.
     pub file: Option<String>,
 }
@@ -73,8 +107,16 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             "NAMES" => request.names = Some(on_off(&key, &value)?),
             "TAG" => request.tag = Some(value.trim().to_string()),
             "FACES" => request.faces = Some(on_off(&key, &value)?),
+            "12DA" => {
+                request.archives = Some(match value.to_ascii_uppercase().as_str() {
+                    "OFF" | "NO" | "N" => Archives::Off,
+                    "SEPARATE" | "S" | "ON" | "YES" | "Y" => Archives::Separate,
+                    "ONE" | "O" | "TOGETHER" => Archives::One,
+                    _ => return Err(format!("12DA is OFF, SEPARATE or ONE, not \"{value}\".")),
+                })
+            }
             "FILE" => request.file = Some(value),
-            _ => return Err(format!("Unknown option \"{keyword}\": SURFACE, LAYERS, NAMES, TAG, FACES or FILE.")),
+            _ => return Err(format!("Unknown option \"{keyword}\": SURFACE, LAYERS, NAMES, TAG, FACES, 12DA or FILE.")),
         }
     }
     Ok(request)
@@ -110,6 +152,9 @@ pub fn command_line(request: &Request) -> String {
     if let Some(f) = request.faces {
         push("FACES", word(f));
     }
+    if let Some(a) = request.archives {
+        push("12DA", a.word().to_string());
+    }
     if let Some(f) = &request.file {
         push("FILE", quoted(f));
     }
@@ -128,12 +173,13 @@ mod tests {
             names: Some(true),
             tag: Some("LineName".into()),
             faces: Some(false),
+            archives: Some(Archives::One),
             file: Some(r"C:\jobs\lot 1\design.xml".into()),
         };
         let line = command_line(&request);
         assert_eq!(
             line,
-            r#"MCEXPORT SURFACE "FSL 1" SURFACE "SG" LAYERS "KERB,DRAINAGE LOT" NAMES ON TAG "LineName" FACES OFF FILE "C:\jobs\lot 1\design.xml""#
+            r#"MCEXPORT SURFACE "FSL 1" SURFACE "SG" LAYERS "KERB,DRAINAGE LOT" NAMES ON TAG "LineName" FACES OFF 12DA ONE FILE "C:\jobs\lot 1\design.xml""#
         );
         assert_eq!(parse(&line), Ok(request));
     }
@@ -151,6 +197,8 @@ mod tests {
     fn bad_lines_say_why() {
         assert!(parse("MCEXPORT FILE").unwrap_err().contains("needs a value"));
         assert!(parse("MCEXPORT NAMES maybe").unwrap_err().contains("ON or OFF"));
+        assert!(parse("MCEXPORT 12DA both").unwrap_err().contains("OFF, SEPARATE or ONE"));
+        assert_eq!(parse("MCEXPORT 12DA on").unwrap().archives, Some(Archives::Separate), "ON: the two archives");
         assert!(parse("MCEXPORT DXFLAYERS NAME").unwrap_err().contains("Unknown option"), "layers are never changed");
         assert!(parse("MCEXPORT COLOUR red").unwrap_err().contains("Unknown option"));
     }

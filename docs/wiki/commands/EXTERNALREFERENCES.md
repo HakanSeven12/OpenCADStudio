@@ -13,6 +13,7 @@ web: The panel is read-only in the web app: you cannot attach or refresh files f
 - The toolbar's **Attach DWG** button (with a menu for **Attach Image**, **Embed Image (in drawing)** and **Attach PDF**) and **Refresh** button (with **Reload All References**) attach and reload files.
 - **File References** lists every reference with its status (Loaded, Unloaded, Not found, Unresolved, and so on), size, type, date and saved path. Switch between **List** and **Tree** view.
 - Right-click a reference to **Open**, **Attach...**, **Unload**, **Reload** or **Detach** it, or change its path (**Select New Path**, **Find and Replace...**, **Make Absolute**, **Make Relative**, **Remove Path**).
+- After a click in the list, Up and Down select the reference above or below, in the order shown, as a click does. They stop at the first and the last reference. A click in the drawing or a typed command gives the keys back.
 - The **Details** and **Preview** area shows the selected reference's properties.
 
 ## Notes

@@ -118,10 +118,12 @@ impl Segment {
             Piece::Arc { centre, radius, start, sweep } => {
                 let d = sub(p, centre);
                 let r = norm(d);
-                if r < EPS {
-                    return None;
-                }
                 let k = sweep.signum();
+                if r < EPS {
+                    // At the centre every point of the arc is as near: take
+                    // its start, so a lone arc still places the shot.
+                    return Some((0.0, -k * radius));
+                }
                 let mut angle = (k * (d[1].atan2(d[0]) - start)).rem_euclid(TAU);
                 if angle > TAU - EPS / radius {
                     angle = 0.0;

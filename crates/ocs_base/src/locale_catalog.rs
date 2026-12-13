@@ -9502,7 +9502,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Pick point near PI to delete:" => Some(("parcel-cmd", "parcel-pick-pi-delete")),
         "Pick point near PI to split:" => Some(("parcel-cmd", "parcel-pick-pi-split")),
         "Enter distance by which to split PI:" => Some(("parcel-cmd", "parcel-split-pi-distance")),
-        "Expects a point or Last/Pick]:" => Some(("parcel-cmd", "parcel-expects-point-last-pick")),
+        "Expects a point or [Last/Pick]:" => Some(("parcel-cmd", "parcel-expects-point-last-pick")),
         "Expects a point or Last/FIlter" => Some(("parcel-cmd", "parcel-expects-point-last-filter")),
         "No solution found." => Some(("parcel-cmd", "parcel-no-solution-found")),
         "The distance selected is less than the minimum frontage of {}." => Some(("parcel-cmd", "parcel-frontage-too-short")),

@@ -2059,8 +2059,11 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     continue;
                 }
                 if let Some(props) = entity.mass_props() {
-                    let centroid = plane.to_local(DVec3::new(props.cx, props.cy, props.cz));
-                    app.command_line.push_output(
+                    let world = DVec3::new(props.cx, props.cy, props.cz);
+                    let centroid = plane.to_local(world);
+                    // An object in the UCS XY plane has a 2D centroid; any
+                    // other a 3D one, as the Reference Application gives a region's.
+                    let text = if lies_in_xy_plane(entity, plane, world) {
                         crate::tf!(
                             "{}  Area={}  Perimeter={}  Centroid=({},{})",
                             crate::entities::names::dxf_name(entity),
@@ -2069,8 +2072,18 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                             length(centroid.x),
                             length(centroid.y),
                         )
-                        .as_ref(),
-                    );
+                    } else {
+                        crate::tf!(
+                            "{}  Area={}  Perimeter={}  Centroid=({},{},{})",
+                            crate::entities::names::dxf_name(entity),
+                            area(props.area),
+                            length(props.perimeter),
+                            length(centroid.x),
+                            length(centroid.y),
+                            length(centroid.z),
+                        )
+                    };
+                    app.command_line.push_output(text.as_ref());
                 }
             }
         }
@@ -2093,6 +2106,28 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["MASSPROP"],
     start_massprop
 ));
+
+/// Whether a curve or region lies in the XY plane of `plane` (the current
+/// UCS): its plane is parallel to it and its `centroid` at Z 0. A line lies in
+/// it when both ends do. An object with no plane to read uses its centroid.
+fn lies_in_xy_plane(entity: &document::EntityType, plane: WorkingPlane, centroid: DVec3) -> bool {
+    const TOLERANCE: f64 = 1e-9;
+    // The tolerance grows with the distance from the world origin, so rounding
+    // in survey coordinates does not lift an object out of the plane.
+    let at_zero =
+        |world: DVec3| plane.to_local(world).z.abs() <= TOLERANCE * (1.0 + world.length());
+    if let document::EntityType::Line(line) = entity {
+        return at_zero(world_point(line.start)) && at_zero(world_point(line.end));
+    }
+    // A parallel plane puts every point at the centroid's Z.
+    let parallel = match crate::entities::profile::profile_geometry(entity) {
+        Some((profile, _, _)) => profile
+            .normal()
+            .is_some_and(|normal| DVec3::from_array(normal).cross(plane.z).length() <= TOLERANCE),
+        None => true,
+    };
+    parallel && at_zero(centroid)
+}
 
 fn start_dataextraction_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.open_data_extraction();

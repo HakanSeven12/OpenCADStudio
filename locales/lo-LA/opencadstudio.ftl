@@ -3281,6 +3281,7 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  ຊັ້ນງານ:__ocs_fmt_2__  ສີ:__ocs_fmt_3__  LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .area-perimeter-centroid-3d = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes =   ແຊກ __ocs_fmt_0__: ບໍ່ມີຄຸນລັກສະນະ.

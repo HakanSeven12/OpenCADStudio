@@ -3293,6 +3293,7 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__، Y = __ocs_arg_y__، Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  المعرّف:__ocs_fmt_1__  الطبقة:__ocs_fmt_2__  اللون:__ocs_fmt_3__  نوع الخط:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .area-perimeter-centroid-3d = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = أنماط الخطوط المتعددة المحمّلة: __ocs_fmt_0__

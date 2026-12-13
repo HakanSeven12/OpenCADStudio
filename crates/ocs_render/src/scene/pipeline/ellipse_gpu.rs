@@ -287,18 +287,9 @@ pub fn extract_ellipse_instance_from_geom(
     let (ch, cl) = split_ds_xyz(center[0], center[1], center[2]);
     // Under half a pixel too, as in `emit_wire_packed` (#3470).
     let hw = wire.line_weight_px.max(0.0) * 0.5;
-    let pat0 = [
-        wire.pattern[0],
-        wire.pattern[1],
-        wire.pattern[2],
-        wire.pattern[3],
-    ];
-    let pat1 = [
-        wire.pattern[4],
-        wire.pattern[5],
-        wire.pattern[6],
-        wire.pattern[7],
-    ];
+    let pattern = wire.pattern();
+    let pat0 = [pattern[0], pattern[1], pattern[2], pattern[3]];
+    let pat1 = [pattern[4], pattern[5], pattern[6], pattern[7]];
 
     let (color, bg_rule) = super::wire_gpu::bg_rule_of(wire, wire.color);
     Some(EllipseInstance {
@@ -315,7 +306,7 @@ pub fn extract_ellipse_instance_from_geom(
         normal: [normal[0] as f32, normal[1] as f32, normal[2] as f32],
         end_param: end_param as f32,
         color,
-        params: [hw, wire.pattern_length, draw_depth, bg_rule],
+        params: [hw, wire.pattern_length(), draw_depth, bg_rule],
         pat0,
         pat1,
     })
@@ -340,7 +331,7 @@ pub fn extract_ellipse_instances(
 fn wire_eligible_for_ellipse_instances(wire: &crate::scene::WireModel) -> bool {
     // A dashed ellipse stays on the wire pipeline with the circle (`circle_gpu`):
     // the dash layout lives there.
-    wire.pattern_length <= 0.0
+    wire.pattern_length() <= 0.0
         && !wire.tangent_geoms.is_empty()
         && wire.fill_tris.is_empty()
         && !wire.fill_is_3d
@@ -448,7 +439,7 @@ mod tests {
                 end_param: std::f64::consts::TAU,
             },
         );
-        wire.pattern_length = 4.0;
+        wire.set_dash_pattern(4.0, [0.0; 8]);
         assert!(!can_extract_ellipse_instances(&wire));
         let mut out = Vec::new();
         assert!(!extract_ellipse_instances_into(&wire, 0.0, &mut out));

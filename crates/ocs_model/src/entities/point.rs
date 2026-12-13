@@ -13,12 +13,20 @@ use crate::t;
 
 /// Resolve a positive (absolute) PDSIZE to a world size. Relative/zero PDSIZE
 /// is handled by [`relative_render`].
-fn pdsize_world(pdsize: f64) -> f64 {
+pub fn pdsize_world(pdsize: f64) -> f64 {
     if pdsize > 0.0 {
         pdsize
     } else {
         2.0
     }
+}
+
+/// Fast path for `PDMODE == 0` and zero-thickness `POINT`s, returning the WCS
+/// position without allocating a transient `RenderEntity` / `snap_pts` `Vec`.
+pub fn dot_location(pt: &Point, document: &document::Document) -> Option<[f64; 3]> {
+    let pdmode = effective_pdmode(pt, document.header.point_display_mode);
+    (pdmode == 0 && pt.thickness.abs() <= 1.0e-10)
+        .then_some([pt.location.x, pt.location.y, pt.location.z])
 }
 
 /// Build the render entity for a point given the glyph half-size `s` in world

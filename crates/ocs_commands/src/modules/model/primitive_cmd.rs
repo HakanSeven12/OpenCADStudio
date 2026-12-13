@@ -3721,7 +3721,6 @@ fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {
         bg_adapt: None,
         point_marker: None,
         world_width: 0.0,
-        depth_override: None,
         display_visible: true,
         snap_only: false,
         plot_visible: true,
@@ -3732,8 +3731,6 @@ fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {
         name: name.into(),
         color: WireModel::CYAN,
         selected: false,
-        pattern_length: 0.0,
-        pattern: [0.0; 8],
         line_weight_px: 1.0,
         aci: 0,
         aabb: WireModel::UNBOUNDED_AABB,
@@ -3741,8 +3738,6 @@ fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {
         geom: std::sync::Arc::new(crate::scene::WireGeom {
             points: points.into(),
             points_low: Default::default(),
-            snap_pts: vec![],
-            tangent_geoms: vec![],
             key_vertices: vec![],
             ..Default::default()
         }),

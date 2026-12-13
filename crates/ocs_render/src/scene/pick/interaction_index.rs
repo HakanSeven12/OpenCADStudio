@@ -710,7 +710,7 @@ impl WireIndexEntries {
             if wire.point_marker.is_none() {
                 total_segs += wire.points.len().saturating_sub(1).div_ceil(SEGMENTS_PER_RUN);
             }
-            total_snaps += wire.snap_pts.len();
+            total_snaps += wire.snap_point_count();
             total_key_verts += wire.key_vertices.len();
             total_key_segs += wire.key_vertices.len().saturating_sub(1);
             total_fills += wire.fill_tris.len() / 3;
@@ -789,7 +789,7 @@ fn append_wire_index_entries(wire_idx: u32, wire: &WireModel, batch: &mut WireIn
             }
         }
     }
-    for (index, (point, _)) in wire.snap_pts.iter().enumerate() {
+    for (index, (point, _)) in wire.iter_snap_points().enumerate() {
         if point.is_finite() {
             batch.snap_points.push(Entry3::new(
                 [point.x, point.y, point.z, point.x, point.y, point.z],
@@ -920,7 +920,7 @@ impl InteractionIndex {
             total
                 .saturating_add(wire.points.len())
                 .saturating_add(wire.key_vertices.len())
-                .saturating_add(wire.snap_pts.len() * 2)
+                .saturating_add(wire.snap_point_count() * 2)
                 .saturating_add(wire.fill_tris.len())
                 .saturating_add(wire.pick_tris.len())
                 .saturating_add(wire.text_verts.len() / 2)
@@ -1772,7 +1772,7 @@ impl InteractionIndex {
         if skip_refs_if_stubbed
             && wire_indices
                 .iter()
-                .any(|&idx| wires.get(idx as usize).is_some_and(|w| w.stub.is_some()))
+                .any(|&idx| wires.get(idx as usize).is_some_and(|w| w.stub().is_some()))
         {
             return InteractionCandidates {
                 wires: CandidateWires::Snapshot(wires),
@@ -1853,7 +1853,7 @@ impl InteractionIndex {
         if skip_refs_if_stubbed
             && wire_indices
                 .iter()
-                .any(|&idx| wires.get(idx as usize).is_some_and(|w| w.stub.is_some()))
+                .any(|&idx| wires.get(idx as usize).is_some_and(|w| w.stub().is_some()))
         {
             return InteractionCandidates {
                 wires: CandidateWires::Snapshot(wires),
@@ -2318,7 +2318,7 @@ impl InteractionCandidates {
     /// True when there is a stub to expand at all; `materialize_stubs`
     /// returns `self` untouched otherwise.
     pub fn has_stubs(&self) -> bool {
-        self.iter().any(|wire| wire.stub.is_some())
+        self.iter().any(|wire| wire.stub().is_some())
     }
 
     /// Adopt an already-expanded wire set as this query's candidates, as
@@ -2612,7 +2612,7 @@ fn materialize_index_chunk(
         let Some((wire, plain_slot)) = resolved else {
             continue;
         };
-        if wire.stub.is_some() {
+        if wire.stub().is_some() {
             let start = expanded.len() as u32;
             crate::scene::model::instance_model::expand_stub_near_into(
                 wire,
@@ -2641,7 +2641,7 @@ fn materialize_unindexed_range(
         let Some(wire) = wires.slot(slot as u32) else {
             continue;
         };
-        if wire.stub.is_none()
+        if wire.stub().is_none()
             && query_aabb.is_some_and(|query| holds_nothing(wire) || misses_query(wire, query))
         {
             continue;
@@ -2655,7 +2655,7 @@ fn materialize_unindexed_range(
 /// resident set, left by a hidden entity or by a run that got shorter.
 fn holds_nothing(wire: &WireModel) -> bool {
     wire.points.is_empty()
-        && wire.snap_pts.is_empty()
+        && !wire.has_snap_points()
         && wire.key_vertices.is_empty()
         && wire.tangent_geoms.is_empty()
         && wire.fill_tris.is_empty()
@@ -2663,7 +2663,7 @@ fn holds_nothing(wire: &WireModel) -> bool {
         && wire.text_verts.is_empty()
         && wire.searchable_text.is_empty()
         && wire.point_marker.is_none()
-        && wire.stub.is_none()
+        && wire.stub().is_none()
 }
 
 /// Whether a wire's box lies outside `query` (world XY), together with
@@ -2690,8 +2690,7 @@ fn misses_query(wire: &WireModel, query: [f64; 4]) -> bool {
         || f64::from(max_y) + pad < query[1]
         || f64::from(min_y) - pad > query[3])
         && wire
-            .snap_pts
-            .iter()
+            .iter_snap_points()
             .all(|(point, _)| outside(point.x, point.y))
         && wire
             .key_vertices
@@ -2726,7 +2725,7 @@ fn finite_wire_aabb3(wire: &WireModel) -> Option<[f64; 6]> {
     // insert's marker by its insertion snap, so it is a candidate near that
     // point and not in every query. A block copy or an analytic curve
     // cannot be measured that way and keeps no box.
-    if !stored && (wire.stub.is_some() || !wire.tangent_geoms.is_empty()) {
+    if !stored && (wire.stub().is_some() || !wire.tangent_geoms.is_empty()) {
         return None;
     }
     let mut aabb = if stored {
@@ -2763,7 +2762,7 @@ fn finite_wire_aabb3(wire: &WireModel) -> Option<[f64; 6]> {
     for index in 0..wire.points.len() {
         include(wire_point(wire, index));
     }
-    for &(point, _) in &wire.snap_pts {
+    for (point, _) in wire.iter_snap_points() {
         include(point.to_array());
     }
     for &point in &wire.key_vertices {
@@ -2782,7 +2781,7 @@ fn finite_wire_aabb3(wire: &WireModel) -> Option<[f64; 6]> {
             vertex.pos[2] as f64 + vertex.pos_low[2] as f64,
         ]);
     }
-    if let Some(stub) = &wire.stub {
+    if let Some(stub) = wire.stub() {
         for inner in stub.prototype.iter() {
             if let Some(inner) = finite_wire_aabb3(inner) {
                 aabb[2] = aabb[2].min(inner[2] + stub.delta[2]);

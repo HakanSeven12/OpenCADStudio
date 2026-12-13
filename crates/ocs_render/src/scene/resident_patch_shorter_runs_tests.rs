@@ -92,8 +92,8 @@ fn drawn(scene: &Scene) -> Drawn {
             (
                 wire.name.to_string(),
                 wire.points.len(),
-                wire.snap_pts.len(),
-                wire.tangent_geoms.len(),
+                wire.snap_point_count(),
+                wire.extras.as_ref().map_or(0, |e| e.tangent_geoms.len()),
                 wire.text_verts.len(),
             )
         })

@@ -337,12 +337,12 @@ fn content_wires(
             // depth range; a lone wire stays at the underlay's own depth.
             // The sheet's picture is drawn at that depth, so with one the
             // wires under it take the lower half and the others the upper.
-            wire.depth_override = match under {
+            wire.set_depth_override(match under {
                 Some(under) if index < under => Some(-0.9 * (under - index) as f32 / under as f32),
                 Some(under) => Some(0.9 * (index + 1 - under) as f32 / (count - under) as f32),
                 None if count > 1 => Some(-0.9 + 1.8 * index as f32 / (count - 1) as f32),
                 None => None,
-            };
+            });
             wire
         })
         .collect()
@@ -492,7 +492,7 @@ mod draw_order_tests {
 
     /// Where a wire stands in the underlay's own draw order.
     fn rank(wire: &WireModel) -> f32 {
-        wire.depth_override.unwrap_or(0.0)
+        wire.depth_override().unwrap_or(0.0)
     }
 
     #[test]
@@ -568,7 +568,7 @@ mod draw_order_tests {
         ]);
 
         assert_eq!(wires.len(), 1);
-        assert_eq!(wires[0].depth_override, None);
+        assert_eq!(wires[0].depth_override(), None);
     }
 
     // The images of a sheet are drawn as one picture at the underlay's own
@@ -609,8 +609,8 @@ mod draw_order_tests {
         );
 
         assert_eq!((over.len(), under.len()), (1, 1));
-        assert!(over[0].depth_override.is_some_and(|rank| rank > 0.0));
-        assert!(under[0].depth_override.is_some_and(|rank| rank < 0.0));
+        assert!(over[0].depth_override().is_some_and(|rank| rank > 0.0));
+        assert!(under[0].depth_override().is_some_and(|rank| rank < 0.0));
     }
 
     #[test]

@@ -211,7 +211,7 @@ fn clipboard_block_previews_follow_cursor_after_cache_warmup() {
                         .collect();
                     let preview = command.on_preview_wires(cursor);
                     assert_geometry(&preview, &expected);
-                    assert!(preview.iter().all(|wire| wire.stub.is_none()));
+                    assert!(preview.iter().all(|wire| wire.stub().is_none()));
                     assert!(preview.iter().all(|wire| wire.render_instance.is_none()));
                 }
                 assert!(matches!(
@@ -282,7 +282,7 @@ fn paste_as_block_and_xref_previews_follow_cursor_after_cache_warmup() {
                     .collect();
                 let preview = command.on_preview_wires(cursor);
                 assert_geometry(&preview, &expected);
-                assert!(preview.iter().all(|wire| wire.stub.is_none()));
+                assert!(preview.iter().all(|wire| wire.stub().is_none()));
                 assert!(preview.iter().all(|wire| wire.render_instance.is_none()));
             }
         }

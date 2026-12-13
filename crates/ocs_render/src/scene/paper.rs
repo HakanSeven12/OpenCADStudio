@@ -1387,10 +1387,11 @@ impl Scene {
             changes.len() <= LIMIT
         };
         for (&handle, &(start, len)) in before_ranges {
+            let (start, len) = (start as usize, len as usize);
             let old = &before[start..start + len];
             match layout.ranges.get(&handle) {
                 Some(&(new_start, new_len)) => {
-                    let new = &kept[new_start..new_start + new_len];
+                    let new = &kept[new_start as usize..new_start as usize + new_len as usize];
                     if !same_run(old, new) && !note(handle, ChangeKind::Modified, old, new) {
                         return;
                     }
@@ -1403,6 +1404,7 @@ impl Scene {
             }
         }
         for (&handle, &(start, len)) in &layout.ranges {
+            let (start, len) = (start as usize, len as usize);
             if !before_ranges.contains_key(&handle)
                 && !note(handle, ChangeKind::Added, &[], &kept[start..start + len])
             {
@@ -1410,8 +1412,8 @@ impl Scene {
             }
         }
         // The synthesized markers at the tail have no object to patch.
-        if before.len() - before_ranges.values().map(|&(_, len)| len).sum::<usize>()
-            != kept.len() - layout.ranges.values().map(|&(_, len)| len).sum::<usize>()
+        if before.len() - before_ranges.values().map(|&(_, len)| len as usize).sum::<usize>()
+            != kept.len() - layout.ranges.values().map(|&(_, len)| len as usize).sum::<usize>()
         {
             return;
         }
@@ -1473,6 +1475,7 @@ impl Scene {
         let mut layout = entry.layout.take()?;
         for (handle, _) in patch.changes.iter() {
             if let Some((start, len)) = layout.ranges.remove(handle) {
+                let (start, len) = (start as usize, len as usize);
                 for slot in &mut wires[start..start + len] {
                     *slot = crate::scene::resident_wires::blank_resident_wire();
                 }
@@ -1480,9 +1483,14 @@ impl Scene {
             }
             if let Some(run) = patch.runs.get(handle).filter(|run| !run.is_empty()) {
                 let at = layout.marker_start;
+                let (Ok(at_u32), Ok(len_u32)) =
+                    (u32::try_from(at), u32::try_from(run.len()))
+                else {
+                    return None;
+                };
                 wires.splice(at..at, run.iter().cloned());
                 layout.marker_start += run.len();
-                layout.ranges.insert(*handle, (at, run.len()));
+                layout.ranges.insert(*handle, (at_u32, len_u32));
             }
         }
         if layout.blanks > wires.len() / 2 {
@@ -1692,7 +1700,14 @@ fn frozen_wires_layout(wires: &[WireModel]) -> Option<FrozenWiresLayout> {
         }
         // An object whose wires are not side by side cannot be patched by
         // its run: leave the set to the full filter.
-        if layout.ranges.insert(Handle::new(value), (start, index - start)).is_some() {
+        if layout
+            .ranges
+            .insert(
+                Handle::new(value),
+                (u32::try_from(start).ok()?, u32::try_from(index - start).ok()?),
+            )
+            .is_some()
+        {
             return None;
         }
     }

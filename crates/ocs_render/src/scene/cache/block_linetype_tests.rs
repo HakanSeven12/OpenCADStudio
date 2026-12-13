@@ -59,8 +59,8 @@ fn period(document: &Document, insert: Insert) -> f32 {
     );
     let dashed: Vec<f32> = wires
         .iter()
-        .filter(|wire| wire.pattern_length > 0.0)
-        .map(|wire| wire.pattern_length)
+        .filter(|wire| wire.pattern_length() > 0.0)
+        .map(|wire| wire.pattern_length())
         .collect();
     assert_eq!(dashed.len(), 1, "{dashed:?}");
     dashed[0]

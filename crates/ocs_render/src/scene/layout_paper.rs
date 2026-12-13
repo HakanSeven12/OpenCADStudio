@@ -635,8 +635,7 @@ impl Scene {
         // scale them into the layout's paper-space units too (`f`) — otherwise
         // an inch paper space draws 4-"inch" dashes (25.4× too long).
         let ff = f as f32;
-        wire.pattern_length = 7.0 * ff;
-        wire.pattern = [4.0 * ff, -3.0 * ff, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        wire.set_dash_pattern(7.0 * ff, [4.0 * ff, -3.0 * ff, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         Some(wire)
     }
 

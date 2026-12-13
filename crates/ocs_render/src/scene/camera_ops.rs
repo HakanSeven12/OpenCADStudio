@@ -47,7 +47,7 @@ impl WireExtents {
             // A stub is no such marker: it carries no points of its own but
             // stands for a copy of the block's wires (array items included).
             if matches!(entity, Some(EntityType::Insert(_)))
-                && wire.stub.is_none()
+                && wire.stub().is_none()
                 && wire.points.is_empty()
                 && wire.text_verts.is_empty()
             {
@@ -109,7 +109,7 @@ fn rendered_wire_bounds_memo(
         // block drawn many times, the items of an array): bound the
         // prototype in f64 and move that box, rather than the stub's f32 XY
         // box, which loses a georeferenced drawing's precision and its Z.
-        if let Some(stub) = wire.stub.as_ref() {
+        if let Some(stub) = wire.stub() {
             let key = std::sync::Arc::as_ptr(&stub.prototype) as usize;
             let prototype = match stub_bounds.get(&key) {
                 Some(bounds) => *bounds,
@@ -167,7 +167,7 @@ fn rendered_wire_bounds_memo(
         // alignment point can sit far outside what the entity draws (#3205).
         // They only stand in for a wire that has no drawn points at all.
         if !has_precise_position {
-            for &(point, _) in &wire.snap_pts {
+            for (point, _) in wire.iter_snap_points() {
                 include_bound!(point);
                 has_precise_position = true;
             }
@@ -2292,6 +2292,7 @@ impl Scene {
                         extents.per_handle.remove(handle);
                         extents.infinite.remove(handle);
                         if let Some(&(start, len)) = layout.ranges.get(handle) {
+                            let (start, len) = (start as usize, len as usize);
                             extents.add_wires(
                                 &self.session.document,
                                 Some(*handle),
@@ -2323,7 +2324,7 @@ impl Scene {
                     // memo: the first measure of a 100k-entity model (on the
                     // first frame of a layout) took 200 ms on one thread.
                     use crate::par::prelude::*;
-                    let runs: Vec<(Handle, (usize, usize))> =
+                    let runs: Vec<(Handle, (u32, u32))> =
                         layout.ranges.iter().map(|(&handle, &range)| (handle, range)).collect();
                     let parts: Vec<WireExtents> = runs
                         .par_chunks(2048)
@@ -2331,7 +2332,12 @@ impl Scene {
                             let mut part = WireExtents::default();
                             let mut stubs = StubBounds::new();
                             for &(handle, (start, len)) in chunk {
-                                part.add_wires(document, Some(handle), &wires[start..start + len], &mut stubs);
+                                part.add_wires(
+                                    document,
+                                    Some(handle),
+                                    &wires[start as usize..start as usize + len as usize],
+                                    &mut stubs,
+                                );
                             }
                             part
                         })

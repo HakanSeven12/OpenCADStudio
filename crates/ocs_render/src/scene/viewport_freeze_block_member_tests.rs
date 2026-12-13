@@ -61,7 +61,7 @@ fn layers_seen(scene: &Scene, viewport: Handle) -> Vec<String> {
     let wires = scene.model_wires_for_viewport_arc(viewport, 200.0);
     let mut layers: Vec<String> = expand_stubs(&wires)
         .iter()
-        .filter_map(|wire| wire.effective_layer.as_deref().map(str::to_string))
+        .filter_map(|wire| wire.effective_layer_str().map(str::to_string))
         .collect();
     layers.sort();
     layers.dedup();

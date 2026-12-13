@@ -3221,36 +3221,16 @@ pub fn tessellate_table(
         }
     }
 
-    let name = tab.common.handle.value().to_string();
+    let name = crate::display::wire_model::WireName::from_handle(tab.common.handle);
     let mk =
         |color: [f32; 4], points: Vec<[f32; 3]>, fill_tris: Vec<[f32; 3]>, lw: f32| -> WireModel {
             WireModel {
-                bg_adapt: None,
-                point_marker: None,
-                world_width: 0.0,
-                depth_override: None,
-                display_visible: true,
-                snap_only: false,
-                plot_visible: true,
-                fill_is_3d: false,
-                fill_is_2d_solid: false,
-                render_instance: None,
-                dash_from_start: false,
-                name: name.clone().into(),
+                name: name.clone(),
                 color,
                 selected,
-                pattern_length: 0.0,
-                pattern: [0.0; 8],
                 line_weight_px: lw,
-                aci: 0,
-                aabb: WireModel::UNBOUNDED_AABB,
-                plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                     points: points.into(),
-                    points_low: Default::default(),
-                    snap_pts: vec![],
-                    tangent_geoms: vec![],
-                    key_vertices: vec![],
                     // fill_tris_low intentionally empty: this fill renders on the
                     // top-level path, where consumers (face3d_gpu, xclip) treat a
                     // short low half as all-zero, so it draws at f32 precision
@@ -3261,6 +3241,7 @@ pub fn tessellate_table(
                         ..Default::default()
                     }
                     .into_optional(),
+                    ..Default::default()
                 }),
                 ..Default::default()
             }
@@ -3287,8 +3268,7 @@ pub fn tessellate_table(
                     &line_type.name,
                     document.header.linetype_scale as f32,
                 );
-                wire.pattern_length = length;
-                wire.pattern = pattern;
+                wire.set_dash_pattern(length, pattern);
             }
             out.push(wire);
         }

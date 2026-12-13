@@ -1095,8 +1095,7 @@ impl CadCommand for FromPointCommand {
             false,
         );
         let [dash, gap] = TRACKING_DASH_PX;
-        guide.pattern_length = dash + gap;
-        guide.pattern = [dash, -gap, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        guide.set_dash_pattern(dash + gap, [dash, -gap, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         // The renderer converts the tracking cadence to world units per viewport.
         guide.dash_from_start = true;
         guide.set_fixed_screen_width(1.5);
@@ -1362,8 +1361,7 @@ impl CadCommand for TrackingCommand {
             false,
         );
         let [dash, gap] = TRACKING_DASH_PX;
-        guide.pattern_length = dash + gap;
-        guide.pattern = [dash, -gap, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        guide.set_dash_pattern(dash + gap, [dash, -gap, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         guide.dash_from_start = true;
         guide.set_fixed_screen_width(1.5);
         vec![guide]

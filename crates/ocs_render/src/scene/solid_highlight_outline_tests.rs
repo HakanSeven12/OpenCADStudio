@@ -143,7 +143,7 @@ fn moved_references_share_one_outline_shape() {
     let shapes: std::collections::HashSet<usize> = outlines
         .iter()
         .map(|wire| {
-            let stub = wire.stub.as_ref().expect("an outline that moves a shape");
+            let stub = wire.stub().expect("an outline that moves a shape");
             std::sync::Arc::as_ptr(&stub.prototype) as usize
         })
         .collect();
@@ -156,7 +156,7 @@ fn moved_references_share_one_outline_shape() {
 fn a_moved_outline_lands_on_its_reference() {
     let (scene, _) = selected_references(0);
     for wire in outlines(&scene) {
-        let stub = wire.stub.as_ref().expect("an outline that moves a shape");
+        let stub = wire.stub().expect("an outline that moves a shape");
         let shape = &stub.prototype[0];
         assert!(
             shape.render_instance.is_some(),
@@ -184,7 +184,7 @@ fn a_turned_reference_keeps_its_own_outline() {
     assert_eq!(turned.len(), 3);
     for wire in &turned {
         assert!(
-            wire.stub.is_none(),
+            wire.stub().is_none(),
             "a turned reference is not a moved copy"
         );
         let handle = handle_of(wire);

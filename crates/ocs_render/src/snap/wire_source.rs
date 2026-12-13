@@ -120,7 +120,7 @@ impl SharedWireRuns {
             self.runs
                 .get(run_id as usize)
                 .and_then(|run| run.get(idx as usize))
-                .is_some_and(|wire| wire.stub.is_some())
+                .is_some_and(|wire| wire.stub().is_some())
         })
     }
 

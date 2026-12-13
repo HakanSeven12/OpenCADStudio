@@ -452,9 +452,9 @@ fn plotting_model_space_applies_the_annotation_scale_to_plain_dashes() {
         assert!(viewports.is_empty());
         let wire = wires
             .into_iter()
-            .find(|wire| wire.pattern_length > 0.0)
+            .find(|wire| wire.pattern_length() > 0.0)
             .expect("a dashed wire");
-        (wire.pattern_length, wire.pattern[0])
+        (wire.pattern_length(), wire.pattern()[0])
     };
 
     scene.set_annotation_scale_named("1:10").expect("1:10");
@@ -507,15 +507,15 @@ fn dashed_line_end_dashes_keep_every_whole_period() {
     let handle = document.add_entity(EntityType::Line(line)).unwrap();
     let wire = wires(&document, handle)
         .into_iter()
-        .find(|w| w.pattern_length > 0.0)
+        .find(|w| w.pattern_length() > 0.0)
         .expect("a dashed wire");
     let dashes = crate::scene::pipeline::wire_gpu::wire_distances(&wire);
     let align_total = dashes.run_totals[0];
     assert!((align_total - 2.3).abs() < 1e-4, "{align_total}");
     let end_dash = crate::scene::pipeline::wire_gpu::aligned_end_dash(
         align_total,
-        wire.pattern_length,
-        wire.pattern[0],
+        wire.pattern_length(),
+        wire.pattern()[0],
     );
     assert!((end_dash - 0.275).abs() < 1e-4, "{end_dash}");
 }
@@ -793,7 +793,7 @@ fn a_walked_block_child_keeps_its_snaps_on_hidden_geometry() {
     assert!(!hidden[0].display_visible && !hidden[0].plot_visible);
     assert!(!hidden[0].snap_pts.is_empty() || !hidden[0].key_vertices.is_empty());
     // The walk draws its dashes as strokes: nothing is left for the shader.
-    assert!(wires.iter().all(|wire| wire.pattern_length == 0.0));
+    assert!(wires.iter().all(|wire| wire.pattern_length() == 0.0));
 }
 
 /// Every INSERT drawn through one cache, as a drawing draws them.

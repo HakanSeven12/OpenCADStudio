@@ -32,7 +32,7 @@ pub fn wire_layer<'a>(
     wire: &'a WireModel,
     entity_layers: &'a std::collections::HashMap<document::Handle, String>,
 ) -> Option<&'a str> {
-    wire.effective_layer.as_deref().or_else(|| {
+    wire.effective_layer_str().or_else(|| {
         crate::scene::Scene::handle_from_wire_name(&wire.name)
             .and_then(|handle| entity_layers.get(&handle))
             .map(String::as_str)
@@ -372,7 +372,7 @@ pub fn wire_arc_beziers(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec
     if !(arc || sampled)
         || wire.world_width > 0.0
         || wire.point_marker.is_some()
-        || wire.stub.is_some()
+        || wire.stub().is_some()
         || wire.points.len() < if arc { 5 } else { 3 }
     {
         return None;
@@ -656,10 +656,14 @@ mod tests {
                         [x as f32, y as f32, 0.0]
                     })
                     .collect(),
-                tangent_geoms: vec![TangentGeom::Circle {
-                    center: [1000.0, 2000.0, 0.0],
-                    radius: 5.0,
-                }],
+                extras: crate::scene::model::wire_model::WireExtras {
+                    tangent_geoms: vec![TangentGeom::Circle {
+                        center: [1000.0, 2000.0, 0.0],
+                        radius: 5.0,
+                    }],
+                    ..Default::default()
+                }
+                .into_optional(),
                 ..Default::default()
             }),
             ..Default::default()

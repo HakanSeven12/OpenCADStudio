@@ -106,8 +106,7 @@ fn expanded_layers(
             !wire.points.is_empty() || !wire.fill_tris.is_empty() || !wire.text_verts.is_empty()
         })
         .map(|wire| {
-            wire.effective_layer
-                .as_deref()
+            wire.effective_layer_str()
                 .expect("expanded geometry carries its effective layer")
                 .to_string()
         })

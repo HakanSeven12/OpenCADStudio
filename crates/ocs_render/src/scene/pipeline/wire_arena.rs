@@ -152,7 +152,7 @@ pub fn classify_wire(wire: &WireModel) -> WireKind {
     if !wire.display_visible {
         return WireKind::Invisible;
     }
-    if wire.render_instance.is_some() || wire.stub.is_some() {
+    if wire.render_instance.is_some() || wire.stub().is_some() {
         return WireKind::Block;
     }
     if !wire.tangent_geoms.is_empty()
@@ -284,7 +284,7 @@ pub fn partition_run<'a>(
         if !wire.display_visible {
             continue;
         }
-        if wire.render_instance.is_some() || wire.stub.is_some() {
+        if wire.render_instance.is_some() || wire.stub().is_some() {
             if let Some(handle) = handle_of(wire) {
                 contributors.insert(handle);
             }
@@ -2636,7 +2636,7 @@ mod tests {
         use crate::scene::model::wire_model::TangentGeom;
 
         let mut wire = WireModel::default();
-        wire.depth_override = Some(0.25);
+        wire.set_depth_override(Some(0.25));
         wire.tangent_geoms.push(TangentGeom::PlanarCircle {
             center: [1_000_000.125, 2.0, 3.0],
             axis_x: [1.0, 0.0, 0.0],
@@ -2677,8 +2677,7 @@ mod tests {
             axis_y: [0.0, 1.0, 0.0],
             radius: 10.0,
         });
-        circle.pattern_length = 1.0;
-        circle.pattern = [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        circle.set_dash_pattern(1.0, [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 
         let mut arc = WireModel::default();
         arc.points = vec![[10.0, 0.0, 0.0], [7.0, 7.0, 0.0], [0.0, 10.0, 0.0]].into();
@@ -2690,8 +2689,7 @@ mod tests {
             start_angle: 0.0,
             end_angle: std::f64::consts::FRAC_PI_2,
         });
-        arc.pattern_length = 1.0;
-        arc.pattern = [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        arc.set_dash_pattern(1.0, [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 
         let wires = vec![circle, arc];
         let depth_map = rustc_hash::FxHashMap::default();

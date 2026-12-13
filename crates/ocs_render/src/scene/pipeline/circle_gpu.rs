@@ -324,18 +324,9 @@ pub fn extract_circle_instance_from_geom_indexed(
     let (ch, cl) = split_ds_xyz(center[0], center[1], center[2]);
     // Under half a pixel too, as in `emit_wire_packed` (#3470).
     let hw = wire.line_weight_px.max(0.0) * 0.5;
-    let pat0 = [
-        wire.pattern[0],
-        wire.pattern[1],
-        wire.pattern[2],
-        wire.pattern[3],
-    ];
-    let pat1 = [
-        wire.pattern[4],
-        wire.pattern[5],
-        wire.pattern[6],
-        wire.pattern[7],
-    ];
+    let pattern = wire.pattern();
+    let pat0 = [pattern[0], pattern[1], pattern[2], pattern[3]];
+    let pat1 = [pattern[4], pattern[5], pattern[6], pattern[7]];
 
     let (start_width, end_width) = if !wire.taper_widths.is_empty() {
         if wire.taper_widths.len() >= 2 && wire.tangent_geoms.len() == 1 {
@@ -364,7 +355,7 @@ pub fn extract_circle_instance_from_geom_indexed(
         axis_y: [axis_y[0] as f32, axis_y[1] as f32, axis_y[2] as f32],
         end_angle,
         color,
-        params: [hw, wire.pattern_length, draw_depth, end_width],
+        params: [hw, wire.pattern_length(), draw_depth, end_width],
         pat0,
         pat1,
         extra: [bg_rule, 0.0, 0.0, 0.0],
@@ -393,7 +384,7 @@ pub fn can_extract_circle_instances(wire: &crate::scene::WireModel) -> bool {
     // path is shared with LINE/POLYLINE and remains consistent across file
     // open/save cycles. The analytical circle path is reserved for continuous
     // curves until its linetype phase/LOD behaviour is fully equivalent.
-    if wire.pattern_length > 0.0
+    if wire.pattern_length() > 0.0
         || wire.tangent_geoms.is_empty()
         || !wire.fill_tris.is_empty()
         || wire.fill_is_3d

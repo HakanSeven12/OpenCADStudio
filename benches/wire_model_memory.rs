@@ -155,14 +155,16 @@ fn heap_breakdown(wires: &[WireModel]) -> Vec<(&'static str, usize)> {
             wire.text_verts.capacity(),
             wire.text_verts.first().map_or(0, std::mem::size_of_val),
         );
-        snap += elem(
-            wire.snap_pts.capacity(),
-            wire.snap_pts.first().map_or(0, std::mem::size_of_val),
-        );
-        tangents += elem(
-            wire.tangent_geoms.capacity(),
-            wire.tangent_geoms.first().map_or(0, std::mem::size_of_val),
-        );
+        if let Some(extras) = wire.extras.as_deref() {
+            snap += elem(
+                extras.snap_pts.capacity(),
+                extras.snap_pts.first().map_or(0, std::mem::size_of_val),
+            );
+            tangents += elem(
+                extras.tangent_geoms.capacity(),
+                extras.tangent_geoms.first().map_or(0, std::mem::size_of_val),
+            );
+        }
         keys += elem(
             wire.key_vertices.capacity(),
             std::mem::size_of::<[f64; 3]>(),

@@ -115,34 +115,32 @@ fn lift_wire_to_world(w: &mut crate::display::wire_model::WireModel, origin: [f6
         *tris = hi;
         *low = lo;
     };
+    let offset = DVec3::from_array(origin);
     let geom = w.geom_mut();
     if let Some(extras) = geom.extras.as_deref_mut() {
         lift(&mut extras.fill_tris, &mut extras.fill_tris_low);
         lift(&mut extras.pick_tris, &mut extras.pick_tris_low);
-    }
-    let offset = DVec3::from_array(origin);
-    for (p, _) in &mut w.snap_pts {
-        *p += offset;
-    }
-    for v in &mut w.key_vertices {
-        for k in 0..3 {
-            v[k] += origin[k];
+        for (p, _) in &mut extras.snap_pts {
+            *p += offset;
         }
-    }
-    if !w.searchable_text.is_empty() {
-        for run in &mut w.searchable_text {
+        for tangent in &mut extras.tangent_geoms {
+            if let TangentGeom::Line { p1, p2 } = tangent {
+                for p in [p1, p2] {
+                    for k in 0..3 {
+                        p[k] = (p[k] as f64 + origin[k]) as f32;
+                    }
+                }
+            }
+        }
+        for run in &mut extras.searchable_text {
             for k in 0..3 {
                 run.origin[k] += origin[k];
             }
         }
     }
-    for tangent in &mut w.tangent_geoms {
-        if let TangentGeom::Line { p1, p2 } = tangent {
-            for p in [p1, p2] {
-                for k in 0..3 {
-                    p[k] = (p[k] as f64 + origin[k]) as f32;
-                }
-            }
+    for v in &mut w.key_vertices {
+        for k in 0..3 {
+            v[k] += origin[k];
         }
     }
 }
@@ -490,31 +488,18 @@ impl MultiLeaderFrameTess for MultiLeader {
         // WireModels so the renderer respects per-piece coloring.
         let mut wires: Vec<WireModel> = Vec::new();
         wires.push(WireModel {
-            bg_adapt: None,
-            point_marker: None,
-            world_width: 0.0,
-            depth_override: None,
-            display_visible: true,
-            snap_only: false,
-            plot_visible: true,
-            fill_is_3d: false,
-            fill_is_2d_solid: false,
-            render_instance: None,
-            dash_from_start: false,
             name: name.clone().into(),
             color: line_color,
             selected,
-            aci: 0,
-            pattern_length: leader_pat_len,
-            pattern: leader_pat,
             line_weight_px: leader_lw_px,
-            aabb: WireModel::UNBOUNDED_AABB,
-            plinegen: true,
+            style: crate::display::wire_model::WireStyle {
+                pattern_length: leader_pat_len,
+                pattern: leader_pat,
+                ..Default::default()
+            }
+            .into_optional(),
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                 points: points.into(),
-                points_low: Default::default(),
-                snap_pts,
-                tangent_geoms: tangents,
                 key_vertices: key_verts,
                 // fill_tris_low intentionally empty: this fill renders on the
                 // top-level path, where consumers (face3d_gpu, xclip) treat a short
@@ -522,10 +507,13 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // error at UTM scale) — not a crash. Follow-up: double-single-split
                 // via points_to_ds to match emit_wire's paired fill path.
                 extras: crate::display::wire_model::WireExtras {
+                    snap_pts,
+                    tangent_geoms: tangents,
                     fill_tris: arrow_fill,
                     ..Default::default()
                 }
                 .into_optional(),
+                ..Default::default()
             }),
             ..Default::default()
         });
@@ -1008,43 +996,18 @@ impl MultiLeaderFrameTess for MultiLeader {
                         xy = xy.max(p[1] as f64);
                     }
                     wires.push(WireModel {
-                        bg_adapt: None,
-                        point_marker: None,
-                        world_width: 0.0,
-                        depth_override: None,
-                        display_visible: true,
-                        snap_only: false,
-                        region_boundary_click: false,
-                        tangent_from_points: false,
-                        reference_only: false,
-                        plot_visible: true,
-                        fill_is_3d: false,
-                        fill_is_2d_solid: false,
-                        render_instance: None,
-                        stub: None,
-                        dash_from_start: false,
-                        dash_closure: Default::default(),
                         name: name.clone().into(),
-                        effective_layer: None,
-                        block_member: None,
                         color: neutral,
                         selected,
-                        aci: 0,
-                        pattern_length: 0.0,
-                        pattern: [0.0; 8],
                         line_weight_px,
                         aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
-                        plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             points: deco_pts.into(),
-                            points_low: Default::default(),
-                            snap_pts: vec![(
-                                glam::DVec3::new(local_ins_x as f64, local_ins_y as f64, z as f64),
-                                SnapHint::Node,
-                            )],
-                            tangent_geoms: vec![],
-                            key_vertices: vec![],
                             extras: crate::display::wire_model::WireExtras {
+                                snap_pts: vec![(
+                                    glam::DVec3::new(local_ins_x as f64, local_ins_y as f64, z as f64),
+                                    SnapHint::Node,
+                                )],
                                 text_verts: sdf_verts,
                                 text_by_layer: sdf_by_layer,
                                 searchable_text: searchable,
@@ -1052,7 +1015,9 @@ impl MultiLeaderFrameTess for MultiLeader {
                                 ..Default::default()
                             }
                             .into_optional(),
+                            ..Default::default()
                         }),
+                        ..Default::default()
                     });
                 }
                 for (color, by_layer, points, fill_tris) in coloured_deco {
@@ -1152,33 +1117,13 @@ impl MultiLeaderFrameTess for MultiLeader {
                     ]
                 };
                 wires.push(WireModel {
-                    bg_adapt: None,
-                    point_marker: None,
-                    world_width: 0.0,
-                    depth_override: None,
-                    display_visible: true,
-                    snap_only: false,
-                    plot_visible: true,
-                    fill_is_3d: false,
-                    fill_is_2d_solid: false,
-                    render_instance: None,
-                    dash_from_start: false,
                     name: name.clone().into(),
                     color: line_color,
                     selected,
-                    aci: 0,
-                    pattern_length: 0.0,
-                    pattern: [0.0; 8],
                     line_weight_px,
-                    aabb: WireModel::UNBOUNDED_AABB,
-                    plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         points: pts.into(),
-                        points_low: Default::default(),
-                        snap_pts: vec![],
-                        tangent_geoms: vec![],
-                        key_vertices: vec![],
-                        extras: None,
+                        ..Default::default()
                     }),
                     ..Default::default()
                 });
@@ -1259,36 +1204,16 @@ impl MultiLeaderFrameTess for MultiLeader {
                                 ..Default::default()
                             })
                         }),
-                        point_marker: None,
-                        world_width: 0.0,
-                        depth_override: None,
-                        display_visible: true,
-                        snap_only: false,
-                        plot_visible: true,
-                        fill_is_3d: false,
-                        fill_is_2d_solid: false,
-                        render_instance: None,
-                        dash_from_start: false,
                         name: name.clone().into(),
                         color: fill_color,
                         selected,
-                        aci: 0,
-                        pattern_length: 0.0,
-                        pattern: [0.0; 8],
-                        line_weight_px: 1.0,
-                        aabb: WireModel::UNBOUNDED_AABB,
-                        plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: vec![].into(),
-                            points_low: Default::default(),
-                            snap_pts: vec![],
-                            tangent_geoms: vec![],
-                            key_vertices: vec![],
                             extras: crate::display::wire_model::WireExtras {
                                 fill_tris,
                                 ..Default::default()
                             }
                             .into_optional(),
+                            ..Default::default()
                         }),
                         ..Default::default()
                     });
@@ -1304,33 +1229,13 @@ impl MultiLeaderFrameTess for MultiLeader {
                         frame_corners[0],
                     ];
                     wires.push(WireModel {
-                        bg_adapt: None,
-                        point_marker: None,
-                        world_width: 0.0,
-                        depth_override: None,
-                        display_visible: true,
-                        snap_only: false,
-                        plot_visible: true,
-                        fill_is_3d: false,
-                        fill_is_2d_solid: false,
-                        render_instance: None,
-                        dash_from_start: false,
                         name: name.into(),
                         color: text_color,
                         selected,
-                        aci: 0,
-                        pattern_length: 0.0,
-                        pattern: [0.0; 8],
                         line_weight_px,
-                        aabb: WireModel::UNBOUNDED_AABB,
-                        plinegen: true,
                         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             points: frame_points.into(),
-                            points_low: Default::default(),
-                            snap_pts: vec![],
-                            tangent_geoms: vec![],
-                            key_vertices: vec![],
-                            extras: None,
+                            ..Default::default()
                         }),
                         ..Default::default()
                     });

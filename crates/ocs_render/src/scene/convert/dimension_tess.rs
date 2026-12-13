@@ -542,99 +542,57 @@ pub fn tessellate_dimension_inner(
             };
             if !ext1.is_empty() {
                 wires.push(WireModel {
-                    bg_adapt: None,
-                    point_marker: None,
-                    world_width: 0.0,
-                    depth_override: None,
-                    display_visible: true,
-                    snap_only: false,
-                    plot_visible: true,
-                    fill_is_3d: false,
-                    fill_is_2d_solid: false,
-                    render_instance: None,
-                    dash_from_start: false,
                     name: name.clone().into(),
                     color: ext_color,
                     selected,
-                    aci: 0,
-                    pattern_length: ext1_pat_len,
-                    pattern: ext1_pat,
                     line_weight_px: lw_ext,
-                    aabb: WireModel::UNBOUNDED_AABB,
-                    plinegen: true,
+                    style: crate::display::wire_model::WireStyle {
+                        pattern_length: ext1_pat_len,
+                        pattern: ext1_pat,
+                        ..Default::default()
+                    }
+                    .into_optional(),
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         points: ext1.into(),
-                        points_low: Default::default(),
-                        snap_pts: vec![],
-                        tangent_geoms: vec![],
-                        key_vertices: vec![],
-                        extras: None,
+                        ..Default::default()
                     }),
                     ..Default::default()
                 });
             }
             if !ext2.is_empty() {
                 wires.push(WireModel {
-                    bg_adapt: None,
-                    point_marker: None,
-                    world_width: 0.0,
-                    depth_override: None,
-                    display_visible: true,
-                    snap_only: false,
-                    plot_visible: true,
-                    fill_is_3d: false,
-                    fill_is_2d_solid: false,
-                    render_instance: None,
-                    dash_from_start: false,
                     name: name.clone().into(),
                     color: ext_color,
                     selected,
-                    aci: 0,
-                    pattern_length: ext2_pat_len,
-                    pattern: ext2_pat,
                     line_weight_px: lw_ext,
-                    aabb: WireModel::UNBOUNDED_AABB,
-                    plinegen: true,
+                    style: crate::display::wire_model::WireStyle {
+                        pattern_length: ext2_pat_len,
+                        pattern: ext2_pat,
+                        ..Default::default()
+                    }
+                    .into_optional(),
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         points: ext2.into(),
-                        points_low: Default::default(),
-                        snap_pts: vec![],
-                        tangent_geoms: vec![],
-                        key_vertices: vec![],
-                        extras: None,
+                        ..Default::default()
                     }),
                     ..Default::default()
                 });
             }
         } else {
             wires.push(WireModel {
-                bg_adapt: None,
-                point_marker: None,
-                world_width: 0.0,
-                depth_override: None,
-                display_visible: true,
-                snap_only: false,
-                plot_visible: true,
-                fill_is_3d: false,
-                fill_is_2d_solid: false,
-                render_instance: None,
-                dash_from_start: false,
                 name: name.clone().into(),
                 color: ext_color,
                 selected,
-                aci: 0,
-                pattern_length: ext1_pat_len,
-                pattern: ext1_pat,
                 line_weight_px: lw_ext,
-                aabb: WireModel::UNBOUNDED_AABB,
-                plinegen: true,
+                style: crate::display::wire_model::WireStyle {
+                    pattern_length: ext1_pat_len,
+                    pattern: ext1_pat,
+                    ..Default::default()
+                }
+                .into_optional(),
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                     points: geom.ext_lines.into(),
-                    points_low: Default::default(),
-                    snap_pts: vec![],
-                    tangent_geoms: vec![],
-                    key_vertices: vec![],
-                    extras: None,
+                    ..Default::default()
                 }),
                 ..Default::default()
             });
@@ -642,31 +600,18 @@ pub fn tessellate_dimension_inner(
     }
 
     wires.push(WireModel {
-        bg_adapt: None,
-        point_marker: None,
-        world_width: 0.0,
-        depth_override: None,
-        display_visible: true,
-        snap_only: false,
-        plot_visible: true,
-        fill_is_3d: false,
-        fill_is_2d_solid: false,
-        render_instance: None,
-        dash_from_start: false,
         name: name.clone().into(),
         color: dim_color,
         selected,
-        aci: 0,
-        pattern_length: dim_pat_len,
-        pattern: dim_pat,
         line_weight_px: lw_dim,
-        aabb: WireModel::UNBOUNDED_AABB,
-        plinegen: true,
+        style: crate::display::wire_model::WireStyle {
+            pattern_length: dim_pat_len,
+            pattern: dim_pat,
+            ..Default::default()
+        }
+        .into_optional(),
         geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
             points: geom.dim_lines.into(),
-            points_low: Default::default(),
-            snap_pts,
-            tangent_geoms: vec![],
             key_vertices,
             // fill_tris_low intentionally empty: this fill renders on the top-level
             // path, where consumers (face3d_gpu, xclip) treat a short low half as
@@ -674,10 +619,12 @@ pub fn tessellate_dimension_inner(
             // — not a crash. Follow-up: double-single-split via points_to_ds to
             // match emit_wire's paired fill path.
             extras: crate::display::wire_model::WireExtras {
+                snap_pts,
                 fill_tris: geom.arrow_fill,
                 ..Default::default()
             }
             .into_optional(),
+            ..Default::default()
         }),
         ..Default::default()
     });
@@ -687,17 +634,18 @@ pub fn tessellate_dimension_inner(
         if let Some(line) = wires.last() {
             let mut arrows = line.clone();
             arrows.points = std::mem::take(&mut geom.arrow_lines).into();
-            arrows.pattern_length = 0.0;
-            arrows.pattern = [0.0; 8];
+            arrows.set_dash_pattern(0.0, [0.0; 8]);
             if let Some(extras) = arrows.geom_mut().extras.as_deref_mut() {
                 extras.fill_tris.clear();
+                extras.snap_pts.clear();
+                extras.tangent_geoms.clear();
                 if extras.is_empty() {
                     arrows.geom_mut().extras = None;
                 }
             }
-            arrows.snap_pts = Vec::new();
+            arrows.node_snap_from_dot = false;
+            arrows.tangent_from_points = false;
             arrows.key_vertices = Vec::new();
-            arrows.tangent_geoms = Vec::new();
             wires.push(arrows);
         }
     }
@@ -715,17 +663,6 @@ pub fn tessellate_dimension_inner(
         let mut points = Vec::new();
         add_polyline(&mut points, &symbol);
         wires.push(WireModel {
-            bg_adapt: None,
-            point_marker: None,
-            world_width: 0.0,
-            depth_override: None,
-            display_visible: true,
-            snap_only: false,
-            plot_visible: true,
-            fill_is_3d: false,
-            fill_is_2d_solid: false,
-            render_instance: None,
-            dash_from_start: false,
             name: name.clone().into(),
             color: if selected {
                 WireModel::SELECTED
@@ -733,19 +670,9 @@ pub fn tessellate_dimension_inner(
                 text_color
             },
             selected,
-            aci: 0,
-            pattern_length: 0.0,
-            pattern: [0.0; 8],
-            line_weight_px: 1.0,
-            aabb: WireModel::UNBOUNDED_AABB,
-            plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                 points: points.into(),
-                points_low: Default::default(),
-                snap_pts: vec![],
-                tangent_geoms: vec![],
-                key_vertices: vec![],
-                extras: None,
+                ..Default::default()
             }),
             ..Default::default()
         });
@@ -775,31 +702,10 @@ pub fn tessellate_dimension_inner(
                             ..Default::default()
                         })
                     }),
-                    point_marker: None,
-                    world_width: 0.0,
-                    depth_override: None,
-                    display_visible: true,
-                    snap_only: false,
-                    plot_visible: true,
-                    fill_is_3d: false,
-                    fill_is_2d_solid: false,
-                    render_instance: None,
-                    dash_from_start: false,
                     name: name.clone().into(),
                     color: fill_color,
                     selected,
-                    aci: 0,
-                    pattern_length: 0.0,
-                    pattern: [0.0; 8],
-                    line_weight_px: 1.0,
-                    aabb: WireModel::UNBOUNDED_AABB,
-                    plinegen: true,
                     geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                        points: vec![].into(),
-                        points_low: Default::default(),
-                        snap_pts: vec![],
-                        tangent_geoms: vec![],
-                        key_vertices: vec![],
                         // fill_tris_low intentionally empty: this fill renders on the
                         // top-level path, where consumers (face3d_gpu, xclip) treat a
                         // short low half as all-zero, so it draws at f32 precision
@@ -810,6 +716,7 @@ pub fn tessellate_dimension_inner(
                             ..Default::default()
                         }
                         .into_optional(),
+                        ..Default::default()
                     }),
                     ..Default::default()
                 });
@@ -828,17 +735,6 @@ pub fn tessellate_dimension_inner(
             let p3 = rect[2];
             let p4 = rect[5];
             wires.push(WireModel {
-                bg_adapt: None,
-                point_marker: None,
-                world_width: 0.0,
-                depth_override: None,
-                display_visible: true,
-                snap_only: false,
-                plot_visible: true,
-                fill_is_3d: false,
-                fill_is_2d_solid: false,
-                render_instance: None,
-                dash_from_start: false,
                 name: name.clone().into(),
                 color: if selected {
                     WireModel::SELECTED
@@ -846,19 +742,9 @@ pub fn tessellate_dimension_inner(
                     text_color
                 },
                 selected,
-                aci: 0,
-                pattern_length: 0.0,
-                pattern: [0.0; 8],
-                line_weight_px: 1.0,
-                aabb: WireModel::UNBOUNDED_AABB,
-                plinegen: true,
                 geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                     points: vec![p1, p2, p2, p3, p3, p4, p4, p1].into(),
-                    points_low: Default::default(),
-                    snap_pts: vec![],
-                    tangent_geoms: vec![],
-                    key_vertices: vec![],
-                    extras: None,
+                    ..Default::default()
                 }),
                 ..Default::default()
             });

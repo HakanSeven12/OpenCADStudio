@@ -38,7 +38,7 @@ pub fn selection_strokes(scene: &Scene, handles: &[Handle]) -> Vec<Stroke> {
     }) {
         // Expanded members inherit their stub's handle, so select before
         // expanding to avoid cloning and translating unrelated block copies.
-        if wire.stub.is_some() {
+        if wire.stub().is_some() {
             crate::scene::model::instance_model::expand_stub_into(wire, &mut expanded);
             out.extend(expanded.iter().filter_map(stroke));
             expanded.clear();

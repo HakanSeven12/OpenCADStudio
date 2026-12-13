@@ -162,7 +162,6 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
         bg_adapt: None,
         point_marker: None,
         world_width: 0.0,
-        depth_override: None,
         display_visible: true,
         snap_only: false,
         plot_visible: true,
@@ -173,8 +172,6 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
         name: "data_link_preview".into(),
         color: WireModel::CYAN,
         selected: false,
-        pattern_length: 0.0,
-        pattern: [0.0; 8],
         line_weight_px: 1.0,
         aci: 0,
         aabb: WireModel::UNBOUNDED_AABB,
@@ -182,8 +179,6 @@ pub fn table_grid_preview(table: &Table, plane: &WorkingPlane, point: DVec3) -> 
         geom: std::sync::Arc::new(crate::scene::WireGeom {
             points: points.into(),
             points_low: Default::default(),
-            snap_pts: Vec::new(),
-            tangent_geoms: Vec::new(),
             key_vertices: Vec::new(),
             ..Default::default()
         }),

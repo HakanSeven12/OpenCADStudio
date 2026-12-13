@@ -103,7 +103,7 @@ fn build_scene() -> (Scene, document::Handle) {
     }
 
     let wires = scene.hit_test_wires();
-    let stub_count = wires.iter().filter(|w| w.stub.is_some()).count();
+    let stub_count = wires.iter().filter(|w| w.stub().is_some()).count();
     assert!(
         stub_count >= (INSERT_COLS * INSERT_ROWS) / 2,
         "expected most block inserts to remain stubs in resident wires, got {stub_count}"

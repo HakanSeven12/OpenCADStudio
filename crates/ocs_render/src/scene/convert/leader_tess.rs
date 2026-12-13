@@ -81,34 +81,10 @@ impl LeaderTess for Leader {
 
         if verts.len() < 2 {
             return WireModel {
-                bg_adapt: None,
-                point_marker: None,
-                world_width: 0.0,
-                depth_override: None,
-                display_visible: true,
-                snap_only: false,
-                plot_visible: true,
-                fill_is_3d: false,
-                fill_is_2d_solid: false,
-                render_instance: None,
-                dash_from_start: false,
                 name: name.into(),
                 color,
                 selected,
-                aci: 0,
-                pattern_length: 0.0,
-                pattern: [0.0; 8],
                 line_weight_px,
-                aabb: WireModel::UNBOUNDED_AABB,
-                plinegen: true,
-                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                    points: vec![].into(),
-                    points_low: Default::default(),
-                    snap_pts: vec![],
-                    tangent_geoms: vec![],
-                    key_vertices: vec![],
-                    extras: None,
-                }),
                 ..Default::default()
             };
         }
@@ -262,38 +238,22 @@ impl LeaderTess for Leader {
         let (fill_tris, fill_tris_low) = crate::scene::convert::tessellate::points_to_ds(fill_tris);
 
         WireModel {
-            bg_adapt: None,
-            point_marker: None,
-            world_width: 0.0,
-            depth_override: None,
-            display_visible: true,
-            snap_only: false,
-            plot_visible: true,
-            fill_is_3d: false,
-            fill_is_2d_solid: false,
-            render_instance: None,
-            dash_from_start: false,
             name: name.into(),
             color,
             selected,
-            aci: 0,
-            pattern_length: 0.0,
-            pattern: [0.0; 8],
             line_weight_px,
-            aabb: WireModel::UNBOUNDED_AABB,
-            plinegen: true,
             geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                 points: points.into(),
                 points_low: points_low.into(),
-                snap_pts: vec![],
-                tangent_geoms: tangents,
                 key_vertices,
                 extras: crate::display::wire_model::WireExtras {
+                    tangent_geoms: tangents,
                     fill_tris,
                     fill_tris_low,
                     ..Default::default()
                 }
                 .into_optional(),
+                ..Default::default()
             }),
             ..Default::default()
         }

@@ -141,6 +141,57 @@ fn pipes_and_pits() {
     assert_eq!((app.prefs.conform_drainage_plan_mm, app.prefs.conform_drainage_grade), (50.0, 0.5));
 }
 
+/// Design pits as points on one layer and as-built pits as block
+/// inserts on another, the way they come in from design and field files.
+/// Worked by hand: design point at (0, 0) 11.000 with the block at
+/// (0.03, -0.04) 11.008: 50 mm, +8 mm, OK; design point at (20, 0) 10.800
+/// with the block at (20.1, 0) 10.800: 100 mm, OFF.
+#[test]
+fn pits_by_layer() {
+    let (mut app, i) = app();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let mut design = Vec::new();
+    for (x, y, z) in [(0.0, 0.0, 11.0), (20.0, 0.0, 10.8)] {
+        let mut p = document::entities::Point::new();
+        p.location = Vector3::new(E + x, N + y, z);
+        p.common.layer = "PIT DESIGN".into();
+        design.push(format!("{:X}", doc.add_entity(EntityType::Point(p)).unwrap().value()));
+    }
+    let mut built = Vec::new();
+    for (x, y, z) in [(0.03, -0.04, 11.008), (20.1, 0.0, 10.8)] {
+        let mut b = document::entities::Insert::new("PIT", Vector3::new(E + x, N + y, z));
+        b.common.layer = "PIT ASBUILT".into();
+        built.push(format!("PIT {:X}", doc.add_entity(EntityType::Insert(b)).unwrap().value()));
+    }
+    let file = folder("pitlayers").join("drain.txt");
+    let line = format!(
+        r#"CONFORMDRAINAGE LAYER STW GROUP "Pipe shots" PITSLAYER "pit design" PITSHOTSLAYER "PIT ASBUILT" FILE "{}""#,
+        file.display()
+    );
+    let _ = app.dispatch_command(&line);
+    assert_eq!(app.command_line.last_error, None, "{}", log(&app));
+    assert!(log(&app).contains("CONFORMDRAINAGE: 2 pit row(s): 1 OK, 1 not OK."), "{}", log(&app));
+    let report = std::fs::read_to_string(&file).unwrap();
+    assert!(report.contains("Design pits     : Layer PIT DESIGN"), "{report}");
+    assert!(report.contains("As-built pits   : Layer PIT ASBUILT"), "{report}");
+    let pits = std::fs::read_to_string(file.with_file_name("drain pits.csv")).unwrap();
+    let lines: Vec<&str> = pits.lines().collect();
+    assert_eq!(
+        lines[1..],
+        [
+            format!("{},{},500000.030,5999999.960,+30.0,-40.0,50.0,11.008,11.000,+8.0,OK", design[0], built[0]),
+            format!("{},{},500020.100,6000000.000,+100.0,0.0,100.0,10.800,10.800,0.0,OFF", design[1], built[1]),
+        ]
+    );
+
+    // The dialog lists both layers for the pits.
+    let _ = start_conformdrainage(&mut app, "CONFORMDRAINAGE", i);
+    if crate::sys::file_dia() {
+        let state = app.dialogs.conform_drainage_dialog.as_ref().unwrap();
+        assert_eq!(state.pit_layers, [("PIT ASBUILT".to_string(), 2), ("PIT DESIGN".to_string(), 2)]);
+    }
+}
+
 /// The handle (hex) of the `k`th entity on layer STW.
 fn pipe_hex(app: &OpenCADStudio, i: usize, k: usize) -> String {
     let doc = &app.tabs[i].scene.session.document;
@@ -156,6 +207,7 @@ fn bad_names_say_so() {
         (format!(r#"CONFORMDRAINAGE LAYER Nope FILE "{}""#, file.display()), "no line, 3D polyline or feature line on layer \"Nope\""),
         (format!(r#"CONFORMDRAINAGE LAYER STW GROUP Nope FILE "{}""#, file.display()), "no point group named \"Nope\""),
         (format!(r#"CONFORMDRAINAGE LAYER STW PITS Nope PITSHOTS "Pit shots" FILE "{}""#, file.display()), "no point group named \"Nope\""),
+        (format!(r#"CONFORMDRAINAGE LAYER STW PITSLAYER Nope PITSHOTS "Pit shots" FILE "{}""#, file.display()), "no point or block on layer \"Nope\""),
         ("CONFORMDRAINAGE LAYER STW".to_string(), "save the drawing first"),
         ("CONFORMDRAINAGE GRADE x".to_string(), "needs a number"),
         (format!(r#"CONFORMDRAINAGE PLAN 50 FILE "{}""#, file.display()), "name the design pipes' layer"),

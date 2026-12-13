@@ -4,7 +4,8 @@
 //! drawn in the flow direction at invert level) and is compared with it:
 //! its offset in plan, its level, and the as-built grade from the shot
 //! before it against the design grade. Design pits and as-built pits
-//! (two point groups) are compared centre to centre. The report is saved
+//! (each a point group, or the points and block inserts on a layer) are
+//! compared centre to centre. The report is saved
 //! as text, with a CSV of each table. Nothing in the drawing changes.
 //!
 //! Bare, the command opens its dialog; with options
@@ -20,7 +21,7 @@ use ocs_survey::conform::{self, drainage, drainage_pits};
 
 use super::conform_surface::{civil, point_id, safe, today, units};
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::civil::conform_drainage::{parse, Request, NAME};
+use crate::modules::civil::conform_drainage::{parse, Request, Source, NAME};
 
 /// The design pipes on `layer` (case ignored): lines, 3D polylines and
 /// feature lines, in drawing order; each with its name and vertices.
@@ -68,6 +69,43 @@ fn pipe_layers(doc: &document::Document) -> Vec<(String, usize)> {
     layers
 }
 
+/// The layers that hold points or block inserts (pits), with how many,
+/// by name.
+fn pit_layers(doc: &document::Document) -> Vec<(String, usize)> {
+    let mut layers: Vec<(String, usize)> = Vec::new();
+    for e in doc.entities().filter(|e| matches!(e, EntityType::Point(_) | EntityType::Insert(_))) {
+        let layer = &e.common().layer;
+        match layers.iter_mut().find(|(l, _)| l == layer) {
+            Some(entry) => entry.1 += 1,
+            None => layers.push((layer.clone(), 1)),
+        }
+    }
+    layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    layers
+}
+
+/// The points and block inserts on `layer` (case ignored) as pits: a
+/// point by its handle (hex), a block by its name and handle; with the
+/// layer's name as the drawing has it.
+fn layer_pits(doc: &document::Document, layer: &str) -> Option<(Vec<conform::surface::Shot>, String)> {
+    let mut name = None;
+    let mut pits = Vec::new();
+    for e in doc.entities() {
+        if !e.common().layer.eq_ignore_ascii_case(layer) {
+            continue;
+        }
+        let hex = format!("{:X}", e.common().handle.value());
+        let (id, at) = match e {
+            EntityType::Point(p) => (hex, p.location),
+            EntityType::Insert(b) => (format!("{} {hex}", b.block_name), b.insert_point),
+            _ => continue,
+        };
+        name.get_or_insert_with(|| e.common().layer.clone());
+        pits.push(conform::surface::Shot { id, east: at.x, north: at.y, level: Some(at.z) });
+    }
+    Some((pits, name?))
+}
+
 /// The default report: beside the drawing, `<drawing> <layer> drainage
 /// conformance.txt`; none before the drawing is first saved.
 fn default_file(current: Option<&std::path::Path>, layer: &str) -> Option<String> {
@@ -102,18 +140,20 @@ fn start_conformdrainage(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     }
     if !crate::sys::file_dia() {
         app.command_line.push_info(&crate::tf!(
-            "{}: LAYER \"<layer>\" [GROUP \"<pipe shots>\"] [PITS \"<design pits>\" PITSHOTS \"<as-built pits>\"] [PLAN <mm>] [ABOVE <mm>] [BELOW <mm>] [GRADE <%>] [HEIGHT <d>] [SEARCH <d>] [PITPLAN <mm>] [PITLEVEL <mm>] [BY \"<text>\"] [FILE \"<report.txt>\"]",
+            "{}: LAYER \"<layer>\" [GROUP \"<pipe shots>\"] [PITS \"<group>\" | PITSLAYER \"<layer>\"] [PITSHOTS \"<group>\" | PITSHOTSLAYER \"<layer>\"] [PLAN <mm>] [ABOVE <mm>] [BELOW <mm>] [GRADE <%>] [HEIGHT <d>] [SEARCH <d>] [PITPLAN <mm>] [PITLEVEL <mm>] [BY \"<text>\"] [FILE \"<report.txt>\"]",
             NAME
         ));
         return Some(Task::none());
     }
     let groups = super::point_tools::point_groups(doc).into_iter().map(|g| g.0).collect();
+    let pit_layers = pit_layers(doc);
     let file = default_file(app.tabs[i].current_path.as_deref(), &layers[0].0).unwrap_or_default();
     let prefs = &app.prefs;
     app.dialogs.conform_drainage_dialog = Some(crate::ui::window::conform_drainage::State {
         layer: Some(layers[0].0.clone()),
         layers,
         groups,
+        pit_layers,
         group: None,
         pits: None,
         pit_shots: None,
@@ -191,8 +231,14 @@ impl OpenCADStudio {
         if pipe_shots.is_empty() {
             return fail(self, crate::t!("no COGO points to check.").into_owned());
         }
+        let pit_source = |source: &Source| match source {
+            Source::Group(g) => shots(doc, Some(g)),
+            Source::Layer(l) => layer_pits(doc, l)
+                .map(|(pits, name)| (pits, format!("{} {name}", crate::t!("Layer"))))
+                .ok_or_else(|| crate::tf!("no point or block on layer \"{}\".", l).into_owned()),
+        };
         let pits = match (&request.pits, &request.pit_shots) {
-            (Some(d), Some(b)) => match (shots(doc, Some(d)), shots(doc, Some(b))) {
+            (Some(d), Some(b)) => match (pit_source(d), pit_source(b)) {
                 (Ok(d), Ok(b)) => Some((d, b)),
                 (Err(e), _) | (_, Err(e)) => return fail(self, e),
             },

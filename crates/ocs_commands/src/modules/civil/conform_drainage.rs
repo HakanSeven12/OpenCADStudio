@@ -1,19 +1,30 @@
 //! CONFORMDRAINAGE's command line (#4776): what its dialog writes and a
 //! script types.
 //!
-//! `CONFORMDRAINAGE LAYER "<layer>" [GROUP "<pipe shots>"] [PITS "<design
-//! pits>" PITSHOTS "<as-built pits>"] [PLAN <mm>] [ABOVE <mm>] [BELOW
-//! <mm>] [GRADE <%>] [HEIGHT <d>] [SEARCH <d>] [PITPLAN <mm>] [PITLEVEL
-//! <mm>] [BY "<text>"] [FILE "<report.txt>"]`. The design pipes are the
-//! lines, 3D polylines and feature lines on the layer, drawn in the flow
-//! direction at invert level. Without GROUP every COGO point is a pipe
-//! shot; PITS and PITSHOTS are point groups, and without them no pits are
-//! checked. Without a tolerance, HEIGHT or SEARCH the last values are
-//! used.
+//! `CONFORMDRAINAGE LAYER "<layer>" [GROUP "<pipe shots>"] [PITS "<point
+//! group>" | PITSLAYER "<layer>"] [PITSHOTS "<point group>" |
+//! PITSHOTSLAYER "<layer>"] [PLAN <mm>] [ABOVE <mm>] [BELOW <mm>] [GRADE
+//! <%>] [HEIGHT <d>] [SEARCH <d>] [PITPLAN <mm>] [PITLEVEL <mm>] [BY
+//! "<text>"] [FILE "<report.txt>"]`. The design pipes are the lines, 3D
+//! polylines and feature lines on the layer, drawn in the flow direction
+//! at invert level. Without GROUP every COGO point is a pipe shot. The
+//! design pits and the as-built pits each come from a point group (PITS,
+//! PITSHOTS) or from the points and blocks on a layer (PITSLAYER,
+//! PITSHOTSLAYER); without them no pits are checked. Without a tolerance,
+//! HEIGHT or SEARCH the last values are used.
 
 use super::conform::{number, plain, quoted, words};
 
 pub const NAME: &str = "CONFORMDRAINAGE";
+
+/// Where pits come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The COGO points of a point group.
+    Group(String),
+    /// The points and block inserts on a layer.
+    Layer(String),
+}
 
 /// What a CONFORMDRAINAGE line asks for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -22,9 +33,9 @@ pub struct Request {
     pub layer: Option<String>,
     /// The pipe shots' point group; none for all points.
     pub group: Option<String>,
-    /// The design pits' and the as-built pits' point groups.
-    pub pits: Option<String>,
-    pub pit_shots: Option<String>,
+    /// Where the design pits and the as-built pits come from.
+    pub pits: Option<Source>,
+    pub pit_shots: Option<Source>,
     /// Millimetres.
     pub plan: Option<f64>,
     pub above: Option<f64>,
@@ -43,7 +54,7 @@ pub struct Request {
     pub file: Option<String>,
 }
 
-const OPTIONS: &str = "LAYER, GROUP, PITS, PITSHOTS, PLAN, ABOVE, BELOW, GRADE, HEIGHT, SEARCH, PITPLAN, PITLEVEL, BY or FILE";
+const OPTIONS: &str = "LAYER, GROUP, PITS, PITSLAYER, PITSHOTS, PITSHOTSLAYER, PLAN, ABOVE, BELOW, GRADE, HEIGHT, SEARCH, PITPLAN, PITLEVEL, BY or FILE";
 
 /// Reads a CONFORMDRAINAGE line (its first word the command).
 pub fn parse(command_text: &str) -> Result<Request, String> {
@@ -65,8 +76,15 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
         match key.as_str() {
             "LAYER" => request.layer = Some(value),
             "GROUP" => request.group = Some(value),
-            "PITS" => request.pits = Some(value),
-            "PITSHOTS" => request.pit_shots = Some(value),
+            "PITS" | "PITSLAYER" | "PITSHOTS" | "PITSHOTSLAYER" => {
+                let source = if key.ends_with("LAYER") { Source::Layer(value) } else { Source::Group(value) };
+                let slot = if key.starts_with("PITSHOTS") { &mut request.pit_shots } else { &mut request.pits };
+                if slot.is_some() {
+                    let what = if key.starts_with("PITSHOTS") { "PITSHOTS or PITSHOTSLAYER" } else { "PITS or PITSLAYER" };
+                    return Err(format!("give {what}, once."));
+                }
+                *slot = Some(source);
+            }
             "PLAN" => request.plan = Some(positive(&key, &value)?),
             "ABOVE" => request.above = Some(positive(&key, &value)?),
             "BELOW" => request.below = Some(positive(&key, &value)?),
@@ -87,7 +105,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
         }
     }
     if request.pits.is_some() != request.pit_shots.is_some() {
-        return Err("PITS and PITSHOTS go together: the design pits' and the as-built pits' point groups.".to_string());
+        return Err("the design pits (PITS or PITSLAYER) and the as-built pits (PITSHOTS or PITSHOTSLAYER) go together.".to_string());
     }
     Ok(request)
 }
@@ -101,10 +119,17 @@ pub fn command_line(request: &Request) -> String {
         line.push(' ');
         line.push_str(&value);
     };
-    let names = [("LAYER", &request.layer), ("GROUP", &request.group), ("PITS", &request.pits), ("PITSHOTS", &request.pit_shots)];
+    let names = [("LAYER", &request.layer), ("GROUP", &request.group)];
     for (key, value) in names {
         if let Some(v) = value {
             push(key, quoted(v));
+        }
+    }
+    for (key, source) in [("PITS", &request.pits), ("PITSHOTS", &request.pit_shots)] {
+        match source {
+            Some(Source::Group(g)) => push(key, quoted(g)),
+            Some(Source::Layer(l)) => push(&format!("{key}LAYER"), quoted(l)),
+            None => {}
         }
     }
     let numbers = [
@@ -140,8 +165,8 @@ mod tests {
         let request = Request {
             layer: Some("DRAIN DESIGN".into()),
             group: Some("Pipe shots".into()),
-            pits: Some("Design pits".into()),
-            pit_shots: Some("Pit shots".into()),
+            pits: Some(Source::Layer("PIT DESIGN".into())),
+            pit_shots: Some(Source::Group("Pit shots".into())),
             plan: Some(50.0),
             above: Some(10.0),
             below: Some(12.5),
@@ -156,7 +181,7 @@ mod tests {
         let line = command_line(&request);
         assert_eq!(
             line,
-            r#"CONFORMDRAINAGE LAYER "DRAIN DESIGN" GROUP "Pipe shots" PITS "Design pits" PITSHOTS "Pit shots" PLAN 50 ABOVE 10 BELOW 12.5 GRADE 0.5 HEIGHT 0.3 SEARCH 1 PITPLAN 50 PITLEVEL 10 BY "A. Surveyor" FILE "C:\jobs\lot 1\drain.txt""#
+            r#"CONFORMDRAINAGE LAYER "DRAIN DESIGN" GROUP "Pipe shots" PITSLAYER "PIT DESIGN" PITSHOTS "Pit shots" PLAN 50 ABOVE 10 BELOW 12.5 GRADE 0.5 HEIGHT 0.3 SEARCH 1 PITPLAN 50 PITLEVEL 10 BY "A. Surveyor" FILE "C:\jobs\lot 1\drain.txt""#
         );
         assert_eq!(parse(&line), Ok(request));
     }
@@ -176,6 +201,10 @@ mod tests {
         assert!(parse("CONFORMDRAINAGE GRADE -1").unwrap_err().contains("0 or more"));
         assert!(parse("CONFORMDRAINAGE SEARCH 0").unwrap_err().contains("more than 0"));
         assert!(parse("CONFORMDRAINAGE PITS P").unwrap_err().contains("go together"));
+        assert!(parse("CONFORMDRAINAGE PITSHOTSLAYER P").unwrap_err().contains("go together"));
+        assert!(parse("CONFORMDRAINAGE PITS P PITSLAYER L PITSHOTS S").unwrap_err().contains("once"));
+        let r = parse("CONFORMDRAINAGE pitslayer PITS-D pitshotslayer PITS-AB").unwrap();
+        assert_eq!((r.pits, r.pit_shots), (Some(Source::Layer("PITS-D".into())), Some(Source::Layer("PITS-AB".into()))));
         assert!(parse("CONFORMDRAINAGE COLOUR red").unwrap_err().contains("Unknown option"));
     }
 }

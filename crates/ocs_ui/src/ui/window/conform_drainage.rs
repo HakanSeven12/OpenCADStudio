@@ -1,11 +1,12 @@
 //! The CONFORMDRAINAGE dialog (#4776): the layer the design pipes are on,
-//! the pipe shots, the design and as-built pits, the tolerances in plan,
+//! the pipe shots, the design and as-built pits (each a point group or a
+//! layer of points and blocks), the tolerances in plan,
 //! level and grade, how far above the invert the shots were taken, the
 //! search distance, the pit tolerances, who reported it and the report's
 //! file. OK runs the command line it makes
 //! (`crate::modules::civil::conform_drainage`).
 
-use crate::modules::civil::conform_drainage::{command_line, Request};
+use crate::modules::civil::conform_drainage::{command_line, Request, Source};
 use crate::t;
 use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
@@ -18,13 +19,16 @@ pub struct State {
     /// how many each holds: the list shows `name (n)`.
     pub layers: Vec<(String, usize)>,
     pub groups: Vec<String>,
+    /// The layers that hold points or block inserts (pits), with how
+    /// many.
+    pub pit_layers: Vec<(String, usize)>,
     /// The chosen layer's name.
     pub layer: Option<String>,
     /// None: all points.
     pub group: Option<String>,
     /// None: no pits checked.
-    pub pits: Option<String>,
-    pub pit_shots: Option<String>,
+    pub pits: Option<Source>,
+    pub pit_shots: Option<Source>,
     pub plan: String,
     pub above: String,
     pub below: String,
@@ -69,6 +73,43 @@ fn layer_label((name, count): &(String, usize)) -> String {
     format!("{name} ({count})")
 }
 
+/// What the pit lists show for a layer of points and blocks.
+fn pit_layer_label(layer: &(String, usize)) -> String {
+    format!("{} {}", t!("Layer"), layer_label(layer))
+}
+
+/// What the pit lists show for `source`.
+fn source_label(state: &State, source: &Option<Source>) -> String {
+    match source {
+        None => no_pits(),
+        Some(Source::Group(g)) => g.clone(),
+        Some(Source::Layer(l)) => {
+            state.pit_layers.iter().find(|x| &x.0 == l).map_or_else(|| format!("{} {l}", t!("Layer")), pit_layer_label)
+        }
+    }
+}
+
+impl State {
+    /// The pit source a pit list's `label` names.
+    fn source(&self, label: &str) -> Option<Source> {
+        if label == no_pits() {
+            return None;
+        }
+        if let Some(l) = self.pit_layers.iter().find(|x| pit_layer_label(x) == label) {
+            return Some(Source::Layer(l.0.clone()));
+        }
+        Some(Source::Group(label.to_string()))
+    }
+
+    /// What both pit lists offer: none, the point groups, the layers.
+    fn pit_options(&self) -> Vec<String> {
+        let mut options = vec![no_pits()];
+        options.extend(self.groups.iter().cloned());
+        options.extend(self.pit_layers.iter().map(pit_layer_label));
+        options
+    }
+}
+
 fn number(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
@@ -81,8 +122,8 @@ impl State {
                 self.layer = self.layers.iter().find(|x| layer_label(x) == l).map(|x| x.0.clone()).or(Some(l));
             }
             ConformDrainageMsg::Points(g) => self.group = (g != all_points()).then_some(g),
-            ConformDrainageMsg::Pits(g) => self.pits = (g != no_pits()).then_some(g),
-            ConformDrainageMsg::PitShots(g) => self.pit_shots = (g != no_pits()).then_some(g),
+            ConformDrainageMsg::Pits(g) => self.pits = self.source(&g),
+            ConformDrainageMsg::PitShots(g) => self.pit_shots = self.source(&g),
             ConformDrainageMsg::Plan(v) => self.plan = v,
             ConformDrainageMsg::Above(v) => self.above = v,
             ConformDrainageMsg::Below(v) => self.below = v,
@@ -147,8 +188,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     };
     let mut groups = vec![all_points()];
     groups.extend(state.groups.iter().cloned());
-    let mut pit_groups = vec![no_pits()];
-    pit_groups.extend(state.groups.iter().cloned());
+    let pit_options = state.pit_options();
     let labels: Vec<String> = state.layers.iter().map(layer_label).collect();
     let chosen = state.layer.as_ref().map(|l| state.layers.iter().find(|x| &x.0 == l).map_or_else(|| l.clone(), layer_label));
 
@@ -170,8 +210,8 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         line("Tolerance grade (%)", "0.5", &state.grade, ConformDrainageMsg::Grade),
         line("Shots above invert", "0", &state.height, ConformDrainageMsg::Height),
         line("Search distance", "1", &state.search, ConformDrainageMsg::Search),
-        pick("Design pits", state.pits.clone().unwrap_or_else(no_pits), pit_groups.clone(), ConformDrainageMsg::Pits),
-        pick("As-built pits", state.pit_shots.clone().unwrap_or_else(no_pits), pit_groups, ConformDrainageMsg::PitShots),
+        pick("Design pits", source_label(state, &state.pits), pit_options.clone(), ConformDrainageMsg::Pits),
+        pick("As-built pits", source_label(state, &state.pit_shots), pit_options, ConformDrainageMsg::PitShots),
         line("Pit tolerance plan (mm)", "50", &state.pit_plan, ConformDrainageMsg::PitPlan),
         line("Pit tolerance level (mm)", "10", &state.pit_level, ConformDrainageMsg::PitLevel),
         line("Reported by", "", &state.reported_by, ConformDrainageMsg::ReportedBy),
@@ -202,6 +242,7 @@ mod tests {
         let mut s = State {
             layers: vec![("STW".into(), 4), ("DRAIN DESIGN".into(), 12)],
             groups: vec!["Pipe shots".into(), "Design pits".into(), "Pit shots".into()],
+            pit_layers: vec![("PITS-D".into(), 3), ("PITS-AB".into(), 2)],
             plan: "50".into(),
             above: "10".into(),
             below: "10".into(),
@@ -228,6 +269,15 @@ mod tests {
             .unwrap()
             .contains(r#"GROUP "Pipe shots" PITS "Design pits" PITSHOTS "Pit shots" PLAN 50"#));
         assert!(s.command().unwrap().contains("SEARCH 1 PITPLAN 50 PITLEVEL 10 FILE"));
+        // Design pits on one layer, as-built on another.
+        assert_eq!(s.pit_options().last().map(String::as_str), Some("Layer PITS-AB (2)"));
+        s.update(ConformDrainageMsg::Pits("Layer PITS-D (3)".into()));
+        s.update(ConformDrainageMsg::PitShots("Layer PITS-AB (2)".into()));
+        assert_eq!(source_label(&s, &s.pits), "Layer PITS-D (3)");
+        assert!(s.command().unwrap().contains(r#"PITSLAYER "PITS-D" PITSHOTSLAYER "PITS-AB" PLAN 50"#));
+        s.update(ConformDrainageMsg::PitShots("(no pits)".into()));
+        assert_eq!(s.command(), None, "design pits without as-built pits");
+        s.update(ConformDrainageMsg::PitShots("Pit shots".into()));
         s.update(ConformDrainageMsg::Search("0".into()));
         assert_eq!(s.command(), None, "a search distance of 0");
         s.update(ConformDrainageMsg::Search("1".into()));

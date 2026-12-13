@@ -1407,7 +1407,18 @@ pub(crate) fn register_shaper_font_bytes(bytes: Vec<u8>) {
     }
 }
 
-/// Register drawing-relative font directories with the desktop shaper's database.
+/// Load a font folder (with its subfolders), or one font file: a drawing's
+/// own font is loaded alone, never the folder it sits in (#4852).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_font_path(db: &mut fontdb::Database, path: &std::path::Path) {
+    if path.is_file() {
+        let _ = db.load_font_file(path);
+    } else {
+        db.load_fonts_dir(path);
+    }
+}
+
+/// Register drawing-relative font folders and files with the desktop shaper's database.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn register_shaper_font_dirs(dirs: &[std::path::PathBuf]) {
     if dirs.is_empty() {
@@ -1417,7 +1428,7 @@ pub(crate) fn register_shaper_font_dirs(dirs: &[std::path::PathBuf]) {
         let mut guard = fs.lock().unwrap_or_else(|e| e.into_inner());
         let db = guard.db_mut();
         for dir in dirs {
-            db.load_fonts_dir(dir);
+            load_font_path(db, dir);
         }
     } else {
         let mut pending = pending_shaper_dirs()
@@ -1463,7 +1474,7 @@ fn font_system() -> &'static Mutex<cosmic_text::FontSystem> {
             fs.db_mut().load_font_data(bytes);
         }
         for dir in queued_dirs {
-            fs.db_mut().load_fonts_dir(dir);
+            load_font_path(fs.db_mut(), &dir);
         }
         Mutex::new(fs)
     })

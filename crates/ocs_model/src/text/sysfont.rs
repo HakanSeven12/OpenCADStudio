@@ -962,17 +962,15 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
             if !is_face_file {
                 continue;
             }
-            if let Some(parent) = crate::paths::resolve_image_file(reference, base)
-                .map(std::path::PathBuf::from)
-                .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
-            {
-                dirs.push(parent);
+            // The named file only: its folder may be huge or a share (#4852).
+            if let Some(file) = crate::paths::resolve_image_file(reference, base) {
+                dirs.push(std::path::PathBuf::from(file));
             }
         }
     }
     let dirs: Vec<_> = dirs
         .into_iter()
-        .filter(|dir| dir.is_dir())
+        .filter(|dir| dir.is_dir() || dir.is_file())
         .map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir))
         .collect();
     if dirs.is_empty() {
@@ -994,7 +992,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
         let before: std::collections::HashSet<fontdb::ID> =
             db.faces().map(|face| face.id).collect();
         for dir in &dirs {
-            db.load_fonts_dir(dir);
+            crate::text::ttf_glyph::load_font_path(&mut db, dir);
         }
         let added: Vec<(String, std::path::PathBuf, FileFace)> = db
             .faces()

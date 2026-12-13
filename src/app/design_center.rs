@@ -128,6 +128,7 @@ impl OpenCADStudio {
             kind: KINDS.iter().position(|k| *k == "LAYER").unwrap_or(0),
             items: Vec::new(),
             picked: Default::default(),
+            pending_load: 0,
         };
         state.items = self.design_center_items(&state);
         self.dialogs.design_center = Some(state);
@@ -198,19 +199,33 @@ impl OpenCADStudio {
                 );
             }
             DesignCenterMsg::Picked(Err(_)) => {}
-            DesignCenterMsg::Picked(Ok(path)) => match crate::io::load_file(&path) {
-                Ok(doc) => {
-                    let label = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.display().to_string());
-                    state.sources.push((label, Source::File(Box::new(doc))));
-                    state.source = state.sources.len() - 1;
-                    state.picked.clear();
-                    state.items = self.design_center_items(&state);
+            DesignCenterMsg::Picked(Ok(path)) => {
+                state.pending_load = state.pending_load.wrapping_add(1);
+                let ticket = state.pending_load;
+                let work_path = path.clone();
+                task = crate::app::update::background_task(
+                    crate::t!("Design Center"),
+                    move || crate::io::load_file(&work_path).map(Box::new),
+                    move |result| Message::DesignCenter(DesignCenterMsg::Loaded(ticket, path, result)),
+                );
+            }
+            DesignCenterMsg::Loaded(ticket, path, result) => {
+                if ticket == state.pending_load {
+                    match result {
+                        Ok(doc) => {
+                            let label = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.display().to_string());
+                            state.sources.push((label, Source::File(doc)));
+                            state.source = state.sources.len() - 1;
+                            state.picked.clear();
+                            state.items = self.design_center_items(&state);
+                        }
+                        Err(e) => self.command_line.push_error(&e.to_string()),
+                    }
                 }
-                Err(e) => self.command_line.push_error(&e.to_string()),
-            },
+            }
             DesignCenterMsg::Add => task = self.design_center_add(&state),
         }
         self.dialogs.design_center = Some(state);

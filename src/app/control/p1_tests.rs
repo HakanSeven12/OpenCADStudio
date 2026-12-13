@@ -6408,7 +6408,8 @@ fn a_layout_from_a_template_keeps_the_scales_of_its_viewports() {
         "a new drawing owns no scales"
     );
     let offered = app.tabs[i].scene.scale_list().len();
-    let _ = app.insert_template_layouts(&path.to_string_lossy(), "Plan");
+    let task = app.insert_template_layouts(&path.to_string_lossy(), "Plan");
+    app.drive_headless_task(task).unwrap();
     let _ = std::fs::remove_file(&path);
 
     let scene = &app.tabs[i].scene;

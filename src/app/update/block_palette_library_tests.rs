@@ -87,7 +87,7 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     let mut next = OpenCADStudio::new_for_test();
     next.apply_settings(&settings);
     assert_eq!(next.block_dialogs.block_palette.tab, Tab::Libraries);
-    next.open_blocks_palette(None);
+    let _ = next.open_blocks_palette(None);
     assert_eq!(next.block_dialogs.block_palette.library_dir, Some(root.join("Pfeile")));
     assert!(
         next.block_dialogs.block_palette
@@ -102,7 +102,7 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     gone.block_library_folder = root.join("weg").display().to_string();
     let mut fallback = OpenCADStudio::new_for_test();
     fallback.apply_settings(&gone);
-    fallback.open_blocks_palette(None);
+    let _ = fallback.open_blocks_palette(None);
     assert_eq!(fallback.block_dialogs.block_palette.library_dir, Some(root.clone()));
     let _ = std::fs::remove_dir_all(&root);
 }

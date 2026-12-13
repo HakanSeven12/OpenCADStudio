@@ -242,6 +242,27 @@ pub enum MenuAction {
     OpenDrawing,
 }
 
+/// What a background external-block load should do once the source drawing is read.
+#[derive(Debug, Clone)]
+pub enum ExternalBlockLoad {
+    InsertDrawing {
+        path: PathBuf,
+        redefine: bool,
+        drop_at: Option<[f64; 3]>,
+    },
+    InsertNamed {
+        block_name: String,
+        redefine: bool,
+        drop_at: Option<[f64; 3]>,
+    },
+    RedefineDrawing {
+        path: PathBuf,
+    },
+    RedefineNamed {
+        block_name: String,
+    },
+}
+
 /// Every message the block palette emits. Wrapped in `Message::BlockPalette`.
 #[derive(Debug, Clone)]
 pub enum BlockPaletteMsg {
@@ -279,6 +300,10 @@ pub enum BlockPaletteMsg {
     /// Thumbnails read in the background, by drawing path (`None` when the
     /// drawing has none).
     Thumbnails(Vec<(PathBuf, Option<image::Handle>)>),
+    /// Block list of a library drawing read off the UI thread.
+    LibraryDrawingLoaded(u64, PathBuf, Result<Vec<String>, String>),
+    /// External drawing read off the UI thread for block insert or redefine.
+    ExternalBlockLoaded(u64, u64, ExternalBlockLoad, Result<Box<document::Document>, String>),
 }
 
 /// What [`BlockPalette::shown_previews_changed`] compares.

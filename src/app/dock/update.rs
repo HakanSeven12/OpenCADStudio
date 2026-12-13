@@ -716,7 +716,7 @@ impl OpenCADStudio {
                         self.ribbon.set_graphic_attributes(true);
                         self.save_config();
                     }
-                    PanelId::BlockPalette => self.open_blocks_palette(None),
+                    PanelId::BlockPalette => task = self.open_blocks_palette(None),
                     PanelId::ParametersManager => {
                         self.panels_shown.show_parameters_manager = true;
                         self.dock_open_above_palettes(id);
@@ -1533,7 +1533,7 @@ mod ui_state_tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app.open_layers_pallet();
-        app.open_blocks_palette(None);
+        let _ = app.open_blocks_palette(None);
         let _ = app.update(Message::Panels(PanelsMsg::ToggleFileTabs));
         let saved = app.current_config();
         assert!(saved.show_layers);

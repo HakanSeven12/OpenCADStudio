@@ -1377,6 +1377,12 @@ impl OpenCADStudio {
                 self.layout_ui.layout_rename_state = None;
                 Task::none()
             }
+            LayoutMsg::TemplateLoaded {
+                tab_id,
+                path,
+                pattern,
+                result,
+            } => self.finish_template_layouts(tab_id, &path, &pattern, result),
         }
     }
 }

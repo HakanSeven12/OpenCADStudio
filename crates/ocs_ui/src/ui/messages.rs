@@ -145,6 +145,8 @@ pub enum LayerImportMsg {
     Pick,
     #[cfg(not(target_arch = "wasm32"))]
     Picked(std::path::PathBuf),
+    #[cfg(not(target_arch = "wasm32"))]
+    Loaded(u64, u64, String, Result<Box<document::Document>, String>),
     /// Web: the picked drawing, already parsed.
     #[cfg(target_arch = "wasm32")]
     PickedWeb(Result<Option<(String, Box<document::Document>)>, String>),
@@ -1207,6 +1209,13 @@ pub enum LayoutMsg {
     RenameCommit,
     /// Cancel an in-progress rename (Escape).
     RenameCancel,
+    /// Template drawing read off the UI thread for `-LAYOUT TEMPLATE`.
+    TemplateLoaded {
+        tab_id: u64,
+        path: String,
+        pattern: String,
+        result: Result<Box<document::Document>, String>,
+    },
 }
 
 /// The drawing tabs and their context menu: the messages it sends the application.

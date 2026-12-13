@@ -25,6 +25,7 @@ pub enum DesignCenterMsg {
     SelectAll,
     Browse,
     Picked(Result<std::path::PathBuf, String>),
+    Loaded(u64, std::path::PathBuf, Result<Box<document::Document>, String>),
     Add,
 }
 
@@ -42,6 +43,7 @@ pub struct State {
     pub kind: usize,
     pub items: Vec<String>,
     pub picked: std::collections::BTreeSet<String>,
+    pub pending_load: u64,
 }
 
 fn kind_label(kind: &str) -> String {

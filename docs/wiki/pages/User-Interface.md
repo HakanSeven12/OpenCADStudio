@@ -102,6 +102,8 @@ Palettes are panels that stay open beside the drawing. Dock them on any side or 
 
 Dialogs never block the drawing: while one is open you can still zoom, select objects and type commands, and several dialogs can be open at once. On the desktop each dialog is a window of its own that you can move anywhere. In the web app dialogs float inside the page.
 
+In a dialog, **Tab** moves to the next text field and **Shift+Tab** to the previous one. Tab stays in the dialog that you work in; it does not go to other open dialogs or to the command line.
+
 ## Right-click menus and the Quad
 
 Right-clicking in the drawing opens a menu that fits what is under the cursor: with nothing selected it offers repeat, recent commands and clipboard tools; with objects selected it offers the edits that apply to them.

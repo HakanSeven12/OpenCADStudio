@@ -601,7 +601,9 @@ impl OpenCADStudio {
                 let dy = cursor.y - point.y;
                 dx * dx + dy * dy > 16.0
             }) {
+                let world = view_world_point(tab, state.view.vp_size, cursor);
                 state.gesture.poly_points.push(cursor);
+                state.gesture.poly_points_world.push(world);
             }
             return;
         }
@@ -687,7 +689,21 @@ impl OpenCADStudio {
             state.gesture.poly_fence = false;
             state.gesture.poly_points.clear();
             state.gesture.poly_points.extend([press, cursor]);
+            let size = state.view.vp_size;
+            state.gesture.poly_points_world = [press, cursor]
+                .map(|point| view_world_point(tab, size, point))
+                .to_vec();
         }
     }
 
+}
+
+/// The point on the view's target plane under canvas point `point`, in the
+/// camera and tile that [`App::reproject_box_anchor`] projects back with.
+fn view_world_point(tab: &crate::app::DocumentTab, (width, height): (f32, f32), point: Point) -> glam::DVec3 {
+    let tile = tab.scene.active_model_tile_bounds(width, height);
+    tab.scene.view_state.camera.borrow().pick_on_target_plane(
+        Point::new(point.x - tile.x, point.y - tile.y),
+        iced::Rectangle::new(Point::ORIGIN, tile.size()),
+    )
 }

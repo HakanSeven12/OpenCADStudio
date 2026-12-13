@@ -46,6 +46,10 @@ pub struct SelectionGesture {
     pub preview_box: Option<(Point, Point, bool)>,
     pub poly_active: bool,
     pub poly_points: Vec<Point>,
+    /// World point under each of `poly_points`, so a lasso drawn while the
+    /// view zooms or pans stays on the drawing (#4860). Empty when they were
+    /// not recorded; then the lasso is left where it is on screen.
+    pub poly_points_world: Vec<glam::DVec3>,
     pub poly_crossing: bool,
     pub poly_fence: bool,
 }
@@ -76,6 +80,7 @@ impl SelectionGesture {
         self.box_crossing_locked = false;
         self.poly_active = false;
         self.poly_points.clear();
+        self.poly_points_world.clear();
         self.poly_crossing = false;
         self.poly_fence = false;
     }

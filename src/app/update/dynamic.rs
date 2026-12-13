@@ -745,10 +745,13 @@ impl OpenCADStudio {
         // OTRACK and Extension both allow a typed scalar to act as a
         // distance measured along the active reference ray.
         if let Some((base, dir)) = self.active_distance_ray(i) {
+            // A point step that also takes keywords (RECT's first corner,
+            // PLINE) still reads the scalar as a distance along the ray, as
+            // the Distance box shown for it promises (#4832).
             let wants_text = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.input_kind().wants_text())
+                .map(|c| c.input_kind().wants_text() && !c.point_step_accepts_keywords())
                 .unwrap_or(false);
             if !wants_text {
                 if let Some(text) = self.tabs[i]

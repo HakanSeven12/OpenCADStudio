@@ -109,7 +109,7 @@ fn bench_click_hits_all() -> u64 {
     for i in 0..WIRE_COUNT {
         let mut w = WireModel::default();
         w.name = format!("w{i}").into();
-        w.points = vec![[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0]];
+        w.points = vec![[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0]].into();
         w.aabb = [-0.05, -0.05, 0.05, 0.05];
         w.fill_tris = vec![[-0.01, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]];
         w.pick_tris = vec![[-0.01, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]];

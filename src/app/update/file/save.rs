@@ -2166,6 +2166,26 @@ impl OpenCADStudio {
             // attach it to the main window as a sheet instead.
             #[cfg(target_os = "macos")]
             if let Some(window_id) = self.windows.main_window {
+                // The format window's own window goes before the sheet's
+                // modal loop starts: closed with the others after this
+                // update, it stayed over the panel until the panel
+                // returned (#4841).
+                let format_window = crate::app::tool_windows::Detached::Tool(
+                    crate::app::ModalKind::SaveDialog,
+                );
+                let own: Vec<iced::window::Id> = self
+                    .windows
+                    .os_windows
+                    .iter()
+                    .filter(|window| window.content == format_window)
+                    .map(|window| window.id)
+                    .collect();
+                self.windows
+                    .os_windows
+                    .retain(|window| window.content != format_window);
+                let close = Task::batch(
+                    std::iter::once(close).chain(own.into_iter().map(iced::window::close)),
+                );
                 let title = crate::t!("Save Drawing As").to_string();
                 let filter_label = filter_label.to_string();
                 let filter_ext = filter_ext.to_string();
@@ -2183,7 +2203,7 @@ impl OpenCADStudio {
                     Some(path)
                 })
                 .map(|v0| Message::Save(SaveMsg::DialogPathPicked(v0)));
-                return Task::batch([close, pick]);
+                return close.chain(pick);
             }
             let pick = Task::perform(
                 async move {

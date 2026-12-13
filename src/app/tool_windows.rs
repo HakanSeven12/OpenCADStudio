@@ -271,7 +271,7 @@ impl OpenCADStudio {
         self.traverse_sync_cover();
         let settled = self.settle_tool_windows();
         #[cfg(not(target_arch = "wasm32"))]
-        let settled = if self.present_next_docx_drop() {
+        let settled = if self.present_next_docx_drop() || self.present_next_spreadsheet_drop() {
             Task::batch([settled, self.settle_tool_windows()])
         } else {
             settled

@@ -314,6 +314,28 @@ impl OpenCADStudio {
                     }
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            FileImportMsg::SpreadsheetDropTable => self.choose_spreadsheet_drop(false),
+            #[cfg(not(target_arch = "wasm32"))]
+            FileImportMsg::SpreadsheetDropEmbed => self.choose_spreadsheet_drop(true),
+            #[cfg(not(target_arch = "wasm32"))]
+            FileImportMsg::SpreadsheetTableReady(id, generation, ticket, result) => {
+                self.finish_spreadsheet_table_drop(id, generation, ticket, result)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            FileImportMsg::SpreadsheetEmbedReady(id, generation, ticket, result) => {
+                if self.dialogs.import_dialogs.spreadsheet_drop_read == Some(ticket.id) {
+                    self.dialogs.import_dialogs.spreadsheet_drop_read = None;
+                }
+                if self.import_target(id, generation) != Some(self.active_tab)
+                    || !self.window_read_current(ticket, crate::app::ModalKind::SpreadsheetDrop)
+                {
+                    return Task::none();
+                }
+                self.update(Message::FileImport(FileImportMsg::InsertObjectResult(
+                    result,
+                )))
+            }
             FileImportMsg::AttOutSave(text, Some(path)) => {
                 self.on_attout_save(text, path);
                 Task::none()
@@ -424,6 +446,15 @@ impl OpenCADStudio {
                         .is_some_and(|tab| !tab.is_start)
                 {
                     return self.offer_docx_drop(path);
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if matches!(ext.as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods")
+                    && self
+                        .tabs
+                        .get(self.active_tab)
+                        .is_some_and(|tab| !tab.is_start)
+                {
+                    return self.offer_spreadsheet_drop(path);
                 }
                 // A picture is attached as IMAGEATTACH attaches it.
                 if matches!(

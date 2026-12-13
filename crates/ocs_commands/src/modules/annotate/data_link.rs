@@ -113,6 +113,15 @@ impl DataLinkPlaceCommand {
         }
     }
 
+    /// Place a prepared, unlinked table as a `TABLE` command.
+    pub fn unlinked_table(table: Table) -> Self {
+        Self {
+            table,
+            plane: WorkingPlane::default(),
+            command_name: "TABLE",
+        }
+    }
+
     fn preview(&self, point: DVec3) -> WireModel {
         table_grid_preview(&self.table, &self.plane, point)
     }

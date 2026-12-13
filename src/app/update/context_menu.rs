@@ -97,7 +97,7 @@ impl OpenCADStudio {
                     matches!(
                         tab.scene.session.document.get_entity(*handle),
                         Some(document::EntityType::Ole2Frame(ole))
-                            if crate::io::ole_embed::extract_ole_file(ole).is_some()
+                            if crate::io::ole_embed::has_extractable_ole_file(ole)
                     )
                 }),
             selected_constraint: tab.scene.session.selection_set.selected_constraint,

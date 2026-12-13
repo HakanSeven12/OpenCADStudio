@@ -957,7 +957,7 @@ common =
     .fade = 淡化
     .failed-to-create-layout-e = 建立配置失敗：__ocs_fmt_0__
     .feet = 英尺
-    .fence = 圍欄
+    .fence = 籬選
     .file-locations-are-unavailable-in-the-web-appl = 網頁應用程式中無法提供檔案位置。
     .fill-color-sentence-case = 填滿顏色
     .fill-color-aci-dimtfillclr = 填滿顏色 ACI (DIMTFILLCLR)
@@ -3660,7 +3660,7 @@ draw =
     .pick-points-placed-enter-to-apply = __ocs_arg_mode__：選取點（已放置 __ocs_arg_count__ 個，按 Enter 套用）：
     .wpolygon = 窗型多邊形
     .cpolygon = 框型多邊形
-    .select-box-corner-or-path = 指定對角點或 [圍籬(Fence)/窗多邊形(WPolygon)/框多邊形(CPolygon)]：
+    .select-box-corner-or-path = 指定對角點或 [籬選(Fence)/窗多邊形(WPolygon)/框多邊形(CPolygon)]：
     .remove = 移除
     .pline-specify-starting-width = 聚合線 指定起點寬度 <__ocs_arg_w__>：
     .pline-specify-ending-width = 聚合線 指定端點寬度 <__ocs_arg_w__>：
@@ -3874,9 +3874,9 @@ modify =
     .extend-enter-done = EXTEND  [Enter=完成]：
     .extend-edge-click-near-end-of-object-to-extend = EXTEND__ocs_fmt_0__ 按一下物件靠近要延伸的端點處（Shift+按一下可修剪）：
     .extend-edge-crossing-first-corner = EXTEND__ocs_fmt_0__ 交叉視窗：第一角點：
-    .extend-edge-specify-next-fence-point = EXTEND__ocs_fmt_0__  指定下一個欄選點：
+    .extend-edge-specify-next-fence-point = EXTEND__ocs_fmt_0__  指定下一個籬選點：
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 交叉視窗：對角點：
-    .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 欄選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=延伸相交物件]：
+    .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=延伸相交物件]：
     .extrim-click-the-side-to-trim-away = EXTRIM 按一下要修剪掉的一側：
     .extrim-select-cutting-boundary = EXTRIM 選取切割邊界：
     .edge-extend-title-case = 邊緣：延伸
@@ -3946,9 +3946,9 @@ modify =
     .trim-select-cutting-edges-picked-enter-done = TRIM 選取切割邊 [已選取 __ocs_fmt_0__ 個，Enter=完成]：
     .trim-edge-click-segment-to-remove-shift-click = TRIM__ocs_fmt_0__ 按一下要移除的線段（Shift+按一下可延伸）：
     .trim-edge-crossing-first-corner = TRIM__ocs_fmt_0__ 交叉視窗：第一角點：
-    .trim-edge-specify-next-fence-point = TRIM__ocs_fmt_0__  指定下一個欄選點：
+    .trim-edge-specify-next-fence-point = TRIM__ocs_fmt_0__  指定下一個籬選點：
     .trim-edge-crossing-opposite-corner = TRIM__ocs_fmt_0__ 交叉視窗：對角點：
-    .trim-edge-fence-pick-points-placed-enter-trim = TRIM__ocs_fmt_0__ 欄選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=修剪相交物件]：
+    .trim-edge-fence-pick-points-placed-enter-trim = TRIM__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=修剪相交物件]：
     .through = 通過點
     .tol-scale-dimtfac = 公差比例（DIMTFAC）
     .trim = 修剪

@@ -371,13 +371,13 @@ impl CadCommand for SolidEdgeCommand {
                 crate::t!("Press Enter to accept the chamfer or [Distance]:").into_owned()
             }
             (EdgeOperation::Chamfer, EdgeStep::ChamferDistance1, _) => crate::tf!(
-                "Specify Distance1 or [Expression] <{:.4}>:",
-                self.default_value
+                "Specify Distance1 or [Expression] <{}>:",
+                crate::entities::prompt_values::length(self.default_value)
             )
             .into_owned(),
             (EdgeOperation::Chamfer, EdgeStep::ChamferDistance2, _) => crate::tf!(
-                "Specify Distance2 or [Expression] <{:.4}>:",
-                self.other_value
+                "Specify Distance2 or [Expression] <{}>:",
+                crate::entities::prompt_values::length(self.other_value)
             )
             .into_owned(),
             (_, EdgeStep::Selecting, EdgeSelectionMode::Edge) => {
@@ -397,14 +397,14 @@ impl CadCommand for SolidEdgeCommand {
             }
             (_, EdgeStep::Radius, _) if self.value_return == EdgeStep::PreviewConfirm => {
                 crate::tf!(
-                    "Specify Radius or [Expression] <{:.4}>:",
-                    self.default_value
+                    "Specify Radius or [Expression] <{}>:",
+                    crate::entities::prompt_values::length(self.default_value)
                 )
                 .into_owned()
             }
             (_, EdgeStep::Radius, _) => crate::tf!(
-                "Enter fillet radius or [Expression] <{:.4}>:",
-                self.default_value
+                "Enter fillet radius or [Expression] <{}>:",
+                crate::entities::prompt_values::length(self.default_value)
             )
             .into_owned(),
             (_, EdgeStep::Expression, _) => crate::t!("Enter expression:").into_owned(),
@@ -949,3 +949,7 @@ fn edge_tangent_from_vertex(body: &Brep, edge_key: u32, vertex: u32) -> Option<D
 inventory::submit!(crate::command::CommandRegistration {
     names: &["FILLETEDGE", "SOLIDFILLET", "CHAMFEREDGE", "SOLIDCHAMFER"]
 });
+
+#[cfg(test)]
+#[path = "edge_prompt_units_tests.rs"]
+mod edge_prompt_units_tests;

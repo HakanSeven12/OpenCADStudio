@@ -30,3 +30,4 @@ To follow an existing object, type `O` (or press Enter at the first prompt) and 
 - If a supported object is already selected when you start the command, pressing Enter at the first prompt uses it.
 - With **Object**, the source object is deleted when [`DELOBJ`](DELOBJ-System-Variable) is not 0, unless it is on a locked layer.
 - Height, width and justification are remembered for the next run.
+- The default height and width in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<6'-8">` where a decimal drawing shows `<80.0000>`.

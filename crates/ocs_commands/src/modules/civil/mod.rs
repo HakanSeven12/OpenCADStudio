@@ -26,6 +26,7 @@ pub mod linework;
 pub mod quick_profile;
 pub mod conform;
 pub mod conform_string;
+pub mod conform_point;
 mod typed;
 
 pub struct CivilModule;
@@ -559,6 +560,7 @@ impl CadModule for CivilModule {
                     tools: vec![
                         tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface")),
                         tool("CONFORMSTRING", "String Conformance", icon!("conformance/string")),
+                        tool("CONFORMPOINT", "Point Conformance", icon!("conformance/point")),
                     ],
                 },
             ]

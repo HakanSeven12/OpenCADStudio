@@ -513,6 +513,19 @@ pub struct UserSettings {
     pub conform_out_mm: f64,
     pub conform_string_above_mm: f64,
     pub conform_string_below_mm: f64,
+    /// CONFORMPOINT: the last pairing (`NEAREST`, `DESC`, `DESCNEAREST`),
+    /// search distance (drawing units, 0 for no limit), whether nearest is
+    /// measured in 3D, plan check (`RADIAL`, `EN`,
+    /// `CHOFF`), plan tolerance, whether the level is checked, and the level
+    /// tolerances above and below (millimetres).
+    pub conform_point_pair: String,
+    pub conform_point_search: f64,
+    pub conform_point_3d: bool,
+    pub conform_point_check: String,
+    pub conform_point_plan_mm: f64,
+    pub conform_point_level: bool,
+    pub conform_point_above_mm: f64,
+    pub conform_point_below_mm: f64,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1132,6 +1145,14 @@ impl Default for UserSettings {
             conform_out_mm: 20.0,
             conform_string_above_mm: 10.0,
             conform_string_below_mm: 10.0,
+            conform_point_pair: "NEAREST".into(),
+            conform_point_search: 0.5,
+            conform_point_3d: false,
+            conform_point_check: "RADIAL".into(),
+            conform_point_plan_mm: 10.0,
+            conform_point_level: true,
+            conform_point_above_mm: 10.0,
+            conform_point_below_mm: 10.0,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

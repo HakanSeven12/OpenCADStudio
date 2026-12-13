@@ -1162,6 +1162,7 @@ pub(crate) struct DialogStates {
     overkill_dialog: Option<crate::ui::window::overkill::State>,
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
+    conform_point_dialog: Option<crate::ui::window::conform_point::State>,
 }
 
 
@@ -2971,6 +2972,7 @@ impl OpenCADStudio {
                 overkill_dialog: None,
                 conform_surface_dialog: None,
                 conform_string_dialog: None,
+                conform_point_dialog: None,
             }),
             attribute_dialogs: Box::new(AttributeDialogs {
                 attdef_dialog: None,

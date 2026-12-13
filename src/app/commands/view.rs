@@ -1925,6 +1925,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::Overkill => "OVERKILL",
         ModalKind::ConformSurface => "CONFORMSURFACE",
         ModalKind::ConformString => "CONFORMSTRING",
+        ModalKind::ConformPoint => "CONFORMPOINT",
         ModalKind::PointStyle => "PTYPE",
         ModalKind::AttributeEditor => "EATTEDIT",
         ModalKind::VisualStyles => "VISUALSTYLES",

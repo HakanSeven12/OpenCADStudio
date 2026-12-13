@@ -327,6 +327,8 @@ pub enum ModalKind {
     ConformSurface,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
+    /// CONFORMPOINT: the point conformance report's settings.
+    ConformPoint,
     GeometryCleanupSettings,
     AecDropWarning,
     /// A converter would drop part of the drawing on save.

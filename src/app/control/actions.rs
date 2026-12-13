@@ -6216,6 +6216,17 @@ impl OpenCADStudio {
                 Some(crate::app::ModalKind::AttMan) => {
                     Message::AttMan(crate::ui::window::attman_dialog::AttManMsg::Ok)
                 }
+                // The IFC plan settings' Import button: generates the plan
+                // (an XATTACH attaches it). Sent through its window, as the
+                // click is, so the background read answers to the window.
+                Some(crate::app::ModalKind::IfcPlan) => Message::ToolWindow(
+                    crate::app::ModalKind::IfcPlan,
+                    Box::new(Message::ImportDialog(
+                        crate::ui::window::import_dialogs::ImportDialogMsg::IfcPlan(
+                            crate::ui::window::ifc_plan::IfcPlanMsg::Import,
+                        ),
+                    )),
+                ),
                 _ => return Err(failure("no_dialog", "No dialog with an OK button is open")),
             },
             // One row of the form an attributed insertion answers in a page:
@@ -6282,6 +6293,44 @@ impl OpenCADStudio {
                 }
                 _ => return Err(failure("no_dialog", "No dialog with that button is open")),
             },
+            // Fill the IFC plan settings: `storey` (its name, GlobalId or
+            // 0-based index), `height` and `depth` as typed lengths. Any field
+            // left out keeps its value; `dialog_ok` then imports.
+            "ifc_plan" => {
+                if !self.focus_dialog(crate::app::ModalKind::IfcPlan) {
+                    return Err(failure("no_dialog", "The IFC plan settings are not open"));
+                }
+                let Some(state) = self.dialogs.import_dialogs.ifc_plan.as_mut() else {
+                    return Err(failure("no_dialog", "The IFC plan settings are not open"));
+                };
+                if state.pending {
+                    return Err(failure("busy", "The IFC file is still being read"));
+                }
+                if let Some(wanted) = req.get("storey").filter(|v| !v.is_null()) {
+                    let storeys = state.model.as_ref().map_or(&[][..], |m| &m.storeys[..]);
+                    let index = match wanted {
+                        Value::Number(n) => n.as_u64().map(|n| n as usize),
+                        Value::String(s) => storeys
+                            .iter()
+                            .position(|st| st.global_id.as_deref() == Some(s.as_str()))
+                            .or_else(|| storeys.iter().position(|st| st.name == *s))
+                            .or_else(|| s.parse().ok()),
+                        _ => None,
+                    };
+                    let Some(choice) = index.and_then(|i| state.choices.get(i)).cloned() else {
+                        return Err(failure("unknown_storey", "storey names no storey of the file"));
+                    };
+                    state.selected = Some(choice);
+                }
+                for (key, field) in [("height", &mut state.height), ("depth", &mut state.depth)] {
+                    match req.get(key) {
+                        Some(Value::String(s)) => *field = s.clone(),
+                        Some(Value::Number(n)) => *field = n.to_string(),
+                        _ => {}
+                    }
+                }
+                return Ok(Task::none());
+            }
             "close_document" => Message::Tab(TabMsg::Close(self.tabs[self.active_tab].id)),
             "toggle_properties" => Message::Panels(PanelsMsg::ToggleProperties),
             "toggle_layers" => Message::Panels(PanelsMsg::ToggleLayers),

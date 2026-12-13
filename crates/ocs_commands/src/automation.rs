@@ -86,6 +86,8 @@ pub const ACTION_NAMES: &[&str] = &[
     "plugin_search",
     "keytips",
     "dialog_ok",
+    // The IFC plan settings: storey, height and depth.
+    "ifc_plan",
     "dialog_answer",
     // The attribute form's page steppers: `page=next|previous`.
     "dialog_page",

@@ -242,6 +242,16 @@ pub fn scroll_area_reporting<'a>(
     grid_scrollable(content).on_scroll(on_scroll).into()
 }
 
+/// A [`scroll_area_reporting`] with an id, for a list that the arrow keys
+/// scroll to the row they reach.
+pub fn scroll_area_with_id<'a>(
+    content: impl Into<Element<'a, Message>>,
+    id: iced::widget::Id,
+    on_scroll: impl Fn(scrollable::Viewport) -> Message + 'a,
+) -> Element<'a, Message> {
+    grid_scrollable(content).id(id).on_scroll(on_scroll).into()
+}
+
 fn grid_scrollable<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> scrollable::Scrollable<'a, Message> {

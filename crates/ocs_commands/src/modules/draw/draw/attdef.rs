@@ -1463,3 +1463,7 @@ mod typed_unit_tests {
         assert!((command.spec.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+#[path = "attdef_prompt_units_tests.rs"]
+mod attdef_prompt_units_tests;

@@ -1292,3 +1292,7 @@ mod rotation_grip_tests {
         assert!(end.distance(center + DVec3::new(2.0, 0.0, 0.0)) < 1e-9, "{end}");
     }
 }
+
+#[cfg(test)]
+#[path = "action_prompt_units_tests.rs"]
+mod action_prompt_units_tests;

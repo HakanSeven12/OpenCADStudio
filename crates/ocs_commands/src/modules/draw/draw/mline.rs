@@ -469,3 +469,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "mline_prompt_units_tests.rs"]
+mod mline_prompt_units_tests;

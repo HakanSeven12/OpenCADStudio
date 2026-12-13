@@ -211,3 +211,7 @@ impl MirrorCommand {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "mirror_prompt_units_tests.rs"]
+mod mirror_prompt_units_tests;

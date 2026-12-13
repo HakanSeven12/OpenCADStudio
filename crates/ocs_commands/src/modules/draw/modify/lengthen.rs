@@ -808,3 +808,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "lengthen_prompt_units_tests.rs"]
+mod lengthen_prompt_units_tests;

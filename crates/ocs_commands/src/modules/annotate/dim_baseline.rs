@@ -1064,3 +1064,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "dim_baseline_prompt_units_tests.rs"]
+mod dim_baseline_prompt_units_tests;

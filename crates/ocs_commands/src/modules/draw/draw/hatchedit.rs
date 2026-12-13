@@ -1285,3 +1285,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "hatchedit_prompt_units_tests.rs"]
+mod hatchedit_prompt_units_tests;

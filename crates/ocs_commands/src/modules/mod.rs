@@ -40,6 +40,9 @@ pub mod table_cell;
 pub mod text_editor;
 pub mod view;
 
+#[cfg(test)]
+pub(crate) mod prompt_units_test_support;
+
 // ── Core module registry ─────────────────────────────────────────────────
 // Hand-written `all_modules()` listing the built-in ribbon tabs.
 pub mod panel_extras;

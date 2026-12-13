@@ -88,3 +88,7 @@ impl CadCommand for DviewCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["DVIEW"] });
+
+#[cfg(test)]
+#[path = "dview_prompt_units_tests.rs"]
+mod dview_prompt_units_tests;

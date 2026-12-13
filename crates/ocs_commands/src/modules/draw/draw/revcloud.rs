@@ -972,3 +972,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "revcloud_prompt_units_tests.rs"]
+mod revcloud_prompt_units_tests;

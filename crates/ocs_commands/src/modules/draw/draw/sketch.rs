@@ -648,3 +648,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "sketch_prompt_units_tests.rs"]
+mod sketch_prompt_units_tests;

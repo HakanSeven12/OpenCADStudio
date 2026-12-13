@@ -206,3 +206,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "translate_prompt_units_tests.rs"]
+mod translate_prompt_units_tests;

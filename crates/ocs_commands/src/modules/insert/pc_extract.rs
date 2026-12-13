@@ -1460,3 +1460,7 @@ mod typed_unit_tests {
         assert!(refused, "an angle is no length");
     }
 }
+
+#[cfg(test)]
+#[path = "pc_extract_prompt_units_tests.rs"]
+mod pc_extract_prompt_units_tests;

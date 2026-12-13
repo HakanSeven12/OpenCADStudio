@@ -1446,3 +1446,7 @@ pub fn frame_size(frame: &TextFrame) -> (f64, f64) {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["JUSTIFYTEXT", "SCALETEXT", "TEXTALIGN"]
 });
+
+#[cfg(test)]
+#[path = "text_edit_prompt_units_tests.rs"]
+mod text_edit_prompt_units_tests;

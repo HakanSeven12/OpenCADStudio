@@ -1964,3 +1964,7 @@ mod typed_unit_tests {
         assert!(matches!(parse_count("2.5"), Count::Invalid));
     }
 }
+
+#[cfg(test)]
+#[path = "table_cmd_prompt_units_tests.rs"]
+mod table_cmd_prompt_units_tests;

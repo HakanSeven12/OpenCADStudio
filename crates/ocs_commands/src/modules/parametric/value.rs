@@ -619,3 +619,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "value_prompt_units_tests.rs"]
+mod value_prompt_units_tests;

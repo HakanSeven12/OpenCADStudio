@@ -786,3 +786,7 @@ inventory::submit!(crate::command::CommandRegistration {
 
 #[cfg(test)]
 mod units_tests;
+
+#[cfg(test)]
+#[path = "pdf_attach_prompt_units_tests.rs"]
+mod pdf_attach_prompt_units_tests;

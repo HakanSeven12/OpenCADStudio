@@ -705,3 +705,7 @@ mod typed_unit_tests {
         assert_eq!(command.column_count, 2);
     }
 }
+
+#[cfg(test)]
+#[path = "mtext_prompt_units_tests.rs"]
+mod mtext_prompt_units_tests;

@@ -2261,3 +2261,7 @@ mod typed_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "pedit_prompt_units_tests.rs"]
+mod pedit_prompt_units_tests;

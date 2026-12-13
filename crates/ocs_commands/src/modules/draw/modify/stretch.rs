@@ -2264,3 +2264,7 @@ mod wipeout_stretch_tests {
         assert!(stretched(&w, away, DVec3::new(1.0, 0.0, 0.0)).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "stretch_prompt_units_tests.rs"]
+mod stretch_prompt_units_tests;

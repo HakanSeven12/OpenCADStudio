@@ -1645,3 +1645,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "array_prompt_units_tests.rs"]
+mod array_prompt_units_tests;

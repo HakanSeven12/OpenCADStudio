@@ -823,3 +823,7 @@ mod typed_unit_tests {
         session().rotation = saved_rotation;
     }
 }
+
+#[cfg(test)]
+#[path = "text_prompt_units_tests.rs"]
+mod text_prompt_units_tests;

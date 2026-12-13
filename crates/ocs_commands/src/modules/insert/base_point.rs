@@ -61,3 +61,7 @@ impl CadCommand for BaseCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["BASE"] }); // BaseCommand
+
+#[cfg(test)]
+#[path = "base_point_prompt_units_tests.rs"]
+mod base_point_prompt_units_tests;

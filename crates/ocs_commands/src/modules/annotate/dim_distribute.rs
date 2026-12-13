@@ -275,3 +275,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "dim_distribute_prompt_units_tests.rs"]
+mod dim_distribute_prompt_units_tests;

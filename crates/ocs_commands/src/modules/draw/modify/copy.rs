@@ -784,3 +784,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "copy_prompt_units_tests.rs"]
+mod copy_prompt_units_tests;

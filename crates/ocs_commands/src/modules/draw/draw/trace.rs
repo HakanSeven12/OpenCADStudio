@@ -210,3 +210,7 @@ inventory::submit!(crate::command::CommandRegistration { names: &["TRACE"] }); /
 inventory::submit!(crate::command::CommandStart::new(&["TRACE"], || Box::new(
     TraceCommand::new()
 )));
+
+#[cfg(test)]
+#[path = "trace_prompt_units_tests.rs"]
+mod trace_prompt_units_tests;

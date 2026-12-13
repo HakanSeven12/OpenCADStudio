@@ -584,3 +584,7 @@ mod tests {
 inventory::submit!(crate::command::CommandStart::new(&["HELIX"], || Box::new(
     HelixCommand::new()
 )));
+
+#[cfg(test)]
+#[path = "helix_prompt_units_tests.rs"]
+mod helix_prompt_units_tests;

@@ -1810,3 +1810,7 @@ mod tests {
         assert!(matches!(res2, CmdResult::Edit(DocumentEdit::UpdateLiveEntity { .. })));
     }
 }
+
+#[cfg(test)]
+#[path = "polyline_prompt_units_tests.rs"]
+mod polyline_prompt_units_tests;

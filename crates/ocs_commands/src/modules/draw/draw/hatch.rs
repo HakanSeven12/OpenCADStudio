@@ -2924,3 +2924,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "hatch_prompt_units_tests.rs"]
+mod hatch_prompt_units_tests;

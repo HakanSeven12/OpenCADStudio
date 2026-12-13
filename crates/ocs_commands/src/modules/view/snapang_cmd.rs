@@ -227,3 +227,7 @@ mod typed_unit_tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "snapang_cmd_prompt_units_tests.rs"]
+mod snapang_cmd_prompt_units_tests;

@@ -106,3 +106,7 @@ impl CadCommand for LimitsCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["LIMITS"] });
+
+#[cfg(test)]
+#[path = "limits_prompt_units_tests.rs"]
+mod limits_prompt_units_tests;

@@ -335,3 +335,7 @@ mod typed_unit_tests {
         assert_eq!(super::typed_count("-1"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "minsert_prompt_units_tests.rs"]
+mod minsert_prompt_units_tests;

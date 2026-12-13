@@ -318,3 +318,7 @@ impl crate::command::EntityPickOptions for FieldTablePickCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["FIELD"] });
+
+#[cfg(test)]
+#[path = "field_cmd_prompt_units_tests.rs"]
+mod field_cmd_prompt_units_tests;

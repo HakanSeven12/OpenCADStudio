@@ -1078,3 +1078,7 @@ mod typed_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "mleader_edit_prompt_units_tests.rs"]
+mod mleader_edit_prompt_units_tests;

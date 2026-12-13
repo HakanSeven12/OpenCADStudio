@@ -1514,3 +1514,7 @@ mod typed_unit_tests {
         assert!((first - 45f64.to_radians()).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+#[path = "mleader_cmd_prompt_units_tests.rs"]
+mod mleader_cmd_prompt_units_tests;

@@ -57,9 +57,24 @@ pub fn quad_expanded_card(
     }
     .or_else(|| panels.first());
 
+    // The grid area is sized for the largest panel, so switching tabs never
+    // resizes or moves the card and the tab strip stays under the pointer.
+    let (grid_cols, grid_rows) = panels
+        .iter()
+        .map(|panel| panel.items.len())
+        .filter(|&count| count > 0)
+        .fold((0, 0), |(c, r), count| {
+            (c.max(count.min(cols)), r.max(count.div_ceil(cols)))
+        });
+    let span = |n: usize| n as f32 * QUAD_TILE + n.saturating_sub(1) as f32 * QUAD_TILE_GAP;
+
     let mut card = column![].spacing(QUAD_TILE_GAP);
     if let Some(panel) = active {
-        card = card.push(quad_grid(panel, cols));
+        card = card.push(
+            container(quad_grid(panel, cols))
+                .width(Length::Fixed(span(grid_cols)))
+                .height(Length::Fixed(span(grid_rows))),
+        );
     }
 
     // Tabs keep their real panel index: the tabs pick through the same

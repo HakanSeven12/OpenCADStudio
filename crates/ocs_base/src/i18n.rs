@@ -137,9 +137,12 @@ impl Language {
         }
     }
 
+    /// The picker label: the name in the interface language, then the locale
+    /// code, so a closed list's type-ahead finds any language with plain
+    /// letters even where the names need an input method to type.
     pub fn label(self) -> String {
-        match self {
-            Language::System => crate::tr!("language", "system"),
+        let name = match self {
+            Language::System => return crate::tr!("language", "system"),
             Language::EnUs => crate::tr!("language", "english"),
             Language::BgBg => crate::tr!("language", "bulgarian"),
             Language::TrTr => crate::tr!("language", "turkish"),
@@ -164,7 +167,8 @@ impl Language {
             Language::ElGr => crate::tr!("language", "greek"),
             Language::ViVn => crate::tr!("language", "vietnamese"),
             Language::UzUz => crate::tr!("language", "uzbek"),
-        }
+        };
+        format!("{name} ({})", self.requested()[0])
     }
 }
 

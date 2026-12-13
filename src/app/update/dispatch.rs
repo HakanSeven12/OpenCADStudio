@@ -574,6 +574,7 @@ impl OpenCADStudio {
             Message::ConformSurface(msg) => self.update_conform_surface(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::McExport(msg) => self.update_mc_export(msg),
+            Message::ConformPoint(msg) => self.update_conform_point(msg),
             Message::ContextMenu(msg) => self.update_context_menu_msg(msg),
             // Quad cursor menu interactions and display options
             // (docs/quad-menu.md); the glue lives next to the context-menu

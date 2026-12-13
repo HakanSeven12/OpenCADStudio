@@ -42,6 +42,8 @@ pub enum Message {
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The MCEXPORT dialog.
     McExport(crate::ui::window::mc_export::McExportMsg),
+    /// The CONFORMPOINT dialog.
+    ConformPoint(crate::ui::window::conform_point::ConformPointMsg),
     /// The in-place MText editor.
     MText(crate::ui::messages::MTextMsg),
     /// The single-line TEXT editor.

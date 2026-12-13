@@ -1163,6 +1163,7 @@ pub(crate) struct DialogStates {
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
+    conform_point_dialog: Option<crate::ui::window::conform_point::State>,
 }
 
 
@@ -2973,6 +2974,7 @@ impl OpenCADStudio {
                 conform_surface_dialog: None,
                 conform_string_dialog: None,
                 mc_export_dialog: None,
+                conform_point_dialog: None,
             }),
             attribute_dialogs: Box::new(AttributeDialogs {
                 attdef_dialog: None,

@@ -6,8 +6,10 @@
 //! [`Stats`] in the footer, written out as fixed-width text ([`text`]) and
 //! as CSV with the same rows ([`csv`]). Each kind of report builds its
 //! rows; the pavement / surface report is [`surface`], the kerb / barrier
-//! / edge line report [`string`].
+//! / edge line report [`string`], the pit / pile / set-out point report
+//! [`point`].
 
+pub mod point;
 pub mod string;
 pub mod surface;
 
@@ -83,7 +85,8 @@ pub struct Stats {
     pub within: usize,
     pub below: usize,
     /// What the text report calls the counts above and below the
-    /// tolerance (`Above tolerance`, `Below tolerance`).
+    /// tolerance (`Above tolerance`, `Below tolerance`); an empty one is
+    /// left out (a distance is never below its tolerance).
     pub words: [&'static str; 2],
 }
 
@@ -262,7 +265,7 @@ pub fn text(report: &Report) -> String {
             (s.words[1], s.below.to_string()),
         ];
         let vw = rows.iter().map(|(_, v)| v.chars().count()).max().unwrap_or(0);
-        for (label, value) in rows {
+        for (label, value) in rows.into_iter().filter(|(label, _)| !label.is_empty()) {
             out.push_str(&format!("  {label:<18}  {value:>vw$}\n"));
         }
     }

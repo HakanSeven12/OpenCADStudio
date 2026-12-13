@@ -250,6 +250,27 @@ impl OpenCADStudio {
     }
 }
 
+// ── conform_point ──
+// How the application handles `ConformPointMsg`, the messages of `crate::ui::window::conform_point`.
+
+impl OpenCADStudio {
+    pub(super) fn update_conform_point(&mut self, msg: crate::ui::window::conform_point::ConformPointMsg) -> Task<Message> {
+        use crate::ui::window::conform_point::ConformPointMsg;
+        if !matches!(msg, ConformPointMsg::Ok) {
+            if let Some(state) = &mut self.dialogs.conform_point_dialog {
+                state.update(msg);
+            }
+            return Task::none();
+        }
+        let Some(line) = self.dialogs.conform_point_dialog.as_ref().and_then(|s| s.command()) else {
+            return Task::none();
+        };
+        self.dialogs.conform_point_dialog = None;
+        self.close_active_modal();
+        self.dispatch_command(&line)
+    }
+}
+
 // ── text_inline ──
 // How the application handles `TextInlineMsg`, the messages of `crate::ui::messages`.
 

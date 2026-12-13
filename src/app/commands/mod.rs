@@ -110,6 +110,7 @@ mod import_fxl;
 mod conform_surface;
 mod conform_string;
 mod mc_export;
+mod conform_point;
 mod import_jobxml;
 mod import_points;
 mod process_linework;

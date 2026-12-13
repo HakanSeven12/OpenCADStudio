@@ -329,6 +329,8 @@ pub enum ModalKind {
     ConformString,
     /// MCEXPORT: the machine-control export's settings.
     McExport,
+    /// CONFORMPOINT: the point conformance report's settings.
+    ConformPoint,
     GeometryCleanupSettings,
     AecDropWarning,
     /// A converter would drop part of the drawing on save.

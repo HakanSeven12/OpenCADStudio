@@ -54,6 +54,7 @@ impl OpenCADStudio {
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
+            Some(K::ConformPoint) => crate::t!("Point Conformance").into_owned(),
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
@@ -568,6 +569,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.mc_export_dialog.as_ref()?;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::mc_export::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::ConformPoint => {
+                let state = self.dialogs.conform_point_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::conform_point::view_window(state, flow)
                 })
             }
             super::super::ModalKind::GeometryCleanupSettings => {

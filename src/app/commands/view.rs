@@ -1926,6 +1926,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::ConformSurface => "CONFORMSURFACE",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::McExport => "MCEXPORT",
+        ModalKind::ConformPoint => "CONFORMPOINT",
         ModalKind::PointStyle => "PTYPE",
         ModalKind::AttributeEditor => "EATTEDIT",
         ModalKind::VisualStyles => "VISUALSTYLES",

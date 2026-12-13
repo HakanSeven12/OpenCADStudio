@@ -2912,3 +2912,7 @@ impl XrefUi {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "xref_manager_keys_tests.rs"]
+mod xref_manager_keys_tests;

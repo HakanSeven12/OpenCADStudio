@@ -243,7 +243,10 @@ impl CadCommand for MlineCommand {
             )
             .into_owned(),
             Step::Scale => {
-                crate::tf!("MLINE  Enter scale factor <{}>:", self.scale).into_owned()
+                crate::tf!(
+                    "MLINE  Enter scale factor <{}>:",
+                    crate::entities::prompt_values::decimal(self.scale)
+                ).into_owned()
             }
             Step::Style => {
                 crate::tf!("MLINE  Enter style name or [?] <{}>:", self.style_name).into_owned()
@@ -466,3 +469,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "mline_prompt_units_tests.rs"]
+mod mline_prompt_units_tests;

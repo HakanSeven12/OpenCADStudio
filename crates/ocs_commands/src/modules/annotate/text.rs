@@ -418,14 +418,20 @@ impl CadCommand for TextCommand {
             Step::Justification => crate::tr!("text-cmd", "justify"),
             Step::Style => crate::tr!("text-cmd", "style", default = self.style_name.clone()),
             Step::StyleList => crate::tr!("text-cmd", "style-list"),
-            Step::Height if self.annotative => {
-                crate::tf!("Specify paper text height <{}>:", length4(self.height)).into_owned()
-            }
-            Step::Height => crate::tr!("text-cmd", "height", default = length4(self.height)),
+            Step::Height if self.annotative => crate::tf!(
+                "Specify paper text height <{}>:",
+                crate::entities::prompt_values::length(self.height)
+            )
+            .into_owned(),
+            Step::Height => crate::tr!(
+                "text-cmd",
+                "height",
+                default = crate::entities::prompt_values::length(self.height)
+            ),
             Step::Rotation => crate::tr!(
                 "text-cmd",
                 "rotation",
-                default = angle_text(self.rotation.to_degrees())
+                default = crate::entities::prompt_values::direction(self.rotation)
             ),
             Step::SecondPoint => crate::tr!("text-cmd", "second-endpoint"),
         };
@@ -817,3 +823,7 @@ mod typed_unit_tests {
         session().rotation = saved_rotation;
     }
 }
+
+#[cfg(test)]
+#[path = "text_prompt_units_tests.rs"]
+mod text_prompt_units_tests;

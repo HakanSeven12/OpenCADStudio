@@ -24,3 +24,4 @@ In Distribute mode, step 2 asks for a first point instead; specify it and then a
 - Only the content moves; the arrowheads stay where they are.
 - The mode and spacing carry over to the next run.
 - Multileaders on locked layers are not moved.
+- The default spacing in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

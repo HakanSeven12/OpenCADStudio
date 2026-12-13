@@ -64,8 +64,8 @@ impl CadCommand for MoveCommand {
             Step::Target(base) => crate::tr!(
                 "command-move",
                 "target",
-                x = format!("{:.3}", base.x),
-                y = format!("{:.3}", base.y),
+                x = crate::entities::prompt_values::length(base.x),
+                y = crate::entities::prompt_values::length(base.y),
             ),
             Step::Displacement => crate::tr!("command-move", "displacement"),
         }
@@ -206,3 +206,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "translate_prompt_units_tests.rs"]
+mod translate_prompt_units_tests;

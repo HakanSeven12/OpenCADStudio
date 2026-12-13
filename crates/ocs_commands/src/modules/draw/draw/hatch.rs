@@ -1422,7 +1422,7 @@ impl CadCommand for HatchCommand {
                 HatchStep::Width => crate::tr!(
                     "hatch-cmd",
                     "width",
-                    width = format!("{:.4}", self.prefs.width)
+                    width = crate::entities::prompt_values::length(self.prefs.width)
                 ),
                 HatchStep::Length => crate::tr!("hatch-cmd", "length"),
                 HatchStep::Main => match self.mode {
@@ -2924,3 +2924,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "hatch_prompt_units_tests.rs"]
+mod hatch_prompt_units_tests;

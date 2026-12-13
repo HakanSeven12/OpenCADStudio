@@ -457,7 +457,7 @@ impl CadCommand for MLeaderAlignCommand {
             AlignStep::Spacing => crate::tr!(
                 "mleader-align",
                 "spacing",
-                value = format!("{:.6}", self.spacing)
+                value = crate::entities::prompt_values::length(self.spacing)
             ),
             AlignStep::Options => {
                 let current = match self.mode {
@@ -779,11 +779,10 @@ impl CadCommand for MLeaderCollectCommand {
             CollectStep::WrapWidth => {
                 let current = match self.layout {
                     MLeaderCollectLayout::WrapNumber(_) => crate::tr!("mleader-collect", "number"),
-                    MLeaderCollectLayout::Wrap(width) => format!("{width:.6}"),
-                    _ => format!(
-                        "{:.6}",
-                        f64::from_bits(COLLECT_WRAP.get())
-                    ),
+                    MLeaderCollectLayout::Wrap(width) => {
+                        crate::entities::prompt_values::length(width)
+                    }
+                    _ => crate::entities::prompt_values::length(f64::from_bits(COLLECT_WRAP.get())),
                 };
                 crate::tr!("mleader-collect", "wrap-width", value = current)
             }
@@ -1079,3 +1078,7 @@ mod typed_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "mleader_edit_prompt_units_tests.rs"]
+mod mleader_edit_prompt_units_tests;

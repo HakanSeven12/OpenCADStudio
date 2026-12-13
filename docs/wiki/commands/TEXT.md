@@ -24,3 +24,4 @@ ribbon: Draw tab › Annotation panel; Annotate tab › Text panel
 - Pressing Enter at the first prompt (without picking a point) continues one line below the last line you wrote in this drawing.
 - The rotation you type is remembered for the next `TEXT`.
 - With an annotative text style, the height prompt asks for the paper text height.
+- The default height and rotation in angle brackets use the drawing's units: the height uses the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), and the rotation uses the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)) from [`ANGBASE`](ANGBASE-System-Variable).

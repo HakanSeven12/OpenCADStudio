@@ -949,7 +949,7 @@ impl PlineCommand {
 
     fn width_prompt(&self, half: bool, ending: bool, default: f64) -> String {
         let shown =
-            crate::entities::common::format_length(if half { default * 0.5 } else { default });
+            crate::entities::prompt_values::length(if half { default * 0.5 } else { default });
         match (half, ending) {
             (false, false) => t!("PLINE  Specify starting width <%{w}>:", w = shown),
             (false, true) => t!("PLINE  Specify ending width <%{w}>:", w = shown),
@@ -1057,14 +1057,14 @@ impl CadCommand for PlineCommand {
                 };
                 vec![CmdOption::enter(&format!(
                     "<{}>",
-                    crate::entities::common::format_length(d)
+                    crate::entities::prompt_values::length(d)
                 ))]
             }
             Sub::WidthEnd { half, start } => {
                 let d = if half { start * 0.5 } else { start };
                 vec![CmdOption::enter(&format!(
                     "<{}>",
-                    crate::entities::common::format_length(d)
+                    crate::entities::prompt_values::length(d)
                 ))]
             }
             Sub::ArcAngleEnd { .. } => vec![
@@ -1810,3 +1810,7 @@ mod tests {
         assert!(matches!(res2, CmdResult::Edit(DocumentEdit::UpdateLiveEntity { .. })));
     }
 }
+
+#[cfg(test)]
+#[path = "polyline_prompt_units_tests.rs"]
+mod polyline_prompt_units_tests;

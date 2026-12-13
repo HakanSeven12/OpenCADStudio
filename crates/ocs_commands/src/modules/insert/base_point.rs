@@ -30,7 +30,8 @@ impl BaseCommand {
 }
 
 fn point_text(p: DVec3) -> String {
-    format!("{:.4},{:.4},{:.4}", p.x, p.y, p.z)
+    use crate::entities::prompt_values::length;
+    format!("{},{},{}", length(p.x), length(p.y), length(p.z))
 }
 
 impl CadCommand for BaseCommand {
@@ -60,3 +61,7 @@ impl CadCommand for BaseCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["BASE"] }); // BaseCommand
+
+#[cfg(test)]
+#[path = "base_point_prompt_units_tests.rs"]
+mod base_point_prompt_units_tests;

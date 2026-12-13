@@ -970,7 +970,7 @@ impl CadCommand for TableCommand {
             Step::Width { .. } => t!(
                 "%{n}  Enter cell width <%{width}>:",
                 n = n,
-                width = crate::entities::common::format_length(self.cell_width)
+                width = crate::entities::prompt_values::length(self.cell_width)
             )
             .into_owned(),
             Step::Height { .. } => t!(
@@ -1964,3 +1964,7 @@ mod typed_unit_tests {
         assert!(matches!(parse_count("2.5"), Count::Invalid));
     }
 }
+
+#[cfg(test)]
+#[path = "table_cmd_prompt_units_tests.rs"]
+mod table_cmd_prompt_units_tests;

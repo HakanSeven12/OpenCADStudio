@@ -46,3 +46,4 @@ In arc mode:
 - The polyline is drawn in the current UCS.
 - The chord direction in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)). It is measured from the X axis, as you type it.
 - Edit polylines later with [`PEDIT`](PEDIT-Command).
+- The default widths in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). Like every other default, they show zero inches: `<1'-0">`, not `<1'>`.

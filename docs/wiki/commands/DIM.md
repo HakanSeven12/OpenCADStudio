@@ -40,3 +40,4 @@ After picking a circle or an arc, these extra options are offered while you plac
 ## Notes
 - When a new dimension overlaps existing ones, DIM asks what to do: **Move away** (`M`), **Break up** (`B`), **Replace** (`R`) or **None** (`N`). In a continued series only **Break up** and **None** are offered. Your choice becomes the default for the session.
 - Each dimension uses the current dimension style.
+- The default offset distance of **Baseline** and **Distribute** in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

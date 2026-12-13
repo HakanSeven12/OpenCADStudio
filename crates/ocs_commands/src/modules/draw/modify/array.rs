@@ -243,15 +243,18 @@ impl CadCommand for ArrayRectCommand {
             )
             .into_owned(),
             RectStep::RowSp { rows, cols } => crate::tf!(
-                "ARRAYRECT  Row spacing <{:.0}>  [{rows}×{cols}]:",
-                self.default_row_sp
+                "ARRAYRECT  Row spacing <{}>  [{rows}×{cols}]:",
+                crate::entities::prompt_values::length(self.default_row_sp)
             )
             .into_owned(),
-            RectStep::ColSp { rows, cols, row_sp } => crate::tf!(
-                "ARRAYRECT  Column spacing <{:.0}>  [{rows}×{cols}, row={row_sp:.0}]:",
-                self.default_col_sp
-            )
-            .into_owned(),
+            RectStep::ColSp { rows, cols, row_sp } => {
+                let row_sp = crate::entities::prompt_values::length(row_sp);
+                crate::tf!(
+                    "ARRAYRECT  Column spacing <{}>  [{rows}×{cols}, row={row_sp}]:",
+                    crate::entities::prompt_values::length(self.default_col_sp)
+                )
+                .into_owned()
+            }
         }
     }
 
@@ -477,8 +480,8 @@ impl CadCommand for ArrayPolarCommand {
                 crate::tf!("ARRAYPOLAR  Enter item count <{}>:", self.default_count).into_owned()
             }
             PolarStep::Angle { count, .. } => crate::tf!(
-                "ARRAYPOLAR  Enter total angle in degrees <{:.0}>  [{count} items]:",
-                self.default_angle
+                "ARRAYPOLAR  Enter total angle in degrees <{}>  [{count} items]:",
+                crate::entities::prompt_values::angle(self.default_angle.to_radians())
             )
             .into_owned(),
         }
@@ -982,7 +985,7 @@ impl CadCommand for ArrayPathCommand {
             }
             PathStep::Spacing { path_entity } => crate::tf!(
                 "ARRAYPATH  Enter distance between items along path <{}>:",
-                crate::entities::common::format_length(self.offered_spacing(path_entity))
+                crate::entities::prompt_values::length(self.offered_spacing(path_entity))
             )
             .into_owned(),
             PathStep::MeasuredCount { maximum, .. } => crate::tf!(
@@ -1642,3 +1645,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "array_prompt_units_tests.rs"]
+mod array_prompt_units_tests;

@@ -26,3 +26,4 @@ You can also give the type on the same line, for example `BACTION MOVE`.
 - The command works only while a block is open in the Block Editor, and the block needs a parameter that suits the action. Otherwise an error tells you what is missing.
 - **Lookup** adds a lookup action and goes on to the lookup table. See [`BLOOKUPTABLE`](BLOOKUPTABLE-Command).
 - `BACTIONTOOL` runs the same command. [`BARRAY`](BARRAY-Command) starts it with the Array type already chosen.
+- The default distance multiplier in angle brackets is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

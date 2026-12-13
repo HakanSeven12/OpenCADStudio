@@ -1048,8 +1048,14 @@ impl SectionCommand {
                     "Entire cross section"
                 }
             ),
-            SectionStep::MinLength => format!("Minimum line length <{}>:", s.min_length),
-            SectionStep::Connect => format!("Connect lines tolerance <{}>:", s.connect),
+            SectionStep::MinLength => format!(
+                "Minimum line length <{}>:",
+                crate::entities::prompt_values::length(s.min_length)
+            ),
+            SectionStep::Connect => format!(
+                "Connect lines tolerance <{}>:",
+                crate::entities::prompt_values::length(s.connect)
+            ),
             SectionStep::Angle => format!("Collinear angle tolerance <{}>:", s.angle),
             SectionStep::MaxPoints => format!("Maximum points to process <{}>:", s.max_points),
             SectionStep::Output => format!(
@@ -1454,3 +1460,7 @@ mod typed_unit_tests {
         assert!(refused, "an angle is no length");
     }
 }
+
+#[cfg(test)]
+#[path = "pc_extract_prompt_units_tests.rs"]
+mod pc_extract_prompt_units_tests;

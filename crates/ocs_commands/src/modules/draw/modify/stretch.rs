@@ -966,9 +966,9 @@ impl CadCommand for StretchCommand {
             Step::Base => t!("STRETCH  Specify base point:").into_owned(),
             Step::Displacement => t!("STRETCH  Specify displacement:").into_owned(),
             Step::Target { base } => {
-                let bx = format!("{:.3}", base.x);
+                let bx = crate::entities::prompt_values::length(base.x);
                 // The catalog key keeps its old `bz` name; the value is the Y.
-                let bz = format!("{:.3}", base.y);
+                let bz = crate::entities::prompt_values::length(base.y);
                 t!(
                     "STRETCH  Specify new point  [base %{bx},%{bz}]:",
                     bx = bx,
@@ -2264,3 +2264,7 @@ mod wipeout_stretch_tests {
         assert!(stretched(&w, away, DVec3::new(1.0, 0.0, 0.0)).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "stretch_prompt_units_tests.rs"]
+mod stretch_prompt_units_tests;

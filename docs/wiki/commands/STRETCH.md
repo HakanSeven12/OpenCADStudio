@@ -29,3 +29,4 @@ ribbon: Draw tab › Modify panel
   - Other objects are not changed.
 - Ortho and Polar do not affect the window corners.
 - The preview shows the result while you move the cursor to the new point.
+- The base point in the prompt uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `1'-6",6"` where a decimal drawing shows `18.0000,6.0000`.

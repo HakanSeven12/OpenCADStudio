@@ -18,3 +18,4 @@ ribbon: Draw tab › Modify panel
 ## Notes
 - Objects on locked layers are left out of the selection and do not move.
 - MOVE works in 3D: the move is the full difference between the two points, including Z.
+- The base point in the prompt uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `1'-6",6"` where a decimal drawing shows `18.0000,6.0000`.

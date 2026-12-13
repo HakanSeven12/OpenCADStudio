@@ -60,3 +60,4 @@ When you select a polygon mesh, the options are:
 ## Notes
 - If you select a polyline before starting the command, the select step is skipped.
 - The join type and fuzz distance are remembered for the session.
+- The default fuzz distance and segment widths in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

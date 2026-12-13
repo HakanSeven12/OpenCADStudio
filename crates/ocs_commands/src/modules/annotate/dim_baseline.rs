@@ -499,7 +499,7 @@ impl CadCommand for DimBaselineCommand {
             return crate::tr!(
                 "dim-cmd",
                 "offset-distance",
-                offset = format!("{current:.6}")
+                offset = crate::entities::prompt_values::length(current)
             );
         }
         if self.in_dim {
@@ -1064,3 +1064,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "dim_baseline_prompt_units_tests.rs"]
+mod dim_baseline_prompt_units_tests;

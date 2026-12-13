@@ -23,3 +23,4 @@ related: TRIM, EXTEND, BREAK, STRETCH
 - The end nearest the point you pick is the end that changes.
 - Press Enter at the first prompt to reuse the last option. Each value prompt offers the last value as its default.
 - Percent and total values must be greater than zero. A total angle must be less than 360 degrees.
+- The defaults in angle brackets use the drawing's units: the lengths use the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), the angles use the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the percentage is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

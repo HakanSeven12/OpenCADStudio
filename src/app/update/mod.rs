@@ -2144,3 +2144,6 @@ mod shortcut_suggestion_tests;
 mod typed_numbers_tests;
 #[cfg(test)]
 mod typed_row_reads_tests;
+
+#[cfg(test)]
+mod dialog_tab_tests;

@@ -2880,3 +2880,7 @@ pub fn ds_toggle(e: &mut Edit, field: &str, on: bool) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dimstyle_tab_tests.rs"]
+mod dimstyle_tab_tests;

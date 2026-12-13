@@ -666,3 +666,7 @@ impl crate::command::PickInjection for PolysolidCommand {
         self.picked = Some(entity);
     }
 }
+
+#[cfg(test)]
+#[path = "polysolid_prompt_units_tests.rs"]
+mod polysolid_prompt_units_tests;

@@ -288,3 +288,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "shell_prompt_units_tests.rs"]
+mod shell_prompt_units_tests;

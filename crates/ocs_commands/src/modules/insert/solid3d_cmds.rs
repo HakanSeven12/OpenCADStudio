@@ -3576,3 +3576,7 @@ mod thicken_command_tests {
         assert!(matches!(empty.on_enter(), CmdResult::Measurement(_)));
     }
 }
+
+#[cfg(test)]
+#[path = "solid3d_prompt_units_tests.rs"]
+mod solid3d_prompt_units_tests;

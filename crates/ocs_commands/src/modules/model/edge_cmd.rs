@@ -949,3 +949,7 @@ fn edge_tangent_from_vertex(body: &Brep, edge_key: u32, vertex: u32) -> Option<D
 inventory::submit!(crate::command::CommandRegistration {
     names: &["FILLETEDGE", "SOLIDFILLET", "CHAMFEREDGE", "SOLIDCHAMFER"]
 });
+
+#[cfg(test)]
+#[path = "edge_prompt_units_tests.rs"]
+mod edge_prompt_units_tests;

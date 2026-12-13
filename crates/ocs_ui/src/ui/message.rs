@@ -36,6 +36,8 @@ pub enum Message {
     Find(crate::ui::window::find_replace::FindMsg),
     /// The OVERKILL dialog.
     Overkill(crate::ui::window::overkill::OverkillMsg),
+    /// The CONFORMSURFACE dialog.
+    ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
     /// The in-place MText editor.
     MText(crate::ui::messages::MTextMsg),
     /// The single-line TEXT editor.

@@ -499,6 +499,11 @@ pub struct UserSettings {
     /// PROCESSLINEWORK: what the lines are written as, last chosen
     /// (`POLYLINES`, `FIGURES` or `FEATURELINES`; `None`: 3D polylines).
     pub linework_output: Option<String>,
+    /// CONFORMSURFACE: the last depth below the design (drawing units)
+    /// and tolerances above and below it (millimetres).
+    pub conform_depth: f64,
+    pub conform_above_mm: f64,
+    pub conform_below_mm: f64,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -1109,6 +1114,9 @@ impl Default for UserSettings {
             backup_folder: None,
             linework_table: None,
             linework_output: None,
+            conform_depth: 0.0,
+            conform_above_mm: 15.0,
+            conform_below_mm: 15.0,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,

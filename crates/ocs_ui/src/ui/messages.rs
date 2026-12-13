@@ -323,6 +323,8 @@ pub enum ModalKind {
     FindReplace,
     /// OVERKILL settings for the selected objects.
     Overkill,
+    /// CONFORMSURFACE: the surface conformance report's settings.
+    ConformSurface,
     GeometryCleanupSettings,
     AecDropWarning,
     /// A converter would drop part of the drawing on save.

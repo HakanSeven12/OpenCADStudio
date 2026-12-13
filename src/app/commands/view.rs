@@ -1923,6 +1923,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
         ModalKind::FindReplace => "FIND",
         ModalKind::Overkill => "OVERKILL",
+        ModalKind::ConformSurface => "CONFORMSURFACE",
         ModalKind::PointStyle => "PTYPE",
         ModalKind::AttributeEditor => "EATTEDIT",
         ModalKind::VisualStyles => "VISUALSTYLES",

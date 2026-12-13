@@ -1776,6 +1776,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "JPGOUT",
         "BMPOUT",
         "TIFOUT",
+        "SVGOUT",
         "EXTERNALREFERENCES",
         "EXTERNALREFERENCESCLOSE",
         "ERSTATE",

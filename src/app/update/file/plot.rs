@@ -1974,27 +1974,48 @@ impl OpenCADStudio {
 
     /// PNGOUT / JPGOUT / BMPOUT / TIFOUT: `handles` drawn as they plot,
     /// fitted into an image the size of the drawing area, on white.
+    /// SVGOUT: `handles` as the clipboard's SVG, in drawing coordinates
+    /// (one drawing unit to one millimetre, the drawing's origin kept).
     pub(in crate::app) fn raster_out(
         &mut self,
         cmd: &str,
         handles: &[document::Handle],
     ) -> Task<Message> {
-        let (ext, name, format) = match cmd {
-            "JPGOUT" => ("jpg", "JPEG", image::ImageFormat::Jpeg),
-            "BMPOUT" => ("bmp", "BMP", image::ImageFormat::Bmp),
-            "TIFOUT" => ("tif", "TIFF", image::ImageFormat::Tiff),
-            _ => ("png", "PNG", image::ImageFormat::Png),
-        };
-        let Some((page, width, height)) = self.raster_out_page(handles) else {
-            self.command_line
+        type Render = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
+        let none = |app: &mut Self| {
+            app.command_line
                 .push_error(crate::t!("None of the selected entities could be exported.").as_ref());
-            return Task::none();
+            Task::none()
+        };
+        let (ext, name, render): (&str, &str, Render) = if cmd == "SVGOUT" {
+            let i = self.active_tab;
+            let Some(svg) =
+                crate::output::svg_clipboard::selection_svg(&self.tabs[i].scene, handles)
+            else {
+                return none(self);
+            };
+            ("svg", "SVG", Box::new(move || Ok(svg.into_bytes())))
+        } else {
+            let (ext, name, format) = match cmd {
+                "JPGOUT" => ("jpg", "JPEG", image::ImageFormat::Jpeg),
+                "BMPOUT" => ("bmp", "BMP", image::ImageFormat::Bmp),
+                "TIFOUT" => ("tif", "TIFF", image::ImageFormat::Tiff),
+                _ => ("png", "PNG", image::ImageFormat::Png),
+            };
+            let Some((page, width, height)) = self.raster_out_page(handles) else {
+                return none(self);
+            };
+            (
+                ext,
+                name,
+                Box::new(move || raster_page(&page, width, height, format)),
+            )
         };
         let start = move |path: std::path::PathBuf| {
             background_task(
                 crate::t!("Export"),
                 move || {
-                    let bytes = raster_page(&page, width, height, format)?;
+                    let bytes = render()?;
                     write_export(&path, &bytes)?;
                     Ok(crate::tf!("Exported: {}", path.display()).into_owned())
                 },

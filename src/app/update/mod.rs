@@ -1365,8 +1365,12 @@ impl OpenCADStudio {
             if self.layer_manager_arrow(down, *extend_selection) {
                 return Task::none();
             }
-            // After a click in the Files palette's list.
+            // After a click in the Files palette's or the External
+            // References list.
             if let Some(task) = self.files_palette_arrow(*direction) {
+                return task;
+            }
+            if let Some(task) = self.xref_manager_arrow(*direction) {
                 return task;
             }
         }

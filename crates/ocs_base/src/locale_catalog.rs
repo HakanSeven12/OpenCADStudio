@@ -1038,6 +1038,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Cut volume" => Some(("civil-cmd", "surf-cut-volume")),
         "Fill volume" => Some(("civil-cmd", "surf-fill-volume")),
         "Net volume" => Some(("civil-cmd", "surf-net-volume")),
+        "Cut area" => Some(("civil-cmd", "surf-cut-area")),
+        "Fill area" => Some(("civil-cmd", "surf-fill-area")),
         "Grading group" => Some(("civil-cmd", "surf-grading-group")),
         "Grid X-spacing" => Some(("civil-cmd", "surf-grid-x")),
         "Grid Y-spacing" => Some(("civil-cmd", "surf-grid-y")),

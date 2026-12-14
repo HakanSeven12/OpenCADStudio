@@ -1647,6 +1647,10 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
                     rows.push(row("Cut volume", "ext_civil_cut_volume", format!("{cut:.3}")));
                     rows.push(row("Fill volume", "ext_civil_fill_volume", format!("{fill:.3}")));
                     rows.push(row("Net volume", "ext_civil_net_volume", format!("{:.3}", fill - cut)));
+                    let (cut_area, fill_area, total_area) = cut_fill_areas(surface.visible_triangles());
+                    rows.push(row("Cut area", "ext_civil_cut_area", format!("{cut_area:.3}")));
+                    rows.push(row("Fill area", "ext_civil_fill_area", format!("{fill_area:.3}")));
+                    rows.push(row("Total area", "ext_civil_total_area", format!("{total_area:.3}")));
                 }
             }
             rows
@@ -1688,6 +1692,33 @@ fn cut_fill(triangles: impl Iterator<Item = [document::types::Vector3; 3]>) -> (
         cut += above - total;
     }
     (cut, fill)
+}
+
+/// The plan areas of a volume surface where the comparison is below the
+/// base (cut), above it (fill), and in all (#4117). The depth is linear in
+/// each triangle, so the zero line splits off a corner of area
+/// `area · a² / ((a − b)(a − c))` at the vertex alone on its side.
+fn cut_fill_areas(triangles: impl Iterator<Item = [document::types::Vector3; 3]>) -> (f64, f64, f64) {
+    let (mut cut, mut fill, mut total) = (0.0, 0.0, 0.0);
+    for [p, q, r] in triangles {
+        let area = ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() / 2.0;
+        total += area;
+        let positive = |d: [f64; 3]| {
+            let corner = |i: usize| {
+                let (a, b, c) = (d[i], d[(i + 1) % 3], d[(i + 2) % 3]);
+                area * a * a / ((a - b) * (a - c))
+            };
+            match d.iter().filter(|z| **z > 0.0).count() {
+                0 => 0.0,
+                1 => corner(d.iter().position(|z| *z > 0.0).unwrap_or(0)),
+                2 => area - corner(d.iter().position(|z| *z <= 0.0).unwrap_or(0)),
+                _ => area,
+            }
+        };
+        fill += positive([p.z, q.z, r.z]);
+        cut += positive([-p.z, -q.z, -r.z]);
+    }
+    (cut, fill, total)
 }
 
 fn surface_name_of(document: &document::Document, h: u64) -> String {
@@ -3392,6 +3423,16 @@ mod cut_fill_tests {
         assert!(close(super::cut_fill(square(|x, _| -x).into_iter()), (0.5, 0.0)));
         assert!(close(super::cut_fill(square(|x, _| x - 0.5).into_iter()), (0.125, 0.125)));
         assert!(close(super::cut_fill(square(|x, y| x + y - 1.0).into_iter()), (1.0 / 6.0, 1.0 / 6.0)));
+    }
+
+    #[test]
+    fn crossing_planes_split_the_plan_area_at_the_zero_line() {
+        let close = |(cut, fill, total): (f64, f64, f64), want: (f64, f64)| {
+            (cut - want.0).abs() < 1e-12 && (fill - want.1).abs() < 1e-12 && (total - 1.0).abs() < 1e-12
+        };
+        assert!(close(super::cut_fill_areas(square(|_, _| 2.0).into_iter()), (0.0, 1.0)));
+        assert!(close(super::cut_fill_areas(square(|x, _| x - 0.5).into_iter()), (0.5, 0.5)));
+        assert!(close(super::cut_fill_areas(square(|x, y| x + y - 0.5).into_iter()), (0.125, 0.875)));
     }
 }
 

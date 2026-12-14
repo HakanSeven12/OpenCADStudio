@@ -2185,10 +2185,8 @@ impl OpenCADStudio {
                         .map(|t| t.tab_display_name())
                         .unwrap_or_default(),
                     Some(super::super::PendingClose::Quit) => self
-                        .tabs
-                        .iter()
-                        .find(|t| t.dirty)
-                        .map(|t| t.tab_display_name())
+                        .next_unsaved_at_quit()
+                        .map(|i| self.tabs[i].tab_display_name())
                         .unwrap_or_default(),
                     None => String::new(),
                 };

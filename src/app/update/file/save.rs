@@ -1070,7 +1070,7 @@ impl OpenCADStudio {
             } else if matches!(self.pending.pending_close, Some(crate::app::PendingClose::Quit)) {
                 // Mirror the native Quit continuation: offer to save the
                 // next dirty tab, or finish the quit.
-                if self.tabs.iter().any(|tab| tab.dirty) {
+                if self.next_unsaved_at_quit().is_some() {
                     return self.open_unsaved_dialog_window();
                 }
                 return Task::batch([self.close_unsaved_dialog_window(), self.exit_app()]);
@@ -1776,7 +1776,7 @@ impl OpenCADStudio {
                     // EXIT on the command line asks about the next drawing.
                     tasks.push(self.close_unsaved_dialog_window());
                     tasks.push(self.exit_from_command_line());
-                } else if self.tabs.iter().any(|tab| tab.dirty) {
+                } else if self.next_unsaved_at_quit().is_some() {
                     self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                     tasks.push(self.open_unsaved_dialog_window());
                 } else {

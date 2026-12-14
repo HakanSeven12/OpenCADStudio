@@ -256,12 +256,13 @@ impl OpenCADStudio {
                 return Task::batch([close_win, self.continue_tab_close_queue()]);
             }
             Some(crate::app::PendingClose::Quit) => {
-                if let Some(idx) = self.tabs.iter().position(|t| t.dirty) {
+                if let Some(idx) = self.next_unsaved_at_quit() {
                     self.tabs[idx].dirty = false;
                 }
-                if self.tabs.iter().any(|t| t.dirty) {
-                    // More dirty tabs remain — keep window open.
+                if self.next_unsaved_at_quit().is_some() {
+                    // Another edited drawing: ask about it, in front.
                     self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+                    return self.open_unsaved_dialog_window();
                 } else {
                     let close_win = self.close_unsaved_dialog_window();
                     return Task::batch(vec![close_win, self.exit_app()]);
@@ -293,7 +294,7 @@ impl OpenCADStudio {
                     (idx, crate::app::SaveContinuation::CloseTab)
                 }
                 crate::app::PendingClose::Quit => {
-                    let Some(idx) = self.tabs.iter().position(|tab| tab.dirty) else {
+                    let Some(idx) = self.next_unsaved_at_quit() else {
                         self.pending.pending_close = None;
                         return Task::batch([self.close_unsaved_dialog_window(), self.exit_app()]);
                     };
@@ -365,7 +366,7 @@ impl OpenCADStudio {
                     Task::batch([close, save])
                 }
                 Some(crate::app::PendingClose::Quit) => {
-                    if let Some(idx) = self.tabs.iter().position(|tab| tab.dirty) {
+                    if let Some(idx) = self.next_unsaved_at_quit() {
                         self.active_tab = idx;
                         self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                         self.save_dialog.save_dialog_for_unsaved = true;

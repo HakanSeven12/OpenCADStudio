@@ -505,3 +505,23 @@ fn stretch_frame_projects_elevated_geometry_without_flattening_it() {
     };
     assert_eq!(circle.center, line.end);
 }
+
+#[test]
+fn stretch_fit_spline_uses_only_native_fit_grip_indexes() {
+    let spline = document::entities::Spline::from_fit_points(vec![
+        Vector3::new(0., 6., 0.),
+        Vector3::new(10., 6., 1.),
+        Vector3::new(10., 8., 2.),
+    ]);
+    let EntityType::Spline(s) = stretched(EntityType::Spline(spline), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(
+        s.fit_points,
+        [
+            Vector3::new(0., 6., 0.),
+            Vector3::new(15., 6., 1.),
+            Vector3::new(15., 8., 2.)
+        ]
+    );
+}

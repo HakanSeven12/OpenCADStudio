@@ -513,7 +513,8 @@ pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
         || (needs_frame(kind)
             && matches!(
                 e,
-                EntityType::Polyline3D(_)
+                EntityType::Spline(_)
+                    | EntityType::Polyline3D(_)
                     | EntityType::MLine(_)
                     | EntityType::Face3D(_)
                     | EntityType::Mesh(_)

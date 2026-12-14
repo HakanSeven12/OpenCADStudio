@@ -72,12 +72,16 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             .into_iter()
             .map(DVec3::from_array)
             .collect(),
-        EntityType::Spline(s) if supported(e) => s
-            .control_points
-            .iter()
-            .chain(&s.fit_points)
-            .map(|p| v(*p))
-            .collect(),
+        EntityType::Spline(s) => {
+            // Native bindings index one grip set, even if the DWG also stores
+            // the evaluated control polygon for a fit-point spline.
+            let points = if crate::entities::spline::shows_fit_points(s) {
+                &s.fit_points
+            } else {
+                &s.control_points
+            };
+            points.iter().copied().map(v).collect()
+        }
         // Both extension-line origins, then the dimension line's two ends.
         EntityType::Dimension(d) => {
             let (p1, p2, def, u) = match &**d {
@@ -1079,8 +1083,13 @@ pub fn apply(
             *def = native(line + u * (v(*p2) - line).dot(u));
             d.base_mut().actual_measurement = d.stored_measurement();
         }
-        // Bound points move through the shared STRETCH code.
-        EntityType::Wipeout(_) | EntityType::Spline(_) => {
+        EntityType::Spline(s) => {
+            use crate::entities::{object::GripApply, traits::Grippable};
+            for &index in &binding.indexes {
+                s.apply_grip(index as usize, GripApply::Translate(delta));
+            }
+        }
+        EntityType::Wipeout(_) => {
             let points = control_points(e)?;
             let bound = binding
                 .indexes
@@ -1092,18 +1101,8 @@ pub fn apply(
                     .iter()
                     .any(|p| (p.x - x).abs() <= 1e-9 && (p.y - y).abs() <= 1e-9)
             };
-            match e {
-                EntityType::Wipeout(w) => {
-                    crate::entities::raster_image::stretch_wipeout(w, &in_win, delta);
-                }
-                EntityType::Spline(s) => {
-                    for p in s.control_points.iter_mut().chain(s.fit_points.iter_mut()) {
-                        if in_win(p.x, p.y) {
-                            *p = *p + native(delta);
-                        }
-                    }
-                }
-                _ => unreachable!(),
+            if let EntityType::Wipeout(w) = e {
+                crate::entities::raster_image::stretch_wipeout(w, &in_win, delta);
             }
         }
         _ => return Err("Unsupported Stretch target."),

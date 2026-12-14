@@ -1444,6 +1444,69 @@ fn checked<'a>(
     crate::ui::style::panel_look::number_checked(input, value, field_kind(field), input_style)
 }
 
+#[test]
+fn text_height_keeps_focus_when_a_number_warning_appears_and_clears() {
+    use iced_test::core::{renderer::Headless, shell, widget::operation::focusable, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use iced_test::simulator::{press_key, typewrite};
+
+    let _guard = crate::ui::headless_ui_lock();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        Some("tiny-skia"),
+    ))
+    .expect("headless renderer");
+    let mut dialog = MleaderStyleDialog::default();
+    let mut cache = Cache::default();
+    // Focus once. Type .05, then make and correct a genuine error and
+    // continue typing. Rebuild the dialog field after every edit.
+    for (key, expected) in [
+        (".", "."),
+        ("0", ".0"),
+        ("5", ".05"),
+        (".", ".05."),
+        ("Backspace", ".05"),
+        ("2", ".052"),
+    ] {
+        let row = number_field(
+            "Text height".into(),
+            &dialog.mls_text_height,
+            "text_height",
+            true,
+        );
+        let mut ui = UserInterface::build(row, Size::new(400.0, 40.0), cache, &mut renderer);
+        if dialog.mls_text_height.is_empty() {
+            ui.operate(&renderer, &mut focusable::focus(field_id("text_height")));
+        }
+        let event = if key == "Backspace" {
+            press_key(iced::keyboard::key::Named::Backspace, None)
+        } else {
+            typewrite(key).next().unwrap()
+        };
+        let mut messages = Vec::new();
+        let (_, statuses) = ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[event],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut messages,
+        );
+        assert_eq!(
+            statuses,
+            [iced::event::Status::Captured],
+            "lost {key} after {:?}",
+            dialog.mls_text_height
+        );
+        cache = ui.into_cache();
+        let [Message::MLeader(MLeaderMsg::StyleEdit { field, value })] = messages.as_slice() else {
+            panic!("missing Text height edit");
+        };
+        dialog.set_field(field, value.clone());
+        assert_eq!(dialog.mls_text_height, expected);
+    }
+}
+
 fn choice_row<'a>(
     caption: String,
     options: Vec<Choice>,

@@ -594,6 +594,7 @@ impl OpenCADStudio {
         }
         tab.scene.display_settings.model_lineweight_scale = self.prefs.lineweight_display_scale as f32 / 100.0;
         tab.scene.display_settings.line_smoothing = self.prefs.line_smoothing;
+        tab.scene.display_settings.lineweights_always = self.prefs.lineweights_always;
         tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
         ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;

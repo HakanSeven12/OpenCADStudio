@@ -2819,12 +2819,32 @@ impl OpenCADStudio {
         };
         self.push_undo_snapshot(i, "ATTEDIT");
         for &handle in &handles {
-            if let Some(document::EntityType::Insert(ins)) =
-                self.tabs[i].scene.session.document.get_entity_mut(handle)
-            {
-                if let Some(attr) = ins.attributes.iter_mut().filter(|a| a.tag == tag).nth(nth) {
-                    attr.set_value(val.clone());
+            let doc = &mut self.tabs[i].scene.session.document;
+            // A block-content leader stores the value per definition of its
+            // block (#4926).
+            let leader_target = match doc.get_entity(handle) {
+                Some(document::EntityType::MultiLeader(ml)) => {
+                    crate::entities::multileader::block_content_definitions(doc, ml)
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, d)| d.tag == tag)
+                        .nth(nth)
+                        .map(|(index, d)| (d.common.handle, index))
                 }
+                _ => None,
+            };
+            match doc.get_entity_mut(handle) {
+                Some(document::EntityType::Insert(ins)) => {
+                    if let Some(attr) = ins.attributes.iter_mut().filter(|a| a.tag == tag).nth(nth) {
+                        attr.set_value(val.clone());
+                    }
+                }
+                Some(document::EntityType::MultiLeader(ml)) => {
+                    if let Some((definition, index)) = leader_target {
+                        crate::entities::multileader::set_block_attribute_value(ml, definition, index, &val);
+                    }
+                }
+                _ => {}
             }
         }
         self.invalidate_property_targets(i, &handles);

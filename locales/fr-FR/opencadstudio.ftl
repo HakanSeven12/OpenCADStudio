@@ -7315,6 +7315,19 @@ ui =
     .show-annotation-objects = Afficher les objets d’annotation
     .show-lineweight = Afficher le poids de la ligne
     .smooth-lines = Lissage des lignes
+    .show-lineweights-in-every-drawing = Afficher les épaisseurs de ligne dans tous les dessins
+    .dim-pick-not-measurable = L'objet sélectionné n'est pas une ligne, un arc, un cercle, une polyligne ou une arête.
+    .ws-switching = Changement d'espace de travail
+    .ws-save-current-as = Enregistrer l'actuel sous…
+    .ws-settings = Paramètres de l'espace de travail…
+    .ws-display-label = Afficher le libellé de l'espace de travail
+    .ws-drafting-annotation = Dessin et annotation
+    .ws-3d-basics = Notions de base 3D
+    .ws-built-in-name = Un espace de travail prédéfini porte ce nom.
+    .ws-saved = Espace de travail enregistré :
+    .ws-not-found = Aucun espace de travail nommé
+    .ws-save-prompt = WSSAVE  Enregistrer l'espace de travail sous :
+    .ws-current-prompt = WSCURRENT  Entrez la nouvelle valeur [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Afficher les épaisseurs de ligne
         LWDISPLAY

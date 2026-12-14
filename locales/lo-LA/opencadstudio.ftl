@@ -7316,6 +7316,19 @@ ui =
     .show-annotation-objects = ສະແດງວັດຖຸຄຳອະທິບາຍ
     .show-lineweight = ສະແດງຄວາມໜາເສັ້ນ
     .smooth-lines = ເຮັດໃຫ້ເສັ້ນລຽບ
+    .show-lineweights-in-every-drawing = ສະແດງຄວາມໜາເສັ້ນໃນທຸກແບບແຕ້ມ
+    .dim-pick-not-measurable = ວັດຖຸທີ່ເລືອກບໍ່ແມ່ນເສັ້ນ, ເສັ້ນໂຄ້ງ, ວົງມົນ, ເສັ້ນຫຼາຍທ່ອນ ຫຼື ຂອບ.
+    .ws-switching = ສະຫຼັບພື້ນທີ່ເຮັດວຽກ
+    .ws-save-current-as = ບັນທຶກປັດຈຸບັນເປັນ…
+    .ws-settings = ການຕັ້ງຄ່າພື້ນທີ່ເຮັດວຽກ…
+    .ws-display-label = ສະແດງປ້າຍພື້ນທີ່ເຮັດວຽກ
+    .ws-drafting-annotation = ການຮ່າງ ແລະ ໝາຍເຫດ
+    .ws-3d-basics = ພື້ນຖານ 3D
+    .ws-built-in-name = ພື້ນທີ່ເຮັດວຽກໃນຕົວມີຊື່ນີ້ແລ້ວ.
+    .ws-saved = ບັນທຶກພື້ນທີ່ເຮັດວຽກແລ້ວ:
+    .ws-not-found = ບໍ່ມີພື້ນທີ່ເຮັດວຽກຊື່
+    .ws-save-prompt = WSSAVE  ບັນທຶກພື້ນທີ່ເຮັດວຽກເປັນ:
+    .ws-current-prompt = WSCURRENT  ປ້ອນຄ່າໃໝ່ [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         ສະແດງຄວາມໜາເສັ້ນ
         LWDISPLAY

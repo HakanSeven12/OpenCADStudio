@@ -38,6 +38,7 @@ pub enum StatusPill {
     SelCycle,
     Vp,
     VisualStyle,
+    Workspace,
     CleanScreen,
 }
 
@@ -72,6 +73,7 @@ impl StatusPill {
         StatusPill::SelCycle,
         StatusPill::Vp,
         StatusPill::VisualStyle,
+        StatusPill::Workspace,
         StatusPill::CleanScreen,
     ];
 
@@ -105,6 +107,7 @@ impl StatusPill {
             StatusPill::SelCycle => "selcycle",
             StatusPill::Vp => "vp",
             StatusPill::VisualStyle => "visual_style",
+            StatusPill::Workspace => "workspace",
             StatusPill::CleanScreen => "cleanscreen",
         }
     }
@@ -139,6 +142,7 @@ impl StatusPill {
             StatusPill::SelCycle => "Selection Cycling",
             StatusPill::Vp => "Viewport Count",
             StatusPill::VisualStyle => "Visual Style",
+            StatusPill::Workspace => "Workspace Switching",
             StatusPill::CleanScreen => "Clean Screen",
         }
     }

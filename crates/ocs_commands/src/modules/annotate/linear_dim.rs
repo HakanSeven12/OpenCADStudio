@@ -353,7 +353,7 @@ impl CadCommand for LinearDimensionCommand {
             return CmdResult::NeedPoint;
         };
         let Some((first, second)) = dimension_source_points(&entity, point) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportMessage(crate::t!("Object selected is not a line, arc, circle, polyline or edge.").into_owned());
         };
         if first.distance_squared(second) <= 1e-24 {
             return CmdResult::NeedPoint;

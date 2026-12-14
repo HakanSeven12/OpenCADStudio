@@ -473,7 +473,13 @@ pub fn number_checked<'a, M: Clone + 'a>(
     kind: crate::entities::entry::EntryKind,
     style: fn(&Theme, text_input::Status) -> text_input::Style,
 ) -> Element<'a, M> {
-    match number_error(value, kind) {
+    // A sign or decimal point alone is a normal start to a number.
+    // Commit still runs the full reader, including for incomplete text.
+    let error = match value.trim() {
+        "+" | "-" | "." | "+." | "-." => None,
+        _ => number_error(value, kind),
+    };
+    match error {
         Some(reason) => {
             let red = move |theme: &Theme, status: text_input::Status| {
                 let look = style(theme, status);
@@ -488,7 +494,12 @@ pub fn number_checked<'a, M: Clone + 'a>(
             };
             tooltip(input.style(red), tip_box(reason), tooltip::Position::Bottom).into()
         }
-        None => input.style(style).into(),
+        // Keep the input at the same place in iced's widget tree. Adding
+        // or removing the tooltip around a focused input resets its state
+        // and sends the rest of the keystrokes to the command line.
+        None => tooltip(input.style(style), Space::new(), tooltip::Position::Bottom)
+            .padding(0)
+            .into(),
     }
 }
 

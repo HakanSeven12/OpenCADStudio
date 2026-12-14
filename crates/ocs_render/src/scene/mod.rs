@@ -3915,6 +3915,9 @@ pub struct DisplaySettings {
     /// LINESMOOTHING: soft line edges; off draws them with sharp pixels (a
     /// uniform toggle, no retessellate).
     pub line_smoothing: bool,
+    /// The Options override that shows lineweights in every drawing,
+    /// whatever its own `$LWDISPLAY` says (#4932).
+    pub lineweights_always: bool,
     /// Dense model-space cluster half-span used for viewport recovery.
     pub local_extent_max: f32,
     /// Dense model-space cluster median used for viewport recovery.
@@ -3939,6 +3942,14 @@ pub struct DisplaySettings {
     pub edge_smooth: f32,
 }
 
+impl Scene {
+    /// Whether lines are drawn at their lineweights on screen: the
+    /// drawing's `$LWDISPLAY`, or the Options override for every drawing.
+    pub fn lineweights_shown(&self) -> bool {
+        self.display_settings.lineweights_always || self.session.lineweights_on_screen()
+    }
+}
+
 impl DisplaySettings {
     fn new() -> Self {
         Self {
@@ -3951,6 +3962,7 @@ impl DisplaySettings {
             transparency_display: true,
             model_lineweight_scale: 1.0,
             line_smoothing: true,
+            lineweights_always: false,
             local_extent_max: 1e9,
             local_center: [0.0, 0.0],
             annotation_scale: 1.0,
@@ -12496,7 +12508,7 @@ impl Scene {
             eye,
             bounds,
             radius_px,
-            self.session.document.header.lineweight_display,
+            self.lineweights_shown(),
             false,
             None,
         )
@@ -12518,7 +12530,7 @@ impl Scene {
             eye,
             bounds,
             radius_px,
-            self.session.document.header.lineweight_display,
+            self.lineweights_shown(),
             true,
             None,
         )

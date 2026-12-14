@@ -7314,6 +7314,19 @@ ui =
     .show-annotation-objects = 주석 객체 표시
     .show-lineweight = 선가중치 표시
     .smooth-lines = 선 부드럽게 표시
+    .show-lineweights-in-every-drawing = 모든 도면에서 선 가중치 표시
+    .dim-pick-not-measurable = 선택한 객체가 선, 호, 원, 폴리선 또는 모서리가 아닙니다.
+    .ws-switching = 작업공간 전환
+    .ws-save-current-as = 현재 작업공간을 다른 이름으로 저장…
+    .ws-settings = 작업공간 설정…
+    .ws-display-label = 작업공간 레이블 표시
+    .ws-drafting-annotation = 제도 및 주석
+    .ws-3d-basics = 3D 기본 사항
+    .ws-built-in-name = 기본 제공 작업공간에 그 이름이 있습니다.
+    .ws-saved = 작업공간을 저장했습니다:
+    .ws-not-found = 다음 이름의 작업공간이 없습니다:
+    .ws-save-prompt = WSSAVE  작업공간을 다른 이름으로 저장:
+    .ws-current-prompt = WSCURRENT  새 값 입력 [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         선가중치 표시
         LWDISPLAY

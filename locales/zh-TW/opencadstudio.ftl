@@ -7310,6 +7310,19 @@ ui =
     .show-annotation-objects = 顯示註解物件
     .show-lineweight = 顯示線寬
     .smooth-lines = 線條平滑
+    .show-lineweights-in-every-drawing = 在所有圖面中顯示線寬
+    .dim-pick-not-measurable = 所選物件不是線、弧、圓、聚合線或邊。
+    .ws-switching = 切換工作區
+    .ws-save-current-as = 將目前工作區另存為…
+    .ws-settings = 工作區設定…
+    .ws-display-label = 顯示工作區標籤
+    .ws-drafting-annotation = 製圖與註解
+    .ws-3d-basics = 3D 基礎
+    .ws-built-in-name = 內建工作區已使用該名稱。
+    .ws-saved = 已儲存工作區：
+    .ws-not-found = 沒有名為以下的工作區：
+    .ws-save-prompt = WSSAVE  將工作區另存為：
+    .ws-current-prompt = WSCURRENT  輸入新值 [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         顯示線寬
         LWDISPLAY

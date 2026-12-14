@@ -6741,7 +6741,7 @@ impl Scene {
             width: full.width.max(1.0),
             height: full.height.max(1.0),
         };
-        let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.session.lineweights_on_screen());
+        let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.lineweights_shown());
         uniforms.pixel_scale[0] = device_scale();
         if self.session.current_layout == "Model" {
             uniforms.lineweight_scale = -self.display_settings.model_lineweight_scale;

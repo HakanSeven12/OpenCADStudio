@@ -380,6 +380,7 @@ pub struct Pipeline {
     /// The highlight is a halo (SELECTIONEFFECT 1), not the objects drawn
     /// in its colour; set by `upload_halo`.
     halo_glow: std::sync::atomic::AtomicBool,
+    halo_tiles_pipeline: wgpu::RenderPipeline,
     halo_rows_pipeline: wgpu::RenderPipeline,
     halo_bake_pipeline: wgpu::RenderPipeline,
     blit_bind_group_layout: wgpu::BindGroupLayout,
@@ -4726,8 +4727,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 hidden_line || !mesh_wireframe,
                 Some(&targets.mask),
             );
+        }
+        if let Some(targets) = wire_highlight.filter(|t| self.wire_highlight_dirty && t.glow) {
             let passes = [
-                ("halo_rows.render_pass", &targets.rows, &self.halo_rows_pipeline, &targets.mask_input),
+                ("halo_tiles.render_pass", &targets.tiles, &self.halo_tiles_pipeline, &targets.mask_input),
+                ("halo_rows.render_pass", &targets.rows, &self.halo_rows_pipeline, &targets.tile_input),
                 ("halo_bake.render_pass", &targets.halo, &self.halo_bake_pipeline, &targets.rows_input),
             ];
             for (label, view, pipeline, input) in passes {
@@ -5142,7 +5146,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             } else {
                 resolve_tex.create_view(&wgpu::TextureViewDescriptor::default())
             };
-            self.blit_bind_group = self.resolve_blit_bind_group(device, &resolve_view);
+            self.blit_bind_group = self.resolve_blit_bind_group(device, &resolve_view, &self.blit_sampler);
             self.resolve_view = resolve_view;
             self.alloc_size = alloc;
         }
@@ -5154,6 +5158,12 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         separate: bool,
         dirty: bool,
     ) {
+        let glow = self.halo_glow.load(std::sync::atomic::Ordering::Relaxed);
+        // Switching effects changes both the mask (solid faces) and which
+        // intermediate textures are needed, even with an unchanged selection.
+        if self.wire_highlight_target.as_ref().is_some_and(|t| t.glow != glow) {
+            self.wire_highlight_target = None;
+        }
         self.wire_highlight_dirty = separate && dirty;
         if !separate {
             self.wire_highlight_target = None;
@@ -5163,11 +5173,18 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     .create_view(&wgpu::TextureViewDescriptor::default())
             };
             let mask = view(self.alloc_size, self.surface_format);
-            let rows = view(self.alloc_size, HALO_FORMAT);
-            let halo = view(self.alloc_size, HALO_FORMAT);
+            // Recolouring reads only the mask. Keep a valid binding for
+            // the composite without allocating full-size halo textures.
+            let size = if glow { self.alloc_size } else { Size::new(1, 1) };
+            let tiles = view(Size::new(size.width.div_ceil(16), size.height.div_ceil(16)), HALO_FORMAT);
+            let rows = view(size, HALO_FORMAT);
+            let halo = view(size, HALO_FORMAT);
             self.wire_highlight_target = Some(HaloTargets {
-                mask_input: self.resolve_blit_bind_group(device, &mask),
-                rows_input: self.resolve_blit_bind_group(device, &rows),
+                glow,
+                mask_input: self.resolve_blit_bind_group(device, &mask, &self.halo_sampler),
+                tile_input: self.glow_bind_group(device, &mask, &tiles),
+                rows_input: self.glow_bind_group(device, &rows, &tiles),
+                tiles,
                 glow_input: self.glow_bind_group(device, &halo, &mask),
                 mask,
                 rows,
@@ -5215,6 +5232,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         &self,
         device: &wgpu::Device,
         view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("blit.bind_group"),
@@ -5226,7 +5244,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.blit_sampler),
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -5596,7 +5614,7 @@ impl Pipeline {
             + counter.texture(self.msaa_view.texture())
             + counter.texture(self.resolve_view.texture())
             + self.wire_highlight_target.as_ref().map_or(0, |targets| {
-                [&targets.mask, &targets.rows, &targets.halo]
+                [&targets.mask, &targets.tiles, &targets.rows, &targets.halo]
                     .into_iter()
                     .map(|view| counter.texture(view.texture()))
                     .sum::<u64>()
@@ -6066,6 +6084,9 @@ const HALO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// nearest highlight per row (`rows`) and the halo itself (`halo`). Each
 /// `_input` bind group lets the next pass read its texture; `glow_input` gives the composite the halo and the mask.
 struct HaloTargets {
+    glow: bool,
+    tiles: wgpu::TextureView,
+    tile_input: wgpu::BindGroup,
     mask: wgpu::TextureView,
     rows: wgpu::TextureView,
     halo: wgpu::TextureView,

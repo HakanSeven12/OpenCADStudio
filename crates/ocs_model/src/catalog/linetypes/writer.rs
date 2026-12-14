@@ -519,7 +519,7 @@ mod tests {
             }
         }
         let authored = parse_complex(LIN_SOURCE).len();
-        assert_eq!(authored, 12, "the catalog's complex linetypes");
+        assert_eq!(authored, 19, "the catalog's complex linetypes, the survey ones included");
         assert!(complex >= authored, "{complex} complex elements");
     }
 

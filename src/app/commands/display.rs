@@ -2083,41 +2083,200 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_landxmlimport_args,
 });
 
-/// ── WSCURRENT — the workspace: Classic (menu bar and toolbars, no
-/// ribbon) or Ribbon. Classic shows the Draw, Modify, Layers and
+/// The built-in workspaces (#4930): each one's name, whether it is the
+/// Toolbar layout, and the ribbon tabs it hides of [`WORKSPACE_TABS`].
+pub(in crate::app) const BUILT_IN_WORKSPACES: &[(&str, bool, &[&str])] = &[
+    ("Drafting & Annotation", false, &["model", "mesh", "surface"]),
+    ("3D Basics", false, &["annotate", "layout", "parametric", "mesh", "surface"]),
+    ("3D Modeling", false, &[]),
+    ("Classic", true, &[]),
+];
+
+/// The ribbon tabs a built-in workspace decides. The others (Civil, a
+/// plugin's tabs) keep what the user chose.
+const WORKSPACE_TABS: &[&str] = &[
+    "draw",
+    "annotate",
+    "insert",
+    "layout",
+    "manage",
+    "mesh",
+    "model",
+    "parametric",
+    "surface",
+    "view",
+];
+
+/// A name as typed, for matching: letters and digits only, upper case
+/// ("3dmodeling" names "3D Modeling").
+fn workspace_key(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+impl OpenCADStudio {
+    /// Every workspace offered: the built-in ones, then the saved ones.
+    pub(in crate::app) fn workspace_names(&self) -> Vec<String> {
+        BUILT_IN_WORKSPACES
+            .iter()
+            .map(|(name, ..)| (*name).to_owned())
+            .chain(self.prefs.saved_workspaces.iter().map(|w| w.name.clone()))
+            .collect()
+    }
+
+    /// What the status bar's workspace menu shows.
+    pub(in crate::app) fn workspace_menu(&self) -> crate::ui::popup::workspace_popup::WorkspaceMenu {
+        crate::ui::popup::workspace_popup::WorkspaceMenu {
+            current: self.prefs.workspace.clone(),
+            names: self.workspace_names(),
+            show_label: self.prefs.workspace_label,
+        }
+    }
+
+    /// The workspace a typed name stands for: the one it names, else the
+    /// only one it starts.
+    fn find_workspace(&self, typed: &str) -> Option<String> {
+        let key = workspace_key(typed);
+        if key.is_empty() {
+            return None;
+        }
+        let names = self.workspace_names();
+        if let Some(name) = names.iter().find(|name| workspace_key(name) == key) {
+            return Some(name.clone());
+        }
+        let mut starts = names.iter().filter(|name| workspace_key(name).starts_with(&key));
+        match (starts.next(), starts.next()) {
+            (Some(name), None) => Some(name.clone()),
+            _ => None,
+        }
+    }
+
+    /// Make `name` the current workspace: its layout and its ribbon tabs.
+    pub(in crate::app) fn set_workspace(&mut self, name: &str) {
+        let mut layout = self.ribbon.layout().clone();
+        let toolbar = if let Some((_, toolbar, hidden)) =
+            BUILT_IN_WORKSPACES.iter().find(|(n, ..)| *n == name)
+        {
+            for tab in WORKSPACE_TABS {
+                if hidden.contains(tab) {
+                    layout.hidden_tabs.insert((*tab).to_owned());
+                } else {
+                    layout.hidden_tabs.remove(*tab);
+                }
+            }
+            *toolbar
+        } else if let Some(saved) = self.prefs.saved_workspaces.iter().find(|w| w.name == name) {
+            layout.hidden_tabs = saved.hidden_tabs.clone();
+            layout.hidden_panels = saved.hidden_panels.clone();
+            saved.toolbar
+        } else {
+            return;
+        };
+        self.ribbon.set_layout(layout);
+        self.set_interface_layout(toolbar);
+        self.prefs.workspace = name.to_owned();
+        self.save_config();
+    }
+
+    /// WSSAVE: keep the current layout and ribbon tabs under `name`.
+    fn save_workspace(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        if BUILT_IN_WORKSPACES
+            .iter()
+            .any(|(n, ..)| workspace_key(n) == workspace_key(name))
+        {
+            self.command_line
+                .push_error(crate::t!("A built-in workspace has that name.").as_ref());
+            return;
+        }
+        let layout = self.ribbon.layout();
+        let saved = ocs_prefs::settings::SavedWorkspace {
+            name: name.to_owned(),
+            toolbar: self.prefs.ribbon_closed,
+            hidden_tabs: layout.hidden_tabs.clone(),
+            hidden_panels: layout.hidden_panels.clone(),
+        };
+        let workspaces = &mut self.prefs.saved_workspaces;
+        match workspaces
+            .iter_mut()
+            .find(|w| workspace_key(&w.name) == workspace_key(name))
+        {
+            Some(existing) => *existing = saved,
+            None => workspaces.push(saved),
+        }
+        self.prefs.workspace = name.to_owned();
+        self.save_config();
+        self.command_line
+            .push_output(&format!("{} {name}", crate::t!("Workspace saved:")));
+    }
+}
+
+/// ── WSCURRENT — the workspace: a built-in one (Drafting & Annotation,
+/// 3D Basics, 3D Modeling, Classic) or one saved with WSSAVE. Ribbon keeps
+/// the ribbon tabs as they are. Classic shows the Draw, Modify, Layers and
 /// Properties toolbars when no toolbar is shown yet.
 fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let value = cmd
-        .trim_start_matches("WSCURRENT")
-        .trim()
-        .to_ascii_uppercase();
-    match value.as_str() {
-        // The Toolbar and Ribbon layouts of Interface Settings.
-        "CLASSIC" | "C" => app.set_interface_layout(true),
-        "RIBBON" | "R" => app.set_interface_layout(false),
-        _ => {
-            let current = if app.prefs.ribbon_closed {
-                "Classic"
-            } else {
-                "Ribbon"
-            };
-            app.command_line.push_output(&crate::tr!(
-                "toolbar",
-                "workspace",
-                current = current
-            ));
+    let value = command_text.trim_start_matches("WSCURRENT").trim();
+    if value.is_empty() {
+        let current = if !app.prefs.workspace.is_empty() {
+            app.prefs.workspace.clone()
+        } else if app.prefs.ribbon_closed {
+            "Classic".to_owned()
+        } else {
+            "Ribbon".to_owned()
+        };
+        app.command_line.push_output(&crate::tr!(
+            "toolbar",
+            "workspace",
+            current = current
+        ));
+    } else if let Some(name) = app.find_workspace(value) {
+        app.set_workspace(&name);
+    } else if matches!(value.to_ascii_uppercase().as_str(), "RIBBON" | "R") {
+        // The Ribbon layout of Interface Settings, the tabs as they are.
+        app.set_interface_layout(false);
+        if app.prefs.workspace == "Classic" {
+            app.prefs.workspace.clear();
         }
+    } else {
+        app.command_line
+            .push_error(&format!("{} {value}", crate::t!("No workspace is named")));
     }
     Some(Task::none())
 }
+
+/// ── WSSAVE — save the current layout and ribbon tabs as a workspace.
+fn start_wssave_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let name = command_text.trim_start_matches("WSSAVE").trim().to_owned();
+    app.save_workspace(&name);
+    Some(Task::none())
+}
+
+fn start_wssave(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::command::FreeTextValuePromptCommand::new("WSSAVE", "WSSAVE  Save workspace as:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(&["WSSAVE"], start_wssave));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WSSAVE ",
+    start: start_wssave_args,
+});
 
 /// Bare WSCURRENT names the current workspace and asks for a new one.
 fn start_wscurrent(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let _ = start_wscurrent_args(app, command_text, i);
     let c = crate::command::FreeTextValuePromptCommand::new(
         "WSCURRENT",
-        "WSCURRENT  Enter new value [Classic/Ribbon]:",
+        "WSCURRENT  Enter new value [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:",
     );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));

@@ -256,6 +256,17 @@ pub const DEFAULT_GRIP_OBJECT_LIMIT: i32 = 100;
 /// constant alongside the application's `apply_grip_budget` as `ui_grip_budget`.
 pub const MAX_SELECTED_GRIPS: usize = 4096;
 
+/// A workspace saved with WSSAVE: the layout (Toolbar or Ribbon) and the
+/// ribbon tabs and panels it hides.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedWorkspace {
+    pub name: String,
+    pub toolbar: bool,
+    pub hidden_tabs: std::collections::BTreeSet<String>,
+    pub hidden_panels: std::collections::BTreeSet<String>,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserSettings {
@@ -334,6 +345,12 @@ pub struct UserSettings {
     pub status_bar_hidden: bool,
     /// RIBBONCLOSE hid the ribbon; RIBBON brings it back.
     pub ribbon_closed: bool,
+    /// The workspace WSCURRENT last set; empty before any (#4930).
+    pub workspace: String,
+    /// The workspaces saved with WSSAVE.
+    pub saved_workspaces: Vec<SavedWorkspace>,
+    /// The status bar names the current workspace beside its button.
+    pub workspace_label: bool,
     /// COMMANDLINEHIDE (Ctrl+9) hid the command line; COMMANDLINE shows it.
     pub command_line_hidden: bool,
     /// The Layer Manager's column order; a hidden column is led by `-`.
@@ -607,6 +624,10 @@ pub struct UserSettings {
     /// LINESMOOTHING: lines drawn with soft edges; off draws them with sharp
     /// pixels, a thin line exactly one pixel wide.
     pub line_smoothing: bool,
+    /// Show lineweights in every drawing, whatever its own `$LWDISPLAY`
+    /// says. Off leaves it to each drawing (#4932).
+    #[serde(default)]
+    pub lineweights_always: bool,
     /// Isometric drafting changes the grid and crosshair to the active axis
     /// pair. Session-only: a persisted On turned every drawing's crosshair
     /// into the isoplane pair (one vertical, one diagonal line) on every
@@ -1045,6 +1066,9 @@ impl Default for UserSettings {
         Self {
             block_editor: BlockEditorPreferences::default(),
             spacemouse: crate::input::spacemouse::Preferences::default(),
+            workspace: String::new(),
+            saved_workspaces: Vec::new(),
+            workspace_label: false,
             dyn_input: true,
             dyn_mode: 3,
             dyn_pointer_cartesian: false,
@@ -1200,6 +1224,7 @@ impl Default for UserSettings {
             command_text_color: None,
             lineweight_display_scale: 100,
             line_smoothing: true,
+            lineweights_always: false,
             isometric_drafting: false,
             iso_plane: IsoPlane::Left,
             snap_angle_deg: 0.0,

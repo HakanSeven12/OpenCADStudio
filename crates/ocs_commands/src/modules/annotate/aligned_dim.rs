@@ -241,7 +241,7 @@ impl CadCommand for AlignedDimensionCommand {
             return CmdResult::NeedPoint;
         };
         let Some((p1, p2)) = super::linear_dim::dimension_source_points(&entity, point) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportMessage(crate::t!("Object selected is not a line, arc, circle, polyline or edge.").into_owned());
         };
         if p1.distance_squared(p2) <= 1e-24 {
             return CmdResult::NeedPoint;

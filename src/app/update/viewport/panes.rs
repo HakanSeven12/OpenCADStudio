@@ -140,7 +140,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            self.tabs[i].scene.session.document.header.lineweight_display,
+            self.tabs[i].scene.lineweights_shown(),
             pick_aperture,
             &self.tabs[i].scene.draw_depth_map(),
         )
@@ -278,7 +278,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            scene.session.document.header.lineweight_display,
+            scene.lineweights_shown(),
             aperture,
             &scene.draw_depth_map(),
         )

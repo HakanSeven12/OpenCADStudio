@@ -7353,6 +7353,19 @@ ui =
     .show-annotation-objects = Feliratozási objektumok megjelenítése
     .show-lineweight = Vonalvastagság mutatása
     .smooth-lines = Vonalsimítás
+    .show-lineweights-in-every-drawing = Vonalvastagságok megjelenítése minden rajzban
+    .dim-pick-not-measurable = A kijelölt objektum nem vonal, ív, kör, vonallánc vagy él.
+    .ws-switching = Munkaterület váltása
+    .ws-save-current-as = Jelenlegi mentése másként…
+    .ws-settings = Munkaterület-beállítások…
+    .ws-display-label = Munkaterület címkéjének megjelenítése
+    .ws-drafting-annotation = Rajzolás és feliratozás
+    .ws-3d-basics = 3D alapok
+    .ws-built-in-name = Egy beépített munkaterületnek ez a neve.
+    .ws-saved = Munkaterület mentve:
+    .ws-not-found = Nincs ilyen nevű munkaterület:
+    .ws-save-prompt = WSSAVE  Munkaterület mentése másként:
+    .ws-current-prompt = WSCURRENT  Adja meg az új értéket [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Vonalvastagság megjelenítése
         LWDISPLAY

@@ -7313,6 +7313,19 @@ ui =
     .show-annotation-objects = Annotatieobjecten tonen
     .show-lineweight = Lijndiktes tonen
     .smooth-lines = Lijnen vloeiend weergeven
+    .show-lineweights-in-every-drawing = Lijndiktes in elke tekening tonen
+    .dim-pick-not-measurable = Het geselecteerde object is geen lijn, boog, cirkel, polylijn of rand.
+    .ws-switching = Werkruimte wisselen
+    .ws-save-current-as = Huidige opslaan als…
+    .ws-settings = Werkruimte-instellingen…
+    .ws-display-label = Werkruimtelabel weergeven
+    .ws-drafting-annotation = Tekenen en annoteren
+    .ws-3d-basics = 3D-basis
+    .ws-built-in-name = Een ingebouwde werkruimte heeft die naam.
+    .ws-saved = Werkruimte opgeslagen:
+    .ws-not-found = Geen werkruimte heet
+    .ws-save-prompt = WSSAVE  Werkruimte opslaan als:
+    .ws-current-prompt = WSCURRENT  Nieuwe waarde invoeren [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Lijndikte weergeven
         LWDISPLAY

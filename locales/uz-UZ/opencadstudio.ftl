@@ -7316,6 +7316,19 @@ ui =
     .show-annotation-objects = Annotatsiya obyektlarini körsatiş
     .show-lineweight = Çiziq qalinligini körsatiş
     .smooth-lines = Chiziqlarni silliqlash
+    .show-lineweights-in-every-drawing = Chiziq qalinligini barcha chizmalarda ko‘rsatish
+    .dim-pick-not-measurable = Tanlangan obyekt chiziq, yoy, aylana, polichiziq yoki qirra emas.
+    .ws-switching = Ish maydonini almashtirish
+    .ws-save-current-as = Joriyni boshqa nomda saqlash…
+    .ws-settings = Ish maydoni sozlamalari…
+    .ws-display-label = Ish maydoni nomini ko‘rsatish
+    .ws-drafting-annotation = Chizish va izohlash
+    .ws-3d-basics = 3D asoslari
+    .ws-built-in-name = Bu nom o‘rnatilgan ish maydoniga tegishli.
+    .ws-saved = Ish maydoni saqlandi:
+    .ws-not-found = Bunday nomli ish maydoni yo‘q:
+    .ws-save-prompt = WSSAVE  Ish maydonini boshqa nomda saqlash:
+    .ws-current-prompt = WSCURRENT  Yangi qiymatni kiriting [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Çiziq qalinligini körsatiş
         LWDISPLAY

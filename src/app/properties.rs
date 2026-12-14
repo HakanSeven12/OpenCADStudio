@@ -584,6 +584,39 @@ impl OpenCADStudio {
             }
         }
 
+        // A block-content leader lists its block's attribute values as a
+        // block reference does, under the block's name (#4926).
+        if let document::EntityType::MultiLeader(ml) = entity {
+            let doc = &self.tabs[i].scene.session.document;
+            let definitions = crate::entities::multileader::block_content_definitions(doc, ml);
+            let mut props: Vec<crate::scene::model::object::Property> = Vec::new();
+            for (index, definition) in definitions.iter().enumerate() {
+                if definition.flags.constant {
+                    continue;
+                }
+                let nth = definitions[..index].iter().filter(|d| d.tag == definition.tag).count();
+                props.push(crate::scene::model::object::Property {
+                    label: definition.tag.clone(),
+                    field: "attr",
+                    value: crate::scene::model::object::PropValue::AttrText {
+                        tag: definition.tag.clone(),
+                        nth,
+                        value: crate::entities::multileader::block_attribute_value(ml, definition, index),
+                    },
+                });
+            }
+            let block = ml
+                .block_content_handle
+                .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
+                .map(|r| r.name.clone());
+            if let (false, Some(block)) = (props.is_empty(), block) {
+                sections.push(crate::scene::model::object::PropSection {
+                    title: format!("Block:{block}"),
+                    props,
+                });
+            }
+        }
+
         // Turn the MLEADER handle-backed rows (multileader style, text
         // style, arrowhead block, leader linetype) into editable name
         // pickers. The current handle resolves to a display name; the

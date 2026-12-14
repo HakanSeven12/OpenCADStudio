@@ -347,7 +347,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                self.tabs[i].scene.session.document.header.lineweight_display,
+                self.tabs[i].scene.lineweights_shown(),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
@@ -565,7 +565,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                self.tabs[i].scene.session.document.header.lineweight_display,
+                self.tabs[i].scene.lineweights_shown(),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
@@ -601,7 +601,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                self.tabs[i].scene.session.document.header.lineweight_display,
+                self.tabs[i].scene.lineweights_shown(),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
@@ -1563,7 +1563,7 @@ impl OpenCADStudio {
                     view_rot2,
                     eye2,
                     bounds,
-                    self.tabs[i].scene.session.document.header.lineweight_display,
+                    self.tabs[i].scene.lineweights_shown(),
                     pick_aperture,
                     &self.tabs[i].scene.draw_depth_map(),
                 )
@@ -1681,8 +1681,17 @@ impl OpenCADStudio {
                         // A dimension pick measures the part of the object
                         // under the cursor: a snap that pulled the point onto
                         // a polyline corner would make the two segments there
-                        // a tie, and the first one won (#4672).
-                        self.cursor_model_point(i, &edit_cam, p, bounds)
+                        // a tie, and the first one won (#4672). On a solid,
+                        // body or surface the point is on its surface, where
+                        // the edge under the cursor is nearest (#4929).
+                        self.tabs[i]
+                            .scene
+                            .session
+                            .document
+                            .get_entity(handle)
+                            .filter(|e| crate::scene::sub_select::is_brep_entity(e))
+                            .and_then(|_| self.solid_pick_point(i, handle, &edit_cam, p, bounds, view_rot2, eye2))
+                            .unwrap_or_else(|| self.cursor_model_point(i, &edit_cam, p, bounds))
                     } else {
                         pick_wcs
                     };
@@ -1748,9 +1757,22 @@ impl OpenCADStudio {
                         .as_ref()
                         .map(|c| c.pick_injection().is_some_and(|c| c.inject_before_entity_pick()))
                         .unwrap_or(false);
+                    // A dimension pick on a solid, body or surface measures
+                    // the edge under the cursor (#4929).
+                    let edge_line = if nested.is_none()
+                        && self.tabs[i]
+                            .active_cmd
+                            .as_ref()
+                            .is_some_and(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
+                    {
+                        self.tabs[i].scene.picked_edge_line(handle, entity_pick_point)
+                    } else {
+                        None
+                    };
                     if inject_first {
                         if let Some(entity) = nested
                             .map(|(entity, _)| entity)
+                            .or(edge_line)
                             .or_else(|| self.tabs[i].scene.session.document.get_entity(handle).cloned())
                         {
                             let tab = &mut self.tabs[i];
@@ -2462,7 +2484,7 @@ properties={:.1}ms picked={}",
                                 view_rot,
                                 eye,
                                 bounds,
-                                self.tabs[i].scene.session.document.header.lineweight_display,
+                                self.tabs[i].scene.lineweights_shown(),
                                 pick_aperture,
                             )
                             .into_iter()
@@ -2822,7 +2844,7 @@ properties={:.1}ms picked={}",
                     view_rot,
                     eye,
                     bounds,
-                    self.tabs[i].scene.session.document.header.lineweight_display,
+                    self.tabs[i].scene.lineweights_shown(),
                     crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                     &self.tabs[i].scene.draw_depth_map(),
                 )

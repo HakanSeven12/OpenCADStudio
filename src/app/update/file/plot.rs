@@ -480,7 +480,9 @@ pub(crate) fn plot_scene_content(
                         }));
                 }
                 plot_owner_aci(scene, &mut wire);
-                wire.resample_plot_curve();
+                // Paper-space and Model-layout wires keep the relative
+                // tolerance: the plot scale is not known here.
+                wire.resample_plot_curve(None);
                 crate::output::pdf_export::PlotWire { wire, draw_depth }
             })
             .collect::<Vec<_>>()
@@ -948,6 +950,39 @@ pub(crate) fn plot_entity_layers(
 
 
 impl OpenCADStudio {
+    /// Paper-space units per selected page unit. Layouts use physical units,
+    /// so a model's scale list (e.g. 1000 for metres) must stay out of this.
+    fn layout_scale_denominator(&self, ps: &document::objects::PlotSettings) -> f64 {
+        use crate::io::paper_catalog::PaperUnits;
+        use document::objects::{PlotType, ScaledType};
+
+        let units = self.plot_ui.plot_dialog.paper_units;
+        let mut mm_per_unit = 1.0;
+        if ps.plot_type == PlotType::Layout {
+            // Keep an existing sheet's scale across changes of medium (#3131).
+            // A fitted plot's computed ratio says nothing about paper space.
+            let ratio = ps.scale_numerator / ps.scale_denominator;
+            if ps.flags.use_standard_scale {
+                if ps.scale_type == ScaledType::OneToOne {
+                    mm_per_unit = plot_paper_unit_mm(ps.paper_units);
+                }
+            } else if ratio.is_finite() && ratio > 1e-12 {
+                mm_per_unit = ratio * plot_paper_unit_mm(ps.paper_units);
+            }
+        }
+
+        // New layouts start at 1 mm per unit. Older versions also wrote that
+        // value for 1:1 inch sheets (1 in = 25.4 units). On applying Inches,
+        // use the drawing's paper unit for those cases, preserving custom ratios.
+        if units == PaperUnits::Inches
+            && (ps.plot_type != PlotType::Layout || ps.scale_type == ScaledType::OneToOne)
+            && (mm_per_unit - 1.0).abs() < 1e-9
+        {
+            mm_per_unit = self.tabs[self.active_tab].scene.scale_family_unit_mm();
+        }
+        units.to_mm(1.0) / mm_per_unit
+    }
+
     /// The plot scale as `paper : drawing` in the dialog's page-setup unit,
     /// with the standard code it names when it names one. The dialog's
     /// factor is per the drawing's scale-family unit (inches for an imperial
@@ -1029,7 +1064,11 @@ impl OpenCADStudio {
 
     /// Spell the picked scale in the custom fields.
     pub(in crate::app) fn refresh_custom_scale_fields(&mut self) {
-        let ((paper, drawing), _) = self.dialog_plot_scale_ratio();
+        let (paper, drawing) = if self.plot_ui.plot_dialog.area == "Layout" {
+            (1.0, self.layout_scale_denominator(&self.dialog_base_settings()))
+        } else {
+            self.dialog_plot_scale_ratio().0
+        };
         let d = &mut self.plot_ui.plot_dialog;
         d.custom_scale_paper = trim_decimals(&format!("{paper:.6}"));
         d.custom_scale_drawing = trim_decimals(&format!("{drawing:.6}"));
@@ -1158,21 +1197,7 @@ impl OpenCADStudio {
         };
         ps.rotation = plot_dialog_rotation(d, natural);
         let layout_area = d.area == "Layout";
-        // Millimetres one paper-space unit spans in a stored layout plot: a
-        // layout drawn in inches stays in inches when the sheet changes. Any
-        // other plot's scale says nothing about paper space (millimetres).
-        let layout_unit_mm = {
-            let ratio = ps.scale_numerator / ps.scale_denominator;
-            if ps.plot_type == PlotType::Layout
-                && !ps.flags.use_standard_scale
-                && ratio.is_finite()
-                && ratio > 1e-12
-            {
-                ratio * plot_paper_unit_mm(ps.paper_units)
-            } else {
-                1.0
-            }
-        };
+        let layout_scale = layout_area.then(|| self.layout_scale_denominator(&ps));
         ps.plot_type = match d.area.as_str() {
             "Window" => PlotType::Window,
             "Layout" => PlotType::Layout,
@@ -1197,18 +1222,7 @@ impl OpenCADStudio {
             crate::io::paper_catalog::PaperUnits::Inches => PlotPaperUnits::Inches,
             crate::io::paper_catalog::PaperUnits::Millimeters => PlotPaperUnits::Millimeters,
         };
-        if layout_area {
-            // Paper layouts use physical paper-space coordinates, independently
-            // of INSUNITS and the model's scale family, and keep the unit the
-            // layout is drawn in: a metric layout counts 1 mm per unit (on an
-            // inch plotter, 1 inch is 25.4 such units), an inch layout 1 inch
-            // per unit. Using dialog_plot_scale_ratio() here incorrectly
-            // brings the model unit conversion (1000 for metres) into the
-            // paper sheet: A3 then appears as 0.420 x 0.297 instead of 420 x
-            // 297. Resetting an inch layout to millimetres drew ARCH D 914
-            // units wide (#3131).
-            let page_unit_mm = plot_paper_unit_mm(ps.paper_units);
-            let denominator = page_unit_mm / layout_unit_mm;
+        if let Some(denominator) = layout_scale {
             ps.scale_type = ScaledType::OneToOne;
             ps.flags.use_standard_scale = false;
             ps.scale_numerator = 1.0;
@@ -1308,13 +1322,21 @@ impl OpenCADStudio {
 
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_geometry_no_blocks();
-        self.command_line.push_info(
-            crate::tf!(
-                "Page setup: {w:.1}×{h:.1} mm  area={plot_area}  \
-                 center={center}  rot={rotation}°"
-            )
-            .as_ref(),
+        // Reopening Plot on the same layout reuses the dialog. Base further
+        // edits on the scale just applied, including a change of plot area.
+        self.plot_ui.plot_setup_template = Some(ps);
+        let summary = crate::tf!(
+            "Page setup: {w:.1}×{h:.1} mm  area={plot_area}  \
+             center={center}  rot={rotation}°"
         );
+        let units = self.plot_ui.plot_dialog.paper_units;
+        if units == crate::io::paper_catalog::PaperUnits::Inches {
+            let inches = |mm| trim_decimals(&format!("{:.4}", units.from_mm(mm)));
+            self.command_line
+                .push_info(&format!("{} × {} in  —  {summary}", inches(w), inches(h)));
+        } else {
+            self.command_line.push_info(summary.as_ref());
+        }
     }
 
     /// Refresh the paper/scale context from the active layout without
@@ -3121,6 +3143,7 @@ impl OpenCADStudio {
                         .unwrap_or_else(|| "1:1".into());
                 }
                 self.plot_ui.plot_dialog.area = s;
+                self.refresh_custom_scale_fields();
                 Task::none()
             }
             M::Scale(s) => {

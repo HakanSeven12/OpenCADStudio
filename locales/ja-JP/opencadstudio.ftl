@@ -7300,6 +7300,19 @@ ui =
     .show-annotation-objects = 注釈オブジェクトを表示
     .show-lineweight = 線の太さを表示
     .smooth-lines = 線のスムージング
+    .show-lineweights-in-every-drawing = すべての図面で線の太さを表示
+    .dim-pick-not-measurable = 選択したオブジェクトは線分、円弧、円、ポリライン、エッジのいずれでもありません。
+    .ws-switching = ワークスペースの切り替え
+    .ws-save-current-as = 現在のワークスペースに名前を付けて保存…
+    .ws-settings = ワークスペースの設定…
+    .ws-display-label = ワークスペース名を表示
+    .ws-drafting-annotation = 製図と注釈
+    .ws-3d-basics = 3D 基本
+    .ws-built-in-name = 既定のワークスペースにその名前があります。
+    .ws-saved = ワークスペースを保存しました:
+    .ws-not-found = 次の名前のワークスペースはありません:
+    .ws-save-prompt = WSSAVE  ワークスペースに名前を付けて保存:
+    .ws-current-prompt = WSCURRENT  新しい値を入力 [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         線の太さを表示
         LWDISPLAY

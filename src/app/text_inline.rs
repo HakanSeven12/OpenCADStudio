@@ -163,6 +163,11 @@ impl super::OpenCADStudio {
         if self.tabs[i].scene.is_layer_locked(target) {
             return iced::Task::none();
         }
+        // A block-content multileader edits its attribute values (#4926).
+        if self.leader_has_editable_attributes(i, target) {
+            self.open_attribute_value_form(target);
+            return iced::Task::none();
+        }
         if matches!(
             self.tabs[i].scene.session.document.get_entity(target),
             Some(EntityType::Tolerance(_))

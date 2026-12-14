@@ -505,10 +505,20 @@ pub(super) fn make_icon(icon: IconKind, size: f32) -> Element<'static, Message> 
 
 /// A tool's icon, drawn faded when the tool cannot be clicked.
 fn tool_icon(t: &ToolDef, size: f32) -> Element<'static, Message> {
-    match t.icon {
-        IconKind::Svg(bytes) if !tool_enabled(t.id) => icons::tool_disabled(bytes, size),
+    faded_icon(t.icon, !tool_enabled(t.id), size)
+}
+
+/// `make_icon`, faded when `off`.
+pub(super) fn faded_icon(icon: IconKind, off: bool, size: f32) -> Element<'static, Message> {
+    match icon {
+        IconKind::Svg(bytes) if off => icons::tool_disabled(bytes, size),
         icon => make_icon(icon, size),
     }
+}
+
+/// Whether a dropdown face shows a command the remote switches turned off.
+fn face_off(cmd: &str) -> bool {
+    crate::io::remote_config::command_disabled(cmd)
 }
 
 pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &ToggleState) -> bool {
@@ -964,7 +974,7 @@ fn small_button<'a>(
                 .unwrap_or(*id);
             let tip_text = tool_tip_text(&t!(cur_label), last);
 
-            let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
+            let icon_btn = button(faded_icon(cur_icon, face_off(last), SMALL_ICON))
                 .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                     tool_id: last.to_string(),
                     event: ModuleEvent::Command(last.to_string()),
@@ -1051,7 +1061,7 @@ fn small_button<'a>(
                 t!(*label).into_owned()
             };
             let face = row![
-                make_icon(cur_icon, SMALL_ICON),
+                faded_icon(cur_icon, follows && face_off(last), SMALL_ICON),
                 super::keytips::label_anchor(
                     || super::keytips::label_id(id),
                     text(localized_label.replace('\n', " "))
@@ -1199,7 +1209,7 @@ pub(super) fn render_large_dropdown<'a>(
     // list. A one-line label has the arrow under it, a two-line one at the
     // end of its second line.
     let top_btn = button(
-        container(make_icon(cur_icon, LARGE_ICON))
+        container(faded_icon(cur_icon, follows && !names_item && face_off(last), LARGE_ICON))
             .width(Fill)
             .height(Fill)
             .align_x(iced::Center)

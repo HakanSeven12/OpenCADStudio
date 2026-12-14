@@ -3009,7 +3009,7 @@ fn dropdown_list<'a>(
         } else {
             *item_icon
         };
-        let icon_el: Element<Message> = container(make_icon(item_icon, LARGE_ICON))
+        let icon_el: Element<Message> = container(widgets::faded_icon(item_icon, crate::io::remote_config::command_disabled(cmd), LARGE_ICON))
             .width(Length::Fixed(LARGE_ICON))
             .into();
         let translated = t!(*label).into_owned();

@@ -1774,7 +1774,7 @@ impl OpenCADStudio {
         let tab_id = self.tabs[i].id;
         let work_path = std::path::PathBuf::from(&state.path);
         crate::app::update::background_task(
-            crate::t!("Insert block"),
+            crate::t!("Insert Block"),
             move || crate::io::load_file(&work_path).map(Box::new),
             move |result| {
                 Message::TableCellDialog(

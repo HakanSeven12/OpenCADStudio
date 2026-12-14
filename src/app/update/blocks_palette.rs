@@ -321,7 +321,7 @@ impl OpenCADStudio {
         if is_drawing(&dir) && dir.is_file() {
             let work_dir = dir.clone();
             return super::file::background_task(
-                crate::t!("Block library"),
+                crate::t!("Libraries"),
                 move || {
                     let doc = crate::io::load_file(&work_dir)?;
                     use document::TableEntry;
@@ -521,7 +521,7 @@ impl OpenCADStudio {
                 }
                 self.start_external_block_load(
                     path.clone(),
-                    crate::t!("Insert block"),
+                    crate::t!("Insert Block"),
                     ExternalBlockLoad::InsertDrawing {
                         path,
                         redefine: true,
@@ -542,7 +542,7 @@ impl OpenCADStudio {
                 let redefine = self.block_exists(&r.name);
                 self.start_external_block_load(
                     PathBuf::from(&r.source),
-                    crate::t!("Insert block"),
+                    crate::t!("Insert Block"),
                     ExternalBlockLoad::InsertNamed {
                         block_name: r.name.clone(),
                         redefine,
@@ -561,7 +561,7 @@ impl OpenCADStudio {
                 }
                 self.start_external_block_load(
                     path.clone(),
-                    crate::t!("Insert block"),
+                    crate::t!("Insert Block"),
                     ExternalBlockLoad::InsertDrawing {
                         path: path.clone(),
                         redefine: true,
@@ -786,21 +786,21 @@ impl OpenCADStudio {
                     let path = PathBuf::from(&r.source);
                     return self.start_external_block_load(
                         path.clone(),
-                        crate::t!("Redefine block"),
+                        crate::t!("Redefine"),
                         ExternalBlockLoad::RedefineDrawing { path },
                     );
                 }
                 Item::File(path) => {
                     return self.start_external_block_load(
                         path.clone(),
-                        crate::t!("Redefine block"),
+                        crate::t!("Redefine"),
                         ExternalBlockLoad::RedefineDrawing { path: path.clone() },
                     );
                 }
                 Item::Ref(r) if !r.source.is_empty() => {
                     return self.start_external_block_load(
                         PathBuf::from(&r.source),
-                        crate::t!("Redefine block"),
+                        crate::t!("Redefine"),
                         ExternalBlockLoad::RedefineNamed {
                             block_name: r.name.clone(),
                         },

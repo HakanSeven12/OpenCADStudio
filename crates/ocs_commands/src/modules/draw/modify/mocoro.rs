@@ -412,3 +412,7 @@ impl crate::command::TangentInput for MocoroCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["MOCORO"] }); // MocoroCommand
+
+#[cfg(test)]
+#[path = "mocoro_tests.rs"]
+mod mocoro_tests;

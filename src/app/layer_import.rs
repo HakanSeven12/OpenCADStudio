@@ -197,8 +197,11 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("Import layers: {why}.").as_ref()),
             },
             LayerImportMsg::Close => {
-                self.layer_manager.layer_import_read_ticket =
-                    self.layer_manager.layer_import_read_ticket.wrapping_add(1);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.layer_manager.layer_import_read_ticket =
+                        self.layer_manager.layer_import_read_ticket.wrapping_add(1);
+                }
                 self.layer_manager.layer_import = None;
                 self.reset_modal_geometry();
             }

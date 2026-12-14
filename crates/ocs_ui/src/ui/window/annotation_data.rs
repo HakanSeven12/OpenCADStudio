@@ -851,7 +851,7 @@ pub fn table_insert_view<'a>(
             Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::DataExtraction)))
         ),
     ]
-    .spacing(1);
+    .spacing(5);
     let link_picker: Element<'_, Message> = if state.source == TableSource::DataLink {
         row![
             text(t!("Data link")).size(11).style(muted).width(118),
@@ -886,7 +886,8 @@ pub fn table_insert_view<'a>(
                 Message::Table(TableMsg::InsertField(TableInsertField::Insertion(TableInsertion::Window)))
             }),
         ),
-    ];
+    ]
+    .spacing(5);
     // In window mode one value of each pair comes from the window ("Auto");
     // the switch marks the one kept.
     let window = state.insertion == TableInsertion::Window;

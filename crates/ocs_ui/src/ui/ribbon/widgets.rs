@@ -132,14 +132,17 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
     });
 }
 
-/// Whether ribbon tool `id` can be clicked.
+/// Whether ribbon tool `id` can be clicked: neither a plugin nor the remote
+/// switches turned it off.
 pub fn tool_enabled(id: &str) -> bool {
     DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
+        && !crate::io::remote_config::command_disabled(id)
 }
 
-/// Dropdown items that report a state and cannot be picked.
+/// Dropdown items that report a state, or were turned off remotely, and
+/// cannot be picked.
 pub(super) fn is_disabled_item(cmd: &str) -> bool {
-    matches!(cmd, "FRAMES3" | "UOSNAP2")
+    matches!(cmd, "FRAMES3" | "UOSNAP2") || crate::io::remote_config::command_disabled(cmd)
 }
 
 fn ribbon_label_bounds(
@@ -500,6 +503,14 @@ pub(super) fn make_icon(icon: IconKind, size: f32) -> Element<'static, Message> 
     }
 }
 
+/// A tool's icon, drawn faded when the tool cannot be clicked.
+fn tool_icon(t: &ToolDef, size: f32) -> Element<'static, Message> {
+    match t.icon {
+        IconKind::Svg(bytes) if !tool_enabled(t.id) => icons::tool_disabled(bytes, size),
+        icon => make_icon(icon, size),
+    }
+}
+
 pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &ToggleState) -> bool {
     match id {
         "ORTHO" => state.ortho_mode,
@@ -805,7 +816,7 @@ fn labeled_tool<'a>(
     // One row: a label's line break becomes a space.
     let label = label.replace('\n', " ");
     let content = row![
-        make_icon(t.icon, SMALL_ICON),
+        tool_icon(t, SMALL_ICON),
         super::keytips::label_anchor(
             || super::keytips::label_id(t.id),
             text(label)
@@ -887,7 +898,7 @@ fn small_button<'a>(
             let event = t.event.clone();
             let tool_id = t.id.to_string();
             let tip_text = tool_tip_text(&t!(t.label), tip_command(t));
-            let btn = button(make_icon(t.icon, SMALL_ICON))
+            let btn = button(tool_icon(t, SMALL_ICON))
                 .on_press_maybe(
             tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
         )
@@ -1393,7 +1404,7 @@ fn large_item<'a>(
             let tip_text = tool_tip_text(&label, tip_command(t));
             let btn = button(
                 column![
-                    container(make_icon(t.icon, LARGE_ICON))
+                    container(tool_icon(t, LARGE_ICON))
                         .width(Fill)
                         .height(LARGE_ICON)
                         .align_x(iced::Center),

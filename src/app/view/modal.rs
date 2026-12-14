@@ -59,6 +59,9 @@ impl OpenCADStudio {
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
+            Some(K::UpdateNotice) if self.lifecycle.update_required.is_some() => {
+                crate::tr!("view", "update-required-title")
+            }
             Some(K::UpdateNotice) => crate::tr!("modal", "update-available"),
             Some(K::DonationPrompt) => crate::tr!("donation", "title"),
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
@@ -679,6 +682,7 @@ impl OpenCADStudio {
                         latest,
                         body,
                         self.lifecycle.update_notice_asset.is_some(),
+                        self.lifecycle.update_required.as_deref(),
                         flow,
                     )
                 })

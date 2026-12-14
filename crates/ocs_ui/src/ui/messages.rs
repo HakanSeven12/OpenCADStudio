@@ -1827,6 +1827,14 @@ pub enum UpdateMsg {
     /// The download finished: `Ok(true)` the installer runs, `Ok(false)`
     /// the new program starts next time.
     Installed(Result<bool, String>),
+    /// The remote configuration answered (`None`: no answer; the kept one
+    /// stays in force).
+    Remote(Option<crate::io::remote_config::RemoteConfig>),
+    /// The release a required update installs, when the releases list has
+    /// one for this install.
+    RequiredRelease(Option<crate::io::update_check::UpdateInfo>),
+    /// "Quit" in the required-update window.
+    Quit,
 }
 
 /// The recent drawings list on the Start page: the messages it sends the application.

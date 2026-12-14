@@ -14,6 +14,17 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         ],
         EntityType::Ray(r) => vec![v(r.base_point)],
         EntityType::XLine(l) => vec![v(l.base_point)],
+        EntityType::MultiLeader(m) => {
+            let mut points = Vec::new();
+            for root in &m.context.leader_roots {
+                // Native order: landing midpoint, elbow, content end, then arrow vertices.
+                let elbow = v(root.connection_point);
+                let span = v(root.direction) * root.landing_distance;
+                points.extend([elbow + span * 0.5, elbow, elbow + span]);
+                points.extend(root.lines.iter().flat_map(|line| line.points.iter().copied().map(v)));
+            }
+            points
+        }
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -630,6 +641,43 @@ pub fn apply(
             ].into_iter().enumerate() {
                 if binding.indexes.contains(&(i as i32)) {
                     *corner = *corner + native(delta);
+                }
+            }
+        }
+        EntityType::MultiLeader(m) => {
+            let moves = |i| binding.indexes.contains(&i);
+            let mut offset = 0;
+            let mut move_content = false;
+            for root in &mut m.context.leader_roots {
+                let middle = moves(offset);
+                let elbow = middle || moves(offset + 1);
+                let end = middle || moves(offset + 2);
+                let axis = v(root.direction).normalize_or_zero();
+                let shift = delta.dot(axis);
+                if elbow && end {
+                    root.connection_point = root.connection_point + native(delta);
+                } else if elbow && root.landing_distance > shift {
+                    root.connection_point = root.connection_point + native(axis * shift);
+                    root.landing_distance -= shift;
+                } else if end && root.landing_distance + shift > 0. {
+                    root.landing_distance += shift;
+                }
+                move_content |= end;
+                offset += 3;
+                for point in root.lines.iter_mut().flat_map(|line| &mut line.points) {
+                    if moves(offset) {
+                        *point = *point + native(delta);
+                    }
+                    offset += 1;
+                }
+            }
+            if move_content {
+                let c = &mut m.context;
+                c.content_base_point = c.content_base_point + native(delta);
+                if m.content_type == document::entities::LeaderContentType::MText {
+                    c.text_location = c.text_location + native(delta);
+                } else {
+                    c.block_content_location = c.block_content_location + native(delta);
                 }
             }
         }

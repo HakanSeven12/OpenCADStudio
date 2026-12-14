@@ -152,3 +152,33 @@ fn stretch_construction_line_origins() {
     assert_eq!(r.direction, Vector3::UNIT_Y);
     assert_eq!(l.direction, r.direction);
 }
+
+#[test]
+fn stretch_multileader_landing_keeps_arrow_fixed() {
+    use document::entities::{
+        multileader::{LeaderLine, LeaderRoot},
+        LeaderContentType, MultiLeader,
+    };
+    let mut m = MultiLeader::new();
+    m.content_type = LeaderContentType::MText;
+    let mut root = LeaderRoot::new(0);
+    root.connection_point = Vector3::new(10., 12., 0.);
+    root.direction = Vector3::UNIT_X;
+    root.landing_distance = 1.;
+    root.lines
+        .push(LeaderLine::from_points(0, vec![Vector3::new(0., 12., 0.)]));
+    m.context.leader_roots.push(root);
+    m.context.content_base_point = Vector3::new(11., 12., 0.);
+    m.context.text_location = Vector3::new(11.5, 12., 0.);
+    m.context.has_text_contents = true;
+    m.context.text_string = "Note".into();
+    let EntityType::MultiLeader(m) = stretched(EntityType::MultiLeader(Box::new(m)), &[0, 1, 2])
+    else {
+        panic!()
+    };
+    let root = &m.context.leader_roots[0];
+    assert_eq!(root.connection_point.x, 15.);
+    assert_eq!(root.lines[0].points[0].x, 0.);
+    assert_eq!(m.context.content_base_point.x, 16.);
+    assert_eq!(m.context.text_location.x, 16.5);
+}

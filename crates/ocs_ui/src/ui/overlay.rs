@@ -5535,7 +5535,7 @@ pub fn dynamic_prompt_overlay<'a>(
     cursor_screen: Point,
     prompt: String,
     inline_completion: Option<String>,
-    suggestions: Vec<String>,
+    suggestions: Vec<(Option<&'static [u8]>, String)>,
     highlighted: usize,
 ) -> Element<'a, Message> {
     canvas(DynInputCanvas {
@@ -5573,8 +5573,9 @@ struct DynInputCanvas {
     tracking_hint: Option<String>,
     /// Inline completion suffix shown right after `prompt` (#4695).
     inline_completion: Option<String>,
-    /// Command matches listed under the prompt, and the highlighted one.
-    suggestions: Vec<String>,
+    /// Command matches listed under the prompt, each with its icon, and the
+    /// highlighted one.
+    suggestions: Vec<(Option<&'static [u8]>, String)>,
     highlighted: usize,
 }
 
@@ -5786,10 +5787,13 @@ impl DynInputCanvas {
         }
         let palette = theme.palette();
         let font = iced::Font::default();
+        // The icon slot, as the command line's list draws them (#4897).
+        let icon = DYN_BOX_H - 4.0;
+        let slot = if self.suggestions.iter().any(|(bytes, _)| bytes.is_some()) { icon + DYN_PAD } else { 0.0 };
         let width = self
             .suggestions
             .iter()
-            .map(|s| crate::ui::ribbon::text_width(s, DYN_FONT, font))
+            .map(|(_, s)| slot + crate::ui::ribbon::text_width(s, DYN_FONT, font))
             .fold(self.prompt_width() - DYN_PAD * 2.0, f32::max)
             + DYN_PAD * 2.0;
         let list = canvas::Path::rectangle(
@@ -5806,7 +5810,7 @@ impl DynInputCanvas {
                 .with_color(palette.background.strong.color)
                 .with_width(1.0),
         );
-        for (row, name) in self.suggestions.iter().enumerate() {
+        for (row, (bytes, name)) in self.suggestions.iter().enumerate() {
             let y = pos.y + DYN_BOX_H * row as f32;
             let lit = row == self.highlighted;
             if lit {
@@ -5819,10 +5823,19 @@ impl DynInputCanvas {
                     palette.primary.weak.color,
                 );
             }
+            if let Some(bytes) = bytes {
+                frame.draw_svg(
+                    iced::Rectangle::new(
+                        snap_point(Point { x: pos.x + DYN_PAD, y: y + 2.0 }),
+                        Size::new(icon, icon),
+                    ),
+                    crate::ui::icons::semantic_svg(bytes, theme, icon),
+                );
+            }
             frame.fill_text(canvas::Text {
                 content: name.clone(),
                 position: snap_point(Point {
-                    x: pos.x + DYN_PAD,
+                    x: pos.x + DYN_PAD + slot,
                     y: y + DYN_PAD,
                 }),
                 color: if lit {

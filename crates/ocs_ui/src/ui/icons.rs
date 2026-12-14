@@ -629,6 +629,17 @@ pub fn semantic<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
     })
 }
 
+/// [`semantic`] for a canvas frame: the icon in its semantic colours,
+/// drawn `size` × `size`.
+pub fn semantic_svg(bytes: &'static [u8], theme: &Theme, size: f32) -> core_svg::Svg {
+    core_svg::Svg {
+        handle: semantic_handle(art_for(bytes, size), theme, physical_pixels(size)),
+        color: None,
+        rotation: Radians(0.0),
+        opacity: 1.0,
+    }
+}
+
 /// [`semantic`] faded like disabled menu text.
 pub fn semantic_disabled<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
     if let Some(own) = super::user_commands::element(bytes, size, 0.42) {

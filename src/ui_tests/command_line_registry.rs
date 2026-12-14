@@ -44,7 +44,7 @@ fn long_suggestion_descriptions_wrap_inside_the_command_bar() {
         line.input = command.into();
         let summary = crate::command::command_summary(command).unwrap();
         let view = container(
-            line.view(None, true, true, false, &history, 600.0, false, false, false, false),
+            line.view(None, true, true, false, &history, 600.0, false, false, false, false, false),
         )
         .width(width);
         let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
@@ -108,7 +108,7 @@ fn inline_completion_and_collapsible_groups_render_in_command_bar() {
 
     {
         let view = container(
-            line.view(None, true, true, false, &history, 600.0, false, false, false, false),
+            line.view(None, true, true, false, &history, 600.0, false, false, false, false, false),
         )
         .width(720.0);
         let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
@@ -122,7 +122,7 @@ fn inline_completion_and_collapsible_groups_render_in_command_bar() {
 
     line.toggle_suggestion_group(crate::ui::command_line::SuggestionGroup::SystemVariable, false);
     let view = container(
-        line.view(None, true, true, false, &history, 600.0, false, false, false, false),
+        line.view(None, true, true, false, &history, 600.0, false, false, false, false, false),
     )
     .width(720.0);
     let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);

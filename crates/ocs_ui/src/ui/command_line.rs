@@ -1468,7 +1468,7 @@ impl CommandLine {
 
     /// Up to 5 visible row labels windowed around the active cursor for the
     /// cursor-anchored dynamic prompt overlay, plus the highlighted offset.
-    pub fn dynamic_prompt_rows(&self) -> (Vec<String>, usize) {
+    pub fn dynamic_prompt_rows(&self) -> (Vec<(Option<&'static [u8]>, String)>, usize) {
         let rows = self.popup_rows();
         if rows.is_empty() {
             return (Vec::new(), 0);
@@ -1480,19 +1480,47 @@ impl CommandLine {
             .skip(first)
             .take(5)
             .map(|row| match row {
-                PopupRow::Command { name, .. } | PopupRow::SystemVariable(name) => name,
-                PopupRow::Content(item) => item.name,
+                // A user's command keeps its picture to the command line's
+                // list: the canvas draws only icon art.
+                PopupRow::Command { name, .. } => (
+                    self.command_icon(&name).filter(|_| crate::ui::user_commands::face(&name).is_none()),
+                    name,
+                ),
+                PopupRow::SystemVariable(name) => (
+                    crate::modules::registry::command_icon(&name)
+                        .or_else(|| crate::modules::registry::command_icon("SETVAR")),
+                    name,
+                ),
+                PopupRow::Content(item) => {
+                    (crate::modules::registry::command_icon(item.kind.icon_command()), item.name)
+                }
                 PopupRow::GroupHeader {
                     group,
                     count,
                     expanded,
                 } => {
                     let arrow = if expanded { "▾" } else { "▸" };
-                    format!("{arrow} {} ({count})", group.label())
+                    (
+                        crate::modules::registry::command_icon(group.icon_command()),
+                        format!("{arrow} {} ({count})", group.label()),
+                    )
                 }
             })
             .collect();
         (labels, cursor - first)
+    }
+
+    /// The icon of command `name`: its own, its alias target's, the user's
+    /// command's picture, or the LISP command icon.
+    fn command_icon(&self, name: &str) -> Option<&'static [u8]> {
+        crate::modules::registry::command_icon(name)
+            .or_else(|| {
+                self.command_aliases
+                    .get(name)
+                    .and_then(|target| crate::modules::registry::command_icon(target))
+            })
+            .or_else(|| crate::ui::user_commands::face(name).map(|(_, icon)| icon))
+            .or_else(|| self.is_lisp_command(name).then_some(LISP_COMMAND_ICON))
     }
 
     /// Inline completion tail shown after the user's typed prefix in the
@@ -1668,14 +1696,7 @@ impl CommandLine {
                             label = label.push(suggestion_swatch(&color));
                         }
                     } else {
-                        let icon_bytes = crate::modules::registry::command_icon(&name)
-                            .or_else(|| {
-                                self.command_aliases.get(name.as_str()).and_then(|target| {
-                                    crate::modules::registry::command_icon(target)
-                                })
-                            })
-                            .or_else(|| crate::ui::user_commands::face(&name).map(|(_, icon)| icon))
-                            .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_ICON));
+                        let icon_bytes = self.command_icon(&name);
                         let icon: Element<'_, Message> = match icon_bytes {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
                             None => Space::new().width(ICON_SLOT).into(),
@@ -1835,6 +1856,7 @@ impl CommandLine {
         control_busy: bool,
         pick_pending: bool,
         graph_open: bool,
+        history_below: bool,
     ) -> Element<'a, Message> {
         // Only the most recent entries pushed within COMMANDLINEFADETIME
         // show on the overlay (0 means never fade). The dropdown button
@@ -2375,41 +2397,41 @@ impl CommandLine {
         };
 
         let history_open = self.history_open;
-        container(
-            column![
-                autocomplete,
-                dropdown,
-                recent_history,
-                history_divider,
-                container(input_row)
-                    .style(move |theme: &Theme| {
-                        let color =
-                            crate::ui::style::chrome::surface_raised(theme).scale_alpha(opacity);
-                        container::Style {
-                            background: Some(Background::Color(color)),
-                            ..Default::default()
-                        }
-                    })
-                    .width(Length::Fill)
-                    // Match the drawing tab bar / status bar height, and vertically
-                    // centre the prompt/input/dropdown within it (issue #216).
-                    .center_y(Length::Fixed(BAR_H)),
-            ]
-            .width(Length::Fill),
-        )
-        .style(move |theme: &Theme| container::Style {
-            background: Some(Background::Color(
-                crate::ui::style::chrome::surface(theme).scale_alpha(opacity),
-            )),
-            border: Border {
-                color: crate::ui::style::chrome::border(theme),
-                width: if history_open { km::line() } else { 0.0 },
-                radius: 4.0.into(),
-            },
-            ..Default::default()
-        })
-        .width(Length::Fill.max(self.width))
-        .into()
+        let input_row = container(input_row)
+            .style(move |theme: &Theme| {
+                let color =
+                    crate::ui::style::chrome::surface_raised(theme).scale_alpha(opacity);
+                container::Style {
+                    background: Some(Background::Color(color)),
+                    ..Default::default()
+                }
+            })
+            .width(Length::Fill)
+            // Match the drawing tab bar / status bar height, and vertically
+            // centre the prompt/input/dropdown within it (issue #216).
+            .center_y(Length::Fixed(BAR_H));
+        // In the upper half of the drawing the input row stays where it was
+        // dragged and the prompt lines and the console hang under it: above
+        // it they had no room and covered the input row (#4902).
+        let body = if history_below {
+            column![input_row, history_divider, dropdown, recent_history]
+        } else {
+            column![autocomplete, dropdown, recent_history, history_divider, input_row]
+        };
+        container(body.width(Length::Fill))
+            .style(move |theme: &Theme| container::Style {
+                background: Some(Background::Color(
+                    crate::ui::style::chrome::surface(theme).scale_alpha(opacity),
+                )),
+                border: Border {
+                    color: crate::ui::style::chrome::border(theme),
+                    width: if history_open { km::line() } else { 0.0 },
+                    radius: 4.0.into(),
+                },
+                ..Default::default()
+            })
+            .width(Length::Fill.max(self.width))
+            .into()
     }
 }
 

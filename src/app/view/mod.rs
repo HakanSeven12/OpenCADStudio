@@ -3968,7 +3968,13 @@ bg={bg_ms:.1}ms n={view_count}"
         // value is numeric input, not the prefix of a new command (for example,
         // `3` must not open the 3DALIGN / 3DARRAY suggestions).
         let inline_allowed = self.autocomplete_allowed();
-        let allow_autocomplete = inline_allowed && !self.input_search_pending();
+        // Dynamic prompts list the matches at the cursor; the command line
+        // keeps quiet then, unless it was clicked to type there (#4897).
+        let dyn_lists = self.prefs.dyn_input
+            && self.prefs.dyn_prompt
+            && !self.command_line.claimed
+            && self.tabs[self.active_tab].scene.drawing_feedback_shown();
+        let allow_autocomplete = inline_allowed && !self.input_search_pending() && !dyn_lists;
         let dyn_capturing = self.dyn_capturing();
         // The workspace row is: left edge stack, viewport, right edge stack.
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
@@ -4033,6 +4039,7 @@ bg={bg_ms:.1}ms n={view_count}"
             self.control_busy(),
             self.pending_pick_label().is_some(),
             self.panels_shown.show_node_graph,
+            suggest_below,
         );
         let center: Element<'_, Message> = if thumbnail_capture_clean {
             center
@@ -4053,6 +4060,20 @@ bg={bg_ms:.1}ms n={view_count}"
                     .width(Fill)
                     .height(iced::Length::Fixed(0.0))
                     .clip(true)
+            } else if suggest_below {
+                // In the upper half the box hangs from the input row's top
+                // edge, its prompt lines under it (#4902).
+                iced::widget::container(command_line)
+                    .width(Fill)
+                    .height(Fill)
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Top)
+                    .padding(iced::Padding {
+                        top: (drawing_height - (2.0 - off.y).max(0.0) - crate::ui::command_line::BAR_H).max(0.0),
+                        right: (-2.0 * off.x).max(0.0),
+                        bottom: 0.0,
+                        left: (2.0 * off.x).max(0.0),
+                    })
             } else {
                 // Floating: shift from the bottom centre by the dragged
                 // offset (padding on one side moves a centred box by half).

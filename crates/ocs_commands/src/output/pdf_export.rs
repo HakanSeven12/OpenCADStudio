@@ -2254,10 +2254,12 @@ fn append_pdf_page(
             // A pattern shorter on paper than a pen can resolve plots as a
             // solid line: cutting it into dashes wrote millions of invisible
             // pieces, a 70 MB page for a layout of inch-scale sheets (#3334).
-            let dash_arr = if wire.pattern_length * scale < MIN_PLOT_PATTERN_MM {
+            let pattern_len = wire.pattern_length();
+            let pattern = wire.pattern();
+            let dash_arr = if pattern_len * scale < MIN_PLOT_PATTERN_MM {
                 Vec::new()
             } else {
-                dash_array_from_pattern(wire.pattern_length, &wire.pattern, MM_TO_PT)
+                dash_array_from_pattern(pattern_len, &pattern, MM_TO_PT)
             };
             let page_h = paper_h as f64 / scale.max(1e-6) as f64;
             // A dashed wire is cut into its dashes here, as the screen lays them
@@ -2293,8 +2295,8 @@ fn append_pdf_page(
                         dashes.dists[index],
                         dashes.dists[index + 1],
                         dashes.run_totals[index],
-                        wire.pattern_length,
-                        &wire.pattern,
+                        pattern_len,
+                        &pattern,
                     );
                     if ranges.is_empty() {
                         flush_line(&mut ops, &stroke, None, line_step);
@@ -2914,7 +2916,7 @@ fn emit_wire_fills(
                 boundary.push(boundary[0]);
                 let hatch = HatchModel {
                     entity: None,
-                    effective_layer: wire.effective_layer.clone(),
+                    effective_layer: wire.effective_layer().cloned(),
                     pattern_origin: None,
                     render_instance: wire.render_instance.as_deref().copied(),
                     world_origin: [0.0, 0.0],
@@ -4880,7 +4882,7 @@ mod tests {
                 WireModel::WHITE,
                 false,
             );
-            wire.effective_layer = Some(std::sync::Arc::from(layer));
+            wire.set_effective_layer(Some(std::sync::Arc::from(layer)));
             PlotWire {
                 wire,
                 draw_depth: depth,
@@ -4907,8 +4909,7 @@ mod tests {
                 WireModel::WHITE,
                 false,
             );
-            wire.pattern_length = 4.0;
-            wire.pattern = [0.25, -3.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            wire.set_dash_pattern(4.0, [0.25, -3.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             if stationed {
                 // A clipped, independently patterned run can start in a gap.
                 wire.plinegen = false;
@@ -5023,8 +5024,7 @@ mod tests {
             WireModel::WHITE,
             false,
         );
-        wire.pattern_length = 4.0;
-        wire.pattern = [0.25, -3.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        wire.set_dash_pattern(4.0, [0.25, -3.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         wire.dash_from_start = true;
         let page = test_page(vec![PlotWire {
             wire,
@@ -5049,8 +5049,7 @@ mod tests {
             WireModel::WHITE,
             false,
         );
-        wire.pattern_length = 4.0;
-        wire.pattern = [0.25, -3.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        wire.set_dash_pattern(4.0, [0.25, -3.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         wire.pattern_stations = vec![1.0, 3.0, 8.0];
         let page = test_page(vec![PlotWire {
             wire,

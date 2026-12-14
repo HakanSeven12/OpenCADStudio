@@ -12,10 +12,10 @@ fn from_guide_uses_tracking_pixel_dashes_at_each_viewport_scale() {
             let guide = &wires[0];
             let station_scale = guide.pattern_stations.get(1).copied().unwrap_or(100.0) / 100.0;
             let pixels = |world: f32| world * linetype_scale / world_per_pixel / station_scale;
-            assert!((pixels(guide.pattern_length) - 10.0).abs() < 1e-4);
-            assert!((pixels(guide.pattern[0]) - 6.0).abs() < 1e-4);
-            assert!((pixels(guide.pattern[1]) + 4.0).abs() < 1e-4);
-            assert!(guide.pattern[1].abs() * linetype_scale >= world_per_pixel);
+            assert!((pixels(guide.pattern_length()) - 10.0).abs() < 1e-4);
+            assert!((pixels(guide.pattern()[0]) - 6.0).abs() < 1e-4);
+            assert!((pixels(guide.pattern()[1]) + 4.0).abs() < 1e-4);
+            assert!(guide.pattern()[1].abs() * linetype_scale >= world_per_pixel);
             assert!(guide.dash_from_start);
         }
     }

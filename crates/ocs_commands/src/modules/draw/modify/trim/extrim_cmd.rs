@@ -312,7 +312,6 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
         bg_adapt: None,
         point_marker: None,
         world_width: 0.0,
-        depth_override: None,
         display_visible: true,
         snap_only: false,
         plot_visible: true,
@@ -323,8 +322,6 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
         name: name.into(),
         color,
         selected: false,
-        pattern_length: 0.0,
-        pattern: [0.0; 8],
         line_weight_px: 1.0,
         aci: 0,
         aabb: WireModel::UNBOUNDED_AABB,
@@ -332,8 +329,6 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
         geom: std::sync::Arc::new(crate::scene::WireGeom {
             points: points.into(),
             points_low: Default::default(),
-            snap_pts: vec![],
-            tangent_geoms: vec![],
             key_vertices: vec![],
             ..Default::default()
         }),

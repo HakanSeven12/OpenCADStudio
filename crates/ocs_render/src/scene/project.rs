@@ -401,12 +401,11 @@ impl Scene {
                 // midpoint / centre snaps land on the visible sheet geometry
                 // instead of the model's UTM coordinates.
                 let snap_pts: Vec<(glam::DVec3, model::wire_model::SnapHint)> = wire
-                    .snap_pts
-                    .iter()
+                    .iter_snap_points()
                     .filter_map(|(w, h)| {
                         let p = proj_abs(w.x, w.y, w.z);
                         (p[0].is_finite() && in_vp(p[0], p[1]))
-                            .then(|| (glam::DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64), *h))
+                            .then(|| (glam::DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64), h))
                     })
                     .collect();
                 let key_vertices: Vec<[f64; 3]> = wire
@@ -489,12 +488,12 @@ impl Scene {
                 // here would add a model-scale offset to the paper points.
                 out.points_low = Default::default();
                 out.point_marker = None;
-                out.snap_pts = snap_pts;
+                out.node_snap_from_dot = false;
                 out.key_vertices = key_vertices;
                 // Tangent geometry is in model space and can't be trivially
                 // re-expressed in paper coords — drop it (no tangent snap on
                 // projected viewport content) rather than snap to UTM.
-                out.clear_tangent_geometry();
+                out.tangent_from_points = false;
                 // Same for thickness walls: `points` above were projected and
                 // clipped into paper coords, and the clone's wall triangles are
                 // still model-space. Left in place they would hit-test at a
@@ -503,6 +502,8 @@ impl Scene {
                 // selectable by its edges, which do get projected.
                 let prev_extras = wire.geom.extras.as_deref();
                 out.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
+                    snap_pts,
+                    tangent_geoms: Vec::new(),
                     plot_clip: plot_clip.clone(),
                     fill_tris: projected_fill,
                     fill_tris_low: Vec::new(),
@@ -535,8 +536,10 @@ impl Scene {
                 } else {
                     scale
                 };
-                out.pattern_length = wire.pattern_length * dash_scale;
-                out.pattern = wire.pattern.map(|v| v * dash_scale);
+                out.set_dash_pattern(
+                    wire.pattern_length() * dash_scale,
+                    wire.pattern().map(|v| v * dash_scale),
+                );
                 projected.push(out);
             }
 
@@ -756,7 +759,7 @@ impl Scene {
                             hatch.color,
                             false,
                         );
-                        wire.effective_layer = hatch.effective_layer.clone();
+                        wire.set_effective_layer(hatch.effective_layer.clone());
                         wire.aci = hatch.aci;
                         wire.line_weight_px = hatch.line_weight_px;
                         wire.aabb = aabb;
@@ -967,7 +970,7 @@ impl Scene {
             }
             let color = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
             let mut wire = WireModel::solid_f64(handle.value().to_string(), points, color, false);
-            wire.effective_layer = set.effective_layer.clone();
+            wire.set_effective_layer(set.effective_layer.clone());
             if let Some(entity) = self.session.document.get_entity(handle) {
                 wire.line_weight_px =
                     view::render::render_style_for_viewport(&self.session.document, entity, viewport).3;
@@ -1067,7 +1070,7 @@ impl Scene {
                     wire.fill_tris_low = low;
                 }
                 wire.fill_is_3d = true;
-                wire.effective_layer = layer.clone();
+                wire.set_effective_layer(layer.clone());
                 Some(wire)
             })
             .collect()

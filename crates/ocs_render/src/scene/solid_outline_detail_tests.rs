@@ -84,7 +84,7 @@ fn handle_of(wire: &WireModel) -> Handle {
 /// The segments an outline draws, in world coordinates: its own points, or
 /// the shape it moves.
 fn segments(wire: &WireModel) -> Vec<[[f64; 3]; 2]> {
-    let (shape, delta) = match &wire.stub {
+    let (shape, delta) = match wire.stub() {
         Some(stub) => (&stub.prototype[0], stub.delta),
         None => (wire, [0.0; 3]),
     };
@@ -265,7 +265,7 @@ fn moved_references_share_the_thinned_shape() {
     let shapes: std::collections::HashSet<usize> = moved
         .iter()
         .map(|wire| {
-            let stub = wire.stub.as_ref().expect("an outline that moves a shape");
+            let stub = wire.stub().expect("an outline that moves a shape");
             std::sync::Arc::as_ptr(&stub.prototype) as usize
         })
         .collect();

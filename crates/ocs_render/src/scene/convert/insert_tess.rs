@@ -130,14 +130,16 @@ pub fn append_insert_attribute_wires(
             } else {
                 attr.layer.as_str()
             };
+            let name = crate::display::wire_model::WireName::from_handle(insert_handle);
+            let effective_layer: std::sync::Arc<str> = std::sync::Arc::from(effective_layer);
             for w in &mut attr_wires {
-                w.name = insert_handle.value().to_string().into();
-                w.effective_layer = Some(std::sync::Arc::from(effective_layer));
+                w.name = name.clone();
+                w.set_effective_layer(Some(std::sync::Arc::clone(&effective_layer)));
                 w.aci = sub_aci;
                 w.aabb = sub_aabb;
                 w.plot_visible &= attr_plottable;
                 // Over every member of the block, its wipeouts included.
-                w.depth_override = Some(INSERT_ATTRIBUTE_RANK);
+                w.set_depth_override(Some(INSERT_ATTRIBUTE_RANK));
             }
             wires.extend(attr_wires);
         }

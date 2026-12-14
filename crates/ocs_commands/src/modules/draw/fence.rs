@@ -124,8 +124,7 @@ fn dashed(path: Vec<[f64; 2]>, name: &str, color: [f32; 4]) -> WireModel {
         .map(|p| [p[0] as f32, p[1] as f32, 0.0])
         .collect();
     let mut wire = WireModel::solid(name.into(), points, color, false);
-    wire.pattern_length = DASH_LENGTH;
-    wire.pattern = DASH_PATTERN;
+    wire.set_dash_pattern(DASH_LENGTH, DASH_PATTERN);
     wire
 }
 
@@ -150,8 +149,7 @@ pub fn preview_path_3d_styled(
     }
     let mut wire = WireModel::solid(name.into(), path, WireModel::CYAN, false);
     if dashed_line {
-        wire.pattern_length = DASH_LENGTH;
-        wire.pattern = DASH_PATTERN;
+        wire.set_dash_pattern(DASH_LENGTH, DASH_PATTERN);
     }
     wire
 }

@@ -354,8 +354,7 @@ pub fn extend_tail_preview(
         return None;
     }
     let mut w = WireModel::solid(name.into(), tail, [0.3, 1.0, 1.0, 1.0], false);
-    w.pattern_length = 0.8;
-    w.pattern = [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    w.set_dash_pattern(0.8, [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     w.line_weight_px = 1.6;
     Some(w)
 }
@@ -466,8 +465,7 @@ pub fn implied_cut_guides(
                             OPT_YELLOW,
                             false,
                         );
-                        w.pattern_length = 0.8;
-                        w.pattern = [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+                        w.set_dash_pattern(0.8, [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
                         out.push(w);
                         continue 'cuts;
                     }
@@ -500,8 +498,7 @@ pub fn implied_cut_guides(
                             .collect();
                         let mut w =
                             WireModel::solid(format!("edge_guide_{ci}"), pts, OPT_YELLOW, false);
-                        w.pattern_length = 0.8;
-                        w.pattern = [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+                        w.set_dash_pattern(0.8, [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
                         out.push(w);
                         continue 'cuts;
                     }

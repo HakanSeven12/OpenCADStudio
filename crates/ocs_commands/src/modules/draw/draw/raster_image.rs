@@ -272,7 +272,6 @@ impl CadCommand for ImageCommand {
             bg_adapt: None,
             point_marker: None,
             world_width: 0.0,
-            depth_override: None,
             display_visible: true,
             snap_only: false,
             plot_visible: true,
@@ -283,8 +282,6 @@ impl CadCommand for ImageCommand {
             name: "image_preview".into(),
             color: WireModel::CYAN,
             selected: false,
-            pattern_length: 0.0,
-            pattern: [0.0; 8],
             line_weight_px: 1.0,
             aci: 0,
             aabb: WireModel::UNBOUNDED_AABB,
@@ -292,8 +289,6 @@ impl CadCommand for ImageCommand {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
                 points: vec![p0, p1, p2, p3, p0].into(),
                 points_low: Default::default(),
-                snap_pts: vec![],
-                tangent_geoms: vec![],
                 key_vertices: vec![],
                 ..Default::default()
             }),

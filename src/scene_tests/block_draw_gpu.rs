@@ -90,7 +90,7 @@ fn a_line_drawn_twice(dx: f32) -> Vec<WireModel> {
                 source_id: source,
                 translation: [f64::from(dx), 0.0, 0.0],
             }));
-            line.depth_override = Some(rank);
+            line.set_depth_override(Some(rank));
             line
         })
         .collect()
@@ -104,8 +104,7 @@ fn dashed_copies() -> Vec<WireModel> {
         let drop = 0.5 * copy as f32;
         for (source, y, x) in [(10, 0.5, [-0.8, -0.2]), (11, 0.3, [0.1, 0.8])] {
             let mut line = copy_line(copy + 1, source, drop, y, x, WHITE);
-            line.pattern_length = 0.2;
-            line.pattern = [0.1, -0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            line.set_dash_pattern(0.2, [0.1, -0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
             line.plinegen = true;
             wires.push(line);
         }
@@ -156,7 +155,7 @@ fn ranked_copies_and_a_line_between() -> (Vec<WireModel>, rustc_hash::FxHashMap<
         let drop = 0.5 * copy as f32;
         for (source, y, rank) in [(10, row_middle(128), 0.0), (11, row_middle(179), 1.0)] {
             let mut line = copy_line(insert, source, drop, y, [-0.8, 0.8], WHITE);
-            line.depth_override = Some(rank);
+            line.set_depth_override(Some(rank));
             wires.push(line);
         }
     }
@@ -188,8 +187,8 @@ fn plotted_dashes(line: &WireModel) -> Vec<[f32; 2]> {
         dashes.dists[0],
         dashes.dists[1],
         dashes.run_totals[0],
-        line.pattern_length,
-        &line.pattern,
+        line.pattern_length(),
+        &line.pattern(),
     )
     .into_iter()
     .map(|[from, to]| [to_column(a + (b - a) * from), to_column(a + (b - a) * to)])
@@ -219,7 +218,7 @@ fn copies_listed_out_of_draw_order() -> (Vec<WireModel>, rustc_hash::FxHashMap<u
                 source_id: source,
                 translation: [0.0, -f64::from(drop), 0.0],
             }));
-            line.depth_override = Some(rank);
+            line.set_depth_override(Some(rank));
             wires.push(line);
         }
     }
@@ -249,7 +248,7 @@ fn a_white_line_over_a_red_one() -> Vec<WireModel> {
                 source_id: source,
                 translation: [0.0; 3],
             }));
-            line.depth_override = Some(rank);
+            line.set_depth_override(Some(rank));
             line
         })
         .collect()

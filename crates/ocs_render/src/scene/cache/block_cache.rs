@@ -2119,6 +2119,8 @@ fn tessellate_sub_local(
         if wire.points.len() > 100_000 {
             continue;
         }
+        let implicit_node = wire.implicit_node_snap();
+        let implicit_tangent = wire.implicit_line_tangent();
         let geom = std::sync::Arc::unwrap_or_clone(wire.geom);
 
         // Geometry is stored absolute; the double-single (high/low) render path
@@ -2250,7 +2252,17 @@ fn tessellate_sub_local(
                 }
                 None => (lt_is_byblock, lt_l0, own_complex.clone(), complex_walk),
             };
-        let extras = geom.extras.map(|extras| *extras).unwrap_or_default();
+        let mut extras = geom.extras.map(|extras| *extras).unwrap_or_default();
+        if extras.snap_pts.is_empty() {
+            if let Some(node) = implicit_node {
+                extras.snap_pts.push((node, SnapHint::Node));
+            }
+        }
+        if extras.tangent_geoms.is_empty() {
+            if let Some(tangent) = implicit_tangent {
+                extras.tangent_geoms.push(tangent);
+            }
+        }
         let details = LocalWireDetails {
             text_verts: extras.text_verts,
             text_by_layer: if on_l0 { extras.text_by_layer } else { Vec::new() },
@@ -2259,7 +2271,8 @@ fn tessellate_sub_local(
             fill_tris_low: extras.fill_tris_low,
             pick_tris: extras.pick_tris,
             pick_tris_low: extras.pick_tris_low,
-        }.into_optional();
+        }
+        .into_optional();
         result.push(LocalWire {
             plot_member: (!doc.header.plotstyle_mode).then_some(sub.common().handle),
             points: geom.points.into_vec(),
@@ -2268,8 +2281,8 @@ fn tessellate_sub_local(
             point_marker: wire.point_marker,
             details,
             key_vertices: geom.key_vertices,
-            snap_pts: geom.snap_pts,
-            tangent_geoms: geom.tangent_geoms,
+            snap_pts: extras.snap_pts,
+            tangent_geoms: extras.tangent_geoms,
             fill_is_3d: wire.fill_is_3d,
             fill_is_2d_solid: wire.fill_is_2d_solid,
             solid_normal: extras.solid_normal,
@@ -2543,7 +2556,7 @@ pub fn expand_insert_with_defn(
         anno_scale,
         scale_policy,
     );
-    let name = ins_handle.value().to_string();
+    let name = crate::display::wire_model::WireName::from_handle(ins_handle);
     let insert_layer_locked =
         crate::scene::view::render::layer_locked_by_name(doc, &ins.common.layer);
     let inherited_layer = (!crate::scene::view::render::is_effective_layer_zero(&ins.common.layer))
@@ -3285,39 +3298,38 @@ impl Batches {
                     bg_adapt,
                     point_marker: b.point_marker.map(Box::new),
                     world_width: b.world_width,
-                    depth_override: b.local_depth,
                     display_visible: !b.snap_only && (!b.hide_unselected || selected),
                     snap_only: b.snap_only,
                     region_boundary_click: b.region_boundary_click,
-                    tangent_from_points: false,
-                    reference_only: false,
                     plot_visible: b.plot_visible,
                     fill_is_3d: b.fill_is_3d,
                     fill_is_2d_solid: b.fill_is_2d_solid,
-                    render_instance: None,
-                    stub: None,
-                    dash_from_start: false,
                     dash_closure: b.dash_closure,
                     name: name.clone(),
-                    effective_layer: b.effective_layer,
-                    block_member: b
-                        .plot_member
-                        .and_then(|h| std::num::NonZeroU64::new(h.value())),
                     color,
                     selected,
-                    pattern_length: b.pattern_length,
-                    pattern: b.pattern,
                     line_weight_px: b.line_weight_px,
                     aci: b.aci,
                     aabb,
                     plinegen: b.plinegen,
+                    style: crate::display::wire_model::WireStyle {
+                        effective_layer: b.effective_layer,
+                        block_member: b
+                            .plot_member
+                            .and_then(|h| std::num::NonZeroU64::new(h.value())),
+                        pattern_length: b.pattern_length,
+                        pattern: b.pattern,
+                        depth_override: b.local_depth,
+                        ..Default::default()
+                    }
+                    .into_optional(),
                     geom: std::sync::Arc::new(crate::scene::WireGeom {
                         points: b.points.into(),
                         points_low: b.points_low.into(),
-                        snap_pts: b.snap_pts,
-                        tangent_geoms: b.tangent_geoms,
                         key_vertices: b.key_vertices,
                         extras: crate::display::wire_model::WireExtras {
+                            snap_pts: b.snap_pts,
+                            tangent_geoms: b.tangent_geoms,
                             taper_widths: b.taper_widths,
                             pattern_stations: b.pattern_stations,
                             text_verts: b.text_verts,
@@ -3331,6 +3343,7 @@ impl Batches {
                         }
                         .into_optional(),
                     }),
+                    ..Default::default()
                 }
             })
             .collect();
@@ -4626,36 +4639,35 @@ fn emit_wire(
                     bg_adapt,
                     point_marker: lw.point_marker.clone(),
                     world_width: final_world_width,
-                    depth_override: local_depth,
                     display_visible: !lw.snap_only && (!lw.hide_unselected || ctx.selected),
                     snap_only: lw.snap_only,
                     region_boundary_click: lw.region_boundary_click,
                     plot_visible: lw.plot_visible,
-                    fill_is_3d: false,
-                    fill_is_2d_solid: false,
-                    render_instance: None,
-                    dash_from_start: false,
                     dash_closure: lw.dash_closure,
-                    name: String::new().into(),
-                    effective_layer: Some(Arc::clone(&effective_layer)),
-                    block_member: lw
-                        .plot_member
-                        .and_then(|h| std::num::NonZeroU64::new(h.value())),
                     color,
                     selected: ctx.selected,
-                    pattern_length: final_pat_len,
-                    pattern: final_pat,
                     line_weight_px: final_lw_px,
                     aci: final_aci,
                     aabb,
                     plinegen: lw.plinegen,
+                    style: crate::display::wire_model::WireStyle {
+                        effective_layer: Some(Arc::clone(&effective_layer)),
+                        block_member: lw
+                            .plot_member
+                            .and_then(|h| std::num::NonZeroU64::new(h.value())),
+                        pattern_length: final_pat_len,
+                        pattern: final_pat,
+                        depth_override: local_depth,
+                        ..Default::default()
+                    }
+                    .into_optional(),
                     geom: std::sync::Arc::new(crate::scene::WireGeom {
                         points: points.into(),
                         points_low: points_low.into(),
-                        snap_pts,
-                        tangent_geoms: tangents,
                         key_vertices,
                         extras: crate::display::wire_model::WireExtras {
+                            snap_pts,
+                            tangent_geoms: tangents,
                             taper_widths: final_taper_widths,
                             ..Default::default()
                         }
@@ -5568,7 +5580,7 @@ mod compact_nested_tests {
             )
             .unwrap();
             // A reused prototype comes back as a stub holding the shared wires.
-            match &wires[0].stub {
+            match wires[0].stub() {
                 Some(stub) => stub.prototype[0].color,
                 None => wires[0].color,
             }
@@ -6157,7 +6169,7 @@ mod stroke_run_tests {
                     .count();
                 (
                     lines,
-                    wire.depth_override.expect("a block member keeps a rank"),
+                    wire.depth_override().expect("a block member keeps a rank"),
                 )
             })
             .collect();

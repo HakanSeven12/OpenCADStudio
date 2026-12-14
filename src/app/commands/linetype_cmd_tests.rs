@@ -230,7 +230,7 @@ fn tessellate(
         &HashSet::default(),
     )
     .into_iter()
-    .filter(|wire| !wire.snap_only && wire.pattern_length > 0.0)
+    .filter(|wire| !wire.snap_only && wire.pattern_length() > 0.0)
     .collect();
     assert_eq!(wires.len(), 1, "one dashed wire expected");
     wires.remove(0)
@@ -261,8 +261,8 @@ fn drawn_spans(wire: &crate::scene::model::wire_model::WireModel) -> Vec<[f32; 2
             at,
             at + length,
             total,
-            wire.pattern_length,
-            &wire.pattern,
+            wire.pattern_length(),
+            &wire.pattern(),
         ) {
             let span = [at + range[0] * length, at + range[1] * length];
             match spans.last_mut() {
@@ -301,8 +301,8 @@ fn a_created_linetype_lays_out_along_an_angled_line() {
     );
     line.common.linetype = "MY-FENCE".into();
     let wire = tessellate(&document, EntityType::Line(line));
-    assert_eq!(wire.pattern_length, 3.0);
-    assert_eq!(&wire.pattern[..4], &[1.5, -0.25, 0.5, -0.75]);
+    assert_eq!(wire.pattern_length(), 3.0);
+    assert_eq!(&wire.pattern()[..4], &[1.5, -0.25, 0.5, -0.75]);
     let (first, last) = (wire.points[0], *wire.points.last().unwrap());
     assert!(((last[1] - first[1]) / (last[0] - first[0]) - (sin / cos) as f32).abs() < 1e-4);
     assert_layout(&drawn_spans(&wire));
@@ -334,8 +334,8 @@ fn a_dot_reaches_the_renderer_in_its_slot() {
     let mut line = Line::from_points(Vector3::ZERO, Vector3::new(5.0, 3.0, 0.0));
     line.common.linetype = "MY-FENCE".into();
     let wire = tessellate(&document, EntityType::Line(line));
-    assert_eq!(wire.pattern_length, 2.5);
-    assert_eq!(&wire.pattern[..4], &[1.5, -0.25, 0.0, -0.75]);
+    assert_eq!(wire.pattern_length(), 2.5);
+    assert_eq!(&wire.pattern()[..4], &[1.5, -0.25, 0.0, -0.75]);
 }
 
 // ── Rename ───────────────────────────────────────────────────────────────

@@ -1174,7 +1174,7 @@ mod tests {
                         if from && second_step {
                             let guide = actual.last().unwrap();
                             assert_eq!(guide.name, "from_guide");
-                            assert!(guide.pattern_length > 0.0 && guide.pattern[1] < 0.0);
+                            assert!(guide.pattern_length() > 0.0 && guide.pattern()[1] < 0.0);
                         }
                     }
                 }

@@ -2762,10 +2762,7 @@ pub fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, li
             let station = (length * (scale / raw_scale) as f64) as f32;
             wire.pattern_stations = vec![0.0, station, station];
         }
-        wire.pattern_length *= scale;
-        for element in &mut wire.pattern {
-            *element *= scale;
-        }
+        wire.scale_dash_pattern(scale);
     }
 }
 
@@ -2782,18 +2779,19 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
         for data in [w.points.as_slice(), w.fill_tris.as_slice(), w.fill_tris_low.as_slice()] {
             bytemuck::cast_slice::<_, u8>(data).hash(h);
         }
+        let pat = w.pattern();
         for data in [
             &w.taper_widths[..],
             &w.pattern_stations,
             &w.color,
-            &w.pattern,
+            &pat,
         ] {
             bytemuck::cast_slice::<_, u8>(data).hash(h);
         }
-        for value in [w.pattern_length, w.line_weight_px, w.world_width] {
+        for value in [w.pattern_length(), w.line_weight_px, w.world_width] {
             value.to_bits().hash(h);
         }
-        w.depth_override.map(f32::to_bits).hash(h);
+        w.depth_override().map(f32::to_bits).hash(h);
         w.dash_closure.hash(h);
         w.plinegen.hash(h);
         w.dash_from_start.hash(h);
@@ -2870,8 +2868,8 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
             instance.source_id.hash(h);
             instance.translation.map(f64::to_bits).hash(h);
         }
-        w.stub.is_some().hash(h);
-        if let Some(stub) = &w.stub {
+        w.stub().is_some().hash(h);
+        if let Some(stub) = w.stub() {
             Arc::as_ptr(&stub.prototype).hash(h);
             stub.delta.map(f64::to_bits).hash(h);
             stub.depth_delta.to_bits().hash(h);
@@ -4866,7 +4864,7 @@ impl Scene {
                 boundary.push(boundary[0]);
                 hatches.push(HatchModel {
                     entity: None,
-                    effective_layer: wire.effective_layer.clone(),
+                    effective_layer: wire.effective_layer().cloned(),
                     pattern_origin: None,
                     render_instance: wire.render_instance.as_deref().copied(),
                     world_origin: [0.0, 0.0],
@@ -5799,8 +5797,7 @@ impl Scene {
                             );
                         wire.color = opaque(self.display_settings.selection_color);
                         wire.selected = true;
-                        wire.pattern_length = pattern_length;
-                        wire.pattern = pattern;
+                        wire.set_dash_pattern(pattern_length, pattern);
                         wire.line_weight_px = line_weight_px;
                         wire.aci = aci;
                         wires.push(wire);
@@ -5820,10 +5817,13 @@ impl Scene {
                             entity,
                             content_viewport.then_some(inst.handle),
                         );
-                    let name = handle.value().to_string();
-                    let mut wire = WireModel::solid_f64(name, points, tint, selected);
-                    wire.pattern_length = pattern_length;
-                    wire.pattern = pattern;
+                    let mut wire = WireModel::solid_f64_named(
+                        crate::display::wire_model::WireName::from_handle(handle),
+                        points,
+                        tint,
+                        selected,
+                    );
+                    wire.set_dash_pattern(pattern_length, pattern);
                     wire.line_weight_px = line_weight_px;
                     wire.aci = aci;
                     wires.push(wire);
@@ -7915,13 +7915,13 @@ fn moved_edge_outline(
         });
     let mut stub = WireModel::solid_f64(name.to_string(), Vec::new(), tint, selected);
     stub.line_weight_px = 2.0;
-    stub.stub = Some(Arc::new(
+    stub.set_stub(Some(Arc::new(
         crate::scene::model::instance_model::InstanceStub {
             prototype: Arc::clone(prototype),
             delta,
             depth_delta: 0.0,
         },
-    ));
+    )));
     Some(stub)
 }
 

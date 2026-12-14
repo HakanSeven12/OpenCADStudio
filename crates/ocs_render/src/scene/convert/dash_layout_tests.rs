@@ -81,7 +81,7 @@ fn dashed_wire(mut entity: EntityType) -> WireModel {
     entity.common_mut().linetype = "D".to_string();
     let mut wires: Vec<_> = tessellated(&document, entity)
         .into_iter()
-        .filter(|wire| !wire.snap_only && wire.pattern_length > 0.0)
+        .filter(|wire| !wire.snap_only && wire.pattern_length() > 0.0)
         .collect();
     assert_eq!(wires.len(), 1, "one dashed wire expected");
     wires.remove(0)
@@ -283,7 +283,7 @@ fn a_three_d_polyline_stays_solid() {
     let entity = document.get_entity(handle).unwrap().clone();
     assert!(tessellated(&document, entity)
         .iter()
-        .all(|wire| wire.pattern_length == 0.0));
+        .all(|wire| wire.pattern_length() == 0.0));
 }
 
 #[test]
@@ -304,9 +304,7 @@ fn stations_win_over_a_closure() {
         [1.0; 4],
         false,
     );
-    wire.pattern_length = 4.0;
-    wire.pattern[0] = 2.0;
-    wire.pattern[1] = -2.0;
+    wire.set_dash_pattern(4.0, [2.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     wire.pattern_stations = vec![5.0, 15.0, 100.0];
     wire.dash_closure = DashClosure::Curve;
     let dashes = wire_distances(&wire);
@@ -330,7 +328,7 @@ fn block_with(document: &mut Document, name: &str, children: Vec<EntityType>) {
 fn dashed_block_wires(document: &Document, insert: Insert) -> Vec<WireModel> {
     tessellated(document, EntityType::Insert(insert))
         .into_iter()
-        .filter(|wire| !wire.snap_only && wire.pattern_length > 0.0)
+        .filter(|wire| !wire.snap_only && wire.pattern_length() > 0.0)
         .collect()
 }
 
@@ -414,7 +412,7 @@ fn a_mirrored_block_keeps_its_dashes_at_drawing_length() {
     insert.set_x_scale(-1.0);
     let wires = dashed_block_wires(&document, insert);
     assert_eq!(wires.len(), 1);
-    assert_eq!(wires[0].pattern_length, 40.0);
+    assert_eq!(wires[0].pattern_length(), 40.0);
     assert_eq!(wires[0].dash_closure, DashClosure::Curve);
 }
 
@@ -494,7 +492,7 @@ fn a_bylayer_mline_element_follows_the_layer_and_ignores_the_entity() {
     entity.common.layer = "L".to_string();
     entity.common.linetype = "Continuous".to_string();
     let elements = dashed_elements(&document, EntityType::MLine(entity));
-    assert_eq!(elements[0].pattern_length, 40.0);
+    assert_eq!(elements[0].pattern_length(), 40.0);
 }
 
 #[test]
@@ -504,7 +502,7 @@ fn a_byblock_mline_element_is_solid_outside_a_block() {
     let mut entity = mline("ML", &[(0.0, 0.0), (1000.0, 0.0)]);
     entity.common.linetype = "D".to_string();
     let elements = dashed_elements(&document, EntityType::MLine(entity));
-    assert_eq!(elements[0].pattern_length, 0.0);
+    assert_eq!(elements[0].pattern_length(), 0.0);
 }
 
 #[test]
@@ -533,6 +531,6 @@ fn block_mline_elements_keep_or_inherit_their_linetypes() {
         insert.common.linetype = "LONG".to_string();
         let wires = dashed_block_wires(&document, insert);
         assert_eq!(wires.len(), 1, "{block}");
-        assert_eq!(wires[0].pattern_length, expected, "{block}");
+        assert_eq!(wires[0].pattern_length(), expected, "{block}");
     }
 }

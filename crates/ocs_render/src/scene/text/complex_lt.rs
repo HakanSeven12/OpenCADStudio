@@ -488,37 +488,19 @@ fn apply_stretched(
         .map(|(pts, widths)| {
             let (world_width, taper_widths) = band_widths(&widths);
             WireModel {
-                bg_adapt: None,
-                point_marker: None,
                 world_width,
-                depth_override: None,
-                display_visible: true,
-                snap_only: false,
-                plot_visible: true,
-                fill_is_3d: false,
-                fill_is_2d_solid: false,
-                render_instance: None,
-                dash_from_start: false,
                 name: name.to_string().into(),
                 color,
                 selected,
-                pattern_length: 0.0,
-                pattern: [0.0; 8],
                 line_weight_px,
-                aci: 0,
-                aabb: WireModel::UNBOUNDED_AABB,
-                plinegen: true,
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
                     points: pts.into(),
-                    points_low: Default::default(),
-                    snap_pts: vec![],
-                    tangent_geoms: vec![],
-                    key_vertices: vec![],
                     extras: crate::display::wire_model::WireExtras {
                         taper_widths,
                         ..Default::default()
                     }
                     .into_optional(),
+                    ..Default::default()
                 }),
                 ..Default::default()
             }
@@ -539,44 +521,19 @@ fn apply_stretched(
             xy = xy.max(y);
         }
         out.push(WireModel {
-            bg_adapt: None,
-            point_marker: None,
-            world_width: 0.0,
-            depth_override: None,
-            display_visible: true,
-            snap_only: false,
-            region_boundary_click: false,
-            tangent_from_points: false,
-            reference_only: false,
-            plot_visible: true,
-            fill_is_3d: false,
-            fill_is_2d_solid: false,
-            render_instance: None,
-            stub: None,
-            dash_from_start: false,
-            dash_closure: Default::default(),
             name: name.to_string().into(),
-            effective_layer: None,
             color,
             selected,
-            pattern_length: 0.0,
-            pattern: [0.0; 8],
             line_weight_px,
-            aci: 0,
             aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
-            plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: Vec::new().into(),
-                points_low: Default::default(),
-                snap_pts: vec![],
-                tangent_geoms: vec![],
-                key_vertices: vec![],
                 extras: crate::display::wire_model::WireExtras {
                     text_verts,
                     searchable_text: searchable,
                     ..Default::default()
                 }
                 .into_optional(),
+                ..Default::default()
             }),
             ..Default::default()
         });

@@ -3055,8 +3055,7 @@ impl OpenCADStudio {
                         [0.2, 0.9, 0.5, 0.6],
                         false,
                     );
-                    guide.pattern_length = 0.8;
-                    guide.pattern = [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+                    guide.set_dash_pattern(0.8, [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
                     previews.push(guide);
                 }
             }

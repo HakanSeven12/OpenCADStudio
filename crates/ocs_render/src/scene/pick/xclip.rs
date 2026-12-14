@@ -592,8 +592,22 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
         }
         w.key_vertices
             .retain(|v| point_in_poly((v[0] - rx) as f32, (v[1] - ry) as f32, &lpoly));
-        w.snap_pts
-            .retain(|(p, _)| point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly));
+        if let Some(p) = w.implicit_node_snap() {
+            if !point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly) {
+                w.node_snap_from_dot = false;
+            }
+        }
+        if !w.snap_pts.is_empty() {
+            let geom = w.geom_mut();
+            if let Some(extras) = geom.extras.as_deref_mut() {
+                extras
+                    .snap_pts
+                    .retain(|(p, _)| point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly));
+                if extras.is_empty() {
+                    geom.extras = None;
+                }
+            }
+        }
         // AABB from surviving points + fills, then fold in the surviving glyph
         // quads so a text-only wire keeps a tight (non-degenerate) pick box.
         let mut bb = recompute_aabb(&w.points, &w.fill_tris);
@@ -645,33 +659,14 @@ pub fn frame_wire(
         lo.push([lx, ly, 0.0]);
     }
     WireModel {
-        bg_adapt: None,
-        point_marker: None,
-        world_width: 0.0,
-        depth_override: None,
-        display_visible: true,
-        snap_only: false,
-        plot_visible: true,
-        fill_is_3d: false,
-        fill_is_2d_solid: false,
-        render_instance: None,
-        dash_from_start: false,
         name: name.into(),
         color,
         selected,
-        aci: 0,
-        pattern_length: 0.0,
-        pattern: [0.0; 8],
         line_weight_px,
-        aabb: WireModel::UNBOUNDED_AABB,
-        plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
             points: hi.into(),
             points_low: lo.into(),
-            snap_pts: vec![],
-            tangent_geoms: vec![],
-            key_vertices: vec![],
-            extras: None,
+            ..Default::default()
         }),
         ..Default::default()
     }

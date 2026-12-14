@@ -784,7 +784,7 @@ mod tests {
             source_id: 3,
             translation: [5.0, 6.0, 7.0],
         }));
-        leaf.depth_override = Some(0.25);
+        leaf.set_depth_override(Some(0.25));
         let mut stub = stub_wire(
             std::sync::Arc::new(vec![leaf]),
             [0.0, 0.0, 1.0, 1.0],

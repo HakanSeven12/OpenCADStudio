@@ -310,8 +310,8 @@ fn block_construction_compound_geometry_overrides_child_styles_without_editing_c
     assert!(!wires.is_empty());
     for wire in wires {
         assert_eq!(wire.color, [0.55, 0.55, 0.55, 1.]);
-        assert_eq!(wire.pattern[..2], [4., -4.]);
-        assert!(wire.stub.is_none());
+        assert_eq!(wire.pattern()[..2], [4., -4.]);
+        assert!(wire.stub().is_none());
     }
     assert_eq!(scene.session.document.get_entity(child).unwrap(), &before);
 }

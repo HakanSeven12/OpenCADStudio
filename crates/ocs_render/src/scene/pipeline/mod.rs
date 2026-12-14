@@ -1033,7 +1033,7 @@ impl Pipeline {
         )> = wires
             .par_iter()
             .map(|&wire| {
-                if wire.render_instance.is_some() || wire.stub.is_some() {
+                if wire.render_instance.is_some() || wire.stub().is_some() {
                     return (None, None, true);
                 }
                 let depth = wire_gpu::wire_draw_depth(wire, depth_map);
@@ -1778,7 +1778,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             if let Some(idxs) = index.get(&handle_val) {
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
-                        if w.render_instance.is_some() || w.stub.is_some() {
+                        if w.render_instance.is_some() || w.stub().is_some() {
                             blocks.push(w);
                             continue;
                         }

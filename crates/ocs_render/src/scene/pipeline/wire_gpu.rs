@@ -591,10 +591,11 @@ pub struct WireDashes {
 /// vertex, and a batched block wire holds one run per member.
 pub fn wire_distances(wire: &WireModel) -> WireDashes {
     let n = wire.points.len();
-    let pat_len = wire.pattern_length;
+    let pat_len = wire.pattern_length();
     if pat_len <= 1e-6 || n < 2 {
         return WireDashes::default();
     }
+    let pattern = wire.pattern();
     let explicit = wire.pattern_stations.len() > n;
     let (mut dists, has_break, total) = if explicit {
         (
@@ -636,7 +637,7 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
     // rejects it for this alignment), single-element, or consecutive-dash
     // patterns keep the legacy centred phase: the interior resume assumes the
     // element after the leading one is a gap.
-    let aligns = wire.pattern[0] >= 0.0 && wire.pattern[1] < 0.0;
+    let aligns = pattern[0] >= 0.0 && pattern[1] < 0.0;
 
     if has_break {
         if aligns {
@@ -707,12 +708,11 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
     // before A-type). The shader reads phase as `dist % pattern_length`, so a
     // constant offset shifts it; place the wire midpoint at the first dash's
     // centre so the two ends stay symmetric.
-    let first_dash = wire
-        .pattern
+    let first_dash = pattern
         .iter()
         .copied()
         .find(|&v| v > 0.0)
-        .unwrap_or_else(|| wire.pattern[0].abs());
+        .unwrap_or_else(|| pattern[0].abs());
     let offset = first_dash * 0.5 + total * 0.5;
     for d in dists.iter_mut() {
         *d += offset;
@@ -928,18 +928,9 @@ pub fn emit_wire_packed(
 ) -> Vec<PackedWireInstance> {
     let (color, bg_rule) = bg_rule_of(wire, color);
     let color_u8 = pack_color(color);
-    let pat0 = [
-        wire.pattern[0],
-        wire.pattern[1],
-        wire.pattern[2],
-        wire.pattern[3],
-    ];
-    let pat1 = [
-        wire.pattern[4],
-        wire.pattern[5],
-        wire.pattern[6],
-        wire.pattern[7],
-    ];
+    let pattern = wire.pattern();
+    let pat0 = [pattern[0], pattern[1], pattern[2], pattern[3]];
+    let pat1 = [pattern[4], pattern[5], pattern[6], pattern[7]];
     // The lineweight's own half-width, even under half a pixel: the shaders
     // keep every line at least half a pixel wide after the layout's scale,
     // and a floor here made every weight up to 0.26 mm one on paper (#3470).
@@ -949,7 +940,8 @@ pub fn emit_wire_packed(
     if seg_count == 0 {
         return Vec::new();
     }
-    let has_pattern = wire.pattern_length > 1e-6;
+    let pattern_length = wire.pattern_length();
+    let has_pattern = pattern_length > 1e-6;
     let WireDashes { dists, run_totals } = if has_pattern {
         wire_distances(wire)
     } else {
@@ -987,7 +979,7 @@ pub fn emit_wire_packed(
             distance_a: dist_a,
             distance_b: dist_b,
             half_width,
-            pattern_length: wire.pattern_length,
+            pattern_length,
             pat0,
             pat1,
             draw_depth,
@@ -1103,7 +1095,9 @@ fn append_wire_native(
 ) -> WireConst {
     let n = wire.points.len();
     let seg_count = n.saturating_sub(1);
-    let has_pattern = wire.pattern_length > 1e-6 && seg_count > 0;
+    let pattern_length = wire.pattern_length();
+    let pattern = wire.pattern();
+    let has_pattern = pattern_length > 1e-6 && seg_count > 0;
     let WireDashes { dists, run_totals } = if has_pattern {
         wire_distances(wire)
     } else {
@@ -1114,21 +1108,11 @@ fn append_wire_native(
     let (color, bg_rule) = bg_rule_of(wire, color);
     let cst = WireConst {
         color,
-        pat0: [
-            wire.pattern[0],
-            wire.pattern[1],
-            wire.pattern[2],
-            wire.pattern[3],
-        ],
-        pat1: [
-            wire.pattern[4],
-            wire.pattern[5],
-            wire.pattern[6],
-            wire.pattern[7],
-        ],
+        pat0: [pattern[0], pattern[1], pattern[2], pattern[3]],
+        pat1: [pattern[4], pattern[5], pattern[6], pattern[7]],
         // Under half a pixel too, as in `emit_wire_packed` (#3470).
         half_width: wire.line_weight_px.max(0.0) * 0.5,
-        pattern_length: wire.pattern_length,
+        pattern_length,
         draw_depth,
         bg_rule,
         // A band has no per-segment slot: it holds one layout, for the wire.
@@ -1249,7 +1233,7 @@ impl<'a> BlockRef<'a> {
         rank: f32,
     ) -> [f32; 2] {
         let base = fast_parse_u64(&self.named().name).and_then(|h| depth_map.get(&h).copied());
-        match (base, self.wire.depth_override) {
+        match (base, self.wire.depth_override()) {
             (Some([d, half]), Some(local)) => [d + (local - rank + self.depth_delta) * half, half],
             (Some([d, _]), None) => [d, 0.0],
             (None, _) => [0.0, 0.0],
@@ -1262,7 +1246,7 @@ impl<'a> BlockRef<'a> {
         if mesh_edge {
             0.0
         } else {
-            self.wire.depth_override.unwrap_or(0.0)
+            self.wire.depth_override().unwrap_or(0.0)
         }
     }
 }
@@ -1283,15 +1267,19 @@ pub(super) fn visit_block_leaves<'a>(wire: &'a WireModel, mut visit: impl FnMut(
         owner: &'a WireModel,
         visit: &mut impl FnMut(BlockRef<'a>),
     ) {
-        if let Some(stub) = &leaf.wire.stub {
+        if let Some(stub) = leaf.wire.stub() {
             let delta = std::array::from_fn(|i| leaf.delta[i] + stub.delta[i]);
             for inner in stub.prototype.iter() {
-                walk(BlockRef {
-                    wire: inner,
-                    delta,
-                    depth_delta: leaf.depth_delta + stub.depth_delta,
-                    owner: Some(owner),
-                }, owner, visit);
+                walk(
+                    BlockRef {
+                        wire: inner,
+                        delta,
+                        depth_delta: leaf.depth_delta + stub.depth_delta,
+                        owner: Some(owner),
+                    },
+                    owner,
+                    visit,
+                );
             }
         } else {
             visit(leaf);
@@ -1306,7 +1294,7 @@ pub(super) fn push_stub_analytical_instances(
     circles: &mut Vec<super::circle_gpu::CircleInstance>,
     ellipses: &mut Vec<super::ellipse_gpu::EllipseInstance>,
 ) {
-    if wire.stub.is_none() {
+    if wire.stub().is_none() {
         return;
     }
     visit_block_leaves(wire, |leaf| {
@@ -1344,7 +1332,7 @@ pub fn wire_draw_depth(
     depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
 ) -> f32 {
     let base = fast_parse_u64(&wire.name).and_then(|h| depth_map.get(&h).copied());
-    match (base, wire.depth_override) {
+    match (base, wire.depth_override()) {
         (Some([d, half]), Some(local)) => d + local * half,
         (Some([d, _]), None) => d,
         (None, _) => 0.0,
@@ -2121,8 +2109,8 @@ pub fn relative_points(wire: &WireModel) -> (Vec<[f32; 3]>, f32) {
 pub fn wire_look(wire: &WireModel) -> super::analytic_slots::WireLook {
     use std::hash::{Hash, Hasher};
     let mut dashes = rustc_hash::FxHasher::default();
-    wire.pattern_length.to_bits().hash(&mut dashes);
-    wire.pattern.map(f32::to_bits).hash(&mut dashes);
+    wire.pattern_length().to_bits().hash(&mut dashes);
+    wire.pattern().map(f32::to_bits).hash(&mut dashes);
     wire.world_width.to_bits().hash(&mut dashes);
     wire.aci.hash(&mut dashes);
     wire.plinegen.hash(&mut dashes);
@@ -2834,8 +2822,8 @@ mod block_draw_tests {
     fn the_lines_of_one_copy_share_its_depth_and_keep_their_order() {
         let depths = [(1, [0.2, 0.1])].into_iter().collect();
         let mut lines = [line_of("1"), line_of("1")];
-        lines[0].depth_override = Some(0.0);
-        lines[1].depth_override = Some(1.0);
+        lines[0].set_depth_override(Some(0.0));
+        lines[1].set_depth_override(Some(1.0));
         let parts = lines.each_ref().map(|line| {
             let line = BlockRef::from(line);
             line.depth_parts(&depths, line.rank(false))
@@ -2849,7 +2837,7 @@ mod block_draw_tests {
     fn a_copy_of_another_rank_keeps_the_difference_in_its_base() {
         let depths = [(1, [0.2, 0.1])].into_iter().collect();
         let mut line = line_of("1");
-        line.depth_override = Some(2.0);
+        line.set_depth_override(Some(2.0));
         let line = BlockRef::from(&line);
         // Drawn with records of rank 0.5, it still lands at its own depth.
         let parts = line.depth_parts(&depths, 0.5);
@@ -2933,7 +2921,7 @@ mod block_draw_tests {
             .iter()
             .map(|&((_, _, rank, _), reference, _)| {
                 let mut wire = line_of(reference);
-                wire.depth_override = Some(rank);
+                wire.set_depth_override(Some(rank));
                 wire
             })
             .collect();

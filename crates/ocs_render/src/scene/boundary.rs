@@ -1849,12 +1849,12 @@ impl Scene {
                             && aabb[3] as f64 >= near[1])
                 };
                 let mut copies = Vec::new();
-                for wire in all.iter().filter(|wire| wire.stub.is_some() && wanted(wire)) {
+                for wire in all.iter().filter(|wire| wire.stub().is_some() && wanted(wire)) {
                     expand_stub_near_into(wire, Some(near), &mut copies);
                 }
                 expanded = std::borrow::Cow::Owned(copies);
                 all.iter()
-                    .filter(|wire| wire.stub.is_none() && wanted(wire) && meets(wire.aabb))
+                    .filter(|wire| wire.stub().is_none() && wanted(wire) && meets(wire.aabb))
                     .chain(expanded.iter())
                     .collect()
             }

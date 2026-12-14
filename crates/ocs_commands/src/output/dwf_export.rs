@@ -586,9 +586,11 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
 
     // A dashed wire is cut into its dashes as the screen lays them out. A
     // pattern shorter on paper than a pen resolves plots as a solid line.
-    let dashed = wire.pattern_length > 1e-6
-        && wire.pattern.iter().any(|v| *v != 0.0)
-        && wire.pattern_length * scale as f32 >= MIN_PLOT_PATTERN_MM;
+    let pattern_len = wire.pattern_length();
+    let pattern = wire.pattern();
+    let dashed = pattern_len > 1e-6
+        && pattern.iter().any(|v| *v != 0.0)
+        && pattern_len * scale as f32 >= MIN_PLOT_PATTERN_MM;
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
     if dashed {
         let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
@@ -610,8 +612,8 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
                 dashes.dists[index],
                 dashes.dists[index + 1],
                 dashes.run_totals[index],
-                wire.pattern_length,
-                &wire.pattern,
+                pattern_len,
+                &pattern,
             );
             if ranges.is_empty() {
                 runs.push(std::mem::take(&mut run));
@@ -3285,8 +3287,7 @@ mod tests {
             vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]],
             [0.0, 0.0, 0.0, 1.0],
         );
-        dashed.pattern_length = 10.0;
-        dashed.pattern = [6.0, -4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        dashed.set_dash_pattern(10.0, [6.0, -4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 
         let sheet = read(&page(wires(vec![dashed]), 297.0, 210.0));
 

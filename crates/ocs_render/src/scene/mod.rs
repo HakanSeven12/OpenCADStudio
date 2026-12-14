@@ -289,7 +289,7 @@ pub fn tessellate_entity(
                 )
             };
             for wire in &mut construction {
-                wire.name = handle.value().to_string().into();
+                wire.name = crate::display::wire_model::WireName::from_handle(handle);
                 if !wire.selected {
                     wire.color = [1.0, 0.25, 0.25, wire.color[3]];
                 }
@@ -1244,7 +1244,7 @@ fn wire_meets_xy_box(wire: &WireModel, query: [f64; 4]) -> bool {
             model::point_residuals::ResidualView::Xyz(&wire.fill_tris_low),
         ))
         .chain(wire.key_vertices.iter().map(|point| [point[0], point[1]]))
-        .chain(wire.snap_pts.iter().map(|(point, _)| [point.x, point.y]))
+        .chain(wire.iter_snap_points().map(|(point, _)| [point.x, point.y]))
     {
         if x.is_finite() && y.is_finite() {
             aabb = [
@@ -1442,10 +1442,10 @@ pub struct ResidentWireLayout {
     /// remains here with no range so grip commit can restore it in place.
     order: Vec<Handle>,
     /// Flat wire range `(start, len)` for each currently visible entity.
-    ranges: HashMap<Handle, (usize, usize)>,
+    ranges: HashMap<Handle, (u32, u32)>,
     /// Blanked ranges retained in the flat Vec. Undo/Redo and grip hide/show can
     /// restore a same-shaped entity in place without shifting every later run.
-    vacant: HashMap<Handle, (usize, usize)>,
+    vacant: HashMap<Handle, (u32, u32)>,
     /// Number of blank WireModel slots currently retained. Excessive waste
     /// triggers the normal full-build compaction fallback.
     tombstoned_wires: usize,
@@ -4631,7 +4631,7 @@ struct ViewportFrozenWires {
 
 #[derive(Clone, Default)]
 struct FrozenWiresLayout {
-    ranges: HashMap<Handle, (usize, usize)>,
+    ranges: HashMap<Handle, (u32, u32)>,
     marker_start: usize,
     blanks: usize,
 }
@@ -6082,7 +6082,7 @@ impl Scene {
         if (self.highlights.count_display.is_some()
             || self.session.visibility.refedit_keep.is_some()
             || self.session.visibility.block_visibility_reveal)
-            && wires.iter().any(|wire| wire.stub.is_some())
+            && wires.iter().any(|wire| wire.stub().is_some())
         {
             *wires = crate::scene::model::instance_model::expand_stubs(wires).into_owned();
         }
@@ -7593,9 +7593,8 @@ impl Scene {
             // On screen the wire shader multiplies dash patterns by this ratio;
             // a plot has no shader, so apply it to the patterns themselves.
             if let Some(ratio) = view::render::model_linetype_ratio(&self.session.document) {
-                for wire in wires.iter_mut().filter(|wire| wire.pattern_length > 0.0) {
-                    wire.pattern_length *= ratio;
-                    wire.pattern = wire.pattern.map(|value| value * ratio);
+                for wire in wires.iter_mut().filter(|wire| wire.pattern_length() > 0.0) {
+                    wire.scale_dash_pattern(ratio);
                 }
             }
             return (wires, Vec::new());
@@ -11304,7 +11303,7 @@ impl Scene {
                 >= Self::INTERACTION_INDEX_MIN_WORK
             // A slot can stand for a whole block. Keep aperture queries
             // indexed even when the number of resident slots is small.
-            || wires.iter().any(|wire| wire.stub.is_some())
+            || wires.iter().any(|wire| wire.stub().is_some())
             || self.models.hatches.len() >= Self::INTERACTION_INDEX_MIN_WIRES
             || self.models.meshes.len().saturating_add(self.models.block_meshes.len())
                 >= Self::INTERACTION_INDEX_MIN_WIRES

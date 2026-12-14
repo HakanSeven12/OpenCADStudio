@@ -580,7 +580,7 @@ fn emit_wire(
         }
     };
 
-    let dash = svg_dasharray(wire.pattern_length, &wire.pattern, s);
+    let dash = svg_dasharray(wire.pattern_length(), &wire.pattern(), s);
     let dash_attr = dash
         .map(|d| format!(" stroke-dasharray=\"{d}\""))
         .unwrap_or_default();
@@ -1664,7 +1664,7 @@ mod tests {
                 [1.0, 0.0, 0.0, 1.0],
                 false,
             );
-            wire.effective_layer = Some(std::sync::Arc::from(layer));
+            wire.set_effective_layer(Some(std::sync::Arc::from(layer)));
             PlotWire {
                 wire,
                 draw_depth: depth,

@@ -18,7 +18,7 @@ use iced::{Point as ScreenPoint, Rectangle};
 
 use OpenCADStudio::modules::draw::modify::entity_index::ModifyEntityIndex;
 use OpenCADStudio::modules::draw::modify::trim::TrimAabbIndex;
-use OpenCADStudio::scene::model::wire_model::{SnapHint, WireGeom, WireModel};
+use OpenCADStudio::scene::model::wire_model::{SnapHint, WireExtras, WireGeom, WireModel};
 use OpenCADStudio::scene::pick::interaction_index::InteractionIndex;
 use OpenCADStudio::scene::pick::quadtree::QuadTree;
 use OpenCADStudio::scene::view::camera::{Camera, Projection};
@@ -177,7 +177,11 @@ fn build_3d_wires_fixture() -> (Arc<Vec<WireModel>>, Mat4, DVec3, Rectangle, Vec
             geom: Arc::new(WireGeom {
                 points: points.into(),
                 key_vertices,
-                snap_pts,
+                extras: WireExtras {
+                    snap_pts,
+                    ..WireExtras::default()
+                }
+                .into_optional(),
                 ..WireGeom::default()
             }),
             aabb: [x, y, x + 24.0, y + 12.0],

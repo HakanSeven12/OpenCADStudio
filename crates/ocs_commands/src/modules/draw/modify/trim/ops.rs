@@ -1281,21 +1281,22 @@ fn shifted_dimension(
             shift(&mut d.second_point, end);
             // The dimension line point sits on the second extension line.
             shift(&mut d.definition_point, end);
+            d.base.definition_point = d.definition_point;
         }
         Dimension::Aligned(d) => {
             shift(&mut d.first_point, start);
             shift(&mut d.second_point, end);
             shift(&mut d.definition_point, end);
+            d.base.definition_point = d.definition_point;
         }
         _ => return None,
     }
     let measurement = dimension.stored_measurement();
     let base = dimension.base_mut();
     base.common.handle = Handle::NULL;
-    // Text at its default place stays centred on the dimension line.
-    if !base.text_user_positioned {
-        shift(&mut base.text_middle_point, (start + end) * 0.5);
-    }
+    // Text at its default place is placed again by the style (#3434):
+    // shifting the zero "automatic" point left it off the dimension.
+    crate::entities::dimension::reset_automatic_text_position(base);
     base.actual_measurement = measurement;
     Some(EntityType::Dimension(Box::new(dimension)))
 }

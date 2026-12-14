@@ -3075,6 +3075,10 @@ fn trim_and_extend_move_a_linear_dimensions_extension_line() {
     assert!((d.second_point.x - 7.0).abs() < 1e-9, "{:?}", d.second_point);
     assert!((d.definition_point.x - 7.0).abs() < 1e-9);
     assert!((d.base.actual_measurement - 7.0).abs() < 1e-9);
+    // The base point follows and default text is placed again, not dragged
+    // off the dimension line.
+    assert_eq!(d.base.definition_point, d.definition_point);
+    assert_eq!(d.base.text_middle_point, Vector3::ZERO);
 }
 
 #[test]

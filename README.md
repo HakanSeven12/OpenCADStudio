@@ -188,6 +188,18 @@ cargo build --release --bin OpenCADStudio
 
 The resulting binary is written to `target/release/OpenCADStudio` (`OpenCADStudio.exe` on Windows).
 
+On Windows, install the Rust toolchain with [rustup](https://rustup.rs) (the MSVC toolchain, with the "Desktop development with C++" workload of the Visual Studio Build Tools) and Git for Windows, then run the same `git clone` and `cargo build` commands in a terminal. No other libraries are needed.
+
+### OpenCAD LISP & IDE plugin
+
+The LISP engine and its IDE are a plugin in `plugins/opencad-lisp-and-ide`, built on its own. Stage it next to the application, where the release packages put it:
+
+```bash
+bash plugins/opencad-lisp-and-ide/tools/stage-bundled.sh target/release/plugins/opencad.lisp_and_ide
+```
+
+The script needs a Bash shell (Git Bash on Windows). It builds the plugin library and the IDE in release mode and copies them with `plugin.toml` into the given folder; the application loads it at the next start.
+
 ### Web
 
 Install the WebAssembly target and build tools once:

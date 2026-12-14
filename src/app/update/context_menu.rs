@@ -1308,14 +1308,23 @@ impl OpenCADStudio {
     }
 
     /// Tab-cycle the open quad's panels (keyboard Tab support): the next /
-    /// previous panel tab becomes active, expanding the quad. `active_tab`
-    /// indexes ALL panels (0 = the primary), so the cycle wraps through the
-    /// primary panel and every group tab reaches itself; with no panel
-    /// beyond the primary there is no tab to cycle (returns `false`), so
+    /// previous panel tab becomes active, expanding the quad. The cycle runs
+    /// over the tabs the card draws (every non-empty panel after the
+    /// primary), so it never lands on a state with no tab highlighted; from
+    /// the collapsed quad Tab opens the first tab and Shift+Tab the last.
+    /// With no tab to show there is nothing to cycle (returns `false`), so
     /// the key falls through.
     pub(in crate::app) fn quad_cycle_tabs(&mut self, step: isize) -> bool {
-        let count = self.quad_menu.quad_panels.len();
-        if count <= 1 {
+        let tabs: Vec<usize> = self
+            .quad_menu
+            .quad_panels
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, panel)| !panel.items.is_empty())
+            .map(|(idx, _)| idx)
+            .collect();
+        if tabs.is_empty() {
             return false;
         }
         let i = self.active_tab;
@@ -1323,9 +1332,17 @@ impl OpenCADStudio {
         let Some(quad) = sel.menu.quad.as_mut() else {
             return false;
         };
-        let current = if quad.expanded { quad.active_tab } else { 0 };
+        let current = quad
+            .expanded
+            .then(|| tabs.iter().position(|&idx| idx == quad.active_tab))
+            .flatten();
+        let next = match current {
+            Some(pos) => (pos as isize + step).rem_euclid(tabs.len() as isize) as usize,
+            None if step < 0 => tabs.len() - 1,
+            None => 0,
+        };
         quad.expanded = true;
-        quad.active_tab = (current as isize + step).rem_euclid(count as isize) as usize;
+        quad.active_tab = tabs[next];
         true
     }
 
@@ -2602,36 +2619,43 @@ mod quad_tests {
         });
     }
 
-    /// Tab cycles modulo ALL panels: it reaches the group tab, wraps through
-    /// the primary (index 0) and lands on the last panel cycling back.
+    /// Tab cycles over the drawn tabs only (#4884): from the collapsed quad
+    /// it opens the first tab, wraps from the last tab back to the first
+    /// without a tab-less state, and Shift+Tab from the first reaches the
+    /// last.
     #[test]
-    fn quad_tab_cycle_wraps_through_the_primary_and_reaches_the_last() {
+    fn quad_tab_cycle_runs_over_the_drawn_tabs() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
             app.tabs[0].scene.select_entities(&[handle]);
             right_click(&mut app); // Selection quad: primary + group tab(s)
-            let count = app.quad_menu.quad_panels.len();
-            assert!(count >= 2, "a wide panel set to cycle ({count})");
-            // Forward: 0 → 1 → … → count-1 → 0, the wrap passing through
-            // the primary (index 0 — the old len-1 modulus never reached 0
-            // after the first wrap and always skipped the last panel).
-            for step in 1..count {
+            let tabs: Vec<usize> = app
+                .quad_menu
+                .quad_panels
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter(|(_, panel)| !panel.items.is_empty())
+                .map(|(idx, _)| idx)
+                .collect();
+            assert!(!tabs.is_empty(), "a panel set with tabs to cycle");
+            for &want in &tabs {
                 assert!(app.quad_cycle_tabs(1));
                 let quad = quad_state(&app).expect("quad stays open");
                 assert!(quad.expanded, "cycling expands");
-                assert_eq!(quad.active_tab, step, "the tab panel is reachable");
+                assert_eq!(quad.active_tab, want, "the tab panel is reachable");
             }
             assert!(app.quad_cycle_tabs(1));
             assert_eq!(
                 quad_state(&app).unwrap().active_tab,
-                0,
-                "the wrap goes through the primary"
+                tabs[0],
+                "the wrap goes straight back to the first tab"
             );
             assert!(app.quad_cycle_tabs(-1));
             assert_eq!(
                 quad_state(&app).unwrap().active_tab,
-                count - 1,
-                "the last panel is reachable cycling back"
+                *tabs.last().unwrap(),
+                "the last tab is reachable cycling back"
             );
             // A quad with only the primary panel has no tabs: no cycle.
             let (mut app, _) = quadded_line_app();

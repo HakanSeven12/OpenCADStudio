@@ -354,3 +354,12 @@ fn stretch_shape_insertion() {
     };
     assert_eq!(shape.insertion_point, Vector3::new(15., 16., 0.));
 }
+
+#[test]
+fn stretch_tolerance_frame() {
+    let tolerance = document::entities::Tolerance::with_text(Vector3::new(10., 5., 0.), "TEST");
+    let EntityType::Tolerance(t) = stretched(EntityType::Tolerance(tolerance), &[0]) else {
+        panic!()
+    };
+    assert_eq!(t.insertion_point, Vector3::new(15., 5., 0.));
+}

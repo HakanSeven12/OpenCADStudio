@@ -33,6 +33,7 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             return Ok(Vec::new());
         }
         EntityType::Shape(shape) => vec![v(shape.insertion_point)],
+        EntityType::Tolerance(t) => vec![v(t.insertion_point)],
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -415,7 +416,7 @@ pub fn validate(
         // Whole-object moves can carry native subentity indexes we never dereference.
         if unique.len() != binding.indexes.len()
             || binding.indexes.iter().any(|i| {
-                *i < 0 || (*i as usize >= count && !matches!(entity, EntityType::Circle(_) | EntityType::Solid3D(_) | EntityType::Region(_)))
+                *i < 0 || (*i as usize >= count && !matches!(entity, EntityType::Circle(_) | EntityType::Solid3D(_) | EntityType::Region(_) | EntityType::Tolerance(_)))
             })
         {
             return Err("A Stretch vertex binding no longer matches its object.");
@@ -651,6 +652,7 @@ pub fn apply(
         | EntityType::Solid3D(_)
         | EntityType::Region(_)
         | EntityType::Shape(_)
+        | EntityType::Tolerance(_)
         | EntityType::Table(_)
         | EntityType::Ray(_)
         | EntityType::XLine(_)

@@ -523,6 +523,7 @@ pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
                     | EntityType::Solid3D(_)
                     | EntityType::Region(_)
                     | EntityType::Shape(_)
+                    | EntityType::Tolerance(_)
                     | EntityType::Table(_)
                     | EntityType::XLine(_)
             ))

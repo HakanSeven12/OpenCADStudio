@@ -15,6 +15,7 @@ A value typed at a modify prompt takes unit names and arithmetic, as in a typed 
 | <img src="images/icons/mirror.svg" width="24" alt=""> | Mirror | `MIRROR` (`MI`) | Mirrors objects about a line of two points, and asks whether to keep the source. Text stays readable unless `MIRRTEXT` is 1. |
 | <img src="images/icons/stretch.svg" width="24" alt=""> | Stretch | `STRETCH` (`S`) | Moves the points inside a crossing window and stretches what connects to them. Objects entirely inside the window move. |
 | <img src="images/icons/modify_align.svg" width="24" alt=""> | Align | `ALIGN` (`AL`) | Moves, turns and optionally scales objects by matching source points to destination points. |
+| | Move, copy, rotate, scale | `MOCORO` | Moves, copies, turns and scales objects from one repeating prompt, about one base point. Type the command; it has no ribbon button. |
 
 ## Trim, extend, break, join
 

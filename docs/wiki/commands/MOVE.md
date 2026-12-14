@@ -1,6 +1,6 @@
 ---
 summary: Moves selected objects by a distance and direction you give with two points or a displacement.
-related: COPY, 3DMOVE, ROTATE, STRETCH
+related: COPY, 3DMOVE, ROTATE, STRETCH, MOCORO
 ribbon: Draw tab › Modify panel
 ---
 

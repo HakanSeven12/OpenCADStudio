@@ -108,6 +108,9 @@ enum Step {
 
 pub struct IntersectionPointCommand {
     kind: Kind,
+    /// Decimal places of the radius and offset defaults: the drawing's
+    /// unitless precision (measured: `<0.00000000>` with 8).
+    unitless: usize,
     /// Which of the two shapes is being asked.
     leg: usize,
     step: Step,
@@ -420,6 +423,7 @@ impl IntersectionPointCommand {
     pub fn new(kind: Kind) -> Self {
         let mut c = Self {
             kind,
+            unitless: 3,
             leg: 0,
             step: Step::Start,
             first: None,
@@ -437,6 +441,12 @@ impl IntersectionPointCommand {
         };
         c.begin_leg(0);
         c
+    }
+
+    /// The prompt defaults with the drawing's precision.
+    pub fn with_precisions(mut self, document: &document::Document) -> Self {
+        self.unitless = document::classes::civil::ambient_precision(document).unitless.map_or(3, |p| p as usize);
+        self
     }
 
     fn current(&self) -> Leg {
@@ -551,10 +561,10 @@ impl CadCommand for IntersectionPointCommand {
             Step::Quadrant => t("Specify quadrant (1-4) or [aZimuth/Angle]:"),
             Step::Bearing(_) => t("Specify bearing or [aZimuth/Angle]:"),
             Step::Azimuth => t("Specify azimuth or [Bearing/Angle]:"),
-            Step::Offset => crate::tf!("Specify an offset <{:.3}>:", self.offset).into_owned(),
-            Step::OffsetSecond(_) => crate::tf!("Specify second point <{:.3}>:", self.offset).into_owned(),
+            Step::Offset => crate::tf!("Specify an offset <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
+            Step::OffsetSecond(_) => crate::tf!("Specify second point <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
             Step::Centre => t("Please specify a location for the radial point:"),
-            Step::Radius => crate::tf!("Enter radius <{:.3}>:", self.radius).into_owned(),
+            Step::Radius => crate::tf!("Enter radius <{}>:", format!("{:.*}", self.unitless, self.radius)).into_owned(),
             Step::Object if self.current() == Leg::Alignment => t("Select an alignment object:"),
             Step::Object => t("Select an arc, line, polyline, lot line, or feature line:"),
             Step::Perpendicular => t("Please specify a location for the perpendicular point:"),

@@ -376,8 +376,27 @@ pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<
             (pvis.len() >= 2).then(|| (a.profile_name().unwrap_or_default(), pvis))
         })
         .collect();
-    profiles.sort_by_key(|p| p.0.to_lowercase());
+    profiles.sort_by_key(|p| logical_key(&p.0));
     profiles
+}
+
+/// The key of a name in a list ordered as the reference lists profiles:
+/// letters without case, digit runs by value (P2 before P10).
+fn logical_key(name: &str) -> String {
+    let mut key = String::new();
+    let mut digits = String::new();
+    for c in name.to_lowercase().chars().chain(std::iter::once('\0')) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        if !digits.is_empty() {
+            key.push_str(&format!("{:0>20}", digits));
+            digits.clear();
+        }
+        key.push(c);
+    }
+    key
 }
 
 /// The elevation at `station` on a profile through `pvis` (station,

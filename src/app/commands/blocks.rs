@@ -4013,10 +4013,6 @@ inventory::submit!(crate::command::CommandStart::new(&["IMAGECLIP"], || {
     Box::new(crate::modules::insert::pdf_clip::PdfClipCommand::image())
 }));
 
-inventory::submit!(crate::command::CommandStart::new(&["VPCLIP"], || Box::new(
-    crate::modules::layout::mview::MviewCommand::vpclip_select()
-)));
-
 fn start_ifc_v2_reload(app:&mut OpenCADStudio,command_text:&str,i:usize)->Option<Task<Message>> {
     #[cfg(target_arch="wasm32")]
     let base=Some(std::path::PathBuf::new());

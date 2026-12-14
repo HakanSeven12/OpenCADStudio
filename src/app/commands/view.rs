@@ -1558,6 +1558,52 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_vpmin
 ));
 
+impl OpenCADStudio {
+    /// Put back, as VPMIN does, the viewport VPMAX maximized in drawing `i`
+    /// when it is maximized in the layout on screen; `None` when there is no
+    /// such viewport. For work on the sheet that the maximized viewport would
+    /// get wrong: what it changes stays when VPMIN later puts back the
+    /// viewport, and an undo would give back the maximized one.
+    pub(in crate::app) fn put_back_maximized_viewport(
+        &mut self,
+        i: usize,
+    ) -> Option<Task<Message>> {
+        let tab = &self.tabs[i];
+        let saved = tab.vpmax_state.as_ref()?;
+        let session = &tab.scene.session;
+        let here = saved.is_live(&session.document)
+            && session
+                .find_layout(|name| name == session.current_layout)
+                .is_some_and(|(layout, _)| layout == saved.layout);
+        if !here {
+            return None;
+        }
+        start_vpmin(self, "VPMIN", i)
+    }
+}
+
+/// ── VPCLIP — clip a viewport by a boundary, or delete its clip ──
+/// A viewport maximized in the layout goes back first, as VPMIN puts it
+/// back: the boundary is drawn over the viewport as it stays on the sheet,
+/// Delete is offered for the clip it had, and an undo takes back only the
+/// clip.
+fn start_vpclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let restored = app.put_back_maximized_viewport(i);
+    let command = crate::modules::layout::mview::MviewCommand::vpclip_select();
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    let task = app.finish_dispatch(command_text);
+    Some(match restored {
+        Some(restored) => Task::batch([restored, task]),
+        None => task,
+    })
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["VPCLIP"],
+    start_vpclip
+));
+
 /// ── VPLAYER — per-viewport layer freeze/thaw ──────────────────
 fn start_vplayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let scene = &app.tabs[i].scene;

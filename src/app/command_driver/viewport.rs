@@ -88,6 +88,23 @@ impl OpenCADStudio {
                 return;
             }
         }
+        // VPCLIP puts a maximized viewport back as it starts; through CLIP
+        // the viewport may still be maximized here. It goes back first, so
+        // the clip is on the viewport as it stays on the sheet: the model
+        // keeps its place there, so the boundary shows the same part of it.
+        let vp = if self.tabs[i]
+            .vpmax_state
+            .as_ref()
+            .is_some_and(|saved| saved.handle == viewport)
+            && self.put_back_maximized_viewport(i).is_some()
+        {
+            match self.tabs[i].scene.session.document.get_entity(viewport) {
+                Some(document::EntityType::Viewport(vp)) => vp.clone(),
+                _ => return,
+            }
+        } else {
+            vp
+        };
         self.push_undo_snapshot(i, "VPCLIP");
         let old = vp.clip_boundary_handle;
         let scene = &mut self.tabs[i].scene;

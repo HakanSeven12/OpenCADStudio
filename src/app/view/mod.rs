@@ -5784,8 +5784,14 @@ fn start_page_content<'a>(
     shown: StartPanels,
 ) -> Element<'a, Message> {
     let show_recent = shown.recent;
+    // With Recent Documents in the middle, the left column is as narrow as
+    // the Supporters column (#4919), so the headline steps down to fit it.
     let headline = text("Open CAD Studio")
-        .size(crate::ui::style::start_metrics::HEADLINE)
+        .size(if show_recent && shown.recent_centre {
+            crate::ui::style::start_metrics::HEADLINE * 0.75
+        } else {
+            crate::ui::style::start_metrics::HEADLINE
+        })
         .style(start_primary_style);
 
     // Plain outlined button (Open / New / Help / Contribute).
@@ -6028,10 +6034,16 @@ fn start_page_content<'a>(
     const VIDEO_SCROLL_GUTTER: f32 = 14.0;
     let measured_action_w =
         f32::from_bits(action_width_out.load(std::sync::atomic::Ordering::Relaxed));
-    let welcome_wide_min = measured_action_w.max(360.0);
     let avail = (avail_w - 16.0).max(0.0); // minus the page's l/r padding
     // Recent Documents in the middle wants room for more than one column.
     let centre = show_recent && shown.recent_centre;
+    // Beside it, New/Open is a column as wide as the Supporters one, its
+    // buttons wrapping (#4919).
+    let welcome_wide_min = if centre {
+        panel_w
+    } else {
+        measured_action_w.max(360.0)
+    };
     let recent_min_w = if centre { panel_w * 2.0 } else { panel_w };
     let panel_widths = [recent_min_w, panel_w, panel_w, panel_w];
     // A panel hidden in Options takes no room.
@@ -6613,6 +6625,9 @@ fn recent_remove_button<'a>(path: &std::path::Path) -> Element<'a, Message> {
 /// The width of a tile in the Icons view: its name, cut in the middle, with
 /// the pin and remove buttons at its right.
 const ICON_TILE_W: f32 = 176.0;
+/// A large-preview tile: as wide as a side panel's content, so the side
+/// panel shows one per row and the middle a grid (#4919).
+const PREVIEW_TILE_W: f32 = 228.0;
 
 fn recent_tiles<'a>(
     recents: &'a [std::path::PathBuf],
@@ -6624,7 +6639,7 @@ fn recent_tiles<'a>(
         (
             Fill,
             iced::Length::Fixed(crate::ui::style::start_metrics::TILE_PREVIEW_H),
-            Fill,
+            iced::Length::Fixed(PREVIEW_TILE_W),
         )
     } else {
         (
@@ -6680,7 +6695,7 @@ fn recent_tiles<'a>(
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
             label = label.push(
-                text(crate::ui::text_util::elide(&dir, 52))
+                text(crate::ui::text_util::elide(&dir, 36))
                     .size(crate::ui::style::text::UI_SMALL)
                     .style(start_muted_style),
             );
@@ -6707,14 +6722,15 @@ fn recent_tiles<'a>(
         })
         .into()
     };
-    if large {
-        column(recents.iter().enumerate().map(tile)).spacing(crate::ui::style::start_metrics::GAP)
+    let gap = if large {
+        crate::ui::style::start_metrics::GAP
     } else {
-        column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
-            .spacing(crate::ui::style::start_metrics::GAP_S)
-            .wrap()]
-        .width(Fill)
-    }
+        crate::ui::style::start_metrics::GAP_S
+    };
+    column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
+        .spacing(gap)
+        .wrap()]
+    .width(Fill)
 }
 
 pub(super) fn recent_files_panel<'a>(

@@ -1482,6 +1482,8 @@ fn joined_word_start(line: &[LayoutAtom], next: &LayoutAtom) -> usize {
             (Some(prev), Some(first)) => !cjk_break_between(prev, first),
             _ => false,
         },
+        // A stack set against a word ("55" then `\S5^;`) is part of it. (#4889)
+        (AtomKind::Word(_) | AtomKind::Stack { .. }, AtomKind::Word(_) | AtomKind::Stack { .. }) => true,
         _ => false,
     };
     let mut start = line.len();

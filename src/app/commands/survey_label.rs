@@ -165,6 +165,36 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_survey_label_apply,
 });
 
+/// SURVEYSYMBOLS: define the survey point symbols the drawing lacks, so
+/// the Blocks palette and -INSERT offer them.
+fn start_survey_symbols(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::catalog::survey_symbols::{ensure_survey_symbol, SYMBOLS};
+    let missing: Vec<&str> = SYMBOLS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| app.tabs[i].scene.session.document.block_records.get(name).is_none())
+        .collect();
+    if missing.is_empty() {
+        app.command_line
+            .push_output("SURVEYSYMBOLS  The drawing has every survey symbol already.");
+        return Some(app.finish_dispatch(command_text));
+    }
+    app.push_undo_snapshot(i, "SURVEYSYMBOLS");
+    for name in &missing {
+        ensure_survey_symbol(&mut app.tabs[i].scene.session.document, name);
+    }
+    app.command_line.push_output(&format!(
+        "SURVEYSYMBOLS  Added {}. Insert them from the Blocks palette or with -INSERT.",
+        missing.join(", ")
+    ));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SURVEYSYMBOLS"],
+    start_survey_symbols
+));
+
 #[cfg(test)]
 mod tests {
     use super::*;

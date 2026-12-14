@@ -42,6 +42,12 @@ source entity, and snap feature. Intersections retain both source chains.
 Source edits and viewport changes update the dimension and its compensation,
 preserving style overrides and user-positioned text on the sheet.
 
+A dimension on a 3D solid, body or surface follows it too: a corner, an edge
+middle, a circular edge's centre or quadrant, or a face centre. The feature is
+kept by its place in the body's list of features, so an edit that changes the
+body's topology (adds or removes edges) can move the dimension to another
+feature.
+
 A sheet centerline stays on the sheet; a model endpoint follows its viewport.
 Moving the viewport therefore changes the distance between them. Undo/redo and
 DXF/DWG saves preserve the references.

@@ -132,7 +132,13 @@ impl OpenCADStudio {
             );
             insert.set_scale_unchecked(scale, scale, scale);
             made.push((EntityType::Insert(insert), true));
-            made.push((text(name, at[0] + sample + size * 2.0, y, size), false));
+            let label = match doc.block_records.get(name).map(|b| b.description.trim()) {
+                Some(description) if !description.is_empty() && !description.eq_ignore_ascii_case(name) => {
+                    format!("{name}  {description}")
+                }
+                _ => name.clone(),
+            };
+            made.push((text(&label, at[0] + sample + size * 2.0, y, size), false));
             y -= row;
         }
         let count = linetypes.len() + blocks.len();

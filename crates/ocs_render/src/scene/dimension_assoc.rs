@@ -162,6 +162,39 @@ fn polyline_arc_center(entity: &EntityType, segment: usize) -> Option<Vector3> {
     }
 }
 
+/// A 3D solid, body or surface: its features are its B-rep snap points
+/// (#4880). A region keeps its own boundary-curve references.
+fn is_solid_body(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Solid3D(_) | EntityType::Body(_) | EntityType::Surface(_))
+}
+
+impl Scene {
+    /// The marker of a solid feature at `local` (entity coordinates): its
+    /// index among the body's B-rep snap points (vertices, edge middles,
+    /// circular edges' centres and quadrants, face centres).
+    fn solid_feature_marker(&self, handle: Handle, local: Vector3) -> Option<(i32, f64)> {
+        if !is_solid_body(self.session.document.get_entity(handle)?) {
+            return None;
+        }
+        let local = glam::DVec3::new(local.x, local.y, local.z);
+        let (index, point) = self
+            .solid_snap_points(handle)
+            .into_iter()
+            .map(|(point, _)| point)
+            .enumerate()
+            .min_by(|(_, a), (_, b)| a.distance_squared(local).total_cmp(&b.distance_squared(local)))?;
+        (point.distance(local) <= 1e-6 * point.length().max(1.0)).then_some((index as i32, 0.0))
+    }
+
+    /// The solid feature `marker` names, where the body has it now. When an
+    /// edit changes the body's topology the same index can name another
+    /// feature, as with a region's edges.
+    fn solid_feature_point(&self, handle: Handle, marker: i32) -> Option<Vector3> {
+        let (point, _) = *self.solid_snap_points(handle).get(usize::try_from(marker).ok()?)?;
+        Some(Vector3::new(point.x, point.y, point.z))
+    }
+}
+
 fn source_reference(entity: &EntityType, point: Vector3) -> Option<(i32, f64)> {
     let curve_parameter = match entity {
         EntityType::Circle(circle) => {
@@ -441,7 +474,9 @@ pub fn resolve_reference_chain(
             reference.osnap_type,
             chain::osnap::NONE | chain::osnap::END | chain::osnap::START_POINT
         ) || matches!(entity, EntityType::Region(_)));
-    let local = if reference.osnap_type == chain::osnap::PERP && !walked.block_path.is_empty() {
+    let local = if is_solid_body(entity) {
+        scene.solid_feature_point(walked.entity, reference.main_gs_marker)
+    } else if reference.osnap_type == chain::osnap::PERP && !walked.block_path.is_empty() {
         from_space
             .and_then(|from| {
                 chain::perpendicular_in_model(entity, &map.transform, map.space_to_model(from))
@@ -874,7 +909,9 @@ impl Scene {
                 let entity = self.session.document.get_entity(source.handle)?;
                 let (marker, parameter) = match source.marker {
                     Some(marker) => (marker, source.parameter),
-                    None => source_reference(entity, *point)?,
+                    None => self
+                        .solid_feature_marker(source.handle, *point)
+                        .or_else(|| source_reference(entity, *point))?,
                 };
                 let osnap_type = if matches!(entity, EntityType::Circle(_)) {
                     10
@@ -1107,6 +1144,7 @@ impl Scene {
                 .source
                 .marker
                 .map(|marker| (marker, source.source.parameter))
+                .or_else(|| self.solid_feature_marker(entity_handle, local))
                 .or_else(|| feature_reference(entity, local, source.snap_type));
             let Some((marker, parameter)) = marker_parameter else {
                 continue;
@@ -1803,6 +1841,10 @@ impl Scene {
                     candidates()
                         .filter_map(|entity| {
                             source_distance_squared(entity, point)
+                                .or_else(|| {
+                                    self.solid_feature_marker(entity.common().handle, point)
+                                        .map(|_| 0.0)
+                                })
                                 .map(|distance| (distance, entity.common().handle))
                         })
                         .filter(|(distance, _)| *distance <= 1e-16)

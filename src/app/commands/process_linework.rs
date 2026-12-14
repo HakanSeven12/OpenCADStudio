@@ -267,6 +267,9 @@ fn copy_from_library(
                 if !*block && crate::catalog::linetypes::ensure_catalog_linetype(doc, name) {
                     continue;
                 }
+                if *block && crate::catalog::survey_symbols::ensure_survey_symbol(doc, name) {
+                    continue;
+                }
                 let what = if *block { "block" } else { "linetype" };
                 warnings.push(Warning {
                     point: *point,
@@ -1280,7 +1283,9 @@ TREE,point,VEGETATION,,Tree,,,green,TREE,3
         // Symbols: at the point, on the code's layer, 2 mm at 1:500 = 1 m.
         let mut got = inserts(&app);
         got.sort_by(|a, b| a.2.x.total_cmp(&b.2.x));
-        assert_eq!(got.len(), 2, "{got:?}");
+        // TREE (3 mm, green) is the survey symbol: the library has none.
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert_eq!((got[2].0.as_str(), got[2].1.as_str()), ("TREE", "VEGETATION"));
         for ((block, layer, at, scale, colour), (x, y, z)) in got.iter().zip([
             (500_000.0, 6_000_000.0, 10.0),
             (500_003.25, 6_000_004.5, 10.5),
@@ -1327,10 +1332,9 @@ TREE,point,VEGETATION,,Tree,,,green,TREE,3
             ]
         );
         let text = log(&app);
-        assert!(
-            text.contains("Point 7: block TREE is not in the drawing or the library"),
-            "{text}"
-        );
+        // The library has no TREE: the survey symbol of that name fills in.
+        assert!(!text.contains("block TREE"), "{text}");
+        assert!(app.tabs[i].scene.session.document.block_records.contains("TREE"));
         assert_eq!(
             c3d::cogo_points(&app.tabs[i].scene.session.document).len(),
             7,
@@ -1343,7 +1347,7 @@ TREE,point,VEGETATION,,Tree,,,green,TREE,3
         let doc = &app.tabs[i].scene.session.document;
         assert_eq!(doc.block_records.len(), blocks);
         assert_eq!(doc.line_types.len(), linetypes);
-        assert_eq!(inserts(&app).len(), 4);
+        assert_eq!(inserts(&app).len(), 6);
         // Each run is one undo step, the copied definitions with it.
         let undo = |app: &mut OpenCADStudio| {
             let _ = app.update(crate::app::Message::History(
@@ -1351,7 +1355,7 @@ TREE,point,VEGETATION,,Tree,,,green,TREE,3
             ));
         };
         undo(&mut app);
-        assert_eq!(inserts(&app).len(), 2);
+        assert_eq!(inserts(&app).len(), 3);
         assert_eq!(polylines(&app).len(), 2);
         undo(&mut app);
         assert!(inserts(&app).is_empty() && polylines(&app).is_empty());
@@ -1392,12 +1396,10 @@ TREE,point,VEGETATION,,Tree,,,green,TREE,3
         run(&mut app, "PROCESSLINEWORK GROUP _All Points");
         assert_eq!(app.command_line.last_error, None);
         assert_eq!(polylines(&app).len(), 2);
-        assert!(inserts(&app).is_empty());
+        // VALVE and TREE are survey symbols, so they are drawn without it.
+        assert_eq!(inserts(&app).len(), 3);
         let text = log(&app);
-        assert!(
-            text.contains("Point 1: block VALVE is not in the drawing and the library"),
-            "{text}"
-        );
+        assert!(!text.contains("block VALVE"), "{text}");
         assert!(
             text.contains("Point 3: linetype FENCE-TEXT is not in the drawing"),
             "{text}"

@@ -62,6 +62,33 @@ fn resolve_bg(color: vec4<f32>, rule_value: f32) -> vec4<f32> {
 }
 @group(1) @binding(0) var atlas_tex: texture_2d<f32>;
 @group(1) @binding(1) var atlas_samp: sampler;
+// Per texel of a stroke glyph, the index of its nearest stroke segment
+// (0xffffffff where none), and the segments in atlas texel coordinates.
+@group(1) @binding(2) var nearest_tex: texture_2d<u32>;
+@group(1) @binding(3) var segment_tex: texture_2d<f32>;
+
+// The distance in glyph units from atlas texel point `at` to the nearest
+// segments of the 3x3 texels around it: exact along a slanted stroke and
+// through a joint, at any zoom (#4909).
+fn stroke_distance(at: vec2<f32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(nearest_tex)) - 1;
+    let centre = vec2<i32>(floor(at + 0.5));
+    let row = textureDimensions(segment_tex).x;
+    var best = 1e9;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let index = textureLoad(nearest_tex, clamp(centre + vec2<i32>(i, j), vec2<i32>(0), last), 0).r;
+            if index == 0xffffffffu {
+                continue;
+            }
+            let s = textureLoad(segment_tex, vec2<u32>(index % row, index / row), 0);
+            let ab = s.zw - s.xy;
+            let t = clamp(dot(at - s.xy, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+            best = min(best, length(at - s.xy - ab * t));
+        }
+    }
+    return best / PX_PER_UNIT;
+}
 
 // Atlas texels per glyph unit and the field's half range in glyph units
 // (scene::text::sdf_atlas PX_PER_UNIT / SPREAD_UNITS).
@@ -112,11 +139,6 @@ fn vs_main(v: VertIn) -> VertOut {
 // (`sdf_atlas::MAX_ATLAS_PX`).
 const ATLAS_V_EXTENT: f32 = 8192.0;
 
-// The atlas field at `uv` in glyph units (`pen - distance` for a stroke).
-fn field_at(uv: vec2<f32>) -> f32 {
-    return (textureSampleLevel(atlas_tex, atlas_samp, uv, 0.0).r - 0.5) * 2.0 * SPREAD_UNITS;
-}
-
 @fragment
 fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
     if behind_meshes(in.clip_pos, in.raw_depth) {
@@ -162,18 +184,10 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
         var from_centre = in.pen - (sd_center - 0.5) * 2.0 * SPREAD_UNITS;
         var half_width = max(0.5 * px, CENTRELINE_FLOOR_UNITS);
         if footprint < 1.0 && abs(from_centre) < 2.0 / PX_PER_UNIT {
-            // Zoomed in past the atlas the filtered field never reaches the
-            // stroke's own level, so its floor drew a soft, dim line, or two
-            // along a stroke between texel rows. A texel either side of the
-            // pixel the field's difference is twice the distance to the
-            // stroke on the axis that crosses it (the filtering error repeats
-            // every texel and cancels), so the centreline is placed exactly
-            // and drawn one pixel wide.
-            let tx = vec2<f32>(1.0 / dims.x, 0.0);
-            let ty = vec2<f32>(0.0, 1.0 / dims.y);
-            let across_x = 0.5 * (field_at(uv - tx) - field_at(uv + tx));
-            let across_y = 0.5 * (field_at(uv - ty) - field_at(uv + ty));
-            from_centre = max(abs(across_x), abs(across_y));
+            // Zoomed in past the atlas the filtered field rounds off the
+            // stroke's ridge: it drew a soft line, or a broken one along a
+            // slanted stroke (#4909). Measure the strokes themselves.
+            from_centre = stroke_distance(uv * dims - 0.5);
             half_width = 0.5 * px;
         }
         alpha = clamp((half_width - abs(from_centre)) / px + 0.5, 0.0, 1.0);

@@ -3,7 +3,7 @@
 //! polylines (arc segments too), arcs, circles and meshes are cut where they cross it
 //! (Z interpolated along each cut segment); points, blocks and text go by
 //! their insertion point; solids, surfaces and regions are cut with the
-//! kernel inside a convex boundary; any other object is kept or erased
+//! kernel inside a convex boundary, solids inside any boundary; any other object is kept or erased
 //! whole, and is reported when it crosses the boundary.
 
 use document::entities::{
@@ -280,6 +280,28 @@ impl ClipBoundary {
         (inside, outside)
     }
 
+    /// A solid cut by the boundary's prism, taller than the solid: the part
+    /// inside and, unless only that is kept, the part outside. The kernel's
+    /// booleans take a boundary of any shape, convex or not.
+    fn prism_parts(&self, body: &ocs_solid::model::Brep, keep: ClipKeep) -> Option<(Option<ocs_solid::model::Brep>, Option<ocs_solid::model::Brep>)> {
+        use ocs_solid::model::{boolean, bounds, extrude, BooleanOp};
+        let (low, high) = bounds(body).ok()?;
+        let margin = (high[2] - low[2]).abs().max(1.0);
+        let mut corners: Vec<[f64; 3]> = self.polygon.iter().map(|p| [p[0], p[1], low[2] - margin]).collect();
+        let area: f64 = self.edges().map(|(p, q)| cross([0.0, 0.0], p, q)).sum();
+        if area < 0.0 {
+            corners.reverse();
+        }
+        let n = corners.len();
+        let profile: Vec<solidcore_ops::sweep::Curve> = (0..n)
+            .map(|i| solidcore_ops::sweep::Curve::Line { start: corners[i], end: corners[(i + 1) % n] })
+            .collect();
+        let prism = extrude(&profile, [0.0, 0.0, 1.0], high[2] - low[2] + 2.0 * margin, 0.0, true).ok()?;
+        let inside = boolean(body, &prism, BooleanOp::Intersect).ok()?;
+        let outside = if keep == ClipKeep::Inside { None } else { boolean(body, &prism, BooleanOp::Subtract).ok()? };
+        Some((inside, outside))
+    }
+
     /// An arc about `center` (start angle `a0`, sweep `sweep` counter-clockwise,
     /// radians) split into the arcs inside and outside, as (start, end) angles.
     fn split_arc(&self, center: Point3, radius: f64, a0: f64, sweep: f64, closed: bool) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
@@ -397,6 +419,34 @@ fn split_runs(runs: Vec<(bool, Vec<Point3>)>) -> Runs {
 
 /// What keeping `keep` makes of an object whose parts inside and outside are
 /// `inside` and `outside`; `make` builds a piece.
+/// What a body's cut comes to, given its part inside the boundary and
+/// the pieces outside it.
+fn body_outcome(
+    body: &ocs_solid::model::Brep,
+    keep: ClipKeep,
+    inside: Option<ocs_solid::model::Brep>,
+    outside: Vec<ocs_solid::model::Brep>,
+) -> ClipOutcome {
+    // A part as big as the body is all of it. A cut part can span the same
+    // box (an L-shaped boundary's notch out of a box's corner), so a solid
+    // is told by its volume; a sheet, which has none, by its box.
+    let whole = |kept: &ocs_solid::model::Brep| match (ocs_solid::model::volume(body), ocs_solid::model::volume(kept)) {
+        (Ok(all), Ok(part)) if all > 0.0 => (all - part).abs() <= all * 1e-7,
+        _ => super::section_cull::same_extent(body, kept),
+    };
+    let whole_inside = inside.as_ref().is_some_and(whole);
+    let whole_outside = inside.is_none();
+    match keep {
+        ClipKeep::Inside if whole_inside => ClipOutcome::Unchanged,
+        ClipKeep::Outside if whole_outside => ClipOutcome::Unchanged,
+        ClipKeep::Both if whole_inside || whole_outside => ClipOutcome::Unchanged,
+        ClipKeep::Inside => inside.map_or(ClipOutcome::Erase, |kept| ClipOutcome::CutBodies(vec![kept])),
+        ClipKeep::Outside if whole_inside => ClipOutcome::Erase,
+        ClipKeep::Outside => ClipOutcome::CutBodies(outside),
+        ClipKeep::Both => ClipOutcome::CutBodies(inside.into_iter().chain(outside).collect()),
+    }
+}
+
 fn decide<T>(keep: ClipKeep, inside: Vec<T>, outside: Vec<T>, make: impl Fn(T) -> EntityType) -> ClipOutcome {
     match (inside.is_empty(), outside.is_empty()) {
         (true, true) => ClipOutcome::Unchanged,
@@ -668,10 +718,16 @@ impl Scene {
             return None;
         }
         let body = self.section_source_body(handle)?;
-        let Some(planes) = boundary.inward_planes() else {
-            return Some(ClipOutcome::Failed("a solid is cut only by a convex boundary".into()));
-        };
         let failed = || ClipOutcome::Failed("the kernel could not cut it".into());
+        let Some(planes) = boundary.inward_planes() else {
+            if !matches!(entity, EntityType::Solid3D(_) | EntityType::Body(_)) {
+                return Some(ClipOutcome::Failed("a surface or region is cut only by a convex boundary".into()));
+            }
+            let Some((inside, outside)) = boundary.prism_parts(&body, keep) else {
+                return Some(failed());
+            };
+            return Some(body_outcome(&body, keep, inside, outside.into_iter().collect()));
+        };
         let flip = |plane: &ocs_geom::space::Plane| {
             let normal = plane.normal()?;
             ocs_geom::space::Plane::orthonormal(plane.origin, plane.x_axis, normal.map(|v| -v))
@@ -701,17 +757,7 @@ impl Scene {
                 }
             }
         }
-        let whole_inside = inside.as_ref().is_some_and(|kept| super::section_cull::same_extent(&body, kept));
-        let whole_outside = inside.is_none();
-        Some(match keep {
-            ClipKeep::Inside if whole_inside => ClipOutcome::Unchanged,
-            ClipKeep::Outside if whole_outside => ClipOutcome::Unchanged,
-            ClipKeep::Both if whole_inside || whole_outside => ClipOutcome::Unchanged,
-            ClipKeep::Inside => inside.map_or(ClipOutcome::Erase, |kept| ClipOutcome::CutBodies(vec![kept])),
-            ClipKeep::Outside if whole_inside => ClipOutcome::Erase,
-            ClipKeep::Outside => ClipOutcome::CutBodies(outside),
-            ClipKeep::Both => ClipOutcome::CutBodies(inside.into_iter().chain(outside).collect()),
-        })
+        Some(body_outcome(&body, keep, inside, outside))
     }
 
     /// Every drawn point of every object in the space, from its wires and
@@ -774,6 +820,22 @@ mod tests {
         let EntityType::Line(piece) = &pieces[0] else { panic!() };
         assert_eq!(v3(&piece.start), [0.0, 5.0, 10.0]);
         assert_eq!(v3(&piece.end), [10.0, 5.0, 20.0]);
+    }
+
+    /// An L-shaped boundary is not convex: a box across its notch is cut
+    /// by the prism over it, 3/4 of the box inside and 1/4 outside.
+    #[test]
+    fn a_solid_in_a_non_convex_boundary_is_cut_by_its_prism() {
+        let boundary =
+            ClipBoundary::new(vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [10.0, 10.0], [10.0, 20.0], [0.0, 20.0]]).unwrap();
+        assert!(boundary.inward_planes().is_none());
+        let body = ocs_solid::model::make_box([5.0, 5.0, 0.0], [10.0, 10.0, 3.0]).unwrap();
+        let (Some(inside), Some(outside)) = boundary.prism_parts(&body, ClipKeep::Both).unwrap() else {
+            panic!("both parts")
+        };
+        let volume = |b: &ocs_solid::model::Brep| ocs_solid::model::volume(b).unwrap();
+        assert!((volume(&inside) - 225.0).abs() < 1e-3, "{}", volume(&inside));
+        assert!((volume(&outside) - 75.0).abs() < 1e-3, "{}", volume(&outside));
     }
 
     /// A half circle from (0,5) down through (10,-5) to (20,5) is cut at

@@ -960,12 +960,19 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             .push_error(crate::t!("-FIELD: expected a hex object handle.").as_ref());
         return Some(Task::none());
     };
-    if !matches!(
-        app.tabs[i].scene.session.document.get_entity(handle),
-        Some(document::EntityType::Text(_) | document::EntityType::MText(_))
-    ) {
+    let document = &app.tabs[i].scene.session.document;
+    let hosts_text = match document.get_entity(handle) {
+        Some(document::EntityType::Text(_) | document::EntityType::MText(_)) => true,
+        Some(_) => false,
+        // An attribute lives on its block reference (#4913).
+        None => document.entities().any(|e| {
+            matches!(e, document::EntityType::Insert(ins)
+                if ins.attributes.iter().any(|a| a.common.handle == handle))
+        }),
+    };
+    if !hosts_text {
         app.command_line.push_error(
-            crate::t!("-FIELD: the handle must name a Text or MText object.").as_ref(),
+            crate::t!("-FIELD: the handle must name a Text, MText or attribute object.").as_ref(),
         );
         return Some(Task::none());
     }

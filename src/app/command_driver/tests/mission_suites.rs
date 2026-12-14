@@ -746,6 +746,32 @@ mod mission_m042_tests {
         );
     }
 
+    /// #4913: an attribute of a block reference takes a field too.
+    #[test]
+    fn a_field_goes_onto_an_attribute() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\SHEET.dwg".to_string());
+        let mut insert = document::entities::Insert::new("FRAME", document::types::Vector3::new(0.0, 0.0, 0.0));
+        insert
+            .attributes
+            .push(document::entities::AttributeEntity::new("TITLE".into(), "old".into()));
+        let insert = app.tabs[i].scene.add_entity(document::EntityType::Insert(insert));
+        let attribute = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.get_entity(insert) {
+            Some(document::EntityType::Insert(ins)) => ins.attributes[0].clone(),
+            _ => panic!("the insert is gone"),
+        };
+        let handle = attribute(&app).common.handle;
+
+        let _ = app.run_command_line(&format!("-FIELD {:X} FILENAME", handle.value()));
+
+        assert_eq!(attribute(&app).get_value(), "SHEET.dwg", "{}", all_output(&app));
+        let (code, _) = crate::entities::field::whole_text_field(&app.tabs[i].scene.session.document, handle)
+            .expect("the attribute carries the field");
+        assert!(code.contains("Filename"), "{code}");
+    }
+
     #[test]
     fn the_expression_can_be_read_back_without_changing_it() {
         let mut app = OpenCADStudio::new_for_test();

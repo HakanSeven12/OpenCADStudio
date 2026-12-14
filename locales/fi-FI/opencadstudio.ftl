@@ -624,6 +624,17 @@ command-move =
     .target = MOVE Määritä kohde [tukikohta { $x },{ $y }]:
     .displacement = MOVE  Määritä siirtymä:
 
+command-mocoro =
+    .base =
+        MOCORO Määritä peruspiste [{ $count ->
+            [one] { $count } objekti
+           *[other] { $count } objektit
+        }]:
+    .target = MOCORO Määritä kohde [{ $mode } | tukikohta { $x },{ $y }]:
+    .angle = MOCORO  Määritä kiertokulma:
+    .factor = MOCORO  Määritä skaalauskerroin:
+    .new-base = MOCORO Määritä peruspiste:
+
 command-copy =
     .array-count = COPY Enter taulukon kohteiden määrä:
     .base =

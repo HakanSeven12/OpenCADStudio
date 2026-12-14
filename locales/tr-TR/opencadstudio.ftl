@@ -618,6 +618,13 @@ command-move =
     .target = MOVE  Hedef noktayı belirtin  [temel { $x },{ $y }]:
     .displacement = MOVE  Yer değiştirmeyi belirtin:
 
+command-mocoro =
+    .base = MOCORO  Temel noktayı belirtin  [{ $count } nesne]:
+    .target = MOCORO  Hedef noktayı belirtin  [{ $mode } | temel { $x },{ $y }]:
+    .angle = MOCORO  Döndürme açısını belirtin:
+    .factor = MOCORO  Ölçek katsayısını belirtin:
+    .new-base = MOCORO  Taban noktasını belirtin:
+
 command-copy =
     .array-count = COPY  Dizideki öğe sayısını girin:
     .base = COPY  Temel noktayı belirtin  [{ $count } nesne]:

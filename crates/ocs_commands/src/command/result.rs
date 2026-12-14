@@ -461,6 +461,12 @@ pub enum DocumentEdit {
     },
     /// Apply a transform to selected entities and end the command.
     TransformSelected(Vec<document::Handle>, crate::entities::transform::EntityTransform),
+    /// Apply a transform to selected entities; the command stays active for
+    /// its next step (MOCORO).
+    TransformSelectedContinue(
+        Vec<document::Handle>,
+        crate::entities::transform::EntityTransform,
+    ),
     /// Copy selected entities with a transform; command stays active for more copies.
     CopySelected(Vec<document::Handle>, crate::entities::transform::EntityTransform),
     /// Copy selected entities with a transform and end the command, so a

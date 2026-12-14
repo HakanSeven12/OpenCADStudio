@@ -625,6 +625,17 @@ command-move =
     .target = MOVE  Zielpunkt angeben  [Basis { $x },{ $y }]:
     .displacement = MOVE  Verschiebung angeben:
 
+command-mocoro =
+    .base =
+        MOCORO  Basispunkt angeben  [{ $count ->
+            [one] { $count } Objekt
+           *[other] { $count } Objekte
+        }]:
+    .target = MOCORO  Zielpunkt angeben  [{ $mode } | Basis { $x },{ $y }]:
+    .angle = MOCORO  Drehwinkel angeben:
+    .factor = MOCORO  Skalierungsfaktor angeben:
+    .new-base = MOCORO Basispunkt angeben:
+
 command-copy =
     .array-count = COPY  Anzahl der Elemente im Array eingeben:
     .base =

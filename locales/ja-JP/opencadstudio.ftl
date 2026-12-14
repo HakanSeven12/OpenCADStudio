@@ -622,6 +622,14 @@ command-move =
     .target = MOVE  移動先を指定  [基点 { $x },{ $y }]:
     .displacement = MOVE  変位を指定:
 
+command-mocoro =
+    .base =
+        MOCORO  基点を指定  [{ $count } 個のオブジェクト]:
+    .target = MOCORO  移動先を指定  [{ $mode } | 基点 { $x },{ $y }]:
+    .angle = MOCORO  回転角度を指定:
+    .factor = MOCORO  尺度係数を指定:
+    .new-base = MOCORO  基点を指定:
+
 command-copy =
     .array-count = COPY  配列複写する項目数を入力:
     .base =

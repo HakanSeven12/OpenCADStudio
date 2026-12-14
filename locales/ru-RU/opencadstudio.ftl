@@ -626,6 +626,18 @@ command-move =
     .target = MOVE  Укажите точку назначения  [база { $x },{ $y }]:
     .displacement = MOVE  Укажите перемещение:
 
+command-mocoro =
+    .base =
+        MOCORO  Укажите базовую точку  [{ $count ->
+            [one] { $count } объект
+            [few] { $count } объекта
+           *[many] { $count } объектов
+        }]:
+    .target = MOCORO  Укажите точку назначения  [{ $mode } | база { $x },{ $y }]:
+    .angle = MOCORO  Укажите угол поворота:
+    .factor = MOCORO  Укажите коэффициент масштабирования:
+    .new-base = MOCORO Укажите базовую точку:
+
 command-copy =
     .array-count = COPY  Введите число элементов массива:
     .base =

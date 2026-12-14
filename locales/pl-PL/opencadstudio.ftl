@@ -624,6 +624,17 @@ command-move =
     .target = MOVE Określ miejsce docelowe [podstawa { $x },{ $y }]:
     .displacement = MOVE  Określ przesunięcie:
 
+command-mocoro =
+    .base =
+        MOCORO Określ punkt bazowy [{ $count ->
+            [one] { $count } obiekt
+           *[other] { $count } obiekty
+        }]:
+    .target = MOCORO Określ miejsce docelowe [{ $mode } | podstawa { $x },{ $y }]:
+    .angle = MOCORO  Określ kąt obrotu:
+    .factor = MOCORO  Określ współczynnik skali:
+    .new-base = MOCORO Określ punkt bazowy:
+
 command-copy =
     .array-count = COPY Enter liczba elementów do tablicy:
     .base =

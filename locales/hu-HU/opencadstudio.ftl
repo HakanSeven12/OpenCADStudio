@@ -617,6 +617,17 @@ command-move =
     .target = MOVE  Adja meg a célpontot [bázis { $x },{ $y }]:
     .displacement = MOVE  Adja meg az eltolást:
 
+command-mocoro =
+    .base =
+        MOCORO  Adja meg a bázispontot [{ $count ->
+            [one] { $count } objektum
+           *[other] { $count } objektum
+        }]:
+    .target = MOCORO  Adja meg a célpontot [{ $mode } | bázis { $x },{ $y }]:
+    .angle = MOCORO  Adja meg a forgatási szöget:
+    .factor = MOCORO  Adja meg a léptéktényezőt:
+    .new-base = MOCORO  Adja meg az alappontot:
+
 command-copy =
     .array-count = COPY  Adja meg a kiosztás elemszámát:
     .base =

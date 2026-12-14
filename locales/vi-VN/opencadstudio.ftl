@@ -624,6 +624,17 @@ command-move =
     .target = MOVE  Chỉ định điểm đích  [gốc { $x },{ $y }]:
     .displacement = MOVE  Chỉ định độ dịch chuyển:
 
+command-mocoro =
+    .base =
+        MOCORO  Chỉ định điểm gốc  [{ $count ->
+            [one] { $count } đối tượng
+           *[other] { $count } đối tượng
+        }]:
+    .target = MOCORO  Chỉ định điểm đích  [{ $mode } | gốc { $x },{ $y }]:
+    .angle = MOCORO  Chỉ định góc quay:
+    .factor = MOCORO  Chỉ định hệ số tỷ lệ:
+    .new-base = MOCORO Xác định điểm cơ sở:
+
 command-copy =
     .array-count = COPY  Nhập số lượng đối tượng để sao chép mảng:
     .base =

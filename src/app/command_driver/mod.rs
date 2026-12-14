@@ -917,7 +917,12 @@ impl OpenCADStudio {
                 return self.handle_mview_cancel_to_layout(layout)
             }
             CmdResult::Edit(DocumentEdit::TransformSelected(handles, transform)) => {
-                if let Some(task) = self.handle_transform_selected(handles, transform) {
+                if let Some(task) = self.handle_transform_selected(handles, transform, false) {
+                    return task;
+                }
+            }
+            CmdResult::Edit(DocumentEdit::TransformSelectedContinue(handles, transform)) => {
+                if let Some(task) = self.handle_transform_selected(handles, transform, true) {
                     return task;
                 }
             }

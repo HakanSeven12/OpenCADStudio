@@ -1753,6 +1753,10 @@ pub(crate) struct BlockDialogs {
     pub(crate) block_palette: crate::ui::window::block_palette::BlockPalette,
     /// Open dynamic-block visibility-state dropdown.
     visibility_popup: Option<visibility::VisibilityPopup>,
+    /// Ticket of the latest background block-library drawing scan.
+    pub(in crate::app) library_read_ticket: u64,
+    /// Ticket of the latest background external block load (insert or redefine).
+    pub(in crate::app) external_block_read_ticket: u64,
 }
 
 
@@ -2136,6 +2140,9 @@ pub(crate) struct LayerManagerUi {
     layer_translator: Option<crate::ui::window::layer_translator::State>,
     /// The Layer manager's import dialog while it is open.
     layer_import: Option<layer_import::LayerImportState>,
+    /// Ticket of the latest background layer-import file read.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) layer_import_read_ticket: u64,
     /// Layers awaiting a "delete non-empty layer(s)" confirmation: `(names,
     /// total object count)`. Set when the user deletes one or more layers that
     /// still have objects; the warning modal reads it, and confirming erases
@@ -3230,6 +3237,8 @@ impl OpenCADStudio {
                 block_usage_last_persist: None,
                 block_palette: Default::default(),
                 visibility_popup: None,
+                library_read_ticket: 0,
+                external_block_read_ticket: 0,
             }),
             panels_shown: PanelsShown {
                 show_grid: false,
@@ -3418,6 +3427,8 @@ impl OpenCADStudio {
                 layer_filters: Vec::new(),
                 layer_translator: None,
                 layer_import: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                layer_import_read_ticket: 0,
                 layer_delete_pending: None,
                 layer_name_col_w: 130.0,
                 layer_col_w: std::collections::HashMap::new(),

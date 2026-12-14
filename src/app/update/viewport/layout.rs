@@ -381,19 +381,45 @@ impl OpenCADStudio {
         if self.tabs[i].is_start {
             return Task::none();
         }
-        // ponytail: the template is read on the UI thread; a worker read
-        // when large templates make the wait noticeable.
-        let template = match crate::io::load_file(std::path::Path::new(path)) {
+        let tab_id = self.tabs[i].id;
+        let path_str = path.to_string();
+        let work_path = path_str.clone();
+        let pattern_str = if pattern.trim().is_empty() {
+            "*".to_string()
+        } else {
+            pattern.trim().to_string()
+        };
+        crate::app::update::background_task(
+            crate::t!("Layout from template"),
+            move || crate::io::load_file(std::path::Path::new(&work_path)).map(Box::new),
+            move |result| {
+                Message::Layout(crate::ui::messages::LayoutMsg::TemplateLoaded {
+                    tab_id,
+                    path: path_str,
+                    pattern: pattern_str,
+                    result,
+                })
+            },
+        )
+    }
+
+    pub(in crate::app) fn finish_template_layouts(
+        &mut self,
+        tab_id: u64,
+        path: &str,
+        pattern: &str,
+        result: Result<Box<document::Document>, String>,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        if self.tabs[i].id != tab_id || self.tabs[i].is_start {
+            return Task::none();
+        }
+        let template = match result {
             Ok(document) => document,
             Err(e) => {
                 self.command_line.push_error(&format!("{path}: {e}"));
                 return Task::none();
             }
-        };
-        let pattern = if pattern.trim().is_empty() {
-            "*"
-        } else {
-            pattern.trim()
         };
         let wanted = crate::scene::layout::sheet_layouts(&template, pattern);
         if wanted.is_empty() {

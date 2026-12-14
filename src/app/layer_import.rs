@@ -158,16 +158,36 @@ impl OpenCADStudio {
         match msg {
             LayerImportMsg::Pick => return pick(),
             #[cfg(not(target_arch = "wasm32"))]
-            LayerImportMsg::Picked(path) => match crate::io::load_file(&path) {
-                Ok(document) => {
-                    // The whole path, as the mockup's Source field shows it.
-                    self.layer_import_open(path.display().to_string(), &document);
+            LayerImportMsg::Picked(path) => {
+                self.layer_manager.layer_import_read_ticket =
+                    self.layer_manager.layer_import_read_ticket.wrapping_add(1);
+                let ticket = self.layer_manager.layer_import_read_ticket;
+                let tab_id = self.tabs[self.active_tab].id;
+                let source = path.display().to_string();
+                return crate::app::update::background_task(
+                    crate::t!("Import layers"),
+                    move || crate::io::load_file(&path).map(Box::new),
+                    move |result| {
+                        Message::LayerImport(LayerImportMsg::Loaded(ticket, tab_id, source, result))
+                    },
+                );
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            LayerImportMsg::Loaded(ticket, tab_id, source, result) => {
+                if ticket != self.layer_manager.layer_import_read_ticket
+                    || self.tabs[self.active_tab].id != tab_id
+                    || self.tabs[self.active_tab].is_start
+                {
                     return Task::none();
                 }
-                Err(why) => self
-                    .command_line
-                    .push_error(crate::tf!("Import layers: {why}.").as_ref()),
-            },
+                match result {
+                    Ok(document) => self.layer_import_open(source, &document),
+                    Err(why) => self
+                        .command_line
+                        .push_error(crate::tf!("Import layers: {why}.").as_ref()),
+                }
+                return Task::none();
+            }
             #[cfg(target_arch = "wasm32")]
             LayerImportMsg::PickedWeb(result) => match result {
                 Ok(Some((name, document))) => self.layer_import_open(name, &document),
@@ -177,6 +197,11 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("Import layers: {why}.").as_ref()),
             },
             LayerImportMsg::Close => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.layer_manager.layer_import_read_ticket =
+                        self.layer_manager.layer_import_read_ticket.wrapping_add(1);
+                }
                 self.layer_manager.layer_import = None;
                 self.reset_modal_geometry();
             }

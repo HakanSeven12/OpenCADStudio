@@ -1431,8 +1431,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
 fn start_insert_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
         .push_output("*Insert a block from the Blocks palette");
-    app.open_blocks_palette(Some(crate::ui::window::block_palette::Tab::Current));
-    Some(app.finish_dispatch(command_text))
+    let task = app.open_blocks_palette(Some(crate::ui::window::block_palette::Tab::Current));
+    Some(Task::batch([task, app.finish_dispatch(command_text)]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1968,8 +1968,8 @@ fn start_blockspalette_args(app: &mut OpenCADStudio, command_text: &str, _i: usi
         "LIBRARIES" => Tab::Libraries,
         _ => Tab::Current,
     };
-    app.open_blocks_palette(Some(tab));
-    Some(app.finish_dispatch(command_text))
+    let task = app.open_blocks_palette(Some(tab));
+    Some(Task::batch([task, app.finish_dispatch(command_text)]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1984,16 +1984,12 @@ fn start_pdfimportfile_args(app: &mut OpenCADStudio, command_text: &str, _i: usi
         .trim()
         .trim_matches('"')
         .to_string();
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            crate::scene::model::pdf_raster::register_source(
-                &path,
-                std::sync::Arc::new(bytes),
-            );
-            return Some(app.open_pdf_import_file(&path));
-        }
-        Err(_) => app.command_line.push_error(&format!("{path} not found.")),
+    if crate::scene::model::pdf_raster::registered_source_bytes(&path).is_some()
+        || std::path::Path::new(&path).is_file()
+    {
+        return Some(app.open_pdf_import_file(&path));
     }
+    app.command_line.push_error(&format!("{path} not found."));
     Some(app.finish_dispatch(command_text))
 }
 
@@ -2353,8 +2349,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// BLOCKSPALETTE opens the Blocks palette; BLOCKSPALETTECLOSE
 /// closes it. `_BLOCKSPALETTE <tab>` opens it on a tab.
 fn start_blockpalette(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.open_blocks_palette(None);
-    Some(app.finish_dispatch(command_text))
+    let task = app.open_blocks_palette(None);
+    Some(Task::batch([task, app.finish_dispatch(command_text)]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(

@@ -1653,6 +1653,12 @@ impl OpenCADStudio {
 /// The Import PDF window's read of a file, on a worker: the password the
 /// file needs, or its pages and their sizes.
 fn read_pdf_for_import_window(path: &str) -> PdfImportFileRead {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::scene::model::pdf_raster::registered_source_bytes(path).is_none() {
+        if let Ok(bytes) = std::fs::read(path) {
+            crate::scene::model::pdf_raster::register_source(path, std::sync::Arc::new(bytes));
+        }
+    }
     use crate::scene::model::pdf_password::{gate, Gate};
     let remembered = match gate(path, true) {
         Gate::Open => false,

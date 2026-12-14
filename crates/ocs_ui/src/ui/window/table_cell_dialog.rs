@@ -45,6 +45,7 @@ pub enum TableCellDialogMsg {
     BlockName(String),
     BlockBrowse,
     BlockPath(String),
+    BlockFileLoaded(u64, Box<CellBlockState>, Result<Box<document::Document>, String>),
     Align(i32),
     BlockScale(String),
     AutoFit(bool),
@@ -412,6 +413,7 @@ pub fn view_contents<'a>(
         .into()
 }
 
+#[derive(Debug, Clone)]
 pub struct CellBlockState {
     pub names: Vec<String>,
     pub name: String,

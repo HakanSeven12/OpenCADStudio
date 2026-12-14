@@ -1157,6 +1157,27 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         use crate::ui::window::table_cell_dialog::{BorderSet, TableCellDialogMsg as M};
         let i = self.active_tab;
+        if let M::BlockFileLoaded(tab_id, state, result) = message {
+            if self.tabs[i].id != tab_id || self.tabs[i].is_start {
+                return Task::none();
+            }
+            let doc = match result {
+                Ok(doc) => *doc,
+                Err(error) => {
+                    self.command_line.push_error(&error);
+                    return Task::none();
+                }
+            };
+            let stem = std::path::Path::new(&state.path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Block".to_string());
+            match self.import_document_block(doc, stem, false) {
+                Ok(name) => self.apply_cell_block_named(i, &name, &state),
+                Err(error) => self.command_line.push_error(&error),
+            }
+            return Task::none();
+        }
         // OK in the invalid data type warning converts the cells as the
         // format asked; values that read as no such type are emptied.
         if matches!(message, M::EntryType | M::EntryValue)
@@ -1257,7 +1278,7 @@ impl OpenCADStudio {
                 M::Ok => {
                     let state = self.table_edit_ui.table_cell_block.take().expect("open");
                     self.close_active_modal();
-                    self.apply_cell_block(i, state);
+                    return self.apply_cell_block(i, state);
                 }
                 _ => {}
             }
@@ -1744,23 +1765,40 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         state: crate::ui::window::table_cell_dialog::CellBlockState,
+    ) -> Task<Message> {
+        if state.path.is_empty() {
+            let name = state.name.clone();
+            self.apply_cell_block_named(i, &name, &state);
+            return Task::none();
+        }
+        let tab_id = self.tabs[i].id;
+        let work_path = std::path::PathBuf::from(&state.path);
+        crate::app::update::background_task(
+            crate::t!("Insert block"),
+            move || crate::io::load_file(&work_path).map(Box::new),
+            move |result| {
+                Message::TableCellDialog(
+                    crate::ui::window::table_cell_dialog::TableCellDialogMsg::BlockFileLoaded(
+                        tab_id,
+                        Box::new(state),
+                        result,
+                    ),
+                )
+            },
+        )
+    }
+
+    fn apply_cell_block_named(
+        &mut self,
+        i: usize,
+        name: &str,
+        state: &crate::ui::window::table_cell_dialog::CellBlockState,
     ) {
-        let name = if state.path.is_empty() {
-            state.name.clone()
-        } else {
-            match self.import_file_as_block(std::path::PathBuf::from(&state.path)) {
-                Ok(name) => name,
-                Err(error) => {
-                    self.command_line.push_error(&error);
-                    return;
-                }
-            }
-        };
         let document = &self.tabs[i].scene.session.document;
         let Some(record) = document
             .block_records
             .iter()
-            .find(|record| record.name.eq_ignore_ascii_case(&name))
+            .find(|record| record.name.eq_ignore_ascii_case(name))
         else {
             self.command_line
                 .push_error(crate::tf!("Block \"{}\" not found.", name).as_ref());

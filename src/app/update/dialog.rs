@@ -441,7 +441,7 @@ impl OpenCADStudio {
         self.import_document_block(doc, stem, false)
     }
 
-    pub(super) fn import_document_block(
+    pub(in crate::app) fn import_document_block(
         &mut self,
         doc: document::Document,
         stem: String,

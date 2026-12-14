@@ -2361,13 +2361,24 @@ fn generate_socket_name() -> String {
     // would re-open the guessing/squatting the suffix exists to close): the
     // pid+counter name alone stays unique within this host process, matching
     // the pre-hardening shape.
-    match getrandom::fill(&mut bytes) {
+    let name = match getrandom::fill(&mut bytes) {
         Ok(()) => format!(
             "ocs_plugin_{}_{n}_{:016x}",
             std::process::id(),
             u64::from_le_bytes(bytes)
         ),
         Err(_) => format!("ocs_plugin_{}_{n}", std::process::id()),
+    };
+    snap_socket_name(std::env::var("SNAP_INSTANCE_NAME").ok().as_deref(), name)
+}
+
+/// A strictly confined snap may bind only abstract sockets named
+/// `@snap.<instance>.*` (#4934). The runner connects to the name it is
+/// handed, so only the host's name needs the prefix.
+fn snap_socket_name(instance: Option<&str>, name: String) -> String {
+    match instance {
+        Some(instance) if !instance.is_empty() => format!("snap.{instance}.{name}"),
+        _ => name,
     }
 }
 

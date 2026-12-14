@@ -1255,6 +1255,12 @@ mod typed_unit_tests {
         line.common.owner_handle = definition;
         let member = doc.add_entity(EntityType::Line(line)).unwrap();
         let outside = doc.add_entity(EntityType::Line(Line::new())).unwrap();
+        let mut polyline = document::entities::Polyline3D::from_points(vec![
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(1., 1., 3.),
+        ]);
+        polyline.common.owner_handle = definition;
+        let elevated = doc.add_entity(EntityType::Polyline3D(polyline)).unwrap();
         let mut cmd = ActionCommand::new(1, definition, Some(Kind::Stretch), &doc);
         cmd.parameter = Some(doc.allocate_handle());
         cmd.frame = vec![DVec3::ZERO, DVec3::new(2., 2., 0.)];
@@ -1262,7 +1268,7 @@ mod typed_unit_tests {
         cmd.selecting = true;
         cmd.on_selection_complete(vec![outside]);
         assert!(matches!(cmd.on_enter(), CmdResult::ReportError(_)));
-        cmd.on_selection_complete(vec![outside, member]);
+        cmd.on_selection_complete(vec![outside, member, elevated]);
         cmd.on_enter();
         let marker = DVec3::new(4., 4., 0.);
         let CmdResult::Edit(DocumentEdit::PlaceBlockAction { targets, location, .. }) =
@@ -1270,7 +1276,7 @@ mod typed_unit_tests {
         else {
             panic!("expected marker placement");
         };
-        assert_eq!(targets, [member]);
+        assert_eq!(targets, [member, elevated]);
         assert_eq!(location, marker);
     }
 

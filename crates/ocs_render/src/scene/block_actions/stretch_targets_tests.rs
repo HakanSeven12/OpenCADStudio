@@ -345,3 +345,12 @@ fn stretch_radial_dimensions_preserves_measurement() {
         assert_eq!(result.base().definition_point.x, 16.);
     }
 }
+
+#[test]
+fn stretch_shape_insertion() {
+    let shape = document::entities::Shape::with_name(Vector3::new(10., 16., 0.), "BOX", 1.);
+    let EntityType::Shape(shape) = stretched(EntityType::Shape(shape), &[0]) else {
+        panic!()
+    };
+    assert_eq!(shape.insertion_point, Vector3::new(15., 16., 0.));
+}

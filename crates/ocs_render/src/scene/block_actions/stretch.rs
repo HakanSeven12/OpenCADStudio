@@ -32,6 +32,7 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         EntityType::Table(_) | EntityType::Region(_) | EntityType::Solid3D(_) => {
             return Ok(Vec::new());
         }
+        EntityType::Shape(shape) => vec![v(shape.insertion_point)],
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -649,6 +650,7 @@ pub fn apply(
         | EntityType::AttributeDefinition(_)
         | EntityType::Solid3D(_)
         | EntityType::Region(_)
+        | EntityType::Shape(_)
         | EntityType::Table(_)
         | EntityType::Ray(_)
         | EntityType::XLine(_)

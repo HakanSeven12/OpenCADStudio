@@ -31,6 +31,21 @@ pub fn dimension_source_style<'a>(
         .or_else(|| find(name))
 }
 
+/// The style a classic LEADER draws with: its style's `$7` (leaders) family
+/// member when the drawing has one, else the style itself; a leader without
+/// a style name uses Standard.
+pub fn leader_source_style<'a>(document: &'a Document, style_name: &str) -> Option<&'a DimStyle> {
+    let name = style_name.trim();
+    let name = if name.is_empty() { "Standard" } else { name };
+    let find = |wanted: &str| {
+        document
+            .dim_styles
+            .iter()
+            .find(|style| style.name.eq_ignore_ascii_case(wanted))
+    };
+    find(&format!("{name}$7")).or_else(|| find(name))
+}
+
 pub fn resolved_dimension_style(
     source: &DimStyle,
     dimension: &Dimension,

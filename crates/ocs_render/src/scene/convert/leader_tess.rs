@@ -45,14 +45,7 @@ impl LeaderTess for Leader {
             WireModel::SELECTED
         } else {
             let dim_clr = dov::int(xd, dov::DIMCLRD).or_else(|| {
-                document
-                    .dim_styles
-                    .iter()
-                    .find(|s| {
-                        s.name.eq_ignore_ascii_case(&self.dimension_style)
-                            || (self.dimension_style.trim().is_empty()
-                                && s.name.eq_ignore_ascii_case("Standard"))
-                    })
+                crate::entities::dimension::leader_source_style(document, &self.dimension_style)
                     .map(|s| s.dimclrd)
             });
             match dim_clr {
@@ -133,11 +126,8 @@ impl LeaderTess for Leader {
             // Resolve the active dim style → DIMLDRBLK to pick the arrow shape.
             // DIMASZ × DIMSCALE drives the size when available; otherwise fall
             // back to the legacy text-height heuristic.
-            let style = document.dim_styles.iter().find(|s| {
-                s.name.eq_ignore_ascii_case(&self.dimension_style)
-                    || (self.dimension_style.trim().is_empty()
-                        && s.name.eq_ignore_ascii_case("Standard"))
-            });
+            let style =
+                crate::entities::dimension::leader_source_style(document, &self.dimension_style);
             // Each of DIMSCALE / DIMASZ / DIMLDRBLK prefers a per-object override
             // over the style, so an edited leader arrow renders at its new size,
             // scale and shape.
@@ -208,11 +198,8 @@ impl LeaderTess for Leader {
             } else {
                 -1.0_f64
             };
-            let style = document.dim_styles.iter().find(|s| {
-                s.name.eq_ignore_ascii_case(&self.dimension_style)
-                    || (self.dimension_style.trim().is_empty()
-                        && s.name.eq_ignore_ascii_case("Standard"))
-            });
+            let style =
+                crate::entities::dimension::leader_source_style(document, &self.dimension_style);
             let dim_scale = dov::real(xd, dov::DIMSCALE)
                 .filter(|v| *v > 1e-6)
                 .or_else(|| style.map(|s| s.dimscale).filter(|v| *v > 1e-6))

@@ -9695,6 +9695,13 @@ ifccad-ui =
     .conversion-title = Conversion messages for this save
 
 hatch-cmd =
+    .prop-pattern = Enter a pattern name or [Solid/User defined] <{ $current }>:
+    .prop-scale = Specify a scale for the pattern <{ $value }>:
+    .prop-angle = Specify an angle for the pattern <{ $value }>:
+    .user-angle = Specify angle for crosshatch lines <{ $value }>:
+    .user-spacing = Specify spacing between the lines <{ $value }>:
+    .user-double = Double hatch area? [Yes/No] <{ $value }>:
+    .unknown-pattern = Unknown pattern name.
     .arc-endpoint = Specify endpoint of arc (hold Ctrl to switch direction) or [Angle/CEnter/Direction/Line/Radius/Second pt/Undo]:
     .arc-endpoint-close = Specify endpoint of arc (hold Ctrl to switch direction) or [Angle/CEnter/CLose/Direction/Line/Radius/Second pt/Undo]:
     .associativity-removed = Hatch boundary associativity removed.

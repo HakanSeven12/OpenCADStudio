@@ -9660,6 +9660,13 @@ ifccad-ui =
     .conversion-title = 此次保存的转换消息
 
 hatch-cmd =
+    .prop-pattern = Enter a pattern name or [Solid/User defined] <{ $current }>:
+    .prop-scale = Specify a scale for the pattern <{ $value }>:
+    .prop-angle = Specify an angle for the pattern <{ $value }>:
+    .user-angle = Specify angle for crosshatch lines <{ $value }>:
+    .user-spacing = Specify spacing between the lines <{ $value }>:
+    .user-double = Double hatch area? [Yes/No] <{ $value }>:
+    .unknown-pattern = Unknown pattern name.
     .arc-endpoint = 指定圆弧端点（按住 Ctrl 可切换方向）或 [角度/圆心/方向/直线/半径/第二点/放弃]：
     .arc-endpoint-close = 指定圆弧端点（按住 Ctrl 可切换方向）或 [角度/圆心/闭合/方向/直线/半径/第二点/放弃]：
     .associativity-removed = 已移除填充边界的关联性。

@@ -699,6 +699,10 @@ impl OpenCADStudio {
         if !quoted {
             self.tabs[i].history.begin_command_run();
         }
+        self.hatch_ui.hatch_dash_start = cmd
+            .split_whitespace()
+            .next()
+            .is_some_and(|verb| verb.trim_start_matches(['_', '.']).starts_with('-'));
         let resolved = self.resolve_alias(cmd);
         let cmd = resolved.as_deref().unwrap_or(cmd);
         // A transparent family answers before anything below can end the

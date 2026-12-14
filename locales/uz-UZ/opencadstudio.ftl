@@ -9696,6 +9696,13 @@ ifccad-ui =
     .conversion-title = Uşbu saqlaş uçun ögiriş xabarlari
 
 hatch-cmd =
+    .prop-pattern = Enter a pattern name or [Solid/User defined] <{ $current }>:
+    .prop-scale = Specify a scale for the pattern <{ $value }>:
+    .prop-angle = Specify an angle for the pattern <{ $value }>:
+    .user-angle = Specify angle for crosshatch lines <{ $value }>:
+    .user-spacing = Specify spacing between the lines <{ $value }>:
+    .user-double = Double hatch area? [Yes/No] <{ $value }>:
+    .unknown-pattern = Unknown pattern name.
     .arc-endpoint = Yoy oxirgi nuqtasini körsating (yönalişni almaştiriş uçun Ctrl ni bosib turing) yoki [Burçak/Markaz/Yönaliş/Çiziq/Radius/Ikkinçi nuqta/Bekor qiliş]:
     .arc-endpoint-close = Yoy oxirgi nuqtasini körsating (yönalişni almaştiriş uçun Ctrl ni bosib turing) yoki [Burçak/Markaz/Yopiş/Yönaliş/Çiziq/Radius/Ikkinçi nuqta/Bekor qiliş]:
     .associativity-removed = Ştrixovka çegarasi assotsiativligi olib taşlandi.

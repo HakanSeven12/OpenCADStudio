@@ -9675,6 +9675,13 @@ ifccad-ui =
     .conversion-title = A mentés átalakítási üzenetei
 
 hatch-cmd =
+    .prop-pattern = Enter a pattern name or [Solid/User defined] <{ $current }>:
+    .prop-scale = Specify a scale for the pattern <{ $value }>:
+    .prop-angle = Specify an angle for the pattern <{ $value }>:
+    .user-angle = Specify angle for crosshatch lines <{ $value }>:
+    .user-spacing = Specify spacing between the lines <{ $value }>:
+    .user-double = Double hatch area? [Yes/No] <{ $value }>:
+    .unknown-pattern = Unknown pattern name.
     .arc-endpoint = Adja meg az ív végpontját (irányváltáshoz tartsa lenyomva a Ctrl billentyűt) vagy [Angle/CEnter/Direction/Line/Radius/Second pt/Undo]:
     .arc-endpoint-close = Adja meg az ív végpontját (irányváltáshoz tartsa lenyomva a Ctrl billentyűt) vagy [Angle/CEnter/CLose/Direction/Line/Radius/Second pt/Undo]:
     .associativity-removed = A sraffozás határasszociativitása megszüntetve.

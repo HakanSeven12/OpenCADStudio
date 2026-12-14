@@ -1943,6 +1943,9 @@ pub(crate) struct HatchUi {
     hatch_panel_shown: bool,
     /// The Hatch boundary warning window.
     hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
+    /// The command being dispatched was typed as -HATCH (its alias makes it
+    /// HATCH): it starts at the internal point prompt.
+    hatch_dash_start: bool,
 }
 
 
@@ -3343,6 +3346,7 @@ impl OpenCADStudio {
             hatch_ui: HatchUi {
                 hatch_drafts: Default::default(),
                 hatch_prefs: Default::default(),
+                hatch_dash_start: false,
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
             },

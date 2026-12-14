@@ -1359,12 +1359,16 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         let common = app.tabs[i].scene.session.document.get_entity(*handle)?.common();
         Some((model, common.color, common.transparency))
     });
+    // -HATCH (scripts, LISP) always starts at the internal point prompt,
+    // where its first answers (Properties, Select objects) are read.
+    let pick_start = app.hatch_ui.hatch_dash_start && selected.is_empty();
     let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
         .with_deferred_screen_sources()
         .with_origin(app.tabs[i].scene.session.document.hatch_origin())
         .with_associative(app.prefs.hatch_associative)
         .with_gap_tolerance(app.prefs.hatch_gap_tolerance)
         .with_prefs(app.hatch_ui.hatch_prefs);
+    let new_cmd = if pick_start { new_cmd.with_pick_start() } else { new_cmd };
     if let Some(message) = new_cmd.start_message() {
         app.command_line.push_output(&message);
     }

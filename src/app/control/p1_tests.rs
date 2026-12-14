@@ -6500,3 +6500,6 @@ fn takeoff_exports_csv_and_json_to_output_path() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[path = "polyline_preservation_tests.rs"]
+mod polyline_preservation_tests;

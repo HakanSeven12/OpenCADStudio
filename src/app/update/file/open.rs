@@ -845,7 +845,9 @@ impl OpenCADStudio {
         self.tabs[i].xref_unloaded =
             crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
         self.tabs[i].ifccad_alpha_acknowledged = false;
-        if let Some(session) = ifccad_session.as_ref().filter(|s| s.has_blocked_entities()) {
+        if let Some(session) = ifccad_session.as_ref().filter(|session| {
+            session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
+        }) {
             for (id, reason) in session.blocked_entities() {
                 self.command_line.push_info(
                     crate::tf!("IFCCAD entity {id} retained without geometry: {reason}").as_ref(),

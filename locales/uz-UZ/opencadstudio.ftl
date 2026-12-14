@@ -624,6 +624,17 @@ command-move =
     .target = MOVE  Manzilni belgilang  [tayanç { $x },{ $y }]:
     .displacement = MOVE  Siljişni belgilang:
 
+command-mocoro =
+    .base =
+        MOCORO  Tayanç nuqtani belgilang  [{ $count ->
+            [one] { $count } ta obyekt
+           *[other] { $count } ta obyekt
+        }]:
+    .target = MOCORO  Manzilni belgilang  [{ $mode } | tayanç { $x },{ $y }]:
+    .angle = MOCORO  Buriliş burçagini belgilang:
+    .factor = MOCORO  Masştab koeffitsiyentini belgilang:
+    .new-base = MOCORO  Tayanç nuqtani belgilang:
+
 command-copy =
     .array-count = COPY  Massivga joylanadigan elementlar sonini kiriting:
     .base =

@@ -629,6 +629,21 @@ command-move =
     .target = MOVE  حدد الوجهة  [الأساس { $x },{ $y }]:
     .displacement = MOVE  حدد الإزاحة:
 
+command-mocoro =
+    .base =
+        MOCORO  حدد نقطة الأساس  [{ $count ->
+            [zero] لا توجد كائنات
+            [one] كائن واحد
+            [two] كائنان
+            [few] { $count } كائنات
+            [many] { $count } كائنًا
+           *[other] { $count } كائن
+        }]:
+    .target = MOCORO  حدد الوجهة  [{ $mode } | الأساس { $x },{ $y }]:
+    .angle = MOCORO  حدد زاوية الدوران:
+    .factor = MOCORO  حدد معامل المقياس:
+    .new-base = MOCORO  حدد نقطة الأساس:
+
 command-copy =
     .array-count = COPY  أدخل عدد عناصر المصفوفة:
     .base =

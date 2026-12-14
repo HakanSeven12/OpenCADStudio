@@ -627,6 +627,18 @@ command-move =
     .target = MOVE Určete druhý bod [základní bod { $x },{ $y }]:
     .displacement = MOVE  Zadejte posunutí:
 
+command-mocoro =
+    .base =
+        MOCORO Určete základní bod [{ $count ->
+            [one] { $count } objekt
+            [few] { $count } objekty
+           *[other] { $count } objektů
+        }]:
+    .target = MOCORO Určete druhý bod [{ $mode } | základní bod { $x },{ $y }]:
+    .angle = MOCORO  Určete úhel natočení:
+    .factor = MOCORO  Určete měřítko:
+    .new-base = MOCORO  Určete základní bod:
+
 command-copy =
     .array-count = COPY Zadejte počet položek pole:
     .base =

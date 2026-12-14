@@ -1,6 +1,6 @@
 ---
 summary: Rotates selected objects about a base point by an angle or by a reference angle.
-related: MOVE, SCALE, MIRROR, 3DROTATE
+related: MOVE, SCALE, MIRROR, 3DROTATE, MOCORO
 ribbon: Draw tab › Modify panel
 ---
 

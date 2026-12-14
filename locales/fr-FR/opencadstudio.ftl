@@ -625,6 +625,17 @@ command-move =
     .target = MOVE  Point de destination  [base { $x },{ $y }] :
     .displacement = MOVE  Spécifiez le déplacement :
 
+command-mocoro =
+    .base =
+        MOCORO  Point d'origine  [{ $count ->
+            [one] { $count } objet
+           *[other] { $count } objets
+        }] :
+    .target = MOCORO  Point de destination  [{ $mode } | base { $x },{ $y }] :
+    .angle = MOCORO  Spécifier l'angle de rotation :
+    .factor = MOCORO  Spécifier le facteur d'échelle :
+    .new-base = MOCORO Spécifier le point de base:
+
 command-copy =
     .array-count = COPY  Saisissez le nombre d'éléments :
     .base =

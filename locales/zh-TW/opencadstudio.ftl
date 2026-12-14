@@ -624,6 +624,17 @@ command-move =
     .target = MOVE 指定目標點 [基點 { $x },{ $y }]：
     .displacement = MOVE 指定位移：
 
+command-mocoro =
+    .base =
+        MOCORO 指定基準點 [{ $count ->
+            [one] { $count } 個物件
+           *[other] { $count } 個物件
+        }]：
+    .target = MOCORO 指定目標點 [{ $mode } | 基點 { $x },{ $y }]：
+    .angle = MOCORO  指定旋轉角度：
+    .factor = MOCORO  指定比例因子：
+    .new-base = MOCORO  指定基點：
+
 command-copy =
     .array-count = COPY 輸入陣列項目數：
     .base =

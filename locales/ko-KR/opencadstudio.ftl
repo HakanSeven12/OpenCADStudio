@@ -624,6 +624,17 @@ command-move =
     .target = MOVE 대상 지정 [기본 { $x },{ $y }]:
     .displacement = MOVE  변위 지정:
 
+command-mocoro =
+    .base =
+        MOCORO 기준점 지정 [{ $count ->
+            [one] { $count } 객체
+           *[other] { $count } 객체
+        }]:
+    .target = MOCORO 대상 지정 [{ $mode } | 기본 { $x },{ $y }]:
+    .angle = MOCORO  회전 각도:
+    .factor = MOCORO  배율 인수:
+    .new-base = MOCORO 기준점 지정:
+
 command-copy =
     .array-count = COPY Enter 배열할 항목 수:
     .base =

@@ -624,6 +624,17 @@ command-move =
     .target = MOVE  ກຳນົດປາຍທາງ  [ຈຸດອ້າງອີງ { $x },{ $y }]:
     .displacement = MOVE  ກຳນົດໄລຍະການຍ້າຍ:
 
+command-mocoro =
+    .base =
+        MOCORO  ກຳນົດຈຸດອ້າງອີງ  [{ $count ->
+            [one] { $count } ວັດຖຸ
+           *[other] { $count } ວັດຖຸ
+        }]:
+    .target = MOCORO  ກຳນົດປາຍທາງ  [{ $mode } | ຈຸດອ້າງອີງ { $x },{ $y }]:
+    .angle = MOCORO  ກຳນົດມຸມໝຸນ:
+    .factor = MOCORO  ກຳນົດຕົວຄູນມາດຕາສ່ວນ:
+    .new-base = MOCORO  ກຳນົດຈຸດຫຼັກ:
+
 command-copy =
     .array-count = COPY  ປ້ອນຈຳນວນລາຍການທີ່ຈະຈັດຮຽງ:
     .base =

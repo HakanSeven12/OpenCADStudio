@@ -624,6 +624,17 @@ command-move =
     .target = MOVE  Ορίστε προορισμό  [βάση { $x },{ $y }]:
     .displacement = MOVE  Ορίστε μετατόπιση:
 
+command-mocoro =
+    .base =
+        MOCORO  Ορίστε σημείο βάσης  [{ $count ->
+            [one] { $count } αντικείμενο
+           *[other] { $count } αντικείμενα
+        }]:
+    .target = MOCORO  Ορίστε προορισμό  [{ $mode } | βάση { $x },{ $y }]:
+    .angle = MOCORO  Ορίστε γωνία περιστροφής:
+    .factor = MOCORO  Ορίστε συντελεστή κλίμακας:
+    .new-base = MOCORO  Ορίστε σημείο βάσης:
+
 command-copy =
     .array-count = COPY  Δώστε πλήθος στοιχείων διάταξης:
     .base =

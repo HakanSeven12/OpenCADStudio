@@ -621,6 +621,13 @@ command-move =
     .target = MOVE  गंतव्य निर्दिष्ट करें  [आधार { $x },{ $y }]:
     .displacement = MOVE  विस्थापन निर्दिष्ट करें:
 
+command-mocoro =
+    .base = MOCORO  आधार बिंदु निर्दिष्ट करें  [{ $count } ऑब्जेक्ट]:
+    .target = MOCORO  गंतव्य निर्दिष्ट करें  [{ $mode } | आधार { $x },{ $y }]:
+    .angle = MOCORO  घूर्णन कोण को निर्दिष्ट करें:
+    .factor = MOCORO  पैमाने कारक:
+    .new-base = MOCORO आधार बिंदु निर्दिष्ट करें:
+
 command-copy =
     .array-count = COPY  ऐरे में आइटमों की संख्या दर्ज करें:
     .base = COPY  आधार बिंदु निर्दिष्ट करें  [{ $count } ऑब्जेक्ट]:

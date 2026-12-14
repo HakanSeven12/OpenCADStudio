@@ -433,6 +433,8 @@ impl MTextEditorState {
                 *s != document::entities::mtext_format::MTextLineSpacing::Default
             }),
             tab_stops: state.tabs,
+            // The editor keeps its values in drawing units.
+            in_text_heights: false,
         }
     }
 

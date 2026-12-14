@@ -499,6 +499,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Starting station <{:.3}>:" => Some(("civil-cmd", "points-misc-start-station")),
         "Specify a desired station <{:.3}>:" => Some(("civil-cmd", "points-misc-station")),
         "Specify an offset <{:.3}>:" => Some(("civil-cmd", "points-misc-offset")),
+        "Specify an offset <{}>:" => Some(("civil-cmd", "points-misc-offset")),
         "Along Line/Curve" => Some(("civil-cmd", "points-menu-along-line-curve")),
         "Specify a distance:" => Some(("civil-cmd", "points-misc-along-distance")),
         "On Line/Curve" => Some(("civil-cmd", "points-menu-on-line-curve")),

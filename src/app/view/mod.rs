@@ -6612,14 +6612,19 @@ fn recent_tiles<'a>(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string_lossy().into_owned());
         let picture: Element<'a, Message> = match thumbs.get(path).and_then(|o| o.as_ref()) {
+            // Rounded inside the frame's corners (#4886).
             Some(h) => iced::widget::image(h.clone())
                 .content_fit(iced::ContentFit::Contain)
+                .border_radius(3.0)
                 .width(Fill)
                 .height(Fill)
                 .into(),
             None => crate::ui::icons::themed_secondary(crate::ui::icons::DOC, 28.0),
         };
+        // The padding keeps the picture inside the frame's border line, which
+        // a full-size thumbnail otherwise covers (#4886).
         let picture = container(picture)
+            .padding(crate::ui::style::kit_metrics::line() + 1.0)
             .width(thumb_w)
             .height(thumb_h)
             .center_x(thumb_w)

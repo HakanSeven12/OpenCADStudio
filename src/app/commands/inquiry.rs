@@ -1208,8 +1208,9 @@ fn start_join(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     use crate::modules::draw::modify::join::JoinCommand;
     // Pickfirst: with objects already selected, join them right
     // away instead of asking for a selection again.
-    let selected: Vec<document::Handle> =
-        app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+    // In pick order: the first object picked gives the result its layer and
+    // other properties (#4862).
+    let selected: Vec<document::Handle> = app.tabs[i].scene.selected_handles_in_order();
     if selected.len() >= 2 {
         let task =
             app.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::JoinEntities(selected)));

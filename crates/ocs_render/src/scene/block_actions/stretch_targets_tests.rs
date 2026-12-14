@@ -447,3 +447,37 @@ fn stretch_helix_rebuilds_taper_and_preserves_height() {
     assert!((top.x - 21.).abs() < 1e-7);
     assert!((top.z - 2.).abs() < 1e-7);
 }
+
+#[test]
+fn stretch_hatch_round_loops_by_center() {
+    use document::entities::{BoundaryEdge, BoundaryPath, CircularArcEdge, EllipticArcEdge, Hatch};
+    use document::types::Vector2;
+    let center = Vector2::new(10., 6.);
+    for edge in [
+        BoundaryEdge::CircularArc(CircularArcEdge {
+            center,
+            radius: 2.,
+            start_angle: 0.,
+            end_angle: std::f64::consts::TAU,
+            counter_clockwise: true,
+        }),
+        BoundaryEdge::EllipticArc(EllipticArcEdge {
+            center,
+            major_axis_endpoint: Vector2::new(3., 0.),
+            minor_axis_ratio: 0.5,
+            start_angle: 0.,
+            end_angle: std::f64::consts::TAU,
+            counter_clockwise: true,
+        }),
+    ] {
+        let mut path = BoundaryPath::external();
+        path.add_edge(edge);
+        let mut hatch = Hatch::solid();
+        hatch.paths.push(path);
+        let result = stretched(EntityType::Hatch(Box::new(hatch)), &[0]);
+        assert_eq!(
+            stretch::control_points(&result).unwrap(),
+            [DVec3::new(15., 6., 0.)]
+        );
+    }
+}

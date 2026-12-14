@@ -152,6 +152,12 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                             BoundaryEdge::Line(line) => {
                                 v(axes * Vector3::new(line.start.x, line.start.y, hatch.elevation))
                             }
+                            BoundaryEdge::CircularArc(arc) => {
+                                v(axes * Vector3::new(arc.center.x, arc.center.y, hatch.elevation))
+                            }
+                            BoundaryEdge::EllipticArc(arc) => {
+                                v(axes * Vector3::new(arc.center.x, arc.center.y, hatch.elevation))
+                            }
                             _ => unreachable!("validated hatch boundaries"),
                         })
                         .collect::<Vec<_>>(),
@@ -176,9 +182,12 @@ fn finite_points(points: Vec<DVec3>) -> Result<Vec<DVec3>, &'static str> {
 
 /// A native Hatch binding numbers the corners in boundary order across
 /// all paths: line-loop corners for line boundaries, vertices for a
-/// single-polyline boundary.
+/// single-polyline boundary and a center for a circle or ellipse.
 fn hatch_stretch_axes(hatch: &Hatch) -> Result<document::types::Matrix3, &'static str> {
-    let error = "Stretch requires a planar Hatch with closed line or polyline boundaries.";
+    let full_turn = |start: f64, end: f64| {
+        ((end - start).abs() - std::f64::consts::TAU).abs() < 1e-8
+    };
+    let error = "Stretch requires a planar Hatch with closed line, polyline, circle or ellipse boundaries.";
     if hatch.paths.is_empty()
         || hatch.normal.x.abs() > 1e-10
         || hatch.normal.y.abs() > 1e-10
@@ -199,6 +208,10 @@ fn hatch_stretch_axes(hatch: &Hatch) -> Result<document::types::Matrix3, &'stati
                     return Err(error);
                 }
             }
+            [BoundaryEdge::CircularArc(arc)]
+                if full_turn(arc.start_angle, arc.end_angle) => {}
+            [BoundaryEdge::EllipticArc(arc)]
+                if full_turn(arc.start_angle, arc.end_angle) => {}
             edges => {
                 if edges.len() < 3 {
                     return Err(error);
@@ -897,6 +910,19 @@ pub fn apply(
                         }
                     }
                     offset += poly.vertices.len() as i32;
+                    continue;
+                }
+                // A full circle or ellipse contributes its center as one grip.
+                let center = match path.edges.as_mut_slice() {
+                    [BoundaryEdge::CircularArc(arc)] => Some(&mut arc.center),
+                    [BoundaryEdge::EllipticArc(arc)] => Some(&mut arc.center),
+                    _ => None,
+                };
+                if let Some(center) = center {
+                    if binding.indexes.contains(&offset) {
+                        *center = *center + delta;
+                    }
+                    offset += 1;
                     continue;
                 }
                 let count = path.edges.len() as i32;

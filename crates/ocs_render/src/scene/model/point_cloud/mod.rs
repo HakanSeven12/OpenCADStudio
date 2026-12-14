@@ -43,6 +43,76 @@ pub struct CloudPoints {
     /// The scans' octree nodes, placed (edges scaled), each with its
     /// points' range.
     pub nodes: Vec<OctreeNode>,
+    /// Runs of neighbouring points with their bounds, in the file's frame:
+    /// what a view tests to give its points more of the budget (#4705).
+    pub chunks: Vec<Chunk>,
+}
+
+/// A run of points (an octree node's, cut to at most [`CHUNK_POINTS`]) and
+/// its bounds.
+#[derive(Debug, Clone)]
+pub struct Chunk {
+    pub range: std::ops::Range<usize>,
+    pub bounds: [[f64; 3]; 2],
+}
+
+const CHUNK_POINTS: usize = 1 << 15;
+
+/// The chunks of a cloud: its octree nodes (whole scans without them), cut
+/// to [`CHUNK_POINTS`].
+fn chunks_of(positions: &[[f64; 3]], nodes: &[OctreeNode]) -> Vec<Chunk> {
+    let mut runs: Vec<std::ops::Range<usize>> = nodes.iter().map(|n| n.range.clone()).collect();
+    let covered = runs.last().map_or(0, |r| r.end);
+    if covered < positions.len() {
+        runs.push(covered..positions.len());
+    }
+    runs.into_iter()
+        .flat_map(|run| {
+            (run.start..run.end)
+                .step_by(CHUNK_POINTS)
+                .map(move |at| at..(at + CHUNK_POINTS).min(run.end))
+        })
+        .filter_map(|range| {
+            let points = positions.get(range.clone())?;
+            let first = *points.first()?;
+            let bounds = points.iter().fold([first, first], |[mut lo, mut hi], p| {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+                [lo, hi]
+            });
+            Some(Chunk { range, bounds })
+        })
+        .collect()
+}
+
+/// Every n-th kept point in view and out of it, for a budget of `limit`
+/// points: out of view a quarter of the budget at most, never denser than
+/// over the whole cloud; the rest to the points in view (#4705).
+fn view_steps(kept_in: usize, kept_out: usize, limit: usize) -> (usize, usize) {
+    let limit = limit.max(1);
+    let out_step = if kept_out == 0 {
+        1
+    } else {
+        kept_out
+            .div_ceil((limit / 4).max(1))
+            .max((kept_in + kept_out).div_ceil(limit))
+    };
+    let in_step = kept_in
+        .div_ceil(limit.saturating_sub(kept_out.div_ceil(out_step)).max(1))
+        .max(1);
+    (in_step, out_step)
+}
+
+/// What a view shows, for view-dependent detail: its centre, its right and
+/// up directions (unit) and its half width and height there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewFocus {
+    pub center: [f64; 3],
+    pub right: [f64; 3],
+    pub up: [f64; 3],
+    pub half: [f64; 2],
 }
 
 /// An octree node of a cloud: its points (coarse level first), its cube's
@@ -402,6 +472,7 @@ fn decode(path: &Path) -> Option<CloudPoints> {
         preview: is_project.then(|| rcp::preview(&bytes)).flatten(),
         bounds: None,
         nodes: Vec::new(),
+        chunks: Vec::new(),
     };
     for (scan, [translation, rotation, scale], name, id) in scans {
         let rotate = euler(rotation.map(f64::to_radians));
@@ -454,6 +525,7 @@ fn decode(path: &Path) -> Option<CloudPoints> {
             r.map(|v| v as f32)
         }));
     }
+    cloud.chunks = chunks_of(&cloud.positions, &cloud.nodes);
     Some(cloud)
 }
 
@@ -559,13 +631,16 @@ pub fn shows_no_points(document: &Document, data: &PointCloudExData) -> bool {
 
 /// The points `data` shows, placed through its origin and axes and then
 /// `transform` (a block instance), with its crops applied and the `hidden`
-/// scans left out. `None` when the scan file is missing or unreadable.
+/// scans left out. With a `focus`, the points in view take most of the
+/// budget, so zooming in shows more of them. `None` when the scan file is
+/// missing or unreadable.
 pub fn placed(
     document: &Document,
     data: &PointCloudExData,
     object_color: [u8; 3],
     transform: Option<&Transform>,
     hidden: &[String],
+    focus: Option<&ViewFocus>,
 ) -> Option<Arc<PlacedCloud>> {
     let cloud = cached(&resolve_source(document, data)?)?;
     let skipped: Vec<std::ops::Range<usize>> = if hidden.iter().any(|h| h == UNASSIGNED_OFF) {
@@ -612,6 +687,55 @@ pub fn placed(
         Vec::new()
     };
 
+    let world = |p: &[f64; 3]| origin + axes[0] * p[0] + axes[1] * p[1] + axes[2] * p[2];
+    let kept = |i: usize, p: &[f64; 3]| {
+        !skipped.iter().any(|r| r.contains(&i)) && crops.iter().all(|crop| keeps(crop, p))
+    };
+    // The chunks the view shows: their bounds' corners, placed, reach into
+    // the view's rectangle (any depth).
+    let in_view: Vec<bool> = cloud
+        .chunks
+        .iter()
+        .map(|chunk| {
+            let Some(focus) = focus else { return true };
+            let [lo, hi] = chunk.bounds;
+            let mut span = [[f64::MAX, f64::MIN]; 2];
+            for corner in 0..8 {
+                let w = world(&[
+                    if corner & 1 == 0 { lo[0] } else { hi[0] },
+                    if corner & 2 == 0 { lo[1] } else { hi[1] },
+                    if corner & 4 == 0 { lo[2] } else { hi[2] },
+                ]);
+                let d = [w.x - focus.center[0], w.y - focus.center[1], w.z - focus.center[2]];
+                for (axis, s) in [focus.right, focus.up].iter().zip(&mut span) {
+                    let t = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+                    s[0] = s[0].min(t);
+                    s[1] = s[1].max(t);
+                }
+            }
+            span.iter()
+                .zip(focus.half)
+                .all(|(s, half)| s[0] <= half && s[1] >= -half)
+        })
+        .collect();
+    // Kept points in view and out of it.
+    let (kept_in, kept_out) = cloud.chunks.iter().zip(&in_view).fold(
+        (0usize, 0usize),
+        |(kept_in, kept_out), (chunk, &shown)| {
+            let n = if skipped.is_empty() && crops.is_empty() {
+                chunk.range.len()
+            } else {
+                chunk
+                    .range
+                    .clone()
+                    .filter(|&i| kept(i, &cloud.positions[i]))
+                    .count()
+            };
+            if shown { (kept_in + n, kept_out) } else { (kept_in, kept_out + n) }
+        },
+    );
+    let (in_step, out_step) = view_steps(kept_in, kept_out, limit);
+
     let mut h = rustc_hash::FxHasher::default();
     cloud.id.hash(&mut h);
     let bits = |v: &Vector3| [v.x, v.y, v.z].map(f64::to_bits);
@@ -626,7 +750,10 @@ pub fn placed(
             .for_each(|v| v.hash(&mut h));
         (crop.inside, crop.inverted).hash(&mut h);
     }
-    limit.hash(&mut h);
+    (in_step, out_step).hash(&mut h);
+    if kept_out > 0 {
+        in_view.hash(&mut h);
+    }
     style.hash(&mut h);
     skipped.hash(&mut h);
     let key = h.finish();
@@ -639,7 +766,6 @@ pub fn placed(
     }
 
     let started = crate::perf::enabled().then(iced::time::Instant::now);
-    let world = |p: &[f64; 3]| origin + axes[0] * p[0] + axes[1] * p[1] + axes[2] * p[2];
     // Elevation runs over the cloud's own height unless a fixed range is set.
     let (low, high) = if data.elevation_apply_to_fixed_range {
         (data.elevation_min, data.elevation_max)
@@ -723,28 +849,20 @@ pub fn placed(
         };
         Some([r, g, b, 255])
     };
-    let kept = |i: usize, p: &[f64; 3]| {
-        !skipped.iter().any(|r| r.contains(&i)) && crops.iter().all(|crop| keeps(crop, p))
-    };
-    let kept_count = if skipped.is_empty() && crops.is_empty() {
-        cloud.positions.len()
-    } else {
-        cloud
-            .positions
-            .iter()
-            .enumerate()
-            .filter(|&(i, p)| kept(i, p))
-            .count()
-    };
-    let step = kept_count.div_ceil(limit).max(1);
-    let mut instances = Vec::with_capacity(kept_count / step + 1);
-    let mut nth = 0usize;
-    for (i, p) in cloud.positions.iter().enumerate() {
+    let mut instances = Vec::with_capacity(kept_in / in_step + kept_out / out_step + 2);
+    // Counted apart, so each side is an even sample of its own points.
+    let mut nth = [0usize; 2];
+    let points = cloud.chunks.iter().zip(&in_view).flat_map(|(chunk, &shown)| {
+        chunk.range.clone().map(move |i| (i, shown))
+    });
+    for (i, shown) in points {
+        let p = &cloud.positions[i];
         if !kept(i, p) {
             continue;
         }
-        nth += 1;
-        if (nth - 1) % step != 0 {
+        let (n, step) = if shown { (&mut nth[0], in_step) } else { (&mut nth[1], out_step) };
+        *n += 1;
+        if (*n - 1) % step != 0 {
             continue;
         }
         let w = world(p);
@@ -1323,6 +1441,24 @@ fn budget_scan(tag: &str, points: u32) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_on_part_of_the_cloud_gets_most_of_the_budget() {
+        // All in view: every n-th point, as without a view.
+        assert_eq!(view_steps(100_000, 0, 25_000), (4, 1));
+        // Most in view: the same sample as over the whole cloud.
+        assert_eq!(view_steps(90_000, 10_000, 25_000), (4, 4));
+        // 1 % in view: those points in full, the rest a quarter of the budget.
+        let (in_step, out_step) = view_steps(1_000, 99_000, 25_000);
+        assert_eq!(in_step, 1);
+        assert!(1_000 + 99_000usize.div_ceil(out_step) <= 25_000);
+        // Chunks cut nodes and cover every point once.
+        let positions: Vec<[f64; 3]> = (0..CHUNK_POINTS + 10).map(|i| [i as f64, 0.0, 0.0]).collect();
+        let chunks = chunks_of(&positions, &[]);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[1].range, CHUNK_POINTS..CHUNK_POINTS + 10);
+        assert_eq!(chunks[1].bounds[0][0], CHUNK_POINTS as f64);
+    }
 
     /// Serialises the tests that shrink the process-wide point-cloud budget:
     /// the env override is shared by every test thread in this process.

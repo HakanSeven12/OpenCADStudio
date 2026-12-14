@@ -6928,7 +6928,24 @@ impl Scene {
         let point_clouds = if inst.sheet_over {
             Arc::default()
         } else {
-            self.point_clouds_for_viewport(inst.handle, &vp_frozen, inst.paper_sheet || wireframe_2d)
+            let camera = &inst.camera;
+            let half_h = f64::from(camera.ortho_size());
+            let focus = (full.height > 0.0 && half_h.is_finite() && half_h > 0.0).then(|| {
+                crate::scene::model::point_cloud::ViewFocus {
+                    center: camera.target.to_array(),
+                    right: (camera.rotation * glam::Vec3::X).as_dvec3().to_array(),
+                    up: (camera.rotation * glam::Vec3::Y).as_dvec3().to_array(),
+                    half: [half_h * f64::from(full.width / full.height), half_h],
+                }
+            });
+            let view = inst.handle.value() ^ inst.tile_idx.map_or(0, |t| (t as u64 + 1) << 56);
+            self.point_clouds_for_viewport(
+                inst.handle,
+                &vp_frozen,
+                inst.paper_sheet || wireframe_2d,
+                view,
+                focus,
+            )
         };
         vp_mark("meshes-clouds");
 

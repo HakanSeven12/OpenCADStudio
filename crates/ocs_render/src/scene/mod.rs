@@ -4422,10 +4422,17 @@ pub struct RenderCaches {
     frozen_hatch_cache: RefCell<HashMap<(Handle, String, u64), (u64, u64, Arc<Vec<HatchModel>>)>>,
     frozen_wipeout_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<HatchModel>>)>>,
     frozen_image_cache: RefCell<HashMap<(Handle, u64), (u64, Arc<Vec<ImageModel>>)>>,
-    /// Point clouds shown by the model content, keyed by target block and
-    /// frozen-layer signature, per geometry epoch.
+    /// Point clouds shown by the model content, keyed by target block,
+    /// frozen-layer signature and view, per geometry epoch and view focus.
     point_cloud_cache: RefCell<
-        HashMap<(Handle, u64), (u64, Arc<crate::scene::model::point_cloud::PointCloudSet>)>,
+        HashMap<
+            (Handle, u64, u64),
+            (
+                u64,
+                Option<crate::scene::model::point_cloud::ViewFocus>,
+                Arc<crate::scene::model::point_cloud::PointCloudSet>,
+            ),
+        >,
     >,
     frozen_mesh_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<MeshLodSet>>)>>,
     /// Viewports that carry layer color/alpha/linetype/lineweight overrides.
@@ -10119,11 +10126,16 @@ impl Scene {
     /// layers removed. The paper sheet shows none. The set is rebuilt per
     /// geometry epoch; unchanged clouds keep their placed points (and GPU
     /// buffers) by key.
+    /// `view` tells the views apart (each has its own focus) and `focus` is
+    /// what it shows: while the view moves the last set stays, and once it
+    /// settles the points in view get most of the budget (#4705).
     pub fn point_clouds_for_viewport(
         &self,
         viewport: Handle,
         frozen: &HashSet<Handle>,
         paper_sheet: bool,
+        view: u64,
+        focus: Option<crate::scene::model::point_cloud::ViewFocus>,
     ) -> Arc<crate::scene::model::point_cloud::PointCloudSet> {
         use crate::scene::model::point_cloud;
         static EMPTY: std::sync::OnceLock<Arc<point_cloud::PointCloudSet>> =
@@ -10140,9 +10152,13 @@ impl Scene {
         let key = (
             target_block,
             Self::frozen_layers_sig(frozen) ^ Self::layer_walk_sig(layer_walk),
+            view,
         );
-        if let Some((epoch, arc)) = self.caches.point_cloud_cache.borrow().get(&key) {
-            if *epoch == self.epochs.geometry_epoch {
+        let previous = self.caches.point_cloud_cache.borrow().get(&key).cloned();
+        if let Some((epoch, shown, arc)) = &previous {
+            if *epoch == self.epochs.geometry_epoch
+                && (*shown == focus || self.navigating_lod())
+            {
                 return Arc::clone(arc);
             }
         }
@@ -10192,6 +10208,7 @@ impl Scene {
                         object_color,
                         transform,
                         &point_cloud::hidden(data),
+                        focus.as_ref(),
                     ));
                 },
             );
@@ -10206,9 +10223,21 @@ impl Scene {
         } else {
             empty()
         };
+        // The same clouds again (a move that kept their samples) keep the
+        // set, so the view is not drawn again for nothing.
+        let arc = match previous {
+            Some((epoch, _, old))
+                if epoch == self.epochs.geometry_epoch
+                    && old.point_size == arc.point_size
+                    && old.clouds.iter().map(|c| c.key).eq(arc.clouds.iter().map(|c| c.key)) =>
+            {
+                old
+            }
+            _ => arc,
+        };
         self.caches.point_cloud_cache
             .borrow_mut()
-            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
         arc
     }
 

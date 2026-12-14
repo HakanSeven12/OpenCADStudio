@@ -2531,14 +2531,19 @@ impl Ribbon {
                 .padding([2, 4])
                 .into()
         };
+        // Typing narrows the list to the layers whose names start with it;
+        // only when none does, to those that hold it anywhere (#4875).
         let filter = self.layer_filter.to_lowercase();
-        let mut initial_selected: Option<usize> = None;
-        let mut rows: Vec<DropdownRow<Message>> = Vec::new();
-        for info in self
+        let prefix = self
             .layer_infos
             .iter()
-            .filter(|info| filter.is_empty() || info.name.to_lowercase().contains(&filter))
-        {
+            .any(|info| info.name.to_lowercase().starts_with(&filter));
+        let mut initial_selected: Option<usize> = None;
+        let mut rows: Vec<DropdownRow<Message>> = Vec::new();
+        for info in self.layer_infos.iter().filter(|info| {
+            let name = info.name.to_lowercase();
+            if prefix { name.starts_with(&filter) } else { name.contains(&filter) }
+        }) {
             let is_active = info.name == self.active_layer;
             if is_active && initial_selected.is_none() {
                 initial_selected = Some(rows.len());

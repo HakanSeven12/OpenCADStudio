@@ -1649,13 +1649,11 @@ impl PropertiesPanel {
         // Only typed text is checked: the shown value (or *VARIES*) is not
         // typed. A row that links takes a drawing parameter's name, which is
         // no number, so a name there is left to the commit.
-        let checked = typed
-            .zip(kind)
-            .filter(|(text, _)| link.is_none() || !looks_like_name(text));
-        let ti: Element<'a, Message> = match checked {
-            Some((text, kind)) => crate::ui::style::panel_look::number_checked(
+        let checked = typed.filter(|text| link.is_none() || !looks_like_name(text));
+        let ti: Element<'a, Message> = match kind {
+            Some(kind) => crate::ui::style::panel_look::number_checked(
                 ti,
-                text,
+                checked.unwrap_or_default(),
                 kind.entry_kind(),
                 text_input_style,
             ),
@@ -2874,6 +2872,76 @@ mod tests {
                 "{theme}: list head must be opaque"
             );
         }
+    }
+
+    #[test]
+    fn custom_scale_keeps_the_digits_and_enter_after_a_leading_point() {
+        use crate::entities::common::{parse_prop, PropKind};
+        use crate::ui::message::Message;
+        use iced::keyboard::{self, key, Key};
+        use iced_test::core::{renderer::Headless, shell, widget::operation::focusable, window};
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+        let _guard = crate::ui::headless_ui_lock();
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(),
+            Some("tiny-skia"),
+        ))
+        .expect("headless renderer");
+        let mut panel = super::PropertiesPanel::default();
+        let mut cache = Cache::default();
+        // Rebuild the actual row after each keystroke. The second point
+        // brings up the error tooltip, then Backspace clears it again.
+        let keys: [(key::Code, Key, &str); 5] = [
+            (key::Code::Period, Key::Character(".".into()), "."),
+            (key::Code::Digit5, Key::Character("5".into()), ".5"),
+            (key::Code::Period, Key::Character(".".into()), ".5."),
+            (key::Code::Backspace, Key::Named(key::Named::Backspace), ".5"),
+            (key::Code::Enter, Key::Named(key::Named::Enter), ".5"),
+        ];
+        for (code, key, expected) in keys {
+            let row = panel.render_edit_row("Custom scale", "vscale", "", Some(PropKind::Factor));
+            let mut ui = UserInterface::build(row, iced::Size::new(360.0, 40.0), cache, &mut renderer);
+            if panel.edit_buf.is_empty() {
+                ui.operate(&renderer, &mut focusable::focus(prop_geom_field_id("vscale")));
+            }
+            let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                text: match &key {
+                    Key::Character(c) => Some(c.clone()),
+                    _ => None,
+                },
+                key: key.clone(),
+                modified_key: key,
+                physical_key: keyboard::key::Physical::Code(code),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                repeat: false,
+            });
+            let mut messages = Vec::new();
+            let (_, statuses) = ui.update(
+                &window::Headless,
+                &shell::Waker::noop(),
+                &[event],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut messages,
+            );
+            assert_eq!(statuses, [iced::event::Status::Captured], "{code:?}");
+            cache = ui.into_cache();
+            if code == key::Code::Enter {
+                assert!(matches!(messages.as_slice(), [Message::Prop(PropMsg::GeomCommit("vscale"))]));
+            } else {
+                let [Message::Prop(PropMsg::GeomInput { field: "vscale", value })] = messages.as_slice()
+                else {
+                    panic!("Custom scale lost {code:?}");
+                };
+                assert_eq!(value, expected);
+                panel.edit_buf.insert(FieldKey::Geom("vscale"), value.clone());
+            }
+        }
+        assert_eq!(parse_prop(".5", PropKind::Factor), Some(0.5));
+        assert_eq!(parse_prop("-.5", PropKind::Factor), Some(-0.5));
+        assert_eq!(parse_prop(".", PropKind::Factor), None);
     }
 
     #[test]

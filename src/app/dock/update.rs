@@ -1001,10 +1001,12 @@ impl OpenCADStudio {
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
     /// open (Block Editor, a walk, a section), or start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 9] = {
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 11] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
+            PanelId::NodeGraph,
+            PanelId::BricscadVisibility,
             PanelId::PointCloudManager,
             PanelId::Count,
             PanelId::GeometryCleanup,
@@ -1043,6 +1045,8 @@ impl OpenCADStudio {
             }
             match id {
                 PanelId::Browser => self.panels_shown.show_browser = true,
+                PanelId::NodeGraph => self.panels_shown.show_node_graph = true,
+                PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show = true,
                 PanelId::PointCloudManager => self.palettes.pc_manager.show = true,
                 PanelId::Count => self.set_count_palette(true),
                 PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,

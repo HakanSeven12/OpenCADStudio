@@ -1,6 +1,11 @@
 // Auto-split from scene/mod.rs. Pure text-move; behaviour unchanged.
 use super::*;
 
+/// The sagitta a plotted curve may keep, as a fraction of its viewport's
+/// larger paper side: about 0.006 mm on a 600 mm viewport, below what a
+/// 1200 DPI printer resolves.
+const PLOT_SAGITTA_OF_VIEWPORT: f64 = 1e-5;
+
 impl Scene {
     /// Collect model-space wires projected into paper space for all (or one specific)
     /// user viewports.  `only_vp = Some(h)` restricts output to that viewport.
@@ -100,8 +105,13 @@ impl Scene {
                 let view = (cam_frame.rotation * glam::Vec3::Z).as_dvec3().to_array();
                 let mesh_wires = self.mesh_plot_wires(&meshes, view, Some(vp_handle), shade);
                 model_wires.to_mut().extend(mesh_wires);
+                // Curves are resampled for what this viewport can show: a
+                // sagitta of PLOT_SAGITTA_OF_VIEWPORT of its paper size, in
+                // model units. Independent of the paper unit (mm or inch).
+                let max_sagitta = (scale > 0.0)
+                    .then(|| PLOT_SAGITTA_OF_VIEWPORT * vp.width.max(vp.height) / f64::from(scale));
                 for wire in model_wires.to_mut() {
-                    wire.resample_plot_curve();
+                    wire.resample_plot_curve(max_sagitta);
                 }
             }
 

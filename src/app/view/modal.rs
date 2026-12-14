@@ -51,6 +51,7 @@ impl OpenCADStudio {
             Some(K::Options) => crate::tr!("action", "options"),
             Some(K::FindReplace) => crate::tr!("modal", "find-replace"),
             Some(K::Overkill) => crate::t!("Delete Duplicate Objects").into_owned(),
+            Some(K::ArrayClassic) => crate::t!("Array").into_owned(),
             Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
@@ -571,6 +572,16 @@ impl OpenCADStudio {
                     flow,
                 )
             }),
+            super::super::ModalKind::ArrayClassic => {
+                let state = self.dialogs.array_classic.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::array_classic::view_window(
+                        state,
+                        crate::modules::draw::modify::array::MAX_ARRAY_ITEMS as u64,
+                        flow,
+                    )
+                })
+            }
             super::super::ModalKind::Overkill => {
                 let state = self.dialogs.overkill_dialog.as_ref()?;
                 automatic_flow(ex, |flow| {

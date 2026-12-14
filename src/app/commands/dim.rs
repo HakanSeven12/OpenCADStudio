@@ -1095,6 +1095,50 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_array
 ));
 
+/// ARRAYCLASSIC: the Array window for the selected objects (#4937).
+fn start_arrayclassic(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("ARRAYCLASSIC");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+        return Some(app.finish_dispatch(command_text));
+    }
+    let (mut min, mut max) = (glam::DVec2::splat(f64::INFINITY), glam::DVec2::splat(f64::NEG_INFINITY));
+    for wire in app.tabs[i].scene.wire_models_for(&handles) {
+        let [x0, y0, x1, y1] = wire.aabb.map(f64::from);
+        if [x0, y0, x1, y1].iter().all(|v| v.is_finite() && v.abs() < 1e15) {
+            min = min.min(glam::DVec2::new(x0, y0));
+            max = max.max(glam::DVec2::new(x1, y1));
+        }
+    }
+    let (size, middle) = if min.x <= max.x {
+        (max - min, (min + max) * 0.5)
+    } else {
+        (glam::DVec2::ZERO, glam::DVec2::ZERO)
+    };
+    let (row, column) = crate::modules::draw::modify::array::default_rect_spacing(size.x, size.y);
+    app.dialogs.array_classic = Some(crate::ui::window::array_classic::State::new(
+        handles,
+        [middle.x, middle.y],
+        row,
+        column,
+    ));
+    app.active_modal = Some(crate::app::ModalKind::ArrayClassic);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ARRAYCLASSIC"],
+    start_arrayclassic
+));
+
 fn start_arraypolar(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
         .scene

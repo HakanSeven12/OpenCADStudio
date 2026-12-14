@@ -334,6 +334,8 @@ pub enum ModalKind {
     FindReplace,
     /// OVERKILL settings for the selected objects.
     Overkill,
+    /// ARRAYCLASSIC: a rectangular or polar array set up in one window.
+    ArrayClassic,
     /// CONFORMSURFACE: the surface conformance report's settings.
     ConformSurface,
     /// CONFORMSTRING: the string conformance report's settings.

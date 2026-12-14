@@ -187,6 +187,63 @@ impl OpenCADStudio {
     }
 }
 
+// ── array_classic ──
+// How the application handles `ArrayClassicMsg`, the messages of `crate::ui::window::array_classic`.
+
+impl OpenCADStudio {
+    pub(super) fn update_array_classic(&mut self, msg: crate::ui::window::array_classic::ArrayClassicMsg) -> Task<Message> {
+        use crate::ui::window::array_classic::ArrayClassicMsg as M;
+        let limit = crate::modules::draw::modify::array::MAX_ARRAY_ITEMS as u64;
+        let Some(state) = self.dialogs.array_classic.as_mut() else {
+            return Task::none();
+        };
+        state.update(&msg);
+        let (handles, base) = (state.handles.clone(), state.base);
+        match msg {
+            M::Preview => {
+                let Some(params) = state.params(limit) else {
+                    return Task::none();
+                };
+                let undo = state.previewed.replace(params).is_some();
+                self.array_classic_apply(handles, base, params, undo)
+            }
+            M::Ok => {
+                let Some(params) = state.params(limit) else {
+                    return Task::none();
+                };
+                let previewed = state.previewed.take();
+                self.close_active_modal();
+                if previewed == Some(params) {
+                    return Task::none();
+                }
+                self.array_classic_apply(handles, base, params, previewed.is_some())
+            }
+            M::Cancel => {
+                self.close_active_modal();
+                Task::none()
+            }
+            M::Kind(_) | M::Field(..) | M::Rotate(_) => Task::none(),
+        }
+    }
+
+    /// Makes the copies, after taking an earlier preview back.
+    fn array_classic_apply(
+        &mut self,
+        handles: Vec<document::Handle>,
+        base: [f64; 2],
+        params: crate::ui::window::array_classic::Params,
+        undo_preview: bool,
+    ) -> Task<Message> {
+        if undo_preview {
+            self.undo_steps_reported(1, false);
+        }
+        let transforms = params.transforms(base);
+        self.apply_cmd_result(crate::command::CmdResult::Edit(
+            crate::command::result::DocumentEdit::BatchCopy(handles, transforms),
+        ))
+    }
+}
+
 // ── conform_surface ──
 // How the application handles `ConformSurfaceMsg`, the messages of `crate::ui::window::conform_surface`.
 

@@ -70,6 +70,7 @@ pub mod quick_select;
 pub mod open_progress;
 pub mod options;
 pub mod overkill;
+pub mod array_classic;
 pub mod conform_surface;
 pub mod conform_string;
 pub mod conform_drainage;

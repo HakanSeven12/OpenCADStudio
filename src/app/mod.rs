@@ -1166,6 +1166,7 @@ pub(crate) struct DialogStates {
     /// FIND dialog inputs and current result cursor.
     find_replace: FindReplaceState,
     overkill_dialog: Option<crate::ui::window::overkill::State>,
+    array_classic: Option<crate::ui::window::array_classic::State>,
     conform_surface_dialog: Option<crate::ui::window::conform_surface::State>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
@@ -2997,6 +2998,7 @@ impl OpenCADStudio {
                 qselect_input_pending: false,
                 find_replace: FindReplaceState::default(),
                 overkill_dialog: None,
+                array_classic: None,
                 conform_surface_dialog: None,
                 conform_string_dialog: None,
                 conform_drainage_dialog: None,

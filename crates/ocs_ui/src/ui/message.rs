@@ -36,6 +36,8 @@ pub enum Message {
     Find(crate::ui::window::find_replace::FindMsg),
     /// The OVERKILL dialog.
     Overkill(crate::ui::window::overkill::OverkillMsg),
+    /// The ARRAYCLASSIC dialog.
+    ArrayClassic(crate::ui::window::array_classic::ArrayClassicMsg),
     /// The CONFORMSURFACE dialog.
     ConformSurface(crate::ui::window::conform_surface::ConformSurfaceMsg),
     /// The CONFORMSTRING dialog.

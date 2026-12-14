@@ -1922,6 +1922,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
         ModalKind::FindReplace => "FIND",
         ModalKind::Overkill => "OVERKILL",
+        ModalKind::ArrayClassic => "ARRAYCLASSIC",
         ModalKind::ConformSurface => "CONFORMSURFACE",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",

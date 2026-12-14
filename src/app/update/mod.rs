@@ -321,6 +321,12 @@ impl OpenCADStudio {
             self.pending.pending_close = None;
             self.save_dialog.save_dialog_for_unsaved = false;
         }
+        // Closing the Array window any way but OK takes its preview back.
+        if self.active_modal == Some(ArrayClassic)
+            && self.dialogs.array_classic.take().is_some_and(|state| state.previewed.is_some())
+        {
+            self.undo_steps_reported(1, false);
+        }
         if self.active_modal == Some(IfcPlan) {
             self.dialogs.import_dialogs.ifc_plan = None;
         }

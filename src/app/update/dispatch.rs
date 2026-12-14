@@ -572,6 +572,7 @@ impl OpenCADStudio {
             Message::Clipboard(msg) => self.update_clipboard(msg),
             Message::Find(message) => self.on_find_message(message),
             Message::Overkill(msg) => self.update_overkill(msg),
+            Message::ArrayClassic(msg) => self.update_array_classic(msg),
             Message::ConformSurface(msg) => self.update_conform_surface(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ConformDrainage(msg) => self.update_conform_drainage(msg),

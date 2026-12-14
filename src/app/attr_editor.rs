@@ -238,6 +238,31 @@ impl OpenCADStudio {
         Some((ins.block_name.clone(), rows))
     }
 
+    /// A block reference, or a multileader whose content is a block: the
+    /// objects whose attribute values ATTEDIT edits.
+    fn has_block_attributes(&self, i: usize, handle: Handle) -> bool {
+        match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(EntityType::Insert(_)) => true,
+            Some(EntityType::MultiLeader(ml)) => {
+                ml.content_type == document::entities::LeaderContentType::Block
+            }
+            _ => false,
+        }
+    }
+
+    /// A block-content multileader with a value to edit (#4926).
+    pub(in crate::app) fn leader_has_editable_attributes(&self, i: usize, handle: Handle) -> bool {
+        let doc = &self.tabs[i].scene.session.document;
+        match doc.get_entity(handle) {
+            Some(EntityType::MultiLeader(ml)) => {
+                crate::entities::multileader::block_content_definitions(doc, ml)
+                    .iter()
+                    .any(|d| !d.flags.constant)
+            }
+            _ => false,
+        }
+    }
+
     /// Why this object cannot be edited, in the words of the prompt that
     /// picked it (`None` when it can). `Some("")` means "say nothing, ask
     /// again".
@@ -256,10 +281,7 @@ impl OpenCADStudio {
                 "Error selecting entity."
             });
         }
-        if !matches!(
-            self.tabs[i].scene.session.document.get_entity(handle),
-            Some(EntityType::Insert(_))
-        ) {
+        if !self.has_block_attributes(i, handle) {
             return Some(match (classic, reselect) {
                 (true, _) => "No object found.",
                 (false, true) => "The selected entity is not a block.",
@@ -275,7 +297,8 @@ impl OpenCADStudio {
         }
         let editable = self
             .attr_editor_rows_of(i, handle)
-            .is_some_and(|(_, rows)| !rows.is_empty());
+            .is_some_and(|(_, rows)| !rows.is_empty())
+            || self.leader_has_editable_attributes(i, handle);
         if !editable {
             return Some(if classic {
                 "That block has no editable attributes."
@@ -298,11 +321,7 @@ impl OpenCADStudio {
             .map(|(h, _)| h)
             .collect();
         if let [handle] = selected[..] {
-            let is_insert = matches!(
-                self.tabs[i].scene.session.document.get_entity(handle),
-                Some(EntityType::Insert(_))
-            );
-            if is_insert {
+            if self.has_block_attributes(i, handle) {
                 match self.attedit_refusal(i, handle, AtteditKind::Enhanced, false) {
                     None => {
                         self.open_attribute_editor(handle);
@@ -334,6 +353,12 @@ impl OpenCADStudio {
             if !msg.is_empty() {
                 self.command_line.push_output(crate::t!(msg).as_ref());
             }
+            return;
+        }
+        // A block-content multileader keeps only its values: it edits in
+        // the value form (#4926).
+        if self.leader_has_editable_attributes(i, handle) {
+            self.open_attribute_value_form(handle);
             return;
         }
         let Some((block, rows)) = self.attr_editor_rows_of(i, handle) else {

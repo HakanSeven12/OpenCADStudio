@@ -2186,6 +2186,98 @@ pub fn block_content_bounds(
     (bounds[0] <= bounds[2] && bounds[1] <= bounds[3]).then(|| bounds.map(f64::from))
 }
 
+fn block_record_definitions<'a>(
+    document: &'a document::Document,
+    record: &'a document::tables::BlockRecord,
+) -> impl Iterator<Item = &'a document::entities::AttributeDefinition> + 'a {
+    record
+        .entity_handles
+        .iter()
+        .filter_map(|handle| match document.get_entity(*handle) {
+            Some(document::EntityType::AttributeDefinition(definition)) => Some(definition),
+            _ => None,
+        })
+}
+
+/// The attribute definitions of a block-content leader's block, in the
+/// block's order. Empty for any other content.
+pub fn block_content_definitions<'a>(
+    document: &'a document::Document,
+    ml: &MultiLeader,
+) -> Vec<&'a document::entities::AttributeDefinition> {
+    if ml.content_type != LeaderContentType::Block {
+        return Vec::new();
+    }
+    ml.block_content_handle
+        .and_then(|handle| document.block_records.iter().find(|record| record.handle == handle))
+        .map(|record| block_record_definitions(document, record).collect())
+        .unwrap_or_default()
+}
+
+/// The value the leader stores for the `index`-th definition of its block:
+/// matched by definition handle, else by position.
+fn stored_block_attribute(
+    ml: &MultiLeader,
+    definition: document::Handle,
+    index: usize,
+) -> Option<&document::entities::BlockAttribute> {
+    ml.block_attributes
+        .iter()
+        .find(|a| a.attribute_definition_handle == Some(definition))
+        .or_else(|| {
+            ml.block_attributes
+                .iter()
+                .find(|a| a.attribute_definition_handle.is_none() && a.index as usize == index)
+        })
+}
+
+/// The shown value of the `index`-th definition: the stored one, else the
+/// definition's default.
+pub fn block_attribute_value(
+    ml: &MultiLeader,
+    definition: &document::entities::AttributeDefinition,
+    index: usize,
+) -> String {
+    stored_block_attribute(ml, definition.common.handle, index)
+        .map_or_else(|| definition.default_value.clone(), |a| a.text.clone())
+}
+
+/// Write the value of the `index`-th definition of the leader's block, as
+/// MLEADER stores it (by definition handle, counted from 1). `false` when
+/// it already held that value.
+pub fn set_block_attribute_value(
+    ml: &mut MultiLeader,
+    definition: document::Handle,
+    index: usize,
+    text: &str,
+) -> bool {
+    let found = ml
+        .block_attributes
+        .iter()
+        .position(|a| a.attribute_definition_handle == Some(definition))
+        .or_else(|| {
+            ml.block_attributes
+                .iter()
+                .position(|a| a.attribute_definition_handle.is_none() && a.index as usize == index)
+        });
+    match found {
+        Some(at) if ml.block_attributes[at].text == text => false,
+        Some(at) => {
+            ml.block_attributes[at].text = text.to_owned();
+            true
+        }
+        None => {
+            ml.block_attributes.push(document::entities::BlockAttribute {
+                attribute_definition_handle: Some(definition),
+                index: index as i16 + 1,
+                width: 0.0,
+                text: text.to_owned(),
+            });
+            true
+        }
+    }
+}
+
 pub fn block_content_insert(
     document: &document::Document,
     ml: &MultiLeader,
@@ -2266,25 +2358,9 @@ pub fn block_content_insert(
     // Each attribute definition shows the value the leader stores for it,
     // matched by definition handle, else by position.
     let transform = crate::entities::block_ref::insert_transform(document, &insert);
-    let definitions =
-        record
-            .entity_handles
-            .iter()
-            .filter_map(|handle| match document.get_entity(*handle) {
-                Some(document::EntityType::AttributeDefinition(definition)) => Some(definition),
-                _ => None,
-            });
-    for (index, definition) in definitions.enumerate() {
-        let value = ml
-            .block_attributes
-            .iter()
-            .find(|a| a.attribute_definition_handle == Some(definition.common.handle))
-            .or_else(|| {
-                ml.block_attributes
-                    .iter()
-                    .find(|a| a.attribute_definition_handle.is_none() && a.index as usize == index)
-            })
-            .map(|a| a.text.clone());
+    for (index, definition) in block_record_definitions(document, record).enumerate() {
+        let value =
+            stored_block_attribute(ml, definition.common.handle, index).map(|a| a.text.clone());
         // A justified definition stores the start of its tag; the value
         // starts elsewhere.
         let mut shown = definition.clone();

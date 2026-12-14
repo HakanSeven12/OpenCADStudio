@@ -356,6 +356,18 @@ fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
 
 /// The profiles of the alignment `handle`, and whether a profile view
 /// shows it.
+/// An alignment's profiles: name and PVIs (station, elevation, vertical
+/// curve length).
+pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>)> {
+    profiles_of(document, alignment).0.into_iter().map(|p| (p.name, p.pvis)).collect()
+}
+
+/// The elevation at `station` on a profile through `pvis` (station,
+/// elevation, vertical curve length); none outside it.
+pub fn profile_elevation(pvis: &[(f64, f64, f64)], station: f64) -> Option<f64> {
+    Profile { name: String::new(), pvis: pvis.to_vec(), drawn: Vec::new() }.elevation(station)
+}
+
 fn profiles_of(document: &document::Document, handle: u64) -> (Vec<Profile>, bool) {
     fn arch(e: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
         match e {

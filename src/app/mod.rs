@@ -1139,6 +1139,7 @@ pub(crate) struct DialogStates {
     dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
     surface_dialogs: commands::surfaces::SurfaceDialogs,
     pub(crate) parcel_dialogs: commands::parcels::ParcelDialogs,
+    pub(crate) feature_line_dialogs: commands::feature_lines::FeatureLineDialogs,
     underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
     /// IMPORT and DGNIMPORT windows.
     import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
@@ -2961,6 +2962,7 @@ impl OpenCADStudio {
                 dim_inspect_dialog: None,
                 surface_dialogs: Default::default(),
                 parcel_dialogs: Default::default(),
+                feature_line_dialogs: Default::default(),
                 underlay_layers: None,
                 import_dialogs: Default::default(),
                 wblock: None,

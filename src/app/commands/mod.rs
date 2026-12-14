@@ -120,6 +120,7 @@ mod point_table;
 mod parcel_table;
 pub(crate) mod surfaces;
 pub(crate) mod parcels;
+pub(crate) mod feature_lines;
 mod dem_files;
 mod hyperlink;
 mod inquiry;

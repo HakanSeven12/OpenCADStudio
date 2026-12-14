@@ -256,6 +256,14 @@ pub enum ModalKind {
     ParcelRow,
     /// Site Properties of a site, Renumber/Rename Parcels and its Site window.
     ParcelMisc,
+    /// Create Feature Lines / Create Feature Line from Alignment and the
+    /// windows after it (Assign Elevations, Weed Vertices).
+    FeatureLineCreate,
+    /// Select Alignment, Select Surface or Select Feature Line of the
+    /// Feature Line menu.
+    FeatureLineList,
+    /// Extract Corridor Feature Lines.
+    FeatureLineCorridor,
     PointBlocks,
     BlockDuplicate,
     DuplicatePoint,

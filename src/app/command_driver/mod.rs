@@ -2302,6 +2302,10 @@ impl OpenCADStudio {
 
     fn handle_dispatch(&mut self, cmd: String) -> Task<Message> {
         let i = self.active_tab;
+        // The feature line commands' lists and offsets: the command goes on.
+        if let Some(task) = self.feature_line_dispatch(&cmd) {
+            return task;
+        }
         // End this interactive front-end, then run the assembled command
         // through the normal dispatcher. Selection is left untouched.
         // The option picked in DIMCONSTRAINT becomes its next default;

@@ -571,6 +571,21 @@ impl OpenCADStudio {
                 }
             }
             Some(ParcelRow) => self.dialogs.parcel_dialogs.row = None,
+            Some(FeatureLineCreate) => {
+                let d = &mut self.dialogs.feature_line_dialogs;
+                // A window over Create Feature Lines closes back to it.
+                match d.create.as_mut() {
+                    Some(w) if w.site_props.is_some() || w.template_edit.is_some() || w.layer_pick => {
+                        w.site_props = None;
+                        w.template_edit = None;
+                        w.layer_pick = false;
+                        return;
+                    }
+                    _ => d.create = None,
+                }
+            }
+            Some(FeatureLineList) => self.dialogs.feature_line_dialogs.list = None,
+            Some(FeatureLineCorridor) => self.dialogs.feature_line_dialogs.corridor = None,
             Some(ParcelMisc) => {
                 self.dialogs.parcel_dialogs.site_edit = None;
                 // Cancel in the Renumber tool's Site window: back to its path.

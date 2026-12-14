@@ -1039,6 +1039,10 @@ impl OpenCADStudio {
                 // The site's container is written again: redraw everything.
                 crate::t!("Feature line edited.").into_owned()
             }
+            "CREATEFEATURELINES" => {
+                self.start_feature_lines_from_objects(&req.objects[0])?;
+                return Ok(String::new());
+            }
             "CREATEPARCELFROMOBJECTS" => {
                 self.start_parcel_from_objects(&req.objects[0], &req.picks[0])?;
                 return Ok(String::new());

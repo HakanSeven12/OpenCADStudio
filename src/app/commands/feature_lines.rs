@@ -21,9 +21,10 @@ use crate::ui::window::parcel_dialogs::{Multiline, ParcelDialogMsg as PM, SitePr
 /// from it, and whether it is an elevation point (not a PI).
 type Pt = (DVec3, f64, bool);
 
-/// A line to write: its points, the layer of the object it came from and
-/// whether that object was a 3D polyline.
-type Path = (Vec<Pt>, Option<String>, bool);
+/// A line to write: its points, the layer of the object it came from,
+/// whether that object was a 3D polyline and whether the line is closed
+/// (its first point repeated last).
+type Path = (Vec<Pt>, Option<String>, bool, bool);
 
 /// A corridor's feature line: corridor, code, its runs and its style.
 #[derive(Debug, Clone)]
@@ -317,8 +318,14 @@ impl OpenCADStudio {
         for h in objects.iter().rev() {
             let Some(e) = doc.get_entity(*h) else { continue };
             let Ok(points) = crate::app::civil::vertices(e) else { continue };
-            let pts = points.into_iter().map(|(p, b)| (DVec3::new(p.x, p.y, p.z), b, false)).collect();
-            paths.push((pts, Some(e.common().layer.clone()), matches!(e, EntityType::Polyline3D(_))));
+            let pts: Vec<Pt> = points.into_iter().map(|(p, b)| (DVec3::new(p.x, p.y, p.z), b, false)).collect();
+            let closed = match e {
+                EntityType::LwPolyline(p) => p.is_closed,
+                EntityType::Polyline2D(p) => p.is_closed(),
+                EntityType::Polyline3D(p) => p.is_closed(),
+                _ => false,
+            } && pts.len() > 3;
+            paths.push((pts, Some(e.common().layer.clone()), matches!(e, EntityType::Polyline3D(_)), closed));
             sources.push(*h);
         }
         if paths.is_empty() {
@@ -387,13 +394,20 @@ impl OpenCADStudio {
             None => vec![String::new(); paths.len()],
         };
         let fallback = feature_line_layer(doc);
-        for (k, (points, source_layer, _)) in paths.iter().enumerate() {
+        for (k, (points, source_layer, _, closed)) in paths.iter().enumerate() {
             let layer = s.layer.clone().or_else(|| source_layer.clone()).unwrap_or_else(|| fallback.clone());
             if doc.layers.get(&layer).is_none() {
                 let _ = doc.layers.add(document::tables::Layer::new(&layer));
             }
             let vertices: Vec<c3d::FeatureLineVertex> = points.iter().map(|(p, b, e)| c3d::FeatureLineVertex { point: Vector3::new(p.x, p.y, p.z), bulge: *b, elevation_point: *e }).collect();
-            c3d::add_feature_line_with(doc, site, names.get(k).map_or("", String::as_str), &vertices, Some(&layer), s.style).map_err(refused)?;
+            let name = names.get(k).map_or("", String::as_str);
+            // A closed line is written closed, without its repeated first point.
+            let repeated = vertices.len() > 3 && vertices.first().map(|v| (v.point.x, v.point.y)) == vertices.last().map(|v| (v.point.x, v.point.y));
+            if *closed && repeated {
+                c3d::add_closed_feature_line(doc, site, name, &vertices[..vertices.len() - 1], Some(&layer), s.style).map_err(refused)?;
+            } else {
+                c3d::add_feature_line_with(doc, site, name, &vertices, Some(&layer), s.style).map_err(refused)?;
+            }
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_geometry();
@@ -784,7 +798,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let d = &mut self.dialogs.feature_line_dialogs;
-        for (points, _, three_d) in d.paths.iter_mut() {
+        for (points, _, three_d, _) in d.paths.iter_mut() {
             match &surface {
                 Some(s) => {
                     let mut out: Vec<Pt> = Vec::new();
@@ -993,7 +1007,7 @@ impl OpenCADStudio {
         if let Some(x) = out.last_mut() {
             x.1 = 0.0;
         }
-        Some((out, None, false))
+        Some((out, None, false, false))
     }
 
     fn feature_line_list_ok(&mut self) -> Task<Message> {
@@ -1278,7 +1292,7 @@ impl OpenCADStudio {
         let (Some(src), Some(layer_mode), Some(body)) = (parts.next(), parts.next(), parts.next()) else { return };
         let Ok(src) = u64::from_str_radix(src, 16).map(Handle::new) else { return };
         let closed = body.ends_with("closed");
-        let mut points: Vec<(DVec3, f64)> = body
+        let points: Vec<(DVec3, f64)> = body
             .trim_end_matches("closed")
             .split(';')
             .filter_map(|p| {
@@ -1286,11 +1300,6 @@ impl OpenCADStudio {
                 (v.len() == 4).then(|| (DVec3::new(v[0], v[1], v[2]), v[3]))
             })
             .collect();
-        if closed {
-            if let Some(f) = points.first().copied() {
-                points.push((f.0, 0.0));
-            }
-        }
         let doc = &self.tabs[i].scene.session.document;
         let Some(e) = doc.get_entity(src) else { return };
         let mut layer = if layer_mode == "C" { doc.header.current_layer_name.clone() } else { e.common().layer.clone() };
@@ -1314,7 +1323,8 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "OFFSETFEATURE".to_string());
         let doc = &mut self.tabs[i].scene.session.document;
         let vertices: Vec<c3d::FeatureLineVertex> = points.iter().map(|(p, b)| c3d::FeatureLineVertex { point: Vector3::new(p.x, p.y, p.z), bulge: *b, elevation_point: false }).collect();
-        match c3d::add_feature_line_with(doc, site, "", &vertices, Some(&layer), style) {
+        let written = if closed && vertices.len() > 2 { c3d::add_closed_feature_line(doc, site, "", &vertices, Some(&layer), style) } else { c3d::add_feature_line_with(doc, site, "", &vertices, Some(&layer), style) };
+        match written {
             Ok(_) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
@@ -1383,6 +1393,7 @@ fn draw_done(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<T
     app.tabs[i].active_cmd = None;
     let body = command_text[fl::DRAW_DONE.len()..].trim();
     // Close already ends the points on the first one.
+    let closed = body.ends_with("closed");
     let points: Vec<Pt> = body
         .trim_end_matches("closed")
         .split(';')
@@ -1392,7 +1403,7 @@ fn draw_done(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<T
         })
         .collect();
     if let Some(s) = app.dialogs.feature_line_dialogs.pending.take() {
-        if let Err(e) = app.write_feature_lines(&s, &[(points, None, false)], "DRAWFEATURELINE") {
+        if let Err(e) = app.write_feature_lines(&s, &[(points, None, false, closed)], "DRAWFEATURELINE") {
             app.command_line.push_error(&e);
         }
     }

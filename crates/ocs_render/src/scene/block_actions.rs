@@ -520,6 +520,7 @@ pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
                     | EntityType::PolygonMesh(_)
                     | EntityType::PolyfaceMesh(_)
                     | EntityType::Ray(_)
+                    | EntityType::Table(_)
                     | EntityType::XLine(_)
             ))
 }

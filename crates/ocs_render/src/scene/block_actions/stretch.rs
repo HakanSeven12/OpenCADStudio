@@ -28,6 +28,8 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         EntityType::Mesh(m) => m.vertices.iter().copied().map(v).collect(),
         EntityType::PolygonMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
         EntityType::PolyfaceMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
+        // A table follows the displacement as a whole without vertex bindings.
+        EntityType::Table(_) => return Ok(Vec::new()),
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -613,6 +615,7 @@ pub fn apply(
         | EntityType::Text(_)
         | EntityType::MText(_)
         | EntityType::AttributeDefinition(_)
+        | EntityType::Table(_)
         | EntityType::Ray(_)
         | EntityType::XLine(_)
         | EntityType::Insert(_) => {

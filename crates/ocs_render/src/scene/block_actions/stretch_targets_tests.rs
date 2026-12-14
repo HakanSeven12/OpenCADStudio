@@ -47,7 +47,10 @@ fn stretched(entity: EntityType, expected: &[i32]) -> EntityType {
         panic!()
     };
     assert_eq!(
-        a.handles.iter().find(|b| b.handle == h).unwrap().indexes,
+        a.handles
+            .iter()
+            .find(|b| b.handle == h)
+            .map_or(&[][..], |b| b.indexes.as_slice()),
         expected
     );
     let result = instance::evaluate(&doc, insert, parameter, DVec3::new(15., 0., 0.))
@@ -228,4 +231,13 @@ fn stretch_mesh_vertices_preserves_topology() {
     };
     assert_eq!(face.vertices[2].location, m.vertices[2]);
     assert_eq!(face.faces.len(), 1);
+}
+
+#[test]
+fn stretch_moves_table_as_a_unit() {
+    let table = document::entities::Table::new(Vector3::new(10., 14., 0.), 3, 3);
+    let EntityType::Table(table) = stretched(EntityType::Table(Box::new(table)), &[]) else {
+        panic!()
+    };
+    assert_eq!(table.insertion_point, Vector3::new(15., 14., 0.));
 }

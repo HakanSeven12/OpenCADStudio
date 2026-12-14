@@ -9729,6 +9729,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Select surface" => Some(("featureline-cmd", "fl-select-surface-2")),
         "Surface elevation or" => Some(("featureline-cmd", "fl-surface-elevation-or")),
         "Feature line added to site:  {}" => Some(("featureline-cmd", "fl-feature-line-added-to-site-n-2")),
+        "Select an object to offset:" => Some(("featureline-cmd", "fl-select-an-object-to-offset")),
         _ => None,
     }
 }

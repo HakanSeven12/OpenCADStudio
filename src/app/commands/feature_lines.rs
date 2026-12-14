@@ -1367,7 +1367,8 @@ fn start_offset(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Optio
         .filter(|e| arch(e).is_some_and(|a| a.dxf_name == "AECC_FEATURE_LINE"))
         .filter_map(|e| fl::feature_line_path(doc, e.common().handle).map(|p| (e.common().handle, p)))
         .collect();
-    let c = fl::OffsetFeatureCommand::remembered(paths);
+    let mut c = fl::OffsetFeatureCommand::remembered(paths);
+    c.named = doc.entities().filter_map(arch).any(|a| a.dxf_name == "AECC_FEATURE_LINE" && a.feature_line_name().is_some_and(|n| !n.0.is_empty()));
     let memory = c.memory();
     app.command_line.push_info(&if memory.current_layer { crate::t!("Offset layer = Current") } else { crate::t!("Offset layer = Source") });
     app.command_line.push_info(&c.prompt());

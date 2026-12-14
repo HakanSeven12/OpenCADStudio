@@ -2331,10 +2331,15 @@ fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Documen
     let container = object_arch(document, data.feature_line_container()?)?;
     let members = container.site_members();
     let topology = container.topology()?;
-    if members.len() != topology.edges.len() {
-        return None;
-    }
-    let index = members.iter().position(|h| *h == handle)?;
+    // A siteless line has a container of its own that lists no members.
+    let index = if members.is_empty() && topology.edges.len() == 1 {
+        0
+    } else {
+        if members.len() != topology.edges.len() {
+            return None;
+        }
+        members.iter().position(|h| *h == handle)?
+    };
     let components = style_components(document, &data.decode().handles, "AECC_FEATURELINE_STYLE");
     let points = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     styled(out, component(document, components.as_deref(), FEATURE_LINE), points);

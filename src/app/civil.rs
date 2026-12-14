@@ -340,7 +340,9 @@ pub(in crate::app) fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)
 fn feature_line_vertices(document: &document::Document, line: Handle) -> Option<Vec<c3d::FeatureLineVertex>> {
     let container = arch(document, line)?.feature_line_container()?;
     let document::objects::ObjectType::Arch(o) = document.objects.get(&Handle::new(container))? else { return None };
-    let index = o.site_members().iter().position(|h| *h == line.value())?;
+    // A siteless line's own container lists no members.
+    let members = o.site_members();
+    let index = members.iter().position(|h| *h == line.value()).or_else(|| members.is_empty().then_some(0))?;
     let topology = o.topology()?;
     let mut run = topology.edges.get(index)?.clone();
     // A closed edge repeats its first point last.

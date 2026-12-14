@@ -744,7 +744,9 @@ impl OpenCADStudio {
                 let doc = &self.tabs[i].scene.session.document;
                 let surfaces: Vec<String> = doc.entities().filter_map(|e| crate::modules::civil::point_surface::Surface::of(e, doc)).map(|s| s.name).collect();
                 if let Some(w) = self.dialogs.feature_line_dialogs.create.as_mut() {
-                    w.assign_window = Some(AssignWindow { mode: 0, elevation: "0.000".into(), surfaces, surface: 0, grade_breaks: true, relative: false, relative_value: "0.000".into() });
+                    // Measured: From surface when the drawing has one.
+                    let mode = if surfaces.is_empty() { 0 } else { 2 };
+                    w.assign_window = Some(AssignWindow { mode, elevation: "0.000".into(), surfaces, surface: 0, grade_breaks: true, relative: false, relative_value: "0.000".into() });
                 }
                 Task::none()
             }
@@ -867,7 +869,12 @@ impl OpenCADStudio {
                 }
                 self.dialogs.feature_line_dialogs.create = None;
                 self.active_modal = None;
-                self.fl_report(&crate::tf!("{} feature lines added to site:  {}", n, site));
+                // Measured: one line reads "Feature line added to site:  Site".
+                if n == 1 {
+                    self.fl_report(&crate::tf!("Feature line added to site:  {}", site));
+                } else {
+                    self.fl_report(&crate::tf!("{} feature lines added to site:  {}", n, site));
+                }
             }
             Err(e) => {
                 self.dialogs.feature_line_dialogs.paths = paths;
@@ -1200,7 +1207,8 @@ impl OpenCADStudio {
                     Ok(_) => {
                         let name = w.sites.get(row.site).cloned().unwrap_or_default();
                         messages.push(crate::tf!("Feature line added to site: {}", name).into_owned());
-                        messages.push(crate::tf!("Grading feature line is created from {}", line.code).into_owned());
+                        // Measured: the code in angle brackets.
+                        messages.push(crate::tf!("Grading feature line is created from {}", format!("<{}>", line.code)).into_owned());
                     }
                     Err(e) => messages.push(e.to_string()),
                 }

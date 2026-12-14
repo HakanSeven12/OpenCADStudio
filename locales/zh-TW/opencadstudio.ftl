@@ -12906,3 +12906,4 @@ featureline-cmd =
     .fl-surface = SUrface
     .fl-select-surface-2 = Select surface
     .fl-surface-elevation-or = Surface elevation or
+    .fl-feature-line-added-to-site-n-2 = Feature line added to site:  __ocs_fmt_0__

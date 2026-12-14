@@ -107,7 +107,10 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                     v(d.feature_location), v(d.leader_endpoint), v(d.definition_point),
                     v(d.base.text_middle_point),
                 ]),
-                _ => return Err("Select a supported Stretch object."),
+                Dimension::LargeRadial(d) => return finite_points(vec![
+                    v(d.chord_point), v(d.override_center), v(d.jog_point),
+                    v(d.base.text_middle_point),
+                ]),
             };
             vec![p1, p2, def + u * (p1 - def).dot(u), def]
         }
@@ -979,7 +982,29 @@ pub fn apply(
                     d.base.actual_measurement = d.measurement();
                     return Ok(());
                 }
-                _ => return Err("Unsupported Stretch target."),
+                Dimension::LargeRadial(r) => {
+                    if moves(0) && moves(2) && moves(3) {
+                        r.definition_point = r.definition_point + native(delta);
+                        r.chord_point = r.chord_point + native(delta);
+                        r.override_center = r.override_center + native(delta);
+                        r.jog_point = r.jog_point + native(delta);
+                        r.base.text_middle_point = r.base.text_middle_point + native(delta);
+                    } else {
+                        if moves(1) {
+                            r.override_center = r.override_center + native(delta);
+                        }
+                        if moves(2) {
+                            r.jog_point = r.jog_point + native(delta);
+                        }
+                        if moves(0) {
+                            let axis = (v(r.override_center) - v(r.definition_point)).normalize_or_zero();
+                            r.chord_point = native(v(r.definition_point) + axis * r.measurement());
+                        }
+                    }
+                    r.base.definition_point = r.definition_point;
+                    r.base.actual_measurement = r.measurement();
+                    return Ok(());
+                }
             };
             for (point, moved) in [(&mut *p1, moves(0)), (&mut *p2, moves(1))] {
                 if moved {

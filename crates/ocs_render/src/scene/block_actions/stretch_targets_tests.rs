@@ -403,3 +403,27 @@ fn stretch_arc_dimension_extension() {
     assert_eq!(arc.second_extension_point.x, 2.);
     assert_eq!(arc.center_point.x, 6.);
 }
+
+#[test]
+fn stretch_jogged_radius_keeps_jog_offset() {
+    use document::entities::{Dimension, DimensionLargeRadial};
+    let mut r = DimensionLargeRadial::default();
+    r.definition_point = Vector3::new(10., 13., 0.);
+    r.chord_point = Vector3::new(11., 13., 0.);
+    r.override_center = Vector3::new(7., 13., 0.);
+    r.jog_point = Vector3::new(9., 13., 0.);
+    r.base.text_middle_point = r.definition_point;
+    let EntityType::Dimension(d) = stretched(
+        EntityType::Dimension(Box::new(Dimension::LargeRadial(r))),
+        &[0, 2, 3],
+    ) else {
+        panic!()
+    };
+    let Dimension::LargeRadial(r) = *d else {
+        panic!()
+    };
+    assert_eq!(r.chord_point.x, 16.);
+    assert_eq!(r.override_center.x, 12.);
+    assert_eq!(r.jog_point.x, 14.);
+    assert_eq!(r.measurement(), 1.);
+}

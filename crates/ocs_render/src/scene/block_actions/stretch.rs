@@ -38,6 +38,14 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             let [bl, br, tr, tl] = image.corners();
             vec![v(bl), v(tl), v(tr), v(br)]
         }
+        EntityType::Helix(h) => {
+            use crate::entities::traits::Grippable;
+            let grips = h.grips();
+            let [_, start, top, end] = grips.as_slice() else {
+                return Err("The helix has no valid stretch frame.");
+            };
+            vec![start.world, end.world, top.world]
+        }
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -356,7 +364,7 @@ pub fn bind_existing(
         // The crossing frame selects 3D vertices in XY, preserving elevation.
         if !matches!(
             entity,
-            EntityType::Polyline3D(_) | EntityType::Face3D(_) | EntityType::Mesh(_)
+            EntityType::Helix(_) | EntityType::Polyline3D(_) | EntityType::Face3D(_) | EntityType::Mesh(_)
                 | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_)
         )
             && points.iter().any(|p| (p.z - plane).abs() > 1e-8)
@@ -775,6 +783,34 @@ pub fn apply(
             image.insertion_point = native(anchor + (bl - anchor) * scale);
             image.u_vector = image.u_vector * scale;
             image.v_vector = image.v_vector * scale;
+        }
+        EntityType::Helix(h) => {
+            use crate::entities::{object::GripApply, traits::Grippable};
+            // Change the base radius first. The top grip acts on the resulting taper.
+            let axis = v(h.axis_vector).try_normalize().ok_or("Invalid helix axis.")?;
+            let radial = delta - axis * delta.dot(axis);
+            let grips = h.grips();
+            let [_, _, top, end] = grips.as_slice() else {
+                return Err("Invalid helix grips.");
+            };
+            let top_radius = end.world.distance(top.world);
+            let height_delta = axis * delta.dot(axis);
+            if binding.indexes.contains(&2) && height_delta != DVec3::ZERO {
+                h.apply_grip(2, GripApply::Absolute(top.world + height_delta));
+            }
+            h.radius = top_radius;
+            if binding.indexes.contains(&0) {
+                let old_radius = v(h.start_point).distance(v(h.axis_base_point));
+                let start = v(h.start_point) + radial;
+                let change = start.distance(v(h.axis_base_point)) - old_radius;
+                h.start_point = native(start);
+                h.radius += change;
+            }
+            if binding.indexes.contains(&1) {
+                h.radius += (end.world + radial).distance(top.world) - top_radius;
+            }
+            crate::entities::helix::normalize_scripted_helix(None, h)
+                .map_err(|_| "The Stretch displacement collapses the helix.")?;
         }
         EntityType::Line(l) => {
             for index in &binding.indexes {

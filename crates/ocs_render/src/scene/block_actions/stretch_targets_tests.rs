@@ -427,3 +427,23 @@ fn stretch_jogged_radius_keeps_jog_offset() {
     assert_eq!(r.jog_point.x, 14.);
     assert_eq!(r.measurement(), 1.);
 }
+
+#[test]
+fn stretch_helix_rebuilds_taper_and_preserves_height() {
+    let mut h = document::entities::Helix::new();
+    h.axis_base_point = Vector3::new(10., 26., 0.);
+    h.axis_vector = Vector3::UNIT_Z;
+    h.start_point = Vector3::new(11., 26., 0.);
+    h.radius = 1.;
+    h.turns = 3.;
+    h.turn_height = 2. / 3.;
+    crate::entities::helix::normalize_scripted_helix(None, &mut h).unwrap();
+    let EntityType::Helix(h) = stretched(EntityType::Helix(Box::new(h)), &[0, 1, 2]) else {
+        panic!()
+    };
+    assert_eq!(h.axis_base_point.x, 10.);
+    assert!((h.start_point.x - 16.).abs() < 1e-7);
+    let top = h.spline.control_points.last().unwrap();
+    assert!((top.x - 21.).abs() < 1e-7);
+    assert!((top.z - 2.).abs() < 1e-7);
+}

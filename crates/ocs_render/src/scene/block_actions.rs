@@ -522,6 +522,7 @@ pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
                     | EntityType::Ray(_)
                     | EntityType::Solid3D(_)
                     | EntityType::Region(_)
+                    | EntityType::Helix(_)
                     | EntityType::RasterImage(_)
                     | EntityType::Shape(_)
                     | EntityType::Tolerance(_)

@@ -182,3 +182,50 @@ fn stretch_multileader_landing_keeps_arrow_fixed() {
     assert_eq!(m.context.content_base_point.x, 16.);
     assert_eq!(m.context.text_location.x, 16.5);
 }
+
+#[test]
+fn stretch_mesh_vertices_preserves_topology() {
+    use document::entities::{
+        polyface_mesh::{PolyfaceFace, PolyfaceVertex},
+        polygon_mesh::PolygonMesh,
+        polygon_mesh::PolygonMeshVertex,
+        Mesh, PolyfaceMesh,
+    };
+    let pts = [
+        Vector3::ZERO,
+        Vector3::new(10., 1., 0.),
+        Vector3::new(10., 4., 2.),
+        Vector3::new(0., 4., 2.),
+    ];
+    let m = Mesh::from_quads(pts.to_vec(), &[(0, 1, 2, 3)]);
+    let EntityType::Mesh(m) = stretched(EntityType::Mesh(m), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(m.vertices[2], Vector3::new(15., 4., 2.));
+    assert_eq!(m.vertices[0], pts[0]);
+    assert_eq!(m.faces.len(), 1);
+    let mut grid = PolygonMesh::new();
+    grid.m_vertex_count = 2;
+    grid.n_vertex_count = 2;
+    grid.vertices = pts
+        .iter()
+        .map(|p| {
+            let mut v = PolygonMeshVertex::new();
+            v.location = *p;
+            v
+        })
+        .collect();
+    let EntityType::PolygonMesh(grid) = stretched(EntityType::PolygonMesh(grid), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(grid.vertices[2].location, m.vertices[2]);
+    let face = PolyfaceMesh::from_data(
+        pts[..3].iter().copied().map(PolyfaceVertex::new).collect(),
+        vec![PolyfaceFace::triangle(1, 2, 3)],
+    );
+    let EntityType::PolyfaceMesh(face) = stretched(EntityType::PolyfaceMesh(face), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(face.vertices[2].location, m.vertices[2]);
+    assert_eq!(face.faces.len(), 1);
+}

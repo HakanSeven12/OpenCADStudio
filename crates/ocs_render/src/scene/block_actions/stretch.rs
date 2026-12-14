@@ -25,6 +25,9 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             }
             points
         }
+        EntityType::Mesh(m) => m.vertices.iter().copied().map(v).collect(),
+        EntityType::PolygonMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
+        EntityType::PolyfaceMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -312,7 +315,11 @@ pub fn bind_existing(
         let entity = doc.get_entity(handle).ok_or("A Stretch target is unavailable.")?;
         let points = control_points(entity)?;
         // The crossing frame selects 3D vertices in XY, preserving elevation.
-        if !matches!(entity, EntityType::Polyline3D(_) | EntityType::Face3D(_))
+        if !matches!(
+            entity,
+            EntityType::Polyline3D(_) | EntityType::Face3D(_) | EntityType::Mesh(_)
+                | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_)
+        )
             && points.iter().any(|p| (p.z - plane).abs() > 1e-8)
         {
             return Err("Stretch targets must lie in the parameter's XY plane.");
@@ -679,6 +686,18 @@ pub fn apply(
                 } else {
                     c.block_content_location = c.block_content_location + native(delta);
                 }
+            }
+        }
+        EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) => {
+            use crate::entities::{object::GripApply, traits::Grippable};
+            let mesh: &mut dyn Grippable = match e {
+                EntityType::Mesh(m) => m,
+                EntityType::PolygonMesh(m) => m,
+                EntityType::PolyfaceMesh(m) => m,
+                _ => unreachable!(),
+            };
+            for &index in &binding.indexes {
+                mesh.apply_grip(index as usize, GripApply::Translate(delta));
             }
         }
         EntityType::Line(l) => {

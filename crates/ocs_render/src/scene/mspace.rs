@@ -449,13 +449,66 @@ impl Scene {
         if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             vp.view_target.x = cam.target.x;
             vp.view_target.y = cam.target.y;
+            // A view that does not look straight down folds part of its view
+            // centre into Z; without it the model moved on entering.
+            vp.view_target.z = cam.target.z;
             vp.view_center.x = 0.0;
             vp.view_center.y = 0.0;
-            if eff_h > 1e-9 {
+            // The camera holds its height in f32: a view that is already
+            // pinned keeps its own, so a scale set exactly stays exact.
+            if eff_h > 1e-9 && (eff_h - vp.view_height).abs() > 1e-6 * eff_h {
                 vp.view_height = eff_h;
             }
         }
         self.notify_viewport_changed(vp_handle);
+    }
+
+    /// Give a floating viewport a new rectangle on the sheet and keep the
+    /// model where it is: the scale stays, and the view's target moves with
+    /// the rectangle's centre along the view's own axes, so each model point
+    /// stays on the same sheet point. The target carries the move, not the
+    /// view centre, because the cursor's paper-to-model mapping reads the
+    /// target. A viewport with no view height frames the model by itself
+    /// and only takes the rectangle. In a perspective view only the target's
+    /// plane keeps its place: the camera stays centred on its target.
+    pub fn resize_viewport_keeping_model(
+        &mut self,
+        vp_handle: Handle,
+        center: document::types::Vector3,
+        width: f64,
+        height: f64,
+    ) -> bool {
+        // The sheet's right and up in model space, as `viewport_frame` maps
+        // them.
+        let axes = self.camera_for_viewport(vp_handle).map(|camera| {
+            (
+                (camera.rotation * glam::Vec3::X).as_dvec3(),
+                (camera.rotation * glam::Vec3::Y).as_dvec3(),
+            )
+        });
+        let Some(document::EntityType::Viewport(vp)) =
+            self.session.document.get_entity_mut(vp_handle)
+        else {
+            return false;
+        };
+        let model_per_sheet = if vp.height > 1e-9 {
+            vp.view_height / vp.height
+        } else {
+            0.0
+        };
+        if let Some((right, up)) = axes.filter(|_| model_per_sheet.abs() > 1e-12) {
+            let shift = right * ((center.x - vp.center.x) * model_per_sheet)
+                + up * ((center.y - vp.center.y) * model_per_sheet);
+            vp.view_target.x += shift.x;
+            vp.view_target.y += shift.y;
+            vp.view_target.z += shift.z;
+            vp.view_height = height * model_per_sheet;
+        }
+        vp.center = center;
+        vp.width = width;
+        vp.height = height;
+        self.notify_viewport_changed(vp_handle);
+        true
     }
 
     /// Fit model-space bounds into the active floating viewport without moving

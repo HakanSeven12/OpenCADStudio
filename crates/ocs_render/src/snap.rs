@@ -4027,6 +4027,104 @@ impl Snapper {
             }
         }
 
+        // Perpendicular to a line whose foot from the base lies past its ends:
+        // hovering the line offers the foot on its extension, the way a hovered
+        // circle offers its centre, so a line can be drawn square to one it
+        // never reaches (#4878). Feet on the line itself come from the pass
+        // above; with Nearest on, the point under the cursor stands.
+        if self.snap_enabled
+            && !intersection_only
+            && self.is_on(SnapType::Perpendicular)
+            && !self.is_on(SnapType::Nearest)
+        {
+            if let Some(base) = self.from_point {
+                let mut hovered: Vec<&WireModel> = match &local_segments {
+                    Some(segments) => {
+                        let mut seen: Vec<u32> = Vec::new();
+                        segments
+                            .iter()
+                            .filter(|segment| {
+                                !seen.contains(&segment.wire) && {
+                                    seen.push(segment.wire);
+                                    true
+                                }
+                            })
+                            .filter_map(|segment| wires.source_wire(segment.wire))
+                            .collect()
+                    }
+                    None => in_range_wires.iter().collect(),
+                };
+                hovered.retain(|wire| !wire.is_node_marker() && !wire.is_display_only());
+                for wire in hovered {
+                    // The straight pieces of the wire: a LINE, or the straight
+                    // spans of a polyline (never the chords of its arcs).
+                    let pieces: Vec<(DVec3, DVec3)> = if wire.tangent_geoms.is_empty() {
+                        if wire.points.len() == 2 {
+                            vec![(wp_f64(wire, 0), wp_f64(wire, 1))]
+                        } else {
+                            Vec::new()
+                        }
+                    } else {
+                        let mut cursor = 0usize;
+                        wire.tangent_geoms
+                            .iter()
+                            .filter_map(|geom| match geom {
+                                TangentGeom::Line { p1, p2 } => {
+                                    Some(tangent_line_endpoints(wire, *p1, *p2, &mut cursor))
+                                }
+                                _ => None,
+                            })
+                            .collect()
+                    };
+                    let Some((curve_d2, (a, b))) = pieces
+                        .into_iter()
+                        .map(|(a, b)| {
+                            let on = nearest_on_segment(cursor_world, a, b);
+                            (dist2(world_to_screen(on, view_rot, eye, bounds), cursor_screen), (a, b))
+                        })
+                        .min_by(|x, y| x.0.total_cmp(&y.0))
+                    else {
+                        continue;
+                    };
+                    let d = b - a;
+                    let len2 = d.x * d.x + d.y * d.y;
+                    if !(curve_d2 < radius2) || len2 < 1e-12 {
+                        continue;
+                    }
+                    let t = ((base.x - a.x) * d.x + (base.y - a.y) * d.y) / len2;
+                    if (0.0..=1.0).contains(&t) {
+                        continue;
+                    }
+                    let foot = a + d * t;
+                    let screen = world_to_screen(foot, view_rot, eye, bounds);
+                    let (tier, sub) = (1u8, snap_priority(SnapType::Perpendicular));
+                    if in_bounds(screen)
+                        && !self.skipped_in_cycle(foot, SnapType::Perpendicular)
+                        && snap_better(tier, curve_d2, sub, (best_rank, best_d2, best_sub))
+                    {
+                        best_rank = tier;
+                        best_sub = sub;
+                        best_d2 = curve_d2;
+                        best = Some(SnapResult {
+                            world: foot,
+                            screen,
+                            snap_type: SnapType::Perpendicular,
+                            tangent_obj: None,
+                            deferred: None,
+                            extension_base: None,
+                            extension_base2: None,
+                            extension_origin: None,
+                            extension_dir: None,
+                            viewport: None,
+                            source: wire_source(wire),
+                            secondary_source: None,
+                            model_point: None,
+                        });
+                    }
+                }
+            }
+        }
+
         // Nothing caught in the aperture: the object under the cursor offers
         // its nearest enabled discrete point, so an endpoint or a midpoint
         // need not be hunted for (#1914). With Nearest on, the point on the

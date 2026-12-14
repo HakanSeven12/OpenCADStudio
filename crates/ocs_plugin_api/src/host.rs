@@ -2997,8 +2997,11 @@ pub trait HostApi {
     /// it submits nothing, writes neither UI nor document state, and records no undo
     /// step. The returned [`crate::dialog::PanelSnapshot`] is UI input, not document
     /// authority or a document revision. An asynchronous
-    /// [`HostNotification::PanelAction`] is not a write window and carries no write
-    /// authority; it may only ask the plugin to enter ordinary command dispatch.
+    /// [`HostNotification::PanelAction`] carries no document write authority: a
+    /// handler may update the plugin's own panels through the host it gets in
+    /// [`BuiltinPlugin::on_notification_with_host`] (API v65; e.g. replace a
+    /// `ListBox`'s rows with [`crate::dialog::DialogValue::ChoiceOptions`]), and
+    /// enters ordinary command dispatch to change the drawing.
     ///
     /// Before any write based on a snapshot, the plugin must reject every snapshot
     /// whose `errors` is non-empty, re-read the authoritative document records, and

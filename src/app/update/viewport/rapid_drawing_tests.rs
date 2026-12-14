@@ -1145,3 +1145,29 @@ fn drawing_preview_takes_the_current_lineweight() {
         "preview weights {weights:?}, want {want}"
     );
 }
+
+/// #3519: with ORTHO on, a distance typed after a typed point, without a
+/// mouse move in between, runs along the drafted axis too, not along the
+/// raw cursor direction.
+#[test]
+fn ortho_holds_for_a_second_typed_distance_without_a_mouse_move() {
+    let mut app = drawing_app("LINE");
+    let i = app.active_tab;
+    app.drafting_settings.ortho_mode = true;
+    app.prefs.dyn_input = true;
+    let at = screen(&app, glam::DVec3::ZERO);
+    move_to(&mut app, at);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    let start = app.point_input.last_point.unwrap();
+    let off_axis = screen(&app, glam::DVec3::new(30.0, 100.0, 0.0));
+    move_to(&mut app, off_axis);
+    for step in 1..=2 {
+        assert!(!app.tabs[i].dyn_fields.is_empty(), "step {step}: no boxes");
+        app.tabs[i].dyn_fields[0].buffer = Some("10".into());
+        let _ = app.try_dyn_commit();
+        let point = app.point_input.last_point.unwrap();
+        assert!((point.x - start.x).abs() < 1e-9, "step {step}: {point:?}");
+        assert!((point.y - start.y - 10.0 * f64::from(step)).abs() < 1e-9, "step {step}: {point:?}");
+    }
+}

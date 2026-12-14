@@ -422,6 +422,33 @@ impl OpenCADStudio {
         self.cursor_model_point(i, &camera, local, bounds)
     }
 
+    /// [`Self::cursor_world_at`] with Ortho / Polar from the last point
+    /// applied, as the pointer move draws the cursor.
+    pub(in crate::app) fn drafted_cursor_at(&mut self, i: usize, position: Point) -> glam::DVec3 {
+        let world = self.cursor_world_at(i, position);
+        let Some(base) = self.point_input.last_point else {
+            return world;
+        };
+        let canvas_size = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let frame = self.tabs[i].scene.viewport_edit_frame(canvas_size);
+        let tile = frame.as_ref().map(|(_, rect)| *rect).unwrap_or_else(|| {
+            self.tabs[i]
+                .scene
+                .active_model_tile_bounds(canvas_size.0, canvas_size.1)
+        });
+        let local = Point::new(position.x - tile.x, position.y - tile.y);
+        let bounds = iced::Rectangle::with_size(iced::Size::new(tile.width, tile.height));
+        let (view_rot, eye) = match frame {
+            Some((camera, _)) => (camera.view_proj_rte(bounds), camera.eye()),
+            None => {
+                let camera = self.tabs[i].scene.view_state.camera.borrow();
+                (camera.view_proj_rte(bounds), camera.eye())
+            }
+        };
+        self.drafting_point(i, local, world, base, view_rot, eye, bounds)
+            .map_or(world, |(point, _)| point)
+    }
+
     pub(in crate::app) fn set_cursor_for_press(&mut self, position: Point) {
         let i = self.active_tab;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {

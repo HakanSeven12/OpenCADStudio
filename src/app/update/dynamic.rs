@@ -870,11 +870,13 @@ impl OpenCADStudio {
 
     /// While a point is typed, the preview reads the typed point as the
     /// cursor; once it is taken, the next segment runs to the mouse again,
-    /// not to the point just typed (#2456).
+    /// not to the point just typed (#2456), with Ortho / Polar from the new
+    /// last point as a mouse move would draw it: a further distance typed
+    /// without moving the mouse keeps the drafted direction (#3519).
     fn cursor_back_from_typed_point(&mut self, i: usize) {
         if i < self.tabs.len() && self.tabs[i].dyn_fields.iter().all(|f| f.buffer.is_none()) {
             let screen = self.tabs[i].last_cursor_screen;
-            self.tabs[i].last_cursor_world = self.cursor_world_at(i, screen);
+            self.tabs[i].last_cursor_world = self.drafted_cursor_at(i, screen);
         }
     }
 

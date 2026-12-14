@@ -393,7 +393,24 @@ pub fn popup_at<'a>(
     let catcher = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
         .on_press(close.clone())
         .on_right_press(close);
-    let menu = container(view(items))
+    // Taller than the area (a high UI scale, a short window): it scrolls
+    // instead of running off the bottom (#4893).
+    let body: Element<'a, Message> = if h > area.height && area.height > 0.0 {
+        iced::widget::scrollable(view(items))
+            .direction(iced::widget::scrollable::Direction::Vertical(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(km::SCROLLBAR_W)
+                    .scroller_width(km::SCROLL_THUMB_W)
+                    .margin(0),
+            ))
+            .width(Length::Fixed(w))
+            .height(Length::Fixed(area.height))
+            .style(super::scroll_style)
+            .into()
+    } else {
+        view(items)
+    };
+    let menu = container(body)
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(iced::Padding::ZERO.top(y).left(x));

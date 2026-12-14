@@ -28,8 +28,10 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         EntityType::Mesh(m) => m.vertices.iter().copied().map(v).collect(),
         EntityType::PolygonMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
         EntityType::PolyfaceMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
-        // A table follows the displacement as a whole without vertex bindings.
-        EntityType::Table(_) => return Ok(Vec::new()),
+        // These follow the displacement as a whole without vertex bindings.
+        EntityType::Table(_) | EntityType::Region(_) | EntityType::Solid3D(_) => {
+            return Ok(Vec::new());
+        }
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -387,10 +389,10 @@ pub fn validate(
             .iter()
             .copied()
             .collect::<std::collections::BTreeSet<_>>();
-        // A bound circle moves whole; drawings may list more than its center.
+        // Whole-object moves can carry native subentity indexes we never dereference.
         if unique.len() != binding.indexes.len()
             || binding.indexes.iter().any(|i| {
-                *i < 0 || (*i as usize >= count && !matches!(entity, EntityType::Circle(_)))
+                *i < 0 || (*i as usize >= count && !matches!(entity, EntityType::Circle(_) | EntityType::Solid3D(_) | EntityType::Region(_)))
             })
         {
             return Err("A Stretch vertex binding no longer matches its object.");
@@ -615,6 +617,8 @@ pub fn apply(
         | EntityType::Text(_)
         | EntityType::MText(_)
         | EntityType::AttributeDefinition(_)
+        | EntityType::Solid3D(_)
+        | EntityType::Region(_)
         | EntityType::Table(_)
         | EntityType::Ray(_)
         | EntityType::XLine(_)

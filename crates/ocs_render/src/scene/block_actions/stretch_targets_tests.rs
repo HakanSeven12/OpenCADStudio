@@ -241,3 +241,28 @@ fn stretch_moves_table_as_a_unit() {
     };
     assert_eq!(table.insertion_point, Vector3::new(15., 14., 0.));
 }
+
+#[test]
+fn stretch_moves_modeler_geometry_as_a_unit() {
+    use crate::entities::transform::WorkingPlane;
+    use crate::scene::model::{presspull_model::region_from_loops, solid_model::sphere_solid};
+    use document::entities::{AcisData, Solid3D};
+    use ocs_geom::geom2d::{Circle, Curve};
+    let ring = vec![Curve::Circle(Circle {
+        centre: [8., 0.],
+        radius: 3.,
+    })];
+    let region = region_from_loops(&[ring], WorkingPlane::default()).unwrap();
+    let EntityType::Region(region) = stretched(region, &[]) else {
+        panic!()
+    };
+    assert!((crate::entities::solid3d::region_mass_props(&region).cx - 13.).abs() < 1e-6);
+    let body = sphere_solid([8., 0., 0.], 3.).unwrap();
+    let sat = crate::scene::convert::acis_export::solid_to_sat(&body).unwrap();
+    let mut solid = Solid3D::new();
+    solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
+    let EntityType::Solid3D(solid) = stretched(EntityType::Solid3D(solid), &[]) else {
+        panic!()
+    };
+    assert!((solid.reference_point().x - 13.).abs() < 1e-6);
+}

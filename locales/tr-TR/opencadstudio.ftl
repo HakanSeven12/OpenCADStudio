@@ -12830,6 +12830,7 @@ featureline-cmd =
     .fl-pick-one-from-the-list-or-from-the-drawing = Listeden ya da çizimden birini seçin.
     .fl-the-corridor-s-feature-lines-selected-become-feature = Seçilen koridor öznitelik çizgileri satırlarındaki saha, stil ve katmanla öznitelik çizgisi olur.
     .fl-slope = Şev
+    .fl-slope-ratio = Şev
     .fl-surface = Yüzey
     .fl-select-surface-2 = Yüzey seç
     .fl-surface-elevation-or = Yüzey kotu ya da

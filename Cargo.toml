@@ -239,6 +239,11 @@ iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b159
 winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "de4ce85bb064fe7aa471134a60d9375b6fd39b0c" }
 
 
+# Temporary: the codec pin plus its ambient precision reader (acadrust
+# #1340) until the document pin moves past it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "04e3ad4b291e7007b8103b7a70c49cb196e444a9" }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }
 getrandom = "0.4"

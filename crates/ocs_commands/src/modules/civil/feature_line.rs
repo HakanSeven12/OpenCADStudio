@@ -106,6 +106,23 @@ static DRAW_RISE: std::sync::Mutex<Option<Rise>> = std::sync::Mutex::new(None);
 /// The part of DRAWFEATURELINE after its window: a start point and its
 /// elevation, then each next point (a line or an arc tangent to the line
 /// before it) with the elevation its rise gives.
+/// The decimal places the drawing's ambient settings give distances,
+/// elevations, grades and slopes (measured: the metric template 3, 3, 2,
+/// 2; Corridor-5c, in feet, 4, 3, 3, 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Places {
+    pub distance: usize,
+    pub elevation: usize,
+    pub grade: usize,
+    pub slope: usize,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Self { distance: 3, elevation: 3, grade: 2, slope: 2 }
+    }
+}
+
 pub struct DrawFeatureLineCommand {
     step: DrawStep,
     points: Vec<Drawn>,
@@ -118,12 +135,13 @@ pub struct DrawFeatureLineCommand {
     unit: &'static str,
     /// A radius given for the next arc.
     radius: Option<f64>,
+    places: Places,
 }
 
 impl DrawFeatureLineCommand {
-    pub fn new(surfaces: bool, unit: &'static str) -> Self {
+    pub fn new(surfaces: bool, unit: &'static str, places: Places) -> Self {
         let rise = DRAW_RISE.lock().ok().and_then(|r| *r).unwrap_or(Rise::Grade);
-        Self { step: DrawStep::Start, points: Vec::new(), rise, arc: false, surfaces, unit, radius: None }
+        Self { step: DrawStep::Start, points: Vec::new(), rise, arc: false, surfaces, unit, radius: None, places }
     }
 
     /// Asks the app for a surface's elevation at the last point (`auto`:
@@ -202,13 +220,16 @@ impl DrawFeatureLineCommand {
         self.step = DrawStep::Rise;
         let k = self.points.len() - 1;
         let unit = self.unit;
+        let p = self.places;
         // Measured: the line shows the segment as if level (the rise's
-        // default), before the rise is asked.
+        // default), before the rise is asked, each value with the drawing's
+        // precision.
         CmdResult::ReportMessage(crate::tf!(
-            "Distance {:.3}{},  Grade 0.00,  Slope Horizontal,  Elevation {:.3}{}",
-            self.segment_length(k),
+            "Distance {}{},  Grade {},  Slope Horizontal,  Elevation {}{}",
+            format!("{:.*}", p.distance, self.segment_length(k)),
             unit,
-            self.current_z(),
+            format!("{:.*}", p.grade, 0.0),
+            format!("{:.*}", p.elevation, self.current_z()),
             unit
         )
         .into_owned())
@@ -306,15 +327,16 @@ impl DrawFeatureLineCommand {
         match self.step {
             DrawStep::Next | DrawStep::ArcEnd => format!("{} [{}]:", self.prompt_head(), keys(self.options())),
             DrawStep::Rise => {
+                let p = self.places;
                 let default = match self.rise {
-                    Rise::Slope => "99999999.00".to_string(),
-                    Rise::Elevation => format!("{:.3}", self.current_z()),
-                    Rise::Difference => "0.000".to_string(),
-                    _ => "0.00".to_string(),
+                    Rise::Slope => format!("{:.*}", p.slope, 99_999_999.0),
+                    Rise::Elevation => format!("{:.*}", p.elevation, self.current_z()),
+                    Rise::Difference => format!("{:.*}", p.elevation, 0.0),
+                    _ => format!("{:.*}", p.grade, 0.0),
                 };
                 format!("{} [{}] <{default}>:", self.prompt_head(), keys(self.options()))
             }
-            DrawStep::SurfaceElevation(z) => format!("{} [{}] <{z:.3}>:", self.prompt_head(), keys(self.options())),
+            DrawStep::SurfaceElevation(z) => format!("{} [{}] <{:.*}>:", self.prompt_head(), keys(self.options()), self.places.elevation, z),
             _ => self.prompt_head(),
         }
     }
@@ -322,8 +344,8 @@ impl DrawFeatureLineCommand {
     fn prompt_head(&self) -> String {
         match self.step {
             DrawStep::Start => t("Specify start point:"),
-            DrawStep::StartElevation if self.surfaces => crate::tf!("Specify elevation or [Surface] <{:.3}>:", self.current_z()).into_owned(),
-            DrawStep::StartElevation => crate::tf!("Specify elevation <{:.3}>:", self.current_z()).into_owned(),
+            DrawStep::StartElevation if self.surfaces => crate::tf!("Specify elevation or [Surface] <{}>:", format!("{:.*}", self.places.elevation, self.current_z())).into_owned(),
+            DrawStep::StartElevation => crate::tf!("Specify elevation <{}>:", format!("{:.*}", self.places.elevation, self.current_z())).into_owned(),
             DrawStep::Next => t("Specify the next point or"),
             DrawStep::ArcEnd => t("Specify arc end point or"),
             DrawStep::ArcRadius => t("Specify radius:"),
@@ -1001,6 +1023,8 @@ pub struct OffsetFeatureCommand {
     variable: Vec<f64>,
     /// The paths of the named feature lines (Name's list).
     pub paths: Vec<(Handle, OffsetPath)>,
+    /// The drawing's precisions for the defaults shown.
+    pub places: Places,
     /// The object the pick found, read before the pick is handled.
     picked: Option<(Handle, OffsetPath)>,
     picked_entity: Option<EntityType>,
@@ -1052,7 +1076,7 @@ impl OffsetFeatureCommand {
     }
 
     pub fn new(memory: OffsetMemory, paths: Vec<(Handle, OffsetPath)>) -> Self {
-        Self { step: OffsetStep::Distance, memory, through: false, multiple: false, source: None, signed: 0.0, variable: Vec::new(), paths, picked: None, picked_entity: None }
+        Self { step: OffsetStep::Distance, memory, through: false, multiple: false, source: None, signed: 0.0, variable: Vec::new(), paths, places: Places::default(), picked: None, picked_entity: None }
     }
 
     pub fn memory(&self) -> OffsetMemory {
@@ -1139,11 +1163,12 @@ impl OffsetFeatureCommand {
     fn full_prompt(&self) -> String {
         let keys = self.options().iter().map(|o| o.label.clone()).collect::<Vec<_>>().join("/");
         let default = match self.step {
-            OffsetStep::Distance => self.memory.distance.map(|d| format!(" <{d:.3}>")),
+            OffsetStep::Distance => self.memory.distance.map(|d| format!(" <{:.*}>", self.places.distance, d)),
             OffsetStep::Layer => Some(if self.memory.current_layer { format!(" <{}>", t("Current")) } else { format!(" <{}>", t("Source")) }),
             OffsetStep::Rise | OffsetStep::Variable(_) => Some(match self.memory.rise {
-                OffsetRise::Grade | OffsetRise::Slope => format!(" <{:.2}>", self.memory.value),
-                _ => format!(" <{:.3}>", self.memory.value),
+                OffsetRise::Grade => format!(" <{:.*}>", self.places.grade, self.memory.value),
+                OffsetRise::Slope => format!(" <{:.*}>", self.places.slope, self.memory.value),
+                _ => format!(" <{:.*}>", self.places.elevation, self.memory.value),
             }),
             _ => None,
         }

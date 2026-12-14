@@ -733,7 +733,7 @@ impl OpenCADStudio {
                 let doc = &self.tabs[i].scene.session.document;
                 let surfaces = doc.entities().filter_map(arch).any(|a| a.dxf_name == "AECC_TIN_SURFACE");
                 let unit = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
-                let c = fl::DrawFeatureLineCommand::new(surfaces, unit);
+                let c = fl::DrawFeatureLineCommand::new(surfaces, unit, places(doc));
                 self.command_line.push_info(&c.prompt());
                 self.command_line.set_step_options(c.options());
                 self.tabs[i].active_cmd = Some(Box::new(c));
@@ -1325,6 +1325,14 @@ impl OpenCADStudio {
     }
 }
 
+/// The drawing's ambient precisions, the template's where it keeps none.
+fn places(doc: &document::Document) -> fl::Places {
+    let p = c3d::ambient_precision(doc);
+    let d = fl::Places::default();
+    let get = |v: Option<u32>, or: usize| v.map_or(or, |v| v as usize);
+    fl::Places { distance: get(p.distance, d.distance), elevation: get(p.elevation, d.elevation), grade: get(p.grade, d.grade), slope: get(p.slope, d.slope) }
+}
+
 fn start_draw(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.dialogs.feature_line_dialogs.alignment = None;
     app.open_feature_line_create(FeatureLineForm::Draw);
@@ -1367,7 +1375,8 @@ fn start_offset(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Optio
         .filter(|e| arch(e).is_some_and(|a| a.dxf_name == "AECC_FEATURE_LINE"))
         .filter_map(|e| fl::feature_line_path(doc, e.common().handle).map(|p| (e.common().handle, p)))
         .collect();
-    let c = fl::OffsetFeatureCommand::remembered(paths);
+    let mut c = fl::OffsetFeatureCommand::remembered(paths);
+    c.places = places(doc);
     let memory = c.memory();
     app.command_line.push_info(&if memory.current_layer { crate::t!("Offset layer = Current") } else { crate::t!("Offset layer = Source") });
     app.command_line.push_info(&c.prompt());

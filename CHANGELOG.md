@@ -8,7 +8,8 @@
 
 | Release | Date | Highlights | Details |
 | :--- | :--- | :--- | :--- |
-| **[Unreleased](changelogs/unreleased.md)** | *2026-12-06 to Present* | — | [changelogs/unreleased.md](changelogs/unreleased.md) |
+| **[Unreleased](changelogs/unreleased.md)** | *2026-12-14 to Present* | — | [changelogs/unreleased.md](changelogs/unreleased.md) |
+| **[v2026.51](changelogs/v2026.51.md)** | *2026-12-14* | — | [changelogs/v2026.51.md](changelogs/v2026.51.md) |
 | **[v2026.49](changelogs/v2026.49.md)** | *2026-12-06* | Android app & phone layout, bundled OpenCAD LISP & IDE, Traverse Editor/Adjustment & DEM/point-cloud/volume surfaces, pallet tear-out windows, Selection Sets palette & User commands, `ARCTEXT`/`TCIRCLE`, whole-command undo, MultiPlot PDF & Word/OLE table import, glow highlight & shared GPU arena, MCP streamable HTTP & takeoff/clearance ops, Plugin API v34–v46, seven new crates, security & CI hardening | [changelogs/v2026.49.md](changelogs/v2026.49.md) |
 | **[v2026.48](changelogs/v2026.48.md)** | *2026-11-29* | **Mesh** tab, completed **Surface** tab & glTF import, `IFC2PLAN` & nested/IFCCAD/DXF XREFs, Geometry Cleanup, Civil 3D `Create Points`, deferred `TAN`/`PER`, `TT`/`TK`/point filters/`NAMEDSEL`/`CUTBASE`, BricsCAD visibility states, `.dsd` `PUBLISH` & in-memory `Plot Preview`, integrated title bar & `INTERFACESETTINGS`, dual-backend headless capture & MCP vision, Plugin API v29–v33 & off-UI-thread runs, 10-PR security hardening & `ocs_base`/`ocs_model`/`ocs_io` crates, `parry` BVH & polygon/large-drawing speedups | [changelogs/v2026.48.md](changelogs/v2026.48.md) |
 | **[v2026.47](changelogs/v2026.47.md)** | *2026-11-22* | Solidcore B-rep & Surface tab, `SOLIDEDIT`/`STEPOUT`/`EXPORTDWF`, solid LODs & shaded 3D plots, Text Editor/`FIND`/`EATTEDIT` overhauls, `ADCENTER` & `INSERTOBJ`, Civil 3D authoring, Plugin API v24–v27 & `PanelScene` S01, worker-offloaded file reads & panic guard, `--low-memory` & `mimalloc` on Linux/macOS | [changelogs/v2026.47.md](changelogs/v2026.47.md) |
@@ -24,9 +25,13 @@
 
 ---
 
-## [Unreleased] - 2026-12-06
+## [Unreleased] - 2026-12-14
 
 > **Summary:** Nothing yet. See the [full Unreleased notes](changelogs/unreleased.md).
+
+## [v2026.51] - 2026-12-14
+
+> **Summary:** Nothing yet. See the [full v2026.51 release notes](changelogs/v2026.51.md).
 
 ## [v2026.49] - 2026-12-06
 

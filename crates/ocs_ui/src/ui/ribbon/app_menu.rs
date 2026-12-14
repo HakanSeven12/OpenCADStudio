@@ -159,7 +159,7 @@ pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str)
         (
             icons::CLOSE,
             crate::t!("Close").into_owned(),
-            "",
+            crate::ui::menu_bar::CLOSE_KEY,
             "CLOSE",
         ),
         (

@@ -131,3 +131,24 @@ fn stretch_face_corners() {
     assert_eq!(f.third_corner, Vector3::new(15., 19., 0.));
     assert_eq!(f.fourth_corner, d);
 }
+
+#[test]
+fn stretch_construction_line_origins() {
+    let base = Vector3::new(10., 14., 0.);
+    let mut ray = document::entities::Ray::default();
+    ray.base_point = base;
+    ray.direction = Vector3::UNIT_Y;
+    let mut line = document::entities::XLine::default();
+    line.base_point = base;
+    line.direction = Vector3::UNIT_Y;
+    let EntityType::Ray(r) = stretched(EntityType::Ray(ray), &[0]) else {
+        panic!()
+    };
+    let EntityType::XLine(l) = stretched(EntityType::XLine(line), &[0]) else {
+        panic!()
+    };
+    assert_eq!(r.base_point, Vector3::new(15., 14., 0.));
+    assert_eq!(l.base_point, r.base_point);
+    assert_eq!(r.direction, Vector3::UNIT_Y);
+    assert_eq!(l.direction, r.direction);
+}

@@ -12,6 +12,8 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         EntityType::Face3D(f) => vec![
             v(f.first_corner), v(f.second_corner), v(f.third_corner), v(f.fourth_corner),
         ],
+        EntityType::Ray(r) => vec![v(r.base_point)],
+        EntityType::XLine(l) => vec![v(l.base_point)],
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -593,6 +595,8 @@ pub fn apply(
         | EntityType::Text(_)
         | EntityType::MText(_)
         | EntityType::AttributeDefinition(_)
+        | EntityType::Ray(_)
+        | EntityType::XLine(_)
         | EntityType::Insert(_) => {
             crate::entities::dispatch::apply_transform(
                 e,

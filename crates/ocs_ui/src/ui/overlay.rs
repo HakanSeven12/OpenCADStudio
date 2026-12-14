@@ -5486,6 +5486,20 @@ const DYN_SHAPING: iced::advanced::text::Shaping = iced::advanced::text::Shaping
 #[cfg(not(target_arch = "wasm32"))]
 const DYN_SHAPING: iced::advanced::text::Shaping = iced::advanced::text::Shaping::Auto;
 
+// On desktop GL even Auto-shaped Dynamic Input text can disappear (#4274).
+// Draw the glyphs into the same mesh as the boxes, bypassing the separate
+// canvas text pass. WebGL keeps its Advanced shaping workaround (#117).
+fn outline_dynamic_text() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        crate::gpu_backend::active_gpu().backend.as_deref() == Some("gl")
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        false
+    }
+}
+
 /// One value box in the dynamic-input overlay. Its `role` drives both the
 /// label and where the box is placed relative to the step's guide geometry.
 #[derive(Clone)]
@@ -5512,6 +5526,7 @@ pub fn dynamic_input_overlay<'a>(
     tracking_hint: Option<String>,
 ) -> Element<'a, Message> {
     canvas(DynInputCanvas {
+        outline_text: outline_dynamic_text(),
         cursor_screen,
         base_screen,
         ref_screen,
@@ -5539,6 +5554,7 @@ pub fn dynamic_prompt_overlay<'a>(
     highlighted: usize,
 ) -> Element<'a, Message> {
     canvas(DynInputCanvas {
+        outline_text: outline_dynamic_text(),
         cursor_screen,
         base_screen: None,
         ref_screen: None,
@@ -5557,6 +5573,7 @@ pub fn dynamic_prompt_overlay<'a>(
 }
 
 struct DynInputCanvas {
+    outline_text: bool,
     cursor_screen: Point,
     /// Step anchor in viewport pixels (projected `dyn_anchor`). Guided layouts
     /// (polar / radius / axis-delta) need it; `None` falls back to a cursor row.
@@ -5580,6 +5597,22 @@ struct DynInputCanvas {
 }
 
 impl DynInputCanvas {
+    fn draw_text(&self, frame: &mut canvas::Frame, content: String, pos: Point, color: Color) {
+        let text = canvas::Text {
+            content,
+            position: snap_point(pos),
+            color,
+            size: iced::Pixels(DYN_FONT),
+            shaping: DYN_SHAPING,
+            ..Default::default()
+        };
+        if self.outline_text {
+            text.draw_with(|path, color| frame.fill(&path, color));
+        } else {
+            frame.fill_text(text);
+        }
+    }
+
     /// The dotted legs a guide draws from the anchor along its axes to the
     /// cursor. A rectangle draws none: its rubber band is that same box, and
     /// dotted strokes laid over its edges make them read as dashed. Its
@@ -5647,6 +5680,7 @@ impl DynInputCanvas {
 
     /// Draw a value box centred at `center`, clamped inside `bounds`.
     fn draw_box(
+        &self,
         frame: &mut canvas::Frame,
         b: &DynBox,
         center: Point,
@@ -5672,17 +5706,15 @@ impl DynInputCanvas {
                 .with_color(border)
                 .with_width(if b.active { 1.6 } else { 1.0 }),
         );
-        frame.fill_text(canvas::Text {
+        self.draw_text(
+            frame,
             content,
-            position: snap_point(Point {
+            Point {
                 x: x + DYN_PAD,
                 y: y + DYN_PAD,
-            }),
-            color: text,
-            size: iced::Pixels(DYN_FONT),
-            shaping: DYN_SHAPING,
-            ..Default::default()
-        });
+            },
+            text,
+        );
     }
 
     fn box_colors(b: &DynBox, theme: &Theme) -> (Color, Color, Color) {
@@ -5742,17 +5774,15 @@ impl DynInputCanvas {
                 .with_width(1.0),
         );
         let base_w = crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font);
-        frame.fill_text(canvas::Text {
-            content: self.prompt.clone(),
-            position: snap_point(Point {
+        self.draw_text(
+            frame,
+            self.prompt.clone(),
+            Point {
                 x: pos.x + DYN_PAD,
                 y: pos.y + DYN_PAD,
-            }),
-            color: palette.background.strong.text,
-            size: iced::Pixels(DYN_FONT),
-            shaping: DYN_SHAPING,
-            ..Default::default()
-        });
+            },
+            palette.background.strong.text,
+        );
         if let Some(suffix) = &self.inline_completion {
             let suffix_w = crate::ui::ribbon::text_width(suffix, DYN_FONT, font);
             frame.fill_rectangle(
@@ -5766,17 +5796,15 @@ impl DynInputCanvas {
                 },
                 palette.primary.base.color.scale_alpha(0.28),
             );
-            frame.fill_text(canvas::Text {
-                content: suffix.clone(),
-                position: snap_point(Point {
+            self.draw_text(
+                frame,
+                suffix.clone(),
+                Point {
                     x: pos.x + DYN_PAD + base_w,
                     y: pos.y + DYN_PAD,
-                }),
-                color: palette.background.strong.text.scale_alpha(0.75),
-                size: iced::Pixels(DYN_FONT),
-                shaping: DYN_SHAPING,
-                ..Default::default()
-            });
+                },
+                palette.background.strong.text.scale_alpha(0.75),
+            );
         }
     }
 
@@ -5832,21 +5860,19 @@ impl DynInputCanvas {
                     crate::ui::icons::semantic_svg(bytes, theme, icon),
                 );
             }
-            frame.fill_text(canvas::Text {
-                content: name.clone(),
-                position: snap_point(Point {
+            self.draw_text(
+                frame,
+                name.clone(),
+                Point {
                     x: pos.x + DYN_PAD + slot,
                     y: y + DYN_PAD,
-                }),
-                color: if lit {
+                },
+                if lit {
                     palette.primary.weak.text
                 } else {
                     palette.background.base.text
                 },
-                size: iced::Pixels(DYN_FONT),
-                shaping: DYN_SHAPING,
-                ..Default::default()
-            });
+            );
         }
     }
 
@@ -5875,17 +5901,15 @@ impl DynInputCanvas {
                 .with_width(1.0),
         );
 
-        frame.fill_text(canvas::Text {
-            content: text.to_string(),
-            position: snap_point(Point {
+        self.draw_text(
+            frame,
+            text.to_string(),
+            Point {
                 x: pos.x + DYN_PAD,
                 y: pos.y + DYN_PAD,
-            }),
-            color: palette.background.strong.text,
-            size: iced::Pixels(DYN_FONT),
-            shaping: DYN_SHAPING,
-            ..Default::default()
-        });
+            },
+            palette.background.strong.text,
+        );
     }
 
     /// Guided layout: draw the guide geometry anchored at `base`, then place
@@ -6108,7 +6132,7 @@ impl DynInputCanvas {
                 width: w,
                 height: DYN_BOX_H,
             });
-            Self::draw_box(frame, b, center, bounds, theme);
+            self.draw_box(frame, b, center, bounds, theme);
         }
         // Keep the tracking hint near the crosshair in guided layouts.
         if let Some(text) = self.tracking_hint.as_deref() {
@@ -6175,7 +6199,7 @@ impl DynInputCanvas {
             let w = widths[i];
             if b.role == DynRole::Angle {
                 if let Some(center) = self.label_screen {
-                    Self::draw_box(frame, b, center, bounds, theme);
+                    self.draw_box(frame, b, center, bounds, theme);
                     x += w + DYN_GAP;
                     continue;
                 }
@@ -6195,17 +6219,15 @@ impl DynInputCanvas {
                     .with_color(border)
                     .with_width(if b.active { 1.6 } else { 1.0 }),
             );
-            frame.fill_text(canvas::Text {
-                content: texts[i].clone(),
-                position: snap_point(Point {
+            self.draw_text(
+                frame,
+                texts[i].clone(),
+                Point {
                     x: x + DYN_PAD,
                     y: by + DYN_PAD,
-                }),
-                color: text,
-                size: iced::Pixels(DYN_FONT),
-                shaping: DYN_SHAPING,
-                ..Default::default()
-            });
+                },
+                text,
+            );
             x += w + DYN_GAP;
         }
         // Place the tracking hint below the value row.
@@ -6280,6 +6302,61 @@ impl canvas::Program<Message> for DynInputCanvas {
 #[cfg(test)]
 mod dyn_guide_tests {
     use super::*;
+
+    #[test]
+    fn dyn_input_outlines_put_ink_inside_the_prompt_and_both_coordinates() {
+        use canvas::Program;
+        use iced::advanced::graphics::geometry::Renderer as _;
+        use iced::advanced::renderer::Headless;
+
+        let _guard = crate::ui::headless_ui_lock();
+        let backend = std::env::var("ICED_TEST_BACKEND").ok();
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(),
+            backend.as_deref(),
+        ))
+        .expect("headless renderer");
+        let field = |role, active| DynBox {
+            label: String::new(),
+            value: "123.45".into(),
+            active,
+            locked: false,
+            role,
+            center: None,
+        };
+        let input = DynInputCanvas {
+            outline_text: true,
+            cursor_screen: Point::ORIGIN,
+            base_screen: None,
+            ref_screen: None,
+            label_screen: None,
+            guide: DynGuide::None,
+            boxes: vec![field(DynRole::X, true), field(DynRole::Y, false)],
+            prompt: "First point".into(),
+            tracking_hint: None,
+            inline_completion: None,
+            suggestions: Vec::new(),
+            highlighted: 0,
+        };
+        let size = Size::new(160, 88);
+        let bounds = iced::Rectangle::with_size(Size::new(160.0, 88.0));
+        iced::advanced::Renderer::reset(&mut renderer, bounds);
+        for layer in input.draw(&(), &renderer, &Theme::Dark, bounds, mouse::Cursor::Unavailable) {
+            renderer.draw_geometry(layer);
+        }
+        let rgba = renderer.screenshot(size, 1.0, Color::WHITE);
+        // Sample only the interior. A border around a solid fill used to
+        // be all that was visible on some OpenGL drivers.
+        for (x, y) in [(17, 17), (17, 50), (72, 50)] {
+            let pixel = |x: usize, y: usize| &rgba[(y * 160 + x) * 4..][..3];
+            let fill = pixel(x, y);
+            let ink = (y..y + 13)
+                .flat_map(|j| (x..x + 38).map(move |i| pixel(i, j)))
+                .filter(|rgb| rgb.iter().zip(fill).any(|(a, b)| a.abs_diff(*b) > 32))
+                .count();
+            assert!(ink > 15, "no glyphs inside the box at {x}, {y}");
+        }
+    }
 
     #[test]
     fn a_rectangle_guide_strokes_nothing_over_its_rubber_band() {

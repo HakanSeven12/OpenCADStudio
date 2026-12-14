@@ -1105,7 +1105,30 @@ mod mission_m058_tests {
             .iter()
             .find(|wire| wire.name == viewport.value().to_string())
             .expect("the sheet outlines the viewport");
-        outline.aabb.map(f64::from)
+        // The drawn line itself: the wire's box also reaches the viewport's
+        // snap points, its rectangle's corners.
+        let mut drawn = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for (k, high) in outline.points.iter().enumerate() {
+            let low = outline.points_low.get(k).unwrap_or([0.0; 3]);
+            let (x, y) = (
+                high[0] as f64 + low[0] as f64,
+                high[1] as f64 + low[1] as f64,
+            );
+            if x.is_finite() && y.is_finite() {
+                drawn = [
+                    drawn[0].min(x),
+                    drawn[1].min(y),
+                    drawn[2].max(x),
+                    drawn[3].max(y),
+                ];
+            }
+        }
+        drawn
     }
 
     /// The rectangle `viewport` covers on the sheet.
@@ -1736,8 +1759,9 @@ mod mission_m058_tests {
     fn maximizing_shows_a_clipped_viewport_whole() {
         let (mut app, viewport) = two_viewports();
         let i = app.active_tab;
-        // A triangle over the viewport's lower left half clips it.
+        // A triangle inside the viewport's lower left half clips it.
         let [x0, y0, x1, y1] = covered(&app, viewport);
+        let (x0, y0, x1, y1) = (x0 + 10.0, y0 + 10.0, x1 - 10.0, y1 - 10.0);
         let mut triangle = document::entities::LwPolyline::from_points(
             [(x0, y0), (x1, y0), (x0, y1)]
                 .map(|(x, y)| document::types::Vector2::new(x, y))
@@ -1753,7 +1777,12 @@ mod mission_m058_tests {
             vp.clip_boundary_handle = triangle;
             vp.status.non_rectangular_clipping = true;
         }
-        app.tabs[i].scene.notify_viewport_changed(viewport);
+        // As VPCLIP tells the sheet.
+        app.tabs[i].scene.bump_entities(&[
+            (viewport, crate::scene::ChangeKind::Modified),
+            (triangle, crate::scene::ChangeKind::Modified),
+        ]);
+        app.tabs[i].scene.epochs.camera_generation += 1;
         // Near the upper right corner: inside the rectangle, outside the
         // triangle.
         let corner = glam::DVec2::new(x1 - 1.0, y1 - 1.0);
@@ -1765,6 +1794,13 @@ mod mission_m058_tests {
         assert!(
             !shows(&app),
             "precondition: the triangle clips the corner away"
+        );
+        let clipped = [x0, y0, x1, y1];
+        let drawn = drawn_outline(&app, viewport);
+        assert!(
+            same_rectangle(drawn, clipped),
+            "precondition: the sheet outlines the clipped viewport by its triangle, \
+             {clipped:?}, not {drawn:?}"
         );
 
         let _ = app.run_command_line("VPMAX");
@@ -1791,6 +1827,12 @@ mod mission_m058_tests {
         assert!(
             !shows(&app),
             "the restored viewport clips the corner away again"
+        );
+        let drawn = drawn_outline(&app, viewport);
+        assert!(
+            same_rectangle(drawn, clipped),
+            "the sheet outlines the restored viewport by its triangle, {clipped:?}, not \
+             {drawn:?}"
         );
     }
 

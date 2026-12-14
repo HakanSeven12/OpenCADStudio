@@ -114,6 +114,9 @@ pub struct SelectionInput {
     pub middle_down: bool,
     pub middle_last_pos: Option<Point>,
     pub middle_last_press_time: Option<Instant>,
+    /// Where that press was: a second press only makes a double click
+    /// where the first one was, not after a pan stroke has moved away.
+    pub middle_last_press_pos: Option<Point>,
     /// Where a middle drag that is panning started; Shift pressed during
     /// that pan locks it to one axis instead of orbiting (#2155).
     pub middle_pan_from: Option<Point>,

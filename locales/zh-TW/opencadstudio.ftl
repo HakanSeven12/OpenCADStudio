@@ -887,7 +887,7 @@ common =
     .could-not-open-file-location-error = 無法開啟檔案位置：__ocs_fmt_0__
     .could-not-rename-block-orig = 無法重新命名圖塊 「__ocs_fmt_0__」
     .could-not-set-default-app-err = 無法設定預設應用程式：__ocs_fmt_0__
-    .crossing = 窗交
+    .crossing = 框選
     .current-dim-style-set-to = 目前標註型式已設為 「__ocs_fmt_0__」。
     .current-multiline-style = 目前複線型式：__ocs_fmt_0__
     .current-table-style-name = 目前表格型式：__ocs_fmt_0__
@@ -3665,7 +3665,7 @@ draw =
     .n-close = N：{ action.close }
     .next = 下一個
     .regen = 重新產生
-    .stretch-specify-first-corner-of-another-crossing-window-or-press-enter-to-continue = 拉伸 指定另一個交叉視窗的第一個角點，或按 Enter 繼續：
+    .stretch-specify-first-corner-of-another-crossing-window-or-press-enter-to-continue = STRETCH  指定另一個框選的第一個角點，或按 Enter 鍵繼續:
     .crossing-polygon = { common.crossing } · { common.polygon }
     .window-polygon = { common.window } · { common.polygon }
     .pick-points-placed-enter-to-apply = __ocs_arg_mode__：選取點（已放置 __ocs_arg_count__ 個，按 Enter 套用）：
@@ -3884,9 +3884,9 @@ modify =
     .extend-select-boundary-edges-picked-enter-done = EXTEND 選取邊界邊 [已選取 __ocs_fmt_0__ 個，Enter=完成]：
     .extend-enter-done = EXTEND  [Enter=完成]：
     .extend-edge-click-near-end-of-object-to-extend = EXTEND__ocs_fmt_0__ 按一下物件靠近要延伸的端點處（Shift+按一下可修剪）：
-    .extend-edge-crossing-first-corner = EXTEND__ocs_fmt_0__ 交叉視窗：第一角點：
+    .extend-edge-crossing-first-corner = EXTEND__ocs_fmt_0__ 框選：第一個角點：
     .extend-edge-specify-next-fence-point = EXTEND__ocs_fmt_0__  指定下一個籬選點：
-    .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 交叉視窗：對角點：
+    .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 框選：對角點：
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=延伸相交物件]：
     .extrim-click-the-side-to-trim-away = EXTRIM 按一下要修剪掉的一側：
     .extrim-select-cutting-boundary = EXTRIM 選取切割邊界：
@@ -3941,8 +3941,8 @@ modify =
     .splinedit-select-spline = SPLINEDIT 選取雲形線：
     .splinedit-close-open-reverse-exit = SPLINEDIT [閉合(CLOSE)/開放(OPEN)/反轉(REVERSE)/離開(EXIT)]：
     .stretch-specify-base-point = STRETCH  指定基點：
-    .stretch-specify-first-corner-of-crossing-window-count-objects = STRETCH  指定交叉視窗的第一個角點  [__ocs_arg_count__ 個物件]：
-    .stretch-specify-first-corner-of-crossing-window = STRETCH  指定交叉視窗的第一個角點：
+    .stretch-specify-first-corner-of-crossing-window-count-objects = STRETCH  指定框選的第一個角點  [__ocs_arg_count__ 個物件]：
+    .stretch-specify-first-corner-of-crossing-window = STRETCH  指定框選的第一個角點：
     .stretch-specify-new-point-base-bx-bz = STRETCH  指定新點  [基點 __ocs_arg_bx__,__ocs_arg_bz__]：
     .stretch-specify-opposite-corner = STRETCH  指定對角點：
     .save-block = 儲存圖塊
@@ -3956,9 +3956,9 @@ modify =
     .trim-erase-click-objects-to-delete-enter-done = TRIM 刪除：按一下要刪除的物件 [Enter=完成]：
     .trim-select-cutting-edges-picked-enter-done = TRIM 選取切割邊 [已選取 __ocs_fmt_0__ 個，Enter=完成]：
     .trim-edge-click-segment-to-remove-shift-click = TRIM__ocs_fmt_0__ 按一下要移除的線段（Shift+按一下可延伸）：
-    .trim-edge-crossing-first-corner = TRIM__ocs_fmt_0__ 交叉視窗：第一角點：
+    .trim-edge-crossing-first-corner = TRIM__ocs_fmt_0__ 框選：第一角點：
     .trim-edge-specify-next-fence-point = TRIM__ocs_fmt_0__  指定下一個籬選點：
-    .trim-edge-crossing-opposite-corner = TRIM__ocs_fmt_0__ 交叉視窗：對角點：
+    .trim-edge-crossing-opposite-corner = TRIM__ocs_fmt_0__ 框選：對角點：
     .trim-edge-fence-pick-points-placed-enter-trim = TRIM__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=修剪相交物件]：
     .through = 通過點
     .tol-scale-dimtfac = 公差比例（DIMTFAC）

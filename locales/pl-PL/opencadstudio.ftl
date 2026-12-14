@@ -7311,6 +7311,17 @@ ui =
     .show-lineweight = Pokaż szerokość linii
     .smooth-lines = Wygładzanie linii
     .show-lineweights-in-every-drawing = Pokazuj szerokości linii we wszystkich rysunkach
+    .ws-switching = Przełączanie obszaru roboczego
+    .ws-save-current-as = Zapisz bieżący jako…
+    .ws-settings = Ustawienia obszaru roboczego…
+    .ws-display-label = Pokaż etykietę obszaru roboczego
+    .ws-drafting-annotation = Kreślenie i opisy
+    .ws-3d-basics = Podstawy 3D
+    .ws-built-in-name = Wbudowany obszar roboczy ma tę nazwę.
+    .ws-saved = Zapisano obszar roboczy:
+    .ws-not-found = Brak obszaru roboczego o nazwie
+    .ws-save-prompt = WSSAVE  Zapisz obszar roboczy jako:
+    .ws-current-prompt = WSCURRENT  Podaj nową wartość [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Pokaż szerokość linii
         LWDISPLAY

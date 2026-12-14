@@ -569,6 +569,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            StatusBarMsg::ToggleWorkspaceLabel => {
+                self.prefs.workspace_label ^= true;
+                self.save_config();
+                Task::none()
+            }
             StatusBarMsg::ToggleQuickProperties => {
                 self.prefs.quick_properties ^= true;
                 // The Quick Properties copy of the row, and its list, go with

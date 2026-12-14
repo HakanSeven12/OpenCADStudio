@@ -7233,6 +7233,17 @@ ui =
     .show-lineweight = Çizgi Kalınlığını Göster
     .smooth-lines = Çizgileri yumuşat
     .show-lineweights-in-every-drawing = Çizgi kalınlıklarını her çizimde göster
+    .ws-switching = Çalışma Alanı Değiştirme
+    .ws-save-current-as = Geçerliyi Farklı Kaydet…
+    .ws-settings = Çalışma Alanı Ayarları…
+    .ws-display-label = Çalışma Alanı Etiketini Göster
+    .ws-drafting-annotation = Çizim ve Açıklama
+    .ws-3d-basics = 3B Temel
+    .ws-built-in-name = Bu ad yerleşik bir çalışma alanına ait.
+    .ws-saved = Çalışma alanı kaydedildi:
+    .ws-not-found = Bu adda çalışma alanı yok:
+    .ws-save-prompt = WSSAVE  Çalışma alanını farklı kaydet:
+    .ws-current-prompt = WSCURRENT  Yeni değeri girin [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay = Çizgi Kalınlığını Göster
             LWDISPLAY
     .show-transparency = Saydamlığı Göster

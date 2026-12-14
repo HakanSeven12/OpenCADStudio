@@ -1748,6 +1748,7 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("TOOLBAR")
             || tokens[0].eq_ignore_ascii_case("-TOOLBAR")
             || tokens[0].eq_ignore_ascii_case("WSCURRENT")
+            || tokens[0].eq_ignore_ascii_case("WSSAVE")
             // `OBJECTSCALE ADD|DELETE <scale>` names its scale on the same
             // line; a bare OBJECTSCALE asks for objects first.
             || tokens[0].eq_ignore_ascii_case("OBJECTSCALE")

@@ -62,6 +62,9 @@ pub struct StatusMenuData<'a> {
     pub selection_types: Arc<Vec<String>>,
     pub selection_filter: &'a rustc_hash::FxHashSet<String>,
     pub tooltip_hidden: bool,
+    /// The workspace menu: the current workspace, every one offered, and
+    /// whether the button names the current one (#4930).
+    pub workspace: crate::ui::popup::workspace_popup::WorkspaceMenu,
 }
 
 /// Drawing/layout inputs used to build the status bar's layout and scale controls.
@@ -300,6 +303,7 @@ impl StatusBar {
             selection_types,
             selection_filter,
             tooltip_hidden,
+            workspace,
         } = menu_data;
 
         // Leftmost hamburger: opens a dropdown listing Model + every layout, so
@@ -775,6 +779,18 @@ impl StatusBar {
                 ),
                 crate::ui::popup::visual_style_popup::menu_entries(render_mode),
                 180.0,
+            ));
+        }
+        if vis(StatusPill::Workspace) {
+            let label = format!("{}\n{}", t!("Workspace Switching"), t!(workspace.current.as_str()));
+            pills.push(status_menu::menu_bar(
+                menu_tip(
+                    crate::ui::popup::workspace_popup::pill(&workspace),
+                    label.into(),
+                    tooltip_hidden,
+                ),
+                crate::ui::popup::workspace_popup::menu_entries(&workspace),
+                220.0,
             ));
         }
         if vis(StatusPill::CleanScreen) {

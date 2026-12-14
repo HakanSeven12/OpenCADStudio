@@ -7296,6 +7296,17 @@ ui =
     .show-lineweight = लाइनवेट
     .smooth-lines = रेखाएँ चिकनी करें
     .show-lineweights-in-every-drawing = हर ड्रॉइंग में रेखा-मोटाई दिखाएँ
+    .ws-switching = वर्कस्पेस बदलना
+    .ws-save-current-as = वर्तमान को इस रूप में सहेजें…
+    .ws-settings = वर्कस्पेस सेटिंग्स…
+    .ws-display-label = वर्कस्पेस लेबल दिखाएँ
+    .ws-drafting-annotation = ड्राफ्टिंग और एनोटेशन
+    .ws-3d-basics = 3D मूल बातें
+    .ws-built-in-name = इस नाम का एक अंतर्निहित वर्कस्पेस है।
+    .ws-saved = वर्कस्पेस सहेजा गया:
+    .ws-not-found = इस नाम का कोई वर्कस्पेस नहीं है:
+    .ws-save-prompt = WSSAVE  वर्कस्पेस इस नाम से सहेजें:
+    .ws-current-prompt = WSCURRENT  नया मान दर्ज करें [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         लाइनवेट
         LWDISPLAY

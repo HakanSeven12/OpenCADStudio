@@ -7319,6 +7319,17 @@ ui =
     .show-lineweight = Hiển thị độ dày nét
     .smooth-lines = Làm mịn đường nét
     .show-lineweights-in-every-drawing = Hiển thị độ dày nét trong mọi bản vẽ
+    .ws-switching = Chuyển không gian làm việc
+    .ws-save-current-as = Lưu hiện tại thành…
+    .ws-settings = Cài đặt không gian làm việc…
+    .ws-display-label = Hiển thị nhãn không gian làm việc
+    .ws-drafting-annotation = Phác thảo và chú thích
+    .ws-3d-basics = Cơ bản 3D
+    .ws-built-in-name = Một không gian làm việc có sẵn đã dùng tên này.
+    .ws-saved = Đã lưu không gian làm việc:
+    .ws-not-found = Không có không gian làm việc tên
+    .ws-save-prompt = WSSAVE  Lưu không gian làm việc thành:
+    .ws-current-prompt = WSCURRENT  Nhập giá trị mới [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Hiển thị độ dày nét
         LWDISPLAY

@@ -1962,6 +1962,8 @@ pub enum StatusBarMsg {
     ToggleTransparencyDisplay,
     /// Toggle the Quick Properties floating panel.
     ToggleQuickProperties,
+    /// Show or hide the current workspace's name on the status bar (#4930).
+    ToggleWorkspaceLabel,
     /// Toggle selection cycling for overlapping objects.
     ToggleSelectionCycling,
     /// Toggle the selection-filter type picker open/closed.

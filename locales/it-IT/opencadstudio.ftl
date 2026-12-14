@@ -7311,6 +7311,17 @@ ui =
     .show-lineweight = Mostra spessore linea
     .smooth-lines = Linee smussate
     .show-lineweights-in-every-drawing = Mostra gli spessori di linea in tutti i disegni
+    .ws-switching = Cambio area di lavoro
+    .ws-save-current-as = Salva corrente come…
+    .ws-settings = Impostazioni area di lavoro…
+    .ws-display-label = Mostra etichetta area di lavoro
+    .ws-drafting-annotation = Disegno e annotazione
+    .ws-3d-basics = Elementi di base 3D
+    .ws-built-in-name = Un'area di lavoro predefinita ha questo nome.
+    .ws-saved = Area di lavoro salvata:
+    .ws-not-found = Nessuna area di lavoro si chiama
+    .ws-save-prompt = WSSAVE  Salva area di lavoro come:
+    .ws-current-prompt = WSCURRENT  Immettere il nuovo valore [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Mostra spessore linea
         LWDISPLAY

@@ -7314,6 +7314,17 @@ ui =
     .show-lineweight = Показать линейный вес
     .smooth-lines = Сглаживание линий
     .show-lineweights-in-every-drawing = Показывать веса линий во всех чертежах
+    .ws-switching = Переключение рабочих пространств
+    .ws-save-current-as = Сохранить текущее как…
+    .ws-settings = Настройка рабочих пространств…
+    .ws-display-label = Показывать название рабочего пространства
+    .ws-drafting-annotation = Рисование и аннотации
+    .ws-3d-basics = Основы 3D
+    .ws-built-in-name = Так называется встроенное рабочее пространство.
+    .ws-saved = Рабочее пространство сохранено:
+    .ws-not-found = Нет рабочего пространства с именем
+    .ws-save-prompt = WSSAVE  Сохранить рабочее пространство как:
+    .ws-current-prompt = WSCURRENT  Введите новое значение [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Показывать толщину линий
         LWDISPLAY

@@ -7309,6 +7309,17 @@ ui =
     .show-lineweight = Näytä linjan paksuus
     .smooth-lines = Viivojen pehmennys
     .show-lineweights-in-every-drawing = Näytä viivanpaksuudet kaikissa piirustuksissa
+    .ws-switching = Työtilan vaihto
+    .ws-save-current-as = Tallenna nykyinen nimellä…
+    .ws-settings = Työtilan asetukset…
+    .ws-display-label = Näytä työtilan nimi
+    .ws-drafting-annotation = Piirto ja merkinnät
+    .ws-3d-basics = 3D-perusteet
+    .ws-built-in-name = Sisäänrakennetulla työtilalla on tämä nimi.
+    .ws-saved = Työtila tallennettu:
+    .ws-not-found = Ei työtilaa nimeltä
+    .ws-save-prompt = WSSAVE  Tallenna työtila nimellä:
+    .ws-current-prompt = WSCURRENT  Anna uusi arvo [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Näytä linjan paksuus
         LWDISPLAY

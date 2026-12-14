@@ -7328,6 +7328,17 @@ ui =
     .show-lineweight = إظهار سمك الخط
     .smooth-lines = تنعيم الخطوط
     .show-lineweights-in-every-drawing = إظهار سماكات الخطوط في كل الرسومات
+    .ws-switching = تبديل مساحة العمل
+    .ws-save-current-as = حفظ الحالية باسم…
+    .ws-settings = إعدادات مساحة العمل…
+    .ws-display-label = إظهار تسمية مساحة العمل
+    .ws-drafting-annotation = الرسم والتعليقات التوضيحية
+    .ws-3d-basics = أساسيات ثلاثية الأبعاد
+    .ws-built-in-name = توجد مساحة عمل مدمجة بهذا الاسم.
+    .ws-saved = تم حفظ مساحة العمل:
+    .ws-not-found = لا توجد مساحة عمل باسم
+    .ws-save-prompt = WSSAVE  حفظ مساحة العمل باسم:
+    .ws-current-prompt = WSCURRENT  أدخل القيمة الجديدة [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         إظهار سمك الخط
         LWDISPLAY

@@ -7312,6 +7312,17 @@ ui =
     .show-lineweight = Mostrar grosor de línea
     .smooth-lines = Suavizar líneas
     .show-lineweights-in-every-drawing = Mostrar grosores de línea en todos los dibujos
+    .ws-switching = Cambio de espacio de trabajo
+    .ws-save-current-as = Guardar actual como…
+    .ws-settings = Configuración del espacio de trabajo…
+    .ws-display-label = Mostrar etiqueta del espacio de trabajo
+    .ws-drafting-annotation = Dibujo y anotación
+    .ws-3d-basics = Conceptos básicos de 3D
+    .ws-built-in-name = Un espacio de trabajo predefinido tiene ese nombre.
+    .ws-saved = Espacio de trabajo guardado:
+    .ws-not-found = Ningún espacio de trabajo se llama
+    .ws-save-prompt = WSSAVE  Guardar espacio de trabajo como:
+    .ws-current-prompt = WSCURRENT  Introduzca el nuevo valor [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Mostrar grosor de línea
         LWDISPLAY

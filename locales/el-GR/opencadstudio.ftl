@@ -7312,6 +7312,17 @@ ui =
     .show-lineweight = Εμφάνιση πάχους γραμμής
     .smooth-lines = Εξομάλυνση γραμμών
     .show-lineweights-in-every-drawing = Εμφάνιση πάχους γραμμών σε κάθε σχέδιο
+    .ws-switching = Εναλλαγή χώρου εργασίας
+    .ws-save-current-as = Αποθήκευση τρέχοντος ως…
+    .ws-settings = Ρυθμίσεις χώρου εργασίας…
+    .ws-display-label = Εμφάνιση ετικέτας χώρου εργασίας
+    .ws-drafting-annotation = Σχεδίαση και σχολιασμός
+    .ws-3d-basics = Βασικά 3D
+    .ws-built-in-name = Ένας ενσωματωμένος χώρος εργασίας έχει αυτό το όνομα.
+    .ws-saved = Ο χώρος εργασίας αποθηκεύτηκε:
+    .ws-not-found = Δεν υπάρχει χώρος εργασίας με όνομα
+    .ws-save-prompt = WSSAVE  Αποθήκευση χώρου εργασίας ως:
+    .ws-current-prompt = WSCURRENT  Εισαγάγετε νέα τιμή [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Εμφάνιση πάχους γραμμής
         LWDISPLAY

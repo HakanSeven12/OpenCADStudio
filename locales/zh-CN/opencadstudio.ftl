@@ -7284,6 +7284,17 @@ ui =
     .show-lineweight = 显示线宽
     .smooth-lines = 线条平滑
     .show-lineweights-in-every-drawing = 在所有图形中显示线宽
+    .ws-switching = 切换工作空间
+    .ws-save-current-as = 将当前工作空间另存为…
+    .ws-settings = 工作空间设置…
+    .ws-display-label = 显示工作空间标签
+    .ws-drafting-annotation = 草图与注释
+    .ws-3d-basics = 三维基础
+    .ws-built-in-name = 内置工作空间已使用该名称。
+    .ws-saved = 已保存工作空间：
+    .ws-not-found = 没有名为以下的工作空间：
+    .ws-save-prompt = WSSAVE  将工作空间另存为：
+    .ws-current-prompt = WSCURRENT  输入新值 [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         显示线宽
         LWDISPLAY

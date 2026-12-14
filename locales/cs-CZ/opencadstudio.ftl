@@ -7315,6 +7315,17 @@ ui =
     .show-lineweight = Zobrazit tloušťku čáry
     .smooth-lines = Vyhlazování čar
     .show-lineweights-in-every-drawing = Zobrazit tloušťky čar ve všech výkresech
+    .ws-switching = Přepínání pracovního prostoru
+    .ws-save-current-as = Uložit aktuální jako…
+    .ws-settings = Nastavení pracovního prostoru…
+    .ws-display-label = Zobrazit popisek pracovního prostoru
+    .ws-drafting-annotation = Kreslení a poznámky
+    .ws-3d-basics = Základy 3D
+    .ws-built-in-name = Vestavěný pracovní prostor má tento název.
+    .ws-saved = Pracovní prostor uložen:
+    .ws-not-found = Žádný pracovní prostor se nejmenuje
+    .ws-save-prompt = WSSAVE  Uložit pracovní prostor jako:
+    .ws-current-prompt = WSCURRENT  Zadejte novou hodnotu [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Zobrazit tloušťku čáry
         LWDISPLAY

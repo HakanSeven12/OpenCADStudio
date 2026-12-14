@@ -7310,6 +7310,17 @@ ui =
     .show-lineweight = Liniengewicht anzeigen
     .smooth-lines = Linien glätten
     .show-lineweights-in-every-drawing = Linienstärken in allen Zeichnungen anzeigen
+    .ws-switching = Arbeitsbereich wechseln
+    .ws-save-current-as = Aktuellen speichern unter…
+    .ws-settings = Arbeitsbereich-Einstellungen…
+    .ws-display-label = Arbeitsbereich-Beschriftung anzeigen
+    .ws-drafting-annotation = Zeichnung und Beschriftung
+    .ws-3d-basics = 3D-Grundlagen
+    .ws-built-in-name = Ein vordefinierter Arbeitsbereich hat diesen Namen.
+    .ws-saved = Arbeitsbereich gespeichert:
+    .ws-not-found = Kein Arbeitsbereich heißt
+    .ws-save-prompt = WSSAVE  Arbeitsbereich speichern unter:
+    .ws-current-prompt = WSCURRENT  Neuen Wert eingeben [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Linienstärken anzeigen
         LWDISPLAY

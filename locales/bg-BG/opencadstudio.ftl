@@ -7312,6 +7312,17 @@ ui =
     .show-lineweight = Покажи дебелина на линия
     .smooth-lines = Изглаждане на линиите
     .show-lineweights-in-every-drawing = Показване на дебелините на линиите във всички чертежи
+    .ws-switching = Превключване на работното пространство
+    .ws-save-current-as = Запиши текущото като…
+    .ws-settings = Настройки на работното пространство…
+    .ws-display-label = Показване на етикета на работното пространство
+    .ws-drafting-annotation = Чертане и анотации
+    .ws-3d-basics = 3D основи
+    .ws-built-in-name = Вградено работно пространство има това име.
+    .ws-saved = Работното пространство е записано:
+    .ws-not-found = Няма работно пространство с име
+    .ws-save-prompt = WSSAVE  Запиши работното пространство като:
+    .ws-current-prompt = WSCURRENT  Въведете нова стойност [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Покажи дебелина на линия
         LWDISPLAY

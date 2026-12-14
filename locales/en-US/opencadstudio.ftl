@@ -7313,6 +7313,17 @@ ui =
     .show-lineweight = Show Lineweight
     .smooth-lines = Smooth lines
     .show-lineweights-in-every-drawing = Show lineweights in every drawing
+    .ws-switching = Workspace Switching
+    .ws-save-current-as = Save Current As…
+    .ws-settings = Workspace Settings…
+    .ws-display-label = Display Workspace Label
+    .ws-drafting-annotation = Drafting & Annotation
+    .ws-3d-basics = 3D Basics
+    .ws-built-in-name = A built-in workspace has that name.
+    .ws-saved = Workspace saved:
+    .ws-not-found = No workspace is named
+    .ws-save-prompt = WSSAVE  Save workspace as:
+    .ws-current-prompt = WSCURRENT  Enter new value [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:
     .show-lineweight-lwdisplay =
         Show Lineweight
         LWDISPLAY

@@ -2658,6 +2658,35 @@ impl OpenCADStudio {
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
     }
 
+    /// A handle typed (or sent by LISP as `0x…`) at a selection prompt adds
+    /// that object to the set, as a click on it would; fed as an object pick
+    /// it ended the command instead. `None` when the command is not
+    /// gathering a selection or the handle names no object.
+    fn select_typed_handle(&mut self, i: usize, handle: Handle) -> Option<Task<Message>> {
+        let gathering = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+            command
+                .selection_gathering()
+                .is_some_and(|cap| cap.is_selection_gathering())
+        });
+        if !gathering || self.tabs[i].scene.session.document.get_entity(handle).is_none() {
+            return None;
+        }
+        self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
+        if self.selection_ui.select_remove_mode {
+            self.tabs[i].scene.deselect_entity(handle);
+        } else {
+            self.tabs[i].scene.select_entity(handle, false);
+        }
+        self.refresh_properties();
+        let handles: Vec<Handle> = self.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect();
+        Some(self.feed_command(StepInput::SelectionComplete(handles)))
+    }
+
     pub(in crate::app) fn feed_active_cmd(&mut self, token: &str) -> Task<Message> {
         let i = self.active_tab;
         if self.point_input.typed_window_corner.is_some() {
@@ -2685,6 +2714,9 @@ impl OpenCADStudio {
                 if !hex.is_empty() {
                     if let Ok(v) = u64::from_str_radix(hex, 16) {
                         let handle = Handle::new(v);
+                        if let Some(task) = self.select_typed_handle(i, handle) {
+                            return task;
+                        }
                         let pt = self.tabs[i]
                             .scene
                             .session
@@ -2736,6 +2768,9 @@ impl OpenCADStudio {
             }
             if let Ok(v) = u64::from_str_radix(token.trim_start_matches("0x"), 16) {
                 let handle = Handle::new(v);
+                if let Some(task) = self.select_typed_handle(i, handle) {
+                    return task;
+                }
                 let pt = self.tabs[i]
                     .scene
                     .session.document

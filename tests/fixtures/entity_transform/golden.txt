@@ -889,12 +889,12 @@
 == dim_linear / rotate_z
   base.definition_point: (9.691320548, 6.997876752, 0.000000000)
   base.text_middle_point: (5.282321237, 4.587332193, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   first_point: (3.696534292, -1.949890442, 0.000000000)
   second_point: (11.949890442, 3.696534292, 0.000000000)
   definition_point: (9.691320548, 6.997876752, 0.000000000)
@@ -903,7 +903,7 @@
 == dim_linear / rotate_x
   base.definition_point: (10.000000000, 3.000000000, 3.000000000)
   base.text_middle_point: (5.000000000, 3.000000000, 3.500000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -917,7 +917,7 @@
 == dim_linear / scale
   base.definition_point: (22.000000000, 14.500000000, 0.000000000)
   base.text_middle_point: (9.500000000, 15.750000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -936,7 +936,7 @@
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   first_point: (0.000000000, 0.000000000, 0.000000000)
   second_point: (-6.000000000, 8.000000000, 0.000000000)
   definition_point: (-2.800000000, 10.400000000, 0.000000000)
@@ -945,7 +945,7 @@
 == dim_linear / affine_tilted
   base.definition_point: (100.000000000, -40.000000000, 29.000000000)
   base.text_middle_point: (100.000000000, -45.000000000, 29.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -959,12 +959,12 @@
 == dim_linear / mirror_offset
   base.definition_point: (3.076923077, 8.615384615, 0.000000000)
   base.text_middle_point: (5.461538462, 4.192307692, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   first_point: (3.230769231, -2.153846154, 0.000000000)
   second_point: (-0.615384615, 7.076923077, 0.000000000)
   definition_point: (3.076923077, 8.615384615, 0.000000000)
@@ -973,12 +973,12 @@
 == dim_linear / mirror_tilted
   base.definition_point: (10.000000000, -102.400000000, 53.200000000)
   base.text_middle_point: (5.000000000, -102.700000000, 53.600000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   first_point: (0.000000000, -100.000000000, 50.000000000)
   second_point: (10.000000000, -100.000000000, 50.000000000)
   definition_point: (10.000000000, -102.400000000, 53.200000000)
@@ -987,7 +987,7 @@
 == dim_linear / place_entity_tilted
   base.definition_point: (100.000000000, -40.000000000, 29.000000000)
   base.text_middle_point: (100.000000000, -45.000000000, 29.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1027,12 +1027,12 @@
 == dim_aligned / rotate_z
   base.definition_point: (3.306072580, 7.476006845, 0.000000000)
   base.text_middle_point: (3.197354104, 4.978371905, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   first_point: (3.957227434, -0.559912353, 0.000000000)
   second_point: (6.650671230, 6.129284947, 0.000000000)
   definition_point: (3.306072580, 7.476006845, 0.000000000)
@@ -1040,7 +1040,7 @@
 == dim_aligned / rotate_x
   base.definition_point: (5.000000000, 3.000000000, 7.000000000)
   base.text_middle_point: (3.500000000, 3.000000000, 5.000000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1053,7 +1053,7 @@
 == dim_aligned / scale
   base.definition_point: (9.500000000, 24.500000000, 0.000000000)
   base.text_middle_point: (5.750000000, 19.500000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1071,7 +1071,7 @@
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   first_point: (0.200000000, 1.400000000, 0.000000000)
   second_point: (-0.200000000, 8.600000000, 0.000000000)
   definition_point: (3.400000000, 8.800000000, 0.000000000)
@@ -1079,7 +1079,7 @@
 == dim_aligned / affine_tilted
   base.definition_point: (100.000000000, -45.000000000, 33.000000000)
   base.text_middle_point: (100.000000000, -46.500000000, 31.000000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1092,12 +1092,12 @@
 == dim_aligned / mirror_offset
   base.definition_point: (8.692307692, 5.538461538, 0.000000000)
   base.text_middle_point: (7.423076923, 3.384615385, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   first_point: (3.769230769, -0.846153846, 0.000000000)
   second_point: (5.153846154, 6.230769231, 0.000000000)
   definition_point: (8.692307692, 5.538461538, 0.000000000)
@@ -1105,12 +1105,12 @@
 == dim_aligned / mirror_tilted
   base.definition_point: (5.000000000, -104.800000000, 56.400000000)
   base.text_middle_point: (3.500000000, -103.600000000, 54.800000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   first_point: (1.000000000, -100.600000000, 50.800000000)
   second_point: (7.000000000, -103.000000000, 54.000000000)
   definition_point: (5.000000000, -104.800000000, 56.400000000)
@@ -1118,7 +1118,7 @@
 == dim_aligned / place_entity_tilted
   base.definition_point: (100.000000000, -45.000000000, 33.000000000)
   base.text_middle_point: (100.000000000, -46.500000000, 31.000000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1155,19 +1155,19 @@
 == dim_radius / rotate_z
   base.definition_point: (4.696050668, 7.215313703, 0.000000000)
   base.text_middle_point: (4.674422573, 9.017959599, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   definition_point: (4.696050668, 7.215313703, 0.000000000)
   angle_vertex: (4.478613717, 2.220043823, 0.000000000)
   leader_length: 0.000000000
 == dim_radius / rotate_x
   base.definition_point: (6.000000000, 3.000000000, 6.000000000)
   base.text_middle_point: (7.000000000, 3.000000000, 7.500000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1179,7 +1179,7 @@
 == dim_radius / scale
   base.definition_point: (12.000000000, 22.000000000, 0.000000000)
   base.text_middle_point: (14.500000000, 25.750000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1196,14 +1196,14 @@
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   definition_point: (2.000000000, 9.000000000, 0.000000000)
   angle_vertex: (0.600000000, 4.200000000, 0.000000000)
   leader_length: 0.000000000
 == dim_radius / affine_tilted
   base.definition_point: (100.000000000, -44.000000000, 32.000000000)
   base.text_middle_point: (100.000000000, -43.000000000, 33.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1215,31 +1215,31 @@
 == dim_radius / mirror_offset
   base.definition_point: (7.384615385, 6.076923077, 0.000000000)
   base.text_middle_point: (8.384615385, 7.576923077, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   definition_point: (7.384615385, 6.076923077, 0.000000000)
   angle_vertex: (4.846153846, 1.769230769, 0.000000000)
   leader_length: 0.000000000
 == dim_radius / mirror_tilted
   base.definition_point: (6.000000000, -104.200000000, 55.600000000)
   base.text_middle_point: (7.000000000, -105.100000000, 56.800000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   definition_point: (6.000000000, -104.200000000, 55.600000000)
   angle_vertex: (3.000000000, -101.800000000, 52.400000000)
   leader_length: 0.000000000
 == dim_radius / place_entity_tilted
   base.definition_point: (100.000000000, -44.000000000, 32.000000000)
   base.text_middle_point: (100.000000000, -43.000000000, 33.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1277,12 +1277,12 @@
 == dim_angular3pt / rotate_z
   base.definition_point: (5.043256190, 1.394708208, 0.000000000)
   base.text_middle_point: (5.586270569, 2.372018489, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   definition_point: (5.043256190, 1.394708208, 0.000000000)
   first_point: (8.648547982, 1.437964399, 0.000000000)
   second_point: (3.349328770, 3.870715053, 0.000000000)
@@ -1290,7 +1290,7 @@
 == dim_angular3pt / rotate_x
   base.definition_point: (3.000000000, 3.000000000, 1.000000000)
   base.text_middle_point: (4.000000000, 3.000000000, 1.500000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1303,7 +1303,7 @@
 == dim_angular3pt / scale
   base.definition_point: (4.500000000, 9.500000000, 0.000000000)
   base.text_middle_point: (7.000000000, 10.750000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1321,7 +1321,7 @@
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   definition_point: (-0.200000000, 3.600000000, 0.000000000)
   first_point: (-3.600000000, 4.800000000, 0.000000000)
   second_point: (2.200000000, 5.400000000, 0.000000000)
@@ -1329,7 +1329,7 @@
 == dim_angular3pt / affine_tilted
   base.definition_point: (100.000000000, -47.000000000, 27.000000000)
   base.text_middle_point: (100.000000000, -46.000000000, 27.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1342,12 +1342,12 @@
 == dim_angular3pt / mirror_offset
   base.definition_point: (3.923076923, 1.384615385, 0.000000000)
   base.text_middle_point: (4.000000000, 2.500000000, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   definition_point: (3.923076923, 1.384615385, 0.000000000)
   first_point: (0.923076923, 3.384615385, 0.000000000)
   second_point: (6.692307692, 2.538461538, 0.000000000)
@@ -1355,12 +1355,12 @@
 == dim_angular3pt / mirror_tilted
   base.definition_point: (3.000000000, -101.200000000, 51.600000000)
   base.text_middle_point: (4.000000000, -101.500000000, 52.000000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   definition_point: (3.000000000, -101.200000000, 51.600000000)
   first_point: (6.000000000, -100.000000000, 50.000000000)
   second_point: (3.000000000, -103.000000000, 54.000000000)
@@ -1368,7 +1368,7 @@
 == dim_angular3pt / place_entity_tilted
   base.definition_point: (100.000000000, -47.000000000, 27.000000000)
   base.text_middle_point: (100.000000000, -46.000000000, 27.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1405,19 +1405,19 @@
 == dim_diameter / rotate_z
   base.definition_point: (6.911364371, 7.519263035, 0.000000000)
   base.text_middle_point: (7.172057513, 8.909241123, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   definition_point: (6.911364371, 7.519263035, 0.000000000)
   angle_vertex: (4.217920575, 0.830065735, 0.000000000)
   leader_length: 1.500000000
 == dim_diameter / rotate_x
   base.definition_point: (8.000000000, 3.000000000, 5.000000000)
   base.text_middle_point: (9.000000000, 3.000000000, 6.000000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
@@ -1429,7 +1429,7 @@
 == dim_diameter / scale
   base.definition_point: (17.000000000, 19.500000000, 0.000000000)
   base.text_middle_point: (19.500000000, 22.000000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
@@ -1446,14 +1446,14 @@
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   definition_point: (0.000000000, 10.000000000, 0.000000000)
   angle_vertex: (0.400000000, 2.800000000, 0.000000000)
   leader_length: 1.500000000
 == dim_diameter / affine_tilted
   base.definition_point: (100.000000000, -42.000000000, 31.000000000)
   base.text_middle_point: (100.000000000, -41.000000000, 32.000000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
@@ -1465,31 +1465,31 @@
 == dim_diameter / mirror_offset
   base.definition_point: (5.692307692, 7.538461538, 0.000000000)
   base.text_middle_point: (6.230769231, 8.846153846, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   definition_point: (5.692307692, 7.538461538, 0.000000000)
   angle_vertex: (4.307692308, 0.461538462, 0.000000000)
   leader_length: 1.500000000
 == dim_diameter / mirror_tilted
   base.definition_point: (8.000000000, -103.600000000, 54.800000000)
   base.text_middle_point: (9.000000000, -104.200000000, 55.600000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   definition_point: (8.000000000, -103.600000000, 54.800000000)
   angle_vertex: (2.000000000, -101.200000000, 51.600000000)
   leader_length: 1.500000000
 == dim_diameter / place_entity_tilted
   base.definition_point: (100.000000000, -42.000000000, 31.000000000)
   base.text_middle_point: (100.000000000, -41.000000000, 32.000000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.200000000
   base.horizontal_direction: 0.000000000
@@ -1527,7 +1527,7 @@
 == dim_ordinate / rotate_z
   base.definition_point: (3.696534292, -1.949890442, 0.000000000)
   base.text_middle_point: (1.633773255, 8.149367794, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1540,7 +1540,7 @@
 == dim_ordinate / rotate_x
   base.definition_point: (0.000000000, 3.000000000, -1.000000000)
   base.text_middle_point: (4.000000000, 3.000000000, 8.500000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1553,7 +1553,7 @@
 == dim_ordinate / scale
   base.definition_point: (-3.000000000, 4.500000000, 0.000000000)
   base.text_middle_point: (7.000000000, 28.250000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1579,7 +1579,7 @@
 == dim_ordinate / affine_tilted
   base.definition_point: (100.000000000, -50.000000000, 25.000000000)
   base.text_middle_point: (100.000000000, -46.000000000, 34.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1592,7 +1592,7 @@
 == dim_ordinate / mirror_offset
   base.definition_point: (3.230769231, -2.153846154, 0.000000000)
   base.text_middle_point: (10.461538462, 5.192307692, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1605,7 +1605,7 @@
 == dim_ordinate / mirror_tilted
   base.definition_point: (0.000000000, -100.000000000, 50.000000000)
   base.text_middle_point: (4.000000000, -105.700000000, 57.600000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: -3.141592654
@@ -1618,7 +1618,7 @@
 == dim_ordinate / place_entity_tilted
   base.definition_point: (100.000000000, -50.000000000, 25.000000000)
   base.text_middle_point: (100.000000000, -46.000000000, 34.500000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1659,12 +1659,12 @@
 == dim_arc_length / rotate_z
   base.definition_point: (4.869653429, 4.305010956, 0.000000000)
   base.text_middle_point: (4.947861372, 4.722004382, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   definition_point: (4.869653429, 4.305010956, 0.000000000)
   first_extension_point: (7.258569894, 1.698657540, 0.000000000)
   second_extension_point: (1.698657540, 2.741430106, 0.000000000)
@@ -1673,7 +1673,7 @@
 == dim_arc_length / rotate_x
   base.definition_point: (4.500000000, 3.000000000, 3.500000000)
   base.text_middle_point: (4.800000000, 3.000000000, 3.800000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1687,7 +1687,7 @@
 == dim_arc_length / scale
   base.definition_point: (8.250000000, 15.750000000, 0.000000000)
   base.text_middle_point: (9.000000000, 16.500000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1706,7 +1706,7 @@
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   definition_point: (0.900000000, 6.300000000, 0.000000000)
   first_extension_point: (-2.200000000, 4.600000000, 0.000000000)
   second_extension_point: (3.400000000, 3.800000000, 0.000000000)
@@ -1715,7 +1715,7 @@
 == dim_arc_length / affine_tilted
   base.definition_point: (100.000000000, -45.500000000, 29.500000000)
   base.text_middle_point: (100.000000000, -45.200000000, 29.800000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1729,12 +1729,12 @@
 == dim_arc_length / mirror_offset
   base.definition_point: (5.653846154, 3.730769231, 0.000000000)
   base.text_middle_point: (5.815384615, 4.123076923, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   definition_point: (5.653846154, 3.730769231, 0.000000000)
   first_extension_point: (2.230769231, 2.846153846, 0.000000000)
   second_extension_point: (7.461538462, 0.692307692, 0.000000000)
@@ -1743,12 +1743,12 @@
 == dim_arc_length / mirror_tilted
   base.definition_point: (4.500000000, -102.700000000, 53.600000000)
   base.text_middle_point: (4.800000000, -102.880000000, 53.840000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   definition_point: (4.500000000, -102.700000000, 53.600000000)
   first_extension_point: (5.000000000, -100.600000000, 50.800000000)
   second_extension_point: (1.000000000, -103.000000000, 54.000000000)
@@ -1757,7 +1757,7 @@
 == dim_arc_length / place_entity_tilted
   base.definition_point: (100.000000000, -45.500000000, 29.500000000)
   base.text_middle_point: (100.000000000, -45.200000000, 29.800000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1799,12 +1799,12 @@
 == dim_angular2ln / rotate_z
   base.definition_point: (1.698657540, 2.741430106, 0.000000000)
   base.text_middle_point: (4.530752345, 2.498039441, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   dimension_arc: (4.478613717, 2.220043823, 0.000000000)
   first_point: (3.696534292, -1.949890442, 0.000000000)
   second_point: (7.258569894, 1.698657540, 0.000000000)
@@ -1813,7 +1813,7 @@
 == dim_angular2ln / rotate_x
   base.definition_point: (1.000000000, 3.000000000, 4.000000000)
   base.text_middle_point: (3.200000000, 3.000000000, 2.200000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
@@ -1827,7 +1827,7 @@
 == dim_angular2ln / scale
   base.definition_point: (-0.500000000, 17.000000000, 0.000000000)
   base.text_middle_point: (5.000000000, 12.500000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
@@ -1846,7 +1846,7 @@
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   dimension_arc: (0.600000000, 4.200000000, 0.000000000)
   first_point: (0.000000000, 0.000000000, 0.000000000)
   second_point: (-2.200000000, 4.600000000, 0.000000000)
@@ -1855,7 +1855,7 @@
 == dim_angular2ln / affine_tilted
   base.definition_point: (100.000000000, -49.000000000, 30.000000000)
   base.text_middle_point: (100.000000000, -46.800000000, 28.200000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
@@ -1869,12 +1869,12 @@
 == dim_angular2ln / mirror_offset
   base.definition_point: (7.461538462, 0.692307692, 0.000000000)
   base.text_middle_point: (4.953846154, 2.030769231, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   dimension_arc: (4.846153846, 1.769230769, 0.000000000)
   first_point: (3.230769231, -2.153846154, 0.000000000)
   second_point: (2.230769231, 2.846153846, 0.000000000)
@@ -1883,12 +1883,12 @@
 == dim_angular2ln / mirror_tilted
   base.definition_point: (1.000000000, -103.000000000, 54.000000000)
   base.text_middle_point: (3.200000000, -101.920000000, 52.560000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   dimension_arc: (3.000000000, -101.800000000, 52.400000000)
   first_point: (0.000000000, -100.000000000, 50.000000000)
   second_point: (5.000000000, -100.600000000, 50.800000000)
@@ -1897,7 +1897,7 @@
 == dim_angular2ln / place_entity_tilted
   base.definition_point: (100.000000000, -49.000000000, 30.000000000)
   base.text_middle_point: (100.000000000, -46.800000000, 28.200000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.350000000
   base.horizontal_direction: 0.000000000
@@ -1939,12 +1939,12 @@
 == dim_jogged_radius / rotate_z
   base.definition_point: (3.696534292, -1.949890442, 0.000000000)
   base.text_middle_point: (8.952497314, -0.777349304, 0.000000000)
-  base.insertion_point: (3.696534292, -1.949890442, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 0.600000000
+  base.insertion_rotation: 0.000000000
   definition_point: (3.696534292, -1.949890442, 0.000000000)
   chord_point: (11.949890442, 3.696534292, 0.000000000)
   override_center: (10.385731592, -4.643334237, 0.000000000)
@@ -1953,7 +1953,7 @@
 == dim_jogged_radius / rotate_x
   base.definition_point: (0.000000000, 3.000000000, -1.000000000)
   base.text_middle_point: (5.000000000, 3.000000000, -3.000000000)
-  base.insertion_point: (0.000000000, -1.000000000, -3.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, -1.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1967,7 +1967,7 @@
 == dim_jogged_radius / scale
   base.definition_point: (-3.000000000, 4.500000000, 0.000000000)
   base.text_middle_point: (9.500000000, -0.500000000, 0.000000000)
-  base.insertion_point: (-3.000000000, 4.500000000, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -1986,7 +1986,7 @@
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 2.214297436
+  base.insertion_rotation: 0.000000000
   definition_point: (0.000000000, 0.000000000, 0.000000000)
   chord_point: (-6.000000000, 8.000000000, 0.000000000)
   override_center: (-7.200000000, -0.400000000, 0.000000000)
@@ -1995,7 +1995,7 @@
 == dim_jogged_radius / affine_tilted
   base.definition_point: (100.000000000, -50.000000000, 25.000000000)
   base.text_middle_point: (100.000000000, -45.000000000, 23.000000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
@@ -2009,12 +2009,12 @@
 == dim_jogged_radius / mirror_offset
   base.definition_point: (3.230769231, -2.153846154, 0.000000000)
   base.text_middle_point: (-0.538461538, 1.692307692, 0.000000000)
-  base.insertion_point: (3.230769231, -2.153846154, 0.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.000000000, 1.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 1.965587446
+  base.insertion_rotation: 0.000000000
   definition_point: (3.230769231, -2.153846154, 0.000000000)
   chord_point: (-0.615384615, 7.076923077, 0.000000000)
   override_center: (-3.846153846, -0.769230769, 0.000000000)
@@ -2023,12 +2023,12 @@
 == dim_jogged_radius / mirror_tilted
   base.definition_point: (0.000000000, -100.000000000, 50.000000000)
   base.text_middle_point: (5.000000000, -98.800000000, 48.400000000)
-  base.insertion_point: (0.000000000, 100.000000000, -50.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (0.000000000, 0.800000000, 0.600000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000
   base.insertion_scale: (1.000000000, 1.000000000, 1.000000000)
-  base.insertion_rotation: 3.141592654
+  base.insertion_rotation: 0.000000000
   definition_point: (0.000000000, -100.000000000, 50.000000000)
   chord_point: (10.000000000, -100.000000000, 50.000000000)
   override_center: (4.000000000, -96.400000000, 45.200000000)
@@ -2037,7 +2037,7 @@
 == dim_jogged_radius / place_entity_tilted
   base.definition_point: (100.000000000, -50.000000000, 25.000000000)
   base.text_middle_point: (100.000000000, -45.000000000, 23.000000000)
-  base.insertion_point: (-50.000000000, 25.000000000, 100.000000000)
+  base.insertion_point: (0.000000000, 0.000000000, 0.000000000)
   base.normal: (1.000000000, 0.000000000, 0.000000000)
   base.text_rotation: 0.000000000
   base.horizontal_direction: 0.000000000

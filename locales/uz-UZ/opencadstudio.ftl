@@ -7312,6 +7312,7 @@ ui =
     .show-annotation-objects = Annotatsiya obyektlarini körsatiş
     .show-lineweight = Çiziq qalinligini körsatiş
     .smooth-lines = Chiziqlarni silliqlash
+    .show-lineweights-in-every-drawing = Chiziq qalinligini barcha chizmalarda ko‘rsatish
     .show-lineweight-lwdisplay =
         Çiziq qalinligini körsatiş
         LWDISPLAY

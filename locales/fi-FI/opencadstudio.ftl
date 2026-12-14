@@ -7308,6 +7308,7 @@ ui =
     .show-annotation-objects = Näytä huomautusobjektit
     .show-lineweight = Näytä linjan paksuus
     .smooth-lines = Viivojen pehmennys
+    .show-lineweights-in-every-drawing = Näytä viivanpaksuudet kaikissa piirustuksissa
     .show-lineweight-lwdisplay =
         Näytä linjan paksuus
         LWDISPLAY

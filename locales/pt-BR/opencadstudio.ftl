@@ -7311,6 +7311,7 @@ ui =
     .show-annotation-objects = Mostrar objetos de anotação
     .show-lineweight = Mostrar espessura de linha
     .smooth-lines = Suavizar linhas
+    .show-lineweights-in-every-drawing = Mostrar espessuras de linha em todos os desenhos
     .show-lineweight-lwdisplay =
         Mostrar espessura de linha
         LWDISPLAY

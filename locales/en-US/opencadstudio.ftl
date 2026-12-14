@@ -7312,6 +7312,7 @@ ui =
     .show-annotation-objects = Show Annotation Objects
     .show-lineweight = Show Lineweight
     .smooth-lines = Smooth lines
+    .show-lineweights-in-every-drawing = Show lineweights in every drawing
     .show-lineweight-lwdisplay =
         Show Lineweight
         LWDISPLAY

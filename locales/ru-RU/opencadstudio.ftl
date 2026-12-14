@@ -7313,6 +7313,7 @@ ui =
     .show-annotation-objects = Показывать объекты аннотаций
     .show-lineweight = Показать линейный вес
     .smooth-lines = Сглаживание линий
+    .show-lineweights-in-every-drawing = Показывать веса линий во всех чертежах
     .show-lineweight-lwdisplay =
         Показывать толщину линий
         LWDISPLAY

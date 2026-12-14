@@ -607,6 +607,10 @@ pub struct UserSettings {
     /// LINESMOOTHING: lines drawn with soft edges; off draws them with sharp
     /// pixels, a thin line exactly one pixel wide.
     pub line_smoothing: bool,
+    /// Show lineweights in every drawing, whatever its own `$LWDISPLAY`
+    /// says. Off leaves it to each drawing (#4932).
+    #[serde(default)]
+    pub lineweights_always: bool,
     /// Isometric drafting changes the grid and crosshair to the active axis
     /// pair. Session-only: a persisted On turned every drawing's crosshair
     /// into the isoplane pair (one vertical, one diagonal line) on every
@@ -1200,6 +1204,7 @@ impl Default for UserSettings {
             command_text_color: None,
             lineweight_display_scale: 100,
             line_smoothing: true,
+            lineweights_always: false,
             isometric_drafting: false,
             iso_plane: IsoPlane::Left,
             snap_angle_deg: 0.0,

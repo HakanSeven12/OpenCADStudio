@@ -7310,6 +7310,7 @@ ui =
     .show-annotation-objects = Pokaż obiekty adnotacji
     .show-lineweight = Pokaż szerokość linii
     .smooth-lines = Wygładzanie linii
+    .show-lineweights-in-every-drawing = Pokazuj szerokości linii we wszystkich rysunkach
     .show-lineweight-lwdisplay =
         Pokaż szerokość linii
         LWDISPLAY

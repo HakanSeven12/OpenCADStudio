@@ -7314,6 +7314,7 @@ ui =
     .show-annotation-objects = Zobrazit poznámkové objekty
     .show-lineweight = Zobrazit tloušťku čáry
     .smooth-lines = Vyhlazování čar
+    .show-lineweights-in-every-drawing = Zobrazit tloušťky čar ve všech výkresech
     .show-lineweight-lwdisplay =
         Zobrazit tloušťku čáry
         LWDISPLAY

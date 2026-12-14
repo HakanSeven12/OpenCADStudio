@@ -7309,6 +7309,7 @@ ui =
     .show-annotation-objects = Annotatieobjecten tonen
     .show-lineweight = Lijndiktes tonen
     .smooth-lines = Lijnen vloeiend weergeven
+    .show-lineweights-in-every-drawing = Lijndiktes in elke tekening tonen
     .show-lineweight-lwdisplay =
         Lijndikte weergeven
         LWDISPLAY

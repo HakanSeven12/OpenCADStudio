@@ -7306,6 +7306,7 @@ ui =
     .show-annotation-objects = 顯示註解物件
     .show-lineweight = 顯示線寬
     .smooth-lines = 線條平滑
+    .show-lineweights-in-every-drawing = 在所有圖面中顯示線寬
     .show-lineweight-lwdisplay =
         顯示線寬
         LWDISPLAY

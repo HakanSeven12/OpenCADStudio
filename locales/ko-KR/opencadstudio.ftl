@@ -7310,6 +7310,7 @@ ui =
     .show-annotation-objects = 주석 객체 표시
     .show-lineweight = 선가중치 표시
     .smooth-lines = 선 부드럽게 표시
+    .show-lineweights-in-every-drawing = 모든 도면에서 선 가중치 표시
     .show-lineweight-lwdisplay =
         선가중치 표시
         LWDISPLAY

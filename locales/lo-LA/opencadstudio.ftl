@@ -7312,6 +7312,7 @@ ui =
     .show-annotation-objects = ສະແດງວັດຖຸຄຳອະທິບາຍ
     .show-lineweight = ສະແດງຄວາມໜາເສັ້ນ
     .smooth-lines = ເຮັດໃຫ້ເສັ້ນລຽບ
+    .show-lineweights-in-every-drawing = ສະແດງຄວາມໜາເສັ້ນໃນທຸກແບບແຕ້ມ
     .show-lineweight-lwdisplay =
         ສະແດງຄວາມໜາເສັ້ນ
         LWDISPLAY

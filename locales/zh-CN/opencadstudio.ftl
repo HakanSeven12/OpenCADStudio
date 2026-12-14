@@ -7283,6 +7283,7 @@ ui =
     .show-annotation-objects = 显示注释对象
     .show-lineweight = 显示线宽
     .smooth-lines = 线条平滑
+    .show-lineweights-in-every-drawing = 在所有图形中显示线宽
     .show-lineweight-lwdisplay =
         显示线宽
         LWDISPLAY

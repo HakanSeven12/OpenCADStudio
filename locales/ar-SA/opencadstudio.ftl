@@ -7327,6 +7327,7 @@ ui =
     .show-annotation-objects = إظهار كائنات التعليق التوضيحي
     .show-lineweight = إظهار سمك الخط
     .smooth-lines = تنعيم الخطوط
+    .show-lineweights-in-every-drawing = إظهار سماكات الخطوط في كل الرسومات
     .show-lineweight-lwdisplay =
         إظهار سمك الخط
         LWDISPLAY

@@ -7311,6 +7311,7 @@ ui =
     .show-annotation-objects = Εμφάνιση αντικειμένων επισημείωσης
     .show-lineweight = Εμφάνιση πάχους γραμμής
     .smooth-lines = Εξομάλυνση γραμμών
+    .show-lineweights-in-every-drawing = Εμφάνιση πάχους γραμμών σε κάθε σχέδιο
     .show-lineweight-lwdisplay =
         Εμφάνιση πάχους γραμμής
         LWDISPLAY

@@ -39,7 +39,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            self.tabs[i].scene.session.document.header.lineweight_display,
+            self.tabs[i].scene.lineweights_shown(),
             crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             &self.tabs[i].scene.draw_depth_map(),
         )

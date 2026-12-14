@@ -7309,6 +7309,7 @@ ui =
     .show-annotation-objects = Beschriftungsobjekte anzeigen
     .show-lineweight = Liniengewicht anzeigen
     .smooth-lines = Linien glätten
+    .show-lineweights-in-every-drawing = Linienstärken in allen Zeichnungen anzeigen
     .show-lineweight-lwdisplay =
         Linienstärken anzeigen
         LWDISPLAY

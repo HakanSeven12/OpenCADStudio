@@ -367,6 +367,7 @@ pub fn view_window<'a>(
     lineweight_display_scale: i32,
     lineweight_display: bool,
     line_smoothing: bool,
+    lineweights_always: bool,
     model_space: &'a crate::ui::prefs::ModelSpaceThemeConfig,
     model_bg_input: &'a str,
     paper_bg_input: &'a str,
@@ -956,6 +957,11 @@ pub fn view_window<'a>(
                             .on_toggle(|_| Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay)),
                     )
                     .var("LWDISPLAY"),
+                    Setting::new(
+                        crate::t!("Show lineweights in every drawing"),
+                        switch(lineweights_always)
+                            .on_toggle(|on| Message::Options(OptionsMsg::LineweightsAlwaysChanged(on))),
+                    ),
                     Setting::new(
                         crate::t!("Smooth lines"),
                         switch(line_smoothing).on_toggle(|on| Message::Options(OptionsMsg::LineSmoothingChanged(on))),
@@ -2655,6 +2661,7 @@ pub enum OptionsMsg {
     LineweightDisplayScaleChanged(i32),
     /// Set LINESMOOTHING from Options.
     LineSmoothingChanged(bool),
+    LineweightsAlwaysChanged(bool),
     /// Edit the optional crosshair RGB value; blank restores automatic contrast.
     CrosshairColorChanged(String),
     CommandTextColorChanged(String),

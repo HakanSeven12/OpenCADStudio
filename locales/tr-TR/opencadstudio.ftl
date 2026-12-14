@@ -7232,6 +7232,7 @@ ui =
     .show-annotation-objects = Açıklama Nesnelerini Göster
     .show-lineweight = Çizgi Kalınlığını Göster
     .smooth-lines = Çizgileri yumuşat
+    .show-lineweights-in-every-drawing = Çizgi kalınlıklarını her çizimde göster
     .show-lineweight-lwdisplay = Çizgi Kalınlığını Göster
             LWDISPLAY
     .show-transparency = Saydamlığı Göster

@@ -7295,6 +7295,7 @@ ui =
     .show-annotation-objects = एनोटेशन ऑब्जेक्ट दिखाएँ
     .show-lineweight = लाइनवेट
     .smooth-lines = रेखाएँ चिकनी करें
+    .show-lineweights-in-every-drawing = हर ड्रॉइंग में रेखा-मोटाई दिखाएँ
     .show-lineweight-lwdisplay =
         लाइनवेट
         LWDISPLAY

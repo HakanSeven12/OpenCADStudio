@@ -7318,6 +7318,7 @@ ui =
     .show-annotation-objects = Hiển thị đối tượng chú thích
     .show-lineweight = Hiển thị độ dày nét
     .smooth-lines = Làm mịn đường nét
+    .show-lineweights-in-every-drawing = Hiển thị độ dày nét trong mọi bản vẽ
     .show-lineweight-lwdisplay =
         Hiển thị độ dày nét
         LWDISPLAY

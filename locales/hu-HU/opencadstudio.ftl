@@ -7349,6 +7349,7 @@ ui =
     .show-annotation-objects = Feliratozási objektumok megjelenítése
     .show-lineweight = Vonalvastagság mutatása
     .smooth-lines = Vonalsimítás
+    .show-lineweights-in-every-drawing = Vonalvastagságok megjelenítése minden rajzban
     .show-lineweight-lwdisplay =
         Vonalvastagság megjelenítése
         LWDISPLAY

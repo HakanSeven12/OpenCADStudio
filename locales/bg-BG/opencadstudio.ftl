@@ -7311,6 +7311,7 @@ ui =
     .show-annotation-objects = Покажи анотационни обекти
     .show-lineweight = Покажи дебелина на линия
     .smooth-lines = Изглаждане на линиите
+    .show-lineweights-in-every-drawing = Показване на дебелините на линиите във всички чертежи
     .show-lineweight-lwdisplay =
         Покажи дебелина на линия
         LWDISPLAY

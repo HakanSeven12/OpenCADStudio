@@ -830,14 +830,20 @@ pub(crate) fn window_event_with_context(
                 return None;
             }
             // An input method (Bopomofo, Pinyin, ...) takes the key, so
-            // Ctrl+9 arrives without a logical key: name the chord from the
-            // key's place on the keyboard instead (#4321).
-            let shortcut = shortcut_key_name(&key, modifiers)
-                .or_else(|| {
-                    physical_glyph(&physical_key)
-                        .filter(|_| shortcut_modifier)
-                        .and_then(|glyph| shortcut_key_name(&glyph, modifiers))
-                })?;
+            // Ctrl+9 arrives without a logical key, or as the layout's own
+            // letter (Bopomofo's ㄞ on the 9 key): name the chord from the
+            // key's place on the keyboard instead (#4321, #4904).
+            let physical = || {
+                physical_glyph(&physical_key)
+                    .filter(|_| shortcut_modifier)
+                    .and_then(|glyph| shortcut_key_name(&glyph, modifiers))
+            };
+            let shortcut = match &key {
+                keyboard::Key::Character(value) if !value.is_ascii() => {
+                    physical().or_else(|| shortcut_key_name(&key, modifiers))
+                }
+                _ => shortcut_key_name(&key, modifiers).or_else(physical),
+            }?;
             if shortcut == "ESCAPE"
                 && status == Status::Captured
                 && crate::ui::dropdown_list::take_dropdown_escape_captured()

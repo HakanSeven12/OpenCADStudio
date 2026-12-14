@@ -285,3 +285,43 @@ fn stretch_ordinate_keeps_datum_fixed() {
     assert_eq!(d.base.text_middle_point.x, 15.);
     assert_eq!(d.base.actual_measurement, 15.);
 }
+
+#[test]
+fn stretch_angular_dimension_endpoints() {
+    use document::entities::{Dimension, DimensionAngular2Ln, DimensionAngular3Pt};
+    let vertex = Vector3::new(6., 13., 0.);
+    let x = Vector3::new(10., 13., 0.);
+    let y = Vector3::new(6., 16., 0.);
+    let mut d = DimensionAngular3Pt::new(vertex, x, y);
+    d.definition_point = Vector3::new(7., 14., 0.);
+    let EntityType::Dimension(d) = stretched(
+        EntityType::Dimension(Box::new(Dimension::Angular3Pt(d))),
+        &[0],
+    ) else {
+        panic!()
+    };
+    let Dimension::Angular3Pt(d) = *d else {
+        panic!()
+    };
+    assert_eq!(d.first_point.x, 15.);
+    assert_eq!(d.angle_vertex, vertex);
+    assert_eq!(d.second_point, y);
+    let mut d = DimensionAngular2Ln::new(vertex, x, y);
+    d.first_point = vertex;
+    d.second_point = x;
+    d.angle_vertex = vertex;
+    d.definition_point = y;
+    d.dimension_arc = Vector3::new(7., 14., 0.);
+    let EntityType::Dimension(d) = stretched(
+        EntityType::Dimension(Box::new(Dimension::Angular2Ln(d))),
+        &[1],
+    ) else {
+        panic!()
+    };
+    let Dimension::Angular2Ln(d) = *d else {
+        panic!()
+    };
+    assert_eq!(d.second_point.x, 15.);
+    assert_eq!(d.angle_vertex, vertex);
+    assert_eq!(d.definition_point, y);
+}

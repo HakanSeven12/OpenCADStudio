@@ -79,6 +79,14 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                     v(d.definition_point),
                     (v(d.second_point) - v(d.first_point)).normalize_or_zero(),
                 ),
+                Dimension::Angular3Pt(d) => return finite_points(vec![
+                    v(d.first_point), v(d.second_point), v(d.angle_vertex),
+                    v(d.definition_point), v(d.base.text_middle_point),
+                ]),
+                Dimension::Angular2Ln(d) => return finite_points(vec![
+                    v(d.first_point), v(d.second_point), v(d.angle_vertex), v(d.definition_point),
+                    v(d.dimension_arc), v(d.base.text_middle_point),
+                ]),
                 Dimension::Ordinate(d) => return finite_points(vec![
                     v(d.feature_location), v(d.leader_endpoint), v(d.definition_point),
                     v(d.base.text_middle_point),
@@ -856,6 +864,24 @@ pub fn apply(
                 ),
                 document::entities::Dimension::Aligned(d) => {
                     (&mut d.first_point, &mut d.second_point, &mut d.definition_point, None)
+                }
+                Dimension::Angular3Pt(d) => {
+                    move_points(&mut [
+                        &mut d.first_point, &mut d.second_point, &mut d.angle_vertex,
+                        &mut d.definition_point, &mut d.base.text_middle_point,
+                    ], &binding.indexes, delta);
+                    d.base.definition_point = d.definition_point;
+                    d.base.actual_measurement = d.measurement_radians();
+                    return Ok(());
+                }
+                Dimension::Angular2Ln(d) => {
+                    move_points(&mut [
+                        &mut d.first_point, &mut d.second_point, &mut d.angle_vertex,
+                        &mut d.definition_point, &mut d.dimension_arc, &mut d.base.text_middle_point,
+                    ], &binding.indexes, delta);
+                    d.base.definition_point = d.definition_point;
+                    d.base.actual_measurement = d.measurement_radians();
+                    return Ok(());
                 }
                 Dimension::Ordinate(d) => {
                     move_points(&mut [

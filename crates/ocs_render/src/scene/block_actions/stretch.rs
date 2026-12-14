@@ -79,6 +79,12 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                     v(d.definition_point),
                     (v(d.second_point) - v(d.first_point)).normalize_or_zero(),
                 ),
+                Dimension::Radius(d) => return finite_points(vec![
+                    v(d.angle_vertex), v(d.definition_point), v(d.base.text_middle_point),
+                ]),
+                Dimension::Diameter(d) => return finite_points(vec![
+                    v(d.angle_vertex), v(d.definition_point), v(d.base.text_middle_point),
+                ]),
                 Dimension::Angular3Pt(d) => return finite_points(vec![
                     v(d.first_point), v(d.second_point), v(d.angle_vertex),
                     v(d.definition_point), v(d.base.text_middle_point),
@@ -864,6 +870,42 @@ pub fn apply(
                 ),
                 document::entities::Dimension::Aligned(d) => {
                     (&mut d.first_point, &mut d.second_point, &mut d.definition_point, None)
+                }
+                Dimension::Radius(r) => {
+                    let center = v(r.angle_vertex);
+                    let rim = v(r.definition_point);
+                    let next = if moves(0) { center + delta } else { center };
+                    let tip = if moves(1) { rim + delta } else { rim };
+                    let direction = (tip - next).try_normalize()
+                        .ok_or("The Stretch displacement collapses the radial dimension.")?;
+                    r.angle_vertex = native(next);
+                    r.definition_point = native(next + direction * center.distance(rim));
+                    r.base.definition_point = r.definition_point;
+                    if moves(2) || (moves(0) && moves(1)) {
+                        r.base.text_middle_point = r.base.text_middle_point + native(delta);
+                    }
+                    r.base.actual_measurement = r.measurement();
+                    return Ok(());
+                }
+                Dimension::Diameter(r) => {
+                    if moves(0) && moves(1) {
+                        r.angle_vertex = r.angle_vertex + native(delta);
+                        r.definition_point = r.definition_point + native(delta);
+                    } else if moves(0) || moves(1) {
+                        let center = v(r.center());
+                        let radial = v(r.angle_vertex) - center;
+                        let target = if moves(0) { radial + delta } else { radial - delta };
+                        let axis = target.try_normalize()
+                            .ok_or("The Stretch displacement collapses the diameter dimension.")?;
+                        r.angle_vertex = native(center + axis * radial.length());
+                        r.definition_point = native(center - axis * radial.length());
+                    }
+                    r.base.definition_point = r.definition_point;
+                    if moves(2) || (moves(0) && moves(1)) {
+                        r.base.text_middle_point = r.base.text_middle_point + native(delta);
+                    }
+                    r.base.actual_measurement = r.measurement();
+                    return Ok(());
                 }
                 Dimension::Angular3Pt(d) => {
                     move_points(&mut [

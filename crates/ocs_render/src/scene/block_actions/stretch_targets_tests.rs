@@ -325,3 +325,23 @@ fn stretch_angular_dimension_endpoints() {
     assert_eq!(d.angle_vertex, vertex);
     assert_eq!(d.definition_point, y);
 }
+
+#[test]
+fn stretch_radial_dimensions_preserves_measurement() {
+    use document::entities::{Dimension, DimensionDiameter, DimensionRadius};
+    let center = Vector3::new(10., 3., 0.);
+    let rim = Vector3::new(11., 3., 0.);
+    let mut r = DimensionRadius::new(center, rim);
+    r.base.text_middle_point = Vector3::new(11.9, 3., 0.);
+    let mut d = DimensionDiameter::new(Vector3::new(9., 3., 0.), rim);
+    d.base.text_middle_point = Vector3::new(8.1, 3., 0.);
+    for (dim, value) in [(Dimension::Radius(r), 1.), (Dimension::Diameter(d), 2.)] {
+        let EntityType::Dimension(result) =
+            stretched(EntityType::Dimension(Box::new(dim)), &[0, 1, 2])
+        else {
+            panic!()
+        };
+        assert_eq!(result.stored_measurement(), value);
+        assert_eq!(result.base().definition_point.x, 16.);
+    }
+}

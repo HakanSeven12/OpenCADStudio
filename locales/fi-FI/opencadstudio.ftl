@@ -5761,6 +5761,7 @@ view =
     .downloading-update = Ladataan versiota { $version }...
     .update-installed = Versio { $version } on asennettu. Käynnistä Open CAD Studio uudelleen käyttääksesi sitä.
     .update-installer-started = Version { $version } asennusohjelma on auki. Sulje Open CAD Studio, kun se pyytää.
+    .update-plugins-need-update = Nämä lisäosat tarvitsevat oman päivityksen latautuakseen versiossa { $version }: { $names }
     .update-failed = Päivitystä ei voitu asentaa: { $error }
     .web-always-latest = Verkkosovellus käyttää aina uusinta julkaisua.
     .pan-drag-with-the-left-mouse-button-press-esc =PAN: vedä hiiren vasemmalla painikkeella. Poistu painamalla Esc.

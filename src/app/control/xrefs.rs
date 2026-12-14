@@ -287,6 +287,116 @@ impl OpenCADStudio {
         error
     }
 
+    /// The IFC elements each IFC reference draws (#4839): per element its
+    /// GlobalId, IFC type, the number of plan lines it gives and their box
+    /// in drawing coordinates, for every placement of the reference.
+    /// `reference` (a block name) and `types` (IFC type names) narrow it.
+    pub(crate) fn control_ifc_elements(&mut self, req: &Value) -> Value {
+        let document = &self.tabs[self.active_tab].scene.session.document;
+        let wanted = req["reference"].as_str();
+        let types: Option<Vec<String>> = req["types"]
+            .as_array()
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase).collect());
+        let views = crate::io::xref::ifc_slice::views(document);
+        let mut references = Vec::new();
+        for block in document.block_records.iter() {
+            if !(block.flags.is_xref || block.flags.is_xref_overlay)
+                || !crate::io::xref::ifc_slice::is_ifc(Path::new(&block.xref_path))
+                || wanted.is_some_and(|name| !name.eq_ignore_ascii_case(&block.name))
+            {
+                continue;
+            }
+            // GlobalId → (type, step id, line count, box in block coordinates).
+            let mut elements: std::collections::BTreeMap<String, (String, u32, usize, [f64; 6])> =
+                Default::default();
+            for entity in document.entities() {
+                let common = entity.common();
+                if common.owner_handle != block.handle {
+                    continue;
+                }
+                let Some(source) = crate::ifc_plan::source::read(common) else {
+                    continue;
+                };
+                let points: Vec<[f64; 3]> = match entity {
+                    document::EntityType::Line(line) => vec![
+                        [line.start.x, line.start.y, line.start.z],
+                        [line.end.x, line.end.y, line.end.z],
+                    ],
+                    _ => Vec::new(),
+                };
+                for element in source.elements {
+                    if types.as_ref().is_some_and(|types| {
+                        !types.iter().any(|t| t.eq_ignore_ascii_case(element.ifc_type))
+                    }) {
+                        continue;
+                    }
+                    let entry = elements.entry(element.global_id.to_string()).or_insert((
+                        element.ifc_type.to_string(),
+                        element.step_id,
+                        0,
+                        [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN],
+                    ));
+                    entry.2 += 1;
+                    for p in &points {
+                        for axis in 0..3 {
+                            entry.3[axis] = entry.3[axis].min(p[axis]);
+                            entry.3[axis + 3] = entry.3[axis + 3].max(p[axis]);
+                        }
+                    }
+                }
+            }
+            let placements: Vec<&document::entities::Insert> = document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::Insert(insert)
+                        if insert.block_name.eq_ignore_ascii_case(&block.name) =>
+                    {
+                        Some(insert)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let elements: Vec<Value> = elements
+                .into_iter()
+                .map(|(global_id, (ifc_type, step_id, lines, b))| {
+                    let boxes: Vec<Value> = placements
+                        .iter()
+                        .filter(|_| b[0] <= b[3])
+                        .map(|insert| {
+                            let transform = crate::entities::block_ref::insert_transform(document, insert);
+                            let mut lo = [f64::MAX; 3];
+                            let mut hi = [f64::MIN; 3];
+                            for corner in 0..8 {
+                                let p = transform.apply(document::types::Vector3::new(
+                                    b[if corner & 1 == 0 { 0 } else { 3 }],
+                                    b[if corner & 2 == 0 { 1 } else { 4 }],
+                                    b[if corner & 4 == 0 { 2 } else { 5 }],
+                                ));
+                                for (axis, v) in [p.x, p.y, p.z].into_iter().enumerate() {
+                                    lo[axis] = lo[axis].min(v);
+                                    hi[axis] = hi[axis].max(v);
+                                }
+                            }
+                            json!({"insert": format!("{:X}", insert.common.handle.value()), "min": lo, "max": hi})
+                        })
+                        .collect();
+                    json!({"global_id": global_id, "type": ifc_type, "step_id": step_id, "lines": lines, "bounds": boxes})
+                })
+                .collect();
+            let view = views.get(&block.handle);
+            references.push(json!({
+                "reference": block.name,
+                "path": block.xref_path,
+                "storey": view.map(|v| v.storey()),
+                "cut_height": view.map(|v| v.cut()),
+                "projection_depth": view.map(|v| v.depth()),
+                "count": elements.len(),
+                "elements": elements,
+            }));
+        }
+        json!({"ok": true, "references": references})
+    }
+
     /// Fresh unified reference read. The scan refreshes the legacy state report
     /// but never opens document history or marks the drawing dirty.
     pub(crate) fn control_xrefs(&mut self, req: &Value) -> Value {

@@ -2276,30 +2276,26 @@ impl OpenCADStudio {
         kw: &str,
     ) -> Option<Vec<Handle>> {
         // The selectable objects of the current space: those drawn with wires,
-        // and fills (hatches have no wire of their own).
+        // and fills (hatches have no wire of their own). On a layout the wires
+        // include the model seen through its viewports, which is not on the
+        // sheet, so every object is checked for its owner.
         let space_objects = || -> Vec<Handle> {
             let scene = &self.tabs[i].scene;
             let space = scene.interaction_block_handle();
-            let mut handles: Vec<Handle> = scene
+            let in_space = |h: &Handle| {
+                scene.session.document.get_entity(*h).is_some_and(|e| {
+                    let owner = e.common().owner_handle;
+                    owner == space || owner.is_null()
+                })
+            };
+            let mut seen = std::collections::HashSet::new();
+            scene
                 .entity_wires()
                 .iter()
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
-                .collect();
-            let fills: Vec<Handle> = scene
-                .models
-                .hatches
-                .keys()
-                .copied()
-                .filter(|h| {
-                    !handles.contains(h)
-                        && scene.session.document.get_entity(*h).is_some_and(|e| {
-                            let owner = e.common().owner_handle;
-                            owner == space || owner.is_null()
-                        })
-                })
-                .collect();
-            handles.extend(fills);
-            handles
+                .chain(scene.models.hatches.keys().copied())
+                .filter(|h| seen.insert(*h) && in_space(h))
+                .collect()
         };
         match kw.trim().trim_start_matches('_').to_ascii_uppercase().as_str() {
             // Every selectable object of the current space.

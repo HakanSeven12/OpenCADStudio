@@ -224,6 +224,19 @@ impl HostApi for HostSession<'_> {
     fn xrefs(&mut self) -> Result<Vec<ocs_plugin_api::host::XrefInfo>, String> {
         Ok(self.xrefs())
     }
+    fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
+        use crate::output::plot_device::{cached_printer_capabilities, PlotDevice};
+        // The sheets a printer reported when the plot dialog asked it; the
+        // catalogue otherwise, as the plot dialog lists them.
+        let printer_sheets = match PlotDevice::from_stored_name(device).0 {
+            PlotDevice::Printer(name) => cached_printer_capabilities(&name)
+                .map(|caps| caps.media.iter().map(|m| m.paper.canonical.to_string()).collect()),
+            _ => None,
+        };
+        Ok(printer_sheets.unwrap_or_else(|| {
+            crate::io::paper_catalog::catalog().iter().map(|p| p.canonical.to_string()).collect()
+        }))
+    }
     /// The op requests ride the authenticated twin of `op_invoke`: the
     /// registry dispatch gets the calling plugin's id (the transport's,
     /// never wire-carried) together with the tab session, so the write op

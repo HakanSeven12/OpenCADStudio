@@ -151,7 +151,7 @@ pub(crate) fn is_plot_property(prop: &str) -> bool {
 }
 
 pub(crate) fn is_plot_method(method: &str) -> bool {
-    matches!(method, "GETPAPERSIZE" | "GETPAPERMARGINS")
+    matches!(method, "GETPAPERSIZE" | "GETPAPERMARGINS" | "GETCANONICALMEDIANAMES")
 }
 
 /// The PLOTSETTINGS groups of a LAYOUT object: those before its `AcDbLayout` part.
@@ -247,7 +247,9 @@ pub(crate) fn put_plot_property(
 }
 
 /// `(vla-GetPaperSize layout 'width 'height)` and
-/// `(vla-GetPaperMargins layout 'lowerleft 'upperright)`, in millimetres.
+/// `(vla-GetPaperMargins layout 'lowerleft 'upperright)`, in millimetres;
+/// `(vla-GetCanonicalMediaNames layout)`, the paper sizes of the layout's
+/// plot device as an array of strings.
 pub(crate) fn plot_method(
     br: &dyn CadBridge,
     layout: &str,
@@ -255,6 +257,14 @@ pub(crate) fn plot_method(
     extra: &[Value],
     env_rc: &mut Rc<RefCell<Env>>,
 ) -> Result<Value, LispError> {
+    if method == "GETCANONICALMEDIANAMES" {
+        count(extra, 0, "0")?;
+        let groups = plot_settings(br, layout)?;
+        let device = crate::activex::dxf_str(&groups, 2).unwrap_or("");
+        let names = br.plot_media_names(device).map_err(LispError::Cad)?;
+        // 8: vlax-vbString.
+        return Ok(lisp_core::SafeArray::from_items(8, names.into_iter().map(Value::Str).collect()));
+    }
     count(extra, 2, "2 (output variables)")?;
     let groups = plot_settings(br, layout)?;
     let (first, second) = if method == "GETPAPERSIZE" {

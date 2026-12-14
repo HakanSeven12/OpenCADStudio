@@ -5757,6 +5757,7 @@ view =
     .downloading-update = { $version } versiyasi yuklab olinmoqda...
     .update-installed = { $version } versiyasi o‘rnatildi. Undan foydalanish uchun Open CAD Studio’ni qayta ishga tushiring.
     .update-installer-started = { $version } versiyasining o‘rnatuvchisi ochiq. U so‘raganda Open CAD Studio’ni yoping.
+    .update-plugins-need-update = Bu qo‘shimchalar { $version } versiyasida yuklanishi uchun o‘z yangilanishiga muhtoj bo‘ladi: { $names }
     .update-failed = Yangilanishni o‘rnatib bo‘lmadi: { $error }
     .web-always-latest = Veb-ilova har doim eng sönggi versiyada işlaydi.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: siçqonçaning çap tugmasi bilan suring. Çiqiş uçun Esc tugmasini bosing.

@@ -6,6 +6,10 @@ use iced::Task;
 use std::path::PathBuf;
 
 mod anno_scaling;
+mod clip_boundary;
+mod survey_label;
+mod topo_grid;
+mod legend;
 mod attdef;
 mod attout;
 mod attman;
@@ -702,6 +706,16 @@ impl OpenCADStudio {
         for family in inventory::iter::<AppTransparentFamily> {
             if let Some(task) = (family.dispatch)(self, cmd, i) {
                 return Some(task);
+            }
+        }
+        // What plugins are told ran, should it start and end before they
+        // look (#4659); an internal step is part of the command that sent it.
+        #[cfg(not(target_arch = "wasm32"))]
+        if !quoted {
+            let word = cmd.split([' ', ':']).next().unwrap_or(cmd).trim();
+            let name = word.trim_start_matches(['_', '.']).to_ascii_uppercase();
+            if command_names().binary_search(&name.as_str()).is_ok() {
+                self.plugins.dispatched_command = Some((self.tabs[i].id, name));
             }
         }
         let verb = cmd

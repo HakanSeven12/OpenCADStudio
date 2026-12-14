@@ -5760,6 +5760,7 @@ view =
     .downloading-update = Version { $version } wird heruntergeladen...
     .update-installed = Version { $version } ist installiert. Starten Sie Open CAD Studio neu, um sie zu verwenden.
     .update-installer-started = Das Installationsprogramm für Version { $version } ist geöffnet. Schließen Sie Open CAD Studio, wenn es danach fragt.
+    .update-plugins-need-update = Diese Add-ons brauchen ein eigenes Update, um in Version { $version } zu laden: { $names }
     .update-failed = Das Update konnte nicht installiert werden: { $error }
     .web-always-latest = Die Web-App läuft immer in der neuesten Version.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: Ziehen Sie mit der linken Maustaste. Drücken Sie Esc zum Ausstieg.

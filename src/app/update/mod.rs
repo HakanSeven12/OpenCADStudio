@@ -1457,19 +1457,6 @@ impl OpenCADStudio {
                 return task;
             }
         }
-        // A command's name is `&'static str`, so this runs on every message —
-        // a mouse move included — without allocating.
-        #[cfg(not(target_arch = "wasm32"))]
-        let active_command = |app: &Self| -> Option<(u64, Option<&'static str>)> {
-            app.tabs.get(app.active_tab).map(|tab| {
-                (
-                    tab.id,
-                    tab.active_cmd.as_ref().map(|command| command.name()),
-                )
-            })
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let command_before = active_command(self);
         // A coalesced pointer move may still be owed an answer, and
         // `last_move_pos` carries the cursor for whoever asks next: a bare
         // `ViewportLeftPress` (the overlay click-catchers, and the presses the
@@ -1483,17 +1470,7 @@ impl OpenCADStudio {
         let task = Task::batch([owed, self.update_inner(msg)]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let command_after = active_command(self);
-            if command_before != command_after {
-                if let Some((tab_id, command)) = command_after {
-                    crate::plugin::v4_support::publish_command_state_changed(
-                        tab_id,
-                        command.map(str::to_owned),
-                    );
-                }
-            }
-        }
+        self.publish_command_state();
         self.refresh_gpu_status();
         if self.palettes.graphic_attributes.tracks_selection() {
             let selected = self.tabs[self.active_tab].scene.selected_handles_in_order();
@@ -1760,6 +1737,51 @@ mod small_dialogs;
 mod styles;
 
 impl OpenCADStudio {
+    /// Tell plugins the active tab's command when it changed since they
+    /// were last told: after every message, and after a control request,
+    /// which a headless instance serves outside `update` (#4659). A
+    /// command's name is `&'static str`, so this runs on every message — a
+    /// mouse move included — without allocating.
+    ///
+    /// A command parked under a point modifier or a transparent command
+    /// (FROM, M2P, tracking, 'ZOOM) is still the one running, so DIM with a
+    /// FROM in it ends once (#4659). A command that started and ended
+    /// between two looks — a control request that runs a whole `LINE 0,0
+    /// 10,10` — is told as starting and then ending.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn publish_command_state(&mut self) {
+        let now = self.tabs.get(self.active_tab).map(|tab| {
+            (
+                tab.id,
+                tab.suspended_cmd
+                    .as_ref()
+                    .or(tab.active_cmd.as_ref())
+                    .map(|command| command.name()),
+            )
+        });
+        let ran = self.plugins.dispatched_command.take();
+        let publish = crate::plugin::v4_support::publish_command_state_changed;
+        if let (Some((tab_id, verb)), Some((now_tab, None))) = (ran, now) {
+            let idle_before = match self.plugins.published_command {
+                Some((tab, command)) => tab != tab_id || command.is_none(),
+                None => true,
+            };
+            if tab_id == now_tab && idle_before {
+                publish(tab_id, Some(verb));
+                publish(tab_id, None);
+                self.plugins.published_command = now;
+                return;
+            }
+        }
+        if now == self.plugins.published_command {
+            return;
+        }
+        self.plugins.published_command = now;
+        if let Some((tab_id, command)) = now {
+            publish(tab_id, command.map(str::to_owned));
+        }
+    }
+
     /// The colour the Select Color panel shows as "Current", and whether the
     /// selection it edits has mixed colours. A mixed selection starts from the
     /// colour of its most recently drawn object (the highest handle).

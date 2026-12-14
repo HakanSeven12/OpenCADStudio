@@ -29,7 +29,11 @@ Requirements for the linked repo:
 - `plugin.toml` declares an `api_version` compatible with the host (3 or
   newer). From API 4 on it must also carry the `rustc_version` and
   `acadrust_source` the library was built with; the host loads it only when
-  both match its own build.
+  both match its own build. From API 14 on it may carry the `wire_schema` of
+  the `ocs_plugin_api` it was built against (written to
+  `target/release/build/ocs_plugin_api-*/out/version_info.json`); a host of
+  another schema then shows it as Incompatible without starting it, and the
+  Plugin Manager does not offer such a release.
 
 The host reads the release matching the user's platform, checks the API
 version, and installs it into the user's plugins folder.

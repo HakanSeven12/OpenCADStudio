@@ -302,6 +302,7 @@ mod tests {
                 version: "next-release".to_string(),
                 body: String::new(),
                 asset_url: None,
+                plugin_wire_schema: None,
             },
         ))));
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));

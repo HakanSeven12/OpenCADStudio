@@ -5757,6 +5757,7 @@ view =
     .downloading-update = ກຳລັງດາວໂຫຼດເວີຊັນ { $version }...
     .update-installed = ຕິດຕັ້ງເວີຊັນ { $version } ແລ້ວ. ເປີດ Open CAD Studio ຄືນໃໝ່ເພື່ອໃຊ້ງານ.
     .update-installer-started = ຕົວຕິດຕັ້ງເວີຊັນ { $version } ເປີດຢູ່. ປິດ Open CAD Studio ເມື່ອມັນຂໍ.
+    .update-plugins-need-update = ສ່ວນເສີມເຫຼົ່ານີ້ຈະຕ້ອງອັບເດດຂອງຕົນເອງເພື່ອໂຫຼດໃນເວີຊັນ { $version }: { $names }
     .update-failed = ບໍ່ສາມາດຕິດຕັ້ງການອັບເດດໄດ້: { $error }
     .web-always-latest = ແອັບເວັບໃຊ້ເວີຊັນລ່າສຸດສະເໝີ.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: ລາກດ້ວຍປຸ່ມເມົາສ໌ຊ້າຍ. ກົດ Esc ເພື່ອອອກ.

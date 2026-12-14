@@ -346,6 +346,9 @@ impl HostApi for StepHost<'_> {
     fn xrefs(&mut self) -> Result<Vec<crate::host::XrefInfo>, String> {
         self.host.xrefs()
     }
+    fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
+        self.host.plot_media_names(device)
+    }
     fn table_operation(&mut self, operation: crate::host::TableOperation) -> Result<Handle, String> {
         self.host.table_operation(operation)
     }

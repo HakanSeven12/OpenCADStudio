@@ -5763,6 +5763,7 @@ view =
     .downloading-update = Đang tải phiên bản { $version }...
     .update-installed = Phiên bản { $version } đã được cài đặt. Khởi động lại Open CAD Studio để sử dụng.
     .update-installer-started = Trình cài đặt phiên bản { $version } đang mở. Hãy đóng Open CAD Studio khi được yêu cầu.
+    .update-plugins-need-update = Các tiện ích bổ sung này cần bản cập nhật riêng để tải trong phiên bản { $version }: { $names }
     .update-failed = Không thể cài đặt bản cập nhật: { $error }
     .web-always-latest = Ứng dụng web luôn chạy bản phát hành mới nhất.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: kéo bằng chuột trái. Nhấn Esc để thoát.

@@ -106,6 +106,7 @@ struct VIn  {
     @location(2) translation_low: vec2<f32>,
     @location(3) draw_depth: f32,
     @location(4) translation_z: f32,
+    @location(5) pattern_xy: vec2<f32>,
 }
 struct VOut {
     @invariant @builtin(position) clip: vec4<f32>,
@@ -129,7 +130,7 @@ struct VOut {
     o.clip = u.view_rot * vec4<f32>(hi + lo, 1.0);
     o.raw_depth = o.clip.zw;
     o.clip = apply_draw_order(o.clip, v.draw_depth);
-    o.xz   = vec2<f32>(v.pos.x, v.pos.y);
+    o.xz   = v.pattern_xy;
     return o;
 }
 

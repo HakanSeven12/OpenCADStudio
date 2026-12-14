@@ -5757,6 +5757,7 @@ view =
     .downloading-update = 正在下載版本 { $version }...
     .update-installed = 版本 { $version } 已安裝。重新啟動 Open CAD Studio 即可使用。
     .update-installer-started = 版本 { $version } 的安裝程式已開啟。在它提示時關閉 Open CAD Studio。
+    .update-plugins-need-update = 以下附加元件需要各自更新後才能在版本 { $version } 中載入：{ $names }
     .update-failed = 無法安裝更新：{ $error }
     .web-always-latest = 網頁版一律執行最新版本。
     .pan-drag-with-the-left-mouse-button-press-esc = PAN：使用滑鼠左鍵拖曳。按 Esc 鍵結束。

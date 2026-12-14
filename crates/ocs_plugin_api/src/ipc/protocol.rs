@@ -591,6 +591,13 @@ pub enum PluginRequest {
     RefreshPanelTable {
         panel_id: String,
     },
+    /// v67 (additive; appended at the tail): `HostApi::plot_media_names`,
+    /// answered with [`PluginResponse::PlotMediaNames`]. A host predating the
+    /// tag answers nothing a plugin reads, so a plugin that sends it declares
+    /// v67.
+    PlotMediaNames {
+        device: String,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -721,6 +728,9 @@ pub enum PluginResponse {
     /// V47 (additive): the verdict of an `OpInvoke`, one entry per judged
     /// item ([`crate::ops::OpResponse`]).
     OpResult(Box<crate::ops::OpResponse>),
+    /// v67 (additive): the paper sizes of a plot device, or why they were
+    /// not listed.
+    PlotMediaNames(Result<Vec<String>, String>),
 }
 
 /// Messages sent from the host to the plugin runner.

@@ -3388,6 +3388,16 @@ pub trait HostApi {
     ) -> Result<(), String> {
         Err("Reference-anchored grips are not supported by this host".to_owned())
     }
+
+    /// The paper sizes the plot device `device` offers, as canonical media
+    /// names (`ISO_A4_(210.00_x_297.00_MM)`), the form a layout's
+    /// `CanonicalMediaName` stores (API v67, additive; appended at the ABI
+    /// tail). A printer lists the sheets it reported; PDF output, a plotter
+    /// configuration and a printer that could not be asked list the paper
+    /// catalogue.
+    fn plot_media_names(&mut self, _device: &str) -> Result<Vec<String>, String> {
+        Err("this host does not list plot media".to_owned())
+    }
 }
 
 /// The answer of a host without surface support: `InvalidSurface` for an

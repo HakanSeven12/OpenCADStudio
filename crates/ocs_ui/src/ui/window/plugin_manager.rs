@@ -511,6 +511,7 @@ pub fn release_compatible(release: &ReleaseInfo) -> bool {
     ocs_plugin_api::manifest::host_accepts_plugin_version(release.api_version)
         && release.acadrust_compatible
         && release.rustc_compatible
+        && release.wire_schema_compatible
 }
 
 /// A repository whose releases are fetched and none of them installs here
@@ -1462,6 +1463,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
             ReleaseInfo {
                 tag: "v2.0.0".to_string(),
@@ -1472,6 +1474,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
             ReleaseInfo {
                 tag: "v1.9.9".to_string(),
@@ -1482,6 +1485,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
         ];
         assert_eq!(newest_update("1.3.0", &releases).as_deref(), Some("v2.0.0"));
@@ -1502,6 +1506,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
             ReleaseInfo {
                 tag: "v2.0.0".to_string(),
@@ -1514,6 +1519,7 @@ mod tests {
                 rustc_version: None,
                 rustc_declared: false,
                 rustc_compatible: true,
+                wire_schema_compatible: true,
             },
         ];
         assert_eq!(newest_update("1.3.0", &releases).as_deref(), Some("v1.4.0"));
@@ -1532,6 +1538,7 @@ mod tests {
             acadrust_declared: true,
             rustc_version: Some(ocs_plugin_api::version_info::host_rustc_version().to_string()),
             rustc_declared: true,
+            wire_schema: None,
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             dir: std::path::PathBuf::new(),

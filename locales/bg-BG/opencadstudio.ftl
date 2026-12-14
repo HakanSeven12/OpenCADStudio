@@ -5761,6 +5761,7 @@ view =
     .downloading-update = Изтегляне на версия { $version }...
     .update-installed = Версия { $version } е инсталирана. Рестартирайте Open CAD Studio, за да я използвате.
     .update-installer-started = Инсталаторът на версия { $version } е отворен. Затворете Open CAD Studio, когато поиска.
+    .update-plugins-need-update = Тези добавки ще се нуждаят от собствена актуализация, за да се зареждат във версия { $version }: { $names }
     .update-failed = Актуализацията не можа да бъде инсталирана: { $error }
     .web-always-latest = Уеб приложението винаги работи с най-новата версия.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: влачи с левия бутон на мишката. Натисни Esc за изход.

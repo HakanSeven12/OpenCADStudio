@@ -98,6 +98,7 @@ pub(super) struct HatchVertex {
     pub local_xy: [f32; 2],  // 0  — local-space position
     pub instance_index: u32, // 8  — index into InstanceBuffer
     pub z: f32,              // 12 — height of the fill plane over this point
+    pub pattern_xy: [f32; 2], // 16 — where the point lies in the pattern's frame
 }
 
 impl HatchVertex {
@@ -120,6 +121,11 @@ impl HatchVertex {
                     offset: 12,
                     shader_location: 6,
                     format: wgpu::VertexFormat::Float32,
+                },
+                wgpu::VertexAttribute {
+                    offset: 16,
+                    shader_location: 8,
+                    format: wgpu::VertexFormat::Float32x2,
                 },
             ],
         }
@@ -355,7 +361,7 @@ impl StorageHatchBatch {
             use crate::par::prelude::*;
             missing
                 .par_iter()
-                .map(|&index| (index, std::sync::Arc::new(groups[index][0].fill_mesh())))
+                .map(|&index| (index, std::sync::Arc::new(groups[index][0].drawn_mesh())))
                 .collect()
         };
         let triangulated = computed.len();
@@ -526,17 +532,21 @@ impl StorageHatchBatch {
         let mut mesh_ranges = Vec::with_capacity(meshes.len());
         for (instance_index, mesh) in meshes.iter().enumerate() {
             let (points, mesh_indices) = &**mesh;
-            let height = groups[instance_index][0].plane_height();
+            let place = groups[instance_index][0].drawn_placement();
             let Ok(base) = u32::try_from(verts.len()) else {
                 return None;
             };
             let Ok(start) = u32::try_from(indices.len()) else {
                 return None;
             };
-            verts.extend(points.iter().map(|&local_xy| HatchVertex {
-                local_xy,
-                instance_index: instance_index as u32,
-                z: height(local_xy),
+            verts.extend(points.iter().map(|&pattern_xy| {
+                let (local_xy, z) = place(pattern_xy);
+                HatchVertex {
+                    local_xy,
+                    instance_index: instance_index as u32,
+                    z,
+                    pattern_xy,
+                }
             }));
             for &index in mesh_indices {
                 let Some(index) = base.checked_add(index) else {

@@ -5749,6 +5749,7 @@ view =
     .downloading-update = A(z) { $version } verzió letöltése...
     .update-installed = A(z) { $version } verzió telepítve. A használatához indítsa újra az Open CAD Studiót.
     .update-installer-started = A(z) { $version } verzió telepítője megnyílt. Zárja be az Open CAD Studiót, amikor kéri.
+    .update-plugins-need-update = Ezeknek a bővítményeknek saját frissítés kell ahhoz, hogy a(z) { $version } verzióban betöltődjenek: { $names }
     .update-failed = A frissítést nem sikerült telepíteni: { $error }
     .web-always-latest = A webalkalmazás mindig a legújabb kiadást futtatja.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: húzás bal egérgombbal. Kilépés: Esc.

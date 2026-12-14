@@ -388,6 +388,10 @@ pub fn fetch_release_info(repo: &str) -> Result<Vec<ReleaseInfo>, String> {
                         ),
                     }
                 };
+            let wire_schema_compatible = crate::plugin_catalog::wire_schema_compatible(
+                manifest.api_version,
+                manifest.wire_schema.as_deref(),
+            );
             Ok::<_, String>(ReleaseInfo {
                 tag: release.tag,
                 api_version: manifest.api_version,
@@ -397,6 +401,7 @@ pub fn fetch_release_info(repo: &str) -> Result<Vec<ReleaseInfo>, String> {
                 rustc_version,
                 rustc_declared,
                 rustc_compatible,
+                wire_schema_compatible,
             })
         })();
         match result {
@@ -1257,6 +1262,7 @@ mod tests {
             acadrust_declared: true,
             rustc_version: Some(ocs_plugin_api::version_info::host_rustc_version().to_string()),
             rustc_declared: true,
+            wire_schema: None,
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             dir: plugins_root.join("opencad.lockdemo"),

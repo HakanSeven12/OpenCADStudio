@@ -5747,6 +5747,7 @@ view =
     .downloading-update = バージョン { $version } をダウンロードしています...
     .update-installed = バージョン { $version } をインストールしました。使用するには Open CAD Studio を再起動してください。
     .update-installer-started = バージョン { $version } のインストーラーが開いています。求められたら Open CAD Studio を閉じてください。
+    .update-plugins-need-update = 次のアドオンはバージョン { $version } で読み込むために独自の更新が必要です: { $names }
     .update-failed = アップデートをインストールできませんでした: { $error }
     .web-always-latest = Web アプリは常に最新リリースで動作します。
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: マウス左ボタンでドラッグします。Esc で終了します。

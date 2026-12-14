@@ -609,6 +609,7 @@ pub fn handle_plugin_request(
         }
         RemoveGeoLocation => PluginResponse::GeoLocationRemoved(host.remove_geo_location()),
         Xrefs => PluginResponse::Xrefs(host.xrefs()),
+        PlotMediaNames { device } => PluginResponse::PlotMediaNames(host.plot_media_names(&device)),
         SetRibbonEnabled { tool_id, enabled } => {
             PluginResponse::RibbonEnabledSet(host.set_ribbon_enabled(&tool_id, enabled))
         }

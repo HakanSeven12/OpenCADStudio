@@ -198,6 +198,18 @@ jobs:
           [ -f "$ASSET.zsync" ] && FILES+=("$ASSET.zsync")
           gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
 
+      # The plugin wire schema this host writes: the update notice of older
+      # installs reads it to name the add-ons the new version will not load.
+      - name: Upload plugin compatibility info
+        if: env.RELEASE_TAG != '' && matrix.arch == 'x86_64'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          INFO=$(ls -t target/release/build/ocs_plugin_api-*/out/version_info.json | head -1)
+          ASSET="OpenCADStudio-${RELEASE_TAG}-plugin-compat.json"
+          cp "$INFO" "$ASSET"
+          gh release upload "$RELEASE_TAG" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+
   build-snap:
     needs: build-appimage
     runs-on: ubuntu-22.04

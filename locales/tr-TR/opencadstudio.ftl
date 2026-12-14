@@ -5708,6 +5708,7 @@ view =
     .downloading-update = { $version } sürümü indiriliyor...
     .update-installed = { $version } sürümü yüklendi. Kullanmak için Open CAD Studio'yu yeniden başlatın.
     .update-installer-started = { $version } sürümünün yükleyicisi açıldı. İstediğinde Open CAD Studio'yu kapatın.
+    .update-plugins-need-update = Şu eklentilerin { $version } sürümünde yüklenmesi için kendi güncellemeleri gerekecek: { $names }
     .update-failed = Güncelleme yüklenemedi: { $error }
     .web-always-latest = Web uygulaması her zaman en son sürümü çalıştırır.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: Sol fare düğmesiyle sürükleyin. Çıkmak için Esc tuşuna basın.

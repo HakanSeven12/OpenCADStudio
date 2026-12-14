@@ -5756,6 +5756,7 @@ view =
     .downloading-update = Λήψη της έκδοσης { $version }...
     .update-installed = Η έκδοση { $version } εγκαταστάθηκε. Επανεκκινήστε το Open CAD Studio για να τη χρησιμοποιήσετε.
     .update-installer-started = Το πρόγραμμα εγκατάστασης της έκδοσης { $version } είναι ανοιχτό. Κλείστε το Open CAD Studio όταν σας ζητηθεί.
+    .update-plugins-need-update = Αυτά τα πρόσθετα θα χρειαστούν δική τους ενημέρωση για να φορτωθούν στην έκδοση { $version }: { $names }
     .update-failed = Δεν ήταν δυνατή η εγκατάσταση της ενημέρωσης: { $error }
     .web-always-latest = Η εφαρμογή ιστού εκτελεί πάντα την τελευταία έκδοση.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: σύρετε με το αριστερό πλήκτρο του ποντικιού. Πατήστε Esc για έξοδο.

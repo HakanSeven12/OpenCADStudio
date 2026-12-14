@@ -409,7 +409,11 @@
 /// `HostResponse::RegionInfo`, response tag 17). A plugin that declares a
 /// region decoder declares v66.
 ///
-pub const API_VERSION: u32 = 66;
+/// v67 lets a plugin ask for the paper sizes of a plot device, as canonical
+/// media names (`HostApi::plot_media_names`, `PluginRequest::PlotMediaNames`).
+/// A plugin that asks declares v67.
+///
+pub const API_VERSION: u32 = 67;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

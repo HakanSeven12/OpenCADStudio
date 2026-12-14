@@ -5946,6 +5946,10 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
+    fn plot_media_names(&self, device: &str) -> Result<Vec<String>, String> {
+        with_host(|h| h.plot_media_names(device)).map_err(|e| e.to_string())?
+    }
+
     fn layout_object(&self, layout: &str) -> Option<Vec<(i16, DxfValue)>> {
         use ocs_plugin_api::host::document::objects::ObjectType;
         with_document(|doc| {

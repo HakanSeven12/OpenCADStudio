@@ -2673,6 +2673,13 @@ pub(crate) struct PluginHost {
     /// Reader/decoder for `SolidOperation::EmbedPicture`; overridable in tests.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) embed_picture_reader: fn(&str) -> Result<crate::io::ole_embed::EmbeddedImage, String>,
+    /// The active tab and command plugins were last told of, so a message
+    /// and a control request that both see a change tell it once (#4659).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) published_command: Option<(u64, Option<&'static str>)>,
+    /// The last command dispatched (tab, verb) since plugins were last told.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) dispatched_command: Option<(u64, String)>,
 }
 
 /// Queued `SolidOperation::EmbedPicture` read waiting to be spawned on a worker.
@@ -3671,6 +3678,10 @@ impl OpenCADStudio {
                 pending_embed_pictures: Vec::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 embed_picture_reader: plugin_host::read_plugin_embed_picture,
+                #[cfg(not(target_arch = "wasm32"))]
+                published_command: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                dispatched_command: None,
             }),
             control: control::State::new(),
             tabs: vec![start_tab],

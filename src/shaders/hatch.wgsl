@@ -97,6 +97,9 @@ struct VIn {
     @location(5) visible: u32,
     @location(6) z: f32,
     @location(7) translation_z: f32,
+    // The point in the pattern's frame: `local_xy` for a level fill, the
+    // fill's own plane for any other (#4896).
+    @location(8) pattern_xy: vec2<f32>,
 }
 
 struct VOut {
@@ -141,7 +144,7 @@ struct VOut {
     o.clip = u.view_rot * vec4<f32>(hi + lo, 1.0);
     o.raw_depth = o.clip.zw;
     o.clip = apply_draw_order(o.clip, inst.draw_depth + v.draw_depth);
-    o.xz = local;
+    o.xz = v.pattern_xy;
     o.instance_index = v.instance_index;
     return o;
 }

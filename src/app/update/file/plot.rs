@@ -2263,9 +2263,18 @@ impl OpenCADStudio {
                 None
             };
             // Move the ink relative to the printable corner. Keep the clip
-            // anchored to the physical page.
+            // anchored to the physical page. The sheet already starts the
+            // layout's saved plot offset before its origin (#4895), so only
+            // what the dialog changes from it moves the ink further.
             let (offset_x, offset_y) = if plot_layout {
-                (offset_x + origin_x / scale, offset_y + origin_y / scale)
+                let (saved_x, saved_y) = scene
+                    .session
+                    .plot_settings_for(&scene.session.current_layout)
+                    .map_or((0.0, 0.0), |ps| (ps.origin_x, ps.origin_y));
+                (
+                    offset_x + (origin_x - saved_x) / scale,
+                    offset_y + (origin_y - saved_y) / scale,
+                )
             } else {
                 (offset_x, offset_y)
             };

@@ -1124,6 +1124,8 @@ impl OpenCADStudio {
         self.notify_plugins_selection_changed();
         #[cfg(not(target_arch = "wasm32"))]
         self.notify_plugins_document_changed();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.publish_command_state();
         // The `new` / `open` / template ops replace a tab's whole document;
         // announce it on the same post-op boundary (API v9).
         #[cfg(not(target_arch = "wasm32"))]
@@ -1162,6 +1164,7 @@ impl OpenCADStudio {
                 | "layers"
                 | "layouts"
                 | "xrefs"
+                | "ifc_elements"
                 | "page_setup_get"
                 | "header"
                 | "history"
@@ -1366,6 +1369,7 @@ impl OpenCADStudio {
             "capabilities" => self.record_capabilities(),
             "layouts" => layout_listing(&self.tabs[self.active_tab].scene),
             "xrefs" => self.control_xrefs(&req),
+            "ifc_elements" => self.control_ifc_elements(&req),
             "page_setup_get" => page_setup_read(
                 &self.tabs[self.active_tab].scene,
                 req["layout"].as_str().unwrap_or(""),

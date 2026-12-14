@@ -36,7 +36,7 @@ fn render_halo(
     widen: f32,
     points: [[f32; 3]; 2],
 ) -> Vec<u8> {
-    render_halo_over(device, queue, halo, widen, points, Some([0.0, 0.0, 0.0]))
+    render_halo_over(device, queue, halo, widen, points, Some([0.0, 0.0, 0.0]), true)
 }
 
 /// [`render_halo`] with the halo told that the frame's plain background is
@@ -48,6 +48,7 @@ fn render_halo_over(
     widen: f32,
     points: [[f32; 3]; 2],
     backdrop: Option<[f32; 3]>,
+    glow: bool,
 ) -> Vec<u8> {
     let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
     let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
@@ -87,9 +88,15 @@ fn render_halo_over(
         Some([1.0, 0.5, 0.0, 1.0]),
         None,
     );
-    pipeline.prepare_wire_highlight_overlay(device, true, true);
     pipeline.upload_blit_uv(queue, [0.0, 0.0], [1.0, 1.0]);
-    pipeline.upload_halo(queue, 1.0, widen, halo, true, backdrop);
+    pipeline.upload_halo(queue, 1.0, widen, halo, glow, backdrop);
+    pipeline.prepare_wire_highlight_overlay(device, true, true);
+    if !glow {
+        let targets = pipeline.wire_highlight_target.as_ref().unwrap();
+        assert!(!targets.glow);
+        assert_eq!(targets.halo.texture().width(), 1);
+        assert_eq!(targets.rows.texture().width(), 1);
+    }
 
     let size = wgpu::Extent3d {
         width: SIZE,
@@ -390,9 +397,9 @@ fn the_halo_stays_behind_what_else_the_frame_draws() {
             .filter(|(i, px)| (i / SIZE as usize).abs_diff(SIZE as usize / 2) > 2 && px[0] > 8)
             .count()
     };
-    let over_background = render_halo_over(&device, &queue, 8.0, 0.0, line, Some([0.0; 3]));
-    let over_objects = render_halo_over(&device, &queue, 8.0, 0.0, line, Some([1.0; 3]));
-    let unknown = render_halo_over(&device, &queue, 8.0, 0.0, line, None);
+    let over_background = render_halo_over(&device, &queue, 8.0, 0.0, line, Some([0.0; 3]), true);
+    let over_objects = render_halo_over(&device, &queue, 8.0, 0.0, line, Some([1.0; 3]), true);
+    let unknown = render_halo_over(&device, &queue, 8.0, 0.0, line, None, true);
     assert!(lit(&over_background) > 1000, "the halo is drawn over bare background");
     assert_eq!(lit(&over_objects), 0, "the halo stays behind other objects");
     assert_eq!(
@@ -400,4 +407,18 @@ fn the_halo_stays_behind_what_else_the_frame_draws() {
         lit(&over_background),
         "without a plain background the halo is laid over everything"
     );
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn disabling_glow_still_recolours_the_selected_line() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    let (device, queue) =
+        block_on(adapter.request_device(&Default::default())).expect("GPU device");
+    let line = [[10.0, 50.0, 0.0], [90.0, 50.0, 0.0]];
+    let bytes = render_halo_over(&device, &queue, 8.0, 0.0, line, None, false);
+    let mid = SIZE as usize / 2;
+    let lit = (0..SIZE as usize).filter(|&y| red(&bytes, mid, y) > 8.0).count();
+    assert!((1..=4).contains(&lit), "expected a tinted line with no halo, got {lit} rows");
 }

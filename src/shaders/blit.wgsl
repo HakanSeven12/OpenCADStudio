@@ -151,6 +151,39 @@ fn is_edge(p: vec2<i32>, size: vec2<i32>, tap: vec4<f32>) -> bool {
     return false;
 }
 
+// Binding 3 holds tile occupancy during the distance passes, then the
+// full-resolution highlight mask during the composite.
+@group(0) @binding(3) var t_mask: texture_2d<f32>;
+
+// One fragment per 16x16 mask tile. Each linear sample covers four
+// pixels. Any coverage keeps the tile, including subpixel strokes.
+@fragment
+fn fs_halo_tiles(in: VertexOutput) -> @location(0) vec4<f32> {
+    let origin = floor(in.position.xy) * 16.0;
+    let size = vec2<f32>(textureDimensions(t_resolved));
+    for (var y = 1; y < 16; y += 2) {
+        for (var x = 1; x < 16; x += 2) {
+            let uv = (origin + vec2<f32>(f32(x), f32(y))) / size;
+            if textureSampleLevel(t_resolved, s_resolved, uv, 0.0).a > 0.0 {
+                return vec4<f32>(1.0);
+            }
+        }
+    }
+    return vec4<f32>(0.0);
+}
+
+// The search reaches at most 15 pixels. Four bilinear samples cover
+// the tile and its eight neighbours, including the diagonal corners.
+fn empty_neighbourhood(p: vec2<i32>) -> bool {
+    let tile = vec2<f32>(p / 16);
+    let size = vec2<f32>(textureDimensions(t_mask));
+    let a = textureSampleLevel(t_mask, s_resolved, tile / size, 0.0).r;
+    let b = textureSampleLevel(t_mask, s_resolved, (tile + vec2<f32>(1, 0)) / size, 0.0).r;
+    let c = textureSampleLevel(t_mask, s_resolved, (tile + vec2<f32>(0, 1)) / size, 0.0).r;
+    let d = textureSampleLevel(t_mask, s_resolved, (tile + vec2<f32>(1, 1)) / size, 0.0).r;
+    return a + b + c + d == 0.0;
+}
+
 // Row pass output: rgb = tint of the nearest edge pixel in the row (its
 // colour over its brightest channel), a = (|dx| * 16 + coverage * 15) / 255
 // for its row distance dx (at most 15) and coverage; all zero when no edge
@@ -160,6 +193,9 @@ fn is_edge(p: vec2<i32>, size: vec2<i32>, tap: vec4<f32>) -> bool {
 fn fs_halo_rows(in: VertexOutput) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(t_resolved));
     let p = vec2<i32>(in.position.xy);
+    if empty_neighbourhood(p) {
+        return vec4<f32>(0.0);
+    }
     let radius = search_radius();
     var best_dx = radius + 1;
     var best_d = 1e9;
@@ -193,6 +229,9 @@ fn fs_halo_rows(in: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_halo_bake(in: VertexOutput) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(t_resolved));
     let p = vec2<i32>(in.position.xy);
+    if empty_neighbourhood(p) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
     let radius = search_radius();
     var best = 1e9;
     var tint = vec3<f32>(0.0);
@@ -220,8 +259,6 @@ fn fs_halo_bake(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(tint, clamp(best / f32(glow_radius() + 2), 0.0, 1.0));
 }
 
-// The full-resolution highlight mask, read by the composite.
-@group(0) @binding(3) var t_mask: texture_2d<f32>;
 // The frame the halo is laid over.
 @group(0) @binding(4) var t_frame: texture_2d<f32>;
 

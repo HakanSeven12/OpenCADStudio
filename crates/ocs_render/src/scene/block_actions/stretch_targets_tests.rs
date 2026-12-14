@@ -363,3 +363,22 @@ fn stretch_tolerance_frame() {
     };
     assert_eq!(t.insertion_point, Vector3::new(15., 5., 0.));
 }
+
+#[test]
+fn stretch_image_pins_opposite_corner_and_preserves_aspect() {
+    let image = document::entities::RasterImage::with_size(
+        "test.png",
+        Vector3::new(10., 5., 0.),
+        24.,
+        24.,
+        1.,
+        1.,
+    );
+    let EntityType::RasterImage(image) = stretched(EntityType::RasterImage(image), &[0, 1, 2, 3])
+    else {
+        panic!()
+    };
+    let corners = image.corners();
+    assert!((corners[3].x - 10.).abs() < 1e-8 && (corners[3].y - 6.).abs() < 1e-8);
+    assert!((corners[1].x - 16.).abs() < 1e-8 && corners[1].y.abs() < 1e-8);
+}

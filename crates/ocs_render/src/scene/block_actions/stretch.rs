@@ -34,6 +34,10 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         }
         EntityType::Shape(shape) => vec![v(shape.insertion_point)],
         EntityType::Tolerance(t) => vec![v(t.insertion_point)],
+        EntityType::RasterImage(image) => {
+            let [bl, br, tr, tl] = image.corners();
+            vec![v(bl), v(tl), v(tr), v(br)]
+        }
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -740,6 +744,30 @@ pub fn apply(
             for &index in &binding.indexes {
                 mesh.apply_grip(index as usize, GripApply::Translate(delta));
             }
+        }
+        EntityType::RasterImage(image) => {
+            // Native image grips run clockwise from the lower left. The last
+            // bound corner sizes the image about the opposite, fixed corner.
+            let [bl, br, tr, tl] = image.corners().map(v);
+            let corners = [bl, tl, tr, br];
+            let i = *binding.indexes.last().ok_or("Missing image corner.")? as usize;
+            let anchor = corners[(i + 2) % 4];
+            let target = *corners.get(i).ok_or("Invalid image corner.")? + delta - anchor;
+            let u = br - bl;
+            let w = tl - bl;
+            let normal = u.cross(w);
+            let area = normal.length_squared();
+            if !area.is_finite() || area <= 0. {
+                return Err("The image has a degenerate frame.");
+            }
+            let scale = (target.cross(w).dot(normal).abs()
+                .max(u.cross(target).dot(normal).abs())) / area;
+            if !scale.is_finite() || scale <= 0. {
+                return Err("The Stretch displacement collapses the image.");
+            }
+            image.insertion_point = native(anchor + (bl - anchor) * scale);
+            image.u_vector = image.u_vector * scale;
+            image.v_vector = image.v_vector * scale;
         }
         EntityType::Line(l) => {
             for index in &binding.indexes {

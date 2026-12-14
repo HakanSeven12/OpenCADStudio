@@ -12744,7 +12744,8 @@ ifc-xref =
     .current-choice = Use the new drawing method
     .new-method = A new version of the drawing method is available.
     .checking = Checking the IFC source…
-    .inspection-failed = The IFC source could not be checked. The existing drawing is unchanged.
+    .inspection-failed = Reload could not be prepared or applied. The existing reference is unchanged.
+    .partial-projection = Some lines may be missing. Dimension bindings that cannot be verified will need reassociation.
     .geometry-warning = Openings or boundaries may be inaccurate.
     .object-warning = { $count ->
         [one] 1 IFC object may be drawn incorrectly.

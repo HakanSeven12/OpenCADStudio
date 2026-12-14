@@ -8316,7 +8316,8 @@ ifc-xref =
     .current-choice = 使用新的繪圖方式
     .new-method = 有新版本的繪圖方式可用。
     .checking = 正在檢查 IFC 來源…
-    .inspection-failed = 無法檢查 IFC 來源。現有圖面未變更。
+    .inspection-failed = 無法準備或套用重新載入。現有參考未變更。
+    .partial-projection = 部分線條可能遺失。無法驗證的標註關聯需要重新關聯。
     .geometry-warning = 開口或邊界可能不準確。
     .object-warning = { $count ->
         [one] 1 個 IFC 物件可能繪製不正確。

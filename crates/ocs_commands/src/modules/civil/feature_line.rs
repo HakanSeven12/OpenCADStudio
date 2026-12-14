@@ -1009,6 +1009,10 @@ pub struct OffsetFeatureCommand {
     variable: Vec<f64>,
     /// The paths of the named feature lines (Name's list).
     pub paths: Vec<(Handle, OffsetPath)>,
+    /// Whether a feature line of the drawing has a name: Name is offered
+    /// then only (measured: shown with a named line, sited or not; not in
+    /// a drawing whose lines are all unnamed, nor in one without lines).
+    pub named: bool,
     /// The object the pick found, read before the pick is handled.
     picked: Option<(Handle, OffsetPath)>,
     picked_entity: Option<EntityType>,
@@ -1061,7 +1065,7 @@ impl OffsetFeatureCommand {
     }
 
     pub fn new(memory: OffsetMemory, paths: Vec<(Handle, OffsetPath)>) -> Self {
-        Self { step: OffsetStep::Distance, memory, through: false, multiple: false, source: None, signed: 0.0, variable: Vec::new(), paths, picked: None, picked_entity: None }
+        Self { step: OffsetStep::Distance, memory, through: false, multiple: false, source: None, signed: 0.0, variable: Vec::new(), paths, named: true, picked: None, picked_entity: None }
     }
 
     pub fn memory(&self) -> OffsetMemory {
@@ -1157,6 +1161,9 @@ impl OffsetFeatureCommand {
             _ => None,
         }
         .unwrap_or_default();
+        if self.step == OffsetStep::Object && keys.is_empty() {
+            return t("Select an object to offset:");
+        }
         format!("{} [{keys}]{default}:", self.prompt_head())
     }
 }
@@ -1192,7 +1199,8 @@ impl CadCommand for OffsetFeatureCommand {
         match self.step {
             OffsetStep::Distance => vec![CmdOption::new("Through", "T"), CmdOption::new("Layer", "L")],
             OffsetStep::Layer => vec![CmdOption::new("Source", "S"), CmdOption::new("Current", "C")],
-            OffsetStep::Object => vec![CmdOption::new("Name", "N")],
+            OffsetStep::Object if self.named => vec![CmdOption::new("Name", "N")],
+            OffsetStep::Object => Vec::new(),
             OffsetStep::Side => vec![CmdOption::new("Multiple", "M")],
             OffsetStep::Rise | OffsetStep::Variable(_) => self.rise_options(),
         }
@@ -1310,7 +1318,7 @@ impl CadCommand for OffsetFeatureCommand {
                 Some(self.layer_line())
             }
             OffsetStep::Object => {
-                if word("NAME") {
+                if self.named && word("NAME") {
                     return Some(CmdResult::Dispatch(OFFSET_NAME.into()));
                 }
                 Some(CmdResult::ReportError(t("Point or option keyword required.")))

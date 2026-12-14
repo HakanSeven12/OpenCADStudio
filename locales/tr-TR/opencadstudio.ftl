@@ -12835,3 +12835,4 @@ featureline-cmd =
     .fl-select-surface-2 = Yüzey seç
     .fl-surface-elevation-or = Yüzey kotu ya da
     .fl-feature-line-added-to-site-n-2 = Öznitelik çizgisi sahaya eklendi:  __ocs_fmt_0__
+    .fl-select-an-object-to-offset = Ötelenecek nesneyi seçin:

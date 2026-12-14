@@ -17,9 +17,13 @@ use crate::ui::window::feature_line_dialogs::{
 };
 use crate::ui::window::parcel_dialogs::{Multiline, ParcelDialogMsg as PM, SitePropsWindow};
 
-/// A line to write: its points (x, y, elevation) with the bulge of the
-/// segment from each, and the layer of the object it came from.
-type Path = (Vec<(DVec3, f64)>, Option<String>);
+/// A point to write: where (x, y, elevation), the bulge of the segment
+/// from it, and whether it is an elevation point (not a PI).
+type Pt = (DVec3, f64, bool);
+
+/// A line to write: its points, the layer of the object it came from and
+/// whether that object was a 3D polyline.
+type Path = (Vec<Pt>, Option<String>, bool);
 
 /// A corridor's feature line: corridor, code, its runs and its style.
 #[derive(Debug, Clone)]
@@ -52,6 +56,8 @@ pub struct FeatureLineDialogs {
     list_items: Vec<Handle>,
     /// The point the list's surface is read at.
     surface_at: DVec2,
+    /// The surface Select Surface gave last (the rise's SUrface uses it).
+    last_surface: Option<Handle>,
     corridor_lines: Vec<CorridorLine>,
     /// Create Feature Line answered: what the drawn line takes.
     pending: Option<Settings>,
@@ -178,10 +184,10 @@ fn make_site(doc: &mut document::Document, p: &SitePropsWindow) -> Result<Handle
 /// the angle and the segment its removal leaves is no longer than the
 /// length; vertices closer than the 3D distance to the one kept before
 /// go; the grade factor changed no count in the measured cases).
-fn weed(points: &[(DVec3, f64)], w: &WeedWindow) -> Vec<(DVec3, f64)> {
+fn weed(points: &[Pt], w: &WeedWindow) -> Vec<Pt> {
     let angle = w.angle_enabled && w.angle_on;
     let (a_max, l_max, d_min) = (number(&w.angle).unwrap_or(0.5).to_radians(), number(&w.length).unwrap_or(10.0), number(&w.distance).unwrap_or(0.1));
-    let mut out: Vec<(DVec3, f64)> = Vec::new();
+    let mut out: Vec<Pt> = Vec::new();
     for (k, p) in points.iter().enumerate() {
         let last = k + 1 == points.len();
         if k == 0 || last {
@@ -266,7 +272,8 @@ impl OpenCADStudio {
             // Measured: the drawing's first site (<None> without one).
             site: usize::from(!found.is_empty()),
             sites: names,
-            name_on: form == FeatureLineForm::Alignment,
+            // Measured: Name is off in all three windows.
+            name_on: false,
             template: NameTemplateWindow { field: 0, name: "Feature <[Next Counter(CP)]>".into(), digits: 1, start: "1".into(), increment: "1".into() },
             style_on: form != FeatureLineForm::Objects,
             styles: styles.iter().map(|s| s.0.clone()).collect(),
@@ -274,7 +281,8 @@ impl OpenCADStudio {
             layer_choice: LayerChoice::Named,
             layer,
             layers,
-            erase: true,
+            // Measured: cleared (and off) when the line is drawn.
+            erase: form == FeatureLineForm::Objects,
             assign: false,
             weed: form == FeatureLineForm::Alignment,
             alignment: alignment_name,
@@ -309,8 +317,8 @@ impl OpenCADStudio {
         for h in objects.iter().rev() {
             let Some(e) = doc.get_entity(*h) else { continue };
             let Ok(points) = crate::app::civil::vertices(e) else { continue };
-            let pts = points.into_iter().map(|(p, b)| (DVec3::new(p.x, p.y, p.z), b)).collect();
-            paths.push((pts, Some(e.common().layer.clone())));
+            let pts = points.into_iter().map(|(p, b)| (DVec3::new(p.x, p.y, p.z), b, false)).collect();
+            paths.push((pts, Some(e.common().layer.clone()), matches!(e, EntityType::Polyline3D(_))));
             sources.push(*h);
         }
         if paths.is_empty() {
@@ -379,12 +387,12 @@ impl OpenCADStudio {
             None => vec![String::new(); paths.len()],
         };
         let fallback = feature_line_layer(doc);
-        for (k, (points, source_layer)) in paths.iter().enumerate() {
+        for (k, (points, source_layer, _)) in paths.iter().enumerate() {
             let layer = s.layer.clone().or_else(|| source_layer.clone()).unwrap_or_else(|| fallback.clone());
             if doc.layers.get(&layer).is_none() {
                 let _ = doc.layers.add(document::tables::Layer::new(&layer));
             }
-            let vertices: Vec<c3d::FeatureLineVertex> = points.iter().map(|(p, b)| c3d::FeatureLineVertex { point: Vector3::new(p.x, p.y, p.z), bulge: *b, elevation_point: false }).collect();
+            let vertices: Vec<c3d::FeatureLineVertex> = points.iter().map(|(p, b, e)| c3d::FeatureLineVertex { point: Vector3::new(p.x, p.y, p.z), bulge: *b, elevation_point: *e }).collect();
             c3d::add_feature_line_with(doc, site, names.get(k).map_or("", String::as_str), &vertices, Some(&layer), s.style).map_err(refused)?;
         }
         self.tabs[i].dirty = true;
@@ -774,16 +782,16 @@ impl OpenCADStudio {
             return Task::none();
         }
         let d = &mut self.dialogs.feature_line_dialogs;
-        for (points, _) in d.paths.iter_mut() {
+        for (points, _, three_d) in d.paths.iter_mut() {
             match &surface {
                 Some(s) => {
-                    let mut out: Vec<(DVec3, f64)> = Vec::new();
-                    for (k, (p, b)) in points.iter().enumerate() {
+                    let mut out: Vec<Pt> = Vec::new();
+                    for (k, (p, b, e)) in points.iter().enumerate() {
                         let at = |q: DVec2| s.elevation(q).map_or(0.0, |z| z + lift);
-                        out.push((DVec3::new(p.x, p.y, at(p.truncate())), *b));
+                        out.push((DVec3::new(p.x, p.y, at(p.truncate())), *b, *e));
                         // The surface's grade breaks along a straight segment.
                         if a.grade_breaks && *b == 0.0 {
-                            if let Some((q, _)) = points.get(k + 1) {
+                            if let Some((q, _, _)) = points.get(k + 1) {
                                 let (u, v) = (p.truncate(), q.truncate());
                                 let mut cuts: Vec<f64> = Vec::new();
                                 for t in &s.triangles {
@@ -805,13 +813,16 @@ impl OpenCADStudio {
                                 cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
                                 for f in cuts {
                                     let c = u.lerp(v, f);
-                                    out.push((DVec3::new(c.x, c.y, at(c)), 0.0));
+                                    // Measured: grade breaks are elevation points.
+                                    out.push((DVec3::new(c.x, c.y, at(c)), 0.0, true));
                                 }
                             }
                         }
                     }
                     *points = out;
                 }
+                // Measured: an elevation leaves 3D polylines as they are.
+                None if *three_d => {}
                 None => points.iter_mut().for_each(|p| p.0.z = z.unwrap_or(0.0)),
             }
         }
@@ -888,66 +899,86 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// The alignment's line: its geometry points, the profile's elevations
-    /// there, and elevation points at the profile's breaks and along its
-    /// vertical curves no farther apart than the mid-ordinate allows.
+    /// The alignment's line: PIs at its geometry points (a curve one arc,
+    /// a spiral along its solved points), the profile's elevations there,
+    /// and elevation points at the profile's breaks and along its vertical
+    /// curves no farther apart than the mid-ordinate allows.
     fn alignment_path(&mut self) -> Option<Path> {
+        use document::classes::civil::AlignmentPiece;
         let i = self.active_tab;
         let d = &self.dialogs.feature_line_dialogs;
         let w = d.create.as_ref()?;
         let doc = &self.tabs[i].scene.session.document;
-        let e = doc.get_entity(d.alignment?)?;
-        let start = arch(e).and_then(|a| a.alignment_start_station()).unwrap_or(0.0);
-        let Some(ocs_geom::geom2d::Curve::Polyline(pl)) = crate::modules::civil::point_intersect::alignment_curve(e) else { return None };
+        let a = arch(doc.get_entity(d.alignment?)?)?;
+        let start = a.alignment_start_station().unwrap_or(0.0);
+        let near = |p: DVec2, q: DVec2| p.distance(q) <= 1e-6;
+        let mut plan: Vec<(DVec2, f64)> = Vec::new();
+        for (kind, curvature, points) in a.alignment_pieces_with_curvature() {
+            let mut piece: Vec<[f64; 2]> = Vec::new();
+            for p in points {
+                if piece.last().is_none_or(|q| !near(DVec2::from(*q), DVec2::new(p.x, p.y))) {
+                    piece.push([p.x, p.y]);
+                }
+            }
+            let Some(&last) = piece.last() else { continue };
+            if piece.len() < 2 {
+                continue;
+            }
+            let sweeps = crate::modules::civil::point_intersect::piece_sweeps(kind, curvature, &piece);
+            let (pts, bulges): (Vec<[f64; 2]>, Vec<f64>) = match kind {
+                AlignmentPiece::Line => (vec![piece[0], last], vec![0.0]),
+                AlignmentPiece::Curve => (vec![piece[0], last], vec![(sweeps.iter().sum::<f64>() / 4.0).tan()]),
+                AlignmentPiece::Spiral => (piece.clone(), sweeps.iter().map(|s| (s / 4.0).tan()).collect()),
+            };
+            for (k, q) in pts.iter().enumerate() {
+                let (q, b) = (DVec2::from(*q), bulges.get(k).copied().unwrap_or(0.0));
+                match plan.last_mut() {
+                    Some(v) if near(v.0, q) => v.1 = b,
+                    _ => plan.push((q, b)),
+                }
+            }
+        }
         let pvis = d.profiles.get(w.profile).cloned();
         let m = number(&w.mid_ordinate).unwrap_or(0.1).max(1e-6);
         let elev = |s: f64| pvis.as_ref().and_then(|p| crate::modules::civil::point_alignment::profile_elevation(p, s)).unwrap_or(0.0);
-        // The stations where the profile breaks.
+        // The stations where the profile breaks: its PVIs, and along a
+        // vertical curve chords whose mid-ordinate stays under `m`.
         let mut breaks: Vec<f64> = Vec::new();
         if let Some(p) = &pvis {
             for k in 0..p.len() {
                 let (s, _, l) = p[k];
                 if l > 0.0 && k > 0 && k + 1 < p.len() {
-                    let a = (p[k].1 - p[k - 1].1) / (p[k].0 - p[k - 1].0) - (p[k + 1].1 - p[k].1) / (p[k + 1].0 - p[k].0);
-                    let n = if a.abs() > 1e-12 { (l / (8.0 * l * m / a.abs()).sqrt()).ceil().max(1.0) as usize } else { 1 };
-                    for j in 0..=n {
-                        breaks.push(s - l / 2.0 + l * j as f64 / n as f64);
-                    }
+                    let g = (p[k].1 - p[k - 1].1) / (p[k].0 - p[k - 1].0) - (p[k + 1].1 - p[k].1) / (p[k + 1].0 - p[k].0);
+                    let n = if g.abs() > 1e-12 { (l / (8.0 * l * m / g.abs()).sqrt()).ceil().max(1.0) as usize } else { 1 };
+                    breaks.extend((0..=n).map(|j| s - l / 2.0 + l * j as f64 / n as f64));
                 } else {
                     breaks.push(s);
                 }
             }
         }
-        let mut out: Vec<(DVec3, f64)> = Vec::new();
+        breaks.sort_by(f64::total_cmp);
+        let mut out: Vec<Pt> = Vec::new();
         let mut station = start;
-        let v = &pl.vertices;
-        for k in 0..v.len() {
-            let a = DVec2::from(v[k].position);
-            out.push((a.extend(elev(station)), v[k].bulge));
-            let Some(next) = v.get(k + 1) else { break };
-            let b = DVec2::from(next.position);
-            let bulge = v[k].bulge;
+        for k in 0..plan.len() {
+            let (a, bulge) = plan[k];
+            out.push((a.extend(elev(station)), bulge, false));
+            let Some(&(b, _)) = plan.get(k + 1) else { break };
             let chord = a.distance(b);
-            let len = if bulge == 0.0 { chord } else { let sw = 4.0 * bulge.atan(); chord / (2.0 * (sw / 2.0).sin()).abs() * sw.abs() };
-            let inside: Vec<f64> = breaks.iter().copied().filter(|s| *s > station + 1e-6 && *s < station + len - 1e-6).collect();
-            if !inside.is_empty() {
-                // Elevation points split the segment (an arc into arcs).
-                let mut from = a;
-                let mut done = 0.0;
-                let last = out.len() - 1;
-                for s in inside {
-                    let f = (s - station - done) / (len - done);
-                    let (p, b1, b2) = split_arc(from, b, out.last().map_or(0.0, |x| x.1), f);
-                    let _ = b2;
-                    if let Some(x) = out.last_mut() {
-                        x.1 = b1;
-                    }
-                    let rest = if bulge == 0.0 { 0.0 } else { b2 };
-                    out.push((p.extend(elev(s)), rest));
-                    from = p;
-                    done = s - station;
+            let len = if bulge == 0.0 {
+                chord
+            } else {
+                let sweep = 4.0 * bulge.atan();
+                chord / (2.0 * (sweep / 2.0).sin()).abs() * sweep.abs()
+            };
+            // Elevation points split the segment (an arc into arcs).
+            let (mut from, mut done, mut rest) = (a, 0.0, bulge);
+            for s in breaks.iter().copied().filter(|s| *s > station + 1e-6 && *s < station + len - 1e-6) {
+                let (p, b1, b2) = split_arc(from, b, rest, (s - station - done) / (len - done));
+                if let Some(x) = out.last_mut() {
+                    x.1 = b1;
                 }
-                let _ = last;
+                out.push((p.extend(elev(s)), b2, true));
+                (from, done, rest) = (p, s - station, b2);
             }
             station += len;
         }
@@ -955,7 +986,7 @@ impl OpenCADStudio {
         if let Some(x) = out.last_mut() {
             x.1 = 0.0;
         }
-        Some((out, None))
+        Some((out, None, false))
     }
 
     fn feature_line_list_ok(&mut self) -> Task<Message> {
@@ -974,6 +1005,7 @@ impl OpenCADStudio {
                 let doc = &self.tabs[i].scene.session.document;
                 let at = self.dialogs.feature_line_dialogs.surface_at;
                 let s = picked.and_then(|h| doc.get_entity(h)).and_then(|e| crate::modules::civil::point_surface::Surface::of(e, doc));
+                self.dialogs.feature_line_dialogs.last_surface = s.as_ref().map(|s| s.handle);
                 let lift = if l.relative { number(&l.relative_value).unwrap_or(0.0) } else { 0.0 };
                 if let Some(s) = s {
                     let z = s.elevation(at).unwrap_or(0.0) + lift;
@@ -992,14 +1024,9 @@ impl OpenCADStudio {
     /// An answer from a list window to the command waiting on it.
     fn answer_feature_line_command(&mut self, text: String) -> Task<Message> {
         let i = self.active_tab;
+        // The result prints the command's next prompt.
         let r = self.tabs[i].active_cmd.as_mut().and_then(|c| c.on_text_input(&text));
-        let task = r.map_or_else(Task::none, |r| self.apply_cmd_result(r));
-        if let Some(c) = self.tabs[i].active_cmd.as_ref() {
-            let (prompt, options) = (c.prompt(), c.options());
-            self.command_line.push_info(&prompt);
-            self.command_line.set_step_options(options);
-        }
-        task
+        r.map_or_else(Task::none, |r| self.apply_cmd_result(r))
     }
 
     fn start_alignment_pick(&mut self) {
@@ -1196,9 +1223,20 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if let Some(rest) = cmd.strip_prefix(fl::DRAW_SURFACE) {
             let mut n = rest.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
-            self.dialogs.feature_line_dialogs.surface_at = DVec2::new(n.next().unwrap_or(0.0), n.next().unwrap_or(0.0));
+            let at = DVec2::new(n.next().unwrap_or(0.0), n.next().unwrap_or(0.0));
+            self.dialogs.feature_line_dialogs.surface_at = at;
             let doc = &self.tabs[i].scene.session.document;
-            let items: Vec<(Handle, String, String)> = doc.entities().filter_map(|e| crate::modules::civil::point_surface::Surface::of(e, doc)).map(|s| (s.handle, s.name, String::new())).collect();
+            let found: Vec<crate::modules::civil::point_surface::Surface> = doc.entities().filter_map(|e| crate::modules::civil::point_surface::Surface::of(e, doc)).collect();
+            // The rise's SUrface takes the surface chosen last (measured:
+            // "Surface:  EG" with no window).
+            if rest.trim_end().ends_with("auto") {
+                let last = self.dialogs.feature_line_dialogs.last_surface;
+                if let Some(s) = found.iter().find(|s| Some(s.handle) == last).or(found.first()) {
+                    let answer = format!("{}{}\t{}", fl::SURFACE_ANSWER, s.name, s.elevation(at).unwrap_or(0.0));
+                    return Some(self.answer_feature_line_command(answer));
+                }
+            }
+            let items: Vec<(Handle, String, String)> = found.into_iter().map(|s| (s.handle, s.name, String::new())).collect();
             self.open_list(PickKind::Surface, items);
             return Some(Task::none());
         }
@@ -1336,25 +1374,17 @@ fn draw_done(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<T
     let i = app.active_tab;
     app.tabs[i].active_cmd = None;
     let body = command_text[fl::DRAW_DONE.len()..].trim();
-    let closed = body.ends_with("closed");
-    let mut points: Vec<(DVec3, f64)> = body
+    // Close already ends the points on the first one.
+    let points: Vec<Pt> = body
         .trim_end_matches("closed")
         .split(';')
         .filter_map(|p| {
             let v: Vec<f64> = p.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            (v.len() == 4).then(|| (DVec3::new(v[0], v[1], v[2]), v[3]))
+            (v.len() == 4).then(|| (DVec3::new(v[0], v[1], v[2]), v[3], false))
         })
         .collect();
-    if closed {
-        if let Some(f) = points.first().copied() {
-            if let Some(l) = points.last_mut() {
-                let _ = l;
-            }
-            points.push((f.0, 0.0));
-        }
-    }
     if let Some(s) = app.dialogs.feature_line_dialogs.pending.take() {
-        if let Err(e) = app.write_feature_lines(&s, &[(points, None)], "DRAWFEATURELINE") {
+        if let Err(e) = app.write_feature_lines(&s, &[(points, None, false)], "DRAWFEATURELINE") {
             app.command_line.push_error(&e);
         }
     }

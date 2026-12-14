@@ -12829,3 +12829,7 @@ featureline-cmd =
     .fl-vertices-the-factors-find-go-those-where-the-line-be = Katsayıların bulduğu köşeler kalkar: çizginin açıdan az büküldüğü ve uzunluğu aşmayan bir parça bıraktığı köşeler ile 3B uzaklıktan yakın olanlar.
     .fl-pick-one-from-the-list-or-from-the-drawing = Listeden ya da çizimden birini seçin.
     .fl-the-corridor-s-feature-lines-selected-become-feature = Seçilen koridor öznitelik çizgileri satırlarındaki saha, stil ve katmanla öznitelik çizgisi olur.
+    .fl-slope = Şev
+    .fl-surface = Yüzey
+    .fl-select-surface-2 = Yüzey seç
+    .fl-surface-elevation-or = Yüzey kotu ya da

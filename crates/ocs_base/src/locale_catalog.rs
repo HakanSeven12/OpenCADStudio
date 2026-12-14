@@ -9724,6 +9724,10 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Vertices the factors find go: those where the line bends less than the angle and leaves a segment no longer than the length, and those closer than the 3D distance." => Some(("featureline-cmd", "fl-vertices-the-factors-find-go-those-where-the-line-be")),
         "Pick one from the list, or from the drawing." => Some(("featureline-cmd", "fl-pick-one-from-the-list-or-from-the-drawing")),
         "The corridor's feature lines selected become feature lines with the site, style and layer of their row." => Some(("featureline-cmd", "fl-the-corridor-s-feature-lines-selected-become-feature")),
+        "SLope" => Some(("featureline-cmd", "fl-slope")),
+        "SUrface" => Some(("featureline-cmd", "fl-surface")),
+        "Select surface" => Some(("featureline-cmd", "fl-select-surface-2")),
+        "Surface elevation or" => Some(("featureline-cmd", "fl-surface-elevation-or")),
         _ => None,
     }
 }

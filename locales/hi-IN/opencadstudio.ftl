@@ -12901,3 +12901,7 @@ featureline-cmd =
     .fl-vertices-the-factors-find-go-those-where-the-line-be = Vertices the factors find go: those where the line bends less than the angle and leaves a segment no longer than the length, and those closer than the 3D distance.
     .fl-pick-one-from-the-list-or-from-the-drawing = Pick one from the list, or from the drawing.
     .fl-the-corridor-s-feature-lines-selected-become-feature = The corridor's feature lines selected become feature lines with the site, style and layer of their row.
+    .fl-slope = SLope
+    .fl-surface = SUrface
+    .fl-select-surface-2 = Select surface
+    .fl-surface-elevation-or = Surface elevation or

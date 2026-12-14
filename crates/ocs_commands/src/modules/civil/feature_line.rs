@@ -17,8 +17,10 @@ fn t(s: &'static str) -> String {
 /// DRAWFEATURELINE's line, handed to the app: `x y z bulge;...` and
 /// `closed` when Close ended it.
 pub const DRAW_DONE: &str = "_FLDRAW_DONE";
-/// DRAWFEATURELINE's Surface: the app shows Select Surface and answers
-/// with [`SURFACE_ANSWER`] typed to the command.
+/// DRAWFEATURELINE's Surface (`<x> <y>`): the app shows Select Surface
+/// and answers with [`SURFACE_ANSWER`] typed to the command; with `auto`
+/// after the point it answers with the surface chosen last (or the
+/// drawing's first) without the window.
 pub const DRAW_SURFACE: &str = "_FLDRAW_SURFACE";
 /// The elevation Select Surface gave (`<name>\t<z>`; empty: cancelled).
 pub const SURFACE_ANSWER: &str = "\u{1}SURFACE ";
@@ -92,7 +94,14 @@ enum DrawStep {
     ArcSecondEnd(DVec2),
     Length,
     Rise,
+    /// The rise's SUrface: the surface's elevation at the point (the
+    /// default) or one typed.
+    SurfaceElevation(f64),
 }
+
+/// The rise DRAWFEATURELINE used last in this session (measured: the next
+/// run starts with it).
+static DRAW_RISE: std::sync::Mutex<Option<Rise>> = std::sync::Mutex::new(None);
 
 /// The part of DRAWFEATURELINE after its window: a start point and its
 /// elevation, then each next point (a line or an arc tangent to the line
@@ -113,7 +122,24 @@ pub struct DrawFeatureLineCommand {
 
 impl DrawFeatureLineCommand {
     pub fn new(surfaces: bool, unit: &'static str) -> Self {
-        Self { step: DrawStep::Start, points: Vec::new(), rise: Rise::Grade, arc: false, surfaces, unit, radius: None }
+        let rise = DRAW_RISE.lock().ok().and_then(|r| *r).unwrap_or(Rise::Grade);
+        Self { step: DrawStep::Start, points: Vec::new(), rise, arc: false, surfaces, unit, radius: None }
+    }
+
+    /// Asks the app for a surface's elevation at the last point (`auto`:
+    /// the surface chosen last, without the window).
+    fn surface_asked(&self, auto: bool) -> CmdResult {
+        let at = self.points.last().map_or(DVec2::ZERO, |p| p.at);
+        CmdResult::Dispatch(format!("{DRAW_SURFACE} {} {}{}", at.x, at.y, if auto { " auto" } else { "" }))
+    }
+
+    /// A rise option's label: with a surface, Slope and Surface take two
+    /// letters (measured "SLope", "SUrface").
+    fn rise_option(&self, r: Rise) -> CmdOption {
+        match r {
+            Rise::Slope if self.surfaces => CmdOption::new("SLope", "SL"),
+            _ => CmdOption::new(r.word(), &r.word()[..1]),
+        }
     }
 
     fn last(&self) -> Option<Drawn> {
@@ -266,6 +292,14 @@ impl DrawFeatureLineCommand {
     }
 }
 
+impl Drop for DrawFeatureLineCommand {
+    fn drop(&mut self) {
+        if let Ok(mut r) = DRAW_RISE.lock() {
+            *r = Some(self.rise);
+        }
+    }
+}
+
 impl DrawFeatureLineCommand {
     fn full_prompt(&self) -> String {
         let keys = |o: Vec<CmdOption>| o.iter().map(|o| o.label.clone()).collect::<Vec<_>>().join("/");
@@ -280,6 +314,7 @@ impl DrawFeatureLineCommand {
                 };
                 format!("{} [{}] <{default}>:", self.prompt_head(), keys(self.options()))
             }
+            DrawStep::SurfaceElevation(z) => format!("{} [{}] <{z:.3}>:", self.prompt_head(), keys(self.options())),
             _ => self.prompt_head(),
         }
     }
@@ -302,6 +337,7 @@ impl DrawFeatureLineCommand {
                 Rise::Difference => t("Specify elevation difference or"),
                 Rise::Transition => t("Specify grade or"),
             },
+            DrawStep::SurfaceElevation(_) => t("Surface elevation or"),
         }
     }
 
@@ -333,7 +369,17 @@ impl DrawFeatureLineCommand {
                 }
                 o
             }
-            DrawStep::Rise => self.rise_options().into_iter().map(|r| CmdOption::new(r.word(), &r.word()[..1])).collect(),
+            DrawStep::Rise => {
+                let mut o: Vec<CmdOption> = self.rise_options().into_iter().map(|r| self.rise_option(r)).collect();
+                // Measured: with a surface the rise offers SUrface before
+                // Transition.
+                if self.surfaces {
+                    let at = o.iter().position(|c| c.label == "Transition").unwrap_or(o.len());
+                    o.insert(at, CmdOption::new("SUrface", "SU"));
+                }
+                o
+            }
+            DrawStep::SurfaceElevation(_) => vec![CmdOption::new("Select surface", "S")],
             _ => Vec::new(),
         }
     }
@@ -432,6 +478,11 @@ impl CadCommand for DrawFeatureLineCommand {
                 self.rise_given(default);
                 CmdResult::NeedPoint
             }
+            DrawStep::SurfaceElevation(z) => {
+                self.rise = Rise::Elevation;
+                self.rise_given(z);
+                CmdResult::NeedPoint
+            }
             DrawStep::Next | DrawStep::ArcEnd => self.done(false),
             _ => CmdResult::NeedPoint,
         }
@@ -440,9 +491,16 @@ impl CadCommand for DrawFeatureLineCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if let Some(answer) = text.strip_prefix(SURFACE_ANSWER) {
             if let Some((name, z)) = answer.split_once('\t') {
+                let rise = matches!(self.step, DrawStep::Rise | DrawStep::SurfaceElevation(_));
                 if let (Ok(z), Some(p)) = (z.parse::<f64>(), self.points.last_mut()) {
-                    p.z = Some(z);
-                    self.step = DrawStep::Next;
+                    // The start's Surface sets the elevation; the rise's
+                    // asks for it with the surface's as the default.
+                    if rise {
+                        self.step = DrawStep::SurfaceElevation(z);
+                    } else {
+                        p.z = Some(z);
+                        self.step = DrawStep::Next;
+                    }
                     return Some(CmdResult::ReportMessage(crate::tf!("Surface:  {}", name).into_owned()));
                 }
             }
@@ -520,7 +578,23 @@ impl CadCommand for DrawFeatureLineCommand {
                 }
                 None => Some(CmdResult::ReportError(t("Requires numeric value."))),
             },
+            DrawStep::SurfaceElevation(_) => {
+                if word("SELECT SURFACE") {
+                    return Some(self.surface_asked(false));
+                }
+                match length(typed) {
+                    Some(z) => {
+                        self.rise = Rise::Elevation;
+                        self.rise_given(z);
+                        Some(CmdResult::NeedPoint)
+                    }
+                    None => Some(CmdResult::ReportError(t("Requires numeric value or option keyword."))),
+                }
+            }
             DrawStep::Rise => {
+                if self.surfaces && up.len() >= 2 && "SURFACE".starts_with(&up) {
+                    return Some(self.surface_asked(true));
+                }
                 if let Some(r) = Rise::of(typed, &self.rise_options()) {
                     if r == Rise::Transition {
                         // A transition leaves the point open and goes on.
@@ -1163,7 +1237,8 @@ impl CadCommand for OffsetFeatureCommand {
                     self.step = OffsetStep::Object;
                     CmdResult::NeedPoint
                 }
-                None => CmdResult::ReportError(t("Requires numeric distance or option keyword.")),
+                // Measured: Enter with no distance yet ends the command.
+                None => CmdResult::Done,
             },
             OffsetStep::Layer => {
                 self.step = OffsetStep::Distance;

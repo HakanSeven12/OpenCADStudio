@@ -227,7 +227,7 @@ pub(super) fn bearing_text(azimuth: f64) -> String {
 /// lie on its arc (`curvature` signed, positive to the left); a spiral's
 /// heading changes quadratically, so each step turns by the mean of the
 /// turns at its two ends (extrapolated at the piece's ends).
-fn piece_sweeps(kind: document::classes::civil::AlignmentPiece, curvature: f64, points: &[[f64; 2]]) -> Vec<f64> {
+pub fn piece_sweeps(kind: document::classes::civil::AlignmentPiece, curvature: f64, points: &[[f64; 2]]) -> Vec<f64> {
     use document::classes::civil::AlignmentPiece;
     let m = points.len().saturating_sub(1);
     let chord = |i: usize| glam::DVec2::from(points[i + 1]) - glam::DVec2::from(points[i]);

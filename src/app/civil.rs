@@ -1773,9 +1773,11 @@ impl OpenCADStudio {
                     }
                 }
                 let doc = &self.tabs[i].scene.session.document;
-                // Coordinates as the drawing's units show them: 4 places, m or '.
+                // Coordinates as the drawing's units show them: its coordinate
+                // precision (4 places where it keeps none), m or '.
                 let unit = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
-                let (n, e) = (format!("{:.4}{unit}", at.y), format!("{:.4}{unit}", at.x));
+                let places = c3d::ambient_precision(doc).coordinate.map_or(4, |p| p as usize);
+                let (n, e) = (format!("{:.*}{unit}", places, at.y), format!("{:.*}{unit}", places, at.x));
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_entities(&[(point, ChangeKind::Added)]);
                 if echo {

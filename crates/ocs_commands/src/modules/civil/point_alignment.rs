@@ -520,6 +520,9 @@ pub struct AlignmentPointCommand {
     station_indicator: f64,
     /// The drawing is in metres: offsets and stations in messages carry `m`.
     metric: bool,
+    /// The decimal places of the offset prompt's default: the drawing's
+    /// unitless precision (measured: 8 and 1 places for 8 and 1).
+    unitless: usize,
 }
 
 impl AlignmentPointCommand {
@@ -546,6 +549,7 @@ impl AlignmentPointCommand {
             elevation_indicator: -99999.0,
             station_indicator: -99999.0,
             metric: false,
+            unitless: 3,
         }
     }
 
@@ -761,7 +765,7 @@ impl CadCommand for AlignmentPointCommand {
             Step::Alignment => t("Select alignment:"),
             Step::Profile => t("Select a profile or [None] <None>:"),
             Step::Station => t("Specify station along baseline:"),
-            Step::Offset => crate::tf!("Specify an offset <{:.3}>:", self.offset).into_owned(),
+            Step::Offset => crate::tf!("Specify an offset <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
             Step::Segments => crate::tf!("Enter the number of segments <{}>:", self.segments).into_owned(),
             Step::StartStation | Step::EndStation if self.first_point.is_some() => {
                 let default = if matches!(self.step, Step::EndStation) { self.end_station } else { self.start_station };
@@ -1141,6 +1145,7 @@ impl crate::command::PickInjection for AlignmentPointCommand {
         let Some(mut alignment) = Alignment::of(e) else { return };
         let EntityType::Extended(x) = e else { return };
         self.metric = document.header.insertion_units == 6;
+        self.unitless = document::classes::civil::ambient_precision(document).unitless.map_or(3, |p| p as usize);
         (alignment.profiles, alignment.viewed) = profiles_of(document, x.common.handle.value());
         self.alignment = Some(alignment);
     }

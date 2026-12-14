@@ -4,6 +4,7 @@
 //! variables and the function that answers for them.
 
 use super::*;
+use crate::entities::prompt_values;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::RenderMenuMsg;
 
@@ -994,13 +995,16 @@ fn setvar_hpgaptol(
         match value.as_deref().map(|v| v.replace(',', ".").parse::<f64>()) {
             Some(Ok(v)) if (0.0..=max).contains(&v) => {
                 app.prefs.hatch_gap_tolerance = v;
-                Ok((format!("HPGAPTOL = {v}"), true))
+                Ok((format!("HPGAPTOL = {}", prompt_values::length(v)), true))
             }
             Some(_) => {
                 Err(format!("SETVAR: value must be between 0 and {max}."))
             }
             None => Ok((
-                format!("HPGAPTOL = {}", app.prefs.hatch_gap_tolerance),
+                format!(
+                    "HPGAPTOL = {}",
+                    prompt_values::length(app.prefs.hatch_gap_tolerance)
+                ),
                 false,
             )),
         }
@@ -1400,14 +1404,17 @@ fn setvar_comparetolerance(
         Some(v) => match v.trim().parse::<f64>() {
             Ok(tolerance) if tolerance > 0.0 && tolerance.is_finite() => {
                 app.theme.model_space.compare_tolerance = tolerance;
-                Ok((format!("COMPARETOLERANCE = {tolerance}"), true))
+                Ok((
+                    format!("COMPARETOLERANCE = {}", prompt_values::length(tolerance)),
+                    true,
+                ))
             }
             _ => Err("SETVAR: a positive number required.".into()),
         },
         None => Ok((
             format!(
                 "COMPARETOLERANCE = {}",
-                app.theme.model_space.compare_tolerance
+                prompt_values::length(app.theme.model_space.compare_tolerance)
             ),
             false,
         )),
@@ -2041,10 +2048,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
 ];
 
 /// A value typed for SETVAR, read once for the handlers that read a plain
-/// number: arithmetic works (`=2*4`). HPGAPTOL, DONUTID, DONUTOD and
-/// CENTEREXE are lengths: unit names work. ANGBASE and SNAPANG are in degrees,
-/// so a plain number stays degrees and an angle unit name converts
-/// (`100g`). The header table reads its own values with their kinds, and
+/// number: arithmetic works (`=2*4`). HPGAPTOL, DONUTID, DONUTOD, PLINEWID,
+/// CENTEREXE, SKETCHINC and COMPARETOLERANCE are lengths: unit names work.
+/// ANGBASE and SNAPANG are in degrees, so a plain number stays degrees and an
+/// angle unit name converts (`100g`). The header table reads its own values with their kinds, and
 /// text that is not a number (a name, a path) passes through unchanged.
 pub(crate) fn typed_value(name: &str, value: &str) -> String {
     use crate::entities::entry::{parse_entry, EntryKind};
@@ -2058,9 +2065,8 @@ pub(crate) fn typed_value(name: &str, value: &str) -> String {
         "ANGBASE" | "SNAPANG" => number
             .or_else(|| crate::entities::common::parse_typed_angle(value).map(f64::to_degrees)),
         // Lengths kept outside the header table, in drawing units.
-        "HPGAPTOL" | "DONUTID" | "DONUTOD" | "PLINEWID" | "CENTEREXE" => {
-            crate::entities::common::parse_typed_length(value)
-        }
+        "HPGAPTOL" | "DONUTID" | "DONUTOD" | "PLINEWID" | "CENTEREXE" | "SKETCHINC"
+        | "COMPARETOLERANCE" => crate::entities::common::parse_typed_length(value),
         _ => number,
     };
     number.map_or_else(|| value.to_string(), |n| n.to_string())
@@ -3556,11 +3562,14 @@ fn setvar_cmlscale(
             Ok(x) if x.is_finite() => {
                 let changed = h.multiline_scale != x;
                 h.multiline_scale = x;
-                Ok((format!("CMLSCALE = {x}"), changed))
+                Ok((format!("CMLSCALE = {}", prompt_values::decimal(x)), changed))
             }
             _ => Err("SETVAR: finite numeric value required.".into()),
         },
-        None => Ok((format!("CMLSCALE = {}", h.multiline_scale), false)),
+        None => Ok((
+            format!("CMLSCALE = {}", prompt_values::decimal(h.multiline_scale)),
+            false,
+        )),
     }
 }
 
@@ -3594,11 +3603,14 @@ fn setvar_sketchinc(
             Ok(x) if x.is_finite() && x > 0.0 => {
                 let changed = h.sketch_increment != x;
                 h.sketch_increment = x;
-                Ok((format!("SKETCHINC = {x}"), changed))
+                Ok((format!("SKETCHINC = {}", prompt_values::length(x)), changed))
             }
             _ => Err("SETVAR: positive numeric value required.".into()),
         },
-        None => Ok((format!("SKETCHINC = {}", h.sketch_increment), false)),
+        None => Ok((
+            format!("SKETCHINC = {}", prompt_values::length(h.sketch_increment)),
+            false,
+        )),
     }
 }
 
@@ -3636,13 +3648,20 @@ fn setvar_sktolerance(
             Ok(x) if x.is_finite() && (0.0..=1.0).contains(&x) => {
                 let changed = h.sketch_tolerance != x;
                 h.sketch_tolerance = x;
-                Ok((format!("SKTOLERANCE = {x}"), changed))
+                Ok((
+                    format!("SKTOLERANCE = {}", prompt_values::decimal(x)),
+                    changed,
+                ))
             }
             _ => Err("SETVAR: numeric value from 0 to 1 required.".into()),
         },
-        None => {
-            Ok((format!("SKTOLERANCE = {}", h.sketch_tolerance), false))
-        }
+        None => Ok((
+            format!(
+                "SKTOLERANCE = {}",
+                prompt_values::decimal(h.sketch_tolerance)
+            ),
+            false,
+        )),
     }
 }
 

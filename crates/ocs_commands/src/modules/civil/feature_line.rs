@@ -50,6 +50,13 @@ pub enum Rise {
     Transition,
 }
 
+/// The Slope option (a run over a rise): its own text, apart from the
+/// generic "Slope" that some languages give the word they use for Grade
+/// (tr-TR: Grade "Eğim", this Slope "Şev").
+fn slope_option() -> CmdOption {
+    CmdOption { label: crate::tr!("featureline-cmd", "fl-slope-ratio"), keyword: "S".into() }
+}
+
 impl Rise {
     fn word(self) -> &'static str {
         match self {
@@ -138,6 +145,7 @@ impl DrawFeatureLineCommand {
     fn rise_option(&self, r: Rise) -> CmdOption {
         match r {
             Rise::Slope if self.surfaces => CmdOption::new("SLope", "SL"),
+            Rise::Slope => slope_option(),
             _ => CmdOption::new(r.word(), &r.word()[..1]),
         }
     }
@@ -1114,7 +1122,7 @@ impl OffsetFeatureCommand {
         let mut o: Vec<CmdOption> = [OffsetRise::Grade, OffsetRise::Slope, OffsetRise::Elevation, OffsetRise::Difference]
             .into_iter()
             .filter(|r| *r != self.memory.rise)
-            .map(|r| CmdOption::new(r.word(), &r.word()[..1]))
+            .map(|r| if r == OffsetRise::Slope { slope_option() } else { CmdOption::new(r.word(), &r.word()[..1]) })
             .collect();
         if !matches!(self.step, OffsetStep::Variable(_)) {
             o.push(CmdOption::new("Variable", "V"));

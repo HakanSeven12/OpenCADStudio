@@ -382,3 +382,24 @@ fn stretch_image_pins_opposite_corner_and_preserves_aspect() {
     assert!((corners[3].x - 10.).abs() < 1e-8 && (corners[3].y - 6.).abs() < 1e-8);
     assert!((corners[1].x - 16.).abs() < 1e-8 && corners[1].y.abs() < 1e-8);
 }
+
+#[test]
+fn stretch_arc_dimension_extension() {
+    use document::entities::{Dimension, DimensionArc};
+    let mut arc = DimensionArc::default();
+    arc.center_point = Vector3::new(6., 4., 0.);
+    arc.first_extension_point = Vector3::new(10., 4., 0.);
+    arc.second_extension_point = Vector3::new(2., 4., 0.);
+    arc.definition_point = Vector3::new(9., 9., 0.);
+    arc.base.text_middle_point = Vector3::new(6., 10., 0.);
+    let EntityType::Dimension(d) = stretched(
+        EntityType::Dimension(Box::new(Dimension::Arc(arc))),
+        &[0, 2],
+    ) else {
+        panic!()
+    };
+    let Dimension::Arc(arc) = *d else { panic!() };
+    assert_eq!(arc.first_extension_point.x, 15.);
+    assert_eq!(arc.second_extension_point.x, 2.);
+    assert_eq!(arc.center_point.x, 6.);
+}

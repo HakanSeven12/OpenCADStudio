@@ -85,6 +85,10 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                     v(d.definition_point),
                     (v(d.second_point) - v(d.first_point)).normalize_or_zero(),
                 ),
+                Dimension::Arc(d) => return finite_points(vec![
+                    v(d.first_extension_point), v(d.second_extension_point),
+                    v(d.definition_point), v(d.base.text_middle_point),
+                ]),
                 Dimension::Radius(d) => return finite_points(vec![
                     v(d.angle_vertex), v(d.definition_point), v(d.base.text_middle_point),
                 ]),
@@ -902,6 +906,15 @@ pub fn apply(
                 ),
                 document::entities::Dimension::Aligned(d) => {
                     (&mut d.first_point, &mut d.second_point, &mut d.definition_point, None)
+                }
+                Dimension::Arc(arc) => {
+                    move_points(&mut [
+                        &mut arc.first_extension_point, &mut arc.second_extension_point,
+                        &mut arc.definition_point, &mut arc.base.text_middle_point,
+                    ], &binding.indexes, delta);
+                    arc.base.definition_point = arc.definition_point;
+                    arc.base.actual_measurement = arc.measurement();
+                    return Ok(());
                 }
                 Dimension::Radius(r) => {
                     let center = v(r.angle_vertex);

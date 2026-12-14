@@ -247,7 +247,20 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 match result {
-                    Ok(names) => {
+                    Ok(blocks) => {
+                        // The previews were drawn with the read, so the list
+                        // shows them without the block being in this drawing.
+                        let source = dir.display().to_string();
+                        let mut names = Vec::with_capacity(blocks.len());
+                        for (name, wires) in blocks {
+                            let preview = BlockPreview::pending();
+                            preview.fill(wires);
+                            self.block_dialogs.block_palette.ref_wires.insert(
+                                format!("{source}|{}", name.to_ascii_uppercase()),
+                                std::rc::Rc::new(preview),
+                            );
+                            names.push(name);
+                        }
                         self.block_dialogs.block_palette.library_entries = names
                             .into_iter()
                             .map(|name| LibraryEntry {
@@ -332,7 +345,15 @@ impl OpenCADStudio {
                         .map(|br| br.name.clone())
                         .collect();
                     names.sort_by_key(|name| name.to_lowercase());
-                    Ok(names)
+                    let mut scene = crate::scene::Scene::new();
+                    scene.session.document = doc;
+                    Ok(names
+                        .into_iter()
+                        .map(|name| {
+                            let wires = scene.block_preview_wires(&name);
+                            (name, wires)
+                        })
+                        .collect())
                 },
                 move |result| {
                     Message::BlockPalette(BlockPaletteMsg::LibraryDrawingLoaded(

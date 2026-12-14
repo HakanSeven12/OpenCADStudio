@@ -301,7 +301,8 @@ pub enum BlockPaletteMsg {
     /// drawing has none).
     Thumbnails(Vec<(PathBuf, Option<image::Handle>)>),
     /// Block list of a library drawing read off the UI thread.
-    LibraryDrawingLoaded(u64, PathBuf, Result<Vec<String>, String>),
+    /// A library drawing read: each block's name with its preview wires.
+    LibraryDrawingLoaded(u64, PathBuf, Result<Vec<(String, Vec<WireModel>)>, String>),
     /// External drawing read off the UI thread for block insert or redefine.
     ExternalBlockLoaded(u64, u64, ExternalBlockLoad, Result<Box<document::Document>, String>),
 }

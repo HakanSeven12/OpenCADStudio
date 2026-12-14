@@ -2029,4 +2029,173 @@ mod tests {
         assert_eq!(end_errors_until(&curves, tolerances, weld, &stop), None);
         assert_eq!(angle_errors_until(&curves, &angles, 0.0, weld, &stop), None);
     }
+
+    fn piece(shape: Shape) -> Piece {
+        Piece {
+            curve: 0,
+            segment: None,
+            shape,
+        }
+    }
+
+    #[test]
+    fn the_cells_are_as_large_as_the_median_piece() {
+        // Nine short lines and one across the drawing.
+        let mut pieces: Vec<Piece> = (0..9)
+            .map(|n| {
+                let y = n as f64;
+                piece(Shape::Line(Line {
+                    start: [0.0, y],
+                    end: [2.0, y],
+                }))
+            })
+            .collect();
+        pieces.push(piece(Shape::Line(Line {
+            start: [0.0, 0.0],
+            end: [10_000.0, 10_000.0],
+        })));
+        assert_eq!(median_length(&pieces), Some(2.0));
+        assert_eq!(median_length(&[]), None);
+    }
+
+    #[test]
+    fn a_long_line_is_listed_in_the_cells_along_it_only() {
+        // Its bounds hold far more than `MAX_CELLS` cells.
+        let long = Line {
+            start: [0.0, 0.0],
+            end: [1_000.0, 700.0],
+        };
+        let grid = Grid::new(&[piece(Shape::Line(long))], 2.5, 0.1);
+        assert!(grid.everywhere.is_empty());
+        assert!(grid.near([500.0, 350.0]).any(|k| k == 0));
+        assert!(!grid.near([500.0, 0.0]).any(|k| k == 0));
+    }
+
+    #[test]
+    fn a_piece_too_long_to_list_is_found_everywhere() {
+        // More than `MAX_CELLS` columns; fewer columns but more than
+        // `MAX_CELLS` cells along it; an arc more than `MAX_CELLS` cells
+        // along, of chords that are not.
+        let shapes = [
+            Shape::Line(Line {
+                start: [0.0, 0.0],
+                end: [100_000.0, 70_000.0],
+            }),
+            Shape::Line(Line {
+                start: [0.0, 0.0],
+                end: [3_000.0, 2_900.0],
+            }),
+            Shape::Arc(Arc {
+                centre: [0.0, 0.0],
+                radius: 100_000.0,
+                start_angle: 0.3,
+                end_angle: 5.0,
+            }),
+        ];
+        for shape in shapes {
+            let grid = Grid::new(&[piece(shape)], 1.0, 0.1);
+            assert_eq!(grid.everywhere, [0], "{shape:?}");
+            assert!(grid.cells.is_empty(), "{shape:?}");
+        }
+    }
+
+    /// Whether the grid of one piece finds it from `point`.
+    fn found(grid: &Grid, point: [f64; 2]) -> bool {
+        grid.near(point).any(|k| k == 0)
+    }
+
+    #[test]
+    fn a_long_line_is_found_from_each_point_within_the_reach() {
+        let (size, reach) = (2.5, 1.0);
+        // Gentle, steep and nearly level; each drawn both ways.
+        let lines = [
+            ([0.0, 0.0], [1_000.0, 700.0]),
+            ([0.3, 0.2], [-300.0, -1_000.0]),
+            ([5.5, 0.0], [1_200.0, -50.0]),
+        ];
+        for (start, end) in lines.into_iter().flat_map(|(a, b)| [(a, b), (b, a)]) {
+            let grid = Grid::new(&[piece(Shape::Line(Line { start, end }))], size, reach);
+            assert!(grid.everywhere.is_empty(), "{start:?} {end:?}");
+            let along = [end[0] - start[0], end[1] - start[1]];
+            let length = along[0].hypot(along[1]);
+            let unit = [along[0] / length, along[1] / length];
+            let normal = [-unit[1], unit[0]];
+            let off = 0.999 * reach;
+            for n in 0..=4_000 {
+                let t = n as f64 / 4_000.0;
+                let on = [start[0] + t * along[0], start[1] + t * along[1]];
+                for side in [-1.0, 1.0] {
+                    let p = [
+                        on[0] + side * off * normal[0],
+                        on[1] + side * off * normal[1],
+                    ];
+                    assert!(found(&grid, p), "{start:?} {end:?} at {p:?}");
+                }
+            }
+            // Past each end, and off the corners.
+            for (point, out) in [(start, -1.0), (end, 1.0)] {
+                for side in [-1.0, 0.0, 1.0] {
+                    let (a, b) = (out * off * 0.7, side * off * 0.7);
+                    let p = [
+                        point[0] + a * unit[0] + b * normal[0],
+                        point[1] + a * unit[1] + b * normal[1],
+                    ];
+                    assert!(found(&grid, p), "{start:?} {end:?} at {p:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_arc_is_found_from_each_point_within_the_reach_only() {
+        let (size, reach) = (2.5, 0.75);
+        let arc = Arc {
+            centre: [10.0, -20.0],
+            radius: 300.0,
+            start_angle: 0.3,
+            end_angle: 5.0,
+        };
+        let grid = Grid::new(&[piece(Shape::Arc(arc))], size, reach);
+        assert!(grid.everywhere.is_empty());
+        let at = |angle: f64, radius: f64| {
+            [
+                arc.centre[0] + radius * angle.cos(),
+                arc.centre[1] + radius * angle.sin(),
+            ]
+        };
+        let off = 0.999 * reach;
+        for n in 0..=4_000 {
+            let angle = arc.start_angle + arc.sweep() * n as f64 / 4_000.0;
+            for radius in [arc.radius - off, arc.radius + off] {
+                let p = at(angle, radius);
+                assert!(found(&grid, p), "at {p:?}");
+            }
+        }
+        // Not from the centre, or from the gap between its ends.
+        assert!(!found(&grid, arc.centre));
+        assert!(!found(&grid, at(5.64, arc.radius)));
+    }
+
+    #[test]
+    fn an_end_short_of_the_middle_of_a_long_line_is_an_undershoot() {
+        // Many short lines make the cells small, so the long diagonal line
+        // goes in the cells along it.
+        let mut curves: Vec<Curve> = (0..400)
+            .map(|n| {
+                let (x, y) = ((n % 20) as f64 * 50.0, (n / 20) as f64 * 50.0 - 2_000.0);
+                line([x, y], [x + 1.0, y])
+            })
+            .collect();
+        curves.push(line([0.0, 0.0], [1_000.0, 700.0]));
+        // Upright, 0.05 short of the long line at x = 500.
+        curves.push(line([500.0, 300.0], [500.0, 349.95]));
+        let errors = scan(&curves, 0.1);
+        let end = end(curves.len() - 1, false);
+        let error = errors
+            .iter()
+            .find(|error| error.end == end)
+            .expect("the upright line's end");
+        assert_eq!(error.kind, EndErrorKind::Undershoot);
+        assert!(near(error.target, [500.0, 350.0]), "{error:?}");
+    }
 }

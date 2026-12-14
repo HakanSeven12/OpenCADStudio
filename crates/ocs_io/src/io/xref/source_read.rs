@@ -47,6 +47,7 @@ pub(super) fn read(
             context = Some(source.context);
             source.outcome
         }),
+        IfccadExternalSourceFormat::Ifc => Err("An IFC XREF requires an IFC view recipe".into()),
         IfccadExternalSourceFormat::Shx
         | IfccadExternalSourceFormat::Font
         | IfccadExternalSourceFormat::Ctb

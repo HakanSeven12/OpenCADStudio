@@ -154,6 +154,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # A .deb for Debian and Ubuntu, from the AppDir before linuxdeploy
+      # bundles libraries into it: the program and its bundled plugins under
+      # /opt/OpenCADStudio, /usr/bin/OpenCADStudio pointing there (#4908).
+      # Only the C and C++ runtimes are linked; the window system and GPU
+      # libraries are opened at run time.
+      - name: Build .deb
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          DEB_ARCH=$([ "$ARCH" = x86_64 ] && echo amd64 || echo arm64)
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          ROOT=deb-root
+          rm -rf "$ROOT"
+          mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/OpenCADStudio" "$ROOT/usr/bin"
+          cp -a AppDir/usr/bin/. "$ROOT/opt/OpenCADStudio/"
+          cp -a AppDir/usr/share "$ROOT/usr/"
+          ln -s /opt/OpenCADStudio/OpenCADStudio "$ROOT/usr/bin/OpenCADStudio"
+          {
+            echo "Package: opencadstudio"
+            echo "Version: $VERSION"
+            echo "Architecture: $DEB_ARCH"
+            echo "Maintainer: Hakan Seven <HakanSeven12@users.noreply.github.com>"
+            echo "Installed-Size: $(du -sk "$ROOT" | cut -f1)"
+            echo "Depends: libc6, libstdc++6, libgcc-s1 | libgcc1"
+            echo "Recommends: libvulkan1, libegl1, libgl1, libxkbcommon0, libwayland-client0, libx11-6, libxcursor1, libxi6, libxrandr2, fontconfig"
+            echo "Suggests: poppler-utils"
+            echo "Section: graphics"
+            echo "Priority: optional"
+            echo "Homepage: https://github.com/${GITHUB_REPOSITORY}"
+            echo "Description: 2D/3D CAD application for DWG and DXF drawings"
+            echo " Open CAD Studio opens, edits and writes DWG and DXF drawings."
+          } > "$ROOT/DEBIAN/control"
+          chmod -R u=rwX,go=rX "$ROOT"
+          dpkg-deb --root-owner-group --build "$ROOT" "OpenCADStudio-${RELEASE_TAG:-dev}-linux-${DEB_ARCH}.deb"
+
+      - name: Upload .deb to release
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          DEB_ARCH=$([ "$ARCH" = x86_64 ] && echo amd64 || echo arm64)
+          gh release upload "$RELEASE_TAG" "OpenCADStudio-${RELEASE_TAG}-linux-${DEB_ARCH}.deb" --clobber --repo "$GITHUB_REPOSITORY"
+
       # A fixed release checked against its digest: the `continuous` asset is
       # replaced in place, so what it packs could change without a commit here.
       - name: Download linuxdeploy

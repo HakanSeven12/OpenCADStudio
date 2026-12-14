@@ -435,6 +435,12 @@ impl OpenCADStudio {
                 if ext == "scr" {
                     return self.dispatch_command(&format!("SCRIPT \"{}\"", path.display()));
                 }
+                // A dropped LISP file loads as `(load "…")` does (#4882); the
+                // LISP string takes forward slashes, so no backslash escapes.
+                if matches!(ext.as_str(), "lsp" | "lisp") {
+                    let file = path.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
+                    return self.dispatch_command(&format!("(load \"{file}\")"));
+                }
                 if matches!(ext.as_str(), "svg" | "svgz") {
                     return self.dispatch_command(&format!("_SVGINFILE {}", path.display()));
                 }

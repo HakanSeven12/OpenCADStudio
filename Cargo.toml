@@ -77,7 +77,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "d7bec385e298fd6960f7bb1ef92ac362e46ece93", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5c1afc9a02a913e2f1d301249d753299764c4989", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -238,12 +238,6 @@ iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b159
 [patch."https://github.com/iced-rs/winit.git"]
 winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "de4ce85bb064fe7aa471134a60d9375b6fd39b0c" }
 
-
-# Temporary: the codec pin plus its feature line writer into the template's
-# site, closed lines and lines crossing themselves (acadrust #1339) until
-# the document pin moves past it.
-[patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "5e427d411299581c5c8a2adbab00ee6e3ec303bd" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }

@@ -212,16 +212,19 @@ pub enum PanelId {
     ParcelLayoutTools,
     /// The layout tools' Sub-entity Editor (Parcel Layout Parameters).
     ParcelLayoutParameters,
+    /// Another drawing's named content, to add to this one (ADCENTER).
+    DesignCenter,
     /// Dynamic plugin dockable side panel / palette (identified by unique numeric ID).
     Plugin(u32),
 }
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 26] = [
+    pub const ALL: [PanelId; 27] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
+        PanelId::DesignCenter,
         PanelId::ToolPalettes,
         PanelId::AuthoringPalettes,
         PanelId::ParametersManager,
@@ -276,6 +279,7 @@ impl PanelId {
             PanelId::TraverseEditor => "Traverse Editor",
             PanelId::ParcelLayoutTools => "Parcel Layout Tools",
             PanelId::ParcelLayoutParameters => "Parcel Layout Parameters",
+            PanelId::DesignCenter => "Design Center",
             PanelId::Plugin(_) => "Plugin",
         }
     }
@@ -313,6 +317,7 @@ impl PanelId {
             PanelId::TraverseEditor => include_bytes!("../../../../assets/icons/civil/traverse/editor.svg"),
             PanelId::ParcelLayoutTools => include_bytes!("../../../../assets/icons/civil/parcel.svg"),
             PanelId::ParcelLayoutParameters => include_bytes!("../../../../assets/icons/civil/parcel/subeditor.svg"),
+            PanelId::DesignCenter => include_bytes!("../../../../assets/icons/design_center.svg"),
             PanelId::Plugin(_) => crate::ui::icons::PLUGIN_PANEL,
         }
     }
@@ -346,6 +351,7 @@ impl PanelId {
             PanelId::TraverseEditor => 1240.0,
             PanelId::ParcelLayoutTools => 640.0,
             PanelId::ParcelLayoutParameters => 300.0,
+            PanelId::DesignCenter => 300.0,
             PanelId::Plugin(_) => 280.0,
         }
     }

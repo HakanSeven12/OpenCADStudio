@@ -2,7 +2,7 @@
 //! adds the picked items to the active one through the paste's record and
 //! block merge (`merge_named_content`), so they come with what they need.
 
-use super::{Message, ModalKind, OpenCADStudio};
+use super::{Message, OpenCADStudio};
 use crate::ui::window::design_center::{DesignCenterMsg, Source, State, KINDS};
 use document::TableEntry;
 use iced::Task;
@@ -132,8 +132,10 @@ impl OpenCADStudio {
         };
         state.items = self.design_center_items(&state);
         self.dialogs.design_center = Some(state);
-        self.active_modal = Some(ModalKind::DesignCenter);
-        self.reset_modal_geometry();
+        // A pallet, like the other palettes (#4887): floats on its first
+        // open, docks where the user put it after that.
+        self.float_on_first_open(crate::ui::dock::PanelId::DesignCenter);
+        self.dock_open_at_default(crate::ui::dock::PanelId::DesignCenter);
     }
 
     fn design_center_doc<'a>(&'a self, state: &'a State) -> Option<&'a document::Document> {

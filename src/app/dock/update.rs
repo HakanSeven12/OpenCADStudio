@@ -768,6 +768,11 @@ impl OpenCADStudio {
                         }
                     }
                     PanelId::QuickCalc => self.palettes.quick_calc.show = true,
+                    PanelId::DesignCenter => {
+                        if self.dialogs.design_center.is_none() {
+                            self.open_design_center();
+                        }
+                    }
                     PanelId::Assistant => self.palettes.assistant.opened(),
                     PanelId::CreatePoints => self.palettes.points_menu.open = true,
                     PanelId::TraverseEditor => self.palettes.traverse.open = true,
@@ -886,6 +891,7 @@ impl OpenCADStudio {
             }
             PanelId::Laywalk => self.close_layer_walk(false),
             PanelId::QuickCalc => self.palettes.quick_calc.show = false,
+            PanelId::DesignCenter => self.dialogs.design_center = None,
             PanelId::Assistant => self.palettes.assistant.show = false,
             PanelId::CreatePoints => self.palettes.points_menu.open = false,
             PanelId::TraverseEditor => self.palettes.traverse.open = false,
@@ -1091,6 +1097,7 @@ impl OpenCADStudio {
                 tab.layer_walk.is_some() && !(tab.layer_walk_picking && tab.active_cmd.is_some())
             }
             PanelId::QuickCalc => self.palettes.quick_calc.show,
+            PanelId::DesignCenter => self.dialogs.design_center.is_some(),
             PanelId::Assistant => self.palettes.assistant.show,
             PanelId::CreatePoints => self.palettes.points_menu.open,
             PanelId::TraverseEditor => self.palettes.traverse.open,

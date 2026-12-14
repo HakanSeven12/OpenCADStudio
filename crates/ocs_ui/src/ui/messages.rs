@@ -317,7 +317,6 @@ pub enum ModalKind {
     BlockEditChanges,
     BlockEditPicker,
     Rename,
-    DesignCenter,
     Purge,
     DrawingProperties,
     GeographicLocation,

@@ -76,7 +76,9 @@ fn list<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
         .into()
 }
 
-pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
+/// The Design Center pallet: drawings, named-object kinds and items stacked
+/// top to bottom, with Browse / Select All / Add under them.
+pub fn view(state: &State, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'_, Message> {
     let row_button =
         |label: String, selected: bool, msg: DesignCenterMsg| -> Element<'_, Message> {
             button(text(label).size(12))
@@ -120,45 +122,42 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
             )
         })
         .collect();
-    let lists = row![
-        column![
-            text(crate::tr!("design-center", "drawings")).size(12),
-            list(sources),
-        ]
-        .spacing(4)
-        .width(Length::FillPortion(3)),
-        column![
-            text(crate::tr!("rename-dialog", "named-objects")).size(12),
-            list(kinds),
-        ]
-        .spacing(4)
-        .width(Length::FillPortion(2)),
-        column![
-            text(crate::tr!("rename-dialog", "items")).size(12),
-            list(items)
-        ]
-        .spacing(4)
-        .width(Length::FillPortion(3)),
+    let section = |label: String, rows, portion| {
+        column![text(label).size(12), list(rows)]
+            .spacing(4)
+            .height(Length::FillPortion(portion))
+    };
+    let lists = column![
+        section(crate::tr!("design-center", "drawings"), sources, 2),
+        section(crate::tr!("rename-dialog", "named-objects"), kinds, 2),
+        section(crate::tr!("rename-dialog", "items"), items, 3),
     ]
-    .spacing(12)
+    .spacing(8)
     .height(Fill);
 
     let send = |msg| Message::DesignCenter(msg);
     let buttons = row![
-        button(text(crate::tr!("design-center", "browse"))).on_press(send(DesignCenterMsg::Browse)),
-        button(text(crate::tr!("design-center", "select-all")))
+        button(text(crate::tr!("design-center", "browse")).size(12))
+            .padding([4, 8])
+            .on_press(send(DesignCenterMsg::Browse)),
+        button(text(crate::tr!("design-center", "select-all")).size(12))
+            .padding([4, 8])
             .on_press_maybe((!state.items.is_empty()).then_some(send(DesignCenterMsg::SelectAll))),
         Space::new().width(Fill),
-        button(text(crate::tr!("design-center", "add")))
+        button(text(crate::tr!("design-center", "add")).size(12))
+            .padding([4, 8])
             .on_press_maybe((!state.picked.is_empty()).then_some(send(DesignCenterMsg::Add)))
             .style(button::primary),
-        button(text(crate::t!("Close").into_owned())).on_press(Message::CloseModal),
     ]
-    .spacing(8);
+    .spacing(6);
 
-    container(column![lists, hdivider(sizing.width), buttons].spacing(10))
-        .padding(16)
-        .width(sizing.width)
-        .height(sizing.height)
-        .into()
+    let title_bar = crate::ui::dock::title_bar(
+        crate::ui::dock::PanelId::DesignCenter,
+        crate::tr!("design-center", "title"),
+        chrome,
+    );
+    let body = container(column![lists, hdivider(Fill), buttons].spacing(8))
+        .padding(8)
+        .height(Fill);
+    crate::ui::kit::palette(title_bar, body, width)
 }

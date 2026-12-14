@@ -1916,7 +1916,6 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::DimStyle => "DIMSTYLE",
         ModalKind::LinetypeManager => "LINETYPE",
         ModalKind::Rename => "RENAME",
-        ModalKind::DesignCenter => "ADCENTER",
         ModalKind::Purge => "PURGE",
         ModalKind::DrawingProperties => "DWGPROPS",
         ModalKind::GeographicLocation => "GEOGRAPHICLOCATION",

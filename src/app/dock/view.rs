@@ -784,6 +784,10 @@ impl OpenCADStudio {
             }
             crate::ui::dock::PanelId::Laywalk => self.layer_walk_view(tab, width, chrome),
             crate::ui::dock::PanelId::QuickCalc => self.quick_calc_view(tab, width, chrome),
+            crate::ui::dock::PanelId::DesignCenter => match self.dialogs.design_center.as_ref() {
+                Some(state) => crate::ui::window::design_center::view(state, width, chrome),
+                None => iced::widget::Space::new().into(),
+            },
             crate::ui::dock::PanelId::Assistant => self.assistant_view(width, chrome),
             crate::ui::dock::PanelId::CreatePoints => {
                 let groups: Vec<(String, usize)> = crate::app::commands::point_tools::point_groups(&tab.scene.session.document)

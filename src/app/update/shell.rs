@@ -512,8 +512,54 @@ fn update_notice_body(info: &crate::io::update_check::UpdateInfo) -> String {
 }
 
 impl OpenCADStudio {
+    /// Put the remote configuration's required version in force: the update
+    /// window opens and stays, or closes when the requirement is lifted.
+    pub(in crate::app) fn apply_remote_config(&mut self) -> Task<Message> {
+        let Some(version) = crate::io::remote_config::required_version() else {
+            if self.lifecycle.update_required.take().is_some()
+                && self.active_modal == Some(super::super::ModalKind::UpdateNotice)
+            {
+                self.close_active_modal();
+            }
+            return Task::none();
+        };
+        let text = crate::io::remote_config::current()
+            .and_then(|config| config.update_message)
+            .unwrap_or_else(|| crate::tr!("view", "update-required-text").to_string());
+        if self.lifecycle.update_required.replace(text).is_some() {
+            return Task::none();
+        }
+        self.lifecycle.update_notice_version = Some(version);
+        self.lifecycle.update_notice_body = Some(String::new());
+        self.lifecycle.update_notice_asset = None;
+        self.show_required_update();
+        Task::perform(crate::io::update_check::check_for_update(), |release| {
+            Message::Update(UpdateMsg::RequiredRelease(release))
+        })
+    }
+
+    /// Bring the required-update window up over whatever is open.
+    pub(in crate::app) fn show_required_update(&mut self) {
+        if self.active_modal != Some(super::super::ModalKind::UpdateNotice) {
+            self.active_modal = Some(super::super::ModalKind::UpdateNotice);
+            self.reset_modal_geometry();
+        }
+    }
+
     pub(super) fn update_app_update(&mut self, msg: UpdateMsg) -> Task<Message> {
         match msg {
+            UpdateMsg::Remote(_) => self.apply_remote_config(),
+            UpdateMsg::RequiredRelease(release) => {
+                if let Some(info) = release.filter(|_| self.lifecycle.update_required.is_some()) {
+                    self.lifecycle.update_notice_body = Some(update_notice_body(&info));
+                    self.lifecycle.update_notice_version = Some(info.version);
+                    self.lifecycle.update_notice_asset = info.asset_url;
+                }
+                Task::none()
+            }
+            UpdateMsg::Quit => self
+                .dispatch_families("EXIT", self.active_tab)
+                .unwrap_or_else(Task::none),
             // ── Page Setup ────────────────────────────────────────────────
             UpdateMsg::CheckResult(latest) => {
                 let Some(info) = latest else {

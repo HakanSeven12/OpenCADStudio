@@ -839,6 +839,9 @@ pub(crate) struct Lifecycle {
     update_notice_body: Option<String>,
     /// The release file this install can update itself from, when it can.
     update_notice_asset: Option<String>,
+    /// The remote configuration requires a newer version: the update window
+    /// stays open and no command runs. Holds the window's text.
+    update_required: Option<String>,
     /// Panics that `update_guarded` caught in this session
     /// (`update/panic_guard.rs`).
     #[cfg(not(target_arch = "wasm32"))]
@@ -2848,6 +2851,7 @@ impl OpenCADStudio {
                 update_notice_version: None,
                 update_notice_body: None,
                 update_notice_asset: None,
+                update_required: None,
                 exit_requested: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 terminating: false,
@@ -4248,6 +4252,12 @@ impl OpenCADStudio {
                 |v0| Message::Update(UpdateMsg::CheckResult(v0)),
             )
         };
+        // The remote switches: the kept answer at once, then a fresh one.
+        crate::io::remote_config::load_kept();
+        let required_update = s.apply_remote_config();
+        let remote_config = Task::perform(crate::io::remote_config::refresh(), |config| {
+            Message::Update(UpdateMsg::Remote(config))
+        });
         let focus_cmd = s.focus_cmd_input();
         // Startup configuration from the command line (see `cli`). File
         // arguments — also how the OS file association launches us when
@@ -4374,6 +4384,8 @@ impl OpenCADStudio {
             Task::batch([
                 open_main,
                 check_update,
+                required_update,
+                remote_config,
                 focus_cmd,
                 cli_open,
                 script,

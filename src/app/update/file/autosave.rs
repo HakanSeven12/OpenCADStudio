@@ -131,7 +131,9 @@ impl OpenCADStudio {
                 || self.tabs[i]
                     .ifccad_session
                     .as_ref()
-                    .is_some_and(ocs_save::IfccadSession::has_blocked_entities)
+                    .is_some_and(|session| {
+                        session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
+                    })
                 || self.file_jobs.active_save_jobs.contains_key(&self.tabs[i].id)
             {
                 continue;
@@ -173,7 +175,9 @@ impl OpenCADStudio {
                 || self.tabs[i]
                     .ifccad_session
                     .as_ref()
-                    .is_some_and(ocs_save::IfccadSession::has_blocked_entities)
+                    .is_some_and(|session| {
+                        session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
+                    })
             {
                 continue;
             }

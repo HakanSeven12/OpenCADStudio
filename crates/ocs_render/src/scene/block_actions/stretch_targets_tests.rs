@@ -95,3 +95,20 @@ fn stretch_3d_polyline_preserves_vertex_elevations() {
     assert_eq!(p.vertices[1].position, Vector3::new(15., 3., 1.));
     assert_eq!(p.vertices[2].position, Vector3::new(15., 4., 2.));
 }
+
+#[test]
+fn stretch_multiline_rebuilds_joints() {
+    let m = document::entities::MLine::from_points(&[
+        Vector3::ZERO,
+        Vector3::new(10., 6., 0.),
+        Vector3::new(10., 8., 0.),
+    ]);
+    let EntityType::MLine(m) = stretched(EntityType::MLine(m), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(m.start_point, Vector3::ZERO);
+    assert_eq!(m.vertices[1].position, Vector3::new(15., 6., 0.));
+    assert_eq!(m.vertices[2].position, Vector3::new(15., 8., 0.));
+    let dir = m.vertices[0].direction;
+    assert!((dir.y / dir.x - 0.4).abs() < 1e-9);
+}

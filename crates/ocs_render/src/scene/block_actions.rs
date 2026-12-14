@@ -509,7 +509,7 @@ fn parameters_at(doc: &Document, definition: Handle, kind: Kind, graph: Handle) 
 }
 
 pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
-    supported(e) || (needs_frame(kind) && matches!(e, EntityType::Polyline3D(_)))
+    supported(e) || (needs_frame(kind) && matches!(e, EntityType::Polyline3D(_) | EntityType::MLine(_)))
 }
 
 pub fn supported(e: &EntityType) -> bool {

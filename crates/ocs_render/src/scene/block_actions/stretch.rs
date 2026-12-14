@@ -8,6 +8,7 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
     let points = match e {
         EntityType::Leader(l) => l.vertices.iter().copied().map(v).collect(),
         EntityType::Polyline3D(p) => p.vertices.iter().map(|vtx| v(vtx.position)).collect(),
+        EntityType::MLine(m) => m.vertices.iter().map(|vtx| v(vtx.position)).collect(),
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -605,6 +606,15 @@ pub fn apply(
             for &index in &binding.indexes {
                 let vertex = p.vertices.get_mut(index as usize).ok_or("Invalid 3D polyline vertex.")?;
                 vertex.position = vertex.position + native(delta);
+            }
+        }
+        EntityType::MLine(m) => {
+            for &index in &binding.indexes {
+                let vertex = m.vertices.get_mut(index as usize).ok_or("Invalid multiline vertex.")?;
+                vertex.position = vertex.position + native(delta);
+            }
+            if !crate::entities::mline::rebuild_mline_geometry(m) {
+                return Err("The Stretch displacement collapses the multiline.");
             }
         }
         EntityType::Line(l) => {

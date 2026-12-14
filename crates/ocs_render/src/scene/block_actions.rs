@@ -508,6 +508,10 @@ fn parameters_at(doc: &Document, definition: Handle, kind: Kind, graph: Handle) 
     result
 }
 
+pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
+    supported(e) || (needs_frame(kind) && matches!(e, EntityType::Polyline3D(_)))
+}
+
 pub fn supported(e: &EntityType) -> bool {
     let in_xy = |normal: Vector3| normal.x == 0. && normal.y == 0. && normal.z == 1.;
     match e {
@@ -687,7 +691,7 @@ pub fn create_with_frame_points(
         .entity_handles;
     if targets.iter().any(|h| {
         if let Some(entity) = doc.get_entity(*h) {
-            !members.contains(h) || !supported(entity) || entity.common().owner_handle != definition
+            !members.contains(h) || !supported_for(kind, entity) || entity.common().owner_handle != definition
         } else {
             match kind {
                 Kind::Move => chains::frame_target(doc, definition, p.id, *h).is_none(),
@@ -1019,7 +1023,7 @@ pub fn retarget_frame_points(
         .entity_handles;
     if targets.iter().any(|h| {
         if let Some(entity) = doc.get_entity(*h) {
-            !members.contains(h) || entity.common().owner_handle != definition || !supported(entity)
+            !members.contains(h) || entity.common().owner_handle != definition || !supported_for(kind, entity)
         } else {
             match kind {
                 Kind::Move => chains::frame_target(doc, definition, id, *h).is_none(),
@@ -2482,9 +2486,6 @@ fn evaluate_impl(
             .get_entity(h)
             .cloned()
             .ok_or("An action target is unavailable.")?;
-        if !supported(&entity) {
-            return Err("This action contains an unsupported object type.");
-        }
         // State flags may have changed through the existing visibility grip.
         if let Some(e) = staged.get_entity(h) {
             entity.common_mut().invisible = e.common().invisible;
@@ -2504,6 +2505,9 @@ fn evaluate_impl(
                     }));
             if !a.dependencies.contains(&h) && !associated {
                 continue;
+            }
+            if !supported_for(kind, &entity) {
+                return Err("This action contains an unsupported object type.");
             }
             if kind == Kind::Array {
                 if !ordered_arrays.contains(index)

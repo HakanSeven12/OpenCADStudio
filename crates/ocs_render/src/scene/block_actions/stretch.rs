@@ -7,6 +7,7 @@ use document::types::Vector2;
 pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
     let points = match e {
         EntityType::Leader(l) => l.vertices.iter().copied().map(v).collect(),
+        EntityType::Polyline3D(p) => p.vertices.iter().map(|vtx| v(vtx.position)).collect(),
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -291,11 +292,12 @@ pub fn bind_existing(
     unique.sort();
     unique.dedup();
     for handle in unique {
-        let points = control_points(
-            doc.get_entity(handle)
-                .ok_or("A Stretch target is unavailable.")?,
-        )?;
-        if points.iter().any(|p| (p.z - plane).abs() > 1e-8) {
+        let entity = doc.get_entity(handle).ok_or("A Stretch target is unavailable.")?;
+        let points = control_points(entity)?;
+        // The crossing frame selects 3D vertices in XY, preserving elevation.
+        if !matches!(entity, EntityType::Polyline3D(_))
+            && points.iter().any(|p| (p.z - plane).abs() > 1e-8)
+        {
             return Err("Stretch targets must lie in the parameter's XY plane.");
         }
         let indexes = points
@@ -597,6 +599,12 @@ pub fn apply(
             for &index in &binding.indexes {
                 let point = l.vertices.get_mut(index as usize).ok_or("Invalid leader vertex.")?;
                 *point = *point + native(delta);
+            }
+        }
+        EntityType::Polyline3D(p) => {
+            for &index in &binding.indexes {
+                let vertex = p.vertices.get_mut(index as usize).ok_or("Invalid 3D polyline vertex.")?;
+                vertex.position = vertex.position + native(delta);
             }
         }
         EntityType::Line(l) => {

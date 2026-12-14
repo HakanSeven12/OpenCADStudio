@@ -80,3 +80,18 @@ fn stretch_leader_vertices() {
         ]
     );
 }
+
+#[test]
+fn stretch_3d_polyline_preserves_vertex_elevations() {
+    let p = document::entities::Polyline3D::from_points(vec![
+        Vector3::ZERO,
+        Vector3::new(10., 3., 1.),
+        Vector3::new(10., 4., 2.),
+    ]);
+    let EntityType::Polyline3D(p) = stretched(EntityType::Polyline3D(p), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(p.vertices[0].position, Vector3::ZERO);
+    assert_eq!(p.vertices[1].position, Vector3::new(15., 3., 1.));
+    assert_eq!(p.vertices[2].position, Vector3::new(15., 4., 2.));
+}

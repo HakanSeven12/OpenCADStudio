@@ -12,7 +12,7 @@ pub(super) fn geometry(
     let mut grips = None;
     for handle in dependencies {
         if let Some(entity) = doc.get_entity(*handle) {
-            if entity.common().owner_handle != definition || !supported(entity) {
+            if entity.common().owner_handle != definition || !supported_for(kind, entity) {
                 return Err("Select supported action targets belonging to this block.");
             }
             geometric.push(*handle);

@@ -79,7 +79,7 @@ impl ActionCommand {
                 .into_iter()
                 .flat_map(|record| record.entity_handles.iter().copied())
                 .filter(|&h| doc.get_entity(h).is_some_and(|e| {
-                    e.common().owner_handle == definition && actions::supported(e)
+                    e.common().owner_handle == definition && actions::supported_for(Kind::Stretch, e)
                 }))
                 .collect(),
             selecting: false,

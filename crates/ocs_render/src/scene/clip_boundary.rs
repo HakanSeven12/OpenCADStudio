@@ -1,9 +1,10 @@
 //! CLIPBOUNDARY (#4373): clip objects to a closed boundary in plan, the
 //! boundary's region extended without limit in Z. Lines, 3D polylines,
-//! straight polylines, arcs, circles and meshes are cut where they cross it
+//! polylines (arc segments too), arcs, circles and meshes are cut where they cross it
 //! (Z interpolated along each cut segment); points, blocks and text go by
-//! their insertion point; any other object is kept or erased whole, and is
-//! reported when it crosses the boundary.
+//! their insertion point; solids, surfaces and regions are cut with the
+//! kernel inside a convex boundary; any other object is kept or erased
+//! whole, and is reported when it crosses the boundary.
 
 use document::entities::{
     Arc, LwVertex, Mesh, MeshFace, PolyfaceFace, PolyfaceMesh, Vertex3DPolyline,
@@ -34,6 +35,9 @@ pub enum ClipOutcome {
     Erase,
     /// The pieces that replace it; the first keeps its handle.
     Cut(Vec<EntityType>),
+    /// The bodies that replace a solid, surface or region; the first keeps
+    /// its handle.
+    CutBodies(Vec<ocs_solid::model::Brep>),
     /// It crosses the boundary and could not be cut; it stays whole.
     Failed(String),
 }
@@ -91,6 +95,26 @@ impl ClipBoundary {
     /// An axis-aligned rectangle from two corners.
     pub fn rectangle(a: [f64; 2], b: [f64; 2]) -> Option<Self> {
         Self::new(vec![a, [b[0], a[1]], b, [a[0], b[1]]])
+    }
+
+    /// The vertical planes along the edges of a convex boundary, each
+    /// facing inward; `None` when the boundary is not convex.
+    fn inward_planes(&self) -> Option<Vec<ocs_geom::space::Plane>> {
+        let n = self.polygon.len();
+        let turn = |i: usize| cross(self.polygon[i], self.polygon[(i + 1) % n], self.polygon[(i + 2) % n]);
+        let area: f64 = (0..n).map(|i| cross([0.0, 0.0], self.polygon[i], self.polygon[(i + 1) % n])).sum();
+        let sign = area.signum();
+        if (0..n).any(|i| turn(i) * sign < -self.tolerance * self.tolerance) {
+            return None;
+        }
+        (0..n)
+            .map(|i| {
+                let (a, b) = (self.polygon[i], self.polygon[(i + 1) % n]);
+                let along = [b[0] - a[0], b[1] - a[1], 0.0];
+                let inward = [-along[1] * sign, along[0] * sign, 0.0];
+                ocs_geom::space::Plane::orthonormal([a[0], a[1], 0.0], along, inward)
+            })
+            .collect()
     }
 
     /// Boundary-inclusive, as crossing and window selection are.
@@ -154,10 +178,9 @@ impl ClipBoundary {
         split_runs(runs)
     }
 
-    /// An arc about `center` (start angle `a0`, sweep `sweep` counter-clockwise,
-    /// radians) split into the arcs inside and outside, as (start, end) angles.
-    fn split_arc(&self, center: Point3, radius: f64, a0: f64, sweep: f64, closed: bool) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
-        let mut offsets = vec![0.0, sweep];
+    /// The angles where the circle about `center` meets the boundary's edges.
+    fn circle_crossings(&self, center: [f64; 2], radius: f64) -> Vec<f64> {
+        let mut angles = Vec::new();
         for (p, q) in self.edges() {
             let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
             let (fx, fy) = (p[0] - center[0], p[1] - center[1]);
@@ -169,14 +192,102 @@ impl ClipBoundary {
                 continue;
             }
             for s in [(-b - disc.sqrt()) / (2.0 * a), (-b + disc.sqrt()) / (2.0 * a)] {
-                if !(-1e-12..=1.0 + 1e-12).contains(&s) {
-                    continue;
+                if (-1e-12..=1.0 + 1e-12).contains(&s) {
+                    angles.push((fy + s * dy).atan2(fx + s * dx));
                 }
-                let angle = (fy + s * dy).atan2(fx + s * dx);
-                let offset = (angle - a0).rem_euclid(std::f64::consts::TAU);
-                if offset > 1e-12 && offset < sweep - 1e-12 {
-                    offsets.push(offset);
+            }
+        }
+        angles
+    }
+
+    /// One polyline segment from `a` to `b` (an arc for a non-zero `bulge`)
+    /// cut where it crosses the boundary: each piece's start, bulge, end and
+    /// whether it lies inside.
+    fn bulged_pieces(&self, a: [f64; 2], b: [f64; 2], bulge: f64) -> Vec<([f64; 2], f64, [f64; 2], bool)> {
+        let chord = [b[0] - a[0], b[1] - a[1]];
+        if bulge == 0.0 || chord == [0.0, 0.0] {
+            let mut ts = self.crossings([a[0], a[1], 0.0], [b[0], b[1], 0.0]);
+            ts.extend([0.0, 1.0]);
+            ts.sort_by(f64::total_cmp);
+            ts.dedup_by(|x, y| (*x - *y).abs() < 1e-12);
+            let at = |t: f64| [a[0] + chord[0] * t, a[1] + chord[1] * t];
+            return ts.windows(2).map(|w| (at(w[0]), 0.0, at(w[1]), self.contains(at((w[0] + w[1]) * 0.5)))).collect();
+        }
+        // The centre lies off the chord's midpoint by (1 - b²) / 4b of the
+        // chord turned left.
+        let k = (1.0 - bulge * bulge) / (4.0 * bulge);
+        let center = [(a[0] + b[0]) * 0.5 - chord[1] * k, (a[1] + b[1]) * 0.5 + chord[0] * k];
+        let radius = (a[0] - center[0]).hypot(a[1] - center[1]);
+        let turn = bulge.signum();
+        let total = 4.0 * bulge.abs().atan();
+        let a0 = (a[1] - center[1]).atan2(a[0] - center[0]);
+        let mut offsets = vec![0.0, total];
+        for angle in self.circle_crossings(center, radius) {
+            let offset = (turn * (angle - a0)).rem_euclid(std::f64::consts::TAU);
+            if offset > 1e-12 && offset < total - 1e-12 {
+                offsets.push(offset);
+            }
+        }
+        offsets.sort_by(f64::total_cmp);
+        offsets.dedup_by(|x, y| (*x - *y).abs() < 1e-12);
+        let at = |offset: f64| {
+            if offset == 0.0 {
+                return a;
+            }
+            if offset == total {
+                return b;
+            }
+            let angle = a0 + turn * offset;
+            [center[0] + radius * angle.cos(), center[1] + radius * angle.sin()]
+        };
+        offsets
+            .windows(2)
+            .map(|w| (at(w[0]), turn * ((w[1] - w[0]) / 4.0).tan(), at(w[1]), self.contains(at((w[0] + w[1]) * 0.5))))
+            .collect()
+    }
+
+    /// A polyline with arc segments split into the runs inside and outside,
+    /// each a list of vertices with the bulge to the next.
+    fn split_bulged(&self, vertices: &[([f64; 2], f64)], closed: bool) -> (Vec<Vec<([f64; 2], f64)>>, Vec<Vec<([f64; 2], f64)>>) {
+        let n = vertices.len();
+        let count = if closed { n } else { n.saturating_sub(1) };
+        let mut runs: Vec<(bool, Vec<([f64; 2], f64)>)> = Vec::new();
+        for i in 0..count {
+            let ((a, bulge), b) = (vertices[i], vertices[(i + 1) % n].0);
+            for (start, sub, end, side) in self.bulged_pieces(a, b, bulge) {
+                match runs.last_mut() {
+                    Some((s, run)) if *s == side => {
+                        if let Some(last) = run.last_mut() {
+                            last.1 = sub;
+                        }
+                        run.push((end, 0.0));
+                    }
+                    _ => runs.push((side, vec![(start, sub), (end, 0.0)])),
                 }
+            }
+        }
+        if closed && runs.len() > 1 && runs[0].0 == runs[runs.len() - 1].0 {
+            let (_, first) = runs.remove(0);
+            let last = &mut runs.last_mut().unwrap().1;
+            last.pop();
+            last.extend(first);
+        }
+        let mut inside = Vec::new();
+        let mut outside = Vec::new();
+        for (side, run) in runs {
+            if side { inside.push(run) } else { outside.push(run) }
+        }
+        (inside, outside)
+    }
+
+    /// An arc about `center` (start angle `a0`, sweep `sweep` counter-clockwise,
+    /// radians) split into the arcs inside and outside, as (start, end) angles.
+    fn split_arc(&self, center: Point3, radius: f64, a0: f64, sweep: f64, closed: bool) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+        let mut offsets = vec![0.0, sweep];
+        for angle in self.circle_crossings([center[0], center[1]], radius) {
+            let offset = (angle - a0).rem_euclid(std::f64::consts::TAU);
+            if offset > 1e-12 && offset < sweep - 1e-12 {
+                offsets.push(offset);
             }
         }
         offsets.sort_by(f64::total_cmp);
@@ -410,10 +521,25 @@ pub fn clip_entity(boundary: &ClipBoundary, keep: ClipKeep, keep_type: bool, ent
                 .iter()
                 .map(|v| [v.location.x, v.location.y, polyline.elevation])
                 .collect();
-            let (inside, outside) = boundary.split_chain(&points, polyline.is_closed);
-            if !inside.is_empty() && !outside.is_empty() && polyline.vertices.iter().any(|v| v.bulge != 0.0) {
-                return Some(ClipOutcome::Failed("arc segments of a polyline are not cut".into()));
+            if polyline.vertices.iter().any(|v| v.bulge != 0.0) {
+                let vertices: Vec<([f64; 2], f64)> =
+                    polyline.vertices.iter().map(|v| ([v.location.x, v.location.y], v.bulge)).collect();
+                let (inside, outside) = boundary.split_bulged(&vertices, polyline.is_closed);
+                return Some(decide(keep, inside, outside, |run| {
+                    let mut piece = polyline.clone();
+                    piece.is_closed = false;
+                    piece.vertices = run
+                        .into_iter()
+                        .map(|(p, bulge)| {
+                            let mut vertex = LwVertex::new(Vector2::new(p[0], p[1]));
+                            vertex.bulge = bulge;
+                            vertex
+                        })
+                        .collect();
+                    EntityType::LwPolyline(piece)
+                }));
             }
+            let (inside, outside) = boundary.split_chain(&points, polyline.is_closed);
             decide(keep, inside, outside, |run| {
                 let mut piece = polyline.clone();
                 piece.is_closed = false;
@@ -513,7 +639,9 @@ impl Scene {
                 results.push(ClipResult { handle, kind, outcome: ClipOutcome::Failed("on a locked layer".into()) });
                 continue;
             }
-            let outcome = clip_entity(boundary, keep, keep_type, entity).unwrap_or_else(|| {
+            let outcome = clip_entity(boundary, keep, keep_type, entity)
+                .or_else(|| self.clip_body(boundary, keep, handle, entity))
+                .unwrap_or_else(|| {
                 let drawn = drawn.get_or_insert_with(|| self.drawn_points(block));
                 let points = drawn.get(&handle).map(Vec::as_slice).unwrap_or(&[]);
                 let inside = points.iter().filter(|p| boundary.contains([p[0], p[1]])).count();
@@ -530,6 +658,60 @@ impl Scene {
             results.push(ClipResult { handle, kind, outcome });
         }
         results
+    }
+
+    /// A solid, surface or region cut with the kernel: inside, by each
+    /// edge's inward plane in turn; outside, as the pieces beyond one edge
+    /// and inside the edges before it. `None` for other objects.
+    fn clip_body(&self, boundary: &ClipBoundary, keep: ClipKeep, handle: Handle, entity: &EntityType) -> Option<ClipOutcome> {
+        if !matches!(entity, EntityType::Solid3D(_) | EntityType::Body(_) | EntityType::Surface(_) | EntityType::Region(_)) {
+            return None;
+        }
+        let body = self.section_source_body(handle)?;
+        let Some(planes) = boundary.inward_planes() else {
+            return Some(ClipOutcome::Failed("a solid is cut only by a convex boundary".into()));
+        };
+        let failed = || ClipOutcome::Failed("the kernel could not cut it".into());
+        let flip = |plane: &ocs_geom::space::Plane| {
+            let normal = plane.normal()?;
+            ocs_geom::space::Plane::orthonormal(plane.origin, plane.x_axis, normal.map(|v| -v))
+        };
+        // What lies on the inner side of every plane in `inner`, then the
+        // outer side of `outer`.
+        let keep_part = |inner: &[ocs_geom::space::Plane], outer: Option<&ocs_geom::space::Plane>| {
+            let mut current = body.as_ref().clone();
+            for plane in inner.iter().cloned().map(Some).chain(outer.map(flip)) {
+                match super::keep_section_positive(&current, plane.ok_or(())?)? {
+                    Some(next) => current = next,
+                    None => return Ok(None),
+                }
+            }
+            Ok::<_, ()>(Some(current))
+        };
+        let Ok(inside) = keep_part(&planes, None) else {
+            return Some(failed());
+        };
+        let mut outside = Vec::new();
+        if keep != ClipKeep::Inside {
+            for edge in 0..planes.len() {
+                match keep_part(&planes[..edge], Some(&planes[edge])) {
+                    Ok(Some(piece)) => outside.push(piece),
+                    Ok(None) => {}
+                    Err(()) => return Some(failed()),
+                }
+            }
+        }
+        let whole_inside = inside.as_ref().is_some_and(|kept| super::section_cull::same_extent(&body, kept));
+        let whole_outside = inside.is_none();
+        Some(match keep {
+            ClipKeep::Inside if whole_inside => ClipOutcome::Unchanged,
+            ClipKeep::Outside if whole_outside => ClipOutcome::Unchanged,
+            ClipKeep::Both if whole_inside || whole_outside => ClipOutcome::Unchanged,
+            ClipKeep::Inside => inside.map_or(ClipOutcome::Erase, |kept| ClipOutcome::CutBodies(vec![kept])),
+            ClipKeep::Outside if whole_inside => ClipOutcome::Erase,
+            ClipKeep::Outside => ClipOutcome::CutBodies(outside),
+            ClipKeep::Both => ClipOutcome::CutBodies(inside.into_iter().chain(outside).collect()),
+        })
     }
 
     /// Every drawn point of every object in the space, from its wires and
@@ -592,6 +774,27 @@ mod tests {
         let EntityType::Line(piece) = &pieces[0] else { panic!() };
         assert_eq!(v3(&piece.start), [0.0, 5.0, 10.0]);
         assert_eq!(v3(&piece.end), [10.0, 5.0, 20.0]);
+    }
+
+    /// A half circle from (0,5) down through (10,-5) to (20,5) is cut at
+    /// its bottom: the part inside x <= 10 keeps a quarter's bulge.
+    #[test]
+    fn a_polyline_arc_across_is_cut_into_a_shorter_arc() {
+        let boundary = ClipBoundary::rectangle([-5.0, -20.0], [10.0, 20.0]).unwrap();
+        let mut polyline = document::entities::LwPolyline::new();
+        let mut first = LwVertex::new(Vector2::new(0.0, 5.0));
+        first.bulge = 1.0;
+        polyline.vertices = vec![first, LwVertex::new(Vector2::new(20.0, 5.0))];
+        let entity = EntityType::LwPolyline(polyline);
+        let Some(ClipOutcome::Cut(pieces)) = clip_entity(&boundary, ClipKeep::Inside, false, &entity) else {
+            panic!("not cut");
+        };
+        let [EntityType::LwPolyline(piece)] = &pieces[..] else { panic!("one piece: {pieces:?}") };
+        let v = &piece.vertices;
+        assert_eq!(v.len(), 2);
+        assert!((v[0].location.x, v[0].location.y) == (0.0, 5.0));
+        assert!((v[0].bulge - (std::f64::consts::PI / 8.0).tan()).abs() < 1e-9, "{}", v[0].bulge);
+        assert!((v[1].location.x - 10.0).abs() < 1e-9 && (v[1].location.y + 5.0).abs() < 1e-9);
     }
 
     #[test]

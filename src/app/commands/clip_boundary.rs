@@ -8,6 +8,8 @@ use super::*;
 use crate::command::{PromptAnswers, PromptStep, ScriptPromptCommand};
 use crate::scene::clip_boundary::{ClipBoundary, ClipKeep, ClipOutcome};
 use serde_json::{json, Value};
+use document::EntityType;
+use rustc_hash::FxHashMap;
 
 const KEEP: [(&str, &str); 3] = [("Inside", "I"), ("Outside", "O"), ("Both", "B")];
 const KINDS: [(&str, &str); 2] = [("Rectangle", "R"), ("Object", "O")];
@@ -146,7 +148,7 @@ impl OpenCADStudio {
         strict: bool,
     ) -> Value {
         let hex = |h: document::Handle| format!("{:X}", h.value());
-        let results = self.tabs[i].scene.clip_to_boundary(
+        let mut results = self.tabs[i].scene.clip_to_boundary(
             boundary,
             keep,
             handles.as_deref(),
@@ -154,6 +156,36 @@ impl OpenCADStudio {
             keep_type,
             include_invisible,
         );
+        // Splines are cut here, with the editing commands' exact cut; bodies
+        // are written back as objects of their own kind before anything
+        // changes, so one that cannot be is reported, not half applied.
+        let mut bodies: FxHashMap<document::Handle, Vec<(EntityType, ocs_solid::model::Brep)>> =
+            FxHashMap::default();
+        for result in &mut results {
+            let source = self.tabs[i].scene.session.document.get_entity(result.handle);
+            if let (ClipOutcome::Failed(_), Some(EntityType::Spline(spline))) = (&result.outcome, source) {
+                if let Some(outcome) = clip_spline(boundary, keep, spline) {
+                    result.outcome = outcome;
+                }
+            }
+            if let ClipOutcome::CutBodies(pieces) = &result.outcome {
+                let made = source.and_then(|source| {
+                    pieces
+                        .iter()
+                        .map(|body| {
+                            let entity = crate::app::model_ops::entity_with_boolean_body(source.clone(), body)?;
+                            Some((entity, body.clone()))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                });
+                match made {
+                    Some(made) => {
+                        bodies.insert(result.handle, made);
+                    }
+                    None => result.outcome = ClipOutcome::Failed("the cut body could not be written back".into()),
+                }
+            }
+        }
         let failed: Vec<Value> = results
             .iter()
             .filter_map(|r| match &r.outcome {
@@ -165,7 +197,7 @@ impl OpenCADStudio {
             .collect();
         let changes = results
             .iter()
-            .any(|r| matches!(r.outcome, ClipOutcome::Erase | ClipOutcome::Cut(_)));
+            .any(|r| matches!(r.outcome, ClipOutcome::Erase | ClipOutcome::Cut(_) | ClipOutcome::CutBodies(_)));
         let applied = changes && !(strict && !failed.is_empty());
         if applied {
             self.push_undo_snapshot(i, "CLIPBOUNDARY");
@@ -189,6 +221,30 @@ impl OpenCADStudio {
                             } else {
                                 made.push(hex(scene.add_entity_clone(piece)));
                             }
+                        }
+                    }
+                    cut.push(json!({"handle": hex(result.handle), "type": result.kind, "pieces": made}));
+                }
+                ClipOutcome::CutBodies(_) => {
+                    let mut made = Vec::new();
+                    if applied {
+                        for (index, (mut entity, body)) in
+                            bodies.remove(&result.handle).unwrap_or_default().into_iter().enumerate()
+                        {
+                            let handle = if index == 0 {
+                                scene.delete_solid_history(result.handle);
+                                entity.common_mut().handle = result.handle;
+                                scene.update_entity(entity);
+                                result.handle
+                            } else {
+                                scene.add_entity_clone(entity)
+                            };
+                            if let Some(display) =
+                                scene.prepare_solid_model_display(handle, &body).filter(|display| display.0.complete)
+                            {
+                                scene.register_prepared_solid_model(handle, body, display);
+                            }
+                            made.push(hex(handle));
                         }
                     }
                     cut.push(json!({"handle": hex(result.handle), "type": result.kind, "pieces": made}));
@@ -276,3 +332,106 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "CLIPBOUNDARY ",
     start: |app, cmd, i| app.dispatch_clip_boundary(cmd, i),
 });
+
+/// A spline the boundary crosses, cut where it crosses with the exact
+/// knot-insertion cut the editing commands use, so the pieces stay splines.
+fn clip_spline(boundary: &ClipBoundary, keep: ClipKeep, spline: &document::entities::Spline) -> Option<ClipOutcome> {
+    use crate::modules::draw::modify::spline_ops::spline_cut;
+    let curve = crate::entities::spline::spline_to_nurbs(spline)?;
+    let (start, end) = curve.domain();
+    let inside = |t: f64| {
+        let [x, y] = curve.point_at_knot(t);
+        boundary.contains([x, y])
+    };
+    // ponytail: 512 samples find the crossings; two within one sample's
+    // span are missed. Intersect the boundary edges with the curve if that
+    // ever matters.
+    const SAMPLES: usize = 512;
+    let mut cuts = Vec::new();
+    let (mut before, mut was) = (start, inside(start));
+    for k in 1..=SAMPLES {
+        let t = start + (end - start) * k as f64 / SAMPLES as f64;
+        let now = inside(t);
+        if now != was {
+            let (mut lo, mut hi) = (before, t);
+            for _ in 0..60 {
+                let mid = (lo + hi) / 2.0;
+                if inside(mid) == was { lo = mid } else { hi = mid }
+            }
+            cuts.push((lo + hi) / 2.0);
+        }
+        (before, was) = (t, now);
+    }
+    // A cut at an end is a spline that only touches the boundary there.
+    let margin = 1e-9 * (end - start).abs();
+    cuts.retain(|t| *t - start > margin && end - *t > margin);
+    if cuts.is_empty() {
+        let middle = inside((start + end) / 2.0);
+        return Some(match keep {
+            ClipKeep::Inside if !middle => ClipOutcome::Erase,
+            ClipKeep::Outside if middle => ClipOutcome::Erase,
+            _ => ClipOutcome::Unchanged,
+        });
+    }
+    // Cut from the far end, so the part left keeps the spline's knots.
+    let mut pieces = Vec::with_capacity(cuts.len() + 1);
+    let mut rest = spline.clone();
+    for &t in cuts.iter().rev() {
+        let (left, right) = spline_cut(&rest, t)?;
+        pieces.push(right);
+        rest = left;
+    }
+    pieces.push(rest);
+    pieces.reverse();
+    let ends: Vec<f64> = std::iter::once(start).chain(cuts.iter().copied()).chain([end]).collect();
+    let kept: Vec<EntityType> = pieces
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            let piece_inside = inside((ends[*index] + ends[index + 1]) / 2.0);
+            match keep {
+                ClipKeep::Inside => piece_inside,
+                ClipKeep::Outside => !piece_inside,
+                ClipKeep::Both => true,
+            }
+        })
+        .map(|(_, piece)| EntityType::Spline(piece))
+        .collect();
+    Some(if kept.is_empty() { ClipOutcome::Erase } else { ClipOutcome::Cut(kept) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::types::Vector3;
+
+    /// A degree-1 spline through `points`, uniform knots.
+    fn polyline_spline(points: &[[f64; 2]]) -> document::entities::Spline {
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 1;
+        spline.control_points = points.iter().map(|p| Vector3::new(p[0], p[1], 0.0)).collect();
+        let n = points.len();
+        spline.knots = std::iter::once(0.0)
+            .chain((0..n).map(|i| i as f64))
+            .chain(std::iter::once((n - 1) as f64))
+            .collect();
+        spline
+    }
+
+    #[test]
+    fn a_spline_leaving_and_coming_back_keeps_two_spline_pieces_inside() {
+        let boundary = ClipBoundary::rectangle([0.0, 0.0], [10.0, 10.0]).unwrap();
+        let spline = polyline_spline(&[[1.0, 5.0], [20.0, 5.0], [20.0, 8.0], [1.0, 8.0]]);
+        let Some(ClipOutcome::Cut(pieces)) = clip_spline(&boundary, ClipKeep::Inside, &spline) else {
+            panic!("the spline crosses twice");
+        };
+        assert_eq!(pieces.len(), 2);
+        for piece in &pieces {
+            let EntityType::Spline(piece) = piece else { panic!("a piece stays a spline") };
+            assert!(piece.control_points.iter().all(|p| p.x <= 10.0 + 1e-6), "{:?}", piece.control_points);
+        }
+        // A piece that only touches the boundary at its end stays whole.
+        let touching = polyline_spline(&[[1.0, 5.0], [10.0, 5.0]]);
+        assert!(matches!(clip_spline(&boundary, ClipKeep::Inside, &touching), Some(ClipOutcome::Unchanged)));
+    }
+}

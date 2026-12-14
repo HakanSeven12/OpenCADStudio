@@ -1,13 +1,15 @@
 # Dimensions through layout viewports
 
-In paper space, snap to model geometry displayed through a planar, orthographic
-viewport. `DIMLINEAR`, `DIMALIGNED`, `DIMANGULAR`, `DIMRADIUS`, and `DIMDIAMETER`
+In paper space, snap to model geometry displayed through an orthographic
+viewport: a plan view, an elevation or an isometric/oblique parallel view. `DIMLINEAR`, `DIMALIGNED`, `DIMANGULAR`, `DIMRADIUS`, and `DIMDIAMETER`
 also support their usual object-pick modes through these viewports.
 
 ## Measurement
 
 - Model geometry supplies the viewport scale. A 100-unit model length displayed
   at 1:10 measures 100, although it occupies 10 paper units.
+- In a view other than plan, a dimension measures the length as the view shows
+  it: a 100-unit edge seen in a southwest isometric view measures 81.65.
 - A paper-space centerline or free sheet point can be combined with model
   geometry through one viewport, in either pick order. The paper-space span is
   measured using that viewport's scale.
@@ -54,7 +56,9 @@ records. A successful refresh regenerates its displayed and exported geometry.
 
 Unsupported cases preserve saved dimensions:
 
-- Perspective or oblique views; missing or malformed reference chains.
+- Perspective views, which have no linear mapping to the sheet; object picks
+  (selecting the object instead of its points) in views other than plan;
+  missing or malformed reference chains.
 - Array instances without an addressable instance index, nesting beyond eight
   levels, and radial measurements of nonuniformly scaled circles or arcs.
 - Intersections without two identifiable source chains inside a batched block.

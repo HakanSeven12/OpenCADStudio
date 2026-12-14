@@ -1725,3 +1725,28 @@ fn alignspace_command_picks_model_then_paper_points() {
     let got = frame.model_to_paper(DVec3::new(110.0, 20.0, 0.0));
     assert!((got - DVec3::new(40.0, 70.0, 0.0)).length() < 1e-4, "{got}");
 }
+
+/// An isometric viewport (#4880): a dimension snapped through it measures
+/// the length as the view shows it, at the viewport's scale, and stays
+/// associated.
+#[test]
+fn viewport_dimension_through_an_oblique_view_measures_the_apparent_length() {
+    let (mut app, line, frame) = fixture();
+    let i = app.active_tab;
+    if let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity_mut(frame.viewport) {
+        vp.view_direction = Vector3::new(-1.0, -1.0, 1.0);
+    }
+    app.tabs[i].scene.notify_viewport_changed(frame.viewport);
+    let frame = app.tabs[i].scene.viewport_frame(frame.viewport).expect("an oblique parallel view has a frame");
+    assert!(!frame.is_plan());
+    finish_aligned(&mut app, line, frame);
+    let doc = &app.tabs[i].scene.session.document;
+    // 100 along X seen from (-1,-1,1): 100 * sqrt(2/3).
+    assert!((displayed(doc) - 100.0 * (2.0f64 / 3.0).sqrt()).abs() < 1e-6, "{}", displayed(doc));
+    let handle = dimension(doc).base().common.handle;
+    assert!(app.tabs[i]
+        .scene
+        .dimension_association_status(handle)
+        .iter()
+        .all(|(_, status)| *status == crate::scene::dimension_assoc::ReferenceStatus::Resolved));
+}

@@ -4800,6 +4800,24 @@ fn keep_section_positive(
     plane: ocs_geom::space::Plane,
 ) -> Result<Option<ocs_solid::model::Brep>, ()> {
     let normal = plane.normal().ok_or(())?;
+    // A body wholly on one side, by its box, is decided here: the kernel's
+    // slice of a plane that misses the body can hand back the whole body as
+    // the front (CLIPBOUNDARY kept bodies beyond its edges, #4373).
+    let bounds = ocs_solid::model::aabb(body).ok_or(())?;
+    let size = (0..3).map(|axis| bounds.max[axis] - bounds.min[axis]).fold(1.0, f64::max);
+    let tolerance = 1e-9 * size;
+    let distances: Vec<f64> = (0..8usize)
+        .filter_map(|corner| {
+            let pick = |axis: usize| if corner >> axis & 1 == 0 { bounds.min[axis] } else { bounds.max[axis] };
+            plane.distance_to([pick(0), pick(1), pick(2)])
+        })
+        .collect();
+    if distances.iter().all(|d| *d >= -tolerance) {
+        return Ok(Some(body.clone()));
+    }
+    if distances.iter().all(|d| *d <= tolerance) {
+        return Ok(None);
+    }
     match ocs_solid::model::slice(body, plane.origin, normal) {
         Ok(Some((_, front))) => Ok(Some(front)),
         Ok(None) => {

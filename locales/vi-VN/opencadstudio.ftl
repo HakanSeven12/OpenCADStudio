@@ -7319,6 +7319,7 @@ ui =
     .show-lineweight = Hiển thị độ dày nét
     .smooth-lines = Làm mịn đường nét
     .show-lineweights-in-every-drawing = Hiển thị độ dày nét trong mọi bản vẽ
+    .dim-pick-not-measurable = Đối tượng đã chọn không phải đường thẳng, cung, đường tròn, đa tuyến hay cạnh.
     .ws-switching = Chuyển không gian làm việc
     .ws-save-current-as = Lưu hiện tại thành…
     .ws-settings = Cài đặt không gian làm việc…

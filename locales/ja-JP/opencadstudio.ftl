@@ -7297,6 +7297,7 @@ ui =
     .show-lineweight = 線の太さを表示
     .smooth-lines = 線のスムージング
     .show-lineweights-in-every-drawing = すべての図面で線の太さを表示
+    .dim-pick-not-measurable = 選択したオブジェクトは線分、円弧、円、ポリライン、エッジのいずれでもありません。
     .ws-switching = ワークスペースの切り替え
     .ws-save-current-as = 現在のワークスペースに名前を付けて保存…
     .ws-settings = ワークスペースの設定…

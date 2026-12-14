@@ -7309,6 +7309,7 @@ ui =
     .show-lineweight = Näytä linjan paksuus
     .smooth-lines = Viivojen pehmennys
     .show-lineweights-in-every-drawing = Näytä viivanpaksuudet kaikissa piirustuksissa
+    .dim-pick-not-measurable = Valittu kohde ei ole viiva, kaari, ympyrä, murtoviiva eikä särmä.
     .ws-switching = Työtilan vaihto
     .ws-save-current-as = Tallenna nykyinen nimellä…
     .ws-settings = Työtilan asetukset…

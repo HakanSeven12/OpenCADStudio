@@ -2712,10 +2712,16 @@ impl OpenCADStudio {
                 // A command that picks on a solid's surface (an edge, a face)
                 // hovers the same point a click would pick, not the plane's.
                 let hover_point = hovered
-                    .filter(|_| {
+                    .filter(|&handle| {
                         self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                             command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
-                        })
+                        }) || (part == Some(crate::scene::sub_select::PartPick::Segment)
+                            && self.tabs[i]
+                                .scene
+                                .session
+                                .document
+                                .get_entity(handle)
+                                .is_some_and(crate::scene::sub_select::is_brep_entity))
                     })
                     .and_then(|handle| self.solid_pick_point(i, handle, &edit_cam, p, bounds, view_rot, eye))
                     .unwrap_or(effective_wcs);

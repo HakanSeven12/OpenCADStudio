@@ -7312,6 +7312,7 @@ ui =
     .show-lineweight = Mostrar grosor de línea
     .smooth-lines = Suavizar líneas
     .show-lineweights-in-every-drawing = Mostrar grosores de línea en todos los dibujos
+    .dim-pick-not-measurable = El objeto seleccionado no es una línea, un arco, un círculo, una polilínea ni una arista.
     .ws-switching = Cambio de espacio de trabajo
     .ws-save-current-as = Guardar actual como…
     .ws-settings = Configuración del espacio de trabajo…

@@ -7350,6 +7350,7 @@ ui =
     .show-lineweight = Vonalvastagság mutatása
     .smooth-lines = Vonalsimítás
     .show-lineweights-in-every-drawing = Vonalvastagságok megjelenítése minden rajzban
+    .dim-pick-not-measurable = A kijelölt objektum nem vonal, ív, kör, vonallánc vagy él.
     .ws-switching = Munkaterület váltása
     .ws-save-current-as = Jelenlegi mentése másként…
     .ws-settings = Munkaterület-beállítások…

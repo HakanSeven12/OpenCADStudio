@@ -7284,6 +7284,7 @@ ui =
     .show-lineweight = 显示线宽
     .smooth-lines = 线条平滑
     .show-lineweights-in-every-drawing = 在所有图形中显示线宽
+    .dim-pick-not-measurable = 所选对象不是直线、圆弧、圆、多段线或边。
     .ws-switching = 切换工作空间
     .ws-save-current-as = 将当前工作空间另存为…
     .ws-settings = 工作空间设置…

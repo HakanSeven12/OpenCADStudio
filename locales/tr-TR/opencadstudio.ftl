@@ -7233,6 +7233,7 @@ ui =
     .show-lineweight = Çizgi Kalınlığını Göster
     .smooth-lines = Çizgileri yumuşat
     .show-lineweights-in-every-drawing = Çizgi kalınlıklarını her çizimde göster
+    .dim-pick-not-measurable = Seçilen nesne çizgi, yay, daire, çoklu çizgi veya kenar değil.
     .ws-switching = Çalışma Alanı Değiştirme
     .ws-save-current-as = Geçerliyi Farklı Kaydet…
     .ws-settings = Çalışma Alanı Ayarları…

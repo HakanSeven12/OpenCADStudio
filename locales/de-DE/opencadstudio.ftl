@@ -7310,6 +7310,7 @@ ui =
     .show-lineweight = Liniengewicht anzeigen
     .smooth-lines = Linien glätten
     .show-lineweights-in-every-drawing = Linienstärken in allen Zeichnungen anzeigen
+    .dim-pick-not-measurable = Das gewählte Objekt ist keine Linie, kein Bogen, kein Kreis, keine Polylinie und keine Kante.
     .ws-switching = Arbeitsbereich wechseln
     .ws-save-current-as = Aktuellen speichern unter…
     .ws-settings = Arbeitsbereich-Einstellungen…

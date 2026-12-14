@@ -7296,6 +7296,7 @@ ui =
     .show-lineweight = लाइनवेट
     .smooth-lines = रेखाएँ चिकनी करें
     .show-lineweights-in-every-drawing = हर ड्रॉइंग में रेखा-मोटाई दिखाएँ
+    .dim-pick-not-measurable = चुनी गई वस्तु रेखा, चाप, वृत्त, पॉलीलाइन या किनारा नहीं है।
     .ws-switching = वर्कस्पेस बदलना
     .ws-save-current-as = वर्तमान को इस रूप में सहेजें…
     .ws-settings = वर्कस्पेस सेटिंग्स…

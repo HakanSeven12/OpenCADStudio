@@ -7328,6 +7328,7 @@ ui =
     .show-lineweight = إظهار سمك الخط
     .smooth-lines = تنعيم الخطوط
     .show-lineweights-in-every-drawing = إظهار سماكات الخطوط في كل الرسومات
+    .dim-pick-not-measurable = الكائن المحدد ليس خطًا أو قوسًا أو دائرة أو خطًا متعددًا أو حافة.
     .ws-switching = تبديل مساحة العمل
     .ws-save-current-as = حفظ الحالية باسم…
     .ws-settings = إعدادات مساحة العمل…

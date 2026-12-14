@@ -7311,6 +7311,7 @@ ui =
     .show-lineweight = 선가중치 표시
     .smooth-lines = 선 부드럽게 표시
     .show-lineweights-in-every-drawing = 모든 도면에서 선 가중치 표시
+    .dim-pick-not-measurable = 선택한 객체가 선, 호, 원, 폴리선 또는 모서리가 아닙니다.
     .ws-switching = 작업공간 전환
     .ws-save-current-as = 현재 작업공간을 다른 이름으로 저장…
     .ws-settings = 작업공간 설정…

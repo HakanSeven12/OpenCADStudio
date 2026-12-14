@@ -198,6 +198,15 @@ fn mesh_part_points(mesh: &document::entities::Mesh, point: DVec3, part: PartPic
     (points.iter().filter(|p| p[0].is_finite()).count() >= 2).then_some(points)
 }
 
+/// A 3D solid, body, region or surface: an object whose parts are B-rep
+/// edges and faces.
+pub fn is_brep_entity(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Solid3D(_) | EntityType::Body(_) | EntityType::Region(_) | EntityType::Surface(_)
+    )
+}
+
 /// Whether segments `a`-`b` and `c`-`d` cross or touch.
 fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
@@ -239,9 +248,12 @@ impl Scene {
         if let Some(points) = points {
             return vec![WireModel::halo(&name, points, color)];
         }
-        if part == PartPick::Segment {
-            return Vec::new();
-        }
+        // A segment pick on a solid, body or surface takes its edge (#4929).
+        let part = match (part, entity) {
+            (PartPick::Segment, Some(entity)) if is_brep_entity(entity) => PartPick::Edge,
+            (PartPick::Segment, _) => return Vec::new(),
+            _ => part,
+        };
         let reach = self.edge_reach();
         self.restore_solid_models(&[handle]);
         let Some(body) = self.models.solid_models.get(&handle) else {
@@ -254,6 +266,31 @@ impl Scene {
             .filter(|points| points.len() >= 2)
             .map(|points| WireModel::halo(&name, points, color))
             .collect()
+    }
+
+    /// The edge of solid, body or surface `handle` nearest `point` (a point
+    /// on its surface), as a line a dimension measures: the edge's ends, or
+    /// for a closed edge (a circle) its two points farthest apart (#4929).
+    pub fn picked_edge_line(&mut self, handle: Handle, point: DVec3) -> Option<EntityType> {
+        if !self.session.document.get_entity(handle).is_some_and(is_brep_entity) {
+            return None;
+        }
+        self.restore_solid_models(&[handle]);
+        let body = self.models.solid_models.get(&handle)?;
+        let edge = ocs_solid::model::nearest_edge(body, point.to_array())?;
+        let points = ocs_solid::model::edge_points(body, edge, 96)?;
+        let first = DVec3::from_array(*points.first()?);
+        let mut last = DVec3::from_array(*points.last()?);
+        if first.distance(last) <= 1e-9 * first.length().max(1.0) {
+            last = points
+                .iter()
+                .map(|p| DVec3::from_array(*p))
+                .max_by(|a, b| a.distance_squared(first).total_cmp(&b.distance_squared(first)))?;
+        }
+        let v = |p: DVec3| document::types::Vector3::new(p.x, p.y, p.z);
+        let mut line = document::entities::Line::from_points(v(first), v(last));
+        line.common = self.session.document.get_entity(handle)?.common().clone();
+        Some(EntityType::Line(line))
     }
 
     /// Ctrl+click: toggle the segment of polyline `handle` nearest `point`

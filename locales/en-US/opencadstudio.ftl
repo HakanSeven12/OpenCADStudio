@@ -7313,6 +7313,7 @@ ui =
     .show-lineweight = Show Lineweight
     .smooth-lines = Smooth lines
     .show-lineweights-in-every-drawing = Show lineweights in every drawing
+    .dim-pick-not-measurable = Object selected is not a line, arc, circle, polyline or edge.
     .ws-switching = Workspace Switching
     .ws-save-current-as = Save Current As…
     .ws-settings = Workspace Settings…

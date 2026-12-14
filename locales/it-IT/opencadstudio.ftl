@@ -7311,6 +7311,7 @@ ui =
     .show-lineweight = Mostra spessore linea
     .smooth-lines = Linee smussate
     .show-lineweights-in-every-drawing = Mostra gli spessori di linea in tutti i disegni
+    .dim-pick-not-measurable = L'oggetto selezionato non è una linea, un arco, un cerchio, una polilinea o uno spigolo.
     .ws-switching = Cambio area di lavoro
     .ws-save-current-as = Salva corrente come…
     .ws-settings = Impostazioni area di lavoro…

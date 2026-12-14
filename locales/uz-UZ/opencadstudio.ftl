@@ -7313,6 +7313,7 @@ ui =
     .show-lineweight = Çiziq qalinligini körsatiş
     .smooth-lines = Chiziqlarni silliqlash
     .show-lineweights-in-every-drawing = Chiziq qalinligini barcha chizmalarda ko‘rsatish
+    .dim-pick-not-measurable = Tanlangan obyekt chiziq, yoy, aylana, polichiziq yoki qirra emas.
     .ws-switching = Ish maydonini almashtirish
     .ws-save-current-as = Joriyni boshqa nomda saqlash…
     .ws-settings = Ish maydoni sozlamalari…

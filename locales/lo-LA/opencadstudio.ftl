@@ -7313,6 +7313,7 @@ ui =
     .show-lineweight = ສະແດງຄວາມໜາເສັ້ນ
     .smooth-lines = ເຮັດໃຫ້ເສັ້ນລຽບ
     .show-lineweights-in-every-drawing = ສະແດງຄວາມໜາເສັ້ນໃນທຸກແບບແຕ້ມ
+    .dim-pick-not-measurable = ວັດຖຸທີ່ເລືອກບໍ່ແມ່ນເສັ້ນ, ເສັ້ນໂຄ້ງ, ວົງມົນ, ເສັ້ນຫຼາຍທ່ອນ ຫຼື ຂອບ.
     .ws-switching = ສະຫຼັບພື້ນທີ່ເຮັດວຽກ
     .ws-save-current-as = ບັນທຶກປັດຈຸບັນເປັນ…
     .ws-settings = ການຕັ້ງຄ່າພື້ນທີ່ເຮັດວຽກ…

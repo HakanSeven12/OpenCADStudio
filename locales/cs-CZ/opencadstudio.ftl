@@ -7315,6 +7315,7 @@ ui =
     .show-lineweight = Zobrazit tloušťku čáry
     .smooth-lines = Vyhlazování čar
     .show-lineweights-in-every-drawing = Zobrazit tloušťky čar ve všech výkresech
+    .dim-pick-not-measurable = Vybraný objekt není úsečka, oblouk, kružnice, křivka ani hrana.
     .ws-switching = Přepínání pracovního prostoru
     .ws-save-current-as = Uložit aktuální jako…
     .ws-settings = Nastavení pracovního prostoru…

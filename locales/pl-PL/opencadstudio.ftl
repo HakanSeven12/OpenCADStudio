@@ -7311,6 +7311,7 @@ ui =
     .show-lineweight = Pokaż szerokość linii
     .smooth-lines = Wygładzanie linii
     .show-lineweights-in-every-drawing = Pokazuj szerokości linii we wszystkich rysunkach
+    .dim-pick-not-measurable = Wybrany obiekt nie jest linią, łukiem, okręgiem, polilinią ani krawędzią.
     .ws-switching = Przełączanie obszaru roboczego
     .ws-save-current-as = Zapisz bieżący jako…
     .ws-settings = Ustawienia obszaru roboczego…

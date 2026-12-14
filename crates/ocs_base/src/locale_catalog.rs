@@ -5295,6 +5295,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Show Lineweight" => Some(("ui", "show-lineweight")),
         "Smooth lines" => Some(("ui", "smooth-lines")),
         "Show lineweights in every drawing" => Some(("ui", "show-lineweights-in-every-drawing")),
+        "Object selected is not a line, arc, circle, polyline or edge." => Some(("ui", "dim-pick-not-measurable")),
         "Workspace Switching" => Some(("ui", "ws-switching")),
         "Save Current As…" => Some(("ui", "ws-save-current-as")),
         "Workspace Settings…" => Some(("ui", "ws-settings")),

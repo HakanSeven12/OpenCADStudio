@@ -7310,6 +7310,7 @@ ui =
     .show-lineweight = Lijndiktes tonen
     .smooth-lines = Lijnen vloeiend weergeven
     .show-lineweights-in-every-drawing = Lijndiktes in elke tekening tonen
+    .dim-pick-not-measurable = Het geselecteerde object is geen lijn, boog, cirkel, polylijn of rand.
     .ws-switching = Werkruimte wisselen
     .ws-save-current-as = Huidige opslaan als…
     .ws-settings = Werkruimte-instellingen…

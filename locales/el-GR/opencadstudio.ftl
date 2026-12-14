@@ -7312,6 +7312,7 @@ ui =
     .show-lineweight = Εμφάνιση πάχους γραμμής
     .smooth-lines = Εξομάλυνση γραμμών
     .show-lineweights-in-every-drawing = Εμφάνιση πάχους γραμμών σε κάθε σχέδιο
+    .dim-pick-not-measurable = Το επιλεγμένο αντικείμενο δεν είναι γραμμή, τόξο, κύκλος, πολυγραμμή ή ακμή.
     .ws-switching = Εναλλαγή χώρου εργασίας
     .ws-save-current-as = Αποθήκευση τρέχοντος ως…
     .ws-settings = Ρυθμίσεις χώρου εργασίας…

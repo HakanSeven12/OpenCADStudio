@@ -7312,6 +7312,7 @@ ui =
     .show-lineweight = Mostrar espessura de linha
     .smooth-lines = Suavizar linhas
     .show-lineweights-in-every-drawing = Mostrar espessuras de linha em todos os desenhos
+    .dim-pick-not-measurable = O objeto selecionado não é uma linha, um arco, um círculo, uma polilinha ou uma aresta.
     .ws-switching = Alternância de espaço de trabalho
     .ws-save-current-as = Salvar atual como…
     .ws-settings = Configurações do espaço de trabalho…

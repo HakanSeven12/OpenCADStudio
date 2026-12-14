@@ -9,6 +9,9 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         EntityType::Leader(l) => l.vertices.iter().copied().map(v).collect(),
         EntityType::Polyline3D(p) => p.vertices.iter().map(|vtx| v(vtx.position)).collect(),
         EntityType::MLine(m) => m.vertices.iter().map(|vtx| v(vtx.position)).collect(),
+        EntityType::Face3D(f) => vec![
+            v(f.first_corner), v(f.second_corner), v(f.third_corner), v(f.fourth_corner),
+        ],
         EntityType::Line(l) => vec![v(l.start), v(l.end)],
         EntityType::Arc(a) => {
             if a.normal.x.abs() > 1e-10 || a.normal.y.abs() > 1e-10 {
@@ -296,7 +299,7 @@ pub fn bind_existing(
         let entity = doc.get_entity(handle).ok_or("A Stretch target is unavailable.")?;
         let points = control_points(entity)?;
         // The crossing frame selects 3D vertices in XY, preserving elevation.
-        if !matches!(entity, EntityType::Polyline3D(_))
+        if !matches!(entity, EntityType::Polyline3D(_) | EntityType::Face3D(_))
             && points.iter().any(|p| (p.z - plane).abs() > 1e-8)
         {
             return Err("Stretch targets must lie in the parameter's XY plane.");
@@ -615,6 +618,15 @@ pub fn apply(
             }
             if !crate::entities::mline::rebuild_mline_geometry(m) {
                 return Err("The Stretch displacement collapses the multiline.");
+            }
+        }
+        EntityType::Face3D(f) => {
+            for (i, corner) in [
+                &mut f.first_corner, &mut f.second_corner, &mut f.third_corner, &mut f.fourth_corner,
+            ].into_iter().enumerate() {
+                if binding.indexes.contains(&(i as i32)) {
+                    *corner = *corner + native(delta);
+                }
             }
         }
         EntityType::Line(l) => {

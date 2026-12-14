@@ -112,3 +112,22 @@ fn stretch_multiline_rebuilds_joints() {
     let dir = m.vertices[0].direction;
     assert!((dir.y / dir.x - 0.4).abs() < 1e-9);
 }
+
+#[test]
+fn stretch_face_corners() {
+    let a = Vector3::ZERO;
+    let d = Vector3::new(0., 19., 0.);
+    let face = document::entities::Face3D::new(
+        a,
+        Vector3::new(10., 18., 0.),
+        Vector3::new(10., 19., 0.),
+        d,
+    );
+    let EntityType::Face3D(f) = stretched(EntityType::Face3D(face), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(f.first_corner, a);
+    assert_eq!(f.second_corner, Vector3::new(15., 18., 0.));
+    assert_eq!(f.third_corner, Vector3::new(15., 19., 0.));
+    assert_eq!(f.fourth_corner, d);
+}

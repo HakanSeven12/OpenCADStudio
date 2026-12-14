@@ -1,0 +1,82 @@
+use super::*;
+use crate::scene::{block_distance_parameter as distance, Scene};
+use document::entities::Insert;
+use document::{DwgReader, DwgWriter};
+use std::io::Cursor;
+
+// Author a crossing frame, reload the native bindings and drive the inserted block.
+fn stretched(entity: EntityType, expected: &[i32]) -> EntityType {
+    let mut scene = Scene::new();
+    scene.define_block_raw("STRETCH_TEST", Vector3::ZERO, vec![entity]);
+    let mut doc = scene.session.document;
+    let block = doc.block_records.get("STRETCH_TEST").unwrap();
+    let (def, h) = (block.handle, block.entity_handles[0]);
+    let end = Vector3::new(10., 0., 0.);
+    let parameter = distance::create(
+        &mut doc,
+        def,
+        distance::Kind::Linear,
+        Vector3::ZERO,
+        end,
+        end,
+    )
+    .unwrap();
+    let action = create_with_frame(
+        &mut doc,
+        def,
+        Kind::Stretch,
+        parameter,
+        &[h],
+        DVec3::ZERO,
+        Some([DVec3::new(8., -1., 0.), DVec3::new(12., 30., 0.)]),
+    )
+    .unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(Insert::new(
+            "STRETCH_TEST",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let doc = DwgReader::from_stream(Cursor::new(DwgWriter::write_to_vec(&doc).unwrap()))
+        .read()
+        .unwrap();
+    let ObjectType::DynamicBlock(o) = &doc.objects[&action] else {
+        panic!()
+    };
+    let DynamicBlockData::StretchAction(a) = &o.data else {
+        panic!()
+    };
+    assert_eq!(
+        a.handles.iter().find(|b| b.handle == h).unwrap().indexes,
+        expected
+    );
+    let result = instance::evaluate(&doc, insert, parameter, DVec3::new(15., 0., 0.))
+        .unwrap()
+        .unwrap();
+    let EntityType::Insert(reference) = result.get_entity(insert).unwrap() else {
+        panic!()
+    };
+    let block = result.block_records.get(&reference.block_name).unwrap();
+    result.get_entity(block.entity_handles[0]).unwrap().clone()
+}
+
+#[test]
+fn stretch_leader_vertices() {
+    let mut l = document::entities::Leader::default();
+    l.vertices = vec![
+        Vector3::ZERO,
+        Vector3::new(10., 9., 0.),
+        Vector3::new(10., 10., 0.),
+    ];
+    let EntityType::Leader(l) = stretched(EntityType::Leader(l), &[1, 2]) else {
+        panic!()
+    };
+    assert_eq!(
+        l.vertices,
+        [
+            Vector3::ZERO,
+            Vector3::new(15., 9., 0.),
+            Vector3::new(15., 10., 0.)
+        ]
+    );
+}

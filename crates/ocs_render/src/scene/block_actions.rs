@@ -23,6 +23,8 @@ pub mod instance;
 pub mod options;
 mod representation;
 mod stretch;
+#[cfg(test)]
+mod stretch_targets_tests;
 mod targets;
 
 /// Smallest signed distance between two angles in radians, accounting for the

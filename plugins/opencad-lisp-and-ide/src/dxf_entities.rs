@@ -6,7 +6,7 @@ use lisp_cad::bridge::DxfValue;
 use ocs_plugin_api::host::codec::entities::{
     face3d::InvisibleEdgeFlags, Face3D, HooklineDirection, Leader, LeaderCreationType,
     LeaderPathType, Polyline2D, Polyline3D, PolylineFlags, Ray, Solid, Tolerance, Vertex2D,
-    Vertex3DPolyline, VertexFlags, XLine,
+    Vertex3DPolyline, VertexFlags, Viewport, XLine,
 };
 use ocs_plugin_api::host::codec::types::Vector3;
 use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle};
@@ -80,6 +80,86 @@ fn normalize_dir(v: Vector3, label: &str) -> Result<Vector3, String> {
 
 fn vec_to_dxf(v: Vector3) -> DxfValue {
     DxfValue::Point([v.x, v.y, v.z])
+}
+
+// ── VIEWPORT ────────────────────────────────────────────────────────────────
+
+/// A paper-space viewport's groups as the DXF writer puts them: 68 is 0 when
+/// it is off, -1 when it is on but off screen, else its stacking order (#4895).
+pub(super) fn viewport_push_groups(v: &Viewport, list: &mut Vec<(i16, DxfValue)>) {
+    let flat = |p: Vector3| DxfValue::Point([p.x, p.y, 0.0]);
+    let status = v.dxf_status.unwrap_or(match (v.is_on(), v.off_screen) {
+        (false, _) => 0,
+        (true, true) => -1,
+        (true, false) => v.id,
+    });
+    list.push((10, vec_to_dxf(v.center)));
+    list.push((40, DxfValue::Real(v.width)));
+    list.push((41, DxfValue::Real(v.height)));
+    list.push((68, DxfValue::Int(status.into())));
+    list.push((69, DxfValue::Int(v.id.into())));
+    list.push((12, flat(v.view_center)));
+    list.push((13, flat(v.snap_base)));
+    list.push((14, flat(v.snap_spacing)));
+    list.push((15, flat(v.grid_spacing)));
+    list.push((16, vec_to_dxf(v.view_direction)));
+    list.push((17, vec_to_dxf(v.view_target)));
+    list.push((42, DxfValue::Real(v.lens_length)));
+    list.push((43, DxfValue::Real(v.front_clip_z)));
+    list.push((44, DxfValue::Real(v.back_clip_z)));
+    list.push((45, DxfValue::Real(v.view_height)));
+    list.push((50, DxfValue::Real(v.snap_angle)));
+    list.push((51, DxfValue::Real(v.twist_angle)));
+    list.push((72, DxfValue::Int(v.circle_sides.into())));
+    for layer in v.frozen_layers.iter().filter(|h| !h.is_null()) {
+        list.push((331, DxfValue::Handle(layer.value())));
+    }
+    list.push((90, DxfValue::Int(v.status.to_bits().into())));
+    if !v.clip_boundary_handle.is_null() {
+        list.push((340, DxfValue::Handle(v.clip_boundary_handle.value())));
+    }
+    list.push((1, DxfValue::Str(v.style_sheet.clone())));
+}
+
+/// `entmod` of a viewport: its place and size on the sheet and the view it
+/// shows. The status and ID stay the host's.
+pub(super) fn viewport_apply(v: &mut Viewport, elist: &[(i16, DxfValue)]) {
+    let mut changed = v.clone();
+    if let Some(p) = point(elist, 10) {
+        changed.center = p;
+    }
+    if let Some(p) = point(elist, 12) {
+        changed.view_center = Vector3::new(p.x, p.y, 0.0);
+    }
+    if let Some(p) = point(elist, 16) {
+        changed.view_direction = p;
+    }
+    if let Some(p) = point(elist, 17) {
+        changed.view_target = p;
+    }
+    for (code, field) in [
+        (40, &mut changed.width),
+        (41, &mut changed.height),
+        (42, &mut changed.lens_length),
+        (45, &mut changed.view_height),
+        (51, &mut changed.twist_angle),
+    ] {
+        if let Some(r) = real(elist, code) {
+            *field = r;
+        }
+    }
+    let sane = finite_vec(changed.center)
+        && finite_vec(changed.view_center)
+        && finite_vec(changed.view_target)
+        && finite_vec(changed.view_direction)
+        && changed.view_direction.length() > 1e-12
+        && [changed.width, changed.height, changed.view_height, changed.lens_length]
+            .iter()
+            .all(|r| r.is_finite() && *r > 0.0)
+        && changed.twist_angle.is_finite();
+    if sane {
+        *v = changed;
+    }
 }
 
 // ── RAY ─────────────────────────────────────────────────────────────────────

@@ -75,6 +75,7 @@ fn subclasses(ent: &EntityType) -> &'static [(&'static str, Option<i16>)] {
         EntityType::Polyline2D(_) => &[("AcDb2dPolyline", None)],
         EntityType::Polyline3D(_) => &[("AcDb3dPolyline", None)],
         EntityType::Wipeout(_) => &[("AcDbWipeout", None)],
+        EntityType::Viewport(_) => &[("AcDbViewport", None)],
         EntityType::Table(_) => &[("AcDbBlockReference", None)],
         _ => &[],
     }

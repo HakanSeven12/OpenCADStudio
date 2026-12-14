@@ -4576,6 +4576,7 @@ fn apply_elist_to_entity(
         EntityType::AttributeDefinition(a) => apply_elist_to_attdef(a, elist),
         EntityType::Solid(s) => dxf_entities::solid_apply(s, elist),
         EntityType::Ray(r) => dxf_entities::ray_apply(r, elist),
+        EntityType::Viewport(v) => dxf_entities::viewport_apply(v, elist),
         EntityType::XLine(x) => dxf_entities::xline_apply(x, elist),
         EntityType::Face3D(f) => dxf_entities::face3d_apply(f, elist),
         EntityType::Leader(l) => dxf_entities::leader_apply(l, elist),
@@ -9742,6 +9743,7 @@ fn quick_type_name(ent: &EntityType) -> Option<&'static str> {
         EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => "POLYLINE",
         EntityType::Wipeout(_) => "WIPEOUT",
         EntityType::MultiLeader(_) => "MULTILEADER",
+        EntityType::Viewport(_) => "VIEWPORT",
         _ => return None,
     })
 }
@@ -10103,6 +10105,10 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::Polyline3D(e) => {
             list.insert(0, (0, DxfValue::Str("POLYLINE".into())));
             dxf_entities::poly3d_push_groups(e, &mut list);
+        }
+        EntityType::Viewport(e) => {
+            list.insert(0, (0, DxfValue::Str("VIEWPORT".into())));
+            dxf_entities::viewport_push_groups(e, &mut list);
         }
         EntityType::BlockEnd(_) => {
             list.insert(0, (0, DxfValue::Str("ENDBLK".into())));

@@ -2357,6 +2357,8 @@ fn map_point_group(
 ) -> [f64; 3] {
     match (etype, code) {
         ("WIPEOUT", 13 | 14) => pt,
+        // A viewport's view (12) and its snap and grid (13-15) are of the model it shows.
+        ("VIEWPORT", 12..=15) => pt,
         ("WIPEOUT", 11 | 12) | ("SPLINE", 12 | 13) | ("ELLIPSE", 11) => {
             let (origin, end) = (map([0.0; 3]), map(pt));
             std::array::from_fn(|i| end[i] - origin[i])

@@ -1814,6 +1814,31 @@ fn hide_titlebar_buttons(_id: iced::window::Id) -> Task<Message> {
     Task::none()
 }
 
+/// Whether some screen still shows the top of a window placed at
+/// `placement`: one left on a screen since disconnected opens centred
+/// instead of out of reach (#4863). Elsewhere the window manager keeps a
+/// window on a screen itself.
+#[cfg(target_os = "windows")]
+fn on_a_screen(placement: WindowPlacement) -> bool {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
+    let scale = crate::ui::icons::scale_factor();
+    // The title bar's strip, in physical pixels like the placement.
+    let rect = RECT {
+        left: placement.x as i32,
+        top: placement.y as i32,
+        right: (placement.x + placement.w.max(240.0) * scale) as i32,
+        bottom: (placement.y + 32.0 * scale) as i32,
+    };
+    // SAFETY: a plain query with a rectangle on the stack.
+    !unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) }.is_null()
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+fn on_a_screen(_placement: WindowPlacement) -> bool {
+    true
+}
+
 /// Open a window of its own at `placement` (centred when it has no place).
 #[cfg(not(target_arch = "wasm32"))]
 fn open_window(
@@ -1826,7 +1851,7 @@ fn open_window(
 ) -> (iced::window::Id, Task<Message>) {
     // The main window's scale is the best guess before the window exists;
     // `os_window_scale` puts it right once it knows its own.
-    let position = if placement.x.is_finite() && placement.y.is_finite() {
+    let position = if placement.x.is_finite() && placement.y.is_finite() && on_a_screen(placement) {
         let scale = crate::ui::icons::scale_factor();
         iced::window::Position::Specific(Point::new(placement.x / scale, placement.y / scale))
     } else {

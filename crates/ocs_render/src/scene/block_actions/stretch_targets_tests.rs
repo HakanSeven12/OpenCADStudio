@@ -266,3 +266,22 @@ fn stretch_moves_modeler_geometry_as_a_unit() {
     };
     assert!((solid.reference_point().x - 13.).abs() < 1e-6);
 }
+
+#[test]
+fn stretch_ordinate_keeps_datum_fixed() {
+    use document::entities::{Dimension, DimensionOrdinate};
+    let mut d = DimensionOrdinate::new(Vector3::new(10., 7., 0.), Vector3::new(10., 9., 0.), true);
+    d.base.text_middle_point = Vector3::new(10., 9.5, 0.);
+    let EntityType::Dimension(d) = stretched(
+        EntityType::Dimension(Box::new(Dimension::Ordinate(d))),
+        &[0, 1, 3],
+    ) else {
+        panic!()
+    };
+    let Dimension::Ordinate(d) = *d else { panic!() };
+    assert_eq!(d.definition_point, Vector3::ZERO);
+    assert_eq!(d.feature_location.x, 15.);
+    assert_eq!(d.leader_endpoint.x, 15.);
+    assert_eq!(d.base.text_middle_point.x, 15.);
+    assert_eq!(d.base.actual_measurement, 15.);
+}

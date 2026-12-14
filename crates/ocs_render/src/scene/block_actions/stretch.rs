@@ -1,6 +1,6 @@
 //! A native Stretch action freezes its vertex membership at authoring time.
 use super::*;
-use document::entities::{BoundaryEdge, Hatch};
+use document::entities::{BoundaryEdge, Dimension, Hatch};
 use document::objects::{BlockPolarStretchAction, BlockStretchAction, BlockStretchHandle};
 use document::types::Vector2;
 
@@ -79,6 +79,10 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
                     v(d.definition_point),
                     (v(d.second_point) - v(d.first_point)).normalize_or_zero(),
                 ),
+                Dimension::Ordinate(d) => return finite_points(vec![
+                    v(d.feature_location), v(d.leader_endpoint), v(d.definition_point),
+                    v(d.base.text_middle_point),
+                ]),
                 _ => return Err("Select a supported Stretch object."),
             };
             vec![p1, p2, def + u * (p1 - def).dot(u), def]
@@ -125,6 +129,10 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
             .collect(),
         _ => return Err("Select a supported Stretch object."),
     };
+    finite_points(points)
+}
+
+fn finite_points(points: Vec<DVec3>) -> Result<Vec<DVec3>, &'static str> {
     if points.is_empty() || points.iter().any(|p| !p.is_finite()) {
         return Err("Stretch targets need finite vertices.");
     }
@@ -550,6 +558,14 @@ fn frame_inside(p: DVec3, polygon: &[Vector3]) -> bool {
     crossing
 }
 
+fn move_points(points: &mut [&mut Vector3], indexes: &[i32], delta: DVec3) {
+    for (index, point) in points.iter_mut().enumerate() {
+        if indexes.contains(&(index as i32)) {
+            **point = **point + native(delta);
+        }
+    }
+}
+
 pub fn apply(
     e: &mut EntityType,
     a: &BlockStretchAction,
@@ -840,6 +856,15 @@ pub fn apply(
                 ),
                 document::entities::Dimension::Aligned(d) => {
                     (&mut d.first_point, &mut d.second_point, &mut d.definition_point, None)
+                }
+                Dimension::Ordinate(d) => {
+                    move_points(&mut [
+                        &mut d.feature_location, &mut d.leader_endpoint, &mut d.definition_point,
+                        &mut d.base.text_middle_point,
+                    ], &binding.indexes, delta);
+                    d.base.definition_point = d.definition_point;
+                    d.base.actual_measurement = d.measurement();
+                    return Ok(());
                 }
                 _ => return Err("Unsupported Stretch target."),
             };

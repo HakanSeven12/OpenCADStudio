@@ -571,6 +571,7 @@ pub fn dimension_context_for(
             first_arc_pt: dim.definition_point,
         },
         Dimension::LargeRadial(dim) => DimSubtype::RadialLarge {
+            first_arc_pt: dim.chord_point,
             ovr_center: dim.override_center,
             jog_point: dim.jog_point,
         },

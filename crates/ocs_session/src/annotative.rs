@@ -603,11 +603,13 @@ fn apply_dimension_context(
         }
         (
             DimSubtype::RadialLarge {
+                first_arc_pt,
                 ovr_center,
                 jog_point,
             },
             Dimension::LargeRadial(dim),
         ) => {
+            dim.chord_point = *first_arc_pt;
             dim.override_center = *ovr_center;
             dim.jog_point = *jog_point;
         }
@@ -1002,11 +1004,13 @@ fn sync_dimension_context(
         }
         (
             DimSubtype::RadialLarge {
+                first_arc_pt,
                 ovr_center,
                 jog_point,
             },
             Dimension::LargeRadial(dim),
         ) => {
+            *first_arc_pt = dim.chord_point;
             *ovr_center = dim.override_center;
             *jog_point = dim.jog_point;
         }

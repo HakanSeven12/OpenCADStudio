@@ -73,6 +73,13 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Up, Down | Earlier and later input |
 | Tab, Shift+Tab | Next and previous dynamic input field |
 
+## In a dialog
+
+| Key | Action |
+|---|---|
+| Tab, Shift+Tab | Next and previous text field, in the order of the layout. After the last field, Tab goes to the first. Fields that you cannot edit are passed over in the Dimension Style Manager. |
+| Esc | Close the dialog |
+
 ## Mouse
 
 | Action | Result |

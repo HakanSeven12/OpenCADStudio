@@ -75,7 +75,18 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].last_matchprop_src = src;
         dest.retain(|handle| !self.tabs[i].scene.is_layer_locked(*handle));
+        // The layout's own sheet viewport takes nothing from another object:
+        // its scale and view are the sheet's own.
+        let dest = self.tabs[i].scene.without_sheet_viewports(&dest);
         if dest.is_empty() {
+            self.command_line
+                .push_info(crate::t!("No editable objects selected.").as_ref());
+            // Like a matched pick, a refused one is used up: clear it and keep
+            // prompting, so a refused sheet does not stay selected.
+            self.tabs[i].scene.session.deselect_all();
+            if let Some(cmd) = &self.tabs[i].active_cmd {
+                self.command_line.push_info(&cmd.prompt());
+            }
             return Some(Task::none());
         }
         // The command stays active after each apply so more targets

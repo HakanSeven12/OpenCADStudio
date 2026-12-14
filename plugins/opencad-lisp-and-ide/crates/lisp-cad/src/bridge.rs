@@ -443,6 +443,11 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
+        let _ = set_next;
+        self.tbl_search(table, symbol)
+    }
+
     fn tbl_next(&mut self, table: &str, rewind: bool) -> Option<Vec<(i16, DxfValue)>> {
         let _ = table;
         let _ = rewind;

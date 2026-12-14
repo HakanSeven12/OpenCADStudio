@@ -134,8 +134,11 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         let tab_id = self.tabs[i].id;
         let generation = self.tabs[i].document_generation;
+        // A drawing with INSUNITS 0 takes INSUNITSDEFTARGET for the import.
         let drawing_mm = crate::app::properties::insunits_to_mm(
-            self.tabs[i].scene.session.document.header.insertion_units,
+            crate::modules::insert::insert_block::target_units(
+                self.tabs[i].scene.session.document.header.insertion_units,
+            ),
         );
         let path = path.to_string();
         let worker_path = path.clone();

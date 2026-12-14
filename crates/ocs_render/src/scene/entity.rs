@@ -2278,8 +2278,11 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
         viewport: Option<Handle>,
-    ) -> Vec<HatchModel> {
-        self.instanced_hatch_models_filtered(
+    ) -> Vec<(Handle, HatchModel)> {
+        // Each fill with the top-level reference that places it, so a cache
+        // can tell which references to watch.
+        self.instanced_hatch_models_hosted_for_document(
+            &self.session.document,
             layout_block,
             hatch_bg,
             tint_selected,
@@ -3229,7 +3232,9 @@ impl Scene {
         } else {
             let pat_name = &dxf.pattern.name;
             if let Some(entry) = crate::scene::model::hatch_patterns::find(pat_name) {
-                entry.gpu.clone()
+                // A hatch with no stored lines is drawn from the catalog at
+                // its size in the current drawing, imperial or metric.
+                crate::scene::model::hatch_patterns::drawing_pattern(entry)
             } else if matches!(
                 dxf.pattern_type,
                 document::entities::hatch::HatchPatternType::UserDefined
@@ -4169,13 +4174,14 @@ impl Scene {
     /// What a blank document gets on top of the codec's defaults: the
     /// standard linetypes and a compatible page setup on every paper layout.
     pub fn populate_new_drawing_defaults(&mut self) {
+        // Metric before the linetypes go in: they take the drawing's sizes.
+        self.session.document.header.measurement = 1;
         crate::catalog::linetypes::populate_document(&mut self.session.document);
         // The visual styles of the reference's new drawing.
         crate::catalog::visual_styles::populate_document(&mut self.session.document);
         // A new drawing is metric, as the reference's new drawing: metre
-        // insertion units, metric measurement, and the ISO-25 dimension style
-        // current. Standard stays available for imperial work.
-        self.session.document.header.measurement = 1;
+        // insertion units, metric measurement (set above), and the ISO-25
+        // dimension style current. Standard stays available for imperial work.
         self.session.document.header.insertion_units = 6;
         // And the metric template's limits, an A3 sheet from the origin:
         // ZOOM All, and the view a new drawing opens on, show the origin at

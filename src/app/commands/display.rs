@@ -406,7 +406,7 @@ fn xml_unescape(text: &str) -> String {
 /// triangles kept as given. A face is turned counter-clockwise in plan; one
 /// with no plan area is left out, as it covers nothing. A surface with no
 /// faces (one holding only its source data) is skipped.
-fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, String> {
+pub(super) fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, String> {
     let mut out = Vec::new();
     for (attrs, body) in xml_elements(xml, "Surface") {
         let name = xml_unescape(xml_attr(attrs, "name").unwrap_or_default());
@@ -1214,6 +1214,34 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_stlout
 ));
 
+/// STLOUT with the file named after it (a script or the automation
+/// server): exports there without a dialog.
+fn start_stlout_file(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest.trim().trim_matches('"'));
+    if rest.is_empty() {
+        return start_stlout(app, command_text, i);
+    }
+    if app.tabs[i].scene.models.meshes.is_empty() {
+        app.command_line.push_error(crate::t!("STLOUT: no 3D mesh data in this drawing.").as_ref());
+        return Some(Task::none());
+    }
+    let mut path = std::path::PathBuf::from(rest);
+    if path.extension().is_none() {
+        path.set_extension("stl");
+    }
+    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StlExportPath(Some(path)))))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "STLOUT ",
+    start: start_stlout_file,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "EXPORTSTL ",
+    start: start_stlout_file,
+});
+
 /// FBXEXPORT — export 3D meshes to FBX for visualisation tools. The file
 /// comes from the save dialog, or with FILEDIA 0 from the command line.
 fn start_fbxexport(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -1291,8 +1319,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_plot
 ));
 
-/// PNGOUT / JPGOUT / BMPOUT / TIFOUT — the selected objects as an
-/// image file.
+/// PNGOUT / JPGOUT / BMPOUT / TIFOUT / SVGOUT — the selected objects as
+/// an image file.
 fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let handles: Vec<_> = app.tabs[i]
@@ -1313,7 +1341,7 @@ fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT"],
+    &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT", "SVGOUT"],
     start_pngout
 ));
 
@@ -2256,8 +2284,8 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// SCALELISTEDIT LIST         every scale with ratio and in-use count
 /// SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
 /// SCALELISTEDIT ADD Site 1:50  add under a name of its own
-/// SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
-/// SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
+/// SCALELISTEDIT DELETE 1:50  remove (not current, not in use, kept by no viewport)
+/// SCALELISTEDIT DELETE FORCE 1:50  remove, drop its contexts, move its viewports off it
 fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd
@@ -2324,10 +2352,20 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                 );
             } else {
                 let in_use = app.tabs[i].scene.scale_in_use_count(name);
+                let viewports = app.tabs[i].scene.scale_viewport_count(name);
                 if in_use > 0 && !force {
                     app.command_line.push_error(
                         crate::tf!(
                             "Cannot delete {name}: {in_use} annotative object(s) use it. Use SCALELISTEDIT DELETE FORCE {name} to remove it anyway."
+                        )
+                        .as_ref(),
+                    );
+                } else if viewports > 0 && !force {
+                    // A viewport, the sheet's own among them, shows the
+                    // annotative objects of the scale it keeps.
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "Cannot delete {name}: {viewports} viewport(s) keep it as their annotation scale. Use SCALELISTEDIT DELETE FORCE {name} to remove it anyway."
                         )
                         .as_ref(),
                     );
@@ -4325,11 +4363,22 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_objectscale_add_args,
 });
 
-/// STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
-/// to STEP, exact B-reps where they have one (AP214 by default).
-fn start_stepout_any_case(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let keyword = cmd.split_whitespace().nth(1);
+/// STEPOUT [AP203|AP214|AP242] [file] — export the drawing's 3D objects
+/// to STEP, exact B-reps where they have one (AP214 by default). With a
+/// file named (a script or the automation server) it writes there without
+/// a dialog.
+fn start_stepout_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = command_text.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
+    let (keyword, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let schema = crate::io::step::parse_schema(keyword);
+    // A bare argument that names a file, not a schema: the default schema.
+    let looks_like_file = |t: &str| t.contains(['.', '/', '\\', '"']);
+    let (keyword, file) = match schema {
+        Some(_) => (Some(keyword), after.trim()),
+        None if looks_like_file(rest) => (None, rest),
+        None => ((!keyword.is_empty()).then_some(keyword), ""),
+    };
+    let file = file.trim_matches('"');
     match keyword.map(crate::io::step::parse_schema) {
         None => app.step_schema = crate::io::step::Schema::Ap214,
         Some(Some(schema)) => app.step_schema = schema,
@@ -4342,6 +4391,18 @@ fn start_stepout_any_case(app: &mut OpenCADStudio, command_text: &str, _i: usize
                 .push_error(crate::tf!("STEPOUT: {error}").as_ref());
             return Some(Task::none());
         }
+    }
+    if !file.is_empty() {
+        if app.tabs[i].scene.models.meshes.is_empty() {
+            app.command_line
+                .push_error(crate::t!("STEPOUT: no 3D mesh data in this drawing.").as_ref());
+            return Some(Task::none());
+        }
+        let mut path = std::path::PathBuf::from(file);
+        if path.extension().is_none() {
+            path.set_extension("step");
+        }
+        return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExportPath(Some(path)))));
     }
     Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)))
 }

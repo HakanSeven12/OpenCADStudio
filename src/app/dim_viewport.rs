@@ -249,8 +249,10 @@ impl OpenCADStudio {
         let mut wires = self.tabs[i].scene.wires_for_entities(&entities);
         for wire in &mut wires {
             wire.color = crate::scene::WireModel::CYAN;
-            for vertex in &mut wire.text_verts {
-                vertex.color = crate::scene::WireModel::CYAN;
+            if !wire.text_verts.is_empty() {
+                for vertex in &mut wire.text_verts {
+                    vertex.color = crate::scene::WireModel::CYAN;
+                }
             }
         }
         Some(wires)

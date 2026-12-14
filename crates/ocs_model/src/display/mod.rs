@@ -5,6 +5,8 @@
 //! scene caches them and the pipeline uploads them.
 
 pub mod dim_geom;
+#[cfg(test)]
+mod hatch_imperial_tests;
 pub mod hatch_model;
 pub mod hatch_patterns;
 pub mod instance_model;

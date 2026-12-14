@@ -37,9 +37,12 @@ fn default_hatch_pattern() -> Option<&'static crate::scene::model::hatch_pattern
 fn fill_pattern(value: GraphicAttribute) -> Option<(String, HatchPattern)> {
     match value {
         GraphicAttribute::Solid => Some(("SOLID".into(), HatchPattern::Solid)),
-        GraphicAttribute::Hatch => {
-            default_hatch_pattern().map(|entry| (entry.name.clone(), entry.gpu.clone()))
-        }
+        GraphicAttribute::Hatch => default_hatch_pattern().map(|entry| {
+            (
+                entry.name.clone(),
+                crate::scene::model::hatch_patterns::drawing_pattern(entry),
+            )
+        }),
         GraphicAttribute::Gradient => Some((
             "LINEAR".into(),
             HatchPattern::Gradient {

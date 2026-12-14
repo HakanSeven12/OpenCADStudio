@@ -2120,19 +2120,19 @@ impl CadCommand for SweepCommand {
             ),
             SweepStep::BasePoint => t!("SWEEP  Specify base point:").into_owned(),
             SweepStep::Scale => format!(
-                "{}<{:.4}>:", t!("SWEEP  Enter scale factor or [Reference/Expression]"), self.options.scale,
+                "{}<{}>:", t!("SWEEP  Enter scale factor or [Reference/Expression]"), crate::entities::prompt_values::decimal(self.options.scale),
             ),
             SweepStep::ScaleExpression | SweepStep::TwistExpression => t!("SWEEP  Enter expression:").into_owned(),
             SweepStep::ReferenceLength => format!(
                 "{} <{}>:",
                 t!("SWEEP  Specify start reference length"),
-                crate::entities::common::format_length(self.reference_length),
+                crate::entities::prompt_values::length(self.reference_length),
             ),
             SweepStep::ReferenceEnd | SweepStep::NewLengthEnd => t!("SWEEP  Specify second point:").into_owned(),
             SweepStep::NewLength => format!(
                 "{} <{}>:",
                 t!("SWEEP  Specify end reference length"),
-                crate::entities::common::format_length(self.end_length),
+                crate::entities::prompt_values::length(self.end_length),
             ),
             SweepStep::Twist => format!(
                 "{}<{}>:",
@@ -2140,7 +2140,7 @@ impl CadCommand for SweepCommand {
                 if self.options.bank {
                     "Bank".to_string()
                 } else {
-                    format!("{:.4}", self.options.twist_angle.to_degrees())
+                    crate::entities::prompt_values::angle(self.options.twist_angle)
                 },
             ),
         }
@@ -2982,14 +2982,14 @@ impl LoftCommand {
                 format!("{} [{}]:", t!("LOFT  Settings"), choices.join("/"))
             }
             LoftStep::Normals => t!("LOFT  Surface normals [Ruled/Smooth/First normal/Last normal/Ends normal/All normal/Use draft angles]:").into_owned(),
-            LoftStep::StartDraft => format!("{} <{}>:", t!("LOFT  Start draft angle"), crate::entities::common::format_angle(self.state.options.start_draft_angle)),
-            LoftStep::EndDraft => format!("{} <{}>:", t!("LOFT  End draft angle"), crate::entities::common::format_angle(self.state.options.end_draft_angle)),
-            LoftStep::StartMagnitude => format!("{} <{}>:", t!("LOFT  Start magnitude"), self.state.options.start_magnitude),
-            LoftStep::EndMagnitude => format!("{} <{}>:", t!("LOFT  End magnitude"), self.state.options.end_magnitude),
+            LoftStep::StartDraft => format!("{} <{}>:", t!("LOFT  Start draft angle"), crate::entities::prompt_values::angle(self.state.options.start_draft_angle)),
+            LoftStep::EndDraft => format!("{} <{}>:", t!("LOFT  End draft angle"), crate::entities::prompt_values::angle(self.state.options.end_draft_angle)),
+            LoftStep::StartMagnitude => format!("{} <{}>:", t!("LOFT  Start magnitude"), crate::entities::prompt_values::decimal(self.state.options.start_magnitude)),
+            LoftStep::EndMagnitude => format!("{} <{}>:", t!("LOFT  End magnitude"), crate::entities::prompt_values::decimal(self.state.options.end_magnitude)),
             LoftStep::StartContinuity => format!("{} <G{}>:", t!("LOFT  Start point continuity [G0/G1]"), self.state.options.start_continuity),
             LoftStep::EndContinuity => format!("{} <G{}>:", t!("LOFT  End point continuity [G0/G1]"), self.state.options.end_continuity),
-            LoftStep::StartBulge => format!("{} <{:.4}>:", t!("LOFT  Start point bulge magnitude"), self.state.options.start_bulge),
-            LoftStep::EndBulge => format!("{} <{:.4}>:", t!("LOFT  End point bulge magnitude"), self.state.options.end_bulge),
+            LoftStep::StartBulge => format!("{} <{}>:", t!("LOFT  Start point bulge magnitude"), crate::entities::prompt_values::decimal(self.state.options.start_bulge)),
+            LoftStep::EndBulge => format!("{} <{}>:", t!("LOFT  End point bulge magnitude"), crate::entities::prompt_values::decimal(self.state.options.end_bulge)),
             LoftStep::Closed => format!("{} <{}>:", t!("LOFT  Closed [Yes/No]"), if self.state.options.closed { "Yes" } else { "No" }),
             LoftStep::AlignDirection => format!("{} <{}>:", t!("LOFT  Align cross-section directions [Yes/No]"), if self.state.options.align_direction { "Yes" } else { "No" }),
         }
@@ -3576,3 +3576,7 @@ mod thicken_command_tests {
         assert!(matches!(empty.on_enter(), CmdResult::Measurement(_)));
     }
 }
+
+#[cfg(test)]
+#[path = "solid3d_prompt_units_tests.rs"]
+mod solid3d_prompt_units_tests;

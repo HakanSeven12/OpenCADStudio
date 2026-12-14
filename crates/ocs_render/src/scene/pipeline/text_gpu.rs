@@ -196,8 +196,6 @@ pub fn push_glyph_vertices_on_plane(
         out.push(mk(0, bl));
         out.push(mk(1, br));
         out.push(mk(2, tr));
-        out.push(mk(0, bl));
-        out.push(mk(2, tr));
         out.push(mk(3, tl));
     }
 }
@@ -516,7 +514,11 @@ pub fn create_pipelines(
         create(
             "text.highlight.pipeline",
             Some(false),
-            Some(wgpu::CompareFunction::Always),
+            // Depth-tested like the text itself (same vertices, same depth):
+            // the highlight shows where the text shows. Through-everything
+            // drew the hidden part of a glyph, and its halo edge, over a fill
+            // drawn in front (panel numbers under a string arrow).
+            Some(wgpu::CompareFunction::LessEqual),
         ),
         create_block(
             "block_text.pipeline",
@@ -526,7 +528,11 @@ pub fn create_pipelines(
         create_block(
             "block_text.highlight.pipeline",
             Some(false),
-            Some(wgpu::CompareFunction::Always),
+            // Depth-tested like the text itself (same vertices, same depth):
+            // the highlight shows where the text shows. Through-everything
+            // drew the hidden part of a glyph, and its halo edge, over a fill
+            // drawn in front (panel numbers under a string arrow).
+            Some(wgpu::CompareFunction::LessEqual),
         ),
     )
 }
@@ -596,42 +602,44 @@ pub fn upload_block_vertex_refs(
     tint: Option<[f32; 4]>,
 ) -> Vec<BlockTextGpu> {
     let mut slots = rustc_hash::FxHashMap::default();
-    let mut groups: Vec<Vec<&crate::scene::model::wire_model::WireModel>> = Vec::new();
-    // Only a few wires of a large set carry block text, but finding them
-    // touches every wire. Run that scan in parallel; the ordered collect
-    // keeps the grouping below in submission order.
-    let text_wires: Vec<&crate::scene::model::wire_model::WireModel> = {
+    let mut groups: Vec<Vec<super::wire_gpu::BlockRef<'_>>> = Vec::new();
+    let leaf_batches: Vec<Vec<_>> = {
         use crate::par::prelude::*;
-        wires
-            .par_iter()
-            .filter(|wire| {
-                (tint.is_some() || wire.display_visible)
-                    && wire.render_instance.is_some()
-                    && !wire.text_verts.is_empty()
-            })
-            .map(|wire| *wire)
-            .collect()
+        wires.par_chunks(1024).map(|batch| {
+            let mut leaves = Vec::new();
+            for &wire in batch {
+                if tint.is_none() && !wire.display_visible {
+                    continue;
+                }
+                super::wire_gpu::visit_block_leaves(wire, |leaf| {
+                    if (tint.is_some() || leaf.wire.display_visible) && !leaf.wire.text_verts.is_empty() {
+                        if let Some(instance) = leaf.wire.render_instance.as_deref() {
+                            leaves.push((instance.source_id, leaf));
+                        }
+                    }
+                });
+            }
+            leaves
+        }).collect()
     };
-    for wire in text_wires {
-        let Some(instance) = wire.render_instance else {
-            continue;
-        };
-        let slot = *slots.entry(instance.source_id).or_insert_with(|| {
+    for (source_id, leaf) in leaf_batches.into_iter().flatten() {
+        let slot = *slots.entry(source_id).or_insert_with(|| {
             let slot = groups.len();
             groups.push(Vec::new());
             slot
         });
-        groups[slot].push(wire);
+        groups[slot].push(leaf);
     }
     let max_vertices = super::gpu_budget::max_elements_grouped::<TextVertex>(device, 6);
     let max_instances = super::gpu_budget::max_elements::<BlockTextInstance>(device);
     let mut out = Vec::new();
     let mut batch = BlockTextBatch::default();
     for group in groups {
-        let Some(&source) = group.first() else {
+        let Some(source) = group.first() else {
             continue;
         };
-        let Some(base) = source.render_instance else {
+        let source = source.wire;
+        let Some(base) = source.render_instance.as_deref().copied() else {
             continue;
         };
         let vertices: Vec<TextVertex> = if let Some(tint) = tint {
@@ -658,32 +666,15 @@ pub fn upload_block_vertex_refs(
         let vertices = vertices.as_slice();
         let instances: Vec<BlockTextInstance> = group
             .iter()
-            .filter_map(|wire| {
-                let instance = wire.render_instance?;
-                let delta = [
-                    instance.translation[0] - base.translation[0],
-                    instance.translation[1] - base.translation[1],
-                    instance.translation[2] - base.translation[2],
-                ];
-                let high = delta.map(|value| value as f32);
-                Some(BlockTextInstance {
-                    translation: high,
-                    translation_low: [
-                        (delta[0] - high[0] as f64) as f32,
-                        (delta[1] - high[1] as f64) as f32,
-                        (delta[2] - high[2] as f64) as f32,
-                    ],
-                    draw_depth: super::wire_gpu::wire_draw_depth(wire, depth_map),
-                    _pad: [0.0; 3],
-                })
-            })
+            .filter_map(|leaf| text_placement(*leaf, base.translation, depth_map))
             .collect();
         if vertices.is_empty() || instances.is_empty() {
             continue;
         }
         // A source too large to share a buffer keeps buffers of its own,
         // split to the budget as before.
-        if vertices.len() > max_vertices || instances.len() > max_instances {
+        let triangle_vertex_count = vertices.len() / 4 * 6;
+        if triangle_vertex_count > max_vertices || instances.len() > max_instances {
             batch.flush(device, queue, &mut out);
             let vertex_chunks = upload_vertices(device, queue, vertices);
             for chunk in instances.chunks(max_instances) {
@@ -704,14 +695,14 @@ pub fn upload_block_vertex_refs(
             }
             continue;
         }
-        if batch.vertices.len() + vertices.len() > max_vertices
+        if batch.vertices.len() + triangle_vertex_count > max_vertices
             || batch.instances.len() + instances.len() > max_instances
         {
             batch.flush(device, queue, &mut out);
         }
         let first_vertex = batch.vertices.len() as u32;
         let first_instance = batch.instances.len() as u32;
-        batch.vertices.extend_from_slice(vertices);
+        batch.vertices.extend(triangle_vertices(vertices));
         batch.instances.extend(instances);
         batch.draws.push((
             first_vertex..batch.vertices.len() as u32,
@@ -722,25 +713,50 @@ pub fn upload_block_vertex_refs(
     out
 }
 
-/// Upload whole glyph quads within the per-buffer budget.
+fn text_placement(
+    leaf: super::wire_gpu::BlockRef<'_>,
+    base: [f64; 3],
+    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+) -> Option<BlockTextInstance> {
+    let instance = leaf.wire.render_instance.as_deref()?;
+    let delta = std::array::from_fn::<_, 3, _>(|i| instance.translation[i] - base[i] + leaf.delta[i]);
+    let high = delta.map(|value| value as f32);
+    Some(BlockTextInstance {
+        translation: high,
+        translation_low: std::array::from_fn(|i| (delta[i] - f64::from(high[i])) as f32),
+        draw_depth: leaf.depth_parts(depth_map, 0.0)[0],
+        _pad: [0.0; 3],
+    })
+}
+
+fn triangle_vertices(corners: &[TextVertex]) -> impl Iterator<Item = TextVertex> + '_ {
+    corners.as_chunks::<4>().0.iter().flat_map(|&[bl, br, tr, tl]| {
+        [bl, br, tr, bl, tr, tl]
+    })
+}
+
+/// Expand and upload whole glyph quads within the per-buffer budget.
 pub fn upload_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     verts: &[TextVertex],
 ) -> Vec<TextGpu> {
+    let quads_per_buffer = super::gpu_budget::max_elements_grouped::<TextVertex>(device, 6) / 6;
     verts
-        .chunks(super::gpu_budget::max_elements_grouped::<TextVertex>(
-            device, 6,
-        ))
-        .map(|chunk| TextGpu {
-            vertex_buffer: super::gpu_upload::upload_buffer(
-                device,
-                queue,
-                "text.vbuf",
-                chunk,
-                wgpu::BufferUsages::VERTEX,
-            ),
-            vertex_count: chunk.len() as u32,
+        .chunks(quads_per_buffer * 4)
+        .filter(|chunk| chunk.len() >= 4)
+        .map(|corners| {
+            let chunk: Vec<_> = triangle_vertices(corners).collect();
+            TextGpu {
+                vertex_buffer: super::gpu_upload::upload_buffer(
+                    device,
+                    queue,
+                    "text.vbuf",
+                    &chunk,
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                vertex_count: chunk.len() as u32,
+            }
         })
         .collect()
 }
@@ -757,6 +773,32 @@ mod tests {
             v.pos[1] as f64 + v.pos_low[1] as f64,
             v.pos[2] as f64 + v.pos_low[2] as f64,
         ]
+    }
+
+    #[test]
+    fn stubbed_text_uses_the_placement_owner_and_depth() {
+        use crate::display::instance_model::{stub_wire, RenderInstance};
+        use crate::scene::WireModel;
+        let mut leaf = WireModel::default();
+        leaf.render_instance = Some(Box::new(RenderInstance {
+            source_id: 3,
+            translation: [5.0, 6.0, 7.0],
+        }));
+        leaf.depth_override = Some(0.25);
+        let mut stub = stub_wire(
+            std::sync::Arc::new(vec![leaf]),
+            [0.0, 0.0, 1.0, 1.0],
+            [100.125, -10.0, 4.0],
+            0.125,
+        );
+        stub.name = "42".to_owned().into();
+        let depth_map = [(42, [0.5, 0.25])].into_iter().collect();
+        let mut refs = Vec::new();
+        super::super::wire_gpu::push_block_refs(&stub, &mut refs);
+        assert_eq!(refs.len(), 1);
+        let placement = text_placement(refs[0], [5.0, 6.0, 7.0], &depth_map).unwrap();
+        assert_eq!(placement.translation, [100.125, -10.0, 4.0]);
+        assert_eq!(placement.draw_depth, 0.59375);
     }
 
     #[test]
@@ -777,7 +819,12 @@ mod tests {
             [1.0; 4],
             0.0,
         );
-        assert_eq!(out.len(), 6, "two triangles per glyph");
+        assert_eq!(out.len(), 4, "four stored corners per glyph");
+        let expanded: Vec<_> = triangle_vertices(&out).collect();
+        for (v, index) in expanded.iter().zip([0, 1, 2, 0, 2, 3]) {
+            assert_eq!(bytemuck::bytes_of(v), bytemuck::bytes_of(&out[index]));
+        }
+        assert_eq!(expanded.len(), 6);
 
         // Vertex 0 = BL corner (0,0) -> world origin, uv = (u_min, v_max).
         let bl = recon(&out[0]);

@@ -758,7 +758,10 @@ impl OpenCADStudio {
                         || self.command_line.has_contextual_suggestions())
                     && self.command_line.autocomplete_prev()
                 {
-                    return Task::none();
+                    // The highlighted name is in the input now (#4695).
+                    return iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
+                        crate::ui::command_line::CMD_INPUT_ID,
+                    ));
                 }
                 self.command_line.history_prev();
                 iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
@@ -786,7 +789,10 @@ impl OpenCADStudio {
                         || self.command_line.has_contextual_suggestions())
                     && self.command_line.autocomplete_next()
                 {
-                    return Task::none();
+                    // The highlighted name is in the input now (#4695).
+                    return iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
+                        crate::ui::command_line::CMD_INPUT_ID,
+                    ));
                 }
                 self.command_line.history_next();
                 iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(

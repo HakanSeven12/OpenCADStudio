@@ -22,3 +22,4 @@ ribbon: Model tab › Edges panel
 - Shelling works on boxes, cylinders and spheres. Other solids report an error and are not changed.
 - If the distance removes all material, the command says so; use a smaller distance or add a face back.
 - Solids on locked layers are not offered as a preselection.
+- The default distance in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-0 1/2">` where a decimal drawing shows `<12.5000>`.

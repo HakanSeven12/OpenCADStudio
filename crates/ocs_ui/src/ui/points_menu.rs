@@ -143,7 +143,9 @@ pub const GROUPS: &[Group] = &[
 pub const TOOLS: &[Entry] = &[
     Entry { label: "Import Points", icon: include_bytes!("../../../../assets/icons/ui/import.svg"), command: "IMPORTPOINTS" },
     Entry { label: "Import JobXML", icon: include_bytes!("../../../../assets/icons/ui/import.svg"), command: "IMPORTJOBXML" },
+    Entry { label: "Adjust Network", icon: include_bytes!("../../../../assets/icons/civil/traverse.svg"), command: "ADJUSTNETWORK" },
     Entry { label: "Process Linework", icon: include_bytes!("../../../../assets/icons/civil/featureline.svg"), command: "PROCESSLINEWORK" },
+    Entry { label: "Import Feature Library", icon: include_bytes!("../../../../assets/icons/ui/import.svg"), command: "IMPORTFXL" },
     Entry { label: "Create COGO Points from Corridor", icon: icon!("corr"), command: "CREATEPOINTSFROMCORRIDOR" },
     Entry { label: "Create Blocks from COGO Points", icon: icon!("blocks"), command: "CREATEBLOCKSFROMPOINTS" },
     Entry { label: "Convert CAD Points", icon: icon!("convert"), command: "CONVERTCADPOINTS" },

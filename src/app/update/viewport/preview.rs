@@ -118,8 +118,11 @@ impl OpenCADStudio {
         } else if self.nav_input.nav_zoom_latched {
             NavAction::Zoom
         } else {
-            self.nav_style_action(self.nav_input.nav_held, true)
-                .unwrap_or(NavAction::Pan)
+            match self.nav_style_action(self.nav_input.nav_held, true) {
+                // The 2D lock (PLANLOCK): an orbit gesture pans instead.
+                Some(NavAction::Orbit) if self.plan_locked(i) => NavAction::Pan,
+                action => action.unwrap_or(NavAction::Pan),
+            }
         }
     }
 

@@ -182,4 +182,43 @@ fn matchprop_by_clicks_copies_a_hatch_pattern_to_another_hatch() {
     assert!((h.pattern_scale - 3.0).abs() < 1e-9, "scale {}", h.pattern_scale);
     assert!((h.pattern_angle - 0.7).abs() < 1e-9, "angle {}", h.pattern_angle);
 }
+
+/// HATCHEDIT on a hatch, its Hatch panel's scale edited, then `finish` sent.
+fn edit_then(finish: Message) -> (OpenCADStudio, document::Handle) {
+    use crate::ui::window::hatch_panel::HatchPanelMsg as M;
+    let (mut app, handle, cursor, _) = app_with_hatch();
+    let i = app.active_tab;
+    app.point_input.last_vp_click_time =
+        Some(std::time::Instant::now() - std::time::Duration::from_millis(10));
+    app.point_input.last_vp_click_pos = Some(cursor);
+    click(&mut app, cursor);
+    assert_eq!(app.tabs[i].active_cmd.as_ref().map(|c| c.name()), Some("HATCHEDIT"));
+    let _ = app.on_hatch_panel(M::Kind(2));
+    let _ = app.on_hatch_panel(M::Pattern("ANSI31".into()));
+    let _ = app.update(finish);
+    (app, handle)
+}
+
+fn is_solid(app: &OpenCADStudio, handle: document::Handle) -> bool {
+    let i = app.active_tab;
+    match app.tabs[i].scene.session.document.get_entity(handle) {
+        Some(document::EntityType::Hatch(h)) => h.is_solid,
+        _ => panic!("the hatch"),
+    }
+}
+
+/// Enter or Space after editing the Hatch panel applies the edits, as OK
+/// does; before, it started the command line's pattern prompt.
+#[test]
+fn enter_or_space_after_panel_edits_applies_them() {
+    for finish in [
+        Message::CommandLine(CommandLineMsg::Submit),
+        Message::CommandLine(CommandLineMsg::Space),
+    ] {
+        let (app, handle) = edit_then(finish);
+        let i = app.active_tab;
+        assert!(app.tabs[i].active_cmd.is_none(), "HATCHEDIT ends");
+        assert!(!is_solid(&app, handle), "the hatch takes the panel's pattern");
+    }
+}
 }

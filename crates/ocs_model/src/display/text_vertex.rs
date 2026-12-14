@@ -26,7 +26,7 @@ pub fn split_ds(v: f64) -> (f32, f32) {
     (high, (v - high as f64) as f32)
 }
 
-/// Append the two triangles (6 vertices) for each glyph quad of one text run
+/// Append four corners (BL, BR, TR, TL) for each glyph quad of one text run
 /// into `out`, placing the run-local quad corners into world space:
 /// `world = corner * anno + origin`, then double-single split.
 ///
@@ -41,15 +41,17 @@ pub fn push_glyph_vertices(
     color: [f32; 4],
     draw_depth: f32,
 ) {
+    out.reserve(quads.len().saturating_mul(6));
+    // The z split is the same for every vertex of the run: compute it once
+    // instead of per vertex (and per duplicate corner below).
+    let (zh, zl) = split_ds(origin[2]);
     for q in quads {
         let mk = |ci: usize, uv: [f32; 2]| -> TextVertex {
             let c = q.corners[ci];
             let wx = c[0] as f64 * anno + origin[0];
             let wy = c[1] as f64 * anno + origin[1];
-            let wz = origin[2];
             let (xh, xl) = split_ds(wx);
             let (yh, yl) = split_ds(wy);
-            let (zh, zl) = split_ds(wz);
             TextVertex {
                 pos: [xh, yh, zh],
                 pos_low: [xl, yl, zl],
@@ -64,11 +66,10 @@ pub fn push_glyph_vertices(
         let br = [q.uv_max[0], q.uv_max[1]];
         let tr = [q.uv_max[0], q.uv_min[1]];
         let tl = [q.uv_min[0], q.uv_min[1]];
-        out.push(mk(0, bl));
-        out.push(mk(1, br));
-        out.push(mk(2, tr));
-        out.push(mk(0, bl));
-        out.push(mk(2, tr));
-        out.push(mk(3, tl));
+        // Build each corner once and emit the upstream 4-vertex quad
+        // (BL, BR, TR, TL); reserve + hoisted z split above are from the
+        // corner-reuse optimization.
+        let v = [mk(0, bl), mk(1, br), mk(2, tr), mk(3, tl)];
+        out.extend_from_slice(&v);
     }
 }

@@ -367,7 +367,49 @@
 /// the host draws from the list alone, at the control wire tail (tag 29),
 /// and its `Sketch` update at the value tail (tag 13). A plugin that sends
 /// them declares v64.
-pub const API_VERSION: u32 = 64;
+///
+/// v65 appends `BuiltinPlugin::on_notification_with_host`: a notification
+/// delivered together with a `HostApi` whose requests name the drawing the
+/// notification is about (`HostNotification::tab`), whichever drawing is in
+/// front. It adds no wire frame: the runner builds the request path from the
+/// connection, as it does for a dispatch. The runner calls it for a plugin
+/// that reports v65 or newer, and then no longer calls `on_notification`; a
+/// plugin that makes requests from a notification declares v65, and one
+/// that does not needs no change.
+///
+/// v65 also appends `HostNotification::TabActivated` (wire tag 18): the drawing
+/// in front changed, and the host names the tab in front now. It goes to
+/// plugins declaring v65 (`notification_api_version` gate), so a plugin that
+/// shows the drawing in front follows a tab switch without waiting for a
+/// command or a click.
+/// v65 also adds grant handling to the contract, with no wire change:
+/// `ops::ReadGrant` (the answer of `entity.read_grant@1` kept by a plugin,
+/// and the request that acquires one), `ops::read_with_grant` (a read named
+/// with the grant, acquiring one and renewing a refused one), the `HostApi`
+/// defaults `acquire_read_grant` and `read_with_grant`, and `ops::OpRefusal`
+/// with `OpItemOutcome::refusal` and `OpResponse::first_refusal` as one way to
+/// read a host refusal.
+/// v65 also appends `PluginRequest::RefreshPanelTable` (request tag 77) with
+/// the `HostApi` default `refresh_table`: the first page of every host-paged
+/// table of a panel is loaded again, as registering the panel loaded it, so a
+/// plugin no longer registers its panel again to reload its table. A plugin
+/// that sends it declares v65.
+///
+/// v66 lets a plugin read rasters for the host: a region decoder. A plugin
+/// lists the file extensions it reads under the `region_decoders` key of its
+/// declarations (`[{"name": "...", "extensions": ["..."]}]`) and implements
+/// the `BuiltinPlugin` defaults `region_info` and `decode_region`. The host
+/// then draws an image of such a file through the plugin, whole and again
+/// for the part a view or a plot shows at the pixels it needs (the
+/// `ocs_model::media::region_decoder` registry), from a second instance of
+/// the plugin it starts for decoding alone, so a decode neither waits for a
+/// command of the plugin nor holds the plugin's connection. The pixels come
+/// back in a host-created file the runner maps (`HostRequest::DecodeRegion`,
+/// request tag 26, after `HostRequest::RegionInfo`, tag 25;
+/// `HostResponse::RegionInfo`, response tag 17). A plugin that declares a
+/// region decoder declares v66.
+///
+pub const API_VERSION: u32 = 66;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

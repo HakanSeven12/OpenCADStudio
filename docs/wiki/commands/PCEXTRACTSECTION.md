@@ -38,3 +38,4 @@ The settings dialog has these settings:
 - The lines are drawn on the section plane, from the points on the side the section keeps.
 - Only structured (segmented) scans give section lines; an unstructured scan gives nothing.
 - The settings are kept for the rest of the session.
+- The default minimum line length and connect tolerance in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

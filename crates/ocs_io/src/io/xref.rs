@@ -3347,9 +3347,7 @@ pub fn unload_reference(doc: &mut Document, key: u64) -> Result<String, String> 
                 .map(|e| e.common().handle)
                 .collect();
             let owned_set: HashSet<Handle> = owned.iter().copied().collect();
-            for h in owned {
-                doc.remove_entity(h);
-            }
+            remove_entities(doc, owned);
             // Prune the membership chain so the block reads back empty.
             if let Some(br) = doc.block_records.iter_mut().find(|b| b.handle == handle) {
                 br.entity_handles.retain(|h| !owned_set.contains(h));
@@ -3443,9 +3441,7 @@ pub fn detach_reference(doc: &mut Document, key: u64) -> Result<String, String> 
                 .filter(|e| e.common().owner_handle == handle)
                 .map(|e| e.common().handle)
                 .collect();
-            for h in owned {
-                doc.remove_entity(h);
-            }
+            remove_entities(doc, owned);
             // (c) `name|*` dependents for THIS xref only (case-insensitive).
             remove_pipe_symbols(doc, &name);
             // Draw-order tables owned by the detached block.

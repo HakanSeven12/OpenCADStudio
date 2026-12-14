@@ -1170,21 +1170,23 @@ impl OpenCADStudio {
                     .collect()
             };
             if let Some(action) = menu_action {
+                // Borrow the original for the read-only value probes; the
+                // single clone below is the candidate that gets edited.
                 let original = self
                     .grip_edit.grip_originals
                     .iter()
                     .find(|(handle, _)| *handle == grip.handle)
-                    .map(|(_, entity)| entity.clone());
+                    .map(|(_, entity)| entity);
                 if let Some(original) = original {
                     let value = crate::scene::view::dispatch::grip_menu_point_value(
-                        &original,
+                        original,
                         grip.grip_id,
                         action,
                         snapped,
                     );
                     if let Some(value) = value {
                         let origin_value = crate::scene::view::dispatch::grip_menu_point_value(
-                            &original,
+                            original,
                             grip.grip_id,
                             action,
                             grip.origin_world,
@@ -1209,7 +1211,7 @@ impl OpenCADStudio {
                             // flashing back to the drag-start geometry. The
                             // exact origin remains reachable when the cursor
                             // moves back there.
-                            if candidate != original || returns_to_origin {
+                            if candidate != *original || returns_to_origin {
                                 *current = candidate;
                             }
                         }
@@ -1233,18 +1235,20 @@ impl OpenCADStudio {
             }
             let mut rebuilt_arcs = rustc_hash::FxHashSet::default();
             for (handle, edits) in arc_grip_edits {
+                // Borrow the drag-start original: the refit only reads it,
+                // so cloning it per handle per move was pure waste.
                 let original = self
                     .grip_edit.grip_originals
                     .iter()
                     .find(|(original_handle, _)| *original_handle == handle)
-                    .map(|(_, entity)| entity.clone());
+                    .map(|(_, entity)| entity);
                 let Some(original) = original else {
                     continue;
                 };
                 let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) else {
                     continue;
                 };
-                if crate::scene::view::dispatch::refit_arc_grips(current, &original, &edits)
+                if crate::scene::view::dispatch::refit_arc_grips(current, original, &edits)
                     .is_some()
                 {
                     rebuilt_arcs.insert(handle);
@@ -1441,14 +1445,27 @@ impl OpenCADStudio {
             // the cursor (a circle quadrant is rebuilt at the new radius on its
             // own axis), and rebasing it would drop the cursor offset (#3187).
             let document = &self.tabs[i].scene.session.document;
+            // edit_operand materializes the history tree and clones the
+            // operation per call; grips of one solid are consecutive, so
+            // memoize the last handle's verdict (document is unchanged here).
+            let mut last_history: Option<(document::Handle, bool)> = None;
             let refreshed_targets: Vec<_> = self.tabs[i]
                 .selected_grip_handles
                 .iter()
                 .copied()
                 .zip(self.tabs[i].selected_grips.iter())
-                .filter(|(handle, _)| {
-                    crate::scene::model::solid_history::edit_operand(document, *handle).is_some()
-                        || document.solid_history_operation(*handle).is_some()
+                .filter(|(handle, _)| match last_history {
+                    Some((last, verdict)) if last == *handle => verdict,
+                    _ => {
+                        let verdict = crate::scene::model::solid_history::edit_operand(
+                            document,
+                            *handle,
+                        )
+                        .is_some()
+                            || document.solid_history_operation(*handle).is_some();
+                        last_history = Some((*handle, verdict));
+                        verdict
+                    }
                 })
                 .map(|(handle, grip)| ((handle, grip.id), grip.world))
                 .collect();
@@ -1763,6 +1780,14 @@ impl OpenCADStudio {
                 } else {
                     snap
                 };
+                self.snapper.update_centre_cue(
+                    cursor_world,
+                    p,
+                    &snap_candidates,
+                    view_rot,
+                    eye,
+                    bounds,
+                );
                 // Feed live point candidates into the OTRACK acquisition
                 // timer even while the expensive full snap pass is deferred.
                 // Previously the 250ms clock often started only after the

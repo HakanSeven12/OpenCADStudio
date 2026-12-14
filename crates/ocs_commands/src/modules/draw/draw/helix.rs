@@ -196,43 +196,45 @@ impl CadCommand for HelixCommand {
     fn prompt(&self) -> String {
         match self.step {
             Step::Center => crate::tf!(
-                "HELIX  Number of turns = {:.4}  Twist = {}\nSpecify center point of base:",
-                self.turns,
+                "HELIX  Number of turns = {}  Twist = {}\nSpecify center point of base:",
+                crate::entities::prompt_values::decimal(self.turns),
                 if self.counter_clockwise { "CCW" } else { "CW" }
             )
             .into_owned(),
             Step::BaseRadius => crate::tf!(
-                "HELIX  Specify base radius or [Diameter] <{:.4}>:",
-                self.base_radius
+                "HELIX  Specify base radius or [Diameter] <{}>:",
+                crate::entities::prompt_values::length(self.base_radius)
             )
             .into_owned(),
             Step::BaseDiameter => crate::tf!(
-                "HELIX  Specify base diameter <{:.4}>:",
-                self.base_radius * 2.0
+                "HELIX  Specify base diameter <{}>:",
+                crate::entities::prompt_values::length(self.base_radius * 2.0)
             )
             .into_owned(),
             Step::TopRadius => crate::tf!(
-                "HELIX  Specify top radius or [Diameter] <{:.4}>:",
-                self.base_radius
+                "HELIX  Specify top radius or [Diameter] <{}>:",
+                crate::entities::prompt_values::length(self.base_radius)
             )
             .into_owned(),
             Step::TopDiameter => crate::tf!(
-                "HELIX  Specify top diameter <{:.4}>:",
-                self.base_radius * 2.0
+                "HELIX  Specify top diameter <{}>:",
+                crate::entities::prompt_values::length(self.base_radius * 2.0)
             )
             .into_owned(),
             Step::Final => crate::tf!(
-                "HELIX  Specify helix height or [Axis endpoint/Turns/turn Height/tWist] <{:.4}>:",
-                self.height
+                "HELIX  Specify helix height or [Axis endpoint/Turns/turn Height/tWist] <{}>:",
+                crate::entities::prompt_values::length(self.height)
             )
             .into_owned(),
             Step::AxisEndpoint => t!("HELIX  Specify axis endpoint:").into_owned(),
-            Step::Turns => {
-                crate::tf!("HELIX  Enter number of turns <{:.4}>:", self.turns).into_owned()
-            }
+            Step::Turns => crate::tf!(
+                "HELIX  Enter number of turns <{}>:",
+                crate::entities::prompt_values::decimal(self.turns)
+            )
+            .into_owned(),
             Step::TurnHeight => crate::tf!(
-                "HELIX  Specify distance between turns <{:.4}>:",
-                self.height.abs() / self.turns.max(EPSILON)
+                "HELIX  Specify distance between turns <{}>:",
+                crate::entities::prompt_values::length(self.height.abs() / self.turns.max(EPSILON))
             )
             .into_owned(),
             Step::Twist => crate::tf!(
@@ -582,3 +584,7 @@ mod tests {
 inventory::submit!(crate::command::CommandStart::new(&["HELIX"], || Box::new(
     HelixCommand::new()
 )));
+
+#[cfg(test)]
+#[path = "helix_prompt_units_tests.rs"]
+mod helix_prompt_units_tests;

@@ -695,10 +695,18 @@ impl Scene {
     }
 
     pub fn set_annotation_all_visible(&mut self, value: bool) {
-        use document::objects::{XRecordEntry, XRecordValue};
         let Some(layout) = self.session.current_layout_object_handle() else {
             return;
         };
+        self.set_layout_annotation_state(layout, value);
+        self.write_annotation_visibility_to_drawing(layout, value);
+        self.invalidate_annotation_dependencies();
+    }
+
+    /// Keep `value` in layout `layout`'s own record, which
+    /// [`Self::annotation_all_visible`] reads first.
+    fn set_layout_annotation_state(&mut self, layout: Handle, value: bool) {
+        use document::objects::{XRecordEntry, XRecordValue};
         self.session.document
             .ensure_xrecord(layout, "OPEN_CAD_ANNOTATION_STATE");
         if let Some(record) = self
@@ -711,8 +719,47 @@ impl Scene {
                 record.entries.push(XRecordEntry::bool(290, value));
             }
         }
-        self.write_annotation_visibility_to_drawing(layout, value);
-        self.invalidate_annotation_dependencies();
+    }
+
+    /// Whether layout `layout` of `document` shows every scale, as it keeps
+    /// that: the value of its own record and the record its xdata holds,
+    /// each when it has one. See [`Self::annotation_all_visible`].
+    pub(super) fn stored_annotation_visibility(
+        document: &document::Document,
+        layout: Handle,
+    ) -> (Option<bool>, Option<document::xdata::ExtendedDataRecord>) {
+        use document::objects::XRecordValue;
+        let value = document
+            .xrecord(layout, "OPEN_CAD_ANNOTATION_STATE")
+            .and_then(|record| {
+                record.entries.iter().find_map(|entry| match entry.value {
+                    XRecordValue::Bool(value) if entry.code == 290 => Some(value),
+                    _ => None,
+                })
+            });
+        let record = document
+            .object_xdata
+            .get(&layout)
+            .and_then(|xdata| xdata.get_record(LAYOUT_ANNOTATION_VISIBILITY_APP))
+            .cloned();
+        (value, record)
+    }
+
+    /// Give layout `layout` what [`Self::stored_annotation_visibility`] read
+    /// from the layout it copies (LAYOUT Copy and Template), so it shows the
+    /// annotative objects its source shows.
+    pub(super) fn store_annotation_visibility(
+        &mut self,
+        layout: Handle,
+        (value, record): (Option<bool>, Option<document::xdata::ExtendedDataRecord>),
+    ) {
+        if let Some(value) = value {
+            self.set_layout_annotation_state(layout, value);
+        }
+        if let Some(record) = record {
+            self.session.ensure_app_id(LAYOUT_ANNOTATION_VISIBILITY_APP);
+            self.session.document.set_object_xdata_record(layout, record);
+        }
     }
 
     /// Store the value where the file format keeps it, so it stays with the
@@ -819,8 +866,8 @@ impl Scene {
     }
 
     /// For an annotative TEXT/MTEXT, its stored height per unit of paper text
-    /// height at the displayed scale (the stored height is the model height
-    /// of its default representation). `None` for anything else.
+    /// height at the scale it is drawn at (the stored height is the model
+    /// height of its default representation). `None` for anything else.
     pub fn annotative_text_height_factor(&self, handle: Handle) -> Option<f64> {
         let entity = self.session.document.get_entity(handle)?;
         if !matches!(
@@ -830,15 +877,17 @@ impl Scene {
         {
             return None;
         }
-        // The representation shown: the current scale's, else the object's
-        // default one (a scale the object lacks shows it at that scale).
+        // The representation drawn: the drawn scale's (the sheet's for an
+        // object on the sheet), else the object's default one (a scale the
+        // object lacks shows it at that scale).
+        let drawn = self.drawn_annotation_scale_handle(handle);
         let scale = crate::scene::annotative::active_object_context_for_scale(
             &self.session.document,
             handle,
-            self.displayed_annotation_scale_handle(),
+            drawn,
         )
         .map(|context| context.scale)
-        .or_else(|| self.displayed_annotation_scale_handle());
+        .or(drawn);
         let model_per_paper = scale
             .and_then(|scale| match self.session.document.objects.get(&scale) {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
@@ -851,7 +900,7 @@ impl Scene {
     }
 
     /// For an annotative hatch, the model units per paper unit of the
-    /// representation it shows (the current scale's, else its default
+    /// representation it is drawn as (the drawn scale's, else its default
     /// one). Its Properties give the pattern scale on paper.
     pub fn annotative_hatch_model_per_paper(&self, handle: Handle) -> Option<f64> {
         let entity = self.session.document.get_entity(handle)?;
@@ -860,13 +909,14 @@ impl Scene {
         {
             return None;
         }
+        let drawn = self.drawn_annotation_scale_handle(handle);
         let scale = crate::scene::annotative::active_object_context_for_scale(
             &self.session.document,
             handle,
-            self.displayed_annotation_scale_handle(),
+            drawn,
         )
         .map(|context| context.scale)
-        .or_else(|| self.displayed_annotation_scale_handle())?;
+        .or(drawn)?;
         match self.session.document.objects.get(&scale) {
             Some(ObjectType::Scale(scale)) => {
                 let factor = self.effective_scale_factor(scale);
@@ -883,6 +933,81 @@ impl Scene {
         self.explicit_viewport_handle()
             .and_then(|viewport| self.viewport_scale_handle(viewport))
             .or_else(|| self.session.paper_annotation_scale_handle())
+    }
+
+    /// The block of the current layout's sheet: `None` on Model and in the
+    /// block editor.
+    pub(super) fn current_sheet_block_handle(&self) -> Option<Handle> {
+        if self.session.current_layout == "Model" || self.block_edit.block_edit_block.is_some() {
+            return None;
+        }
+        let block = self.current_layout_block_handle();
+        (!block.is_null()).then_some(block)
+    }
+
+    /// Whether `handle` lies on the current layout's sheet.
+    fn drawn_on_current_sheet(&self, handle: Handle) -> bool {
+        self.current_sheet_block_handle()
+            .is_some_and(|sheet| self.drawn_on_sheet(handle, sheet))
+    }
+
+    /// Whether `handle` lies on the sheet whose block is `sheet`.
+    fn drawn_on_sheet(&self, handle: Handle, sheet: Handle) -> bool {
+        self.session.document.get_entity(handle).is_some_and(|entity| {
+            self.entity_belongs_to_block(handle, entity.common().owner_handle, sheet)
+        })
+    }
+
+    /// The annotation scale `handle` is drawn at: the one the sheet stores for
+    /// an object on the current layout's sheet, whatever viewport is picked
+    /// with it, else the displayed one.
+    pub fn drawn_annotation_scale_handle(&self, handle: Handle) -> Option<Handle> {
+        if self.drawn_on_current_sheet(handle) {
+            self.session.paper_annotation_scale_handle()
+        } else {
+            self.displayed_annotation_scale_handle()
+        }
+    }
+
+    /// [`Self::drawn_annotation_scale_handle`] for the objects of one
+    /// command: the sheet's scale and the displayed one are looked up once,
+    /// not once for each object.
+    pub fn drawn_annotation_scales(&self) -> impl Fn(Handle) -> Option<Handle> + '_ {
+        let sheet = self
+            .current_sheet_block_handle()
+            .map(|block| (block, self.session.paper_annotation_scale_handle()));
+        let displayed = self.displayed_annotation_scale_handle();
+        move |handle| match sheet {
+            Some((block, scale)) if self.drawn_on_sheet(handle, block) => scale,
+            _ => displayed,
+        }
+    }
+
+    /// The annotation multiplier `handle` is drawn with: the sheet draws its
+    /// own objects at paper size whatever scale it stores, a view onto the
+    /// model at the scale it shows.
+    pub fn drawn_annotation_multiplier(&self, handle: Handle) -> f64 {
+        if self.drawn_on_current_sheet(handle) {
+            return f64::from(self.effective_anno(None));
+        }
+        self.displayed_annotation_scale_handle()
+            .and_then(|scale| match self.session.document.objects.get(&scale) {
+                Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
+                _ => None,
+            })
+            .unwrap_or(self.display_settings.annotation_scale as f64)
+    }
+
+    /// The annotation scale the space being picked in is drawn at: the one the
+    /// sheet stores while working on a layout's sheet, else the displayed one
+    /// (Model, or the viewport worked in).
+    pub(super) fn interaction_annotation_scale_handle(&self) -> Option<Handle> {
+        match self.current_sheet_block_handle() {
+            Some(sheet) if sheet == self.interaction_block_handle() => {
+                self.session.paper_annotation_scale_handle()
+            }
+            _ => self.displayed_annotation_scale_handle(),
+        }
     }
 
     /// Resolve a named annotation scale to a real `Scale` object handle,
@@ -988,6 +1113,25 @@ impl Scene {
             .count()
     }
 
+    /// How many viewports keep the named scale as their annotation scale, the
+    /// sheet's own viewport among them. Deleting the scale changes what they
+    /// show, so the scale commands keep it unless told to force it.
+    pub fn scale_viewport_count(&self, name: &str) -> usize {
+        let Some(handle) = self.session.scale_object_handle(name) else {
+            return 0;
+        };
+        let document = &self.session.document;
+        document
+            .entities()
+            .filter(|entity| match entity {
+                EntityType::Viewport(viewport) => {
+                    document.viewport_annotation_scale(viewport.common.handle) == Some(handle)
+                }
+                _ => false,
+            })
+            .count()
+    }
+
     /// Remove a named annotation scale from the drawing's `ACAD_SCALELIST`
     /// (both the `Scale` object and its dictionary entry). Returns `false` if
     /// no such scale exists. The current annotation scale should not be removed
@@ -1040,7 +1184,17 @@ impl Scene {
                 _ => None,
             })
             .collect();
+        // A sheet's scale decides which annotative objects on it show, and a
+        // sheet is 1:1: it takes the drawing's other 1:1 scale, or keeps none
+        // and shows them all, never a scale of another ratio.
+        let sheet_replacement =
+            crate::scene::annotative::unit_annotation_scale(&self.session.document, Some(sh));
         for viewport in viewports {
+            let sheet = matches!(
+                self.session.document.get_entity(viewport),
+                Some(EntityType::Viewport(vp)) if Self::is_sheet_viewport(&self.session.document, vp)
+            );
+            let replacement = if sheet { sheet_replacement } else { replacement };
             if let Some(replacement) = replacement {
                 self.session.document
                     .set_viewport_annotation_scale(viewport, replacement);
@@ -1048,7 +1202,8 @@ impl Scene {
                 .session.document
                 .xrecord_mut(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
             {
-                record.entries.retain(|entry| entry.code != 340);
+                // Also drops the record's DWG reference to the scale.
+                record.remove_by_code(340);
             }
         }
         // Resolve the dictionary before removing the object (the fallback lookup

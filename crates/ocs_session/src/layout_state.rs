@@ -83,12 +83,26 @@ impl Session {
         self.visibility.mtext_editor_hidden
     }
 
-    /// True if any currently selected entity is a Viewport.
+    /// True if a selected entity is a viewport onto the model. The current
+    /// layout's own sheet viewport is not one: it takes no viewport scale.
     /// Used to enable the scale picker when a viewport is selected in paper space.
     pub fn has_selected_viewport(&self) -> bool {
-        self.selection_set.selected
+        let is_viewport = |handle: Handle| {
+            matches!(self.document.get_entity(handle), Some(EntityType::Viewport(_)))
+        };
+        if !self.selection_set.selected.iter().any(|&handle| is_viewport(handle)) {
+            return false;
+        }
+        let sheet = self
+            .find_layout(|name| name == self.current_layout)
+            .map(|(_, layout)| {
+                crate::entities::layout_sheet::layout_sheet_viewport_handle(&self.document, layout)
+            })
+            .unwrap_or(Handle::NULL);
+        self.selection_set
+            .selected
             .iter()
-            .any(|&h| matches!(self.document.get_entity(h), Some(EntityType::Viewport(_))))
+            .any(|&handle| handle != sheet && is_viewport(handle))
     }
 
     /// Whether `viewport`'s display is locked against zoom and scale changes.

@@ -253,17 +253,21 @@ impl OpenCADStudio {
                     && self.command_line.has_contextual_suggestions()
                 {
                     self.command_line.input = value;
-                    self.command_line.autocomplete_cursor = None;
+                    self.command_line.reset_autocomplete();
                     return self.on_command_submit();
                 }
 
                 self.command_line.input.clear();
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.dispatch_command(&value)
             }
             CommandLineMsg::ContentSuggestionPick(item) => {
                 self.command_line.close_history();
                 self.run_content_suggestion(item)
+            }
+            CommandLineMsg::ToggleSuggestionGroup(group) => {
+                self.command_line.toggle_suggestion_group(group, false);
+                self.focus_cmd_input()
             }
             CommandLineMsg::OptionPick(kw) => {
                 // Clicking an option button feeds its keyword to the active

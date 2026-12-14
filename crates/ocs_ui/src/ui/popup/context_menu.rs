@@ -345,6 +345,27 @@ impl ContextMenu {
         first
     }
 
+    /// Top of the open submenu's own row, from the panel's top edge, when
+    /// its entries open beside the menu: where its flyout starts. `None`
+    /// while no submenu with entries is open.
+    pub fn open_submenu_row_y(&self) -> Option<f32> {
+        let mut y = MENU_PAD_TOP + crate::ui::style::kit_metrics::LINE;
+        for row in &self.rows {
+            match row {
+                MenuRow::Item(_) => y += MENU_ROW_H,
+                MenuRow::Separator => y += MENU_SEP_H,
+                MenuRow::Submenu { open: true, items, .. } if !items.is_empty() => return Some(y),
+                MenuRow::Submenu { open, items, .. } => {
+                    y += MENU_ROW_H;
+                    if *open {
+                        y += items.len() as f32 * MENU_ROW_H;
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Total panel height (rows plus the panel's vertical padding and its
     /// border, which the rows stay inside).
     pub fn height(&self) -> f32 {

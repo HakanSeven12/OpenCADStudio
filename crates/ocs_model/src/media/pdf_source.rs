@@ -28,17 +28,75 @@ pub fn page_cache() -> &'static Mutex<BudgetedRasterCache<PageKey, Option<Arc<Pd
     CACHE.get_or_init(|| Mutex::new(BudgetedRasterCache::new()))
 }
 
-pub fn source_cache() -> &'static Mutex<HashMap<String, Arc<Vec<u8>>>> {
-    static SOURCES: OnceLock<Mutex<HashMap<String, Arc<Vec<u8>>>>> = OnceLock::new();
-    SOURCES.get_or_init(|| Mutex::new(HashMap::new()))
+/// A byte-budgeted registry of registered source files: path -> compressed
+/// bytes, oldest-first registration order, and the running byte total -
+/// kept together under one lock so the total can never desync from the map.
+/// (Previously three separate statics; the total was then maintained by
+/// convention and any direct map mutation would have corrupted it.)
+pub(crate) struct SourceRegistry {
+    map: HashMap<String, Arc<Vec<u8>>>,
+    order: VecDeque<String>,
+    total: usize,
 }
 
-/// Registration order of the PDF source cache, oldest first, so eviction can
-/// drop the oldest registrations before the newest. Mirrors the bounded
-/// registry in `ocs_io::xref` (there capped by count; here by bytes, below).
-fn source_order() -> &'static Mutex<VecDeque<String>> {
-    static ORDER: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
-    ORDER.get_or_init(|| Mutex::new(VecDeque::new()))
+impl SourceRegistry {
+    pub(crate) fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+            order: VecDeque::new(),
+            total: 0,
+        }
+    }
+
+    /// Insert `bytes` under `path` (replacing any previous entry), then evict
+    /// oldest registrations until the total fits `budget` - always keeping
+    /// at least the newest entry, so a single oversized file still registers.
+    pub(crate) fn insert(&mut self, path: &str, bytes: Arc<Vec<u8>>, budget: usize) {
+        if !self.map.contains_key(path) {
+            self.order.push_back(path.to_string());
+        }
+        let new_len = bytes.len();
+        if let Some(old) = self.map.insert(path.to_string(), bytes) {
+            self.total = self.total.saturating_sub(old.len());
+        }
+        self.total += new_len;
+        while self.total > budget && self.map.len() > 1 {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.map.remove(&oldest) {
+                self.total = self.total.saturating_sub(evicted.len());
+            }
+        }
+    }
+
+    pub(crate) fn get(&self, path: &str) -> Option<Arc<Vec<u8>>> {
+        self.map.get(path).cloned()
+    }
+
+    pub(crate) fn contains(&self, path: &str) -> bool {
+        self.map.contains_key(path)
+    }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
+        self.map.keys()
+    }
+
+    /// Bytes registered under a key matching `pred`, newest registration
+    /// first (the deterministic winner for by-name resolution).
+    pub(crate) fn by_name(&self, pred: impl Fn(&str) -> bool) -> Option<Arc<Vec<u8>>> {
+        self.order
+            .iter()
+            .rev()
+            .filter(|key| self.map.contains_key(*key))
+            .find(|key| pred(key))
+            .and_then(|key| self.map.get(key).cloned())
+    }
+}
+
+fn pdf_registry() -> &'static Mutex<SourceRegistry> {
+    static REGISTRY: OnceLock<Mutex<SourceRegistry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(SourceRegistry::new()))
 }
 
 /// Byte budget for the registered source bytes (compressed file bytes, not
@@ -58,40 +116,13 @@ pub fn source_cache_budget_bytes() -> usize {
         .saturating_mul(1024 * 1024)
 }
 
-/// Drop oldest registrations until the total fits `budget`, always keeping at
-/// least the newest entry (so a single oversized file still registers).
-/// Shared with the image source registry, whose deterministic newest-wins
-/// resolution also walks registration order.
-pub(crate) fn evict_oldest_sources(
-    sources: &mut HashMap<String, Arc<Vec<u8>>>,
-    order: &mut VecDeque<String>,
-    budget: usize,
-) {
-    let mut total: usize = sources.values().map(|bytes| bytes.len()).sum();
-    while total > budget && sources.len() > 1 {
-        let Some(oldest) = order.pop_front() else {
-            break;
-        };
-        if let Some(evicted) = sources.remove(&oldest) {
-            total -= evicted.len();
-        }
-    }
-}
-
-/// Insert bytes into the source registry, evicting oldest registrations past
-/// the byte budget (see [`source_cache_budget_bytes`]).
+/// Insert bytes into the PDF source registry, evicting oldest registrations
+/// past the byte budget (see [`source_cache_budget_bytes`]).
 pub fn insert_source(path: &str, bytes: Arc<Vec<u8>>) {
-    let mut sources = source_cache()
+    pdf_registry()
         .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let mut order = source_order()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if !sources.contains_key(path) {
-        order.push_back(path.to_string());
-    }
-    sources.insert(path.to_string(), bytes);
-    evict_oldest_sources(&mut sources, &mut order, source_cache_budget_bytes());
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(path, bytes, source_cache_budget_bytes());
 }
 
 /// Keep bytes selected through a file dialog. Browsers expose no reusable path,
@@ -148,11 +179,10 @@ pub fn adjusted_cache() -> &'static Mutex<BudgetedRasterCache<AdjustKey, Arc<Vec
 }
 
 pub fn source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
-    if let Some(bytes) = source_cache()
+    if let Some(bytes) = pdf_registry()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .get(path)
-        .cloned()
     {
         return Some(bytes);
     }
@@ -247,11 +277,10 @@ impl<K: std::hash::Hash + Eq + Clone, V: Clone> BudgetedRasterCache<K, V> {
 /// packages the underlay into the transmittal; `None` means no PDF was
 /// picked for this reference this session.
 pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
-    source_cache()
+    pdf_registry()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .get(path)
-        .cloned()
 }
 
 /// A PDF text string: UTF-16 with a byte-order mark (big-endian per the
@@ -286,38 +315,45 @@ pub fn text_string(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    fn sources_with(sizes: &[(&str, usize)]) -> (HashMap<String, Arc<Vec<u8>>>, VecDeque<String>) {
-        let mut order = VecDeque::new();
-        let mut sources = HashMap::new();
+    fn registry_with(sizes: &[(&str, usize)], budget: usize) -> SourceRegistry {
+        let mut registry = SourceRegistry::new();
         for (name, size) in sizes {
-            order.push_back((*name).to_string());
-            sources.insert((*name).to_string(), Arc::new(vec![0u8; *size]));
+            registry.insert(name, Arc::new(vec![0u8; *size]), budget);
         }
-        (sources, order)
+        registry
     }
 
     #[test]
     fn eviction_drops_oldest_until_under_budget() {
-        let (mut sources, mut order) = sources_with(&[("a", 100), ("b", 100), ("c", 100)]);
-        evict_oldest_sources(&mut sources, &mut order, 250);
-        assert!(!sources.contains_key("a"));
-        assert!(sources.contains_key("b") && sources.contains_key("c"));
-        assert_eq!(order.front().map(String::as_str), Some("b"));
+        let registry = registry_with(&[("a", 100), ("b", 100), ("c", 100)], 250);
+        assert!(!registry.map.contains_key("a"));
+        assert!(registry.map.contains_key("b") && registry.map.contains_key("c"));
+        assert_eq!(registry.order.front().map(String::as_str), Some("b"));
+        assert_eq!(registry.total, 200);
     }
 
     #[test]
     fn eviction_keeps_newest_even_when_alone_over_budget() {
-        let (mut sources, mut order) = sources_with(&[("a", 100), ("b", 100)]);
-        evict_oldest_sources(&mut sources, &mut order, 10);
-        assert_eq!(sources.len(), 1);
-        assert!(sources.contains_key("b"));
+        let registry = registry_with(&[("a", 100), ("b", 100)], 10);
+        assert_eq!(registry.map.len(), 1);
+        assert!(registry.map.contains_key("b"));
+        assert_eq!(registry.total, 100);
     }
 
     #[test]
     fn eviction_is_noop_under_budget() {
-        let (mut sources, mut order) = sources_with(&[("a", 10), ("b", 10)]);
-        evict_oldest_sources(&mut sources, &mut order, 1024);
-        assert_eq!(sources.len(), 2);
-        assert_eq!(order.len(), 2);
+        let registry = registry_with(&[("a", 10), ("b", 10)], 1024);
+        assert_eq!(registry.map.len(), 2);
+        assert_eq!(registry.order.len(), 2);
+        assert_eq!(registry.total, 20);
+    }
+
+    #[test]
+    fn replacing_an_entry_adjusts_the_total_by_the_delta() {
+        let mut registry = SourceRegistry::new();
+        registry.insert("a", Arc::new(vec![0u8; 100]), usize::MAX);
+        registry.insert("a", Arc::new(vec![0u8; 30]), usize::MAX);
+        assert_eq!(registry.total, 30);
+        assert_eq!(registry.order.len(), 1);
     }
 }

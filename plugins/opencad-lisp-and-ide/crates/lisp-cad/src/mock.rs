@@ -688,6 +688,30 @@ impl CadBridge for MockCadBridge {
         None
     }
 
+    fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
+        let tbl_key = table.to_ascii_uppercase();
+        let sym_key = symbol.to_ascii_uppercase();
+        let mut found_idx = None;
+        let mut found_rec = None;
+        if let Some(records) = self.tables.get(&tbl_key) {
+            for (idx, rec) in records.iter().enumerate() {
+                if let Some((_, DxfValue::Str(name))) = rec.iter().find(|(c, _)| *c == 2) {
+                    if name.to_ascii_uppercase() == sym_key {
+                        found_idx = Some(idx);
+                        found_rec = Some(rec.clone());
+                        break;
+                    }
+                }
+            }
+        }
+        if set_next {
+            if let Some(idx) = found_idx {
+                self.table_cursors.insert(tbl_key, idx + 1);
+            }
+        }
+        found_rec
+    }
+
     fn tbl_next(&mut self, table: &str, rewind: bool) -> Option<Vec<(i16, DxfValue)>> {
         let tbl_key = table.to_ascii_uppercase();
         let cursor = self.table_cursors.entry(tbl_key.clone()).or_insert(0);

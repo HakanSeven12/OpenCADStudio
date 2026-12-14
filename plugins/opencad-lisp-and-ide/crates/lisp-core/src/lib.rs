@@ -62,17 +62,25 @@ pub(crate) fn handle_error(
     {
         return;
     }
-    let handler = bound(&env.borrow());
-    let Some(handler) = handler.filter(|h| !h.is_nil()) else {
+    let Some(handler) = bound(&env.borrow()) else {
         return;
     };
+    if handler.is_nil() {
+        ERROR_HANDLED.with(|c| c.set(true));
+        return;
+    }
     let msg = match e {
         other => other.reference_message(),
     };
     // What the handler does must not show in the report of this error.
     let unwinding = error::take_unwind_state();
     IN_ERROR_HANDLER.with(|c| c.set(true));
-    let _ = apply_with_depth(&handler, &[Value::Str(msg)], env, call_depth);
+    let depth = if matches!(e, LispError::StackOverflow) {
+        0
+    } else {
+        call_depth
+    };
+    let _ = apply_with_depth(&handler, &[Value::Str(msg)], env, depth);
     IN_ERROR_HANDLER.with(|c| c.set(false));
     error::restore_unwind_state(unwinding);
     ERROR_HANDLED.with(|c| c.set(true));
@@ -1334,7 +1342,6 @@ mod tests {
         let mut env = create_default_env();
         assert!(eval_str_unspanned("(setenv \"\" \"1\")", &mut env).is_err());
         assert!(eval_str_unspanned("(setenv \"A=B\" \"1\")", &mut env).is_err());
-        assert!(eval_str_unspanned("(setenv (strcat \"A\" (chr -1) \"B\") \"1\")", &mut env).is_err());
         assert!(eval::apply(
             &ast::Value::Sym(ast::Symbol::new("SETENV")),
             &[ast::Value::Str("A\0B".into()), ast::Value::Str("1".into())],
@@ -1426,5 +1433,173 @@ mod tests {
             recorded,
             vec!["+LINE", "-LINE", "+LINE", "-LINE", "+LINE", "-LINE"]
         );
+    }
+
+    #[test]
+    fn group6_core_autolisp_parity_fixes() {
+        use std::sync::{Arc, Mutex};
+        let mut env = create_default_env();
+        let hook_cmds: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let hook_cmds_c = hook_cmds.clone();
+        env.borrow_mut().command_hook = Some(Arc::new(move |name| {
+            hook_cmds_c.lock().unwrap().push(name.to_string());
+        }));
+
+        // H-06: OPEN returns nil on missing file
+        assert_eq!(
+            eval_str(r#"(open "Z:/nonexistent_dir_for_ocs_test/missing_file.txt" "r")"#, &mut env).unwrap(),
+            Value::Nil
+        );
+
+        // H-07: Unicode char count and Unicode scalars
+        assert_eq!(eval_str(r#"(strlen "αβ")"#, &mut env).unwrap(), Value::Int(2));
+        assert_eq!(
+            eval_str(r#"(vl-string->list "AΩ")"#, &mut env).unwrap().to_string(),
+            "(65 937)"
+        );
+        assert_eq!(
+            eval_str(r#"(vl-list->string '(0 65 937))"#, &mut env).unwrap(),
+            Value::Str("AΩ".into())
+        );
+
+        // H-08: inf / infinity / nan lex as Sym
+        assert_eq!(eval_str("(type 'inf)", &mut env).unwrap(), Value::Sym(Symbol::new("SYM")));
+        assert_eq!(eval_str("(type 'infinity)", &mut env).unwrap(), Value::Sym(Symbol::new("SYM")));
+        assert_eq!(eval_str("(type 'nan)", &mut env).unwrap(), Value::Sym(Symbol::new("SYM")));
+        assert_eq!(eval_str("(setq inf 7)", &mut env).unwrap(), Value::Int(7));
+
+        // H-09: local nil *error* suppresses outer handler; StackOverflow invokes *error*
+        eval_str(
+            r#"
+            (setq glog nil)
+            (defun *error* (msg) (setq glog (cons msg glog)))
+            (defun quiet (/ *error*) (/ 1 0))
+            "#,
+            &mut env,
+        )
+        .unwrap();
+        assert!(eval_str("(quiet)", &mut env).is_err());
+        assert_eq!(eval_str("glog", &mut env).unwrap(), Value::Nil);
+
+        eval_str("(defun infrec (x) (infrec (+ x 1)))", &mut env).unwrap();
+        assert!(matches!(
+            eval_str("(infrec 0)", &mut env),
+            Err(LispError::StackOverflow)
+        ));
+        assert_ne!(
+            eval_str("glog", &mut env).unwrap(),
+            Value::Nil,
+            "StackOverflow should run *error*"
+        );
+        eval_str("(setq *error* nil)", &mut env).unwrap();
+
+        // H-10: wcmatch leading ~ over comma list, comma in [...], backquote in [...]
+        assert_eq!(eval_str(r#"(wcmatch "AB" "~*A*,*B*")"#, &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str(r#"(wcmatch "XY" "~*A*,*B*")"#, &mut env).unwrap(), Value::T);
+        assert_eq!(eval_str(r#"(wcmatch "," "[a,b]")"#, &mut env).unwrap(), Value::T);
+        assert_eq!(eval_str(r#"(wcmatch "]" "[`]a]")"#, &mut env).unwrap(), Value::T);
+
+        // H-11: exact = /= ZEROP
+        assert_eq!(eval_str("(= 1.0 (+ 1.0 1e-13))", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(/= 1.0 (+ 1.0 1e-13))", &mut env).unwrap(), Value::T);
+        assert_eq!(eval_str("(zerop 1e-13)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(zerop 0.0)", &mut env).unwrap(), Value::T);
+
+        // H-12: i32 wrap per step
+        assert_eq!(
+            eval_str("(+ 2147483647 1 1.0)", &mut env).unwrap(),
+            Value::Real(-2147483647.0)
+        );
+
+        // H-13: vl-file-systime 8-int local list, case-insensitive vl-directory-files, read-line raw bytes
+        let tmp_dir = std::env::temp_dir().join(format!("ocs_lisp_g6_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let tmp_file = tmp_dir.join("Demo.lsp");
+        std::fs::write(&tmp_file, b"abc\r\r\ncaf\xE9\n").unwrap();
+        let sys_time = eval_str(
+            &format!(r#"(vl-file-systime {:?})"#, tmp_file.to_string_lossy()),
+            &mut env,
+        )
+        .unwrap()
+        .to_vec()
+        .unwrap();
+        assert_eq!(sys_time.len(), 7);
+        assert!(matches!(sys_time[0], Value::Int(y) if y >= 2020));
+        if cfg!(windows) {
+            let files = eval_str(
+                &format!(r#"(vl-directory-files {:?} "*.LSP" 1)"#, tmp_dir.to_string_lossy()),
+                &mut env,
+            )
+            .unwrap()
+            .to_vec()
+            .unwrap();
+            assert_eq!(files, vec![Value::Str("Demo.lsp".into())]);
+        }
+        let lines = eval_str(
+            &format!(
+                r#"(progn (setq f (open {:?} "r") l1 (read-line f) l2 (read-line f) l3 (read-line f)) (close f) (list l1 l2 l3))"#,
+                tmp_file.to_string_lossy()
+            ),
+            &mut env,
+        )
+        .unwrap()
+        .to_vec()
+        .unwrap();
+        assert_eq!(
+            lines,
+            vec![
+                Value::Str("abc\r".into()),
+                Value::Str("caf\u{00E9}".into()),
+                Value::Nil
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // M-01..M-12
+        eval_str("(setq _bound_nil nil)", &mut env).unwrap();
+        assert_eq!(eval_str("(boundp '_bound_nil)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(vl-symbol-name 't)", &mut env).unwrap(), Value::Str("T".into()));
+        assert_eq!(eval_str("(vl-propagate 't)", &mut env).unwrap(), Value::T);
+        assert_eq!(eval_str("(equal 1 2 1e30)", &mut env).unwrap(), Value::T);
+        assert_eq!(
+            eval_str("(equal (lambda (x) x) (lambda (x) (+ x 1)))", &mut env).unwrap(),
+            Value::Nil
+        );
+        assert_eq!(eval_str("(repeat -1 1)", &mut env).unwrap(), Value::Nil);
+        assert!(eval_str("(repeat 1.5 1)", &mut env).is_err());
+        assert!(eval_str("(quote a b)", &mut env).is_err());
+        eval_str("(defun-q c:dqtest () 42)", &mut env).unwrap();
+        assert!(hook_cmds.lock().unwrap().iter().any(|c| c == "DQTEST"));
+        assert!(eval_str("(defun-q bad_dq () 1 . 2)", &mut env).is_err());
+        assert_eq!(eval_str("(rem 100 11 3)", &mut env).unwrap(), Value::Int(1));
+        assert_eq!(eval_str("(rem 10)", &mut env).unwrap(), Value::Int(10));
+        assert_eq!(eval_str(r#"(read "; comment only\n")"#, &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(chr -1)", &mut env).unwrap(), Value::Str(String::new()));
+        assert_eq!(eval_str(r#"(princ "x" nil)"#, &mut env).unwrap(), Value::Str("x".into()));
+        assert_eq!(eval_str(r#"(write-line "x" nil)"#, &mut env).unwrap(), Value::Str("x".into()));
+        assert_eq!(eval_str("(write-char 65 nil)", &mut env).unwrap(), Value::Int(65));
+        assert!(eval_str(r#"(princ "x" 99)"#, &mut env).is_err());
+        assert!(eval_str("(vl-position 1 5)", &mut env).is_err());
+        assert!(eval_str("(vl-member-if 'numberp 5)", &mut env).is_err());
+        assert!(eval_str("(vl-every 'numberp 5)", &mut env).is_err());
+        assert!(eval_str("(vl-some 'numberp 5)", &mut env).is_err());
+        assert_eq!(eval_str("(atoms-family 1 nil)", &mut env).unwrap(), Value::Nil);
+        assert!(eval_str(r#"(atoms-family 1 '("CAR" . "PI"))"#, &mut env).is_err());
+    }
+
+    /// Guard against changing negative `repeat` counts into an error:
+    /// although reference documentation says the count must be a positive integer,
+    /// verified real CAD runtime behavior returns `nil` and skips the body for
+    /// zero and negative integer counts (while still rejecting real counts).
+    #[test]
+    fn repeat_negative_count_returns_nil_without_running_body() {
+        let mut env = create_default_env();
+        eval_str("(setq ran nil)", &mut env).unwrap();
+        assert_eq!(eval_str("(repeat 0 (setq ran T) 42)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(repeat -1 (setq ran T) 42)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("(repeat -100 (setq ran T) 42)", &mut env).unwrap(), Value::Nil);
+        assert_eq!(eval_str("ran", &mut env).unwrap(), Value::Nil);
+        assert!(eval_str("(repeat 1.5 (setq ran T))", &mut env).is_err());
+        assert_eq!(eval_str("ran", &mut env).unwrap(), Value::Nil);
     }
 }

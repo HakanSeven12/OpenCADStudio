@@ -266,6 +266,8 @@ pub(super) fn reconcile(
             scene.session.document.remove_entity_arc(h);
         }
     }
+    let pairs: Vec<_> = sources.iter().map(|from| (*from, mapping[from])).collect();
+    crate::scene::block_visibility::follow_draw_order(&mut scene.session.document, def, rep, &pairs);
     scene
         .session.document
         .block_records

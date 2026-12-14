@@ -43,6 +43,10 @@ pub struct ImageCommand {
     /// The file's own placement (GeoTIFF tags or a world file), offered as
     /// the default insertion.
     georef: Option<crate::io::georef::Georef>,
+    /// A pasted clipboard image: its default width (world units), shown at
+    /// the cursor until the insertion point is picked; the size is then
+    /// dragged as a distance from that point, or Enter keeps the default.
+    paste_width: Option<f64>,
 }
 
 impl ImageCommand {
@@ -55,6 +59,24 @@ impl ImageCommand {
             pixel_height,
             origin: None,
             plane: WorkingPlane::default(),
+            paste_width: None,
+        }
+    }
+
+    /// PASTECLIP of a clipboard image (a screenshot saved as `file_path`):
+    /// the insertion point (the image follows the cursor at its default
+    /// size, one unit per 100 px), then its width dragged as the distance
+    /// from that point; Enter keeps the default size.
+    pub fn pasted(file_path: String, pixel_width: u32, pixel_height: u32) -> Self {
+        Self {
+            source: ImageSource::File(file_path),
+            name: "PASTECLIP",
+            pixel_width,
+            pixel_height,
+            origin: None,
+            plane: WorkingPlane::default(),
+            georef: None,
+            paste_width: Some((pixel_width as f64 / 100.0).max(1.0)),
         }
     }
 
@@ -68,6 +90,7 @@ impl ImageCommand {
             origin: None,
             plane: WorkingPlane::default(),
             georef: None,
+            paste_width: None,
         }
     }
 
@@ -105,6 +128,13 @@ impl ImageCommand {
             | document::entities::ImageDisplayFlags::SHOW_NOT_ALIGNED
             | document::entities::ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
         Some(EntityType::RasterImage(img))
+    }
+
+    /// A paste's width: the cursor's distance from the insertion point, in
+    /// the working plane.
+    fn drag_width(&self, origin: DVec3, pt: DVec3) -> f64 {
+        let delta = self.plane.to_local(pt) - self.plane.to_local(origin);
+        delta.truncate().length().max(0.001)
     }
 
     fn make_entity(&self, origin: DVec3, width_pt: DVec3) -> EntityType {
@@ -150,7 +180,12 @@ impl CadCommand for ImageCommand {
     }
 
     fn prompt(&self) -> String {
-        if self.origin.is_none() && self.georef.is_some() {
+        if self.paste_width.is_some() && self.origin.is_none() {
+            t!("PASTECLIP  Specify insertion point (%{name}):  ", name = self.source_name())
+                .into_owned()
+        } else if self.paste_width.is_some() {
+            t!("PASTECLIP  Specify size (drag) <default size>:  ").into_owned()
+        } else if self.origin.is_none() && self.georef.is_some() {
             t!(
                 "IMAGE  Specify insertion point or [Georeferenced] <Georeferenced> (%{name}):  ",
                 name = self.source_name()
@@ -185,7 +220,11 @@ impl CadCommand for ImageCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        if let Some(origin) = self.origin {
+        if let (Some(origin), Some(_)) = (self.origin, self.paste_width) {
+            let width = self.drag_width(origin, pt);
+            let entity = self.make_entity(origin, origin + self.plane.x * width);
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
+        } else if let Some(origin) = self.origin {
             let entity = self.make_entity(origin, pt);
             CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
         } else {
@@ -208,10 +247,17 @@ impl CadCommand for ImageCommand {
     }
 
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        let origin = self.origin?;
-        let origin_local = self.plane.to_local(origin);
-        let point_local = self.plane.to_local(pt);
-        let width = (point_local.x - origin_local.x).abs().max(0.001);
+        let (origin_local, width) = match (self.paste_width, self.origin) {
+            // A paste previews the image's outline at the cursor, then
+            // sized by the cursor's distance from the insertion point.
+            (Some(width), None) => (self.plane.to_local(pt), width),
+            (Some(_), Some(origin)) => (self.plane.to_local(origin), self.drag_width(origin, pt)),
+            (None, _) => {
+                let origin_local = self.plane.to_local(self.origin?);
+                let point_local = self.plane.to_local(pt);
+                (origin_local, (point_local.x - origin_local.x).abs().max(0.001))
+            }
+        };
         let height = width / self.aspect();
         let corners = [
             origin_local,
@@ -232,7 +278,6 @@ impl CadCommand for ImageCommand {
             plot_visible: true,
             fill_is_3d: false,
             fill_is_2d_solid: false,
-            solid_normal: None,
             render_instance: None,
             dash_from_start: false,
             name: "image_preview".into(),
@@ -245,15 +290,12 @@ impl CadCommand for ImageCommand {
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen: true,
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                taper_widths: Vec::new(),
-                pattern_stations: Vec::new(),
-                text_verts: Vec::new(),
-                points: vec![p0, p1, p2, p3, p0],
+                points: vec![p0, p1, p2, p3, p0].into(),
                 points_low: Default::default(),
                 snap_pts: vec![],
                 tangent_geoms: vec![],
                 key_vertices: vec![],
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         })
@@ -265,4 +307,42 @@ fn short_name(path: &str) -> &str {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(path)
+}
+
+#[cfg(test)]
+mod paste_tests {
+    use super::*;
+
+    fn placed(result: CmdResult) -> RasterImage {
+        let CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::RasterImage(img))) = result else {
+            panic!("the image must be placed");
+        };
+        img
+    }
+
+    /// A pasted clipboard image follows the cursor, asks for its insertion
+    /// point, then for its size: dragged as the distance from that point.
+    #[test]
+    fn pasted_image_is_placed_at_the_picked_point_and_dragged_to_size() {
+        let mut cmd = ImageCommand::pasted("shot.png".into(), 400, 200);
+        assert!(cmd.prompt().contains("insertion point"), "{}", cmd.prompt());
+        assert!(cmd.on_mouse_move(DVec3::new(1.0, 1.0, 0.0)).is_some(), "preview at the cursor");
+        assert!(matches!(cmd.on_point(DVec3::new(10.0, 20.0, 0.0)), CmdResult::NeedPoint));
+        assert!(cmd.prompt().contains("size"), "{}", cmd.prompt());
+        assert!(cmd.on_mouse_move(DVec3::new(16.0, 28.0, 0.0)).is_some(), "preview while sizing");
+        let img = placed(cmd.on_point(DVec3::new(16.0, 28.0, 0.0)));
+        assert_eq!((img.insertion_point.x, img.insertion_point.y), (10.0, 20.0));
+        assert!((img.width() - 10.0).abs() < 1e-9, "width {}", img.width());
+        assert!((img.height() - 5.0).abs() < 1e-9, "height {}", img.height());
+    }
+
+    /// Enter at the size prompt keeps the default size, one unit per 100 px.
+    #[test]
+    fn pasted_image_enter_keeps_the_default_size() {
+        let mut cmd = ImageCommand::pasted("shot.png".into(), 400, 200);
+        let _ = cmd.on_point(DVec3::new(10.0, 20.0, 0.0));
+        let img = placed(cmd.on_enter());
+        assert!((img.width() - 4.0).abs() < 1e-9, "width {}", img.width());
+        assert!((img.height() - 2.0).abs() < 1e-9, "height {}", img.height());
+    }
 }

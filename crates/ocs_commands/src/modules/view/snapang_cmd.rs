@@ -55,7 +55,7 @@ impl CadCommand for SnapAngCommand {
             return t!("Specify second point:").into_owned();
         }
         let name = "SNAPANG";
-        let current = self.current;
+        let current = crate::entities::prompt_values::angle(f64::from(self.current).to_radians());
         crate::tf!("Enter new value for {name} <{current}>:").into_owned()
     }
 
@@ -227,3 +227,7 @@ mod typed_unit_tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "snapang_cmd_prompt_units_tests.rs"]
+mod snapang_cmd_prompt_units_tests;

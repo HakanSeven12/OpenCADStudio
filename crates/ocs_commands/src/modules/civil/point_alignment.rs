@@ -1087,24 +1087,43 @@ impl crate::command::PickInjection for AlignmentPointCommand {
             return;
         }
         let Some(e) = self.picked.as_ref() else { return };
-        let Some(curve) = crate::modules::civil::point_intersect::alignment_curve(e) else { return };
+        let Some(mut alignment) = Alignment::of(e) else { return };
         let EntityType::Extended(x) = e else { return };
-        let ExtendedEntityData::Arch(data) = &x.data else { return };
-        let Curve::Polyline(pl) = &curve else { return };
+        self.metric = document.header.insertion_units == 6;
+        (alignment.profiles, alignment.viewed) = profiles_of(document, x.common.handle.value());
+        self.alignment = Some(alignment);
+    }
+}
+
+impl Alignment {
+    /// Alignment `e`'s plan geometry, pieces and station equations; no
+    /// profiles yet.
+    fn of(e: &EntityType) -> Option<Alignment> {
+        let curve = crate::modules::civil::point_intersect::alignment_curve(e)?;
+        let EntityType::Extended(x) = e else { return None };
+        let ExtendedEntityData::Arch(data) = &x.data else { return None };
+        let Curve::Polyline(pl) = &curve else { return None };
         let mut lw = LwPolyline::new();
         lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();
-        let Some(path) = entity_curve(&EntityType::LwPolyline(lw)) else { return };
+        let path = entity_curve(&EntityType::LwPolyline(lw))?;
         let pieces = data
             .alignment_pieces_with_curvature()
             .into_iter()
             .filter(|(_, _, p)| p.len() >= 2)
             .map(|(k, c, p)| (k, c, p.iter().map(|v| DVec2::new(v.x, v.y)).collect()))
             .collect();
-        self.metric = document.header.insertion_units == 6;
-        let (profiles, viewed) = profiles_of(document, x.common.handle.value());
         let equations = data.alignment_station_equations().into_iter().map(|e| (e.raw, e.ahead, if e.increasing { 1.0 } else { -1.0 })).collect();
-        self.alignment = Some(Alignment { path, curve, start: data.alignment_start_station().unwrap_or(0.0), pieces, profiles, viewed, equations });
+        Some(Alignment { path, curve, start: data.alignment_start_station().unwrap_or(0.0), pieces, profiles: Vec::new(), viewed: false, equations })
     }
+}
+
+/// Alignment `e` as a chainage and offset reader: for a point, its
+/// station (after the station equations) and its offset, positive to the
+/// right; none when the point is not square to the alignment (past
+/// either end).
+pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Option<(f64, f64)>> {
+    let alignment = Alignment::of(e)?;
+    Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
 }
 
 impl crate::command::ScenePlacement for AlignmentPointCommand {

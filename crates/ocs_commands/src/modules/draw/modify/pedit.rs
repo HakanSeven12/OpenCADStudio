@@ -379,7 +379,7 @@ impl CadCommand for PeditCommand {
                 t!("PEDIT  Select polyline or [Multiple]:").into_owned()
             }
             Mode::MultipleGather => t!("PEDIT  Select objects:").into_owned(),
-            Mode::MultipleJoin => format!("PEDIT  Join type: {:?}. Enter fuzz distance or [Jointype] <{}>:", self.join_type, self.join_fuzz),
+            Mode::MultipleJoin => format!("PEDIT  Join type: {:?}. Enter fuzz distance or [Jointype] <{}>:", self.join_type, crate::entities::prompt_values::length(self.join_fuzz)),
             Mode::JoinType => format!("PEDIT  Enter join type [Extend/Add/Both] <{:?}>:", self.join_type),
             Mode::MultipleConvert => t!("PEDIT  Convert lines and arcs to polylines [Yes/No] <Yes>:").into_owned(),
             Mode::ConvertPrompt(_) => t!(
@@ -403,8 +403,8 @@ impl CadCommand for PeditCommand {
             Mode::PolyRange { end, .. } => format!("PEDIT  Vertex {} [Next/Previous/Go/eXit] <Next>:", end + 1),
             Mode::PolyTangent(_) => "PEDIT  Specify direction of vertex tangent:".to_string(),
             Mode::PolyMove(index) => format!("PEDIT  Specify new location for vertex {}:", index + 1),
-            Mode::PolyWidthStart(_, width) => format!("PEDIT  Specify starting width for next segment <{width}>:"),
-            Mode::PolyWidthEnd(_, width) => format!("PEDIT  Specify ending width for next segment <{width}>:"),
+            Mode::PolyWidthStart(_, width) => format!("PEDIT  Specify starting width for next segment <{}>:", crate::entities::prompt_values::length(*width)),
+            Mode::PolyWidthEnd(_, width) => format!("PEDIT  Specify ending width for next segment <{}>:", crate::entities::prompt_values::length(*width)),
             Mode::PolyInsert(index) => format!("PEDIT  Specify location after vertex {}:", index + 1),
             Mode::Options => t!("PEDIT  Enter option:").into_owned(),
         }
@@ -1882,7 +1882,7 @@ mod editing_tests {
             remembered.on_text_input("J"),
             Some(CmdResult::NeedPoint)
         ));
-        assert!(remembered.prompt().contains("<0.25>"));
+        assert!(remembered.prompt().contains("<0.2500>"));
         *JOIN_FUZZ.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()) = 0.0;
     }
 
@@ -2261,3 +2261,7 @@ mod typed_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "pedit_prompt_units_tests.rs"]
+mod pedit_prompt_units_tests;

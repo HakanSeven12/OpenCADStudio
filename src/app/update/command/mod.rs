@@ -77,7 +77,7 @@ impl OpenCADStudio {
             // See #35.
             if s == "," && self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
                 self.dyn_comma_advance();
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
             }
@@ -95,7 +95,7 @@ impl OpenCADStudio {
             {
                 self.dyn_set_coordinate_mode(s != "@");
                 self.dyn_ui.dyn_coord_wcs = s == "*";
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
             }
@@ -200,7 +200,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         self.focus_cmd_input()
     }
 
@@ -331,7 +331,7 @@ impl OpenCADStudio {
             }
         }
         self.command_line.input.pop();
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         self.command_line.cancel_history_navigation();
         // Live incremental search for INSERT/MINSERT
         {
@@ -397,7 +397,10 @@ impl OpenCADStudio {
             return false;
         };
         // The direction runs from the last point, or from a hot grip.
-        if self.point_input.last_point.is_none() && !self.grip_point_prompt(self.active_tab) {
+        if self.point_input.last_point.is_none()
+            && self.pending_anchor(self.active_tab).is_none()
+            && !self.grip_point_prompt(self.active_tab)
+        {
             return false;
         }
         let Some(angle) = crate::entities::common::parse_typed_direction(angle) else {
@@ -462,7 +465,8 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
                 .or(self.tabs[i].dyn_anchor)
-                .or(self.point_input.last_point)?;
+                .or(self.point_input.last_point)
+                .or_else(|| self.pending_anchor(i))?;
             let w = self.tabs[i].last_cursor_world;
             let xf = self.tabs[i].ucs_xform();
             let d_ucs = xf.vec_to_ucs(w - anchor);
@@ -873,7 +877,7 @@ impl OpenCADStudio {
         // (cancel command / exit viewport / deselect).
         if !self.command_line.input.is_empty() {
             self.command_line.input.clear();
-            self.command_line.autocomplete_cursor = None;
+            self.command_line.reset_autocomplete();
             self.command_line.close_history();
             return Task::none();
         }
@@ -1049,6 +1053,8 @@ mod entry_reader_tests;
 mod grip_ctrl_cycle_tests;
 #[cfg(test)]
 mod grip_extend_vertex_tests;
+#[cfg(test)]
+mod grip_lengthen_start_tests;
 #[cfg(test)]
 mod layer_name_target_tests;
 #[cfg(test)]

@@ -427,6 +427,8 @@ pub(super) struct DocumentTab {
     /// Interactive 3-D orbit mode. While active, a left-button drag follows
     /// the same camera-orbit path as Shift + middle-button drag.
     pub(super) orbit_mode: bool,
+    /// The 2D lock (PLANLOCK) of this document's view: see `plan_lock.rs`.
+    pub(super) plan_lock: super::plan_lock::TabPlanLock,
     /// Interactive ZOOM Dynamic mode. A left drag pans horizontally and zooms
     /// vertically until Escape or another command ends the mode.
     pub(super) zoom_dynamic_mode: bool,
@@ -1045,6 +1047,7 @@ impl DocumentTab {
             dock_inset: None,
             pan_mode: false,
             orbit_mode: false,
+            plan_lock: Default::default(),
             zoom_dynamic_mode: false,
             plugin_state: HashMap::new(),
             suspended_cmd: None,

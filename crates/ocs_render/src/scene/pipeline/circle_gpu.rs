@@ -552,10 +552,10 @@ mod tests {
 
         // 2. Clear fill_tris, add render_instance (block instance)
         wire.fill_tris.clear();
-        wire.render_instance = Some(crate::scene::model::instance_model::RenderInstance {
+        wire.render_instance = Some(Box::new(crate::scene::model::instance_model::RenderInstance {
             source_id: 1,
             translation: [0.0; 3],
-        });
+        }));
         assert!(extract_circle_instance(&wire, 0.0).is_none());
 
         // 3. Invalid radius

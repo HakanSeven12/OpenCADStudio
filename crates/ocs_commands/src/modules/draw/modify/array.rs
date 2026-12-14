@@ -243,15 +243,18 @@ impl CadCommand for ArrayRectCommand {
             )
             .into_owned(),
             RectStep::RowSp { rows, cols } => crate::tf!(
-                "ARRAYRECT  Row spacing <{:.0}>  [{rows}×{cols}]:",
-                self.default_row_sp
+                "ARRAYRECT  Row spacing <{}>  [{rows}×{cols}]:",
+                crate::entities::prompt_values::length(self.default_row_sp)
             )
             .into_owned(),
-            RectStep::ColSp { rows, cols, row_sp } => crate::tf!(
-                "ARRAYRECT  Column spacing <{:.0}>  [{rows}×{cols}, row={row_sp:.0}]:",
-                self.default_col_sp
-            )
-            .into_owned(),
+            RectStep::ColSp { rows, cols, row_sp } => {
+                let row_sp = crate::entities::prompt_values::length(row_sp);
+                crate::tf!(
+                    "ARRAYRECT  Column spacing <{}>  [{rows}×{cols}, row={row_sp}]:",
+                    crate::entities::prompt_values::length(self.default_col_sp)
+                )
+                .into_owned()
+            }
         }
     }
 
@@ -477,8 +480,8 @@ impl CadCommand for ArrayPolarCommand {
                 crate::tf!("ARRAYPOLAR  Enter item count <{}>:", self.default_count).into_owned()
             }
             PolarStep::Angle { count, .. } => crate::tf!(
-                "ARRAYPOLAR  Enter total angle in degrees <{:.0}>  [{count} items]:",
-                self.default_angle
+                "ARRAYPOLAR  Enter total angle in degrees <{}>  [{count} items]:",
+                crate::entities::prompt_values::angle(self.default_angle.to_radians())
             )
             .into_owned(),
         }
@@ -552,19 +555,16 @@ impl CadCommand for ArrayPolarCommand {
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
-        let pt = pt.as_vec3();
         let (center, count, total_deg) = match &self.step {
             PolarStep::Center => (pt, self.default_count, self.default_angle),
-            PolarStep::Count { center } => {
-                (center.as_vec3(), self.default_count, self.default_angle)
-            }
-            PolarStep::Angle { center, count } => (center.as_vec3(), *count, self.default_angle),
+            PolarStep::Count { center } => (*center, self.default_count, self.default_angle),
+            PolarStep::Angle { center, count } => (*center, *count, self.default_angle),
         };
         let step_rad = total_deg.to_radians() / count as f64;
-        let axis = self.plane.z.as_vec3();
+        let axis = self.plane.z;
         let mut out: Vec<WireModel> = (1..count)
             .flat_map(|n| {
-                let angle_rad = (step_rad * n as f64) as f32;
+                let angle_rad = step_rad * n as f64;
                 self.wire_models
                     .iter()
                     .map(move |wire| wire.rotated_about_axis(center, axis, angle_rad))
@@ -574,7 +574,7 @@ impl CadCommand for ArrayPolarCommand {
         if matches!(self.step, PolarStep::Center) {
             out.push(WireModel::solid(
                 "rubber_band".into(),
-                vec![[center.x, center.y, center.z], [pt.x, pt.y, pt.z]],
+                vec![center.as_vec3().to_array(), pt.as_vec3().to_array()],
                 WireModel::CYAN,
                 false,
             ));
@@ -982,7 +982,7 @@ impl CadCommand for ArrayPathCommand {
             }
             PathStep::Spacing { path_entity } => crate::tf!(
                 "ARRAYPATH  Enter distance between items along path <{}>:",
-                crate::entities::common::format_length(self.offered_spacing(path_entity))
+                crate::entities::prompt_values::length(self.offered_spacing(path_entity))
             )
             .into_owned(),
             PathStep::MeasuredCount { maximum, .. } => crate::tf!(
@@ -1642,3 +1642,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "array_prompt_units_tests.rs"]
+mod array_prompt_units_tests;

@@ -26,3 +26,4 @@ related: PLINE, SPLINE, LINE
 - Escape discards strokes that are not yet recorded.
 - The type, increment and tolerance are kept in `SKPOLY`, `SKETCHINC` and `SKTOLERANCE`.
 - Sketches are drawn on the current UCS plane.
+- The default record increment in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), and the spline fit tolerance is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

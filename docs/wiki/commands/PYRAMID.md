@@ -21,3 +21,4 @@ ribbon: Model tab › Create panel (primitives drop-down)
 
 ## Notes
 - The values you use are remembered as the next defaults.
+- The default radius and height in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

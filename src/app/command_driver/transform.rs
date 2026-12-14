@@ -54,6 +54,7 @@ impl OpenCADStudio {
         &mut self,
         mut handles: Vec<Handle>,
         transform: crate::command::EntityTransform,
+        keep_command: bool,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
         handles.retain(|handle| {
@@ -127,9 +128,17 @@ impl OpenCADStudio {
         self.apply_inferred_constraints(i, &handles);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
-        self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
-        self.restore_pre_cmd_tangent();
+        if keep_command {
+            // The command goes on (MOCORO): show its next prompt.
+            let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
+            if let Some(p) = prompt {
+                self.command_line.push_info(&p);
+            }
+        } else {
+            self.tabs[i].active_cmd = None;
+            self.restore_pre_cmd_tangent();
+        }
         self.refresh_properties();
         if let Some(p) = pending {
             self.commit_undo_delta(i, p);

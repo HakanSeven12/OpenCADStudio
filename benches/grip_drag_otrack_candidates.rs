@@ -64,7 +64,8 @@ fn heap_bytes(wires: &[WireModel]) -> usize {
     wires
         .iter()
         .map(|w| {
-            w.points.capacity() * size_of::<[f32; 3]>()
+            // WirePoints has no public capacity; count resident slice length.
+            w.points.len() * size_of::<[f32; 3]>()
                 + w.points_low.allocated_bytes()
                 + w.key_vertices.capacity() * size_of::<[f64; 3]>()
                 + w.name.heap_bytes()

@@ -30,3 +30,4 @@ At the path prompt:
 - The path must be a curve with a real length (line, arc, polyline, spline and similar). A profile cannot be its own path.
 - Some paths cannot be used with a scale factor other than 1; you then see "The selected path curve is not valid."
 - Wire density of the result follows [`ISOLINES`](ISOLINES-System-Variable).
+- The defaults in angle brackets use the drawing's units: the reference lengths use the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), the twist angle uses the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the scale factor is a decimal number with `LUPREC` places.

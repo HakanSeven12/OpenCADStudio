@@ -921,7 +921,7 @@ struct OutlineContext<'a> {
 /// whole wire before anything is appended, so one malformed glyph cannot leave
 /// a partial label or suppress the searchable fallback.
 fn outline_quad_is_valid(
-    quad: &[crate::scene::pipeline::text_gpu::TextVertex; 6],
+    quad: &[crate::scene::pipeline::text_gpu::TextVertex; 4],
     glyphs: &GlyphSnapshot,
     ox: f64,
     oy: f64,
@@ -935,7 +935,7 @@ fn outline_quad_is_valid(
             vertex.pos[1] as f64 + vertex.pos_low[1] as f64,
         ]
     };
-    let corners = [0, 1, 2, 5].map(|index| vertex_xy(&quad[index]));
+    let corners = [0, 1, 2, 3].map(|index| vertex_xy(&quad[index]));
     if corners
         .iter()
         .flatten()
@@ -995,7 +995,7 @@ fn outline_quad_is_valid(
 /// so the caller keeps the complete searchable `<text>` fallback.
 fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContext) -> bool {
     let verts = &wire.text_verts;
-    if verts.is_empty() || verts.len() % 6 != 0 {
+    if verts.is_empty() || verts.len() % 4 != 0 {
         return false;
     }
     for quad in glyph_to_world::wire_quads(wire) {
@@ -1052,7 +1052,7 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
             )
         };
 
-        // Quad corners are [bl, br, tr, bl, tr, tl]. Work in f64 until the
+        // Quad corners are [bl, br, tr, tl]. Work in f64 until the
         // final page mapping so UTM-scale text keeps its local glyph detail.
         let page_point =
             |point: [f64; 2]| map_page.apply(point[0] + context.ox, point[1] + context.oy);
@@ -1129,7 +1129,7 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
                     v.pos[1] as f64 + v.pos_low[1] as f64,
                 ]
             };
-            let points = [corner(0), corner(1), corner(2), corner(5)].map(page_point);
+            let points = [corner(0), corner(1), corner(2), corner(3)].map(page_point);
             outline_path(&mut paths, fill_style()).push_str(&format!(
                 "M {} {} L {} {} L {} {} L {} {} Z ",
                 fmt(points[0].0),
@@ -1420,7 +1420,7 @@ fn svg_opacity(alpha: f32, transparency: bool) -> String {
 }
 
 pub(super) fn plot_stamp_label() -> String {
-    let timestamp = std::time::SystemTime::now()
+    let timestamp = ocs_base::sys::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
@@ -2164,10 +2164,10 @@ mod tests {
         };
         let decoration = wire
             .text_verts
-            .chunks_exact(6)
-            .find(|quad| sdf_atlas::uv_key([quad[5].uv[0], quad[5].uv[1]]) == glyphs.solid_key)
+            .chunks_exact(4)
+            .find(|quad| sdf_atlas::uv_key([quad[3].uv[0], quad[3].uv[1]]) == glyphs.solid_key)
             .expect("generated underline quad");
-        let corners = [0, 1, 2, 5].map(|index| vertex_xy(&decoration[index]));
+        let corners = [0, 1, 2, 3].map(|index| vertex_xy(&decoration[index]));
         let map = PageMap {
             paper_w: 210.0,
             paper_h: 297.0,
@@ -2221,11 +2221,11 @@ mod tests {
         // The second quad is malformed after a valid first quad. Nothing from
         // the valid prefix may escape before the whole-wire fallback decision.
         let mut malformed = wire.clone();
-        malformed.text_verts[6].pos[0] = f32::NAN;
+        malformed.text_verts[4].pos[0] = f32::NAN;
         let (emitted, partial) = emit(&malformed, &glyphs);
         assert!(!emitted && partial.is_empty(), "partial label: {partial}");
 
-        let first_key = sdf_atlas::uv_key([wire.text_verts[5].uv[0], wire.text_verts[5].uv[1]]);
+        let first_key = sdf_atlas::uv_key([wire.text_verts[3].uv[0], wire.text_verts[3].uv[1]]);
         let mut degenerate = GlyphSnapshot {
             table: glyphs.table.clone(),
             solid_key: glyphs.solid_key,
@@ -2236,15 +2236,15 @@ mod tests {
         assert!(!emitted && partial.is_empty(), "partial label: {partial}");
 
         let mut nonfinite_alpha = wire.clone();
-        nonfinite_alpha.text_verts[6].color[3] = f32::NAN;
-        nonfinite_alpha.text_verts[11].uv = [-1.0, -1.0];
+        nonfinite_alpha.text_verts[4].color[3] = f32::NAN;
+        nonfinite_alpha.text_verts[7].uv = [-1.0, -1.0];
         let (emitted, partial) = emit(&nonfinite_alpha, &glyphs);
         assert!(!emitted && partial.is_empty(), "partial label: {partial}");
 
         // Empty substrokes are ignored and a one-point stroke becomes a
         // zero-length segment, painted as a dot by the inherited round cap.
         let mut point_wire = WireModel::default();
-        point_wire.text_verts = wire.text_verts[..6].to_vec();
+        point_wire.text_verts = wire.text_verts[..4].to_vec();
         let mut point_glyphs = GlyphSnapshot {
             table: glyphs.table.clone(),
             solid_key: glyphs.solid_key,
@@ -2284,7 +2284,7 @@ mod tests {
             0.0,
         );
         let drawing_key =
-            sdf_atlas::uv_key([drawing.text_verts[5].uv[0], drawing.text_verts[5].uv[1]]);
+            sdf_atlas::uv_key([drawing.text_verts[3].uv[0], drawing.text_verts[3].uv[1]]);
 
         let height_before_stamp = atlas.height();
         let label = plot_stamp_label();
@@ -2402,7 +2402,7 @@ mod tests {
     #[test]
     fn wire_plot_clip_emits_evenodd_clip_path() {
         let mut wire = WireModel::default();
-        wire.points = vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]];
+        wire.points = vec![[0.0, 0.0, 0.0], [100.0, 100.0, 0.0]].into();
         wire.color = [0.0, 0.0, 0.0, 1.0];
         wire.plot_clip = Some(std::sync::Arc::from(
             [[10.0, 10.0], [90.0, 10.0], [50.0, 90.0]].as_slice(),

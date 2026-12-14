@@ -32,3 +32,4 @@ Spacing modes:
 - When you align to a text, that text stays where it is.
 - Text on locked layers is not moved.
 - The alignment and spacing settings are remembered for the next use.
+- The default spacing in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

@@ -30,6 +30,12 @@ impl LimitsCommand {
     }
 }
 
+/// A limits corner as the prompt offers it: `x,y` in the drawing's units.
+fn point_text(x: f64, y: f64) -> String {
+    use crate::entities::prompt_values::length;
+    format!("{},{}", length(x), length(y))
+}
+
 impl CadCommand for LimitsCommand {
     fn name(&self) -> &'static str {
         "LIMITS"
@@ -38,11 +44,11 @@ impl CadCommand for LimitsCommand {
     fn prompt(&self) -> String {
         match self.step {
             LimitsStep::FirstCorner => {
-                let v = format!("{:.4},{:.4}", self.current_min.x, self.current_min.y);
+                let v = point_text(self.current_min.x, self.current_min.y);
                 t!("LIMITS  Specify first corner or [On / Off] <%{v}>:", v = v).into_owned()
             }
             LimitsStep::OppositeCorner(_) => {
-                let v = format!("{:.4},{:.4}", self.current_max.x, self.current_max.y);
+                let v = point_text(self.current_max.x, self.current_max.y);
                 t!("LIMITS  Specify opposite corner <%{v}>:", v = v).into_owned()
             }
         }
@@ -100,3 +106,7 @@ impl CadCommand for LimitsCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["LIMITS"] });
+
+#[cfg(test)]
+#[path = "limits_prompt_units_tests.rs"]
+mod limits_prompt_units_tests;

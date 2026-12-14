@@ -828,6 +828,7 @@ impl crate::entities::traits::MassPropsCalc for document::entities::Line {
             perimeter: len,
             cx: (self.start.x + self.end.x) / 2.0,
             cy: (self.start.y + self.end.y) / 2.0,
+            cz: (self.start.z + self.end.z) / 2.0,
         }
     }
 }

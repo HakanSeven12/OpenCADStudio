@@ -7,9 +7,19 @@ use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::{TRANSPARENT, WHITE};
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
-pub use crate::media::pdf_source::{page_size_inches, register_source, PageAdjust, PdfPage};
+pub use crate::media::pdf_source::{page_size_inches, PageAdjust, PdfPage};
+
+/// Register PDF bytes for `path`, forgetting the converted page vectors
+/// cached from the previous bytes at that path. (Delegates storage to
+/// `pdf_source::register_source`, which itself clears the raster caches;
+/// the vector cache lives here in the render crate, so the forget must
+/// happen at this layer - pdf_source cannot reach it.)
+pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
+    crate::media::pdf_source::register_source(path, bytes);
+    crate::scene::model::pdf_vector::forget(path);
+}
 pub use crate::media::pdf_source::{
-    adjusted_cache, page_cache, source_bytes, source_cache, AdjustKey, BudgetedRasterCache, PageKey,
+    adjusted_cache, page_cache, source_bytes, AdjustKey, BudgetedRasterCache, PageKey,
 };
 pub use crate::media::pdf_source::registered_source_bytes;
 
@@ -27,6 +37,7 @@ const MAX_PRINT_RASTER_PIXELS: f64 = 268_435_456.0;
 /// registry insert so derived bytes count against the source budget too.
 pub fn register_derived_source(key: &str, bytes: Arc<Vec<u8>>) {
     crate::media::pdf_source::insert_source(key, bytes);
+    crate::scene::model::pdf_vector::forget(key);
 }
 
 /// Rasterise a 1-based PDF page, memoised by source path and page name.

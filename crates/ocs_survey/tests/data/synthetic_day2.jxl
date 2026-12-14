@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic JobXML written by hand, for the tests: a second day on the
+     made-up site of synthetic_topo.jxl, sharing its control. Reductions
+     only. stn1 (the first day's Control STN1, spelled in lower case) is
+     only measured here, a little off; CP1 is keyed in as Control; point 1
+     is measured again; 100 is keyed in as before; 200 is new. -->
+<JOBFile jobName="SYNTHETIC DAY 2" version="6.28" product="Trimble Access" productVersion="23.10" TimeStamp="2026-12-02T08:00:00">
+  <FieldBook/>
+  <Reductions>
+    <Point>
+      <ID>00000010</ID>
+      <Name>stn1</Name>
+      <Code>CHECK</Code>
+      <SurveyMethod>RTK</SurveyMethod>
+      <Classification>Normal</Classification>
+      <Grid>
+        <North>6000000.015</North>
+        <East>500000.020</East>
+        <Elevation>25.030</Elevation>
+      </Grid>
+    </Point>
+    <Point>
+      <ID>00000011</ID>
+      <Name>CP1</Name>
+      <Code>CONTROL</Code>
+      <SurveyMethod>KeyedIn</SurveyMethod>
+      <Classification>Control</Classification>
+      <Grid>
+        <North>6000015.004</North>
+        <East>500025.985</East>
+        <Elevation>25.260</Elevation>
+      </Grid>
+    </Point>
+    <Point>
+      <ID>00000012</ID>
+      <Name>1</Name>
+      <Code>TK01 B</Code>
+      <SurveyMethod>RTK</SurveyMethod>
+      <Classification>Normal</Classification>
+      <Grid>
+        <North>6000010.006</North>
+        <East>500010.004</East>
+        <Elevation>25.105</Elevation>
+      </Grid>
+    </Point>
+    <Point>
+      <ID>00000013</ID>
+      <Name>100</Name>
+      <Code>PEG</Code>
+      <SurveyMethod>KeyedIn</SurveyMethod>
+      <Classification>Normal</Classification>
+      <Grid>
+        <North>6000100.000</North>
+        <East>500100.000</East>
+        <Elevation/>
+      </Grid>
+    </Point>
+    <Point>
+      <ID>00000014</ID>
+      <Name>200</Name>
+      <Code>PEG</Code>
+      <SurveyMethod>RTK</SurveyMethod>
+      <Classification>Normal</Classification>
+      <Grid>
+        <North>6000200.000</North>
+        <East>500200.000</East>
+        <Elevation>27.000</Elevation>
+      </Grid>
+    </Point>
+  </Reductions>
+</JOBFile>

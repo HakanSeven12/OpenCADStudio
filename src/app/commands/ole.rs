@@ -32,6 +32,10 @@ impl OpenCADStudio {
             return None;
         };
         let extracted = crate::io::ole_embed::extract_ole_file(ole)?;
+        if is_runnable_file(&extracted.file.name) {
+            self.refuse_runnable_ole(&extracted.file.name);
+            return Some(Task::none());
+        }
         let prompt = crate::tr!("ole-props", "open-package", name = extracted.file.name);
         let flow: crate::command::PromptFlow = Box::new(move |answers| {
             let mut q = crate::command::PromptAnswers::new(answers);
@@ -63,6 +67,11 @@ impl OpenCADStudio {
         };
         let extracted = crate::io::ole_embed::extract_ole_file(ole)?;
         let file = extracted.file;
+        // `OLEOPEN <handle>` from a script skips the prompt; still no programs.
+        if is_runnable_file(&file.name) {
+            self.refuse_runnable_ole(&file.name);
+            return Some(Task::none());
+        }
         let tab = self.tabs[i].id;
         let dir = std::env::temp_dir().join(format!(
             "ocs-ole-{}-{tab}-{:X}",
@@ -79,11 +88,19 @@ impl OpenCADStudio {
             self.command_line.push_error(&format!("OLE: {e}"));
             return Some(Task::none());
         }
+        mark_downloaded(&path);
         let seen = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         self.ole_edits
             .retain(|(t, h, ..)| !(*t == tab && *h == handle));
         self.ole_edits.push((tab, handle, path.clone(), seen));
         Some(crate::sys::open_local_path(&path, self.windows.main_window))
+    }
+
+    fn refuse_runnable_ole(&mut self, name: &str) {
+        self.command_line.push_error(&crate::tf!(
+            "OLEOPEN: the embedded file '{}' is a program or script and is not opened. Save it with OLEEXPORT and check it before you run it.",
+            name
+        ));
     }
 
     /// Every XNOTIFYTIME minutes: an attached drawing reference whose file
@@ -293,7 +310,7 @@ impl OpenCADStudio {
                 matches!(
                     self.tabs[i].scene.session.document.get_entity(h),
                     Some(EntityType::Ole2Frame(ole))
-                        if crate::io::ole_embed::extract_ole_file(ole).is_some()
+                        if crate::io::ole_embed::has_extractable_ole_file(ole)
                 )
             }) else {
                 self.command_line.push_error(
@@ -1744,6 +1761,159 @@ pub(crate) fn extract_ole_table_rows(
     extract_ole_table(extracted).map(|table| table.rows)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn read_spreadsheet_drop_table(
+    path: &std::path::Path,
+) -> Result<crate::ui::window::import_dialogs::SpreadsheetDropTable, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let extracted = extract_spreadsheet_table(&bytes)?;
+    Ok(crate::ui::window::import_dialogs::SpreadsheetDropTable {
+        rows: extracted.rows,
+        merges: extracted.merges,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl OpenCADStudio {
+    pub(in crate::app) fn offer_spreadsheet_drop(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        let tab = &self.tabs[self.active_tab];
+        self.dialogs
+            .import_dialogs
+            .spreadsheet_drop_queue
+            .push_back(crate::ui::window::import_dialogs::SpreadsheetDropState {
+                tab_id: tab.id,
+                generation: tab.document_generation,
+                path,
+            });
+        Task::none()
+    }
+
+    pub(in crate::app) fn present_next_spreadsheet_drop(&mut self) -> bool {
+        use crate::app::ModalKind;
+        let queue = &mut self.dialogs.import_dialogs.spreadsheet_drop_queue;
+        if queue.is_empty() {
+            return false;
+        }
+        queue.retain(|drop| {
+            self.tabs
+                .iter()
+                .any(|tab| tab.id == drop.tab_id && tab.document_generation == drop.generation)
+        });
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return false;
+        };
+        if tab.active_cmd.is_some()
+            || self.active_modal.is_some()
+            || self.dialog_open(ModalKind::DocxDrop)
+            || self.dialog_open(ModalKind::SpreadsheetDrop)
+            || self.dialog_open(ModalKind::PdfImportFile)
+            || self.dialog_open(ModalKind::PdfPassword)
+            || self.dialogs.import_dialogs.docx_drop_read == Some(self.file_jobs.import_window_read)
+            || self.dialogs.import_dialogs.spreadsheet_drop_read
+                == Some(self.file_jobs.import_window_read)
+        {
+            return false;
+        }
+        let queue = &mut self.dialogs.import_dialogs.spreadsheet_drop_queue;
+        let Some(drop) = queue.iter().position(|drop| drop.tab_id == tab.id) else {
+            return false;
+        };
+        self.dialogs.import_dialogs.spreadsheet_drop = queue.remove(drop);
+        self.reset_modal_geometry();
+        self.active_modal = Some(ModalKind::SpreadsheetDrop);
+        true
+    }
+
+    pub(in crate::app) fn choose_spreadsheet_drop(&mut self, embed: bool) -> Task<Message> {
+        use crate::app::ModalKind;
+        if !self.enter_tool(ModalKind::SpreadsheetDrop) {
+            return Task::none();
+        }
+        let pending = self.dialogs.import_dialogs.spreadsheet_drop.take();
+        self.close_active_modal();
+        let Some(crate::ui::window::import_dialogs::SpreadsheetDropState {
+            tab_id: id,
+            generation,
+            path,
+        }) = pending
+        else {
+            return Task::none();
+        };
+        if self.import_target(id, generation) != Some(self.active_tab) {
+            return Task::none();
+        }
+        let mut ticket = self.start_window_read(ModalKind::SpreadsheetDrop);
+        ticket.from_window = false;
+        self.dialogs.import_dialogs.spreadsheet_drop_read = Some(ticket.id);
+        if embed {
+            crate::app::update::background_task(
+                "INSERTOBJ",
+                move || crate::io::ole_embed::EmbeddedImage::from_document(&path),
+                move |result| {
+                    Message::FileImport(FileImportMsg::SpreadsheetEmbedReady(
+                        id, generation, ticket, result,
+                    ))
+                },
+            )
+        } else {
+            crate::app::update::background_task(
+                "TABLE",
+                move || read_spreadsheet_drop_table(&path),
+                move |result| {
+                    Message::FileImport(FileImportMsg::SpreadsheetTableReady(
+                        id, generation, ticket, result,
+                    ))
+                },
+            )
+        }
+    }
+
+    pub(in crate::app) fn finish_spreadsheet_table_drop(
+        &mut self,
+        id: u64,
+        generation: u64,
+        ticket: crate::ui::window::import_dialogs::ReadTicket,
+        result: Result<crate::ui::window::import_dialogs::SpreadsheetDropTable, String>,
+    ) -> Task<Message> {
+        if self.dialogs.import_dialogs.spreadsheet_drop_read == Some(ticket.id) {
+            self.dialogs.import_dialogs.spreadsheet_drop_read = None;
+        }
+        let Some(i) = self.import_target(id, generation) else {
+            return Task::none();
+        };
+        if i != self.active_tab
+            || !self.window_read_current(ticket, crate::app::ModalKind::SpreadsheetDrop)
+        {
+            return Task::none();
+        }
+        let data = match result {
+            Ok(data) => data,
+            Err(error) => {
+                self.command_line.push_error(&format!("TABLE: {error}"));
+                return Task::none();
+            }
+        };
+        let mut table =
+            crate::app::annotation_data::pasted_table(&self.tabs[i].scene.session.document, &data.rows);
+        for merge in &data.merges {
+            if merge.bottom_row < table.rows.len()
+                && merge.right_col < table.columns.len()
+                && (merge.bottom_row > merge.top_row || merge.right_col > merge.left_col)
+            {
+                table.merge_cells(*merge);
+            }
+        }
+        crate::entities::table::settle_table(&mut table, &self.tabs[i].scene.session.document);
+        use crate::command::CadCommand as _;
+        let command =
+            crate::modules::annotate::data_link::DataLinkPlaceCommand::unlinked_table(table);
+        self.command_line.push_info(&command.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(command));
+        self.push_ucs_to_cmd(i);
+        Task::none()
+    }
+}
+
 inventory::submit!(crate::command::CommandRegistration {
     names: &[
         "INSERTOBJ",
@@ -2155,6 +2325,272 @@ mod tests {
                 crate::ui::command_line::CommandLineMsg::Escape,
             ));
             assert!(app.tabs[i].active_cmd.is_none());
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn spreadsheet_drop_queues_during_command_and_escape_skips_one() {
+        use crate::ui::command_line::CommandLineMsg;
+        use crate::ui::messages::DocumentFileMsg;
+        use std::path::PathBuf;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.update_root(Message::Command("LINE".into()));
+        assert!(app.tabs[app.active_tab].active_cmd.is_some());
+
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileDropped(
+            "first.xlsx".into(),
+        )));
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileDropped(
+            "second.ods".into(),
+        )));
+        assert!(!app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+
+        let escape = Message::CommandLine(CommandLineMsg::Escape);
+        let _ = app.update_root(escape.clone());
+        assert!(app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+        assert_eq!(
+            app.dialogs
+                .import_dialogs
+                .spreadsheet_drop
+                .as_ref()
+                .unwrap()
+                .path,
+            PathBuf::from("first.xlsx")
+        );
+
+        let _ = app.update_root(escape.clone());
+        assert!(app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+        assert_eq!(
+            app.dialogs
+                .import_dialogs
+                .spreadsheet_drop
+                .as_ref()
+                .unwrap()
+                .path,
+            PathBuf::from("second.ods")
+        );
+
+        let _ = app.update_root(escape);
+        assert!(!app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn spreadsheet_drop_inserts_editable_cad_table_with_merges() {
+        use crate::command::StepInput;
+        use crate::ui::command_line::CommandLineMsg;
+        use crate::ui::messages::DocumentFileMsg;
+        use glam::DVec3;
+
+        let dir = tempfile::tempdir().unwrap();
+        let xlsx = dir.path().join("schedule.xlsx");
+        std::fs::write(&xlsx, minimal_xlsx_bytes()).unwrap();
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileDropped(xlsx)));
+        assert!(app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+
+        let task = app.update_root(Message::CommandLine(CommandLineMsg::Finalize));
+        assert!(!app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+        app.drive_headless_task(task)
+            .expect("parse dropped spreadsheet off UI thread");
+
+        let active = app.tabs[i]
+            .active_cmd
+            .as_ref()
+            .expect("table placement command should be active");
+        assert_eq!(active.name(), "TABLE");
+
+        let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 20.0, 0.0)));
+        assert!(app.tabs[i].active_cmd.is_none());
+
+        let table = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|entity| match entity {
+                EntityType::Table(table) => Some(table),
+                _ => None,
+            })
+            .expect("placed CAD table");
+        assert_eq!(table.insertion_point, Vector3::new(10.0, 20.0, 0.0));
+        assert_eq!(table.rows.len(), 4);
+        assert_eq!(table.columns.len(), 2);
+        assert_eq!(table.cell_text(0, 0), Some("Part"));
+        assert_eq!(table.cell_text(0, 1), Some("Qty"));
+        assert_eq!(table.cell_text(1, 0), Some("Beam"));
+        assert_eq!(table.cell_text(1, 1), Some("12"));
+        assert_eq!(table.cell_text(2, 0), Some("Column"));
+        assert_eq!(table.cell_text(2, 1), Some("4.5"));
+        assert_eq!(table.cell_text(3, 0), Some("Total Summary"));
+        assert!(table
+            .merged_ranges
+            .contains(&document::entities::table::CellRange::new(3, 0, 3, 1)));
+
+        app.undo_active_tab();
+        assert!(app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .all(|e| !matches!(e, EntityType::Table(_))));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn spreadsheet_drop_embeds_original_bytes_as_ole_and_context_menu_sees_it() {
+        use crate::command::StepInput;
+        use crate::ui::messages::DocumentFileMsg;
+        use glam::DVec3;
+
+        let dir = tempfile::tempdir().unwrap();
+        let xlsx = dir.path().join("schedule.xlsx");
+        let expected_bytes = minimal_xlsx_bytes();
+        std::fs::write(&xlsx, &expected_bytes).unwrap();
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileDropped(xlsx)));
+        assert!(app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+
+        let task = app.update_root(Message::FileImport(FileImportMsg::SpreadsheetDropEmbed));
+        app.drive_headless_task(task)
+            .expect("embed dropped spreadsheet with preview or file card");
+
+        let _ = app.feed_command(StepInput::Point(DVec3::ZERO));
+        let _ = app.feed_command(StepInput::Point(DVec3::new(100.0, 0.0, 0.0)));
+
+        let (ole_handle, ole) = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|entity| match entity {
+                EntityType::Ole2Frame(ole) => Some((ole.common.handle, ole)),
+                _ => None,
+            })
+            .expect("embedded OLE object");
+        assert!(crate::io::ole_embed::has_extractable_ole_file(ole));
+        assert_eq!(
+            crate::io::ole_embed::packaged_file(ole).unwrap().bytes,
+            expected_bytes
+        );
+
+        app.tabs[i].scene.session.selection_set.selected.clear();
+        app.tabs[i]
+            .scene
+            .session
+            .selection_set
+            .selected
+            .insert(ole_handle);
+        let menu = app.current_context_menu();
+        let commands: Vec<&str> = menu
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                crate::ui::popup::context_menu::MenuRow::Item(item) => match &item.action {
+                    crate::ui::popup::context_menu::MenuAction::Command(cmd) => Some(cmd.as_str()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert!(commands.contains(&"OLEOPEN"), "got {commands:?}");
+        assert!(commands.contains(&"OLEEXPORT"), "got {commands:?}");
+        assert!(commands.contains(&"OLETOTABLE"), "got {commands:?}");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn spreadsheet_and_docx_drops_do_not_overlap() {
+        use crate::ui::command_line::CommandLineMsg;
+        use crate::ui::messages::DocumentFileMsg;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileDropped(
+            "notes.docx".into(),
+        )));
+        let _ = app.update_root(Message::DocumentFile(DocumentFileMsg::FileDropped(
+            "schedule.xlsx".into(),
+        )));
+        assert!(app.dialog_open(crate::app::ModalKind::DocxDrop));
+        assert!(!app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+
+        let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
+        assert!(!app.dialog_open(crate::app::ModalKind::DocxDrop));
+        assert!(app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+
+        let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
+        assert!(!app.dialog_open(crate::app::ModalKind::SpreadsheetDrop));
+    }
+}
+
+/// A program, script or shortcut that the operating system runs, not opens:
+/// an embedded package of one of these types is never started from a
+/// drawing (#4851). Only the last extension counts, so `report.pdf.exe` is
+/// a program.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_runnable_file(name: &str) -> bool {
+    const RUNNABLE: &[&str] = &[
+        "app", "appimage", "application", "bat", "cmd", "com", "command", "cpl", "dll",
+        "exe", "gadget", "hta", "inf", "jar", "js", "jse", "lnk", "msc", "msi", "msp",
+        "pif", "ps1", "psm1", "reg", "run", "scf", "scr", "sh", "url", "vb", "vbe", "vbs",
+        "ws", "wsc", "wsf", "wsh",
+    ];
+    let name = name.trim_end_matches(['.', ' ']);
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| RUNNABLE.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Tags an unpacked OLE file as coming from elsewhere, so the operating
+/// system and the opening program apply their own checks (Windows
+/// Mark-of-the-Web, macOS quarantine). Best effort: a file system without
+/// streams or attributes keeps the file untagged.
+#[cfg(not(target_arch = "wasm32"))]
+fn mark_downloaded(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_os_string();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let _ = std::process::Command::new("xattr")
+            .args(["-w", "com.apple.quarantine"])
+            .arg(format!("0081;{secs:x};OpenCADStudio;"))
+            .arg(path)
+            .status();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = path;
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod runnable_tests {
+    #[test]
+    fn programs_and_scripts_are_runnable_documents_are_not() {
+        for name in ["setup.exe", "report.pdf.exe", "RUN.BAT", "a.ps1", "doc.lnk", "x.vbs.", "y.cmd "] {
+            assert!(super::is_runnable_file(name), "{name}");
+        }
+        for name in ["report.pdf", "sheet.xlsx", "book.xlsm", "notes", "exe"] {
+            assert!(!super::is_runnable_file(name), "{name}");
         }
     }
 }

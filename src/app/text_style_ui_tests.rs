@@ -90,13 +90,15 @@ fn the_font_list_opens_right_under_the_font_field() {
     let app = font_list_open();
     for width in [1280.0, 780.0] {
         let mut ui = window(&app, width);
-        // The Font style field sits under the Font field, left edges lined
-        // up; the open list covers it, framed and padded by 2 + 6.
+        // The Font field sits under its Name label, left edges lined up;
+        // the open list, framed and padded by 2 + 6, covers the Font style
+        // field below it.
+        let name = shown(&mut ui, "Name");
         let field = shown(&mut ui, "Regular");
         let title = shown(&mut ui, "IN THIS DRAWING");
         assert!(
-            (title.x - field.x - 8.0).abs() < 1.0,
-            "{width}: {field:?} {title:?}"
+            (title.x - name.x - 8.0).abs() < 1.0,
+            "{width}: {name:?} {title:?}"
         );
         assert!(
             (title.y - field.y).abs() < 20.0,

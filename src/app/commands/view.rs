@@ -1069,6 +1069,7 @@ fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
         sel.menu.open(at);
         sel.menu.user = true;
     }
+    app.command_line.collapse_overlay_lines();
     app.menus.menu_bar_popup = None;
     app.menus.context_menu_editing = None;
     Some(app.unfocus_widgets())
@@ -1267,10 +1268,12 @@ fn start_alignspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         .session.active_viewport
         .or_else(|| {
             scene.session.selection_set.selected.iter().copied().find(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(vp)) if vp.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !scene.is_sheet_viewport_handle(*handle)
             })
         })
         .or_else(|| scene.first_user_viewport());
@@ -1366,11 +1369,11 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         .printable_area_limits()
         .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
     let (uw, uh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
-    let (cx, cz) = (x0 + uw / 2.0, y0 + uh / 2.0);
+    let (cx, cy) = (x0 + uw / 2.0, y0 + uh / 2.0);
     if let Some(document::EntityType::Viewport(vp)) =
         app.tabs[i].scene.session.document.get_entity_mut(handle)
     {
-        vp.center = document::types::Vector3::new(cx, 0.0, cz);
+        vp.center = document::types::Vector3::new(cx, cy, 0.0);
         vp.width = uw;
         vp.height = uh;
         // Keep the paper-per-model scale: height / view_height.
@@ -1637,10 +1640,12 @@ fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             .iter()
             .copied()
             .find(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(vp)) if vp.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !scene.is_sheet_viewport_handle(*handle)
             })
             .or_else(|| scene.layout_viewport_handles().into_iter().next());
         let Some(target) = target else {
@@ -1712,10 +1717,12 @@ fn start_vplock_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             .iter()
             .copied()
             .find(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(vp)) if vp.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !scene.is_sheet_viewport_handle(*handle)
             })
             .or_else(|| scene.layout_viewport_handles().into_iter().next());
         let Some(target) = target else {
@@ -1916,6 +1923,11 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
         ModalKind::FindReplace => "FIND",
         ModalKind::Overkill => "OVERKILL",
+        ModalKind::ConformSurface => "CONFORMSURFACE",
+        ModalKind::ConformString => "CONFORMSTRING",
+        ModalKind::ConformDrainage => "CONFORMDRAINAGE",
+        ModalKind::McExport => "MCEXPORT",
+        ModalKind::ConformPoint => "CONFORMPOINT",
         ModalKind::PointStyle => "PTYPE",
         ModalKind::AttributeEditor => "EATTEDIT",
         ModalKind::VisualStyles => "VISUALSTYLES",
@@ -2546,6 +2558,9 @@ fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         .map(|(h, _)| *h)
         .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
         .collect();
+    // The layout's own sheet viewport is neither a master nor a viewport to
+    // sync: its view is the sheet's own.
+    let vps = app.tabs[i].scene.without_sheet_viewports(&vps);
     if vps.len() < 2 {
         app.command_line.push_error(
             crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),

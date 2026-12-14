@@ -440,6 +440,15 @@ impl OpenCADStudio {
         }
         let i_tab = self.active_tab;
         if self.tabs[i_tab].active_cmd.is_none() {
+            if let Some(group) = self.command_line.selected_group_header() {
+                self.command_line.toggle_suggestion_group(group, true);
+                return Task::batch([
+                    self.focus_cmd_input(),
+                    iced::widget::operation::move_cursor_to_end(iced::widget::Id::new(
+                        crate::ui::command_line::CMD_INPUT_ID,
+                    )),
+                ]);
+            }
             // A name typed in full runs as typed when a command answers to
             // it — a loaded LISP `c:XD` before the first suggestion
             // (`XDATA`); the suggestion is the fallback (#4320). A row the
@@ -454,7 +463,7 @@ impl OpenCADStudio {
                 .filter(|command| !typed_word || command.eq_ignore_ascii_case(&typed))
             {
                 self.command_line.input.clear();
-                self.command_line.autocomplete_cursor = None;
+                self.command_line.reset_autocomplete();
                 self.command_line.push_command(&command);
                 return self.dispatch_command(&command);
             }

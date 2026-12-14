@@ -31,6 +31,12 @@ Grip(MenuPick)
 SetModifiers
 Viewport(LeftPressAt) during PLINE
 
+# By design: finishes an asynchronous `SolidOperation::EmbedPicture` read by
+# folding the filled frame into its placeholder's creation undo step
+# (`finish_live_entity_history`), or records a new undo step when other edits
+# landed in between.
+Background(PluginEmbedPictureRead)
+
 # By design: a cancelled command takes back what it placed, and a cancelled
 # grip edit puts back the entity that it changed.
 CommandLine(Escape)

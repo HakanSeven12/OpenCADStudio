@@ -616,10 +616,13 @@ impl CadCommand for AttdefCommand {
             }
             Step::JustifiedPoint => self.spec.justify.point_prompt().to_string(),
             Step::SecondPoint => "Specify second endpoint of text baseline:".to_string(),
-            Step::Height | Step::MHeight => format!("Specify height <{:.4}>:", self.spec.height),
+            Step::Height | Step::MHeight => format!(
+                "Specify height <{}>:",
+                crate::entities::prompt_values::length(self.spec.height)
+            ),
             Step::Rotation => format!(
                 "Specify rotation angle of text <{}>:",
-                short(self.spec.rotation.to_degrees())
+                crate::entities::prompt_values::direction(self.spec.rotation)
             ),
             Step::Location => "Specify location of multiline attribute:".to_string(),
             Step::Corner => {
@@ -632,11 +635,11 @@ impl CadCommand for AttdefCommand {
             }
             Step::MSpacing => format!(
                 "Enter line spacing factor or distance <{}x>:",
-                short(self.spec.line_spacing)
+                crate::entities::prompt_values::decimal(self.spec.line_spacing)
             ),
             Step::MRotation => format!(
                 "Specify rotation angle <{}>:",
-                short(self.spec.rotation.to_degrees())
+                crate::entities::prompt_values::direction(self.spec.rotation)
             ),
             Step::MWidth => "Specify width:".to_string(),
         }
@@ -1460,3 +1463,7 @@ mod typed_unit_tests {
         assert!((command.spec.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+#[path = "attdef_prompt_units_tests.rs"]
+mod attdef_prompt_units_tests;

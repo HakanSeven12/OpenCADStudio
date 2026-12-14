@@ -527,7 +527,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
                 hi.push([hx, hy, hz]);
                 lo.push([lx, ly, lz]);
             }
-            w.points = hi;
+            w.points = hi.into();
             w.points_low = lo.into();
             w.dash_closure = Default::default();
             if let Some(source_length) = source_length {
@@ -547,9 +547,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             } else {
                 Vec::new()
             };
-            if !w.tangent_geoms.is_empty() {
-                w.tangent_geoms.clear();
-            }
+            w.clear_tangent_geometry();
         }
         if !w.fill_tris.is_empty() {
             let local: Vec<[f32; 3]> = (0..w.fill_tris.len())
@@ -573,13 +571,13 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             w.fill_tris = hi;
             w.fill_tris_low = lo;
         }
-        // Clip SDF text: keep each glyph quad (6 verts = 2 triangles) whose
+        // Clip SDF text: keep each four-corner glyph quad whose
         // centroid is inside the boundary. Whole-glyph granularity so block-
         // instance text is bounded by the xclip region instead of bleeding past
         // it — the stroke path clips per-segment, but per-glyph reads cleanly.
         if !w.text_verts.is_empty() {
             let mut kept = Vec::with_capacity(w.text_verts.len());
-            for quad in w.text_verts.chunks(6) {
+            for quad in w.text_verts.chunks_exact(4) {
                 let n = quad.len() as f64;
                 let (mut cx, mut cy) = (0.0f64, 0.0f64);
                 for v in quad {
@@ -656,7 +654,6 @@ pub fn frame_wire(
         plot_visible: true,
         fill_is_3d: false,
         fill_is_2d_solid: false,
-        solid_normal: None,
         render_instance: None,
         dash_from_start: false,
         name: name.into(),
@@ -669,15 +666,12 @@ pub fn frame_wire(
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
         geom: std::sync::Arc::new(crate::scene::WireGeom {
-            taper_widths: Vec::new(),
-            pattern_stations: Vec::new(),
-            text_verts: Vec::new(),
-            points: hi,
+            points: hi.into(),
             points_low: lo.into(),
             snap_pts: vec![],
             tangent_geoms: vec![],
             key_vertices: vec![],
-            ..crate::scene::WireGeom::default()
+            extras: None,
         }),
         ..Default::default()
     }
@@ -1253,9 +1247,8 @@ mod tests {
         // A polyline half inside, half outside the 0..10 square.
         let mut wires = vec![WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                text_verts: Vec::new(),
-                points: vec![[5.0, 5.0, 0.0], [15.0, 5.0, 0.0]],
-                ..crate::scene::WireGeom::default()
+                points: vec![[5.0, 5.0, 0.0], [15.0, 5.0, 0.0]].into(),
+                ..Default::default()
             }),
             ..Default::default()
         }];
@@ -1368,9 +1361,13 @@ mod tests {
     fn polyline_clip_preserves_interpolated_taper_widths() {
         let mut wires = vec![WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0, 5.0, 0.0], [20.0, 5.0, 0.0]],
-                taper_widths: vec![2.0, 6.0],
-                ..crate::scene::WireGeom::default()
+                points: vec![[0.0, 5.0, 0.0], [20.0, 5.0, 0.0]].into(),
+                extras: crate::display::wire_model::WireExtras {
+                    taper_widths: vec![2.0, 6.0],
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
             }),
             ..Default::default()
         }];

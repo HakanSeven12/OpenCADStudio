@@ -45,6 +45,11 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
+            OptionsMsg::PlanLockChanged(on) => {
+                self.set_plan_lock(on);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::TabChanged(tab) => {
                 // Picking a page from the search results shows that page.
                 self.options_dialog.search.clear();
@@ -263,6 +268,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::CommandDescriptionsChanged(on) => {
+                self.prefs.command_descriptions = on;
+                self.command_line.set_show_descriptions(on);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ClipromptLinesChanged(lines) => {
                 let lines = crate::app::settings::clamp_clipromptlines(lines);
                 self.prefs.cliprompt_lines = lines;
@@ -412,6 +423,20 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::InsunitsDefSourceChanged(code) => {
+                crate::modules::draw::defaults::set_insunits_def_source(code);
+                self.prefs.insunits_def_source =
+                    crate::modules::draw::defaults::get_insunits_def_source();
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            OptionsMsg::InsunitsDefTargetChanged(code) => {
+                crate::modules::draw::defaults::set_insunits_def_target(code);
+                self.prefs.insunits_def_target =
+                    crate::modules::draw::defaults::get_insunits_def_target();
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::ScalePickModeChanged(mode) => {
                 self.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
@@ -430,6 +455,11 @@ impl OpenCADStudio {
                 self.theme.model_space.selection_crossing_color = 0;
                 self.theme.model_space.selection_highlight_color = 0;
                 self.theme.model_space.hover_highlight_color = 0;
+                self.theme.model_space.selection_highlight_rgb = None;
+                self.theme.model_space.hover_highlight_rgb = None;
+                self.theme.model_space.grip_rgb = None;
+                self.theme.model_space.grip_hot_rgb = None;
+                self.theme.model_space.grip_hover_rgb = None;
                 self.theme.model_space.selection_highlight_opacity = 100;
                 self.theme.model_space.selection_highlight_widen = 0;
                 self.theme.model_space.selection_halo_width = 8;

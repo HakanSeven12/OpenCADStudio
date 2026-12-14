@@ -37,3 +37,4 @@ ribbon: Annotate tab › Tables panel
 - The dialog remembers the column, row, width and height values for the next table.
 - **from Style** needs a table style that holds a starting table; otherwise you are told to add one with [`TABLESTYLE`](TABLESTYLE-Command).
 - **data Link** needs a data link in the drawing; create one with [`DATALINK`](DATALINK-Command).
+- At the command line (`-TABLE`), the default cell width in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

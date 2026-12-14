@@ -51,6 +51,11 @@ impl OpenCADStudio {
             Some(K::Options) => crate::tr!("action", "options"),
             Some(K::FindReplace) => crate::tr!("modal", "find-replace"),
             Some(K::Overkill) => crate::t!("Delete Duplicate Objects").into_owned(),
+            Some(K::ConformSurface) => crate::t!("Surface Conformance").into_owned(),
+            Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
+            Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
+            Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
+            Some(K::ConformPoint) => crate::t!("Point Conformance").into_owned(),
             Some(K::GeometryCleanupSettings) => crate::t!("Geometry Cleanup Settings").into_owned(),
             Some(K::PluginManager) => crate::tr!("modal", "plugin-manager"),
             Some(K::PluginConsent) => crate::t!("Approve Native Plugins").into_owned(),
@@ -163,6 +168,8 @@ impl OpenCADStudio {
             Some(K::PdfImportFile) => crate::t!("Import PDF").into_owned(),
             #[cfg(not(target_arch = "wasm32"))]
             Some(K::DocxDrop) => crate::tr!("docx-drop", "title"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(K::SpreadsheetDrop) => crate::tr!("spreadsheet-drop", "title"),
             Some(K::ImportFile) => crate::t!("Import File").into_owned(),
             Some(K::IfcPlan) => crate::tr!("ifc2plan", "title"),
             Some(K::DgnImport) => crate::t!("DGN Import").into_owned(),
@@ -371,6 +378,7 @@ impl OpenCADStudio {
                             savetime_min: self.prefs.savetime_min,
                             backup_on_save: self.prefs.backup_on_save,
                             check_missing_fonts: self.prefs.check_missing_fonts,
+                            check_updates_at_startup: self.prefs.check_updates_at_startup,
                             app_menu_recent: self.prefs.app_menu_recent,
                             start_recent: self.prefs.start_recent,
                             start_recent_centre: self.prefs.start_recent_centre,
@@ -382,6 +390,7 @@ impl OpenCADStudio {
                             cliprompt_lines: self.prefs.cliprompt_lines,
                             commandline_fade_ms: self.prefs.commandline_fade_ms,
                             autocomplete: self.prefs.autocomplete,
+                            command_descriptions: self.prefs.command_descriptions,
                             command_line_opacity: self.command_line.opacity_percent(),
                             command_line_font: self.command_line.font_family().to_owned(),
                             command_line_font_size: self.command_line.font_size(),
@@ -393,7 +402,10 @@ impl OpenCADStudio {
                             ribbon_centered: self.ribbon.layout().centered,
                             ribbon_wheel_tabs: self.ribbon.layout().wheel_switches_tabs,
                             hatch_associative: self.prefs.hatch_associative,
+                            insunits_def_source: self.prefs.insunits_def_source,
+                            insunits_def_target: self.prefs.insunits_def_target,
                             zoom_wheel_reversed: self.prefs.zoom_wheel_reversed,
+                            plan_lock: self.prefs.plan_lock,
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
                             keypad_decimal_point: self.prefs.keypad_decimal_point,
@@ -411,6 +423,7 @@ impl OpenCADStudio {
                             ucs_icon_at_origin: self.prefs.ucs_icon_at_origin,
                             right_click_mode: self.prefs.right_click_mode,
                             right_click_hold_ms: self.prefs.right_click_hold_ms,
+                            context_submenus_beside: self.prefs.context_submenus_beside,
                             // Quad display options (docs/quad-menu.md §3.7);
                             // wired in update/context_menu.rs.
                             quad_on: self.prefs.quad,
@@ -541,6 +554,36 @@ impl OpenCADStudio {
                 let state = self.dialogs.overkill_dialog.as_ref()?;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::overkill::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::ConformSurface => {
+                let state = self.dialogs.conform_surface_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::conform_surface::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::ConformString => {
+                let state = self.dialogs.conform_string_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::conform_string::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::McExport => {
+                let state = self.dialogs.mc_export_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::mc_export::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::ConformPoint => {
+                let state = self.dialogs.conform_point_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::conform_point::view_window(state, flow)
+                })
+            }
+            super::super::ModalKind::ConformDrainage => {
+                let state = self.dialogs.conform_drainage_dialog.as_ref()?;
+                automatic_flow(ex, |flow| {
+                    crate::ui::window::conform_drainage::view_window(state, flow)
                 })
             }
             super::super::ModalKind::GeometryCleanupSettings => {
@@ -1030,6 +1073,39 @@ impl OpenCADStudio {
                         dialog_button(
                             crate::tr!("docx-drop", "embed"),
                             Message::FileImport(FileImportMsg::DocxDropEmbed),
+                            button::primary,
+                        ),
+                    ]
+                    .spacing(8);
+                    container(content.push(actions))
+                        .padding(20)
+                        .width(flow.width)
+                        .height(flow.height)
+                        .into()
+                })
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            super::super::ModalKind::SpreadsheetDrop => {
+                use crate::ui::messages::FileImportMsg;
+                let state = self.dialogs.import_dialogs.spreadsheet_drop.as_ref()?;
+                let name = state.path.file_name()?.to_string_lossy().into_owned();
+                sized_flow(ex, 540, 230, |flow| {
+                    let content = column![
+                        text(name.clone()).size(17),
+                        text(crate::tr!("spreadsheet-drop", "table-detail")).size(14),
+                        text(crate::tr!("spreadsheet-drop", "embed-detail")).size(14),
+                    ]
+                    .spacing(12);
+                    let actions = row![
+                        dialog_button(t!("Cancel"), Message::CloseModal, button::secondary),
+                        dialog_button(
+                            crate::tr!("spreadsheet-drop", "embed"),
+                            Message::FileImport(FileImportMsg::SpreadsheetDropEmbed),
+                            button::secondary,
+                        ),
+                        dialog_button(
+                            crate::tr!("spreadsheet-drop", "table"),
+                            Message::FileImport(FileImportMsg::SpreadsheetDropTable),
                             button::primary,
                         ),
                     ]
@@ -2109,10 +2185,8 @@ impl OpenCADStudio {
                         .map(|t| t.tab_display_name())
                         .unwrap_or_default(),
                     Some(super::super::PendingClose::Quit) => self
-                        .tabs
-                        .iter()
-                        .find(|t| t.dirty)
-                        .map(|t| t.tab_display_name())
+                        .next_unsaved_at_quit()
+                        .map(|i| self.tabs[i].tab_display_name())
                         .unwrap_or_default(),
                     None => String::new(),
                 };

@@ -330,6 +330,64 @@ pub fn resolve_complex_lt(document: &Document, name: &str) -> Option<ComplexLt> 
 
 const LIN_SOURCE: &str = include_str!("../../../../assets/linetypes/OpenCADStudio.lin");
 
+// ── Imperial drawings ─────────────────────────────────────────────────────
+
+/// The dash lengths of each linetype of the bundled file, by upper-case name.
+fn bundled_lengths() -> &'static HashMap<String, Vec<f64>> {
+    static LENGTHS: std::sync::OnceLock<HashMap<String, Vec<f64>>> = std::sync::OnceLock::new();
+    LENGTHS.get_or_init(|| {
+        parse(LIN_SOURCE)
+            .into_iter()
+            .map(|lt| {
+                let lengths = lt.elements.iter().map(|e| e.length).collect();
+                (lt.name.to_ascii_uppercase(), lengths)
+            })
+            .collect()
+    })
+}
+
+/// What the sizes of `lt` are multiplied by when it goes into `doc`. The
+/// bundled file is metric. A drawing with MEASUREMENT 0 (imperial) takes its
+/// linetypes in inches, 1/25.4 the size, as the imperial linetype file of
+/// the Reference Application holds them. The ISO linetypes are millimetre
+/// linetypes in both files and keep their size, and so does a definition
+/// that is not the bundled file's (a user's own `.lin`).
+pub fn unit_factor(doc: &Document, lt: &LineType) -> f64 {
+    let upper = lt.name.to_ascii_uppercase();
+    let iso = upper.starts_with("ISO") || upper.starts_with("ACAD_ISO");
+    let bundled = bundled_lengths().get(&upper).is_some_and(|lengths| {
+        lengths.len() == lt.elements.len()
+            && lengths
+                .iter()
+                .zip(&lt.elements)
+                .all(|(a, e)| *a == e.length)
+    });
+    if doc.header.measurement == 0 && !iso && bundled {
+        1.0 / 25.4
+    } else {
+        1.0
+    }
+}
+
+/// `value` times `factor`, to six places when it changes: 6.35 mm is
+/// 0.25 inch, not the 0.24999999999999997 the product gives. Six places
+/// also survive a `.lin` round trip, whose shapes and text read as `f32`.
+fn scaled(value: f64, factor: f64) -> f64 {
+    if factor == 1.0 {
+        value
+    } else {
+        (value * factor * 1e6).round() / 1e6
+    }
+}
+
+/// `lt` with its dashes and pattern length multiplied by `factor`.
+fn scale_lengths(lt: &mut LineType, factor: f64) {
+    for element in &mut lt.elements {
+        element.length = scaled(element.length, factor);
+    }
+    lt.pattern_length = scaled(lt.pattern_length, factor);
+}
+
 // ── Pattern art extraction ────────────────────────────────────────────────
 
 /// Extract the ASCII-art portion of a LIN description.
@@ -476,9 +534,11 @@ pub fn reload_document_named(
         {
             continue;
         }
+        let factor = unit_factor(doc, &lt);
+        scale_lengths(&mut lt, factor);
         if let Some(elements) = complex
             .get(&lt.name.to_ascii_uppercase())
-            .and_then(|s| complex_elements(doc, s, &lt.elements, lin_dir))
+            .and_then(|s| complex_elements(doc, s, &lt.elements, lin_dir, factor))
         {
             lt.elements = elements;
         }
@@ -523,6 +583,8 @@ fn populate_matching(
     let mut added = 0;
     for mut lt in parse(source) {
         let segments = complex.get(&lt.name.to_ascii_uppercase());
+        let factor = unit_factor(doc, &lt);
+        scale_lengths(&mut lt, factor);
         if let Some(existing) = doc.line_types.get(&lt.name) {
             let stripped =
                 segments.is_some()
@@ -533,7 +595,7 @@ fn populate_matching(
                     });
             if stripped {
                 if let Some(elements) =
-                    segments.and_then(|s| complex_elements(doc, s, &lt.elements, lin_dir))
+                    segments.and_then(|s| complex_elements(doc, s, &lt.elements, lin_dir, factor))
                 {
                     if let Some(existing) = doc.line_types.get_mut(&lt.name) {
                         existing.elements = elements;
@@ -546,7 +608,7 @@ fn populate_matching(
             continue;
         }
         if let Some(elements) =
-            segments.and_then(|s| complex_elements(doc, s, &lt.elements, lin_dir))
+            segments.and_then(|s| complex_elements(doc, s, &lt.elements, lin_dir, factor))
         {
             lt.elements = elements;
         }
@@ -593,7 +655,9 @@ fn shape_file_style(doc: &mut Document, file: &str) -> document::Handle {
 /// the plain dashes rather than a half-built pattern.
 ///
 /// The lengths come from `plain` — the same pattern parsed at full
-/// precision — rather than the catalog's `f32` segments. A shape the
+/// precision, already at the drawing's size — rather than the catalog's
+/// `f32` segments; the shapes' and texts' scales and offsets take `factor`
+/// (see [`unit_factor`]). A shape the
 /// bundled substitutes don't cover is looked up by name in its shape file
 /// (see [`find_shape_file`]), and the style keeps the path it was found at.
 fn complex_elements(
@@ -601,6 +665,7 @@ fn complex_elements(
     lt: &ComplexLt,
     plain: &[LineTypeElement],
     lin_dir: Option<&std::path::Path>,
+    factor: f64,
 ) -> Option<Vec<LineTypeElement>> {
     use document::tables::linetype::LineTypeComplexData;
     let mut out: Vec<LineTypeElement> = Vec::new();
@@ -638,12 +703,12 @@ fn complex_elements(
                         shape_number: number,
                     },
                     style_handle: shape_file_style(doc, &file),
-                    scale: decimal(*scale),
+                    scale: scaled(decimal(*scale), factor),
                     rotation: decimal(*rot_deg).to_radians(),
                     absolute_rotation: *rot_mode == LtRotation::Absolute,
                     upright: *rot_mode == LtRotation::Upright,
                     source_flags: 0,
-                    offset: [decimal(*x), decimal(*y)],
+                    offset: [scaled(decimal(*x), factor), scaled(decimal(*y), factor)],
                 }
             }
             LtSegment::Text {
@@ -661,12 +726,12 @@ fn complex_elements(
                     .iter()
                     .find(|s| !s.is_shape_file && s.name.eq_ignore_ascii_case(style))?
                     .handle,
-                scale: decimal(*scale),
+                scale: scaled(decimal(*scale), factor),
                 rotation: decimal(*rot_deg).to_radians(),
                 absolute_rotation: *rot_mode == LtRotation::Absolute,
                 upright: *rot_mode == LtRotation::Upright,
                 source_flags: 0,
-                offset: [decimal(*x), decimal(*y)],
+                offset: [scaled(decimal(*x), factor), scaled(decimal(*y), factor)],
             },
         };
         out.last_mut()?.complex = Some(complex);

@@ -59,9 +59,10 @@ fn last_rotation() -> f64 {
     LAST_ROTATION.with(|value| *value).lock().map(|r| *r).unwrap_or(0.0)
 }
 
-/// The Unit option's index for the drawing's INSUNITS.
+/// The Unit option's index for the drawing's INSUNITS (INSUNITSDEFTARGET
+/// when INSUNITS is 0).
 fn unit_for_insunits(insunits: i16) -> usize {
-    match insunits {
+    match super::insert_block::target_units(insunits) {
         4 => 0,
         5 => 1,
         6 => 2,
@@ -552,12 +553,18 @@ impl CadCommand for PdfAttachCommand {
             Step::ListPages => format!("Enter {item}(s) to list <*>:"),
             Step::Conversion => "Specify conversion units [Master/Sub] <Master>:".to_string(),
             Step::Insertion => "Specify insertion point:".to_string(),
-            Step::Scale => format!("Specify scale factor or [Unit] <{}>:", self.default_scale),
+            Step::Scale => format!(
+                "Specify scale factor or [Unit] <{}>:",
+                crate::entities::prompt_values::decimal(self.default_scale)
+            ),
             Step::Unit => format!(
                 "Enter unit [MM/Centimeter/Meter/Kilometer/Inch/Foot/Yard/MILe/Unitless] <{}>:",
                 UNITS[self.unit].0
             ),
-            Step::Rotation => format!("Specify rotation <{}>:", last_rotation()),
+            Step::Rotation => format!(
+                "Specify rotation <{}>:",
+                crate::entities::prompt_values::angle(last_rotation().to_radians())
+            ),
         }
     }
 
@@ -776,3 +783,10 @@ inventory::submit!(crate::command::CommandRegistration {
         "-DGNATTACH"
     ]
 });
+
+#[cfg(test)]
+mod units_tests;
+
+#[cfg(test)]
+#[path = "pdf_attach_prompt_units_tests.rs"]
+mod pdf_attach_prompt_units_tests;

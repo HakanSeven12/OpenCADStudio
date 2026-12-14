@@ -17,5 +17,5 @@ The command line shows the result and the command ends:
 
 ## Notes
 - Values are measured in the current UCS.
-- Lengths use the drawing's length units and precision ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). Angles use [`AUPREC`](AUPREC-System-Variable) decimals and are counted from [`ANGBASE`](ANGBASE-System-Variable) in the direction set by [`ANGDIR`](ANGDIR-System-Variable).
+- Lengths use the drawing's length units and precision ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), with every place and the zero inches whatever [`DIMZIN`](DIMZIN-System-Variable) sets (`1'-0"`). Angles use [`AUPREC`](AUPREC-System-Variable) decimals and are counted from [`ANGBASE`](ANGBASE-System-Variable) in the direction set by [`ANGDIR`](ANGDIR-System-Variable).
 - Use object snaps to measure between exact points on objects.

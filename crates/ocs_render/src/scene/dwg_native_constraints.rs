@@ -9,7 +9,7 @@ use document::objects::{
 use document::types::{Handle, Vector3};
 use document::{Document, EntityType};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::hash_map::DefaultHasher;
+use rustc_hash::FxHasher;
 use std::hash::{Hash, Hasher};
 
 use super::named_parameters::{DrivingValue, ParameterTable};
@@ -4431,7 +4431,9 @@ impl Scene {
     /// Derived caches (`dof`, `conflicts`, the lazy indexes) are excluded:
     /// the solver refreshes them every solve and they never feed the graph.
     pub(super) fn constraint_model_fingerprint(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        // FxHasher throughout: the fingerprint is only equality-compared
+        // in-session against the last sync's (see fn doc above).
+        let mut hasher = FxHasher::default();
         hash_parameter_table(&self.session.named_parameters, &mut hasher);
         for set in &self.session.parametric_constraints {
             hash_constraint_set(set, &mut hasher);
@@ -4441,9 +4443,10 @@ impl Scene {
 }
 
 /// Hashes one scope's share of the model `constraint_model_fingerprint`
-/// covers. Dimension links are hashed in id order, so two sets with the same
-/// links hash alike whatever order their maps hold them in.
-fn hash_constraint_set(set: &ParametricConstraintSet, hasher: &mut DefaultHasher) {
+/// covers. Dimension links fold commutatively (wrapping add of per-link
+/// hashes, plus the count), so two sets with the same links hash alike
+/// whatever order their maps hold them in.
+fn hash_constraint_set(set: &ParametricConstraintSet, hasher: &mut FxHasher) {
     set.scope.hash(hasher);
     for constraint in &set.constraints {
         constraint.id.hash(hasher);
@@ -4492,18 +4495,22 @@ fn hash_constraint_set(set: &ParametricConstraintSet, hasher: &mut DefaultHasher
         constraint.angle_sector.hash(hasher);
     }
     hash_parameter_table(&set.local_parameters, hasher);
-    let mut dimensions: Vec<_> = set.dimensions.iter().collect();
-    dimensions.sort_unstable_by_key(|(id, _)| **id);
-    dimensions.len().hash(hasher);
-    for (id, dimension) in dimensions {
-        id.hash(hasher);
-        dimension.hash(hasher);
+    // Commutative fold over the dimension links: same partition as the old
+    // collect+sort+sequential hash, without the per-bump allocation/sort.
+    set.dimensions.len().hash(hasher);
+    let mut combined: u64 = 0;
+    for (id, dimension) in &set.dimensions {
+        let mut entry = FxHasher::default();
+        id.hash(&mut entry);
+        dimension.hash(&mut entry);
+        combined = combined.wrapping_add(entry.finish());
     }
+    combined.hash(hasher);
     set.retained_standard_groups.hash(hasher);
 }
 
 fn constraint_set_hash(set: &ParametricConstraintSet) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = FxHasher::default();
     hash_constraint_set(set, &mut hasher);
     hasher.finish()
 }
@@ -4621,7 +4628,7 @@ fn model_network_parameters(document: &Document) -> ParameterTable {
 
 /// Hashes a parameter table in insertion order: each parameter's name,
 /// formula source, and description.
-fn hash_parameter_table(table: &ParameterTable, hasher: &mut DefaultHasher) {
+fn hash_parameter_table(table: &ParameterTable, hasher: &mut FxHasher) {
     for parameter in table.iter() {
         parameter.name.hash(hasher);
         parameter.source.hash(hasher);
@@ -4631,7 +4638,7 @@ fn hash_parameter_table(table: &ParameterTable, hasher: &mut DefaultHasher) {
 
 /// `Vector3` has no `Hash`; exact bits keep -0.0 distinct from 0.0 so a
 /// direction flip is still a change.
-fn hash_vector(vector: &Vector3, hasher: &mut DefaultHasher) {
+fn hash_vector(vector: &Vector3, hasher: &mut FxHasher) {
     vector.x.to_bits().hash(hasher);
     vector.y.to_bits().hash(hasher);
     vector.z.to_bits().hash(hasher);

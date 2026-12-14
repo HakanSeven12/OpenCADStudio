@@ -109,8 +109,14 @@ impl<'a> HostSession<'a> {
         {
             return Ok(());
         }
-        let (width, height) = image::image_dimensions(&image.file_path)
-            .map_err(|error| format!("cannot read image {:?}: {error}", image.file_path))?;
+        // A format the image crate does not read (ECW, a plugin's own) takes
+        // its size from the region decoder that draws it.
+        let (width, height) = match image::image_dimensions(&image.file_path) {
+            Ok(size) => size,
+            Err(error) => ocs_model::media::region_decoder::region_decoder(&image.file_path)
+                .map(|(_, info)| (info.width, info.height))
+                .ok_or_else(|| format!("cannot read image {:?}: {error}", image.file_path))?,
+        };
         // One definition per file, as AutoCAD keeps it: reuse an existing one.
         let existing = self
             .document()

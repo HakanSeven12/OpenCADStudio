@@ -1003,6 +1003,13 @@ fn slice_plot_content(base: &PlotContent, wcs_aabb: [f64; 4]) -> PlotContent {
         entity_plot_styles,
         links,
         destination: None,
+        object_data: base.object_data.clone(),
+        object_of: base
+            .object_of
+            .iter()
+            .filter(|(h, _)| used_handles.contains(h))
+            .map(|(h, i)| (*h, *i))
+            .collect(),
     }
 }
 

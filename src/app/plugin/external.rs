@@ -1104,6 +1104,7 @@ mod loader {
         // selection-change notifications keep the state true.
         #[cfg(not(target_arch = "wasm32"))]
         crate::plugin::bindings::refresh_declared_command_tools(app);
+        crate::plugin::region_decoders::sync(&manager);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         out
     }
@@ -1162,6 +1163,7 @@ mod loader {
                 &plugin_field_catalog,
             )
             .map_err(|e| e.to_string());
+        crate::plugin::region_decoders::sync(&manager);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         res
     }
@@ -1300,6 +1302,7 @@ mod loader {
                 &plugin_field_catalog,
             )
         };
+        crate::plugin::region_decoders::sync(&manager);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         results
             .into_iter()
@@ -1316,6 +1319,7 @@ mod loader {
 
     /// Eagerly shut down all plugin runner processes.
     pub fn shutdown_plugins() {
+        crate::plugin::region_decoders::clear();
         if let Some(mut manager) = MANAGER.with(|m| m.borrow_mut().take()) {
             manager.shutdown_all();
         }
@@ -1329,7 +1333,9 @@ mod loader {
             let mut guard = m.borrow_mut();
             if let Some(manager) = guard.as_mut() {
                 if manager.ids().iter().any(|loaded| loaded == id) {
-                    manager.remove(id)
+                    let removed = manager.remove(id);
+                    crate::plugin::region_decoders::sync(manager);
+                    removed
                 } else {
                     true
                 }

@@ -78,7 +78,7 @@ impl OpenCADStudio {
     /// that a user would type for it.
     pub(in crate::app) fn run_content_suggestion(&mut self, item: ContentMatch) -> Task<Message> {
         self.command_line.input.clear();
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         let name = item.name;
         match item.kind {
             // One undo step, as the ribbon's layer list takes.

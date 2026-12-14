@@ -22,11 +22,15 @@ mod hatch_panel_typed_tests;
 #[cfg(test)]
 mod linetype_cmd_tests;
 #[cfg(test)]
+mod linetype_imperial_tests;
+#[cfg(test)]
 mod typed_args_tests;
 #[cfg(test)]
 mod typed_prompt_args_tests;
 #[cfg(test)]
 mod typed_setvar_tests;
+#[cfg(test)]
+mod unitmode_setvar_tests;
 
 /// The library folder and the catalog are one per process.
 #[cfg(test)]
@@ -57,6 +61,10 @@ mod ifc_plan;
 mod ifc_xref_actions;
 #[cfg(test)]
 mod layer_variable_tests;
+#[cfg(test)]
+mod list_units_tests;
+#[cfg(test)]
+mod massprop_units_tests;
 #[cfg(test)]
 mod named_selection_reveal_tests;
 #[cfg(test)]
@@ -96,6 +104,14 @@ pub(crate) use log_file::{
 };
 mod anno_scale_prompt;
 mod surface_list;
+mod adjust_network;
+mod point_status;
+mod import_fxl;
+mod conform_surface;
+mod conform_drainage;
+mod conform_string;
+mod mc_export;
+mod conform_point;
 mod import_jobxml;
 mod import_points;
 mod process_linework;
@@ -1497,6 +1513,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QPMODE",
         "QPLOCATION",
         "ZOOMWHEEL",
+        "PLANLOCK",
         "MBUTTONPAN",
         "ZOOMFACTOR",
         "SHORTCUTMENU",
@@ -1549,9 +1566,13 @@ inventory::submit!(crate::command::CommandRegistration {
         "LUPREC",
         "AUNITS",
         "AUPREC",
+        "UNITMODE",
+        "MEASUREMENT",
         "THICKNESS",
         "ELEVATION",
         "INSUNITS",
+        "INSUNITSDEFSOURCE",
+        "INSUNITSDEFTARGET",
         "SPLINETYPE",
         "ISOLINES",
         "DIMASO",
@@ -1755,6 +1776,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "JPGOUT",
         "BMPOUT",
         "TIFOUT",
+        "SVGOUT",
         "EXTERNALREFERENCES",
         "EXTERNALREFERENCESCLOSE",
         "ERSTATE",

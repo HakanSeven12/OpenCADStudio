@@ -252,14 +252,9 @@
 <body>
   <div class="container">
     <header class="pagehead">
-    <h1>OpenCAD LISP: Help, Examples and Function Reference</h1>
-    <p class="lead">Short, self-contained routines, one idea each: making objects, asking the user, selecting with filters,
-      changing what exists, layers, blocks and attributes, viewports and files. Each card plays a small animation of
-      what the routine does in the drawing; the command line under it shows the prompts. Copy a snippet, load it with
-      <code>APPLOAD</code> or <code>(load "...")</code> and type the command name.</p>
-    <p class="lead" style="font-size:0.88rem">Every snippet on this page was run as printed, with picks and answers given step by step, and the saved
-      drawing was checked object by object. Notes marked <b style="color:var(--warn)">OCS</b> say where OpenCADStudio differs
-      from classic CAD LISP.</p>
+    <h1>OpenCAD LISP help</h1>
+    <p class="lead">Copy a snippet, load it with <code>APPLOAD</code> or <code>(load "...")</code> and type its command name.
+      <b style="color:var(--warn)">OCS</b> notes mark where OpenCADStudio differs from classic CAD LISP.</p>
     </header>
 
     <div class="tabbar" id="tabbar" role="tablist">
@@ -507,7 +502,7 @@
   (princ)
 )</code></pre>
       </div>
-      <div class="note ocs"><b>OCS:</b> make justified text with the <code>TEXT</code> command. <code>entmake</code> of a TEXT keeps only the insertion point today: groups 72/73 and the 11 point are dropped, so the text ends up left-aligned.</div>
+      <div class="note ocs"><b>OCS:</b> <code>entmake</code> of a TEXT keeps groups 72/73 and the 11 point too (checked 2026-12-12 in the saved drawing), so <code>entmake</code> also makes justified text.</div>
     </section>
 
     <section class="ex" id="grid" data-title="Grid with loops">
@@ -1522,7 +1517,7 @@ selected entry: " (vl-princ-to-string pick)))
   table.ref td.ok { color: #6cc070; } table.ref td.ran { color: var(--muted); } table.ref td.warn { color: var(--warn); } table.ref td.bad { color: #e5736d; } table.ref td.nc { color: var(--muted); }
 </style>
 <div class="group">Function reference</div>
-<p class="lead" style="font-size:0.88rem">Status comes from a real run, one expression per function checked against its expected value. <b>works</b>: ran and returned the expected value. <b>runs</b>: ran without error, result not compared. <b>partial</b>: works for some forms, fails for others (the note says which). <b>fails</b> / <b>missing</b>: errors, or the function is not defined. <b>not checked</b>: no test was run.</p>
+<p class="lead" style="font-size:0.88rem">Status comes from a real run (OpenCADStudio main of 2026-12-12, headless), one expression per function checked against its expected value. <b>works</b>: ran and returned the expected value. <b>runs</b>: ran without error, result not compared. <b>partial</b>: works for some forms, fails for others (the note says which). <b>fails</b> / <b>missing</b>: errors, or the function is not defined. <b>not checked</b>: no test was run.</p>
 <section class="ex" id="ref-1" data-title="Math">
   <h2><span class="num">R1</span>Math</h2>
   <p>Arithmetic, trigonometry, number conversion.</p>
@@ -1728,8 +1723,8 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">R9</span>System variables</h2>
   <p>getvar / setvar.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
-  <tr><td><code>getvar</code></td><td>Reads the current value of an OpenCAD Studio system variable (e.g</td><td class="st warn">partial</td><td>getvar UCSNAME: nil</td></tr>
-  <tr><td><code>setvar</code></td><td>Updates an OpenCAD Studio system variable (e.g</td><td class="st warn">partial</td><td>setvar USERI1: 0</td></tr>
+  <tr><td><code>getvar</code></td><td>Reads the current value of an OpenCAD Studio system variable (e.g</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>setvar</code></td><td>Updates an OpenCAD Studio system variable (e.g</td><td class="st warn">partial</td><td>not kept for USERI1-5, USERR1-5 and dimension variables (DIMSCALE, DIMTXT, DIMASZ)</td></tr>
   </table>
 </section>
 
@@ -1763,7 +1758,7 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>getenv</code></td><td>Retrieves the value of an operating system environment variable</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getfiled</code></td><td>Prompts the user for a file path with an Open or Save dialog (bit 1 of flags = Save)</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>load</code></td><td>Loads and evaluates an OpenCAD LISP file (.lsp)</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>open</code></td><td>Opens a file for reading (\&quot;r\&quot;), writing (\&quot;w\&quot;), or appending (\&quot;a\&quot;)</td><td class="st warn">partial</td><td>open missing: Failed to open &#x27;&lt;path&gt; for reading: The system cannot find the path specifie</td></tr>
+  <tr><td><code>open</code></td><td>Opens a file for reading (\&quot;r\&quot;), writing (\&quot;w\&quot;), or appending (\&quot;a\&quot;)</td><td class="st ok">works</td><td>a file it cannot open gives <code>nil</code></td></tr>
   <tr><td><code>prin1</code></td><td>Prints expression to the command line escaping strings with quotes and control...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>princ</code></td><td>Prints expression to the command line without escaping strings</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>print</code></td><td>Prints a newline, then prin1 of expr, followed by a trailing space</td><td class="st ok">works</td><td></td></tr>
@@ -1896,6 +1891,22 @@ selected entry: " (vl-princ-to-string pick)))
     </div>
     <div class="tabpane" id="pane-limits" role="tabpanel">
     <div class="group">Limits and support</div>
+<section class="ex" id="fixed-1212" data-title="Fixed this week">
+  <h2><span class="num">+</span>Fixed since the last version of this page</h2>
+  <p>Each one run on OpenCADStudio main of 2026-12-12 and checked against the classic CAD LISP result.</p>
+  <ul>
+    <li><code>(open path "r")</code> on a file that does not exist returns <code>nil</code> instead of an error.</li>
+    <li><code>entmake</code> of a TEXT keeps the justification (groups 72/73 and the 11 point); <code>entmake</code> of an XLINE or a RAY makes the object.</li>
+    <li><code>(getvar "UCSNAME")</code> returns <code>""</code> in the world UCS; <code>defun-q</code> and <code>defun-q-list-ref</code> work.</li>
+    <li><code>repeat</code> with a negative count runs no times; <code>(rem 7)</code>, <code>(rem 17 5 3)</code> and <code>(/)</code> give 7, 2 and 0.</li>
+    <li><code>boundp</code> is <code>nil</code> for a symbol set to <code>nil</code>.</li>
+    <li><code>strlen</code>, <code>vl-string-&gt;list</code> and <code>vl-list-&gt;string</code> count characters (codes like 259 for &#259;), not UTF-8 bytes.</li>
+    <li><code>vl-file-rename</code> does not replace an existing file and <code>vl-file-copy</code> does not append a file to itself: both return <code>nil</code>.</li>
+    <li><code>wcmatch</code> treats <code>~</code> as "not" only at the start of a pattern.</li>
+    <li><code>vlax-curve-getEndPoint</code> of a RAY returns <code>nil</code>.</li>
+  </ul>
+</section>
+
 <section class="ex" id="ref-rest" data-title="Not checked">
   <h2><span class="num">R16</span>Listed in the help, not checked</h2>
   <p>These 141 functions are in the plugin's function list but no test was run on them for this page: <code>/</code>, <code>/=</code>, <code>&lt;=</code>, <code>acet-sys-shift-down</code>, <code>acet-ui-message</code>, <code>action_tile</code>, <code>add-circle</code>, <code>add-line</code>, <code>add_list</code>, <code>and</code>, <code>client_data_tile</code>, <code>cond</code>, <code>dimx_tile</code>, <code>dimy_tile</code>, <code>done_dialog</code>, <code>end_image</code>, <code>end_list</code>, <code>fill_image</code>, <code>get_attr</code>, <code>get_tile</code>, <code>grclear</code>, <code>grdraw</code>, <code>grtext</code>, <code>grvecs</code>, <code>if</code>, <code>load_dialog</code>, <code>mode_tile</code>, <code>msgbox</code>, <code>new_dialog</code>, <code>oc-button</code>, <code>oc-checkbox</code>, <code>oc-choice</code>, <code>oc-color</code>, <code>oc-column</code>, <code>oc-date</code>, <code>oc-dcl-&gt;lisp</code>, <code>oc-dialog</code>, <code>oc-dialog-show</code>, <code>oc-fields</code>, <code>oc-file</code>, <code>oc-folder</code>, <code>oc-get</code>, <code>oc-get-bool</code>, <code>oc-get-int</code>, <code>oc-get-real</code>, <code>oc-get-str</code>, <code>oc-info</code>, <code>oc-listbox</code>, <code>oc-msgbox</code>, <code>oc-number</code>, <code>oc-panel-get</code>, <code>oc-panel-get-bool</code>, <code>oc-panel-get-num</code>, <code>oc-panel-get-real</code>, <code>oc-panel-get-str</code>, <code>oc-panel-register</code>, <code>oc-panel-toggle</code>, <code>oc-panel-update</code>, <code>oc-password</code>, <code>oc-radio</code>, <code>oc-row</code>, <code>oc-slider</code>, <code>oc-styled-text</code>, <code>oc-svg</code>, <code>oc-svg-button</code>, <code>oc-table</code>, <code>oc-text</code>, <code>or</code>, <code>set_tile</code>, <code>slide_image</code>, <code>start_dialog</code>, <code>start_image</code>, <code>start_list</code>, <code>term_dialog</code>, <code>textpage</code>, <code>unload_dialog</code>, <code>vector_image</code>, <code>vl-bb-ref</code>, <code>vl-catch-all-error-message</code>, <code>vl-catch-all-error-p</code>, <code>vl-doc-ref</code>, <code>vl-file-size</code>, <code>vl-filename-directory</code>, <code>vl-filename-extension</code>, <code>vl-registry-delete</code>, <code>vl-registry-descendents</code>, <code>vl-symbolp</code>, <code>vla-AddCustomInfo</code>, <code>vla-AddDimRotated</code>, <code>vla-AppendOuterLoop</code>, <code>vla-EndUndoMark</code>, <code>vla-Evaluate</code>, <code>vla-get-EffectiveName</code>, <code>vla-get-IsDynamicBlock</code>, <code>vla-get-SummaryInfo</code>, <code>vla-get-TagString</code>, <code>vla-GetCustomByKey</code>, <code>vla-GetDynamicBlockProperties</code>, <code>vla-GetExtensionDictionary</code>, <code>vla-HitTest</code>, <code>vla-MergeCells</code>, <code>vla-put-Alignment</code>, <code>vla-put-Description</code>, <code>vla-put-Lineweight</code>, <code>vla-put-Name</code>, <code>vla-put-Plottable</code>, <code>vla-put-TabOrder</code>, <code>vla-put-TextAlignmentPoint</code>, <code>vla-SetCellAlignment</code>, <code>vla-SetCellTextHeight</code>, <code>vla-SetCellTextStyle</code>, <code>vla-SetColumnWidth</code>, <code>vla-SetCustomByKey</code>, <code>vla-SetPattern</code>, <code>vla-SetRowHeight</code>, <code>vla-SetText</code>, <code>vla-SetTextHeight</code>, <code>vla-SetTextStyle</code>, <code>vla-TransformBy</code>, <code>vlax-curve-getArea</code>, <code>vlax-curve-getDistAtPoint</code>, <code>vlax-curve-getEndParam</code>, <code>vlax-curve-getFirstDeriv</code>, <code>vlax-curve-getParamAtDist</code>, <code>vlax-curve-getPointAtParam</code>, <code>vlax-curve-getSecondDeriv</code>, <code>vlax-curve-getStartParam</code>, <code>vlax-curve-isClosed</code>, <code>vlax-curve-isPeriodic</code>, <code>vlax-curve-isPlanar</code>, <code>vlax-erased-p</code>, <code>vlax-ldata-get</code>, <code>vlax-read-enabled-p</code>, <code>vlax-safearray-get-element</code>, <code>vlax-tmatrix</code>, <code>vlax-variant-type</code>, <code>vlax-variant-value</code>, <code>vlr-current-reaction-name</code>, <code>vlr-data-set</code>, <code>vlr-owner-add</code>, <code>vlr-owner-remove</code>.</p>
@@ -1905,13 +1916,12 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">!</span>Known limits</h2>
   <p>Found while running the checks above. Each one has a workaround, given in the second column.</p>
   <table class="ref"><tr><th>Where</th><th>What happens and what to do</th></tr>
-  <tr><td>USERI1-5, USERR1-5, DIMSCALE</td><td><code>getvar</code> works, but <code>setvar</code> does not keep the new value (reads back 0 / the old value). <code>USERS1-5</code> and the other sysvars tried are kept.</td></tr>
+  <tr><td>USERI1-5, USERR1-5, dimension variables</td><td><code>getvar</code> works, but <code>setvar</code> does not keep the new value (reads back 0 / the old value) for <code>USERI1-5</code>, <code>USERR1-5</code> and the DIM variables tried (<code>DIMSCALE</code>, <code>DIMTXT</code>, <code>DIMASZ</code>). <code>USERS1-5</code>, <code>TEXTSIZE</code> and the other sysvars tried are kept.</td></tr>
   <tr><td>After a prompt, getvar and tables</td><td>Once a routine has waited for user input, <code>getvar</code> returns <code>nil</code> and table functions fail with "table operations are not supported by this host" (reproduced with real routines). Read the system variables you need (and the layer table data) before the first prompt and keep them in variables.</td></tr>
   <tr><td>entget on an erased object</td><td>Raises an error instead of returning <code>nil</code>; test with <code>entget</code> inside <code>vl-catch-all-apply</code> or do not keep enames of erased objects.</td></tr>
-  <tr><td>open on a missing file</td><td><code>(open path "r")</code> raises an error instead of returning <code>nil</code>; wrap it in <code>vl-catch-all-apply</code> or check <code>findfile</code> first.</td></tr>
   <tr><td>entmake STYLE / LTYPE</td><td>Return <code>nil</code> (no new text style or linetype); use the commands instead.</td></tr>
   <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported; the Blocks collection loop (<code>vlax-for</code> over <code>vla-get-Blocks</code>) yields nothing; <code>vlax-ldata-put</code> does not take an object ename; <code>vla-get-Visible</code> is not supported on objects tried.</td></tr>
-  <tr><td>Missing functions</td><td><code>gc</code> is not defined; <code>(getvar "UCSNAME")</code> returns <code>nil</code>.</td></tr>
+  <tr><td>Missing functions</td><td><code>gc</code> is not defined.</td></tr>
   </table>
 </section>
 
@@ -1954,9 +1964,8 @@ selected entry: " (vl-princ-to-string pick)))
     <div class="box">
       <h3>Known limits (each one reproduced)</h3>
       <ul>
-        <li><b>Justified TEXT:</b> <code>entmake</code> of a TEXT drops groups 72/73 and the 11 point, so it comes out left-aligned. Use <code>(command "_.TEXT" "_J" "_MC" ...)</code> (example 4).</li>
         <li><b>Change what was just picked:</b> <code>entmod</code> on objects picked in the same command (<code>entsel</code>, <code>ssget</code> with a pick) does not always stick. Collect with <code>ssget "_X"</code> or <code>handent</code>, or pick in one command and change in the next (examples 11 and 14).</li>
-        <li><b>Error handler:</b> a local <code>*error*</code> is not called on Esc or on an error, so a routine that changes OSMODE and is cancelled leaves OSMODE changed. Set system variables back by hand if a run was cancelled.</li>
+        <li><b>Error handler:</b> a local <code>*error*</code> runs on an error and can set OSMODE back (checked 2026-12-12). Whether it runs on Esc was not checked again: if a cancelled routine leaves OSMODE changed, set it back by hand.</li>
       </ul>
     </div>
     </div>
@@ -2474,6 +2483,11 @@ plength: [{p:"Command: PLENGTH"},{t:"poly",pts:[[70,120,0],[220,120,0],[220,50,0
     buttons.forEach(function (b) {
       b.addEventListener("click", function () {
         show(b.getAttribute("data-tab"), true);
+        // A new tab opens at its start, not at the scroll position of the tab before.
+        // The tab bar is sticky, so measure from the header above it, which scrolls away.
+        var head = document.querySelector(".pagehead");
+        var top = head ? head.getBoundingClientRect().bottom + window.pageYOffset : 0;
+        if (window.pageYOffset > top) window.scrollTo(0, top);
       });
     });
     window.addEventListener("hashchange", fromHash);
@@ -2488,7 +2502,7 @@ plength: [{p:"Command: PLENGTH"},{t:"poly",pts:[[70,120,0],[220,120,0],[220,50,0
         var num = h ? h.textContent.trim() : "";
         var title = sec.getAttribute("data-title") || "";
         var h2 = sec.querySelector("h2");
-        items.push({ id: sec.id, tab: k, label: (num && num !== "!" ? num + ". " : "") + title,
+        items.push({ id: sec.id, tab: k, label: (/\w/.test(num) ? num + ". " : "") + title,
           head: (title + " " + (h2 ? h2.textContent : "")).toLowerCase(),
           body: sec.textContent.toLowerCase() });
       });

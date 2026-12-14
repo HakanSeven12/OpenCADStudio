@@ -335,6 +335,10 @@ impl HistoryState {
         snapshots
     }
 
+    pub(in crate::app) fn last_undo(&self) -> Option<&HistorySnapshot> {
+        self.undo_stack.0.last()
+    }
+
     pub(in crate::app) fn last_undo_mut(&mut self) -> Option<HistoryEdit<'_>> {
         let snapshot = self.undo_stack.0.last_mut()?;
         if let Some(budget) = &mut self.budget {

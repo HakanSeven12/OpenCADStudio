@@ -143,6 +143,12 @@ impl PointCloudGpu {
         self.clouds.is_empty()
     }
 
+    /// Give back the instance buffers of every cloud. The next `upload`
+    /// makes the set resident again.
+    pub fn clear(&mut self) {
+        self.clouds.clear();
+    }
+
     /// Make `set` resident, keeping the buffers of clouds it already had.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, set: &PointCloudSet) {
         let chunk_cap = super::gpu_budget::max_elements::<PointInstance>(device).min(u32::MAX as usize);

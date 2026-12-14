@@ -68,6 +68,13 @@ const TOOLBARS: &[Entry] = &[
 
 /// The menus in menu-bar order. The Window menu also lists the open
 /// drawings (see `view`).
+/// The key that closes the active drawing (`PLATFORM_BINDINGS`, #4870).
+pub const CLOSE_KEY: &str = if cfg!(target_os = "macos") {
+    "Cmd+W"
+} else {
+    "Ctrl+F4"
+};
+
 const MENUS: &[(&str, &[Entry])] = &[
     (
         "File",
@@ -77,7 +84,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Open...", "OPEN", "Ctrl+O"),
             Cmd("Open Sheet Set...", "OPENSHEETSET", ""),
             Cmd("Load Markup Set...", "MARKUP", ""),
-            Cmd("Close", "CLOSE", ""),
+            Cmd("Close", "CLOSE", CLOSE_KEY),
             Sep,
             Cmd("Import...", "IMPORT", ""),
             Cmd("Attach...", "ATTACH", ""),
@@ -696,7 +703,7 @@ const MENUS: &[(&str, &[Entry])] = &[
     (
         "Window",
         &[
-            Cmd("Close", "CLOSE", ""),
+            Cmd("Close", "CLOSE", CLOSE_KEY),
             Cmd("Close All", "CLOSEALL", ""),
             Sep,
             Cmd("Cascade", "SYSWINDOWS C", ""),

@@ -256,12 +256,13 @@ impl OpenCADStudio {
                 return Task::batch([close_win, self.continue_tab_close_queue()]);
             }
             Some(crate::app::PendingClose::Quit) => {
-                if let Some(idx) = self.tabs.iter().position(|t| t.dirty) {
+                if let Some(idx) = self.next_unsaved_at_quit() {
                     self.tabs[idx].dirty = false;
                 }
-                if self.tabs.iter().any(|t| t.dirty) {
-                    // More dirty tabs remain — keep window open.
+                if self.next_unsaved_at_quit().is_some() {
+                    // Another edited drawing: ask about it, in front.
                     self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+                    return self.open_unsaved_dialog_window();
                 } else {
                     let close_win = self.close_unsaved_dialog_window();
                     return Task::batch(vec![close_win, self.exit_app()]);
@@ -293,7 +294,7 @@ impl OpenCADStudio {
                     (idx, crate::app::SaveContinuation::CloseTab)
                 }
                 crate::app::PendingClose::Quit => {
-                    let Some(idx) = self.tabs.iter().position(|tab| tab.dirty) else {
+                    let Some(idx) = self.next_unsaved_at_quit() else {
                         self.pending.pending_close = None;
                         return Task::batch([self.close_unsaved_dialog_window(), self.exit_app()]);
                     };
@@ -365,7 +366,7 @@ impl OpenCADStudio {
                     Task::batch([close, save])
                 }
                 Some(crate::app::PendingClose::Quit) => {
-                    if let Some(idx) = self.tabs.iter().position(|tab| tab.dirty) {
+                    if let Some(idx) = self.next_unsaved_at_quit() {
                         self.active_tab = idx;
                         self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                         self.save_dialog.save_dialog_for_unsaved = true;
@@ -521,6 +522,17 @@ impl OpenCADStudio {
         // nested block definitions. Importing only the definitions leaves
         // source-only layers, linetypes, and text/dimension styles dangling.
         let deps = crate::app::ClipboardDeps::capture_drawing(&doc, &entities);
+        // The entities' extension dictionaries are the file's handles: each
+        // captured graph is recreated on the new members below (#4801).
+        let top_count = entities.len();
+        for entity in &mut entities {
+            entity.common_mut().xdictionary_handle = None;
+            if let document::EntityType::Insert(ins) = entity {
+                for att in &mut ins.attributes {
+                    att.common.xdictionary_handle = None;
+                }
+            }
+        }
         // Capture the imported file's nested block definitions once. When a
         // name collides with a block already in the active drawing, we must
         // *preserve both*: keep the destination's block and import the file's
@@ -636,6 +648,56 @@ impl OpenCADStudio {
             let records = block_record_map(document, &defs);
             for def in defs.iter().chain(file_def.iter()) {
                 import_block_def_graph(document, def, &records);
+            }
+        }
+        // The model-space entities' own graphs come along on fresh handles:
+        // a dynamic reference keeps the link to its definition, an
+        // annotative object its scale contexts (#4801).
+        {
+            use crate::app::command_driver::clipboard::{block_record_map, recreate_ext_subtree};
+            let document = &mut self.tabs[i].scene.session.document;
+            let members = document
+                .block_records
+                .get(&name)
+                .map(|record| crate::scene::block_authoring::members(document, record.handle))
+                .unwrap_or_default();
+            if members.len() == top_count {
+                let mut records = block_record_map(document, &defs);
+                for cap in &deps.ext_objects {
+                    if let Some(&member) = members.get(cap.entity_index) {
+                        records.insert(cap.src_entity_handle, member);
+                    }
+                }
+                for cap in &deps.ext_objects {
+                    let Some(&member) = members.get(cap.entity_index) else {
+                        continue;
+                    };
+                    let owner = match cap.attribute_index {
+                        None => Some(member),
+                        Some(index) => match document.get_entity(member) {
+                            Some(document::EntityType::Insert(ins)) => {
+                                ins.attributes.get(index).map(|att| att.common.handle)
+                            }
+                            _ => None,
+                        },
+                    };
+                    let Some(owner) = owner else {
+                        continue;
+                    };
+                    let Some(root) = recreate_ext_subtree(document, cap, Some(owner), &records)
+                    else {
+                        continue;
+                    };
+                    match (cap.attribute_index, document.get_entity_mut(member)) {
+                        (None, Some(entity)) => entity.common_mut().xdictionary_handle = Some(root),
+                        (Some(index), Some(document::EntityType::Insert(ins))) => {
+                            if let Some(att) = ins.attributes.get_mut(index) {
+                                att.common.xdictionary_handle = Some(root);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         // The block is drawn in the file's units: a reference placed later

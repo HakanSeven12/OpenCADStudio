@@ -17,5 +17,6 @@ related: LUPREC, AUNITS, AUPREC, UNITS, INSUNITS
 
 ## Notes
 - [`UNITS`](UNITS-Command) sets it from a dialog.
+- In engineering and architectural lengths, [`DIMZIN`](DIMZIN-System-Variable) sets whether zero feet and zero inches show (`1'` or `1'-0"`).
 - Architectural and fractional lengths are shown to the nearest 1/64 of a unit. Other values are shown as decimal numbers.
 - Changing it can be undone.

@@ -505,6 +505,7 @@ impl crate::entities::traits::MassPropsCalc for document::entities::Arc {
             perimeter: curve.length(),
             cx: centroid[0],
             cy: centroid[1],
+            cz: centroid[2],
         }
     }
 }

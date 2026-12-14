@@ -10,4 +10,5 @@ For each object the command line shows its type, handle, layer, color and linety
 
 ## Notes
 - Use [`LIST`](LIST-Command) to list only selected objects.
+- Points are given in the current UCS, and lengths and angles in the drawing's units, as in `LIST`.
 - In a large drawing the list can be very long.

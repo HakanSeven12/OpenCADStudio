@@ -32,6 +32,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_zoomwheel,
     },
     AppVar {
+        names: &["PLANLOCK"],
+        run: setvar_planlock,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -54,6 +58,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
     AppVar {
         names: &["AUTOCOMPLETEMODE"],
         run: setvar_autocompletemode,
+    },
+    AppVar {
+        names: &["CMDDESCRIPTIONS"],
+        run: setvar_cmddescriptions,
     },
     AppVar {
         names: &["QUAD"],
@@ -82,6 +90,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
     AppVar {
         names: &["SCALEPICKMODE"],
         run: setvar_scalepickmode,
+    },
+    AppVar {
+        names: &["INSUNITSDEFSOURCE", "INSUNITSDEFTARGET"],
+        run: setvar_insunitsdef,
     },
     AppVar {
         names: &["PICKBOX"],
@@ -389,6 +401,25 @@ fn setvar_zoomwheel(
     }
 }
 
+/// PLANLOCK.
+fn setvar_planlock(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.set_plan_lock(on);
+                Ok((format!("PLANLOCK = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((format!("PLANLOCK = {}", app.prefs.plan_lock as i32), false)),
+    }
+}
+
 fn setvar_mbuttonpan(
     app: &mut OpenCADStudio,
     _i: usize,
@@ -557,6 +588,30 @@ fn setvar_autocompletemode(
     }
 }
 
+/// CMDDESCRIPTIONS: 1 shows each command's description beside its name in
+/// the command line's suggestion list, 0 shows the names only.
+fn setvar_cmddescriptions(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value {
+        Some(v) => match parse_bool(v) {
+            Some(on) => {
+                app.prefs.command_descriptions = on;
+                app.command_line.set_show_descriptions(on);
+                Ok((format!("CMDDESCRIPTIONS = {}", on as i32), true))
+            }
+            None => Err("SETVAR: 0 or 1 required.".into()),
+        },
+        None => Ok((
+            format!("CMDDESCRIPTIONS = {}", app.prefs.command_descriptions as i32),
+            false,
+        )),
+    }
+}
+
 /// Master switch of the Quad cursor menu (F12 /
 /// the status-bar QUAD field). 0/1 like any
 /// boolean variable; the display options the menu
@@ -693,6 +748,45 @@ fn setvar_pickadd(
                     "{name}: integer from 0 to {max} required."
                 )),
             },
+        }
+    }
+}
+
+/// INSUNITSDEFSOURCE and INSUNITSDEFTARGET: the units that inserted content
+/// (SOURCE) and the current drawing (TARGET) are taken to have when their
+/// INSUNITS is 0. 0 = no scale.
+fn setvar_insunitsdef(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    use crate::modules::draw::defaults;
+    let source = name == "INSUNITSDEFSOURCE";
+    match &value {
+        Some(v) => match v.trim().parse::<i16>() {
+            Ok(code) if (0..=defaults::INSUNITS_DEF_MAX).contains(&code) => {
+                if source {
+                    app.prefs.insunits_def_source = code;
+                    defaults::set_insunits_def_source(code);
+                } else {
+                    app.prefs.insunits_def_target = code;
+                    defaults::set_insunits_def_target(code);
+                }
+                Ok((format!("{name} = {code}"), true))
+            }
+            _ => Err(format!(
+                "{name}: integer from 0 to {} required.",
+                defaults::INSUNITS_DEF_MAX
+            )),
+        },
+        None => {
+            let code = if source {
+                defaults::get_insunits_def_source()
+            } else {
+                defaults::get_insunits_def_target()
+            };
+            Ok((format!("{name} = {code}"), false))
         }
     }
 }
@@ -1170,6 +1264,7 @@ fn setvar_selectioneffectcolor(
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.selection_highlight_color = color;
+                    app.theme.model_space.selection_highlight_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("SELECTIONEFFECTCOLOR = {color}"), true))
                 }
@@ -1484,6 +1579,7 @@ fn setvar_gripcolor(
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.grip_color = color;
+                    app.theme.model_space.grip_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPCOLOR = {color}"), true))
                 }
@@ -1510,6 +1606,7 @@ fn setvar_griphot(
             match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.grip_hot = color;
+                    app.theme.model_space.grip_hot_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOT = {color}"), true))
                 }
@@ -1535,6 +1632,7 @@ fn setvar_griphover(
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
                     app.theme.model_space.grip_hover = color;
+                    app.theme.model_space.grip_hover_rgb = None;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOVER = {color}"), true))
                 }
@@ -3622,22 +3720,21 @@ fn setvar_frame(
         match &value {
             Some(value) => match value.parse::<i16>() {
                 Ok(mode @ 0..=2) => {
-                    if current != mode {
-                        let changed_kinds: Vec<_> = frame_kind.map_or_else(
-                            || {
-                                crate::scene::frame::ALL_KINDS
-                                    .into_iter()
-                                    .filter(|kind| {
-                                        crate::scene::frame::mode(
-                                            &app.tabs[i].scene.session.document,
-                                            *kind,
-                                            app.prefs.image_frame,
-                                        ) != mode
-                                    })
-                                    .collect()
-                            },
-                            |kind| vec![kind],
-                        );
+                    // A value equal to the profile's still lands in a drawing
+                    // that has none of its own, so the file carries it.
+                    let changed_kinds: Vec<_> = frame_kind
+                        .map_or_else(|| crate::scene::frame::ALL_KINDS.to_vec(), |kind| vec![kind])
+                        .into_iter()
+                        .filter(|kind| {
+                            crate::scene::frame::needs_write(
+                                &app.tabs[i].scene.session.document,
+                                *kind,
+                                mode,
+                                app.prefs.image_frame,
+                            )
+                        })
+                        .collect();
+                    if !changed_kinds.is_empty() {
                         app.push_undo_snapshot(i, name);
                         if let Some(kind) = frame_kind {
                             crate::scene::frame::set_mode(
@@ -4117,14 +4214,12 @@ fn setvar_view_grid(
         "GRIDMODE" => (app.panels_shown.show_grid as i32).to_string(),
         "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
+        // A prompt default, so the prompt helper: every place, and the
+        // inches kept whatever DIMZIN says (`<1'-0",6">`).
         _ => format!(
             "{},{}",
-            crate::ui::window::drafting_settings::format_snap_spacing(
-                app.prefs.grid_spacing_x
-            ),
-            crate::ui::window::drafting_settings::format_snap_spacing(
-                app.prefs.grid_spacing_y
-            ),
+            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_x)),
+            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_y)),
         ),
     };
     let Some(value) = value else {

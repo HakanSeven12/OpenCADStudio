@@ -26,6 +26,8 @@ A drawing's geometry is just numbers. Three separate settings decide what those 
 
 **Precision** (`LUPREC`, `AUPREC`) sets how many decimals (or how fine a fraction) are shown.
 
+The command line uses these settings too: prompt defaults and the values that `ID`, `DIST`, `LIST`, `DBLIST` and `MASSPROP` show.
+
 **Angle direction.** `ANGBASE` sets where 0° points (east by default) and `ANGDIR` whether angles count counter-clockwise (default) or clockwise. Survey drawings often use north as 0° and clockwise angles.
 
 Whatever format is set, you can type values in it: `5'-6 1/2"` in architectural units, `N45d20'6"E` as a bearing. Unit names and arithmetic work too (`2m + 45cm`); see [Typing numbers](Precision-Drawing#typing-numbers).
@@ -33,6 +35,12 @@ Whatever format is set, you can type values in it: `5'-6 1/2"` in architectural 
 ## Insertion units
 
 `INSUNITS` labels what one drawing unit measures. Nothing moves when you change it. Its job is to tell other drawings how to read this one: when a block, drawing or reference is inserted, its units and the target's units decide the scale, so a detail drawn in millimetres lands at the right size in a plan drawn in metres.
+
+A side with no units (Unitless) is not converted. To give it units, set [`INSUNITSDEFSOURCE`](INSUNITSDEFSOURCE-System-Variable) for inserted content and [`INSUNITSDEFTARGET`](INSUNITSDEFTARGET-System-Variable) for the current drawing, or **Options** › **User Preferences** › **Insertion scale**. Both are 0 by default, so a unitless block keeps its size.
+
+## Imperial and metric drawings
+
+A drawing records whether it is imperial or metric (MEASUREMENT: 0 imperial, 1 metric). A new drawing is metric. A drawing from an imperial template or user can be imperial. In an imperial drawing, a new hatch uses each pattern at its size in inches, so a pattern looks the same at scale 1 in both kinds of drawing. A linetype from the built-in catalog loads at its size in inches too, so it looks the same at a linetype scale of 1. The ISO patterns and linetypes keep their millimetre size.
 
 ## Converting a drawing
 

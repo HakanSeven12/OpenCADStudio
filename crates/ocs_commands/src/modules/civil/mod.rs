@@ -24,6 +24,11 @@ pub mod parcel_layout;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod conform;
+pub mod conform_drainage;
+pub mod conform_string;
+pub mod mc_export;
+pub mod conform_point;
 mod typed;
 
 pub struct CivilModule;
@@ -551,6 +556,19 @@ impl CadModule for CivilModule {
                         tool("CREATEPIPENETWORK", "Create Pipe Network", icon!("pipenetwork")),
                         tool("CREATEPRESSURENETWORK", "Create Pressure Network", icon!("pressurenetwork")),
                     ],
+                },
+                RibbonGroup {
+                    title: "Conformance",
+                    tools: vec![
+                        tool("CONFORMSURFACE", "Surface Conformance", icon!("conformance/surface")),
+                        tool("CONFORMSTRING", "String Conformance", icon!("conformance/string")),
+                        tool("CONFORMDRAINAGE", "Drainage Conformance", icon!("conformance/drainage")),
+                        tool("CONFORMPOINT", "Point Conformance", icon!("conformance/point")),
+                    ],
+                },
+                RibbonGroup {
+                    title: "Machine Control",
+                    tools: vec![tool("MCEXPORT", "Machine Control Export", icon!("mcexport"))],
                 },
             ]
         })

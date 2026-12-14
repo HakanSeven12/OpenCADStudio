@@ -94,8 +94,10 @@ impl Scene {
         true
     }
 
+    /// Copy `handle`'s own geometry into the representation it is drawn at:
+    /// the sheet's scale for an object on the sheet, else the displayed one.
     pub fn sync_displayed_annotation_context(&mut self, handle: Handle) -> bool {
-        let scale = self.displayed_annotation_scale_handle();
+        let scale = self.drawn_annotation_scale_handle(handle);
         crate::scene::annotative::sync_annotation_context_from_entity(
             &mut self.session.document,
             handle,
@@ -2191,15 +2193,44 @@ impl Scene {
         if style.as_ref().map(|style| style.dimtmove).unwrap_or(0) != 0 {
             return None;
         }
-        let anno_scale = self
-            .displayed_annotation_scale_handle()
-            .and_then(|handle| match document.objects.get(&handle) {
-                Some(document::objects::ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
-                _ => None,
-            })
-            .unwrap_or(self.display_settings.annotation_scale as f64);
+        // The multiplier the dimension is drawn with: 1 on the sheet,
+        // whatever scale the sheet stores.
+        let anno_scale = self.drawn_annotation_multiplier(handle);
         let p = crate::entities::dimension::dimension_text_grip_position(dim, document, anno_scale)?;
         Some(glam::DVec3::new(p.x, p.y, p.z))
+    }
+
+    /// Automatic dimension text stores no point (zero). Before its grip
+    /// drags it, it gets the point it shows at, where its grip is drawn, so
+    /// the drag moves it from there and not from the origin.
+    fn give_automatic_dimension_text_its_point(
+        &mut self,
+        handle: Handle,
+        grip_id: usize,
+        apply: &GripApply,
+    ) {
+        if !matches!(apply, GripApply::Translate(_)) {
+            return;
+        }
+        let anno_scale = self.drawn_annotation_multiplier(handle);
+        let document = &self.session.document;
+        let Some(EntityType::Dimension(dim)) = document.get_entity(handle) else {
+            return;
+        };
+        let p = dim.base().text_middle_point;
+        if grip_id != crate::entities::dimension::dimension_text_grip_id(dim)
+            || p.x * p.x + p.y * p.y + p.z * p.z > 1e-16
+        {
+            return;
+        }
+        let Some(shown) =
+            crate::entities::dimension::dimension_text_grip_position(dim, document, anno_scale)
+        else {
+            return;
+        };
+        if let Some(EntityType::Dimension(dim)) = self.session.document.get_entity_mut(handle) {
+            dim.base_mut().text_middle_point = shown;
+        }
     }
 
     pub fn apply_grip(&mut self, handle: Handle, grip_id: usize, apply: GripApply) {
@@ -2225,7 +2256,9 @@ impl Scene {
             }
             return;
         }
-        let displayed_scale = self.displayed_annotation_scale_handle();
+        // The representation the grips were taken from: the sheet's for an
+        // object on the sheet, whatever viewport is picked with it.
+        let displayed_scale = self.drawn_annotation_scale_handle(handle);
         let whole_insert_before = (grip_id == 0)
             .then(|| self.session.document.get_entity(handle))
             .flatten()
@@ -2351,6 +2384,7 @@ impl Scene {
         let dim_line_follow = (grip_id == 3)
             .then(|| self.dimension_text_drag_origin(handle))
             .flatten();
+        self.give_automatic_dimension_text_its_point(handle, grip_id, &apply);
         if let Some(entity) = self.session.document.get_entity_mut(handle) {
             crate::entities::dispatch::apply_grip(entity, grip_id, apply);
             if let (Some(old_text), EntityType::Dimension(dim)) = (dim_line_follow, entity) {

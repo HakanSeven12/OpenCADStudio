@@ -35,6 +35,17 @@ fn touchpad_pan_scrolls_pan_and_ctrl_zooms() {
         ),
         ScrollIntent::Zoom { notches: 1.0 }
     );
+    // A whole wheel notch zooms with the touchpad option on (#4763).
+    assert_eq!(
+        scroll_intent(
+            ScrollDelta::Lines { x: 0.0, y: -1.0 },
+            true,
+            false,
+            false,
+            ScrollSource::Unknown,
+        ),
+        ScrollIntent::Zoom { notches: -1.0 }
+    );
 }
 
 #[test]

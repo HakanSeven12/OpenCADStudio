@@ -65,7 +65,7 @@ fn wire_models() -> Vec<WireModel> {
         .map(|i| {
             let (x, y) = entity_origin(i);
             let z = entity_z(i);
-            let points = (0..=SEGMENTS)
+            let points: Vec<[f32; 3]> = (0..=SEGMENTS)
                 .map(|s| {
                     let t = s as f32 / SEGMENTS as f32;
                     [x + 30.0 * t, y + 15.0 * t, z + (t * 4.0).sin()]
@@ -74,7 +74,7 @@ fn wire_models() -> Vec<WireModel> {
             WireModel {
                 name: format!("line{i}").into(),
                 geom: std::sync::Arc::new(OpenCADStudio::scene::WireGeom {
-                    points,
+                    points: points.into(),
                     ..OpenCADStudio::scene::WireGeom::default()
                 }),
                 aabb: [x, y, x + 30.0, y + 30.0],

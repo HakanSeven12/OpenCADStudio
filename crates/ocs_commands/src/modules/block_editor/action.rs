@@ -295,7 +295,11 @@ impl CadCommand for ActionCommand {
     fn prompt(&self) -> String {
         if let Some(multiplier) = self.override_input {
             return if multiplier {
-                crate::tf!("BACTION  Enter distance multiplier <{}>:", self.multiplier).into_owned()
+                crate::tf!(
+                    "BACTION  Enter distance multiplier <{}>:",
+                    crate::entities::prompt_values::decimal(self.multiplier)
+                )
+                .into_owned()
             } else {
                 crate::tf!(
                     "BACTION  Enter angle offset in degrees <{}>:",
@@ -1288,3 +1292,7 @@ mod rotation_grip_tests {
         assert!(end.distance(center + DVec3::new(2.0, 0.0, 0.0)) < 1e-9, "{end}");
     }
 }
+
+#[cfg(test)]
+#[path = "action_prompt_units_tests.rs"]
+mod action_prompt_units_tests;

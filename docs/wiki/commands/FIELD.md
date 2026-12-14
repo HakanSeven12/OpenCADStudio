@@ -34,3 +34,4 @@ ribbon: Insert tab › Data panel
 - For a **Formula** field, the **Average**, **Sum**, **Count** and **Cell** buttons let you pick a cell or a range of cells in a table.
 - The text is placed in the current text style.
 - Use [`UPDATEFIELD`](UPDATEFIELD-Command) to refresh field values.
+- The default text height in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

@@ -216,7 +216,7 @@ fn panel_measure_key_at(
     style_ctx: &StyleContext<'_>,
     visibility: Option<&crate::ui::window::block_visibility::RibbonContext>,
 ) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = rustc_hash::FxHasher::default();
     generations.hash(&mut hasher);
     groups.len().hash(&mut hasher);
     for group in groups {
@@ -226,12 +226,18 @@ fn panel_measure_key_at(
             hash_item_layout(item, &mut hasher);
         }
     }
-    let mut commands: Vec<_> = last_cmd.iter().collect();
-    commands.sort_unstable_by_key(|(id, _)| **id);
-    for (id, command) in commands {
-        id.hash(&mut hasher);
-        command.hash(&mut hasher);
+    // Order-independent fold (wrapping add commutes): same set folds equal
+    // whatever the map's iteration order, without allocating/sorting a Vec
+    // of the whole command map per frame.
+    last_cmd.len().hash(&mut hasher);
+    let mut combined: u64 = 0;
+    for (id, command) in last_cmd.iter() {
+        let mut entry = rustc_hash::FxHasher::default();
+        id.hash(&mut entry);
+        command.hash(&mut entry);
+        combined = combined.wrapping_add(entry.finish());
     }
+    combined.hash(&mut hasher);
     for (names, active) in [
         (style_ctx.text_style_names, style_ctx.active_text_style),
         (style_ctx.dim_style_names, style_ctx.active_dim_style),
@@ -2525,14 +2531,19 @@ impl Ribbon {
                 .padding([2, 4])
                 .into()
         };
+        // Typing narrows the list to the layers whose names start with it;
+        // only when none does, to those that hold it anywhere (#4875).
         let filter = self.layer_filter.to_lowercase();
-        let mut initial_selected: Option<usize> = None;
-        let mut rows: Vec<DropdownRow<Message>> = Vec::new();
-        for info in self
+        let prefix = self
             .layer_infos
             .iter()
-            .filter(|info| filter.is_empty() || info.name.to_lowercase().contains(&filter))
-        {
+            .any(|info| info.name.to_lowercase().starts_with(&filter));
+        let mut initial_selected: Option<usize> = None;
+        let mut rows: Vec<DropdownRow<Message>> = Vec::new();
+        for info in self.layer_infos.iter().filter(|info| {
+            let name = info.name.to_lowercase();
+            if prefix { name.starts_with(&filter) } else { name.contains(&filter) }
+        }) {
             let is_active = info.name == self.active_layer;
             if is_active && initial_selected.is_none() {
                 initial_selected = Some(rows.len());

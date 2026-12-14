@@ -131,6 +131,29 @@ pub fn mode(document: &Document, kind: FrameKind, profile_image: i16) -> i16 {
     }
 }
 
+/// Whether `document` holds its own value for `kind`. Only IMAGEFRAME can be
+/// missing: a drawing without image variables shows the profile's value, and
+/// AutoCAD, which reads it from the drawing, then shows its default frame.
+pub fn stored(document: &Document, kind: FrameKind) -> bool {
+    match kind {
+        FrameKind::Image => raster_variables_handle(document)
+            .and_then(|handle| match document.objects.get(&handle) {
+                Some(ObjectType::RasterVariables(value)) => {
+                    image_mode_from_flags(value.display_image_frame)
+                }
+                _ => None,
+            })
+            .is_some(),
+        _ => true,
+    }
+}
+
+/// Whether setting `kind` to `value` has to write the drawing: the value
+/// differs, or the drawing only shows it from the profile.
+pub fn needs_write(document: &Document, kind: FrameKind, value: i16, profile_image: i16) -> bool {
+    mode(document, kind, profile_image) != value.clamp(0, 2) || !stored(document, kind)
+}
+
 pub fn master_mode(document: &Document, profile_image: i16) -> i16 {
     let first = mode(document, ALL_KINDS[0], profile_image);
     if ALL_KINDS
@@ -211,7 +234,7 @@ pub fn set_mode(document: &mut Document, kind: FrameKind, value: i16) {
 pub fn set_master_mode(document: &mut Document, value: i16, profile_image: i16) {
     let value = value.clamp(0, 2);
     for kind in ALL_KINDS {
-        if mode(document, kind, profile_image) != value {
+        if needs_write(document, kind, value, profile_image) {
             set_mode(document, kind, value);
         }
     }
@@ -265,5 +288,34 @@ pub fn affected(entity: &EntityType, kind: FrameKind) -> bool {
                         | document::entities::ExtendedEntityData::PointCloudEx(_)
                 )
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_frame_equal_to_profile_still_lands_in_drawing() {
+        let mut document = Document::new();
+        assert!(!stored(&document, FrameKind::Image));
+        assert_eq!(mode(&document, FrameKind::Image, 0), 0, "shown from the profile");
+        assert!(
+            needs_write(&document, FrameKind::Image, 0, 0),
+            "the drawing has no value of its own yet"
+        );
+        set_mode(&mut document, FrameKind::Image, 0);
+        assert!(stored(&document, FrameKind::Image));
+        assert_eq!(mode(&document, FrameKind::Image, 1), 0, "the drawing now wins over the profile");
+        assert!(!needs_write(&document, FrameKind::Image, 0, 1));
+        assert!(needs_write(&document, FrameKind::Image, 1, 1));
+    }
+
+    #[test]
+    fn master_frame_writes_image_frame_missing_from_drawing() {
+        let mut document = Document::new();
+        let shown = mode(&document, FrameKind::Image, 1);
+        set_master_mode(&mut document, shown, 1);
+        assert!(stored(&document, FrameKind::Image));
     }
 }

@@ -1718,12 +1718,15 @@ pub(super) fn position_canvas_overlay_clamped<'a>(
         offset,
         passive: false,
         placed: None,
+        flyout_back: None,
     })
 }
 
 /// As [`position_canvas_overlay_clamped`], fitted once: the spot is kept in
 /// `placed` and later layouts reuse it, moving the panel only as far as it
-/// must to stay inside the safe area.
+/// must to stay inside the safe area. When the panel grows (a submenu
+/// opened) it keeps its top and becomes as tall as the room below it allows,
+/// its rows scrolling inside it, so nothing under the pointer moves.
 pub(super) fn position_canvas_overlay_placed<'a>(
     anchor: iced::Point,
     bottom_inset: f32,
@@ -1739,6 +1742,28 @@ pub(super) fn position_canvas_overlay_placed<'a>(
         offset,
         passive: false,
         placed: Some(placed),
+        flyout_back: None,
+    })
+}
+
+/// A submenu's flyout: its top at `anchor` (the menu's right edge, at the
+/// submenu's row), or left of the menu (`back` wide) when the right side
+/// has no room; moved up only as far as it must to stay on screen.
+fn position_menu_flyout<'a>(
+    anchor: iced::Point,
+    bottom_inset: f32,
+    back: f32,
+    panel: Element<'a, Message>,
+) -> Element<'a, Message> {
+    Element::new(ClampedPin {
+        content: iced::widget::opaque(panel),
+        anchor,
+        bottom_inset: bottom_inset.max(0.0),
+        gap: 0.0,
+        offset: Vector::ZERO,
+        passive: false,
+        placed: None,
+        flyout_back: Some(back),
     })
 }
 
@@ -1757,6 +1782,7 @@ pub(super) fn position_canvas_overlay_near_cursor<'a>(
         offset: Vector::ZERO,
         passive: false,
         placed: None,
+        flyout_back: None,
     })
 }
 
@@ -1782,6 +1808,7 @@ pub(super) fn grip_tip_overlay<'a>(
         offset: Vector::ZERO,
         passive: true,
         placed: None,
+        flyout_back: None,
     })
 }
 
@@ -1824,6 +1851,7 @@ pub(super) fn measurement_overlay<'a>(
         offset: Vector::ZERO,
         passive: true,
         placed: None,
+        flyout_back: None,
     })
 }
 
@@ -1838,6 +1866,9 @@ struct ClampedPin<'a> {
     passive: bool,
     /// Where the popup was first fitted: once set, it stays there.
     placed: Option<MenuPlacement>,
+    /// A submenu flyout: the width of the menu it opens from, to open on
+    /// its left when the right side has no room.
+    flyout_back: Option<f32>,
 }
 
 impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
@@ -1905,17 +1936,53 @@ impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
         // A cursor over the command-line inset can put even the "above"
         // candidate below the safe area. Keep this passive readout inside it.
         let y = if self.passive { y.min(max_y) } else { y };
-        // A placed popup keeps its first spot, moved only as far as needed
-        // to stay inside the safe area (#194: it jumped when the
-        // notifications above the command line faded or a submenu opened).
+        // A placed popup keeps its first spot (#194: it jumped when the
+        // notifications above the command line faded). Grown taller than
+        // the room below it (a submenu opened near the bottom), it keeps its
+        // top and is cut to that room, its rows scrolling inside it: moving
+        // it up put another row under the pointer, so the next click picked
+        // the wrong one (#334). Only with less than a few rows of room left
+        // does it move up.
+        const MIN_ROOM: f32 = 96.0;
         let (x, y) = match self.placed.as_ref() {
             Some(placed) => match placed.get() {
-                Some(at) => (at.x.min(max_x).max(MARGIN), at.y.min(max_y).max(MARGIN)),
+                Some(at) => {
+                    let x = at.x.min(max_x).max(MARGIN);
+                    let room = max.height - bottom_inset - MARGIN - at.y;
+                    if content.height <= room || room < MIN_ROOM {
+                        (x, at.y.min(max_y).max(MARGIN))
+                    } else {
+                        node = self.content.as_widget_mut().layout(
+                            tree,
+                            renderer,
+                            &layout::Limits::new(Size::ZERO, Size::new(safe.width, room)),
+                        );
+                        (x, at.y.max(MARGIN))
+                    }
+                }
                 None => {
                     placed.set(Some(iced::Point::new(x, y)));
                     (x, y)
                 }
             },
+            None => (x, y),
+        };
+        // A flyout opens right of its menu, or left of it when there is no
+        // room; it keeps its row's height and moves up only as far as it
+        // must, so the menu it opens from never moves (#334).
+        let (x, y) = match self.flyout_back {
+            Some(back) => {
+                let right = self.anchor.x;
+                let left = self.anchor.x - back - content.width;
+                let x = if right <= max_x {
+                    right
+                } else if left >= MARGIN {
+                    left
+                } else {
+                    max_x
+                };
+                (x, self.anchor.y.min(max_y).max(MARGIN))
+            }
             None => (x, y),
         };
         node = node.move_to(iced::Point::new(x, y));
@@ -2076,6 +2143,7 @@ pub(super) fn viewport_context_menu_overlay(
     menu: &ContextMenu,
     highlighted: Option<usize>,
     placed: MenuPlacement,
+    beside: bool,
 ) -> Element<'static, Message> {
     // The kit menu's separator: a hairline centred in the separator
     // height the model counts (`MENU_SEP_H`).
@@ -2085,6 +2153,9 @@ pub(super) fn viewport_context_menu_overlay(
     // keyboard highlight lands on the same row the model counts.
     let mut sel_idx = 0usize;
     let mut items: Vec<Element<'static, Message>> = Vec::new();
+    // With `beside`, the open submenu's entries: drawn in a flyout next to
+    // the menu instead of inside it under their row.
+    let mut flyout: Vec<Element<'static, Message>> = Vec::new();
 
     for row in &menu.rows {
         match row {
@@ -2101,11 +2172,13 @@ pub(super) fn viewport_context_menu_overlay(
                 items: children,
                 open,
             } => {
-                let is_hl = highlighted == Some(sel_idx);
                 let enabled = !children.is_empty();
+                // Beside the menu, an open submenu's row stays lit while
+                // its flyout shows.
+                let is_hl = highlighted == Some(sel_idx) || (beside && *open && enabled);
                 let caret = if !enabled {
                     crate::ui::icons::themed_disabled_arrow_right(km::CARET)
-                } else if *open {
+                } else if *open && !beside {
                     crate::ui::icons::themed_arrow_down(km::CARET)
                 } else {
                     crate::ui::icons::themed_arrow_right(km::CARET)
@@ -2141,7 +2214,11 @@ pub(super) fn viewport_context_menu_overlay(
                 if *open {
                     for child in children {
                         let is_hl = highlighted == Some(sel_idx);
-                        items.push(context_menu_row(child, km::INDENT, is_hl));
+                        if beside {
+                            flyout.push(context_menu_row(child, 0.0, is_hl));
+                        } else {
+                            items.push(context_menu_row(child, km::INDENT, is_hl));
+                        }
                         sel_idx += 1;
                     }
                 }
@@ -2170,7 +2247,27 @@ pub(super) fn viewport_context_menu_overlay(
         -MENU_CURSOR_INSET_X,
         -(menu.default_row_y() + MENU_ROW_H * 0.5),
     );
-    position_canvas_overlay_placed(pos, bottom_inset, offset, placed, panel.into())
+    let fitted = placed.get();
+    let main = position_canvas_overlay_placed(pos, bottom_inset, offset, placed, panel.into());
+    let Some(row_y) = menu.open_submenu_row_y().filter(|_| !flyout.is_empty()) else {
+        return main;
+    };
+    // The flyout's first entry lines up with its submenu's row. It opens
+    // from where the menu was fitted: a submenu opens after the menu is
+    // shown, so that spot is known.
+    let at = fitted.unwrap_or(pos + offset);
+    let frame = crate::ui::kit::menu::inset(MENU_PAD_TOP);
+    let flyout_panel = container(column(flyout).spacing(0).width(Length::Fill))
+        .style(crate::ui::kit::menu::frame_style)
+        .padding(frame)
+        .width(Length::Fixed(menu.width));
+    let overlap = km::line();
+    let anchor = iced::Point::new(at.x + menu.width - overlap, at.y + row_y - frame.top);
+    iced::widget::stack![
+        main,
+        position_menu_flyout(anchor, bottom_inset, menu.width - overlap, flyout_panel.into()),
+    ]
+    .into()
 }
 
 /// The right-click menu turned into its editor, where it was, drawn as
@@ -3862,6 +3959,12 @@ mod placed_tests {
     /// Top edge of a 100-wide `height`-tall popup anchored at (200, 420) in an
     /// 800x600 drawing whose command line takes `inset` at the bottom.
     fn popup_top(placed: &MenuPlacement, inset: f32, height: f32) -> f32 {
+        popup_bounds(placed, inset, height).y
+    }
+
+    /// The popup's bounds: a `height`-tall scrolling list of rows in a
+    /// 100-wide panel, as the right-click menu is built.
+    fn popup_bounds(placed: &MenuPlacement, inset: f32, height: f32) -> Rectangle {
         use iced::futures::executor::block_on;
         use iced_test::core::renderer::Headless;
         let _guard = crate::headless_ui_lock();
@@ -3875,15 +3978,18 @@ mod placed_tests {
             inset,
             Vector::new(0.0, -20.0),
             placed.clone(),
-            Space::new().width(100.0).height(height).into(),
+            iced::widget::scrollable(Space::new().width(100.0).height(height))
+                .height(Length::Shrink)
+                .into(),
         );
         let mut tree = widget::Tree::new(&popup);
+        popup.as_widget_mut().diff(&mut tree);
         let node = popup.as_widget_mut().layout(
             &mut tree,
             &renderer,
             &layout::Limits::new(Size::ZERO, Size::new(800.0, 600.0)),
         );
-        node.children()[0].bounds().y
+        node.children()[0].bounds()
     }
 
     /// The right-click menu stays where it opened: when the notifications
@@ -3904,11 +4010,11 @@ mod placed_tests {
             "notifications faded"
         );
         assert_eq!(popup_top(&placed, 34.0, 250.0), first, "submenu opened");
-        assert_eq!(
-            popup_top(&placed, 34.0, 350.0),
-            600.0 - 34.0 - 4.0 - 350.0,
-            "too tall: moved up only as far as needed"
-        );
+        // Grown past the room below it: it keeps its top (the rows under
+        // the pointer stay) and is cut to the room, scrolling.
+        let grown = popup_bounds(&placed, 34.0, 400.0);
+        assert_eq!(grown.y, first, "too tall: the menu did not move");
+        assert_eq!(grown.height, 600.0 - 34.0 - 4.0 - first, "cut to the room below");
 
         let mut menu = SelectionMenu::default();
         menu.placed.set(Some(iced::Point::new(1.0, 2.0)));
@@ -3917,5 +4023,59 @@ mod placed_tests {
         menu.placed.set(Some(iced::Point::new(1.0, 2.0)));
         menu.close();
         assert_eq!(menu.placed.get(), None);
+    }
+}
+
+#[cfg(test)]
+mod submenu_beside_tests {
+    use super::*;
+    use crate::ui::popup::context_menu::{build_context_menu, MenuContext, SubmenuId};
+    use iced_test::simulator::Simulator;
+
+    /// Bounds of the "From" row (a Snap Overrides entry) and of the menu's
+    /// first row, with Snap Overrides open, its entries inside the menu or
+    /// beside it.
+    fn rows(beside: bool) -> (Rectangle, Rectangle) {
+        let _guard = crate::headless_ui_lock();
+        let ctx = MenuContext::Command {
+            options: Vec::new(),
+            has_point_step: true,
+            recent_inputs: Vec::new(),
+        };
+        let closed = build_context_menu(&ctx, None);
+        let open = build_context_menu(&ctx, Some(SubmenuId::SnapOverrides));
+        let first = match &closed.rows[0] {
+            MenuRow::Item(item) => item.label.clone(),
+            MenuRow::Submenu { label, .. } => label.clone(),
+            MenuRow::Separator => unreachable!(),
+        };
+        let placed = MenuPlacement::default();
+        placed.set(Some(iced::Point::new(200.0, 100.0)));
+        let size = Size::new(1200.0, 900.0);
+        let view = viewport_context_menu_overlay(
+            iced::Point::new(200.0, 100.0),
+            34.0,
+            &open,
+            None,
+            placed,
+            beside,
+        );
+        let mut ui = Simulator::with_size(Default::default(), size, view);
+        let from = ui.find("From").expect("the From row").bounds();
+        let first = ui.find(first).expect("the first row").bounds();
+        (from, first)
+    }
+
+    /// Beside the menu, a submenu's entries open right of it and the menu
+    /// keeps its place; inside it, they are under their row.
+    #[test]
+    fn submenus_open_beside_the_menu_or_inside_it() {
+        let (from, first) = rows(true);
+        assert!(from.x > first.x + 100.0, "beside: From at {from:?}, menu at {first:?}");
+        let (from, first) = rows(false);
+        assert!(
+            (from.x - first.x).abs() < 40.0 && from.y > first.y,
+            "inside: From at {from:?}, menu at {first:?}"
+        );
     }
 }

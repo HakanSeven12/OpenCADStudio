@@ -85,6 +85,7 @@ mod tests {
             dimzin,
             insunits: 0,
             measurement: 1,
+            unitmode: 0,
         }
     }
 

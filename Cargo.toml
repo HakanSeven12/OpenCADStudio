@@ -1,6 +1,6 @@
 [package]
 name = "OpenCADStudio"
-version = "2026.49.0"
+version = "2026.51.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 build = "build.rs"
@@ -63,7 +63,7 @@ serde_json = "1"
 # Offline validation of the same contracts published to automation clients.
 jsonschema = { version = "0.63", default-features = false }
 serde = { version = "1", features = ["derive"] }
-calamine = "0.38.0"
+calamine = "0.40.0"
 base64 = "0.23"
 semver = "1"
 url = "2"
@@ -77,7 +77,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/BjornFidder/opencaddocument.git", rev = "a735cb624a676542b747e8870b29c962cb058d46", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "ea59d07d20b65a239e3494383a51144495acd816", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -232,6 +232,11 @@ iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01
 iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
 iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
 iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "0f01b1598037c2b92c48d7f2da952728222640ce" }
+
+# iced's winit plus a fork-only Android change (#4331): a mouse reports as a
+# mouse (hover, every button, the wheel) instead of as a finger.
+[patch."https://github.com/iced-rs/winit.git"]
+winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "de4ce85bb064fe7aa471134a60d9375b6fd39b0c" }
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -573,6 +578,202 @@ harness = false
 
 [[bench]]
 name = "spatial_index_and_hit_test"
+harness = false
+
+[[bench]]
+name = "selection_fingerprint"
+harness = false
+
+[[bench]]
+name = "hover_contribution"
+harness = false
+
+[[bench]]
+name = "block_cache_uppercase"
+harness = false
+
+[[bench]]
+name = "same_file_name_scan"
+harness = false
+
+[[bench]]
+name = "hatch_spans_sort"
+harness = false
+
+[[bench]]
+name = "properties_attr_key"
+harness = false
+
+[[bench]]
+name = "selected_handles_in_order"
+harness = false
+
+[[bench]]
+name = "dependency_signature_normalize"
+harness = false
+
+[[bench]]
+name = "sysfont_family_sort"
+harness = false
+
+[[bench]]
+name = "i18n_marker_replace_guard"
+harness = false
+
+[[bench]]
+name = "wirename_preview_prefix"
+harness = false
+
+[[bench]]
+name = "resident_tess_order"
+harness = false
+
+[[bench]]
+name = "highlight_classify_capacity"
+harness = false
+
+[[bench]]
+name = "finalize_wirename"
+harness = false
+
+[[bench]]
+name = "clean_searchable_text"
+harness = false
+
+[[bench]]
+name = "layer_counts_hash"
+harness = false
+
+[[bench]]
+name = "panel_measure_key"
+harness = false
+
+[[bench]]
+name = "resident_pass_scan"
+harness = false
+
+[[bench]]
+name = "highlight_wire_counts"
+harness = false
+
+[[bench]]
+name = "preview_transform_identity"
+harness = false
+
+[[bench]]
+name = "named_selections_key_hash"
+harness = false
+
+[[bench]]
+name = "constraint_fingerprint_fold"
+harness = false
+
+[[bench]]
+name = "ttf_glyph_cache_borrow_key"
+harness = false
+
+[[bench]]
+name = "shx_cache_borrow_key"
+harness = false
+
+[[bench]]
+name = "glyph_vertices_corners"
+harness = false
+
+[[bench]]
+name = "viewport_hidden_handles_once"
+harness = false
+
+[[bench]]
+name = "grip_list_slice"
+harness = false
+
+[[bench]]
+name = "solid_history_grip_memo"
+harness = false
+
+[[bench]]
+name = "source_registry_running_total"
+harness = false
+
+[[bench]]
+name = "hatch_panel_layer_sort"
+harness = false
+
+[[bench]]
+name = "layer_eye_highlight_compare"
+harness = false
+
+[[bench]]
+name = "menu_grip_candidate_clone"
+harness = false
+
+[[bench]]
+name = "preview_wire_assembly"
+harness = false
+
+[[bench]]
+name = "wire_run_slice_upload"
+harness = false
+
+[[bench]]
+name = "ttf_glyph_cache_bound"
+harness = false
+
+[[bench]]
+name = "arc_refit_borrow"
+harness = false
+
+[[bench]]
+name = "annotation_context_parts"
+harness = false
+
+[[bench]]
+name = "shx_cache_bound"
+harness = false
+
+[[bench]]
+name = "dwf_dgn_cache_budget"
+harness = false
+
+[[bench]]
+name = "framed_spline_grips"
+harness = false
+
+[[bench]]
+name = "crowded_mid_skip"
+harness = false
+
+[[bench]]
+name = "pdf_vector_cache_budget"
+harness = false
+
+[[bench]]
+name = "civil_cache_bound"
+harness = false
+
+[[bench]]
+name = "sysfont_families_snapshot"
+harness = false
+
+[[bench]]
+name = "hover_exclusion_set"
+harness = false
+
+[[bench]]
+name = "grip_overlay_capacity"
+harness = false
+
+[[bench]]
+name = "layer_tree_selected_hash"
+harness = false
+
+[[bench]]
+name = "source_registry_retention"
+harness = false
+
+[[bench]]
+name = "history_drop_queue_bound"
 harness = false
 
 [[test]]

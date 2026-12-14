@@ -196,6 +196,24 @@ pub enum HostRequest {
         id: String,
         handles: Vec<Handle>,
     },
+    /// V66 (additive): size and georeference of the raster at `path`, from
+    /// the plugin's region decoder (`BuiltinPlugin::region_info`). The
+    /// runner answers with [`HostResponse::RegionInfo`]. Sent only to plugins
+    /// declaring v66, and only for an extension listed in the
+    /// `region_decoders` key of their declarations.
+    RegionInfo { path: String },
+    /// V66 (additive): the source pixels `rect` (`[x, y, w, h]`) of `path`
+    /// resampled to `out`, from `BuiltinPlugin::decode_region`. `pixels` is
+    /// a file of exactly `out.0 × out.1 × 4` bytes the host created; the
+    /// runner maps it and writes the RGBA rows there, top row first, and
+    /// answers [`HostResponse::Bool`] `true`, or [`HostResponse::Error`].
+    /// Sent only to plugins declaring v66.
+    DecodeRegion {
+        path: String,
+        rect: [u32; 4],
+        out: (u32, u32),
+        pixels: String,
+    },
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.
@@ -230,6 +248,8 @@ pub enum HostResponse {
     /// V47 (additive): answer to [`HostRequest::GetDeclarations`]: the JSON
     /// text of the plugin's declarations, or `None`.
     Declarations(Option<String>),
+    /// V66 (additive): answer to [`HostRequest::RegionInfo`].
+    RegionInfo(Option<crate::host::RegionRasterInfo>),
 }
 
 /// Requests the plugin runner sends to the host.
@@ -561,6 +581,15 @@ pub enum PluginRequest {
     /// that sends it declares v52.
     SetPluginGripsRef {
         grips: Vec<crate::host::PluginGripDecl>,
+    },
+    /// v65 (additive; appended at the tail): load the first page of every
+    /// host-paged table of the owner's panel `panel_id` again, from the
+    /// drawing's state now, as its registration loaded it. Nothing else of
+    /// the panel changes. Answered with [`PluginResponse::Bool`]: whether the
+    /// host holds the panel for the caller. A host predating the tag answers
+    /// nothing a plugin reads, so a plugin that sends it declares v65.
+    RefreshPanelTable {
+        panel_id: String,
     },
 }
 

@@ -136,6 +136,7 @@ impl CadModule for ViewModule {
                     tools: vec![
                         RibbonItem::LargeTool(tool_palettes::tool()),
                         RibbonItem::LargeTool(properties_palette::tool()),
+                        RibbonItem::LargeTool(crate::modules::insert::design_center::tool()),
                         RibbonItem::LargeTool(count_palette::tool()),
                         RibbonItem::LargeTool(files_palette::tool()),
                         RibbonItem::LargeTool(graphic_attributes_palette::tool()),

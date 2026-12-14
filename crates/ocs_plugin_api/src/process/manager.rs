@@ -649,6 +649,23 @@ impl PluginManager {
 
     /// The process of the loaded plugin `id`, for host calls that outlive a
     /// manager borrow (AI tool calls serve nested HostApi requests).
+    /// The loaded plugins that declare region decoders (API v66): id,
+    /// library and declared decoders, to start their decoding instances
+    /// ([`PluginProcess::spawn_region_decoder`]).
+    pub fn region_decoder_sources(
+        &self,
+    ) -> Vec<(String, std::path::PathBuf, Vec<super::RegionDecoderSpec>)> {
+        self.plugins
+            .iter()
+            .filter_map(|p| {
+                let specs = p.process.region_decoder_specs();
+                (!specs.is_empty()).then(|| {
+                    (p.process.id().to_string(), p.library.clone(), specs)
+                })
+            })
+            .collect()
+    }
+
     pub fn process(&self, id: &str) -> Option<Arc<PluginProcess>> {
         self.plugins
             .iter()

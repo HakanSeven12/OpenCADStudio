@@ -2148,6 +2148,13 @@ impl super::OpenCADStudio {
                 .push_error(crate::t!("3DROTATE: could not turn the solid.").as_ref());
             return Task::none();
         };
+        // Check the moved body encodes before the source goes: a body far
+        // from the origin can fail to encode, and the source must survive.
+        if crate::scene::convert::acis_export::solid_to_sat(&rotated).is_none() {
+            self.command_line
+                .push_error(crate::t!("The solid could not be encoded as ACIS.").as_ref());
+            return Task::none();
+        }
         self.push_undo_snapshot(i, "3DROTATE");
         self.tabs[i].scene.erase_entities(&handles);
         let mut s3d = Solid3D::new();
@@ -2265,6 +2272,13 @@ impl super::OpenCADStudio {
                 .push_error(crate::t!("3DALIGN: could not align the solid.").as_ref());
             return Task::none();
         };
+        // Check the moved body encodes before the source goes: a body far
+        // from the origin can fail to encode, and the source must survive.
+        if crate::scene::convert::acis_export::solid_to_sat(&aligned).is_none() {
+            self.command_line
+                .push_error(crate::t!("The solid could not be encoded as ACIS.").as_ref());
+            return Task::none();
+        }
         self.push_undo_snapshot(i, "3DALIGN");
         self.tabs[i].scene.erase_entities(&handles);
         let mut s3d = Solid3D::new();

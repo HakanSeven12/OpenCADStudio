@@ -2570,7 +2570,6 @@ impl OpenCADStudio {
         crate::entities::table::set_prop_current_cell(prop_vertex);
         crate::entities::table::set_prop_current_cell_active(prop_vertex_indicator_active);
 
-        let annotation_scale_handle = self.tabs[i].scene.displayed_annotation_scale_handle();
         let mut new_panel = {
             // `cur_handles` is already ordered and filtered to live entities
             // above. Reusing it avoids rebuilding that entire selection again.
@@ -2978,7 +2977,7 @@ impl OpenCADStudio {
                         handle,
                         source_entity,
                         &text_style_names,
-                        annotation_scale_handle,
+                        self.tabs[i].scene.drawn_annotation_scale_handle(handle),
                         prop_vertex,
                     );
                     if let Some(definition) = self.tabs[i]
@@ -3089,7 +3088,7 @@ impl OpenCADStudio {
                                     *handle,
                                     entity,
                                     &text_style_names,
-                                    annotation_scale_handle,
+                                    self.tabs[i].scene.drawn_annotation_scale_handle(*handle),
                                     prop_vertex,
                                 )
                                 .0
@@ -4299,7 +4298,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         {
             return Ok(Vec::new());
         }
-        let annotation_scale_handle = self.tabs[i].scene.displayed_annotation_scale_handle();
+        // The representation the object is drawn at: the sheet's scale for an
+        // object on the sheet, whatever viewport is picked with it.
+        let annotation_scale_handle = self.tabs[i].scene.drawn_annotation_scale_handle(handle);
         // Paper-space entity coordinates are NOT offset by world_offset (same
         // rule as wire tessellation in wires_for_block). Only subtract in
         // model space.
@@ -4345,16 +4346,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                     | document::entities::Dimension::Aligned(_)
             ) && !dim.base().text_user_positioned
             {
-                let anno_scale = annotation_scale_handle
-                    .and_then(
-                        |handle| match self.tabs[i].scene.session.document.objects.get(&handle) {
-                            Some(document::objects::ObjectType::Scale(scale)) => {
-                                Some(scale.inverse_factor())
-                            }
-                            _ => None,
-                        },
-                    )
-                    .unwrap_or(self.tabs[i].scene.display_settings.annotation_scale as f64);
+                // The multiplier the dimension is drawn with: 1 on the sheet,
+                // whatever scale the sheet stores.
+                let anno_scale = self.tabs[i].scene.drawn_annotation_multiplier(handle);
 
                 if let Some(position) = crate::entities::dimension::dimension_text_grip_position(
                     dim,
@@ -5525,6 +5519,16 @@ fn intersect_into(
     acc: &mut Vec<crate::scene::model::object::PropSection>,
     right: &[crate::scene::model::object::PropSection],
 ) {
+    // Borrowed key: (tag, nth) equality on &str matches the owned
+    // (String, nth) form, without cloning the tag per comparison.
+    fn attr_key(p: &crate::scene::model::object::Property) -> Option<(&str, usize)> {
+        match &p.value {
+            crate::scene::model::object::PropValue::AttrText { tag, nth, .. } => {
+                Some((tag.as_str(), *nth))
+            }
+            _ => None,
+        }
+    }
     // Property sections are small. Avoid allocating hash maps for every one
     // of thousands of selected entities while retaining first-match behavior.
     acc.retain_mut(|section| {
@@ -5534,12 +5538,6 @@ fn intersect_into(
         section.props.retain_mut(|prop| {
             // Attribute rows all share `field == "attr"`; pair them by tag and
             // same-tag index instead.
-            let attr_key = |p: &crate::scene::model::object::Property| match &p.value {
-                crate::scene::model::object::PropValue::AttrText { tag, nth, .. } => {
-                    Some((tag.clone(), *nth))
-                }
-                _ => None,
-            };
             let key = attr_key(prop);
             let Some(other) = other_section
                 .props

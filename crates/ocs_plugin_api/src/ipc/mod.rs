@@ -670,6 +670,21 @@ mod tests {
     /// The v29 panel-surface event notification is pinned at tag 16
     /// (appended after the v27 delta's 15) and round-trips with its
     /// sequence (the explicit event identity) and typed event payload.
+    /// The panel-table refresh of API v65 is the request tail: tag 77, one
+    /// past the v52 reference-anchored grip declaration's 76.
+    #[test]
+    fn panel_table_refresh_request_tag_is_seventy_seven() {
+        let request = crate::ipc::protocol::PluginRequest::RefreshPanelTable {
+            panel_id: "civpt.points".to_owned(),
+        };
+        assert_eq!(bincode::serialize(&request).unwrap()[0], 77);
+        let bytes = bincode::serialize(&request).unwrap();
+        assert!(matches!(
+            bincode::deserialize::<crate::ipc::protocol::PluginRequest>(&bytes).unwrap(),
+            crate::ipc::protocol::PluginRequest::RefreshPanelTable { panel_id } if panel_id == "civpt.points"
+        ));
+    }
+
     #[test]
     fn panel_surface_event_notification_tag_is_sixteen() {
         let notification = crate::host::HostNotification::PanelSurfaceEvent {

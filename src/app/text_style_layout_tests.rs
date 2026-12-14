@@ -71,9 +71,13 @@ fn shown(simulator: &mut Simulator<'_, Message>, text: &str) -> iced::Rectangle 
         .unwrap_or_else(|| panic!("{text:?} is not visible"))
 }
 
-/// The preview card's chip of the texts that use the style.
+/// The preview card's chip of the texts that use the style, closed: with
+/// the arrow that opens their list.
 fn used(count: usize) -> String {
-    crate::tr!("text-style", "used-count", count = count).to_string()
+    format!(
+        "{} \u{25be}",
+        crate::tr!("text-style", "used-count", count = count)
+    )
 }
 
 #[test]

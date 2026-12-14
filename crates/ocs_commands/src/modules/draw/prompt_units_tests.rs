@@ -23,6 +23,7 @@ fn architectural() -> UnitContext {
         dimzin: 0,
         insunits: 0,
         measurement: 1,
+        unitmode: 0,
     }
 }
 

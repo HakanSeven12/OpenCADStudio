@@ -8,6 +8,21 @@ pub mod clipboard_svg;
 pub mod startup_times;
 pub mod ui_font;
 
+/// The wall clock. `SystemTime::now` panics on wasm32-unknown-unknown
+/// ("time not implemented on this platform"), so the web build reads the
+/// browser's clock instead.
+pub fn now() -> std::time::SystemTime {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let millis = js_sys::Date::now().max(0.0);
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(millis / 1000.0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+    }
+}
+
 /// Where the pointer is on the screen, asked of the system itself: in
 /// physical pixels on X11 (also XWayland) and Windows, in points on macOS
 /// (top-left origin, as winit places windows there). `None` on native

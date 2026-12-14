@@ -1020,7 +1020,7 @@ fn render_pdf_bytes_impl(
     title: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
-    set_document_info(&mut lo, title, std::time::SystemTime::now());
+    set_document_info(&mut lo, title, ocs_base::sys::now());
     let precise = if include_geopdf {
         crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
     } else {
@@ -1127,9 +1127,10 @@ pub fn render_pdf_document(
     // One optional-content group per drawing layer, shared by every page.
     let mut layer_ids = std::collections::HashMap::new();
     let mut shadings = GradientShadings::default();
+    let mut tagged = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
         shadings.page = index;
-        append_pdf_page(
+        let page_tags = append_pdf_page(
             &mut doc,
             &mut image_resources,
             &mut text_fonts,
@@ -1140,6 +1141,7 @@ pub fn render_pdf_document(
             &fonts,
         )
         .map_err(|error| format!("Page {}: {error}", index + 1))?;
+        tagged.push(page_tags);
     }
     // Subset and embed the TrueType faces the text was drawn with, now that
     // every page has recorded which glyphs it uses.
@@ -1230,7 +1232,97 @@ pub fn render_pdf_document(
         .filter_map(|(index, page)| Some((index, page.content.destination.clone()?)))
         .collect();
     install_links(&mut lo, annotations, destinations);
+    install_object_data(&mut lo, pages, &tagged);
     Ok(lo)
+}
+
+/// List the data of the tagged block references in the structure tree, as
+/// ISO 32000-1 user properties (14.7.5.4): one `/Figure` element per object
+/// and page, its marked-content ids as kids and its properties as a
+/// `/UserProperties` attribute object. `tagged[page][mcid]` is the index of
+/// the object in that page's `object_data`.
+fn install_object_data(doc: &mut lopdf::Document, pages: &[PdfPageInput], tagged: &[Vec<usize>]) {
+    use lopdf::{Dictionary, Object};
+    if tagged.iter().all(Vec::is_empty) {
+        return;
+    }
+    let page_ids: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    let root_id = doc.new_object_id();
+    let mut kids = Vec::new();
+    let mut parent_tree = Vec::new();
+    let mut key = 0i64;
+    for ((page, tags), &page_id) in pages.iter().zip(tagged).zip(&page_ids) {
+        if tags.is_empty() {
+            continue;
+        }
+        // One element per object; its id for every marked content it owns.
+        let mut elements: std::collections::BTreeMap<usize, (lopdf::ObjectId, Vec<Object>)> =
+            std::collections::BTreeMap::new();
+        let mut by_mcid = Vec::with_capacity(tags.len());
+        for (mcid, &object) in tags.iter().enumerate() {
+            let entry = elements
+                .entry(object)
+                .or_insert_with(|| (doc.new_object_id(), Vec::new()));
+            entry.1.push(Object::Integer(mcid as i64));
+            by_mcid.push(Object::Reference(entry.0));
+        }
+        for (object, (id, mcids)) in elements {
+            let Some(data) = page.content.object_data.get(object) else {
+                continue;
+            };
+            let properties = data
+                .properties
+                .iter()
+                .map(|(name, value)| {
+                    Object::Dictionary(Dictionary::from_iter([
+                        ("N", pdf_text_string(name)),
+                        ("V", pdf_text_string(value)),
+                    ]))
+                })
+                .collect();
+            let attributes = Dictionary::from_iter([
+                ("O", Object::Name(b"UserProperties".to_vec())),
+                ("P", Object::Array(properties)),
+            ]);
+            let element = Dictionary::from_iter([
+                ("Type", Object::Name(b"StructElem".to_vec())),
+                ("S", Object::Name(b"Figure".to_vec())),
+                ("T", pdf_text_string(&data.name)),
+                ("P", Object::Reference(root_id)),
+                ("Pg", Object::Reference(page_id)),
+                ("K", Object::Array(mcids)),
+                ("A", Object::Dictionary(attributes)),
+            ]);
+            doc.objects.insert(id, Object::Dictionary(element));
+            kids.push(Object::Reference(id));
+        }
+        if let Ok(page) = doc.get_dictionary_mut(page_id) {
+            page.set("StructParents", Object::Integer(key));
+        }
+        parent_tree.push(Object::Integer(key));
+        parent_tree.push(Object::Array(by_mcid));
+        key += 1;
+    }
+    let root = Dictionary::from_iter([
+        ("Type", Object::Name(b"StructTreeRoot".to_vec())),
+        ("K", Object::Array(kids)),
+        (
+            "ParentTree",
+            Object::Dictionary(Dictionary::from_iter([("Nums", Object::Array(parent_tree))])),
+        ),
+        ("ParentTreeNextKey", Object::Integer(key)),
+    ]);
+    doc.objects.insert(root_id, Object::Dictionary(root));
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set(
+            "MarkInfo",
+            Dictionary::from_iter([
+                ("Marked", Object::Boolean(true)),
+                ("UserProperties", Object::Boolean(true)),
+            ]),
+        );
+        catalog.set("StructTreeRoot", Object::Reference(root_id));
+    }
 }
 
 /// printpdf embeds the font programs uncompressed, tens of kilobytes a face
@@ -1531,7 +1623,7 @@ fn append_pdf_page(
     page: &PdfPageInput,
     fallback_plot_style: Option<&PlotStyleTable>,
     fonts: &SearchableFontSet,
-) -> Result<(), String> {
+) -> Result<Vec<usize>, String> {
     // Paper dimensions are validated like the content coordinates below: a
     // NaN/inf/zero sheet (`width < MIN` compares false for NaN) would be
     // serialized verbatim into a MediaBox no conforming viewer can display,
@@ -1551,8 +1643,11 @@ fn append_pdf_page(
         group_splits,
         entity_layers,
         entity_plot_styles,
+        object_of,
         ..
     } = &page.content;
+    // The object each marked-content id of this page tags (`/MCID` = index).
+    let mut tagged: Vec<usize> = Vec::new();
     let (paper_w, paper_h) = (page.paper_w as f32, page.paper_h as f32);
     let (ox, oy) = (page.offset_x, page.offset_y);
     let (rotation_deg, scale, clip) = (page.rotation_deg, page.scale, page.clip);
@@ -1810,6 +1905,10 @@ fn append_pdf_page(
         // The viewport clip in force: consecutive objects of one viewport
         // share one `q clip W* n … Q` instead of each restating the clip.
         let mut open_clip: Option<std::sync::Arc<[[f32; 2]]>> = None;
+        // An item of a block reference with object data is its own
+        // marked-content sequence, inside the layer run and the viewport
+        // clip, so a viewer finds the reference's properties under it.
+        let mut item_tag_open = false;
 
         for (_, _, _, item) in draw_items {
             if item_state_open {
@@ -1823,6 +1922,10 @@ fn append_pdf_page(
                 last_join = None;
                 last_dash = None;
             }
+            if item_tag_open {
+                ops.push(Op::EndMarkedContent);
+                item_tag_open = false;
+            }
             let layer = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
                     crate::output::plot::wire_layer(&wire.wire, entity_layers)
@@ -1834,7 +1937,7 @@ fn append_pdf_page(
             let style_key = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
                     crate::scene::Scene::handle_from_wire_name(&wire.name)
-                        .map(|handle| (handle, wire.block_member))
+                        .map(|handle| (handle, wire.block_member_handle()))
                 }
                 DrawItem::Hatch(hatch) => hatch.entity.map(|handle| (handle, None)),
                 DrawItem::Image(_) => None,
@@ -1907,6 +2010,17 @@ fn append_pdf_page(
                     .collect();
                 clip_path(&mut ops, vec![points]);
                 open_clip = Some(ring);
+            }
+            if let Some(&object) = style_key.and_then(|(handle, _)| object_of.get(&handle)) {
+                let mcid = printpdf::DictItem::Int(tagged.len() as i64);
+                ops.push(Op::BeginMarkedContentWithProperties {
+                    tag: "Figure".into(),
+                    properties: printpdf::DictItem::Dict {
+                        map: std::collections::BTreeMap::from([("MCID".to_string(), mcid)]),
+                    },
+                });
+                tagged.push(object);
+                item_tag_open = true;
             }
             if alpha.is_some() {
                 ops.push(Op::SaveGraphicsState);
@@ -2341,6 +2455,9 @@ fn append_pdf_page(
         if item_state_open {
             ops.push(Op::RestoreGraphicsState);
         }
+        if item_tag_open {
+            ops.push(Op::EndMarkedContent);
+        }
         if open_clip.is_some() {
             ops.push(Op::RestoreGraphicsState);
         }
@@ -2361,7 +2478,7 @@ fn append_pdf_page(
 
     let page = PdfPage::new(Mm(paper_w), Mm(paper_h), ops);
     doc.pages.push(page);
-    Ok(())
+    Ok(tagged)
 }
 
 /// Slack around the export window, in sheet mm, so a stroke whose centreline
@@ -2799,7 +2916,7 @@ fn emit_wire_fills(
                     entity: None,
                     effective_layer: wire.effective_layer.clone(),
                     pattern_origin: None,
-                    render_instance: wire.render_instance,
+                    render_instance: wire.render_instance.as_deref().copied(),
                     world_origin: [0.0, 0.0],
                     boundary: std::sync::Arc::new(boundary),
                     boundary_wcs: None,
@@ -2897,14 +3014,10 @@ fn emit_wire_fills(
 }
 
 fn emit_plot_stamp(ops: &mut Vec<Op>) {
-    // `SystemTime::now` panics on wasm32-unknown-unknown.
-    #[cfg(not(target_arch = "wasm32"))]
-    let timestamp = std::time::SystemTime::now()
+    let timestamp = ocs_base::sys::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
-    #[cfg(target_arch = "wasm32")]
-    let timestamp = (js_sys::Date::now() / 1000.0) as u64;
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "user".into());
@@ -3810,7 +3923,7 @@ fn subset_family(
 
 /// Re-emit every wire's SDF text as vector geometry.
 ///
-/// Each visible glyph rides on `wire.text_verts` as one 6-vertex quad (two
+/// Each visible glyph rides on `wire.text_verts` as one 4-corner quad (two
 /// triangles) whose corners are the glyph's atlas `plane` rect run through the
 /// text transform. We recover the glyph's outline / fill from the atlas by the
 /// quad's `uv_min` and map it into that quad by affine interpolation of the
@@ -3884,7 +3997,7 @@ fn emit_text(
                 screening = ctb.resolve_style_screening(wire.aci);
             }
         }
-        for quad in verts.as_chunks::<6>().0 {
+        for quad in verts.as_chunks::<4>().0 {
             let a = quad[0].color[3];
             if a < 0.01 {
                 continue;
@@ -4025,7 +4138,7 @@ fn emit_text(
                 ops.push(Op::DrawPolygon {
                     polygon: Polygon {
                         rings: vec![PolygonRing {
-                            points: [corner(0), corner(1), corner(2), corner(5)]
+                            points: [corner(0), corner(1), corner(2), corner(3)]
                                 .iter()
                                 .map(|&c| LinePoint {
                                     p: point(c[0], c[1]),
@@ -4133,11 +4246,11 @@ impl TextFonts {
     ) -> bool {
         use crate::scene::text::sdf_atlas;
         let mut any = false;
-        for quad in verts.chunks_exact(6) {
+        for quad in verts.chunks_exact(4) {
             if quad[0].color[3] < 0.01 {
                 continue;
             }
-            let key = sdf_atlas::uv_key([quad[5].uv[0], quad[5].uv[1]]);
+            let key = sdf_atlas::uv_key([quad[3].uv[0], quad[3].uv[1]]);
             if key == solid_key {
                 continue;
             }
@@ -5271,8 +5384,12 @@ mod tests {
         PlotWire {
             wire: WireModel {
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    text_verts: verts,
-                    ..crate::scene::WireGeom::default()
+                    extras: crate::scene::model::wire_model::WireExtras {
+                        text_verts: verts,
+                        ..Default::default()
+                    }
+                    .into_optional(),
+                    ..Default::default()
                 }),
                 ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
             },
@@ -5284,8 +5401,12 @@ mod tests {
     fn glyph_draw_ops(verts: &[crate::scene::pipeline::text_gpu::TextVertex]) -> usize {
         let wire = WireModel {
             geom: std::sync::Arc::new(crate::scene::WireGeom {
-                text_verts: verts.to_vec(),
-                ..crate::scene::WireGeom::default()
+                extras: crate::scene::model::wire_model::WireExtras {
+                    text_verts: verts.to_vec(),
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
             }),
             ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
         };
@@ -5305,17 +5426,15 @@ mod tests {
             .count()
     }
 
-    // Each glyph is one 6-vertex quad. Every quad of a stroke-font run is
+    // Each glyph is one four-corner quad. Every quad of a stroke-font run is
     // drawn, the run draws exactly what its quads draw one at a time, and
-    // 1 to 5 stray vertices after the last whole quad are ignored, not drawn
+    // 1 to 3 stray vertices after the last whole quad are ignored, not drawn
     // and not a panic.
     #[test]
     fn every_glyph_quad_is_drawn_and_a_partial_trailing_quad_is_ignored() {
-        let verts =
-            std::sync::Arc::unwrap_or_clone(text_wire("HELLO", [20.0, 20.0, 0.0]).wire.geom)
-                .text_verts;
-        assert_eq!(verts.len() % 6, 0);
-        let per_quad: Vec<usize> = verts.chunks(6).map(glyph_draw_ops).collect();
+        let verts = text_wire("HELLO", [20.0, 20.0, 0.0]).wire.text_verts.clone();
+        assert_eq!(verts.len() % 4, 0);
+        let per_quad: Vec<usize> = verts.chunks(4).map(glyph_draw_ops).collect();
         assert_eq!(per_quad.len(), 5, "one quad per glyph");
         assert!(
             per_quad.iter().all(|&ops| ops > 0),
@@ -5323,7 +5442,7 @@ mod tests {
         );
         let whole = glyph_draw_ops(&verts);
         assert_eq!(whole, per_quad.iter().sum::<usize>());
-        for stray in 1..6 {
+        for stray in 1..4 {
             let mut padded = verts.clone();
             padded.extend_from_slice(&verts[..stray]);
             assert_eq!(glyph_draw_ops(&padded), whole, "{stray} stray vertices");
@@ -5354,17 +5473,21 @@ mod tests {
         PlotWire {
             wire: WireModel {
                 geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    searchable_text: vec![SearchableTextRun {
-                        text: text.to_string(),
-                        origin,
-                        height: 10.0,
-                        rotation: 0.0,
-                        color: [0.0, 0.0, 0.0, 1.0],
-                        bold: false,
-                        font: "txt".into(),
-                        adv_width: 10.0 * text.chars().count().max(1) as f32,
-                    }],
-                    ..crate::scene::WireGeom::default()
+                    extras: crate::scene::model::wire_model::WireExtras {
+                        searchable_text: vec![SearchableTextRun {
+                            text: text.to_string(),
+                            origin,
+                            height: 10.0,
+                            rotation: 0.0,
+                            color: [0.0, 0.0, 0.0, 1.0],
+                            bold: false,
+                            font: "txt".into(),
+                            adv_width: 10.0 * text.chars().count().max(1) as f32,
+                        }],
+                        ..Default::default()
+                    }
+                    .into_optional(),
+                    ..Default::default()
                 }),
                 ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
             },
@@ -5423,10 +5546,8 @@ mod tests {
             let mut outline_only = text_wire("HELLO", [20.0, 20.0, 0.0]);
             outline_only.wire.searchable_text.clear();
             let mut searchable = text_wire("HELLO", [20.0, 20.0, 0.0]);
-            searchable.wire.searchable_text = std::sync::Arc::unwrap_or_clone(
-                searchable_wire("HELLO", [20.0, 20.0, 0.0]).wire.geom,
-            )
-            .searchable_text;
+            searchable.wire.searchable_text =
+                searchable_wire("HELLO", [20.0, 20.0, 0.0]).wire.searchable_text.clone();
 
             // Outlines are never suppressed: both wires keep their glyph quads.
             assert!(
@@ -5967,8 +6088,12 @@ mod tests {
                 let wire = PlotWire {
                     wire: WireModel {
                         geom: std::sync::Arc::new(crate::scene::WireGeom {
-                            text_verts: verts,
-                            ..crate::scene::WireGeom::default()
+                            extras: crate::scene::model::wire_model::WireExtras {
+                                text_verts: verts,
+                                ..Default::default()
+                            }
+                            .into_optional(),
+                            ..Default::default()
                         }),
                         ..WireModel::solid("t".into(), Vec::new(), WireModel::WHITE, false)
                     },
@@ -6048,17 +6173,21 @@ mod tests {
         fill_wire.color = pale_teal;
         fill_wire.fill_tris = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]];
         fill_wire.geom = std::sync::Arc::new(crate::scene::WireGeom {
-            searchable_text: vec![crate::scene::model::wire_model::SearchableTextRun {
-                text: "TINT".to_string(),
-                origin: [5.0, 5.0, 0.0],
-                height: 3.0,
-                rotation: 0.0,
-                color: pale_teal,
-                bold: false,
-                font: "Helvetica".to_string(),
-                adv_width: 10.0,
-            }],
-            ..crate::scene::WireGeom::default()
+            extras: crate::scene::model::wire_model::WireExtras {
+                searchable_text: vec![crate::scene::model::wire_model::SearchableTextRun {
+                    text: "TINT".to_string(),
+                    origin: [5.0, 5.0, 0.0],
+                    height: 3.0,
+                    rotation: 0.0,
+                    color: pale_teal,
+                    bold: false,
+                    font: "Helvetica".to_string(),
+                    adv_width: 10.0,
+                }],
+                ..Default::default()
+            }
+            .into_optional(),
+            ..Default::default()
         });
         let pages = [test_page(vec![PlotWire {
             wire: fill_wire,

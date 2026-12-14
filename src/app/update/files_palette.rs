@@ -53,6 +53,48 @@ impl OpenCADStudio {
         self.persist_settings_if_changed();
     }
 
+    /// Up or Down after a click in the list: the entry above or below, with
+    /// its preview, and the list scrolls to keep it in view. It selects
+    /// only: a drag does not start. `None` leaves the key to the rest of the
+    /// app.
+    pub(in crate::app) fn files_palette_arrow(
+        &mut self,
+        direction: crate::ui::messages::ArrowKey,
+    ) -> Option<Task<Message>> {
+        if !self.palettes.files_palette.keys_active
+            || !matches!(
+                direction,
+                crate::ui::messages::ArrowKey::Up | crate::ui::messages::ArrowKey::Down
+            )
+            || !self.dock_panel_visible(PanelId::Files)
+        {
+            return None;
+        }
+        // At the first or the last entry the key does nothing, but it is
+        // still the list's.
+        let Some((path, row, count)) = self.palettes.files_palette.arrow(direction) else {
+            return Some(Task::none());
+        };
+        let preview = self.files_palette_preview(&path);
+        let palette = &mut self.palettes.files_palette;
+        let scroll = match palette
+            .list_view
+            .as_mut()
+            .and_then(|view| Some((view.offset_for_row(row, count)?, view)))
+        {
+            Some((offset, view)) => {
+                // Known at once, for the next key before the list reports back.
+                view.offset = offset;
+                iced::widget::operation::scroll_to(
+                    crate::ui::window::files_palette::list_id(),
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+                )
+            }
+            None => Task::none(),
+        };
+        Some(Task::batch([preview, scroll]))
+    }
+
     /// Read the preview of a drawing once, in the background.
     fn files_palette_preview(&mut self, path: &PathBuf) -> Task<Message> {
         if !is_drawing(path) || self.palettes.files_palette.thumbs.contains_key(path) {
@@ -121,6 +163,7 @@ impl OpenCADStudio {
                 // is inserted there, as from the Blocks palette.
                 self.block_dialogs.block_palette.pressed = is_drawing(&path).then(|| Item::File(path.clone()));
                 self.palettes.files_palette.selected = Some(path.clone());
+                self.palettes.files_palette.keys_active = true;
                 return self.files_palette_preview(&path);
             }
             FilesMsg::Release(path) => {

@@ -1,9 +1,20 @@
 // Tests for arch_forma.
 
-use super::{
-    apply_linear_zero_suppression, format_architectural, format_engineering, format_fractional,
-    format_with_unit,
-};
+use super::{apply_linear_zero_suppression, format_with_unit};
+
+// The unit formatters these tests were written for, now one call each to the
+// shared length formatter through `format_with_unit`.
+fn format_architectural(inches: f64, precision: usize, dimfrac: i16, zin: i16) -> String {
+    format_with_unit(inches, 4, precision, dimfrac, zin, false)
+}
+
+fn format_engineering(inches: f64, precision: usize, zin: i16) -> String {
+    format_with_unit(inches, 3, precision, 0, zin, false)
+}
+
+fn format_fractional(value: f64, precision: usize, dimfrac: i16) -> String {
+    format_with_unit(value, 5, precision, dimfrac, 0, false)
+}
 
 // A 3ft object that measures 35.99" (float noise) must carry the rounded
 // fraction up through inches into feet — not print "2'-11 1"". (Regression
@@ -102,15 +113,15 @@ fn engineering_zero_feet_and_inches_follow_dimzin() {
 }
 
 // DIMZIN 8 drops the zeros of a scientific value's mantissa, not of its
-// exponent: 5 reads "5e0", not "5.0000e", and 1e10 keeps its magnitude.
+// exponent: 5 reads "5E+00", not "5.0000E+", and 1e10 keeps its magnitude.
 #[test]
 fn scientific_keeps_its_exponent_when_zeros_are_dropped() {
     let sci = |v: f64| apply_linear_zero_suppression(&format_with_unit(v, 1, 4, 0, 8, false), 8);
-    assert_eq!(sci(5.0), "5e0");
-    assert_eq!(sci(12.5), "1.25e1");
-    assert_eq!(sci(1.0e10), "1e10");
-    assert_eq!(sci(0.05), "5e-2");
-    assert_eq!(format_with_unit(5.0, 1, 4, 0, 0, false), "5.0000e0");
+    assert_eq!(sci(5.0), "5E+00");
+    assert_eq!(sci(12.5), "1.25E+01");
+    assert_eq!(sci(1.0e10), "1E+10");
+    assert_eq!(sci(0.05), "5E-02");
+    assert_eq!(format_with_unit(5.0, 1, 4, 0, 0, false), "5.0000E+00");
 }
 
 // A magnitude that rounds away to zero must not keep a lone minus sign.

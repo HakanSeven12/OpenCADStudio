@@ -46,3 +46,4 @@ Settings:
 - A preview shows the result while you work.
 - [`DELOBJ`](DELOBJ-System-Variable) decides whether the cross sections, guides and path are deleted afterwards. If a source to be deleted is on a locked layer, the loft is not created.
 - A surface lofted from single-object sections, with no guides or path, can stay associative and follow later changes to its sections.
+- The defaults in angle brackets use the drawing's units: the draft angles use the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the magnitudes and bulge magnitudes are decimal numbers with [`LUPREC`](LUPREC-System-Variable) places.

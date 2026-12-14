@@ -23,3 +23,4 @@ Press Enter at a radius prompt to accept the value shown in `< >`. A preview of 
 - The torus lies on the current working plane (the current UCS).
 - The last ring and tube radii are offered as defaults the next time you run the command in the same session.
 - Both radii must be greater than zero.
+- The default radius, diameter and tube size in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

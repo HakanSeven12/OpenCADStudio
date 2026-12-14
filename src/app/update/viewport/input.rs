@@ -46,22 +46,22 @@ impl OpenCADStudio {
         self.tabs[i].scene.remember_current_view();
         let now = Instant::now();
         let is_double = {
-            let sel = self.tabs[i].scene.selection.borrow();
-            sel.input
-                .middle_last_press_time
-                .map(|t| now.duration_since(t).as_millis() < 300)
-                .unwrap_or(false)
-        };
-        {
             let mut sel = self.tabs[i].scene.selection.borrow_mut();
             let Some(p) = sel.input.last_move_pos else {
                 return Task::none();
             };
+            // Two presses in quick succession at one spot (#4877): a press
+            // just after a pan stroke ended elsewhere is the next pan, and the
+            // press after a double click starts afresh.
+            let is_double = sel.input.middle_last_press_time.is_some_and(|t| now.duration_since(t).as_millis() < 300)
+                && sel.input.middle_last_press_pos.is_some_and(|q| (q.x - p.x).hypot(q.y - p.y) <= 4.0);
             sel.input.middle_down = true;
             sel.input.middle_last_pos = Some(p);
-            sel.input.middle_last_press_time = Some(now);
+            sel.input.middle_last_press_time = (!is_double).then_some(now);
+            sel.input.middle_last_press_pos = Some(p);
             sel.input.middle_pan_from = None;
-        }
+            is_double
+        };
         if is_double {
             self.tabs[i].scene.fit_all();
             self.tabs[i]
@@ -119,7 +119,7 @@ impl OpenCADStudio {
             }
             ScrollIntent::Orbit { dx, dy } => {
                 let i = self.active_tab;
-                if !self.tabs[i].is_start {
+                if !self.tabs[i].is_start && !self.plan_locked(i) {
                     self.clear_navigation_hover(i);
                     self.orbit_active_view(i, dx, dy);
                 }
@@ -184,7 +184,11 @@ impl OpenCADStudio {
                     }
                     tasks.push(self.zoom_view_at_cursor(pinch_zoom_steps(factor - 1.0)));
                 }
-                TouchAction::Orbit(delta) => self.orbit_active_view(i, delta.x, delta.y),
+                TouchAction::Orbit(delta) => {
+                    if !self.plan_locked(i) {
+                        self.orbit_active_view(i, delta.x, delta.y);
+                    }
+                }
                 TouchAction::Tap(2) => {
                     tasks.push(self.update(Message::Viewport(ViewportMsg::RightPress)));
                     tasks.push(self.update(Message::Viewport(ViewportMsg::RightRelease)));
@@ -389,28 +393,26 @@ impl OpenCADStudio {
     /// drawing instead of staying frozen at its original pixel. No-op when no
     /// box is in progress. (#234)
     pub(in crate::app) fn reproject_box_anchor(&mut self, i: usize, vw: f32, vh: f32) {
-        let world = self.tabs[i]
-            .scene
-            .selection
-            .borrow()
-            .gesture
-            .box_anchor_world;
-        let Some(world) = world else { return };
         let tile_b = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
-        let tile_local = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: tile_b.width,
-            height: tile_b.height,
+        let tile_local = iced::Rectangle::new(iced::Point::ORIGIN, tile_b.size());
+        let camera = self.tabs[i].scene.view_state.camera.borrow();
+        let to_screen = |world| {
+            camera
+                .project(world, tile_local)
+                .map(|sp| iced::Point::new(sp.x + tile_b.x, sp.y + tile_b.y))
         };
-        if let Some(sp) = self.tabs[i]
-            .scene
-            .view_state.camera
-            .borrow()
-            .project(world, tile_local)
-        {
-            self.tabs[i].scene.selection.borrow_mut().gesture.box_anchor =
-                Some(iced::Point::new(sp.x + tile_b.x, sp.y + tile_b.y));
+        let mut selection = self.tabs[i].scene.selection.borrow_mut();
+        let gesture = &mut selection.gesture;
+        if let Some(sp) = gesture.box_anchor_world.and_then(to_screen) {
+            gesture.box_anchor = Some(sp);
+        }
+        // A lasso drawn with the button held follows the drawing too (#4860).
+        if gesture.poly_active && gesture.poly_points_world.len() == gesture.poly_points.len() {
+            for (point, &world) in gesture.poly_points.iter_mut().zip(&gesture.poly_points_world) {
+                if let Some(sp) = to_screen(world) {
+                    *point = sp;
+                }
+            }
         }
     }
 

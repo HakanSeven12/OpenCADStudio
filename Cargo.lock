@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "OpenCADStudio"
-version = "2026.49.0"
+version = "2026.51.0"
 dependencies = [
  "aes",
  "allsorts-azul",
@@ -744,12 +744,12 @@ dependencies = [
 [[package]]
 name = "bim-drawing"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=7ef39f6da9a2d0b1cd3e31373306b756f226474a#7ef39f6da9a2d0b1cd3e31373306b756f226474a"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=0d2fc6999b4a003f6f028332c9f51f77e48f4e61#0d2fc6999b4a003f6f028332c9f51f77e48f4e61"
 
 [[package]]
 name = "bim-drawing-ifc"
 version = "0.1.0"
-source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=7ef39f6da9a2d0b1cd3e31373306b756f226474a#7ef39f6da9a2d0b1cd3e31373306b756f226474a"
+source = "git+https://github.com/OpenAEC-Foundation/open-bim-drawing.git?rev=0d2fc6999b4a003f6f028332c9f51f77e48f4e61#0d2fc6999b4a003f6f028332c9f51f77e48f4e61"
 dependencies = [
  "bim-drawing",
  "ifc-lite-core",
@@ -1022,12 +1022,13 @@ dependencies = [
 
 [[package]]
 name = "calamine"
-version = "0.38.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f431b67cba6122a1f7d26b7adafc71bbdf07026095fe811f5efc025d8748e1d8"
+checksum = "553a225397137420dc7aac65d854e91063d61a311e642b5ab1ab65e4219418cb"
 dependencies = [
  "atoi_simd",
  "byteorder",
+ "cfb",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -1104,6 +1105,17 @@ dependencies = [
  "jobserver",
  "libc",
  "shlex",
+]
+
+[[package]]
+name = "cfb"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e248fafff4fe4ec504973c4f6789f29f1b5d5131f2999949abba8e661275d197"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -1607,7 +1619,7 @@ checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/iced-rs/winit.git?rev=05b8ff17a06562f0a10bb46e6eaacbe2a95cb5ed#05b8ff17a06562f0a10bb46e6eaacbe2a95cb5ed"
+source = "git+https://github.com/HakanSeven12/winit.git?rev=de4ce85bb064fe7aa471134a60d9375b6fd39b0c#de4ce85bb064fe7aa471134a60d9375b6fd39b0c"
 
 [[package]]
 name = "dtor"
@@ -4878,6 +4890,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
+ "wl-clipboard-rs",
  "x11rb 0.14.0",
 ]
 
@@ -5215,6 +5228,7 @@ dependencies = [
 name = "ocs_survey"
 version = "0.1.0"
 dependencies = [
+ "nalgebra",
  "roxmltree 0.21.2",
 ]
 
@@ -5311,7 +5325,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=a735cb624a676542b747e8870b29c962cb058d46#a735cb624a676542b747e8870b29c962cb058d46"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=ea59d07d20b65a239e3494383a51144495acd816#ea59d07d20b65a239e3494383a51144495acd816"
 dependencies = [
  "acadrust",
  "ifccad",
@@ -8774,7 +8788,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.8"
-source = "git+https://github.com/iced-rs/winit.git?rev=05b8ff17a06562f0a10bb46e6eaacbe2a95cb5ed#05b8ff17a06562f0a10bb46e6eaacbe2a95cb5ed"
+source = "git+https://github.com/HakanSeven12/winit.git?rev=de4ce85bb064fe7aa471134a60d9375b6fd39b0c#de4ce85bb064fe7aa471134a60d9375b6fd39b0c"
 dependencies = [
  "ahash 0.8.13",
  "android-activity",

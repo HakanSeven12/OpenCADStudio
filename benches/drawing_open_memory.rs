@@ -135,6 +135,8 @@ struct WireMemory {
     wire_models: usize,
     wire_vector_capacity_bytes: usize,
     names_capacity_bytes: usize,
+    implicit_line_tangents: usize,
+    avoided_line_tangent_bytes: usize,
     text_vertices: usize,
     text_vertex_capacity_bytes: usize,
     background_adapt_boxes_bytes: usize,
@@ -149,7 +151,15 @@ fn wire_memory(wires: &[WireModel], capacity: usize) -> WireMemory {
         wire_vector_capacity_bytes: capacity * size_of::<WireModel>(),
         ..Default::default()
     };
+    let mut compact_geometries = std::collections::HashSet::new();
     for wire in wires {
+        if wire.tangent_from_points {
+            out.implicit_line_tangents += 1;
+            if compact_geometries.insert(std::sync::Arc::as_ptr(&wire.geom)) {
+                out.avoided_line_tangent_bytes +=
+                    size_of::<OpenCADStudio::scene::model::wire_model::TangentGeom>();
+            }
+        }
         out.names_capacity_bytes += wire.name.heap_bytes();
         out.text_vertices += wire.text_verts.len();
         out.text_vertex_capacity_bytes += wire.text_verts.capacity() * size_of::<TextVertex>();

@@ -26,3 +26,4 @@ ribbon: Insert tab › Reference panel
 - The **Attach Underlay** drop-down on the ribbon also offers PDF, image, DGN and point cloud files.
 - After attaching, use [`DWFADJUST`](DWFADJUST-Command) for fade and contrast and [`DWFCLIP`](DWFCLIP-Command) to clip.
 - The raster images of a DWF sheet are shown and plotted with the underlay, in the order the sheet draws them.
+- The default rotation in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the default scale factor is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

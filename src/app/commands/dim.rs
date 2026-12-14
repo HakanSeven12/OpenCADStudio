@@ -182,11 +182,21 @@ impl OpenCADStudio {
         let replacements = if keep_attributes {
             plan_burst(&selected, &self.tabs[i].scene.session.document)
         } else {
-            plan_explode_in_context(
-                &selected,
-                &self.tabs[i].scene.session.document,
-                self.tabs[i].scene.displayed_annotation_scale_handle(),
-            )
+            // Each object explodes as it is drawn: one on the sheet as the
+            // scale the sheet stores shows it, whatever viewport is picked
+            // with it.
+            let scene = &self.tabs[i].scene;
+            let drawn_scale = scene.drawn_annotation_scales();
+            selected
+                .iter()
+                .flat_map(|entry| {
+                    plan_explode_in_context(
+                        std::slice::from_ref(entry),
+                        &scene.session.document,
+                        drawn_scale(entry.0),
+                    )
+                })
+                .collect::<Vec<_>>()
         };
         let exploded = replacements.len();
         if exploded > 0 {
@@ -248,11 +258,21 @@ impl OpenCADStudio {
         }
 
         use crate::modules::draw::modify::explode::plan_explode_in_context;
-        let mut replacements = plan_explode_in_context(
-            &selected,
-            &self.tabs[i].scene.session.document,
-            self.tabs[i].scene.displayed_annotation_scale_handle(),
-        );
+        // Each object explodes as it is drawn, as in `explode_selection`.
+        let mut replacements: Vec<_> = {
+            let scene = &self.tabs[i].scene;
+            let drawn_scale = scene.drawn_annotation_scales();
+            selected
+                .iter()
+                .flat_map(|entry| {
+                    plan_explode_in_context(
+                        std::slice::from_ref(entry),
+                        &scene.session.document,
+                        drawn_scale(entry.0),
+                    )
+                })
+                .collect()
+        };
         for (_, pieces) in &mut replacements {
             for piece in pieces {
                 apply_xplode_overrides(piece, &overrides);

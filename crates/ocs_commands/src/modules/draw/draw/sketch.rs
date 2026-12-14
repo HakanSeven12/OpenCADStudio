@@ -380,12 +380,12 @@ impl CadCommand for SketchCommand {
             InputStage::Type => t!("SKETCH  Object type [Line/Polyline/Spline]:").into_owned(),
             InputStage::Increment => t!(
                 "SKETCH  Record increment <%{value}>:",
-                value = self.increment
+                value = crate::entities::prompt_values::length(self.increment)
             )
             .into_owned(),
             InputStage::Tolerance => t!(
                 "SKETCH  Spline fit tolerance <%{value}>:",
-                value = self.tolerance
+                value = crate::entities::prompt_values::decimal(self.tolerance)
             )
             .into_owned(),
             InputStage::Drawing if self.erasing => {
@@ -648,3 +648,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "sketch_prompt_units_tests.rs"]
+mod sketch_prompt_units_tests;

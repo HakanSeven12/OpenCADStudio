@@ -26,6 +26,29 @@
 //! wins (`SPOT` before `SP`); the rest of the field is the string number.
 //! Shots with the same code and string number join in order (import order
 //! where known, otherwise point number); they need not be consecutive.
+//!
+//! Optional columns after `description` draw the codes (#4698):
+//!
+//! ```text
+//! code,type,layer,rule,description,linetype,ltscale,colour,symbol,symbol_size
+//! FL,line,FENCE,open,Fence,FENCE1,0.5,"255,0,0",,
+//! VALVE,point,WATER,,Valve,,,blue,VALVE,2.5
+//! ,library,,,symbols.dxf
+//! ```
+//!
+//! - `linetype`, `ltscale`, `colour` (an ACI number 1–255, a name such as
+//!   `red`, `ByLayer`, `ByBlock`, or `"r,g,b"` in quotes) style every line
+//!   of the code; empty leaves the line ByLayer.
+//! - `symbol` names a block inserted at every shot of a point code (and a
+//!   line code's shot left as a point); `symbol_size` is its size on paper
+//!   in millimetres (default 2), times the annotation scale.
+//! - A `library` row names a drawing (path in `description`, relative to
+//!   the table file) whose blocks and linetypes are copied in when the
+//!   drawing lacks them.
+//!
+//! With a header row the columns are found by their names, so a table
+//! without the new columns reads exactly as before; without one they are
+//! taken in the order above.
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -108,6 +131,75 @@ impl Control {
     }
 }
 
+/// Paper size of a symbol, in millimetres, when the table gives none.
+pub const SYMBOL_SIZE_MM: f64 = 2.0;
+
+/// A colour of the code table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Colour {
+    ByLayer,
+    ByBlock,
+    /// An AutoCAD colour index, 1–255.
+    Index(u8),
+    Rgb(u8, u8, u8),
+}
+
+impl Colour {
+    /// `text` as a colour: an index 1–255, a name (`red` … `white`,
+    /// `ByLayer`, `ByBlock`) or `r,g,b`.
+    pub fn parse(text: &str) -> Option<Colour> {
+        let t = text.trim();
+        let names = ["red", "yellow", "green", "cyan", "blue", "magenta", "white"];
+        if let Some(k) = names.iter().position(|n| n.eq_ignore_ascii_case(t)) {
+            return Some(Colour::Index(k as u8 + 1));
+        }
+        if t.eq_ignore_ascii_case("bylayer") {
+            return Some(Colour::ByLayer);
+        }
+        if t.eq_ignore_ascii_case("byblock") {
+            return Some(Colour::ByBlock);
+        }
+        let parts: Vec<&str> = t.split(',').map(str::trim).collect();
+        match parts.as_slice() {
+            [n] => n.parse::<u8>().ok().filter(|n| *n >= 1).map(Colour::Index),
+            [r, g, b] => Some(Colour::Rgb(
+                r.parse().ok()?,
+                g.parse().ok()?,
+                b.parse().ok()?,
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// How a code is drawn: the optional columns of its row. The default (all
+/// empty) draws as before: ByLayer, no symbol.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    /// Linetype name; empty is ByLayer.
+    pub linetype: String,
+    /// Linetype scale; `None` leaves the entity's own (1).
+    pub ltscale: Option<f64>,
+    /// `None` leaves the colour ByLayer.
+    pub colour: Option<Colour>,
+    /// Block name of the point symbol; empty is none.
+    pub symbol: String,
+    /// Symbol size on paper, in millimetres.
+    pub symbol_size: f64,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style {
+            linetype: String::new(),
+            ltscale: None,
+            colour: None,
+            symbol: String::new(),
+            symbol_size: SYMBOL_SIZE_MM,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodeDef {
     pub code: String,
@@ -115,6 +207,7 @@ pub struct CodeDef {
     pub layer: String,
     pub rule: Rule,
     pub description: String,
+    pub style: Style,
 }
 
 /// A code table read from its CSV file.
@@ -124,6 +217,9 @@ pub struct CodeTable {
     /// Control words (upper case) and their actions.
     pub controls: Vec<(String, Control)>,
     pub unknown_layer: String,
+    /// The library drawing of the `library` row, as written (relative to
+    /// the table file unless absolute).
+    pub library: Option<String>,
 }
 
 impl Default for CodeTable {
@@ -132,7 +228,47 @@ impl Default for CodeTable {
             codes: Vec::new(),
             controls: Vec::new(),
             unknown_layer: UNKNOWN_LAYER.to_string(),
+            library: None,
         }
+    }
+}
+
+/// The columns of a table without a header row, in order.
+const COLUMNS: [&str; 10] = [
+    "code",
+    "type",
+    "layer",
+    "rule",
+    "description",
+    "linetype",
+    "ltscale",
+    "colour",
+    "symbol",
+    "symbol_size",
+];
+
+/// A header field as one of [`COLUMNS`] (`color`, `symbol size`, … read
+/// the same).
+fn column_name(field: &str) -> String {
+    let name = field.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+    match name.as_str() {
+        "color" => "colour".to_string(),
+        "linetype_scale" | "lt_scale" => "ltscale".to_string(),
+        "symbolsize" | "size" => "symbol_size".to_string(),
+        _ => name,
+    }
+}
+
+/// A positive number, or `None` for an empty field; an error otherwise.
+fn positive(field: &str, what: &str, at: usize) -> Result<Option<f64>, String> {
+    if field.is_empty() {
+        return Ok(None);
+    }
+    match field.parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(Some(v)),
+        _ => Err(format!(
+            "line {at}: {what} \"{field}\" is not a positive number"
+        )),
     }
 }
 
@@ -164,20 +300,47 @@ impl CodeTable {
     /// error names the line (counted from 1) and what is wrong with it.
     pub fn parse(text: &str) -> Result<CodeTable, String> {
         let mut table = CodeTable::default();
+        let mut columns: Vec<String> = COLUMNS.iter().map(|c| c.to_string()).collect();
         for (n, line) in text.lines().enumerate() {
             let line = line.trim_start_matches('\u{feff}').trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             let f = csv_fields(line);
-            let get = |k: usize| f.get(k).map(String::as_str).unwrap_or("");
-            let (code, kind, layer, rule, description) =
-                (get(0), get(1).to_ascii_lowercase(), get(2), get(3), get(4));
-            if code.eq_ignore_ascii_case("code") && kind == "type" {
+            if f.len() > 1 && f[0].eq_ignore_ascii_case("code") && f[1].eq_ignore_ascii_case("type")
+            {
+                columns = f.iter().map(|c| column_name(c)).collect();
+                // A short header leaves the first five columns where they always were.
+                for name in &COLUMNS[columns.len().min(5)..5] {
+                    columns.push(name.to_string());
+                }
                 continue;
             }
+            let get = |name: &str| {
+                columns
+                    .iter()
+                    .position(|c| c == name)
+                    .and_then(|k| f.get(k))
+                    .map(String::as_str)
+                    .unwrap_or("")
+            };
+            let (code, kind, layer, rule, description) = (
+                get("code"),
+                get("type").to_ascii_lowercase(),
+                get("layer"),
+                get("rule"),
+                get("description"),
+            );
             let at = n + 1;
             match kind.as_str() {
+                "library" => {
+                    if description.is_empty() {
+                        return Err(format!(
+                            "line {at}: the library row needs a drawing in the description column"
+                        ));
+                    }
+                    table.library = Some(description.to_string());
+                }
                 "unknown" => {
                     if layer.is_empty() {
                         return Err(format!("line {at}: the unknown row needs a layer"));
@@ -224,11 +387,24 @@ impl CodeTable {
                         },
                         rule,
                         description: description.to_string(),
+                        style: Style {
+                            linetype: get("linetype").to_string(),
+                            ltscale: positive(get("ltscale"), "linetype scale", at)?,
+                            colour: match get("colour") {
+                                "" => None,
+                                c => Some(Colour::parse(c).ok_or_else(|| {
+                                    format!("line {at}: unknown colour \"{c}\"")
+                                })?),
+                            },
+                            symbol: get("symbol").to_string(),
+                            symbol_size: positive(get("symbol_size"), "symbol size", at)?
+                                .unwrap_or(SYMBOL_SIZE_MM),
+                        },
                     });
                 }
                 other => {
                     return Err(format!(
-                        "line {at}: unknown type \"{other}\" (point, line, control or unknown)"
+                        "line {at}: unknown type \"{other}\" (point, line, control, unknown or library)"
                     ))
                 }
             }
@@ -337,6 +513,8 @@ pub struct Line {
     pub note: String,
     /// The shots' comments, each once.
     pub comments: Vec<String>,
+    /// How the code draws (empty for a code not in the table).
+    pub style: Style,
 }
 
 /// A shot that stays a point: a point code, or a line code with one shot.
@@ -345,6 +523,8 @@ pub struct PointResult {
     pub number: u32,
     pub code: String,
     pub layer: String,
+    /// How the code draws: its symbol (empty for a code not in the table).
+    pub style: Style,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -367,6 +547,7 @@ struct Group {
     code: String,
     layer: String,
     rule: Rule,
+    style: Style,
     shots: Vec<(u32, [f64; 3], Vec<(Control, Option<f64>)>)>,
     comments: Vec<String>,
 }
@@ -396,11 +577,18 @@ pub fn process(shots: &[Shot], table: &CodeTable) -> Linework {
                 number: s.number,
                 code: String::new(),
                 layer: table.unknown_layer.clone(),
+                style: Style::default(),
             });
             continue;
         }
-        let (name, layer, kind, rule) = match table.split(&d.code) {
-            Some((def, _)) => (def.code.clone(), def.layer.clone(), def.kind, def.rule),
+        let (name, layer, kind, rule, style) = match table.split(&d.code) {
+            Some((def, _)) => (
+                def.code.clone(),
+                def.layer.clone(),
+                def.kind,
+                def.rule,
+                def.style.clone(),
+            ),
             None => {
                 out.warnings.push(Warning {
                     point: s.number,
@@ -424,6 +612,7 @@ pub fn process(shots: &[Shot], table: &CodeTable) -> Linework {
                     table.unknown_layer.clone(),
                     Kind::Line,
                     Rule::Open,
+                    Style::default(),
                 )
             }
         };
@@ -432,6 +621,7 @@ pub fn process(shots: &[Shot], table: &CodeTable) -> Linework {
                 number: s.number,
                 code: d.code.clone(),
                 layer,
+                style,
             });
             continue;
         }
@@ -442,6 +632,7 @@ pub fn process(shots: &[Shot], table: &CodeTable) -> Linework {
                 code: key,
                 layer,
                 rule,
+                style,
                 shots: Vec::new(),
                 comments: Vec::new(),
             });
@@ -891,6 +1082,7 @@ fn finish(g: &Group, piece: Piece, out: &mut Linework) {
         closed: g.rule == Rule::Closed,
         note: String::new(),
         comments: g.comments.clone(),
+        style: g.style.clone(),
     };
     let warn = |out: &mut Linework, message: String| {
         out.warnings.push(Warning {
@@ -908,6 +1100,7 @@ fn finish(g: &Group, piece: Piece, out: &mut Linework) {
             number: first,
             code: g.code.clone(),
             layer: g.layer.clone(),
+            style: g.style.clone(),
         });
         return;
     } else if g.rule == Rule::Closed {
@@ -971,7 +1164,10 @@ pub fn densify(vertices: &[Vertex], closed: bool, step_deg: f64) -> Vec<[f64; 3]
         let (cx, cy) = (mx + nx * h, my + ny * h);
         let r = (p[0] - cx).hypot(p[1] - cy);
         let a0 = (p[1] - cy).atan2(p[0] - cx);
-        let steps = ((sweep.abs().to_degrees() / step_deg).ceil() as usize).max(2);
+        // A quarter circle can come out a hair over 90° (tan and atan round
+        // differently in each C math library), and ceil would then add a
+        // chord on one platform only.
+        let steps = ((sweep.abs().to_degrees() / step_deg - 1e-9).ceil() as usize).max(2);
         for s in 1..steps {
             let f = s as f64 / steps as f64;
             let a = a0 + sweep * f;
@@ -1194,7 +1390,8 @@ RECT,control,,rectangle,
                 kind: Kind::Line,
                 layer: "ROAD-EDGE".into(),
                 rule: Rule::Open,
-                description: "Edge of pavement".into()
+                description: "Edge of pavement".into(),
+                style: Style::default(),
             }
         );
         assert_eq!(t.codes[2].rule, Rule::Closed);
@@ -1283,7 +1480,8 @@ RECT,control,,rectangle,
             vec![PointResult {
                 number: 4,
                 code: "TREE".into(),
-                layer: "VEGETATION".into()
+                layer: "VEGETATION".into(),
+                style: Style::default()
             }]
         );
         assert!(w.warnings.is_empty());
@@ -1321,7 +1519,8 @@ RECT,control,,rectangle,
             vec![PointResult {
                 number: 3,
                 code: String::new(),
-                layer: "NOT-IN-TABLE".into()
+                layer: "NOT-IN-TABLE".into(),
+                style: Style::default()
             }]
         );
         let listed: Vec<u32> = w.warnings.iter().map(|w| w.point).collect();
@@ -1338,7 +1537,8 @@ RECT,control,,rectangle,
             vec![PointResult {
                 number: 7,
                 code: "TK03".into(),
-                layer: "KERB".into()
+                layer: "KERB".into(),
+                style: Style::default()
             }]
         );
         assert_eq!(w.warnings[0].point, 7);
@@ -1523,6 +1723,20 @@ RECT,control,,rectangle,
         let w = process(&shots, &table());
         assert_eq!(w.lines[0].vertices.len(), 3);
         assert_eq!(w.warnings[0].point, 1);
+    }
+
+    #[test]
+    fn a_sweep_a_hair_over_whole_chords_adds_no_chord() {
+        // 90° plus rounding noise must give the same 18 chords as 90°.
+        let bulge = ((90.0_f64 + 1e-12).to_radians() / 4.0).tan();
+        let v = [
+            Vertex {
+                at: [5.0, 0.0, 0.0],
+                bulge,
+            },
+            straight([0.0, 5.0, 0.0]),
+        ];
+        assert_eq!(densify(&v, false, ARC_STEP_DEG).len(), 2 + 17);
     }
 
     #[test]
@@ -1800,6 +2014,7 @@ RECT,control,,rectangle,
                 closed: true,
                 note: String::new(),
                 comments: Vec::new(),
+                style: Style::default(),
             };
             assert_eq!(
                 figure(&line),
@@ -1818,6 +2033,111 @@ RECT,control,,rectangle,
         assert_eq!(unique_name("ep", &mut taken), "ep (3)");
         assert_eq!(unique_name("PIT", &mut taken), "PIT");
         assert_eq!(unique_name("PIT", &mut taken), "PIT (2)");
+    }
+
+    #[test]
+    fn a_table_without_the_drawing_columns_reads_as_before() {
+        let t = table();
+        assert!(t.codes.iter().all(|c| c.style == Style::default()));
+        assert_eq!(t.library, None);
+        // A header of five columns ignores whatever follows a row's description.
+        let old =
+            CodeTable::parse("code,type,layer,rule,description\nFL,line,FENCE,,Fence,DASHED,x\n")
+                .unwrap();
+        assert_eq!(old.codes[0].style, Style::default());
+        let shots = [
+            shot(1, 0.0, 0.0, 0.0, "EP1"),
+            shot(2, 1.0, 0.0, 0.0, "EP1"),
+            shot(3, 5.0, 5.0, 0.0, "TREE"),
+        ];
+        let w = process(&shots, &t);
+        assert_eq!(w.lines[0].style, Style::default());
+        assert_eq!(w.points[0].style, Style::default());
+    }
+
+    #[test]
+    fn drawing_columns_style_lines_and_points() {
+        let t = CodeTable::parse(
+            "\
+code,type,layer,rule,description,linetype,ltscale,colour,symbol,symbol_size
+FL,line,FENCE,open,Fence,FENCE-TEXT,0.5,\"255,128,0\",,
+WM,line,WATER,,Water main,DASHED,,blue,,
+VALVE,point,WATER,,Valve,,,,VALVE,2.5
+TREE,point,VEG,,Tree,,,3,TREE,
+,library,,,lib/symbols.dxf
+",
+        )
+        .unwrap();
+        assert_eq!(t.library.as_deref(), Some("lib/symbols.dxf"));
+        let fl = &t.codes[0].style;
+        assert_eq!(fl.linetype, "FENCE-TEXT");
+        assert_eq!(fl.ltscale, Some(0.5));
+        assert_eq!(fl.colour, Some(Colour::Rgb(255, 128, 0)));
+        assert_eq!(fl.symbol, "");
+        assert_eq!(t.codes[1].style.colour, Some(Colour::Index(5)));
+        assert_eq!(
+            t.codes[1].style.ltscale, None,
+            "empty keeps the entity's own"
+        );
+        assert_eq!(t.codes[2].style.symbol, "VALVE");
+        assert_eq!(t.codes[2].style.symbol_size, 2.5);
+        assert_eq!(t.codes[3].style.colour, Some(Colour::Index(3)));
+        assert_eq!(
+            t.codes[3].style.symbol_size, SYMBOL_SIZE_MM,
+            "2 mm when empty"
+        );
+        let shots = [
+            shot(1, 0.0, 0.0, 0.0, "FL1"),
+            shot(2, 1.0, 0.0, 0.0, "FL1"),
+            shot(3, 5.0, 5.0, 0.0, "VALVE"),
+            shot(4, 6.0, 5.0, 0.0, "WM1"),
+        ];
+        let w = process(&shots, &t);
+        assert_eq!(w.lines[0].style, *fl);
+        assert_eq!(w.points.len(), 2);
+        assert_eq!(w.points[0].style.symbol, "VALVE");
+        assert_eq!(
+            w.points[1].style.linetype, "DASHED",
+            "a line code's lone shot keeps its code's style"
+        );
+        // Columns in another order, found by the header.
+        let t = CodeTable::parse("type,code,symbol,layer\npoint,PIT,PIT-SYM,DRAIN\n");
+        assert!(t.is_err(), "a header must start with code,type");
+        let t = CodeTable::parse(
+            "code,type,symbol size,symbol,layer,Color\nPIT,point,4,PIT-SYM,DRAIN,red\n",
+        )
+        .unwrap();
+        assert_eq!(t.codes[0].layer, "DRAIN");
+        assert_eq!(t.codes[0].style.symbol, "PIT-SYM");
+        assert_eq!(t.codes[0].style.symbol_size, 4.0);
+        assert_eq!(t.codes[0].style.colour, Some(Colour::Index(1)));
+        // Without a header the new columns follow the old ones.
+        let t = CodeTable::parse("VALVE,point,WATER,,Valve,,,ByBlock,VALVE,3").unwrap();
+        assert_eq!(t.codes[0].style.colour, Some(Colour::ByBlock));
+        assert_eq!(t.codes[0].style.symbol_size, 3.0);
+    }
+
+    #[test]
+    fn bad_drawing_values_name_their_line() {
+        let head = "code,type,layer,rule,description,linetype,ltscale,colour,symbol,symbol_size\n";
+        for (row, what) in [
+            ("FL,line,F,,,DASHED,-1,,,", "linetype scale \"-1\""),
+            ("FL,line,F,,,DASHED,wide,,,", "linetype scale \"wide\""),
+            ("FL,line,F,,,,,purple,,", "unknown colour \"purple\""),
+            ("FL,line,F,,,,,0,,", "unknown colour \"0\""),
+            ("FL,line,F,,,,,256,,", "unknown colour \"256\""),
+            ("FL,line,F,,,,,\"1,2\",,", "unknown colour \"1,2\""),
+            ("V,point,W,,,,,,V,0", "symbol size \"0\""),
+            (",library,,,", "library row needs a drawing"),
+        ] {
+            let e = CodeTable::parse(&format!("{head}{row}\n")).unwrap_err();
+            assert!(e.starts_with("line 2:") && e.contains(what), "{row}: {e}");
+        }
+        assert_eq!(Colour::parse(" 7 "), Some(Colour::Index(7)));
+        assert_eq!(Colour::parse("White"), Some(Colour::Index(7)));
+        assert_eq!(Colour::parse("bylayer"), Some(Colour::ByLayer));
+        assert_eq!(Colour::parse("0, 0 ,255"), Some(Colour::Rgb(0, 0, 255)));
+        assert_eq!(Colour::parse("0,0,256"), None);
     }
 
     #[test]

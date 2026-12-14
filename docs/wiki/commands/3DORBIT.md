@@ -13,3 +13,4 @@ ribbon: View tab › Navigate panel
 - Starting another command also ends orbit mode.
 - Only the view changes; no objects are modified.
 - A paper-space sheet stays in top view; orbit has no effect on it.
+- While [`PLANLOCK`](PLANLOCK-System-Variable) locks the view to the drafting plane, `3DORBIT` asks first: **Allow once** or **Unlock**.

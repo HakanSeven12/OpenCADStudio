@@ -178,7 +178,7 @@ fn wipeout_respects_close_block_draw_order() {
                             start_param: 0.,
                             end_param: std::f64::consts::TAU,
                         }),
-                        _ => wire.points = vec![[x, -0.65, 0.5], [x, 0.65, 0.5]],
+                        _ => wire.points = vec![[x, -0.65, 0.5], [x, 0.65, 0.5]].into(),
                     }
                     wire
                 })
@@ -601,7 +601,7 @@ fn layout_page_stays_behind_what_the_sheet_holds_at_any_depth() {
         // A red line on the sheet, halfway down the depth range: behind the
         // page's plane, in front of the far plane.
         let mut line = WireModel::solid("1".to_string(), Vec::new(), [1.0, 0.0, 0.0, 1.0], false);
-        line.points = vec![[0.0, -0.65, 0.5], [0.0, 0.65, 0.5]];
+        line.points = vec![[0.0, -0.65, 0.5], [0.0, 0.65, 0.5]].into();
         let depths = rustc_hash::FxHashMap::default();
         let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &[line], &depths);
         // The line is one pixel wide and may share it with the page: some
@@ -1012,10 +1012,10 @@ fn a_highlight_shows_over_its_own_edge_but_not_over_one_in_front() {
             for wire in &mut highlights {
                 wire.selected = true;
                 if placed {
-                    wire.render_instance = Some(RenderInstance {
+                    wire.render_instance = Some(Box::new(RenderInstance {
                         source_id: next_source_id(),
                         translation: [0.; 3],
-                    });
+                    }));
                 }
             }
             pipeline.upload_selected_wires(

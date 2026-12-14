@@ -14,6 +14,8 @@ use crate::ui::message::Message;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::kit::{list_row, text_cell};
+use crate::ui::list_keys::ListView;
+use crate::ui::messages::ArrowKey;
 use crate::ui::style::kit_metrics as km;
 use iced::widget::{column, container, image, row, text, Space};
 use iced::{Element, Fill, Length, Padding};
@@ -37,6 +39,11 @@ pub struct FilesPalette {
     pub filter: String,
     /// The entry clicked last.
     pub selected: Option<PathBuf>,
+    /// A click in the list gave it Up and Down; a click in the drawing or
+    /// typing a command takes them back.
+    pub keys_active: bool,
+    /// Where the list is scrolled, as it last reported it.
+    pub list_view: Option<ListView>,
     /// Previews read so far (`None`: the drawing has none).
     pub thumbs: HashMap<PathBuf, Option<image::Handle>>,
 }
@@ -65,6 +72,13 @@ pub enum FilesMsg {
     Menu(PathBuf, FileAction),
     /// Previews read in the background.
     Thumbnails(Vec<(PathBuf, Option<image::Handle>)>),
+    /// The list scrolled.
+    ListScrolled(ListView),
+}
+
+/// The id of the list, to scroll it to the entry an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("files-palette-list")
 }
 
 /// What the context menu does with an entry.
@@ -118,6 +132,25 @@ impl FilesPalette {
         self.entries
             .iter()
             .filter(move |e| filter.is_empty() || e.name.to_lowercase().contains(&filter))
+    }
+
+    /// Up or Down after a click in the list: selects the entry above or
+    /// below among those shown, and stops at the first and the last. Gives
+    /// the entry, its row and the count of rows shown when it moved.
+    pub fn arrow(&mut self, direction: ArrowKey) -> Option<(PathBuf, usize, usize)> {
+        if !matches!(direction, ArrowKey::Up | ArrowKey::Down) {
+            return None;
+        }
+        let shown: Vec<&Path> = self.shown().map(|e| e.path.as_path()).collect();
+        let at = self
+            .selected
+            .as_deref()
+            .and_then(|s| shown.iter().position(|p| *p == s));
+        let to = crate::ui::list_keys::step(at, shown.len(), 1, direction)?;
+        let path = shown[to].to_path_buf();
+        let count = shown.len();
+        self.selected = Some(path.clone());
+        Some((path, to, count))
     }
 
     fn entry(&self, path: &Path) -> Option<&Entry> {
@@ -257,7 +290,9 @@ pub fn view<'a>(
     } else if rows.is_empty() {
         kit::empty_state(crate::tr!("files-palette", "empty"))
     } else {
-        kit::scroll_area(column(rows))
+        kit::scroll_area_with_id(column(rows), list_id(), |viewport| {
+            pm(FilesMsg::ListScrolled(ListView::from_viewport(viewport)))
+        })
     };
     let preview: Element<'a, Message> = match palette
         .selected
@@ -330,8 +365,13 @@ impl FilesPalette {
             }
             FilesMsg::Filter(filter) => self.filter = filter,
             FilesMsg::Thumbnails(read) => self.thumbs.extend(read),
+            FilesMsg::ListScrolled(view) => self.list_view = Some(view),
             other => return Some(other),
         }
         None
     }
 }
+
+#[cfg(test)]
+#[path = "files_palette_keys_tests.rs"]
+mod files_palette_keys_tests;

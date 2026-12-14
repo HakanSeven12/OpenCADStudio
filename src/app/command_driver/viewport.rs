@@ -672,10 +672,12 @@ impl OpenCADStudio {
         let handles: Vec<Handle> = handles
             .into_iter()
             .filter(|handle| {
+                // The sheet viewport is told by the layout's stored order, not
+                // by its number: some drawings number it 2.
                 matches!(
                     self.tabs[i].scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(viewport)) if viewport.id > 1
-                )
+                    Some(document::EntityType::Viewport(_))
+                ) && !self.tabs[i].scene.is_sheet_viewport_handle(*handle)
             })
             .collect();
         if handles.is_empty() {

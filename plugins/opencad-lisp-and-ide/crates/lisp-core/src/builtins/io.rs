@@ -59,10 +59,9 @@ pub fn get_env_var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// Decode `.lsp` source bytes as UTF-8 (stripping an optional UTF-8 BOM), falling back to Windows-1252.
-pub fn decode_lsp_bytes(bytes: &[u8]) -> String {
+fn decode_cp1252_or_utf8(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes) {
-        return s.strip_prefix('\u{FEFF}').unwrap_or(s).to_string();
+        return s.to_string();
     }
     // 0x80..=0x9F in Windows-1252; the five undefined slots map to the C1 control of the same value.
     const CP1252_HIGH: [char; 32] = [
@@ -78,6 +77,54 @@ pub fn decode_lsp_bytes(bytes: &[u8]) -> String {
             _ => b as char,
         })
         .collect()
+}
+
+/// Decode `.lsp` source bytes as UTF-8 (stripping an optional UTF-8 BOM), falling back to Windows-1252.
+pub fn decode_lsp_bytes(bytes: &[u8]) -> String {
+    let s = decode_cp1252_or_utf8(bytes);
+    s.strip_prefix('\u{FEFF}').unwrap_or(&s).to_string()
+}
+
+fn read_line_raw(reader: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut buf = Vec::new();
+    let n = reader.read_until(b'\n', &mut buf)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.last() == Some(&b'\n') {
+        buf.pop();
+        if buf.last() == Some(&b'\r') {
+            buf.pop();
+        }
+    }
+    Ok(Some(decode_cp1252_or_utf8(&buf)))
+}
+
+fn write_to_dest(file_arg: Option<&Value>, text: &str, bytes_when_file: &[u8], op: &str) -> Result<(), LispError> {
+    match file_arg {
+        None | Some(Value::Nil) => {
+            crate::write_output(text);
+            Ok(())
+        }
+        Some(Value::File(fh)) => {
+            let fd = fh.id();
+            with_file_table(|table| {
+                if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
+                    file.write_all(bytes_when_file)
+                        .map_err(|e| LispError::Io(format!("{op} error: {e}")))?;
+                    file.flush()
+                        .map_err(|e| LispError::Io(format!("{op} flush error: {e}")))?;
+                    Ok(())
+                } else {
+                    Err(LispError::Io(format!("Invalid file descriptor for writing: {fd}")))
+                }
+            })
+        }
+        Some(other) => Err(LispError::TypeError {
+            expected: "file descriptor or nil",
+            actual: other.to_string(),
+        }),
+    }
 }
 
 thread_local! {
@@ -101,34 +148,11 @@ pub fn register(env: &mut Env) {
             return Err(LispError::WrongArgCount { expected: "1 or 2", actual: args.len() });
         }
         let val = &args[0];
-
-        if args.len() == 2 {
-            // Write to file descriptor (PRINC)
-            if let Value::File(ref fh) = args[1] {
-                let fd = fh.id();
-                with_file_table(|table| {
-                    if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                        let text = match val {
-                            Value::Str(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        file.write_all(text_mode(&text).as_bytes())
-                            .map_err(|e| LispError::Io(format!("princ write error: {e}")))?;
-                        file.flush()
-                            .map_err(|e| LispError::Io(format!("princ flush error: {e}")))?;
-                        Ok(val.clone())
-                    } else {
-                        Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
-                    }
-                })?;
-                return Ok(val.clone());
-            }
-        }
-
-        match val {
-            Value::Str(s) => crate::write_output(s),
-            other => crate::write_output(&other.to_string()),
-        }
+        let text = match val {
+            Value::Str(s) => s.clone(),
+            other => other.to_string(),
+        };
+        write_to_dest(args.get(1), &text, text_mode(&text).as_bytes(), "princ")?;
         Ok(val.clone())
     });
 
@@ -140,28 +164,8 @@ pub fn register(env: &mut Env) {
             return Err(LispError::WrongArgCount { expected: "1 or 2", actual: args.len() });
         }
         let val = &args[0];
-
-        if args.len() == 2 {
-            // Write to file descriptor (PRIN1)
-            if let Value::File(ref fh) = args[1] {
-                let fd = fh.id();
-                with_file_table(|table| {
-                    if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                        let text = val.to_string();
-                        file.write_all(text_mode(&text).as_bytes())
-                            .map_err(|e| LispError::Io(format!("prin1 write error: {e}")))?;
-                        file.flush()
-                            .map_err(|e| LispError::Io(format!("prin1 flush error: {e}")))?;
-                        Ok(val.clone())
-                    } else {
-                        Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
-                    }
-                })?;
-                return Ok(val.clone());
-            }
-        }
-
-        crate::write_output(&val.to_string());
+        let text = val.to_string();
+        write_to_dest(args.get(1), &text, text_mode(&text).as_bytes(), "prin1")?;
         Ok(val.clone())
     });
 
@@ -175,21 +179,7 @@ pub fn register(env: &mut Env) {
         }
         let val = &args[0];
         let text = format!("\n{} ", val);
-        if let Some(Value::File(ref fh)) = args.get(1) {
-            let fd = fh.id();
-            return with_file_table(|table| {
-                if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                    file.write_all(text_mode(&text).as_bytes())
-                        .map_err(|e| LispError::Io(format!("print write error: {e}")))?;
-                    file.flush()
-                        .map_err(|e| LispError::Io(format!("print flush error: {e}")))?;
-                    Ok(val.clone())
-                } else {
-                    Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
-                }
-            });
-        }
-        crate::write_output(&text);
+        write_to_dest(args.get(1), &text, text_mode(&text).as_bytes(), "print")?;
         Ok(val.clone())
     });
 
@@ -267,18 +257,10 @@ pub fn register(env: &mut Env) {
                     let fd = fh.id();
                     with_file_table(|table| {
                         if let Some(FileStream::Reader(reader)) = table.get_mut(&fd) {
-                            let mut bytes = Vec::new();
-                            match reader.read_until(b'\n', &mut bytes) {
-                                Ok(0) => Ok(Value::Nil), // EOF
-                                Ok(_) => {
-                                    // A line that is not UTF-8 reads as Windows-1252, as `load` reads source.
-                                    let line = String::from_utf8(bytes)
-                                        .unwrap_or_else(|e| decode_lsp_bytes(e.as_bytes()));
-                                    // Strip trailing CRLF
-                                    let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-                                    Ok(Value::Str(trimmed.to_string()))
-                                }
-                                Err(e) => Err(LispError::Io(format!("read-line error: {}", e))),
+                            match read_line_raw(reader) {
+                                Ok(Some(s)) => Ok(Value::Str(s)),
+                                Ok(None) => Ok(Value::Nil),
+                                Err(e) => Err(LispError::Io(format!("read-line error: {e}"))),
                             }
                         } else {
                             Err(LispError::Io(format!("Invalid file descriptor for reading: {}", fd)))
@@ -286,28 +268,16 @@ pub fn register(env: &mut Env) {
                     })
                 }
                 Value::Nil => {
-                    // Read from stdin
-                    let mut line = String::new();
                     let stdin = io::stdin();
-                    if stdin.lock().read_line(&mut line).unwrap_or(0) == 0 {
-                        Ok(Value::Nil)
-                    } else {
-                        let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-                        Ok(Value::Str(trimmed.to_string()))
-                    }
+                    let mut lock = stdin.lock();
+                    Ok(read_line_raw(&mut lock).ok().flatten().map(Value::Str).unwrap_or(Value::Nil))
                 }
                 other => Err(LispError::TypeError { expected: "file descriptor or nil", actual: other.to_string() }),
             }
         } else {
-            // Read from stdin
-            let mut line = String::new();
             let stdin = io::stdin();
-            if stdin.lock().read_line(&mut line).unwrap_or(0) == 0 {
-                Ok(Value::Nil)
-            } else {
-                let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-                Ok(Value::Str(trimmed.to_string()))
-            }
+            let mut lock = stdin.lock();
+            Ok(read_line_raw(&mut lock).ok().flatten().map(Value::Str).unwrap_or(Value::Nil))
         }
     });
 
@@ -319,28 +289,14 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s.clone(),
             other => other.to_string(),
         };
-
-        if args.len() == 2 {
-            match &args[1] {
-                Value::File(fh) => {
-                    let fd = fh.id();
-                    with_file_table(|table| {
-                        if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                            file.write_all(text_mode(&format!("{}\n", text)).as_bytes())
-                                .map_err(|e| LispError::Io(format!("write-line error: {}", e)))?;
-                            file.flush().map_err(|e| LispError::Io(format!("flush error: {}", e)))?;
-                            Ok(Value::Str(text.clone()))
-                        } else {
-                            Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
-                        }
-                    })
-                }
-                other => Err(LispError::TypeError { expected: "file descriptor", actual: other.to_string() }),
-            }
-        } else {
-            crate::write_output(&format!("{}\n", text));
-            Ok(Value::Str(text))
-        }
+        let stdout_line = format!("{}\n", text);
+        write_to_dest(
+            args.get(1),
+            &stdout_line,
+            text_mode(&stdout_line).as_bytes(),
+            "write-line",
+        )?;
+        Ok(Value::Str(text))
     });
 
     env.def_subr("FINDFILE", |args, _| {
@@ -445,33 +401,27 @@ pub fn register(env: &mut Env) {
         if args.is_empty() || args.len() > 2 {
             return Err(LispError::WrongArgCount { expected: "1 or 2 (char-code [file-descriptor])", actual: args.len() });
         }
-        let code = match &args[0] {
-            Value::Int(n) => *n as u8,
+        let raw_code = match &args[0] {
+            Value::Int(n) => *n,
             other => return Err(LispError::TypeError { expected: "integer char code", actual: other.to_string() }),
         };
-
-        if args.len() == 2 {
-            match &args[1] {
-                Value::File(fh) => {
-                    let fd = fh.id();
-                    with_file_table(|table| {
-                        if let Some(FileStream::Writer(file)) = table.get_mut(&fd) {
-                            let bytes: &[u8] = if code == b'\n' && cfg!(windows) { b"\r\n" } else { &[code] };
-                            file.write_all(bytes).map_err(|e| LispError::Io(format!("write-char error: {}", e)))?;
-                            file.flush().map_err(|e| LispError::Io(format!("flush error: {}", e)))?;
-                            Ok(Value::Int(code as i64))
-                        } else {
-                            Err(LispError::Io(format!("Invalid file descriptor for writing: {}", fd)))
-                        }
-                    })
-                }
-                other => Err(LispError::TypeError { expected: "file descriptor", actual: other.to_string() }),
-            }
-        } else {
-            let c_str = (code as char).to_string();
-            crate::write_output(&c_str);
-            Ok(Value::Int(code as i64))
+        if raw_code == 0 {
+            write_to_dest(args.get(1), "", &[], "write-char")?;
+            return Ok(Value::Int(0));
         }
+        let ch = u32::try_from(raw_code)
+            .ok()
+            .and_then(char::from_u32)
+            .ok_or_else(|| LispError::Eval(format!("bad argument value: character code {raw_code}")))?;
+        let mut utf8_buf = [0u8; 4];
+        let s = ch.encode_utf8(&mut utf8_buf);
+        let file_bytes: &[u8] = if ch == '\n' && cfg!(windows) {
+            b"\r\n"
+        } else {
+            s.as_bytes()
+        };
+        write_to_dest(args.get(1), s, file_bytes, "write-char")?;
+        Ok(Value::Int(raw_code))
     });
 
     // setcfg / getcfg: values under "AppData/..." kept for the session. Other sections are not

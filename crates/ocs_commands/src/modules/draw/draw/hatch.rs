@@ -342,7 +342,12 @@ pub fn fill_pattern(
     match fill {
         HatchFill::Solid => ("SOLID".into(), HatchPattern::Solid),
         HatchFill::Pattern(name) => crate::scene::model::hatch_patterns::find(name)
-            .map(|entry| (entry.name.clone(), entry.gpu.clone()))
+            .map(|entry| {
+                (
+                    entry.name.clone(),
+                    crate::scene::model::hatch_patterns::drawing_pattern(entry),
+                )
+            })
             .unwrap_or_else(|| ("SOLID".into(), HatchPattern::Solid)),
         HatchFill::User { spacing, double } => {
             let family = |angle_deg: f32| PatFamily {
@@ -1417,7 +1422,7 @@ impl CadCommand for HatchCommand {
                 HatchStep::Width => crate::tr!(
                     "hatch-cmd",
                     "width",
-                    width = format!("{:.4}", self.prefs.width)
+                    width = crate::entities::prompt_values::length(self.prefs.width)
                 ),
                 HatchStep::Length => crate::tr!("hatch-cmd", "length"),
                 HatchStep::Main => match self.mode {
@@ -2919,3 +2924,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "hatch_prompt_units_tests.rs"]
+mod hatch_prompt_units_tests;

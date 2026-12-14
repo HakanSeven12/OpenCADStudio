@@ -1,5 +1,13 @@
 use super::*;
 
+#[cfg(any(test, feature = "test-hooks"))]
+thread_local! {
+    /// How many times this thread went through a list of objects to leave
+    /// the layouts' sheet viewports out (`without_sheet_viewports`).
+    pub static SHEET_FILTER_PASSES: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
 impl Scene {
     pub fn layout_sheet_viewport_handle(
         document: &document::Document,
@@ -42,6 +50,8 @@ impl Scene {
     /// The handles an edit command may act on: layout sheet viewports are
     /// not user-editable. Model space has no sheet viewport.
     pub fn without_sheet_viewports(&self, handles: &[Handle]) -> Vec<Handle> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        SHEET_FILTER_PASSES.with(|count| count.set(count.get() + 1));
         let any_viewport = handles.iter().any(|handle| {
             matches!(
                 self.session.document.get_entity(*handle),

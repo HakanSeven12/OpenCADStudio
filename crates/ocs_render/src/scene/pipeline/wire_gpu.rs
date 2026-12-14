@@ -1089,6 +1089,18 @@ pub fn emit_wire_native(
     color: [f32; 4],
     draw_depth: f32,
 ) -> (Vec<WireInstance>, WireConst) {
+    let mut instances = Vec::with_capacity(wire.points.len().saturating_sub(1));
+    let constants = append_wire_native(&mut instances, wire, wire_id, color, draw_depth);
+    (instances, constants)
+}
+
+fn append_wire_native(
+    instances: &mut Vec<WireInstance>,
+    wire: &WireModel,
+    wire_id: u32,
+    color: [f32; 4],
+    draw_depth: f32,
+) -> WireConst {
     let n = wire.points.len();
     let seg_count = n.saturating_sub(1);
     let has_pattern = wire.pattern_length > 1e-6 && seg_count > 0;
@@ -1129,7 +1141,7 @@ pub fn emit_wire_native(
         marker_normal_scale,
     };
     if seg_count == 0 {
-        return (Vec::new(), cst);
+        return cst;
     }
     let low = |i: usize| -> [f32; 3] { wire.points_low.get(i).unwrap_or([0.0; 3]) };
     let snorm = |v: f32| -> i16 { (v.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16 };
@@ -1143,7 +1155,6 @@ pub fn emit_wire_native(
     };
     // A constant-width band reuses the slot for its joint miters.
     let miters = band_miters(wire, marker_normal_scale);
-    let mut instances: Vec<WireInstance> = Vec::with_capacity(seg_count);
     for i in 0..seg_count {
         let a = wire.points[i];
         let b = wire.points[i + 1];
@@ -1173,7 +1184,7 @@ pub fn emit_wire_native(
             },
         });
     }
-    (instances, cst)
+    cst
 }
 
 /// Fast ASCII decimal parsing for handle IDs, avoiding standard library unicode/formatting overhead.
@@ -1259,38 +1270,73 @@ impl<'a> BlockRef<'a> {
 /// Push the block-instanced wires `wire` stands for: itself, or every copy a
 /// stub holds (stubs inside stubs included).
 pub fn push_block_refs<'a>(wire: &'a WireModel, out: &mut Vec<BlockRef<'a>>) {
+    visit_block_leaves(wire, |leaf| {
+        if leaf.wire.render_instance.is_some() {
+            out.push(leaf);
+        }
+    });
+}
+
+pub(super) fn visit_block_leaves<'a>(wire: &'a WireModel, mut visit: impl FnMut(BlockRef<'a>)) {
     fn walk<'a>(
-        wire: &'a WireModel,
-        delta: [f64; 3],
-        depth_delta: f32,
+        leaf: BlockRef<'a>,
         owner: &'a WireModel,
-        out: &mut Vec<BlockRef<'a>>,
+        visit: &mut impl FnMut(BlockRef<'a>),
     ) {
-        match &wire.stub {
-            Some(stub) => {
-                let delta = [
-                    delta[0] + stub.delta[0],
-                    delta[1] + stub.delta[1],
-                    delta[2] + stub.delta[2],
-                ];
-                for inner in stub.prototype.iter() {
-                    walk(inner, delta, depth_delta + stub.depth_delta, owner, out);
-                }
+        if let Some(stub) = &leaf.wire.stub {
+            let delta = std::array::from_fn(|i| leaf.delta[i] + stub.delta[i]);
+            for inner in stub.prototype.iter() {
+                walk(BlockRef {
+                    wire: inner,
+                    delta,
+                    depth_delta: leaf.depth_delta + stub.depth_delta,
+                    owner: Some(owner),
+                }, owner, visit);
             }
-            None if wire.render_instance.is_some() => out.push(BlockRef {
-                wire,
-                delta,
-                depth_delta,
-                owner: Some(owner),
-            }),
-            None => {}
+        } else {
+            visit(leaf);
         }
     }
-    if wire.stub.is_some() {
-        walk(wire, [0.0; 3], 0.0, wire, out);
-    } else if wire.render_instance.is_some() {
-        out.push(BlockRef::from(wire));
+    walk(BlockRef::from(wire), wire, &mut visit);
+}
+
+pub(super) fn push_stub_analytical_instances(
+    wire: &WireModel,
+    depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    circles: &mut Vec<super::circle_gpu::CircleInstance>,
+    ellipses: &mut Vec<super::ellipse_gpu::EllipseInstance>,
+) {
+    if wire.stub.is_none() {
+        return;
     }
+    visit_block_leaves(wire, |leaf| {
+        if !leaf.wire.display_visible {
+            return;
+        }
+        let [depth, _] = leaf.depth_parts(depth_map, 0.0);
+        let translate = |high: &mut [f32; 3], low: &mut [f32; 3]| {
+            for i in 0..3 {
+                let (hi, lo) = crate::display::text_vertex::split_ds(
+                    f64::from(high[i]) + f64::from(low[i]) + leaf.delta[i],
+                );
+                high[i] = hi;
+                low[i] = lo;
+            }
+        };
+        let start = circles.len();
+        if super::circle_gpu::extract_circle_instances_into(leaf.wire, depth, circles) {
+            for item in &mut circles[start..] {
+                translate(&mut item.center_high, &mut item.center_low);
+            }
+        } else {
+            let start = ellipses.len();
+            if super::ellipse_gpu::extract_ellipse_instances_into(leaf.wire, depth, ellipses) {
+                for item in &mut ellipses[start..] {
+                    translate(&mut item.center_high, &mut item.center_low);
+                }
+            }
+        }
+    });
 }
 
 pub fn wire_draw_depth(
@@ -1512,7 +1558,7 @@ impl BlockWireGpu {
             let Some(source) = group.first().map(|block| block.wire) else {
                 continue;
             };
-            let Some(base) = source.render_instance else {
+            let Some(base) = source.render_instance.as_deref().copied() else {
                 continue;
             };
             let color = color_override.unwrap_or(source.color);
@@ -2026,7 +2072,7 @@ fn block_key(block: &BlockRef<'_>, color_override: Option<[f32; 4]>) -> Option<(
     if color_override.is_none() && !(wire.display_visible && block.named().display_visible) {
         return None;
     }
-    let instance = wire.render_instance?;
+    let instance = wire.render_instance.as_deref().copied()?;
     if wire.points.len() < 2 {
         return None;
     }
@@ -2042,6 +2088,7 @@ fn block_key(block: &BlockRef<'_>, color_override: Option<[f32; 4]>) -> Option<(
 pub fn relative_points(wire: &WireModel) -> (Vec<[f32; 3]>, f32) {
     let translation = wire
         .render_instance
+        .as_deref()
         .map_or([0.0; 3], |instance| instance.translation);
     let split = wire.points_low.len() == wire.points.len();
     let mut magnitude = 0.0f32;
@@ -2099,7 +2146,7 @@ pub fn new_blocks(
         .iter()
         .filter_map(|block| {
             let (source_id, mesh_edge) = block_key(block, None)?;
-            let instance = block.wire.render_instance?;
+            let instance = block.wire.render_instance.as_deref().copied()?;
             let (points, magnitude) = relative_points(block.wire);
             Some(super::analytic_slots::NewBlock {
                 source_id,
@@ -2225,7 +2272,7 @@ fn block_instances(
     group
         .iter()
         .filter_map(|block| {
-            let instance = block.wire.render_instance?;
+            let instance = block.wire.render_instance.as_deref().copied()?;
             let delta = [
                 instance.translation[0] + block.delta[0] - base.translation[0],
                 instance.translation[1] + block.delta[1] - base.translation[1],
@@ -2436,24 +2483,28 @@ impl WireGpu {
                 .collect();
         };
         use crate::par::prelude::*;
-        let per: Vec<(Vec<WireInstance>, WireConst)> = wires
-            .par_iter()
+        const WIRES_PER_PACK: usize = 512;
+        let packs: Vec<_> = wires
+            .par_chunks(WIRES_PER_PACK)
             .enumerate()
-            .map(|(idx, &wire)| {
-                let depth = if mesh_edge {
-                    0.0
-                } else {
-                    wire_draw_depth(wire, depth_map)
-                };
-                emit_wire_native(wire, idx as u32, wire.color, depth)
+            .map(|(pack, wires)| {
+                let mut instances = Vec::with_capacity(wires.len());
+                let mut constants = Vec::with_capacity(wires.len());
+                for (index, &wire) in wires.iter().enumerate() {
+                    let depth = if mesh_edge { 0.0 } else { wire_draw_depth(wire, depth_map) };
+                    let wire_id = (pack * WIRES_PER_PACK + index) as u32;
+                    constants.push(append_wire_native(
+                        &mut instances, wire, wire_id, wire.color, depth,
+                    ));
+                }
+                (instances, constants)
             })
             .collect();
-        let mut instances: Vec<WireInstance> =
-            Vec::with_capacity(per.iter().map(|(items, _)| items.len()).sum());
-        let mut consts = Vec::with_capacity(per.len());
-        for (mut items, constant) in per {
-            instances.append(&mut items);
-            consts.push(constant);
+        let mut instances = Vec::with_capacity(packs.iter().map(|(items, _)| items.len()).sum());
+        let mut consts = Vec::with_capacity(wires.len());
+        for (items, constants) in packs {
+            instances.extend(items);
+            consts.extend(constants);
         }
         if instances.is_empty() {
             return Vec::new();

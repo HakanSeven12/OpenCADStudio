@@ -71,15 +71,102 @@ pub struct ShxFile {
     shapes: HashMap<u16, (String, Vec<u8>)>,
 }
 
-fn file_cache() -> &'static Mutex<HashMap<String, Option<Arc<ShxFile>>>> {
-    static C: OnceLock<Mutex<HashMap<String, Option<Arc<ShxFile>>>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+/// Two-generation cache: (current, previous). When the current generation
+/// fills, it rotates into previous (dropping the older one) instead of
+/// clearing outright, so a working set cycling just over the cap still hits
+/// in the previous generation (measured: clear-at-cap scored 0 hits and
+/// ~3x slower on a cap+1 cyclic working set). Retained entries are at most
+/// twice the per-generation cap; a miss re-reads/reparses deterministically.
+type TwoGenCache<K, V> = (HashMap<K, V>, HashMap<K, V>);
+
+fn two_gen<K, V>() -> TwoGenCache<K, V> {
+    (HashMap::new(), HashMap::new())
 }
 
-fn shape_cache() -> &'static Mutex<HashMap<(String, u16), Option<(ShapePolylines, f64)>>> {
-    static C: OnceLock<Mutex<HashMap<(String, u16), Option<(ShapePolylines, f64)>>>> =
+fn file_cache() -> &'static Mutex<TwoGenCache<String, Option<Arc<ShxFile>>>> {
+    static C: OnceLock<Mutex<TwoGenCache<String, Option<Arc<ShxFile>>>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(two_gen()))
+}
+
+fn shape_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<(ShapePolylines, f64)>>> {
+    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<(ShapePolylines, f64)>>>> =
         OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+    C.get_or_init(|| Mutex::new(two_gen()))
+}
+
+/// Per-generation entry caps for the SHX caches above. The file cache cap
+/// is 32 per generation so the two-generation retained bound (64 parsed
+/// fonts) matches the single-generation bound this replaced.
+const SHX_FILE_CACHE_MAX: usize = 32;
+const SHX_CACHE_MAX: usize = 8192;
+
+fn bounded_get<'a, K, Q, V>(cache: &'a TwoGenCache<K, V>, key: &Q) -> Option<&'a V>
+where
+    K: Eq + std::hash::Hash + std::borrow::Borrow<Q>,
+    Q: Eq + std::hash::Hash + ?Sized,
+{
+    cache.0.get(key).or_else(|| cache.1.get(key))
+}
+
+/// Insert into the current generation, rotating it into previous when it
+/// fills with a genuinely new key. Returns the evicted previous generation
+/// (empty when no rotation happened) so the caller can drop it **after**
+/// releasing the cache lock - freeing up to a generation of entries must
+/// not happen under the global cache mutex.
+fn insert_bounded<K: Eq + std::hash::Hash, V>(
+    cache: &mut TwoGenCache<K, V>,
+    key: K,
+    value: V,
+    max_entries: usize,
+) -> HashMap<K, V> {
+    let mut evicted = HashMap::new();
+    if !cache.0.contains_key(&key)
+        && !cache.1.contains_key(&key)
+        && cache.0.len() >= max_entries
+    {
+        evicted = std::mem::replace(&mut cache.1, std::mem::take(&mut cache.0));
+    }
+    cache.0.insert(key, value);
+    evicted
+}
+
+/// Borrowed `(path, code)` lookup key for the shape/glyph caches below, so a
+/// hit does not allocate the path `String` (per-glyph tessellation calls
+/// these on every character).
+trait ShxLookup {
+    fn as_pair(&self) -> (&str, u16);
+}
+
+impl ShxLookup for (String, u16) {
+    fn as_pair(&self) -> (&str, u16) {
+        (self.0.as_str(), self.1)
+    }
+}
+
+impl ShxLookup for (&str, u16) {
+    fn as_pair(&self) -> (&str, u16) {
+        *self
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn ShxLookup + 'a> for (String, u16) {
+    fn borrow(&self) -> &(dyn ShxLookup + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn ShxLookup + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_pair() == other.as_pair()
+    }
+}
+
+impl Eq for dyn ShxLookup + '_ {}
+
+impl std::hash::Hash for dyn ShxLookup + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_pair().hash(state);
+    }
 }
 
 /// Whether `path` is a file on disk. A file that was already read is known
@@ -88,7 +175,7 @@ fn shape_cache() -> &'static Mutex<HashMap<(String, u16), Option<(ShapePolylines
 pub fn file_on_disk(path: &str) -> bool {
     if file_cache()
         .lock()
-        .is_ok_and(|files| files.get(path).is_some_and(Option::is_some))
+        .is_ok_and(|files| bounded_get(&files, path).is_some_and(Option::is_some))
     {
         return true;
     }
@@ -147,14 +234,15 @@ thread_local! {
 
 pub fn load_file(path: &str) -> Option<Arc<ShxFile>> {
     if let Ok(c) = file_cache().lock() {
-        if let Some(hit) = c.get(path) {
+        if let Some(hit) = bounded_get(&c, path) {
             return hit.clone();
         }
     }
     let parsed = parse_file(path).map(Arc::new);
-    if let Ok(mut c) = file_cache().lock() {
-        c.insert(path.to_string(), parsed.clone());
-    }
+    let evicted = file_cache().lock().ok().map(|mut c| {
+        insert_bounded(&mut c, path.to_string(), parsed.clone(), SHX_FILE_CACHE_MAX)
+    });
+    drop(evicted);
     parsed
 }
 
@@ -418,16 +506,17 @@ pub fn shape_polylines(path: &str, shape_number: u16) -> Option<ShapePolylines> 
 
 /// Like [`shape_polylines`], plus the pen's final X — a font glyph's advance.
 pub fn shape_with_advance(path: &str, shape_number: u16) -> Option<(ShapePolylines, f64)> {
-    let key = (path.to_string(), shape_number);
+    let lookup: &dyn ShxLookup = &(path, shape_number);
     if let Ok(c) = shape_cache().lock() {
-        if let Some(hit) = c.get(&key) {
+        if let Some(hit) = bounded_get(&c, lookup) {
             return hit.clone();
         }
     }
     let built = build_shape(path, shape_number);
-    if let Ok(mut c) = shape_cache().lock() {
-        c.insert(key, built.clone());
-    }
+    let evicted = shape_cache().lock().ok().map(|mut c| {
+        insert_bounded(&mut c, (path.to_string(), shape_number), built.clone(), SHX_CACHE_MAX)
+    });
+    drop(evicted);
     built
 }
 
@@ -484,20 +573,19 @@ pub fn font_metrics(path: &str) -> Option<(f64, f64)> {
     Some((above, below))
 }
 
-fn glyph_cache(
-) -> &'static Mutex<HashMap<(String, u16), Option<Arc<crate::text::lff::Glyph>>>> {
-    static C: OnceLock<Mutex<HashMap<(String, u16), Option<Arc<crate::text::lff::Glyph>>>>> =
+fn glyph_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Arc<crate::text::lff::Glyph>>>> {
+    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<Arc<crate::text::lff::Glyph>>>>> =
         OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+    C.get_or_init(|| Mutex::new(two_gen()))
 }
 
 /// Look up character `code` as a font glyph, normalised so the font's
 /// `above` (cap height) maps to 9 units — the scale every stroke-font
 /// consumer in the text pipeline expects.
 pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>> {
-    let key = (path.to_string(), code);
+    let lookup: &dyn ShxLookup = &(path, code);
     if let Ok(c) = glyph_cache().lock() {
-        if let Some(hit) = c.get(&key) {
+        if let Some(hit) = bounded_get(&c, lookup) {
             return hit.clone();
         }
     }
@@ -520,9 +608,10 @@ pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>>
             fill_tris: Vec::new(),
         }))
     })();
-    if let Ok(mut c) = glyph_cache().lock() {
-        c.insert(key, built.clone());
-    }
+    let evicted = glyph_cache().lock().ok().map(|mut c| {
+        insert_bounded(&mut c, (path.to_string(), code), built.clone(), SHX_CACHE_MAX)
+    });
+    drop(evicted);
     built
 }
 
@@ -885,6 +974,33 @@ fn interpret(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn two_generation_cache_rotation_semantics() {
+        let mut cache: TwoGenCache<String, u64> = two_gen();
+        let total = |c: &TwoGenCache<String, u64>| c.0.len() + c.1.len();
+        insert_bounded(&mut cache, "a".to_string(), 1, 2);
+        insert_bounded(&mut cache, "b".to_string(), 2, 2);
+        assert_eq!(total(&cache), 2);
+        // New key rotates: {a, b} become previous and stay findable there.
+        let evicted = insert_bounded(&mut cache, "c".to_string(), 3, 2);
+        assert!(evicted.is_empty());
+        assert_eq!(bounded_get(&cache, "a"), Some(&1));
+        assert!(total(&cache) <= 4, "retained {} exceeds 2x cap", total(&cache));
+        // Re-inserting a previous-generation key does not rotate.
+        let before = (cache.0.len(), cache.1.len());
+        insert_bounded(&mut cache, "a".to_string(), 1, 2);
+        assert_eq!((cache.0.len(), cache.1.len()), (before.0 + 1, before.1));
+        // Next rotation evicts {a, b} (returned for dropping outside the
+        // lock); b - only in previous - is gone after exactly one rotation
+        // spent there, a survives via its re-insert into current.
+        let evicted = insert_bounded(&mut cache, "d".to_string(), 4, 2);
+        assert_eq!(evicted.len(), 2);
+        assert_eq!(bounded_get(&cache, "a"), Some(&1));
+        assert_eq!(bounded_get(&cache, "b"), None);
+        assert_eq!(bounded_get(&cache, "c"), Some(&3));
+        assert!(total(&cache) <= 4, "retained {} exceeds 2x cap", total(&cache));
+    }
 
     /// Shape bytecode for a glyph: a horizontal 6-unit stroke, then end.
     /// (`0x60` = length 6, direction 0.)

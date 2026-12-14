@@ -12,7 +12,13 @@ use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "macos")]
+#[path = "host_macos.rs"]
+mod host;
 #[cfg(windows)]
+#[path = "host_windows.rs"]
+mod host;
+#[cfg(any(windows, target_os = "macos"))]
 mod navlib;
 mod pan;
 #[cfg(windows)]
@@ -291,8 +297,8 @@ struct Bridge {
     status: Option<Status>,
     ever_connected: bool,
     wake: Option<iced::futures::channel::mpsc::Sender<()>>,
-    #[cfg(windows)]
-    control: Option<worker::Wake>,
+    #[cfg(any(windows, target_os = "macos"))]
+    control: Option<host::Wake>,
 }
 impl Bridge {
     fn wake(&mut self) {
@@ -327,7 +333,13 @@ impl Hash for Service {
 }
 impl Service {
     pub fn status(&self) -> Status {
-        if !cfg!(any(windows, target_os = "linux", test, feature = "test-hooks")) {
+        if !cfg!(any(
+            windows,
+            target_os = "linux",
+            target_os = "macos",
+            test,
+            feature = "test-hooks"
+        )) {
             return Status::Unsupported;
         }
         self.0
@@ -388,7 +400,7 @@ impl Service {
         }
         if bridge.focus && bridge.moving {
             bridge.frame_time = Some(milliseconds);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Some(wake) = &bridge.control {
                 wake.signal();
             }
@@ -465,7 +477,7 @@ impl Service {
         }
         bridge.focus = focus;
         if changed {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Some(wake) = &bridge.control {
                 wake.signal();
             }
@@ -481,7 +493,7 @@ impl Service {
         (view, bridge.commands.drain(..).collect())
     }
     pub fn subscription(&self) -> iced::Subscription<()> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             iced::Subscription::run_with(self.clone(), navlib::subscription)
         }
@@ -489,7 +501,7 @@ impl Service {
         {
             iced::Subscription::run_with(self.clone(), spnav::subscription)
         }
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         {
             iced::Subscription::none()
         }

@@ -232,6 +232,128 @@ impl ModalOptions {
     };
 }
 
+/// The widget id of dialog `kind`'s content, where Tab steps through the
+/// text fields (see [`dialog_focus_step`]). Each dialog has its own id, so
+/// Tab in one dialog never reaches another open dialog or its window.
+pub fn dialog_focus_id(kind: crate::ui::messages::ModalKind) -> iced::widget::Id {
+    iced::widget::Id::from(format!("dialog-focus-{kind:?}"))
+}
+
+/// The widget id of a container whose text fields Tab passes over: a field
+/// that cannot be edited (a disabled field) is no place for the focus.
+pub(crate) const TAB_SKIP_ID: &str = "tab-skips";
+
+/// `content` in a container that Tab passes over (see [`dialog_focus_step`]).
+/// Use it for a text field that is disabled: iced still lets such a field
+/// take the focus, but shows no mark on it.
+pub fn skipped_by_tab<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content).id(TAB_SKIP_ID).into()
+}
+
+/// Move the keyboard focus to the next (or previous) text field of dialog
+/// `kind`, in the order of its layout. The step wraps at the ends and passes
+/// over the fields in [`skipped_by_tab`].
+pub fn dialog_focus_step<T: Send + 'static>(
+    kind: crate::ui::messages::ModalKind,
+    forward: bool,
+) -> iced::Task<T> {
+    use iced::advanced::widget::operation::scope;
+    let step = TabStep {
+        forward,
+        counting: true,
+        skip_next: false,
+        skip_depth: 0,
+        current: 0,
+        total: 0,
+        focused: None,
+    };
+    iced_runtime::task::effect(iced_runtime::Action::widget(scope(
+        dialog_focus_id(kind),
+        step,
+    )))
+}
+
+/// A focus step in two passes: the first counts the fields and finds the
+/// focused one, the second moves the focus. iced's own `focus_next` does not
+/// wrap (after the last field no field has the focus) and does not know
+/// which fields to pass over.
+#[derive(Clone, Copy)]
+struct TabStep {
+    forward: bool,
+    /// The first pass (count) or the second (move).
+    counting: bool,
+    /// The container just announced is a skip container; its `traverse`
+    /// follows. Containers announce themselves this way, as `scope` uses.
+    skip_next: bool,
+    /// How many skip containers the walk is inside.
+    skip_depth: usize,
+    current: usize,
+    total: usize,
+    focused: Option<usize>,
+}
+
+impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
+    fn container(&mut self, id: Option<&iced::widget::Id>, _bounds: iced::Rectangle) {
+        self.skip_next = id.is_some_and(|id| *id == iced::widget::Id::new(TAB_SKIP_ID));
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        let skip = std::mem::take(&mut self.skip_next);
+        self.skip_depth += usize::from(skip);
+        operate(self);
+        self.skip_depth -= usize::from(skip);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if self.skip_depth > 0 {
+            // A skipped field never keeps the focus (a click can put it
+            // there); the field the step moves to takes it.
+            state.unfocus();
+            return;
+        }
+        if self.counting {
+            if state.is_focused() {
+                self.focused = Some(self.total);
+            }
+            self.total += 1;
+            return;
+        }
+        let total = self.total;
+        let target = match (self.focused, self.forward) {
+            (None, true) => 0,
+            (None, false) => total - 1,
+            (Some(at), true) => (at + 1) % total,
+            (Some(at), false) => (at + total - 1) % total,
+        };
+        if self.current == target {
+            state.focus();
+        } else if state.is_focused() {
+            state.unfocus();
+        }
+        self.current += 1;
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<T> {
+        use iced::advanced::widget::operation::Outcome;
+        if self.counting {
+            // The first pass leaves the skip state balanced and `current`
+            // at 0. With no field to count, the second pass meets none, so
+            // it never works out a target.
+            Outcome::Chain(Box::new(TabStep {
+                counting: false,
+                ..*self
+            }))
+        } else {
+            Outcome::None
+        }
+    }
+}
+
 /// Dim and block the application beneath an overlay-owned dialog.
 ///
 /// Some third-party overlays ignore pointer movement outside their interactive
@@ -595,3 +717,7 @@ fn neutral_close_style(theme: &Theme, status: button::Status) -> button::Style {
         ..Default::default()
     }
 }
+
+#[cfg(test)]
+#[path = "modal_tab_tests.rs"]
+mod modal_tab_tests;

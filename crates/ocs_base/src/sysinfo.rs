@@ -51,6 +51,36 @@ pub fn ram_available_without_us() -> u64 {
     }
 }
 
+/// RSS and (on Windows) private commit, in bytes.
+pub fn process_memory_bytes() -> (Option<u64>, Option<u64>) {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: The record is plain data. The pseudo handle remains valid
+        // and the count is the size of the extended record passed to the OS.
+        unsafe {
+            let mut info: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+            info.cb = std::mem::size_of_val(&info) as u32;
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), (&mut info as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), info.cb) != 0 {
+                return (Some(info.WorkingSetSize as u64), Some(info.PrivateUsage as u64));
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        let rss = status.lines()
+            .find_map(|line| line.strip_prefix("VmRSS:"))
+            .and_then(|line| line.split_whitespace().next())
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(|kib| kib * 1024);
+        return (rss, None);
+    }
+    (None, None)
+}
+
 /// `16.0 GB`, or `Unknown` for 0.
 pub fn format_bytes(bytes: u64) -> String {
     if bytes == 0 {

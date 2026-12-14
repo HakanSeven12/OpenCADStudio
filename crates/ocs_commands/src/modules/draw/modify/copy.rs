@@ -181,33 +181,33 @@ impl CadCommand for CopyCommand {
                     crate::tr!(
                         "command-copy",
                         "measure-target",
-                        distance = format!("{distance:.3}"),
-                        x = format!("{:.3}", base.x),
-                        y = format!("{:.3}", base.y),
+                        distance = crate::entities::prompt_values::length(distance),
+                        x = crate::entities::prompt_values::length(base.x),
+                        y = crate::entities::prompt_values::length(base.y),
                     )
                 } else if let Some(n) = self.divide {
                     crate::tr!(
                         "command-copy",
                         "divide-target",
                         count = (n as i64),
-                        x = format!("{:.3}", base.x),
-                        y = format!("{:.3}", base.y),
+                        x = crate::entities::prompt_values::length(base.x),
+                        y = crate::entities::prompt_values::length(base.y),
                     )
                 } else if let Some(n) = self.array_count {
                     crate::tr!(
                         "command-copy",
                         "array-target",
                         count = (n as i64),
-                        x = format!("{:.3}", base.x),
-                        y = format!("{:.3}", base.y),
+                        x = crate::entities::prompt_values::length(base.x),
+                        y = crate::entities::prompt_values::length(base.y),
                     )
                 } else {
                     crate::tr!(
                         "command-copy",
                         "target",
                         count = (self.count as i64),
-                        x = format!("{:.3}", base.x),
-                        y = format!("{:.3}", base.y),
+                        x = crate::entities::prompt_values::length(base.x),
+                        y = crate::entities::prompt_values::length(base.y),
                     )
                 }
             }
@@ -784,3 +784,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "copy_prompt_units_tests.rs"]
+mod copy_prompt_units_tests;

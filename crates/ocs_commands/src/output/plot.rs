@@ -165,6 +165,20 @@ pub struct PlotContent {
     /// The name links reach this page by, when a page of the same file is
     /// their target (a named destination of the PDF).
     pub destination: Option<String>,
+    /// The data of the plotted block references with attributes, for formats
+    /// that carry object data (the PDF's `/UserProperties`).
+    pub object_data: Vec<ObjectData>,
+    /// The `object_data` entry a plotted object belongs to: the block
+    /// reference itself and each of its attributes.
+    pub object_of: std::collections::HashMap<document::Handle, usize>,
+}
+
+/// The data of one plotted object: its name and its properties as
+/// `(name, value)` pairs, in the order they are listed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ObjectData {
+    pub name: String,
+    pub properties: Vec<(String, String)>,
 }
 
 /// A hyperlink on a plotted object.
@@ -646,7 +660,7 @@ mod tests {
                     center: [1000.0, 2000.0, 0.0],
                     radius: 5.0,
                 }],
-                ..crate::scene::WireGeom::default()
+                ..Default::default()
             }),
             ..Default::default()
         }
@@ -672,7 +686,7 @@ mod tests {
         }
         // A wire that is not a circle or arc keeps its chords.
         let mut polygon = arc_wire(std::f64::consts::TAU, 6);
-        polygon.tangent_geoms.clear();
+        polygon.clear_tangent_geometry();
         assert!(super::wire_arc_beziers(&polygon, 1.0).is_none());
     }
 

@@ -1510,9 +1510,10 @@ fn vlax_invoke_method_inner(
                 let names = collect_table_names(br, "LAYER");
                 match &extra[0] {
                     Value::Int(i) => {
-                        let name = names.get(*i as usize).ok_or_else(|| {
-                            LispError::Cad(format!("Layer index {} out of range", i))
-                        })?;
+                        let name = usize::try_from(*i)
+                            .ok()
+                            .and_then(|idx| names.get(idx))
+                            .ok_or_else(|| LispError::Cad(format!("Layer index {} out of range", i)))?;
                         Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, name)))
                     }
                     Value::Str(s) => {
@@ -1565,9 +1566,10 @@ fn vlax_invoke_method_inner(
                 let names = collect_table_names(br, "BLOCK");
                 match &extra[0] {
                     Value::Int(i) => {
-                        let name = names.get(*i as usize).ok_or_else(|| {
-                            LispError::Cad(format!("Block index {} out of range", i))
-                        })?;
+                        let name = usize::try_from(*i)
+                            .ok()
+                            .and_then(|idx| names.get(idx))
+                            .ok_or_else(|| LispError::Cad(format!("Block index {} out of range", i)))?;
                         Ok(Value::VlaObject(intern_table_item(TableItemKind::Block, name)))
                     }
                     Value::Str(s) => {
@@ -1659,7 +1661,7 @@ pub(crate) fn invoke_space_method(
                     actual: extra.len(),
                 });
             }
-            let idx = val_to_f64(&extra[0])? as usize;
+            let idx = collection_index(&extra[0])?;
             let handles = collect_entity_handles(br);
             let h = handles
                 .get(idx)
@@ -2770,8 +2772,20 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
     }
 }
 
+pub(crate) fn collection_index(val: &Value) -> Result<usize, LispError> {
+    match val {
+        Value::Int(i) => usize::try_from(*i)
+            .map_err(|_| LispError::Cad(format!("Collection index {i} out of range"))),
+        other => Err(LispError::TypeError {
+            expected: "non-negative integer index",
+            actual: other.to_string(),
+        }),
+    }
+}
+
 pub(crate) fn parse_tmatrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {
-    let rows = val.to_vec().ok_or_else(|| LispError::TypeError {
+    let plain = crate::variants::com_plain(val);
+    let rows = plain.to_vec().ok_or_else(|| LispError::TypeError {
         expected: "4x4 transformation matrix",
         actual: val.to_string(),
     })?;

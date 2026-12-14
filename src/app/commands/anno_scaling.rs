@@ -1213,7 +1213,8 @@ impl OpenCADStudio {
             .collect()
     }
 
-    /// The current scale and the scales objects use are referenced.
+    /// The current scale, the scales objects use and the scales viewports
+    /// keep (the sheet's own among them) are referenced.
     pub(crate) fn anno_scale_referenced(&self, i: usize, name: &str) -> bool {
         let scene = &self.tabs[i].scene;
         scene
@@ -1222,6 +1223,8 @@ impl OpenCADStudio {
             .current_annotation_scale
             .eq_ignore_ascii_case(name)
             || scene.scale_in_use_count(name) > 0
+            // Deleting it would change what those viewports show.
+            || scene.scale_viewport_count(name) > 0
     }
 
     /// CANNOSCALE, CANNOSCALEVALUE and the ranged variables.

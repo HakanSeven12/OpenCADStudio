@@ -359,7 +359,7 @@ impl ParcelLayoutCommand {
                     Some(CmdResult::NeedPoint)
                 }
                 _ if coordinate => None,
-                _ => invalid_selection(&crate::t!("Expects a point or Last/Pick]:")),
+                _ => invalid_selection(&crate::t!("Expects a point or [Last/Pick]:")),
             },
             Step::PickInside => match typed {
                 "S" | "SELECT" => {

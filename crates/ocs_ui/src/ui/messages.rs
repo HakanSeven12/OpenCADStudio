@@ -31,6 +31,13 @@ pub enum UiColor {
     Crosshair,
     SnapMarker,
     CommandText,
+    /// The selection and hover highlights and the three grip states: these
+    /// keep an ACI index when one is picked, else the true colour.
+    SelectionHighlight,
+    HoverHighlight,
+    Grip,
+    GripHot,
+    GripHover,
 }
 
 /// Where a colour chosen in the standalone palette window should be applied.
@@ -267,6 +274,8 @@ pub enum ModalKind {
     PdfImportFile,
     #[cfg(not(target_arch = "wasm32"))]
     DocxDrop,
+    #[cfg(not(target_arch = "wasm32"))]
+    SpreadsheetDrop,
     XrefAttach,
     WriteBlock,
     GeometricTolerance,
@@ -316,6 +325,16 @@ pub enum ModalKind {
     FindReplace,
     /// OVERKILL settings for the selected objects.
     Overkill,
+    /// CONFORMSURFACE: the surface conformance report's settings.
+    ConformSurface,
+    /// CONFORMSTRING: the string conformance report's settings.
+    ConformString,
+    /// CONFORMDRAINAGE: the drainage conformance report's settings.
+    ConformDrainage,
+    /// MCEXPORT: the machine-control export's settings.
+    McExport,
+    /// CONFORMPOINT: the point conformance report's settings.
+    ConformPoint,
     GeometryCleanupSettings,
     AecDropWarning,
     /// A converter would drop part of the drawing on save.
@@ -726,6 +745,23 @@ pub type EmbedImageRead = (
     String,
     Result<crate::io::ole_embed::EmbeddedImage, String>,
 );
+
+/// What a plugin `SolidOperation::EmbedPicture` worker read gives back: the
+/// target drawing, its generation, the placeholder handle, placement inputs,
+/// and the decoded picture (or why it cannot be read).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub struct PluginEmbedPictureRead {
+    pub tab_id: u64,
+    pub generation: u64,
+    pub handle: document::Handle,
+    pub path: String,
+    pub origin: [f64; 3],
+    pub width: f64,
+    pub placeholder_upper_left: document::types::Vector3,
+    pub placeholder_lower_right: document::types::Vector3,
+    pub result: Result<crate::io::ole_embed::EmbeddedImage, String>,
+}
 
 /// Which version of a file a read is for: its modification time and size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1820,10 +1856,20 @@ pub enum ImageMsg {
     // ── Raster Image ──────────────────────────────────────────────────────
     /// Open file-picker dialog for IMAGE command (async).
     Pick,
+    /// Native file-picker path for IMAGE/IMAGEATTACH before worker decode.
+    #[cfg(not(target_arch = "wasm32"))]
+    PathPicked(Result<std::path::PathBuf, String>),
+    /// Worker read/decode result for IMAGE/IMAGEATTACH/ATTACH/drop.
+    AttachRead(u64, u64, Result<(std::path::PathBuf, u32, u32), String>),
     /// Result of the image file picker + pixel dimension decode.
     PickResult(Result<(std::path::PathBuf, u32, u32), String>),
     /// Open file-picker dialog for IMAGEEMBED command (async).
     EmbedPick,
+    /// Native file-picker path for IMAGEEMBED before worker read/decode.
+    #[cfg(not(target_arch = "wasm32"))]
+    EmbedPathPicked(Result<std::path::PathBuf, String>),
+    /// Worker read/decode result for IMAGEEMBED.
+    EmbedRead(u64, u64, Result<crate::io::ole_embed::EmbeddedImage, String>),
     /// Result of the embedded-image picker: bytes prepared for an OLE2FRAME.
     EmbedPickResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
 }
@@ -2285,6 +2331,24 @@ pub enum FileImportMsg {
         crate::ui::window::import_dialogs::ReadTicket,
         Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>,
     ),
+    #[cfg(not(target_arch = "wasm32"))]
+    SpreadsheetDropTable,
+    #[cfg(not(target_arch = "wasm32"))]
+    SpreadsheetDropEmbed,
+    #[cfg(not(target_arch = "wasm32"))]
+    SpreadsheetTableReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<crate::ui::window::import_dialogs::SpreadsheetDropTable, String>,
+    ),
+    #[cfg(not(target_arch = "wasm32"))]
+    SpreadsheetEmbedReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ),
     /// ATTOUT text and the picked output file.
     AttOutSave(String, Option<std::path::PathBuf>),
     /// OLEEXPORT bytes (native file bytes, optional CSV export bytes) and the picked output file.
@@ -2369,6 +2433,10 @@ pub enum BackgroundMsg {
     /// read.
     #[cfg(not(target_arch = "wasm32"))]
     EmbedImageRead(u64, u64, Box<EmbedImageRead>),
+    /// The end of the worker that read a plugin `SolidOperation::EmbedPicture`
+    /// picture: the target drawing, placeholder handle, and decoded image.
+    #[cfg(not(target_arch = "wasm32"))]
+    PluginEmbedPictureRead(Box<PluginEmbedPictureRead>),
     BackgroundTaskFailed {
         /// Which operation the worker was running (e.g. "STL export").
         context: String,

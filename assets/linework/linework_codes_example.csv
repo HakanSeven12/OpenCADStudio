@@ -6,13 +6,20 @@
 # Control actions: start, end, close, arc-start, arc-end, tangent-arc-start, tangent-arc-end,
 #       circle-edge (this shot and the next two), circle-centre (then a radius, or an edge shot),
 #       rectangle (two shots, then a width: + right, - left; or a third shot).
-code,type,layer,rule,description
+# Optional drawing columns (leave empty for ByLayer and no symbol):
+#   linetype, ltscale (linetype scale), colour (1-255, a name such as red, or "r,g,b" in quotes),
+#   symbol (a block inserted at each shot of a point code), symbol_size (on paper in mm, default 2;
+#   times the annotation scale, so 2 mm at 1:500 is 1 m).
+# A library row (,library,,,symbols.dxf) names a drawing, relative to this file, whose blocks and
+#   linetypes are copied in when the drawing lacks them. Standard linetypes (DASHED, FENCELINE1 ...)
+#   come from the program's linetype catalog without one.
+code,type,layer,rule,description,linetype,ltscale,colour,symbol,symbol_size
 EP,line,ROAD-EDGE,open,Edge of pavement
 CL,line,ROAD-CENTRE,open,Road centreline
 TK,line,KERB,open,Top of kerb
 BK,line,KERB,open,Bottom of kerb
 FP,line,FOOTPATH,open,Footpath edge
-FL,line,FENCE,open,Fence
+FL,line,FENCE,open,Fence,FENCELINE1,0.5,,,
 WL,line,WALL,open,Wall
 BLD,line,BUILDING,closed,Building outline
 PIT,line,PIT,closed,Pit outline
@@ -22,7 +29,7 @@ TOB,line,EMBANKMENT,open,Top of bank
 BOB,line,EMBANKMENT,open,Bottom of bank
 DR,line,DRAIN,open,Drain invert
 SW,line,STORMWATER,open,Stormwater pipe
-WM,line,WATER,open,Water main
+WM,line,WATER,open,Water main,DASHED,,blue,,
 SPOT,point,SPOT-HEIGHTS,,Spot height
 TREE,point,VEGETATION,,Tree
 POLE,point,POWER,,Power pole

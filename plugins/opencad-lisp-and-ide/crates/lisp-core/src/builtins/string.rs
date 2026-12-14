@@ -211,8 +211,13 @@ pub fn register(env: &mut Env) {
         match &args[0] {
             Value::Int(0) => Ok(Value::Str(String::new())),
             Value::Int(n) => {
-                let c = char::from_u32(*n as u32).unwrap_or('\0');
-                Ok(Value::Str(c.to_string()))
+                let s = u32::try_from(*n)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .filter(|&c| c != '\0')
+                    .map(|c| c.to_string())
+                    .unwrap_or_default();
+                Ok(Value::Str(s))
             }
             other => Err(LispError::TypeError { expected: "integer ASCII code", actual: other.to_string() }),
         }
@@ -222,7 +227,7 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(s) => {
-                if s.trim().is_empty() {
+                if s.trim().is_empty() || crate::lexer::tokenize(s).map_err(read_error)?.is_empty() {
                     return Ok(Value::Nil);
                 }
                 crate::parser::parse_one(s.trim()).map_err(read_error)
@@ -264,31 +269,66 @@ fn read_error(e: LispError) -> LispError {
 }
 
 /// `wcmatch`: `pattern` is a comma-separated list; the text matches when it
-/// matches any of them. A pattern starting with `~` matches what the rest does
-/// not. Case-sensitive.
-pub(crate) fn wcmatch(text: &str, pattern: &str) -> bool {
+/// matches any of them. A leading unescaped `~` negates the entire comma list
+/// (matching AutoLISP's `wcmatch`). Case-sensitive unless `fold` is true.
+pub(crate) fn wcmatch_with_case(text: &str, pattern: &str, fold: bool) -> bool {
+    if let Some(rest) = pattern.strip_prefix('~') {
+        if !rest.is_empty() {
+            return !split_wc_patterns(rest)
+                .iter()
+                .any(|pat| wc_single(text, pat, fold));
+        }
+    }
     split_wc_patterns(pattern)
         .iter()
-        .any(|pat| match pat.strip_prefix('~') {
-            Some(rest) if !rest.is_empty() => !wc_single(text, rest, false),
-            _ => wc_single(text, pat, false),
-        })
+        .any(|pat| wc_single(text, pat, fold))
 }
 
-/// Split a wildcard list at commas that are not escaped with a backquote.
+pub(crate) fn wcmatch(text: &str, pattern: &str) -> bool {
+    wcmatch_with_case(text, pattern, false)
+}
+
+/// Split a wildcard list at commas that are not escaped with a backquote and not inside `[...]`.
 pub fn split_wc_patterns(pattern: &str) -> Vec<String> {
     let mut out = vec![String::new()];
-    let mut chars = pattern.chars();
-    while let Some(c) = chars.next() {
+    let p: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    let mut in_class = false;
+    let mut class_body_start = 0;
+    while i < p.len() {
+        let c = p[i];
         match c {
             '`' => {
                 out.last_mut().unwrap().push(c);
-                if let Some(next) = chars.next() {
-                    out.last_mut().unwrap().push(next);
+                i += 1;
+                if i < p.len() {
+                    out.last_mut().unwrap().push(p[i]);
+                    i += 1;
                 }
             }
-            ',' => out.push(String::new()),
-            _ => out.last_mut().unwrap().push(c),
+            '[' if !in_class => {
+                out.last_mut().unwrap().push(c);
+                in_class = true;
+                i += 1;
+                if i < p.len() && p[i] == '~' {
+                    out.last_mut().unwrap().push('~');
+                    i += 1;
+                }
+                class_body_start = i;
+            }
+            ']' if in_class && i > class_body_start => {
+                out.last_mut().unwrap().push(c);
+                in_class = false;
+                i += 1;
+            }
+            ',' if !in_class => {
+                out.push(String::new());
+                i += 1;
+            }
+            _ => {
+                out.last_mut().unwrap().push(c);
+                i += 1;
+            }
         }
     }
     out
@@ -331,7 +371,14 @@ fn wc_tokens(pattern: &str, fold: bool) -> Vec<WcToken> {
                     j += 1;
                 }
                 let body_start = j;
-                while j < p.len() && (p[j] != ']' || j == body_start) {
+                while j < p.len() {
+                    if p[j] == '`' && j + 1 < p.len() {
+                        j += 2;
+                        continue;
+                    }
+                    if p[j] == ']' && j > body_start {
+                        break;
+                    }
                     j += 1;
                 }
                 if j >= p.len() {
@@ -347,8 +394,16 @@ fn wc_tokens(pattern: &str, fold: bool) -> Vec<WcToken> {
                             lo = body[k];
                         }
                         if k + 2 < body.len() && body[k + 1] == '-' {
-                            items.push((f(lo), f(body[k + 2])));
-                            k += 3;
+                            let hi = if body[k + 2] == '`' && k + 3 < body.len() {
+                                let ch = body[k + 3];
+                                k += 4;
+                                ch
+                            } else {
+                                let ch = body[k + 2];
+                                k += 3;
+                                ch
+                            };
+                            items.push((f(lo), f(hi)));
                         } else {
                             items.push((f(lo), f(lo)));
                             k += 1;
@@ -434,6 +489,8 @@ mod wcmatch_tests {
         assert!(wcmatch("x", "a*,x"));
         assert!(!wcmatch("abc", "~a*"));
         assert!(wcmatch("xbc", "~a*"));
+        assert!(!wcmatch("XY", "*A*,~*B*"), "non-leading ~ is literal, not an OR-negation");
+        assert!(wcmatch("~B", "A,~B"));
         assert!(wcmatch("test.dwg", "*.dwg"), "`.` matches the dot");
         assert!(wcmatch("LINE123", "LINE*"));
         assert!(wcmatch("", "*"));

@@ -121,6 +121,22 @@ fn the_memo_matches_a_literal_scan() {
 }
 
 #[test]
+fn hidden_handles_do_not_depend_on_the_dependency_index() {
+    // viewport_data_for computes the hidden set before calling
+    // view_arena_base (whose model_base_wires rebuilds a dropped dependency
+    // index). The hidden set itself must not depend on that index: dropping
+    // it and rebuilding via model_base_wires must not change the result.
+    let Fixture { mut scene, first, .. } = fixture(true);
+    scene.caches.dependency_index_cache.borrow_mut().take();
+    let before = scene.viewport_hidden_handles(first);
+    let _ = scene.model_base_wires(None);
+    let after = scene.viewport_hidden_handles(first);
+    assert_eq!(before, after);
+    assert_eq!(before, literal(&scene, first));
+    assert!(before.contains(&Handle::new(9001)));
+}
+
+#[test]
 fn without_the_class_only_the_viewport_frozen_layers_hide() {
     let Fixture {
         scene,

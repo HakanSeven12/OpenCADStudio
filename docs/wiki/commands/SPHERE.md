@@ -19,3 +19,4 @@ ribbon: Model tab › Create panel (Box drop-down)
 ## Notes
 - The last radius is kept as the default for the next sphere.
 - The sphere is placed in the current UCS.
+- The default radius and diameter in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

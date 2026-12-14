@@ -482,7 +482,7 @@ impl OpenCADStudio {
         }
 
         self.command_line.input.clear();
-        self.command_line.autocomplete_cursor = None;
+        self.command_line.reset_autocomplete();
         self.command_line.close_history();
         self.reset_space_interaction_state();
         if tasks.is_empty() {
@@ -1115,6 +1115,20 @@ impl OpenCADStudio {
                 StepInput::Text(t) => return (self.take_point_name(&t.clone()), true),
                 StepInput::Enter => return (self.take_point_name(""), true),
                 _ => {}
+            }
+        }
+        // Enter (or Space) on HATCHEDIT with edits on its Hatch panel is the
+        // panel's OK: the edits go onto the hatch. With no edits, or while an
+        // option's own prompt is up, Enter goes to the command as usual.
+        if matches!(input, StepInput::Enter) {
+            let edit = self.tabs[self.active_tab].active_cmd.as_ref().and_then(|command| {
+                let panel = command.hatch_panel()?;
+                panel.hatch_settings()?;
+                panel.hatch_panel_edit().filter(|(_, before, after)| before != after)
+            });
+            if let Some((handle, before, after)) = edit {
+                self.apply_hatch_panel_edit(handle, &before, &after);
+                return (Task::none(), true);
             }
         }
         if matches!(input, StepInput::Point(_)) {

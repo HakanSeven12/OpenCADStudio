@@ -240,6 +240,8 @@ impl OpenCADStudio {
         self.prefs.input_search_delay_ms = s.input_search_delay_ms.clamp(100, 10_000);
         self.prefs.autocomplete = s.autocomplete;
         self.command_line.set_suggest_commands(s.autocomplete);
+        self.prefs.command_descriptions = s.command_descriptions;
+        self.command_line.set_show_descriptions(s.command_descriptions);
         self.prefs.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
         self.prefs.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);
@@ -373,6 +375,10 @@ impl OpenCADStudio {
         };
         self.prefs.scale_pick_mode = s.scale_pick_mode.min(1);
         crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
+        crate::modules::draw::defaults::set_insunits_def_source(s.insunits_def_source);
+        crate::modules::draw::defaults::set_insunits_def_target(s.insunits_def_target);
+        self.prefs.insunits_def_source = crate::modules::draw::defaults::get_insunits_def_source();
+        self.prefs.insunits_def_target = crate::modules::draw::defaults::get_insunits_def_target();
         self.quick_properties_pos = iced::Point::new(
             s.quick_properties_pos[0].max(0.0),
             s.quick_properties_pos[1].max(0.0),
@@ -837,6 +843,7 @@ impl OpenCADStudio {
             dock: {
                 let mut dock = self.dock_ui.dock.clone();
                 dock.ensure_settings();
+                dock.reopen = self.dock_reopen_state();
                 dock
             },
             show_graphic_attributes: self.panels_shown.show_graphic_attributes,
@@ -927,6 +934,7 @@ impl OpenCADStudio {
         let mut dock = cfg.dock;
         dock.ensure_settings();
         self.dock_ui.dock = dock;
+        self.dock_restore_reopened();
         self.panels_shown.show_graphic_attributes = cfg.show_graphic_attributes;
         self.panels_shown.show_tool_palettes = cfg.show_tool_palettes;
         self.ribbon.show_tool_palettes = self.panels_shown.show_tool_palettes;

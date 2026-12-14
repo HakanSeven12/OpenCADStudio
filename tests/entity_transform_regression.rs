@@ -21,13 +21,14 @@ use std::f64::consts::FRAC_PI_2;
 use std::fmt::Write as _;
 
 use document::entities::{
-    Arc, AttributeDefinition, BoundaryEdge, BoundaryPath, Circle, CircularArcEdge, Dimension,
-    DimensionAligned, DimensionAngular2Ln, DimensionAngular3Pt, DimensionArc, DimensionBase,
-    DimensionDiameter, DimensionLargeRadial, DimensionLinear, DimensionOrdinate, DimensionRadius,
-    Ellipse, Face3D, Hatch, HatchPatternLine, Helix, Insert, Leader, Light, Line, LineEdge,
-    LwPolyline, LwVertex, MText, Mesh, Point, PolyfaceMesh, PolygonMeshEntity, PolygonMeshVertex,
-    Polyline, Polyline2D, Polyline3D, PolylineEdge, RasterImage, Ray, Shape, Solid, Spline, Text,
-    Tolerance, Underlay, UnderlayType, Vertex2D, Vertex3D, Viewport, Wipeout, XLine,
+    Arc, AttributeDefinition, AttributeEntity, BoundaryEdge, BoundaryPath, Circle, CircularArcEdge,
+    Dimension, DimensionAligned, DimensionAngular2Ln, DimensionAngular3Pt, DimensionArc,
+    DimensionBase, DimensionDiameter, DimensionLargeRadial, DimensionLinear, DimensionOrdinate,
+    DimensionRadius, Ellipse, Face3D, Hatch, HatchPatternLine, Helix, Insert, Leader, Light, Line,
+    LineEdge, LwPolyline, LwVertex, MLine, MLineVertex, MText, Mesh, Ole2Frame, Point,
+    PolyfaceMesh, PolygonMeshEntity, PolygonMeshVertex, Polyline, Polyline2D, Polyline3D,
+    PolylineEdge, RasterImage, Ray, Shape, Solid, Spline, Text, Tolerance, Underlay, UnderlayType,
+    Vertex2D, Vertex3D, Viewport, Wipeout, XLine,
 };
 use document::types::{Vector2, Vector3};
 use document::EntityType;
@@ -469,10 +470,42 @@ fn image_and_frame_entities() -> Vec<(&'static str, EntityType)> {
 
     let wipeout = Wipeout::from_corners(v3(1.0, 3.0, 0.0), v3(5.0, 5.0, 0.0));
 
+    let mut mline = MLine::new();
+    mline.start_point = v3(1.0, 1.0, 0.0);
+    mline.scale_factor = 2.0;
+    // The direction of the segment that starts at each vertex, and the
+    // miter there, as the MLINE command stores them for this path.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    mline.vertices = [
+        (v3(1.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0)),
+        (v3(7.0, 1.0, 0.0), v3(0.0, 1.0, 0.0), v3(-half, half, 0.0)),
+        (v3(7.0, 5.0, 0.0), v3(0.0, 1.0, 0.0), v3(-1.0, 0.0, 0.0)),
+    ]
+    .into_iter()
+    .map(|(position, direction, miter)| {
+        let mut vertex = MLineVertex::new(position);
+        vertex.direction = direction;
+        vertex.miter = miter;
+        vertex
+    })
+    .collect();
+
     let mut underlay = Underlay::with_scale(UnderlayType::Pdf, v3(3.0, -2.0, 0.0), 1.5);
     underlay.rotation = 0.4;
 
     let viewport = Viewport::with_size(v3(6.0, 4.0, 0.0), 8.0, 5.0);
+
+    let mut frame = Ole2Frame::new();
+    frame.upper_left_corner = v3(1.0, 5.0, 0.0);
+    frame.lower_right_corner = v3(7.0, 2.0, 0.0);
+
+    let mut attribute = AttributeEntity::new("TAG".to_string(), "value".to_string())
+        .with_position(v3(2.0, 3.0, 0.0))
+        .with_height(1.5);
+    attribute.alignment_point = v3(2.5, 3.0, 0.0);
+    attribute.rotation = 0.3;
+    attribute.width_factor = 0.8;
+    attribute.oblique_angle = 0.2;
 
     let mut polyline = Polyline::new();
     polyline.vertices = vec![
@@ -484,8 +517,11 @@ fn image_and_frame_entities() -> Vec<(&'static str, EntityType)> {
     vec![
         ("raster_image", EntityType::RasterImage(image)),
         ("wipeout", EntityType::Wipeout(wipeout)),
+        ("mline", EntityType::MLine(mline)),
         ("underlay", EntityType::Underlay(underlay)),
         ("viewport", EntityType::Viewport(Box::new(viewport))),
+        ("ole2frame", EntityType::Ole2Frame(Box::new(frame))),
+        ("attribute", EntityType::AttributeEntity(attribute)),
         ("polyline", EntityType::Polyline(polyline)),
     ]
 }
@@ -850,6 +886,22 @@ pub(super) fn describe(entity: &EntityType) -> String {
                 .collect();
             field("clip_boundary_vertices", boundary.join(" "));
         }
+        EntityType::MLine(e) => {
+            field("start_point", pt(e.start_point));
+            field("normal", pt(e.normal));
+            field("scale_factor", num(e.scale_factor));
+            for (i, v) in e.vertices.iter().enumerate() {
+                field(
+                    &format!("vertex[{i}]"),
+                    format!(
+                        "position {} direction {} miter {}",
+                        pt(v.position),
+                        pt(v.direction),
+                        pt(v.miter)
+                    ),
+                );
+            }
+        }
         EntityType::Underlay(e) => {
             field("insertion_point", pt(e.insertion_point));
             field(
@@ -874,6 +926,19 @@ pub(super) fn describe(entity: &EntityType) -> String {
             field("view_height", num(e.view_height));
             field("twist_angle", num(e.twist_angle));
             field("custom_scale", num(e.custom_scale));
+        }
+        EntityType::Ole2Frame(e) => {
+            field("upper_left_corner", pt(e.upper_left_corner));
+            field("lower_right_corner", pt(e.lower_right_corner));
+        }
+        EntityType::AttributeEntity(e) => {
+            field("insertion_point", pt(e.insertion_point));
+            field("alignment_point", pt(e.alignment_point));
+            field("height", num(e.height));
+            field("rotation", num(e.rotation));
+            field("width_factor", num(e.width_factor));
+            field("oblique_angle", num(e.oblique_angle));
+            field("normal", pt(e.normal));
         }
         EntityType::Polyline(e) => {
             field(
@@ -1135,6 +1200,9 @@ fn world_points(entity: &EntityType) -> Vec<Vector3> {
         EntityType::Polyline(e) => e.vertices.iter().map(|v| v.location).collect(),
         EntityType::RasterImage(e) => vec![e.insertion_point],
         EntityType::Wipeout(e) => vec![e.insertion_point],
+        EntityType::MLine(e) => std::iter::once(e.start_point)
+            .chain(e.vertices.iter().map(|v| v.position))
+            .collect(),
         EntityType::Viewport(e) => vec![e.center],
         EntityType::PolyfaceMesh(e) => e.vertices.iter().map(|v| v.location).collect(),
         EntityType::PolygonMesh(e) => e.vertices.iter().map(|v| v.location).collect(),

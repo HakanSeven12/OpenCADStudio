@@ -4,6 +4,8 @@
 //! drawing them is `scene`.
 
 pub mod crs;
+#[cfg(test)]
+mod linetype_imperial_tests;
 pub mod linetypes;
 pub mod paper_catalog;
 pub mod patterns;

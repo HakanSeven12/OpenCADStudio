@@ -19,6 +19,7 @@ pub mod join;
 pub mod lengthen;
 pub mod mirror;
 pub mod mledit;
+pub mod mocoro;
 pub mod ncopy;
 pub mod offset;
 pub mod overkill;

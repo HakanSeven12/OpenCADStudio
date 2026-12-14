@@ -83,8 +83,8 @@ impl CadCommand for MirrorCommand {
             )
             .into_owned(),
             Step::P2(p1) => {
-                let px = format!("{:.2}", p1.x);
-                let py = format!("{:.2}", p1.y);
+                let px = crate::entities::prompt_values::length(p1.x);
+                let py = crate::entities::prompt_values::length(p1.y);
                 t!(
                     "MIRROR  Specify second point  [p1=%{px},%{py}]:",
                     px = px,
@@ -211,3 +211,7 @@ impl MirrorCommand {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "mirror_prompt_units_tests.rs"]
+mod mirror_prompt_units_tests;

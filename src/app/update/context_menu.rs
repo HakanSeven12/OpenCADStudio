@@ -97,7 +97,7 @@ impl OpenCADStudio {
                     matches!(
                         tab.scene.session.document.get_entity(*handle),
                         Some(document::EntityType::Ole2Frame(ole))
-                            if crate::io::ole_embed::extract_ole_file(ole).is_some()
+                            if crate::io::ole_embed::has_extractable_ole_file(ole)
                     )
                 }),
             selected_constraint: tab.scene.session.selection_set.selected_constraint,
@@ -316,6 +316,7 @@ impl OpenCADStudio {
             sel.menu.open(at);
             sel.menu.drop = true;
         }
+        self.command_line.collapse_overlay_lines();
         self.menus.menu_bar_popup = None;
         self.menus.context_menu_editing = None;
         self.unfocus_widgets()
@@ -541,6 +542,7 @@ impl OpenCADStudio {
                 .unwrap_or(iced::Point::new(40.0, 40.0));
             sel.menu.open(at);
             drop(sel);
+            self.command_line.collapse_overlay_lines();
             self.current_context_menu()
                 .selectable()
                 .iter()

@@ -363,7 +363,9 @@ options =
     .right-click-mode-shortcut-menu = 快捷功能表
     .right-click-mode-time-sensitive = 時間敏感（快速按一下 = Enter）
     .right-click-mode-enter-first = 先 Enter，第二次按一下 = 功能表
-    .caption = OPTIONS
+    .context-submenus-beside = 在側邊開啟子選單
+    .context-submenus-beside-help = 開：右鍵選單的子選單在其旁邊開啟，與其他選單相同。關：在選單內部、其所在列的下方開啟。
+    .caption = 選項
     .unapplied = 尚未套用的變更
     .restore-ask = 所有設定都會恢復為預設值。您的最近檔案會保留。在您按下「套用」或「確定」之前不會儲存任何變更。
     .restore-go = 還原
@@ -622,6 +624,17 @@ command-move =
     .target = MOVE 指定目標點 [基點 { $x },{ $y }]：
     .displacement = MOVE 指定位移：
 
+command-mocoro =
+    .base =
+        MOCORO 指定基準點 [{ $count ->
+            [one] { $count } 個物件
+           *[other] { $count } 個物件
+        }]：
+    .target = MOCORO 指定目標點 [{ $mode } | 基點 { $x },{ $y }]：
+    .angle = MOCORO  指定旋轉角度：
+    .factor = MOCORO  指定比例因子：
+    .new-base = MOCORO  指定基點：
+
 command-copy =
     .array-count = COPY 輸入陣列項目數：
     .base =
@@ -874,7 +887,7 @@ common =
     .could-not-open-file-location-error = 無法開啟檔案位置：__ocs_fmt_0__
     .could-not-rename-block-orig = 無法重新命名圖塊 「__ocs_fmt_0__」
     .could-not-set-default-app-err = 無法設定預設應用程式：__ocs_fmt_0__
-    .crossing = 窗交
+    .crossing = 框選
     .current-dim-style-set-to = 目前標註型式已設為 「__ocs_fmt_0__」。
     .current-multiline-style = 目前複線型式：__ocs_fmt_0__
     .current-table-style-name = 目前表格型式：__ocs_fmt_0__
@@ -955,7 +968,7 @@ common =
     .fade = 淡化
     .failed-to-create-layout-e = 建立配置失敗：__ocs_fmt_0__
     .feet = 英尺
-    .fence = 圍欄
+    .fence = 籬選
     .file-locations-are-unavailable-in-the-web-appl = 網頁應用程式中無法提供檔案位置。
     .fill-color-sentence-case = 填滿顏色
     .fill-color-aci-dimtfillclr = 填滿顏色 ACI (DIMTFILLCLR)
@@ -1941,6 +1954,7 @@ common =
     .visual-effect-settings = { common.visual-effects } · { properties.settings }
     .applications = 應用程式
     .installed-plugins-and-their-sources = 已安裝的外掛程式及其來源
+    .check-for-updates-at-startup = 啟動時檢查更新
     .plugins-2 = 外掛程式…
     .keyboard-shortcuts-2 = 鍵盤快速鍵
     .keyboard-shortcuts-3 = 鍵盤快速鍵…
@@ -1959,6 +1973,12 @@ common =
     .temporary-prompt-lines-shown-above-the-command-window-clipromptlines = 在指令視窗上方顯示的暫時提示行（CLIPROMPTLINES）。
     .suggest-commands-while-typing = 輸入時建議指令
     .autocompletemode-description = 輸入時在指令列下方列出符合的指令與圖面中的名稱。關閉後，輸入的指令名稱或別名會依輸入內容直接執行 (AUTOCOMPLETEMODE)。
+    .show-command-descriptions = 顯示指令說明
+    .cmddescriptions-description = 在指令列下方的清單中，於每個指令旁顯示一行說明。關閉時，清單只顯示名稱 (CMDDESCRIPTIONS)。
+    .system-variables = 系統變數
+    .hatch-patterns = 剖面線圖案
+    .text-styles = 文字型式
+    .dimension-styles = 標註型式
     .history-fade-time = 歷程淡出時間
     .how-long-overlay-history-lines-stay-visible-0-never-fades-commandlinefadetime = 歷程行保持顯示的時間；0 表示永不淡出（COMMANDLINEFADETIME）。
     .never = 永不
@@ -1969,6 +1989,9 @@ common =
     .user-preferences = 使用者偏好設定
     .zoom = 縮放
     .reverse-mouse-wheel-zoom-zoomwheel = 反轉滑鼠滾輪縮放方向（ZOOMWHEEL）
+    .lock-the-model-view-to-the-drafting-plane = 將模型視圖鎖定到繪圖平面
+    .unlock-the-model-view = 解鎖模型視圖
+    .orbit-gestures-pan-instead-and-a-command-that-tilts-the-view-asks-first = 環繞手勢改為平移，使視圖傾斜的命令會先詢問。
     .navigation-style = 導覽樣式
     .nav-style-cad = CAD：Shift + 中鍵旋轉
     .nav-style-blender = Blender：中鍵旋轉，Shift 平移
@@ -2054,6 +2077,10 @@ common =
     .picked-scale-factor-scalepickmode = 點選的 SCALE 比例係數 (SCALEPICKMODE)
     .scale-pick-distance-from-base-point = 距基準點的距離
     .scale-pick-relative-to-selection-size = 相對於選取集大小
+    .insunitsdef-source-content-units = 來源內容單位
+    .insunitsdef-target-drawing-units = 目標圖面單位
+    .insunitsdef-source-description = 沒有插入單位 (INSUNITS 0) 的插入圖塊或圖面的單位。無單位：不縮放。
+    .insunitsdef-target-description = 目前圖面沒有插入單位 (INSUNITS 0) 時的單位，用於插入內容的比例。
     .selection-two-clicks = 兩次按一下
     .selection-press-and-drag = 按住並拖曳
     .selection-two-clicks-or-drag = 兩次按一下或拖曳
@@ -2401,10 +2428,10 @@ common =
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
     .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
     .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__° · { common.end }=__ocs_fmt_5__°
+    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
     .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
     .h-4-at-4-4 = 「__ocs_fmt_0__」 · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=「__ocs_fmt_0__」 · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__°
+    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=「__ocs_fmt_0__」 · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
     .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }: __ocs_fmt_1__ · { properties.closed }: __ocs_fmt_2__
     .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }: __ocs_fmt_2__ · { properties.radius-ratio }: __ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
@@ -3264,6 +3291,7 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__，Y = __ocs_arg_y__，Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ 處理：__ocs_fmt_1__ 層：__ocs_fmt_2__ 顏色：__ocs_fmt_3__LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
+    .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
 
 draw =
     .loaded-multiline-styles = 已載入的多線樣式：__ocs_fmt_0__
@@ -3409,6 +3437,8 @@ draw =
     .image-specify-insertion-point-or-georeferenced-name = IMAGE 指定插入點或 [地理參考(Georeferenced)] <Georeferenced>（__ocs_arg_name__）：
     .georeferenced = 地理參考
     .image-specify-width-drag-right = IMAGE 指定寬度（向右拖曳）：
+    .pasteclip-specify-insertion-point-name = PASTECLIP 指定插入點（__ocs_arg_name__）：
+    .pasteclip-specify-size-drag-default = PASTECLIP 指定大小（拖曳） <預設大小>:
     .invert-off = 反轉：關閉
     .invert-on = 反轉：開啟
     .line-specify-first-point = LINE 指定第一點：
@@ -3635,13 +3665,13 @@ draw =
     .n-close = N：{ action.close }
     .next = 下一個
     .regen = 重新產生
-    .stretch-specify-first-corner-of-another-crossing-window-or-press-enter-to-continue = 拉伸 指定另一個交叉視窗的第一個角點，或按 Enter 繼續：
+    .stretch-specify-first-corner-of-another-crossing-window-or-press-enter-to-continue = STRETCH  指定另一個框選的第一個角點，或按 Enter 鍵繼續:
     .crossing-polygon = { common.crossing } · { common.polygon }
     .window-polygon = { common.window } · { common.polygon }
     .pick-points-placed-enter-to-apply = __ocs_arg_mode__：選取點（已放置 __ocs_arg_count__ 個，按 Enter 套用）：
-    .wpolygon = 窗型多邊形
-    .cpolygon = 框型多邊形
-    .select-box-corner-or-path = 指定對角點或 [圍籬(Fence)/窗多邊形(WPolygon)/框多邊形(CPolygon)]：
+    .wpolygon = 多邊形窗選
+    .cpolygon = 多邊形框選
+    .select-box-corner-or-path = 指定對角點或 [籬選(Fence)/窗多邊形(WPolygon)/框多邊形(CPolygon)]：
     .remove = 移除
     .pline-specify-starting-width = 聚合線 指定起點寬度 <__ocs_arg_w__>：
     .pline-specify-ending-width = 聚合線 指定端點寬度 <__ocs_arg_w__>：
@@ -3854,10 +3884,10 @@ modify =
     .extend-select-boundary-edges-picked-enter-done = EXTEND 選取邊界邊 [已選取 __ocs_fmt_0__ 個，Enter=完成]：
     .extend-enter-done = EXTEND  [Enter=完成]：
     .extend-edge-click-near-end-of-object-to-extend = EXTEND__ocs_fmt_0__ 按一下物件靠近要延伸的端點處（Shift+按一下可修剪）：
-    .extend-edge-crossing-first-corner = EXTEND__ocs_fmt_0__ 交叉視窗：第一角點：
-    .extend-edge-specify-next-fence-point = EXTEND__ocs_fmt_0__  指定下一個欄選點：
-    .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 交叉視窗：對角點：
-    .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 欄選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=延伸相交物件]：
+    .extend-edge-crossing-first-corner = EXTEND__ocs_fmt_0__ 框選：第一個角點：
+    .extend-edge-specify-next-fence-point = EXTEND__ocs_fmt_0__  指定下一個籬選點：
+    .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 框選：對角點：
+    .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=延伸相交物件]：
     .extrim-click-the-side-to-trim-away = EXTRIM 按一下要修剪掉的一側：
     .extrim-select-cutting-boundary = EXTRIM 選取切割邊界：
     .edge-extend-title-case = 邊緣：延伸
@@ -3911,8 +3941,8 @@ modify =
     .splinedit-select-spline = SPLINEDIT 選取雲形線：
     .splinedit-close-open-reverse-exit = SPLINEDIT [閉合(CLOSE)/開放(OPEN)/反轉(REVERSE)/離開(EXIT)]：
     .stretch-specify-base-point = STRETCH  指定基點：
-    .stretch-specify-first-corner-of-crossing-window-count-objects = STRETCH  指定交叉視窗的第一個角點  [__ocs_arg_count__ 個物件]：
-    .stretch-specify-first-corner-of-crossing-window = STRETCH  指定交叉視窗的第一個角點：
+    .stretch-specify-first-corner-of-crossing-window-count-objects = STRETCH  指定框選的第一個角點  [__ocs_arg_count__ 個物件]：
+    .stretch-specify-first-corner-of-crossing-window = STRETCH  指定框選的第一個角點：
     .stretch-specify-new-point-base-bx-bz = STRETCH  指定新點  [基點 __ocs_arg_bx__,__ocs_arg_bz__]：
     .stretch-specify-opposite-corner = STRETCH  指定對角點：
     .save-block = 儲存圖塊
@@ -3926,10 +3956,10 @@ modify =
     .trim-erase-click-objects-to-delete-enter-done = TRIM 刪除：按一下要刪除的物件 [Enter=完成]：
     .trim-select-cutting-edges-picked-enter-done = TRIM 選取切割邊 [已選取 __ocs_fmt_0__ 個，Enter=完成]：
     .trim-edge-click-segment-to-remove-shift-click = TRIM__ocs_fmt_0__ 按一下要移除的線段（Shift+按一下可延伸）：
-    .trim-edge-crossing-first-corner = TRIM__ocs_fmt_0__ 交叉視窗：第一角點：
-    .trim-edge-specify-next-fence-point = TRIM__ocs_fmt_0__  指定下一個欄選點：
-    .trim-edge-crossing-opposite-corner = TRIM__ocs_fmt_0__ 交叉視窗：對角點：
-    .trim-edge-fence-pick-points-placed-enter-trim = TRIM__ocs_fmt_0__ 欄選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=修剪相交物件]：
+    .trim-edge-crossing-first-corner = TRIM__ocs_fmt_0__ 框選：第一角點：
+    .trim-edge-specify-next-fence-point = TRIM__ocs_fmt_0__  指定下一個籬選點：
+    .trim-edge-crossing-opposite-corner = TRIM__ocs_fmt_0__ 框選：對角點：
+    .trim-edge-fence-pick-points-placed-enter-trim = TRIM__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=修剪相交物件]：
     .through = 通過點
     .tol-scale-dimtfac = 公差比例（DIMTFAC）
     .trim = 修剪
@@ -6792,7 +6822,7 @@ styles =
     .usage-ltscale-value = 用法： LTSCALE [value]
     .usage-lwdisplay-on-off = 用法： LWDISPLAY [ON|OFF]
     .usage-rename-type-old-new-types-layer-block-st = 用法： RENAME <type> <old> <new>  (types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW)
-    .usage-scaletext-factor-or-scaletext-h-height = 用法： SCALETEXT <factor>  or  SCALETEXT H <height>
+    .usage-scaletext-factor-or-scaletext-h-height = 用法： SCALETEXT <factor>  或  SCALETEXT H <height>
     .vscurrent-visual-style-shaded-wireframe-hidden = VSCURRENT 視覺型式 [著色(SH)/線框(WF)/隱藏(H)/真實(R)/概念(C)/X 射線(X)]：
     .windows-desktop = Windows 桌面
     .big-font-file = 大字型檔案…
@@ -7519,7 +7549,7 @@ style-manager =
     .on-apply = 套用時
     .sample-text = 範例文字
     .where-used = 使用位置
-    .current-badge = current
+    .current-badge = 目前
     .kind-single-line-text = 單行文字
     .kind-mtext = 多行文字（MTEXT）
     .kind-attribute-definitions = 屬性定義
@@ -8210,6 +8240,12 @@ docx-drop =
     .import-detail = 將頁面匯入圖面以進行出圖。
     .embed-detail = 將原始 DOCX 內嵌於 DWG 中。若無頁面預覽，出圖時僅會顯示檔案卡片。
     .needs-office = 請安裝 LibreOffice Writer 以匯入頁面。您仍可內嵌此文件。
+spreadsheet-drop =
+    .title = 新增試算表
+    .table = 以 CAD 表格插入
+    .embed = 嵌入試算表
+    .table-detail = 將第一個非空白工作表插入為可編輯的 CAD 表格。
+    .embed-detail = 將原始試算表嵌入 DWG 中。若無頁面預覽，出圖時僅顯示檔案卡片。
 dgn-import =
     .supported = 支援
     .by-extension = 依副檔名
@@ -9432,10 +9468,10 @@ table-style-cells =
     .copy-of = { $name } 的複本
     .copy-n-of = { $name } 的複本（{ $n }）
     .table-styles = 表格型式
-    .rows = Rows
+    .rows = 列
     .table-count = { $count ->
-        [one] { $count } table
-       *[other] { $count } tables
+        [one] { $count } 個表格
+       *[other] { $count } 個表格
     }
     .cell-style-of = 儲存格型式
     .change = 變更…
@@ -11170,6 +11206,131 @@ civil-cmd =
     .create-surface-from-grading = 從整地建立曲面
     .create-surface-from-corridor = 從路線建立曲面
     .create-cropped-surface = 建立裁剪曲面
+    .conformance = 合格性檢查
+    .conform-surface = 曲面合格性檢查
+    .conform-all-points = 所有點位
+    .conform-design-surface = 設計曲面
+    .conform-depth = 設計高程以下深度
+    .conform-above = 向上公差 (mm)
+    .conform-below = 向下公差 (mm)
+    .conform-reported-by = 報告者
+    .conform-file = 報告檔案 (.txt)
+    .conform-select-surface = 選取曲面
+    .conform-csv-note = 具有相同資料列的 CSV 檔案會儲存在文字報告旁邊。
+    .conform-no-surfaces = __ocs_fmt_0__: 圖面中沒有可供比對的曲面。
+    .conform-usage = __ocs_fmt_0__: SURFACE "<name>" [ALIGNMENT "<name>"] [GROUP "<point group>"] [DEPTH <d>] [ABOVE <mm>] [BELOW <mm>] [BY "<text>"] [FILE "<report.txt>"]
+    .conform-name-surface = 請指定設計曲面名稱 (SURFACE "<name>")。
+    .conform-no-surface = 找不到名為 "__ocs_fmt_0__" 的曲面。
+    .conform-not-tin = "__ocs_fmt_0__" 不是具有三角形的 TIN 曲面。
+    .conform-no-alignment = 找不到名為 "__ocs_fmt_0__" 的定線。
+    .conform-no-group = 找不到名為 "__ocs_fmt_0__" 的點群組。
+    .conform-no-points = 沒有可供檢查的 COGO 點。
+    .conform-no-file = 請先儲存圖面，或指定報告檔案 (FILE "<report.txt>")。
+    .conform-save-failed = 無法儲存報告 __ocs_fmt_0__: __ocs_fmt_1__
+    .conform-summary = __ocs_fmt_0__: 共 __ocs_fmt_1__ 筆測點：__ocs_fmt_2__ 筆在範圍內、__ocs_fmt_3__ 筆偏高、__ocs_fmt_4__ 筆偏低、__ocs_fmt_5__ 筆超出曲面、__ocs_fmt_6__ 筆無高程。
+    .conform-saved = __ocs_fmt_0__: 已儲存報告：__ocs_fmt_1__（以及 __ocs_fmt_2__）
+    .conform-string = 線串合格性檢查
+    .conform-design-string = 設計線串
+    .conform-select-string = 選取線串
+    .conform-road-side = 道路側 (IN)
+    .conform-road-alignment = 定線側
+    .conform-road-left = 線串左側
+    .conform-road-right = 線串右側
+    .conform-in = 向內公差 (mm)
+    .conform-out = 向外公差 (mm)
+    .conform-start = 起始樁號
+    .conform-end = 結束樁號
+    .conform-gap = 測段間距
+    .conform-search = 搜尋距離
+    .conform-blank-note = 留白樁號會檢查整條線串；搜尋距離留白則會列出每一筆測點。
+    .conform-no-strings = __ocs_fmt_0__: 圖面中沒有可供比對的地形線或 3D 聚合線。
+    .conform-string-usage = __ocs_fmt_0__: STRING "<name>" [ALIGNMENT "<name>"] [GROUP "<point group>"] [ROAD LEFT|RIGHT|ALIGNMENT] [DEPTH <d>] [IN <mm>] [OUT <mm>] [ABOVE <mm>] [BELOW <mm>] [START <ch>] [END <ch>] [GAP <d>] [SEARCH <d>] [BY "<text>"] [FILE "<report.txt>"]
+    .conform-name-string = 請指定設計線串名稱 (STRING "<feature line name or 3D polyline handle>")。
+    .conform-no-string = 找不到地形線或 3D 聚合線 "__ocs_fmt_0__"。
+    .conform-no-length = "__ocs_fmt_0__" 沒有可供比對的長度。
+    .conform-string-summary = __ocs_fmt_0__: 共 __ocs_fmt_1__ 筆測點：__ocs_fmt_2__ 筆合格、__ocs_fmt_3__ 筆不合格、__ocs_fmt_4__ 筆超出線串端點；__ocs_fmt_5__ 筆已略過。
+    .mc-the-drawing-has-no-surface-feature-line-or-3d-p = __ocs_fmt_0__: 圖面中沒有可匯出的曲面、地形線或 3D 聚合線。
+    .mc-machine-control-takes-metres-or-feet-set-the-dr = 機具控制使用公尺或英尺：請設定圖面單位 (UNITS)。
+    .mc-the-drawing-has-several-surfaces-name-them-surf = 圖面中有多個曲面：請指定名稱 (SURFACE "<name>" 或 SURFACE NONE)。
+    .mc-nothing-to-export-no-surface-and-no-feature-lin = 無可匯出的內容：所選圖層上沒有曲面、地形線或 3D 聚合線。
+    .mc-with-string-names-needs-the-name-tag-your-field = 「含線串名稱」需要現場控制器讀取名稱所用的名稱標籤 (TAG "<name tag>")。
+    .mc-save-the-drawing-first-or-give-the-landxml-file = 請先儲存圖面，或指定 LandXML 檔案 (FILE "<design.xml>")。
+    .mc-unable-to-save = 無法儲存 __ocs_fmt_0__: __ocs_fmt_1__
+    .mc-surface-s-triangles-breaklines-and-line-s-writt = __ocs_fmt_0__: 已寫入 __ocs_fmt_1__ 個曲面（__ocs_fmt_2__ 個三角形、__ocs_fmt_3__ 條斷裂線）以及 __ocs_fmt_4__ 條線。
+    .mc-no-name = （無名稱）
+    .mc-written-as-names-must-be-set-and-different = __ocs_fmt_0__: 「__ocs_fmt_1__」已寫入為「__ocs_fmt_2__」（名稱必須設定且不可相同）。
+    .mc-flat-triangle-s-left-out-no-plan-area = 已略過平坦三角形（無平面面積）
+    .mc-broken-triangle-s-left-out = 已略過損壞三角形
+    .mc-point-s-without-a-number-left-out = 已略過無編號的點
+    .mc-repeated-point-s-merged = 已合併重複點
+    .mc-point-s-no-triangle-uses-left-out = 已略過未被任何三角形使用的點
+    .mc-surface-edge-s-that-do-not-close = 未閉合的曲面邊界
+    .mc-left-out-fewer-than-two-points-apart = __ocs_fmt_0__: 已略過，間距小於兩點：__ocs_fmt_1__
+    .mc-saved = __ocs_fmt_0__: 已儲存 __ocs_fmt_1__
+    .mc-lines-feature-lines-and-3d-polylines-on-these-l = 這些圖層上的線（地形線與 3D 聚合線）：
+    .mc-the-name-your-field-controllers-read-line-names = 現場控制器讀取線條名稱所用的名稱。
+    .mc-files-beside = DXF 與 12da 檔案會儲存在 LandXML 檔案旁邊。
+    .mc-12da-files = 12da 檔案
+    .mc-12da-off = 不產生 12da
+    .mc-12da-separate = 線條與曲面分開存為不同檔案
+    .mc-12da-one = 線條與曲面合併存為單一檔案
+    .mc-export = 機具控制匯出
+    .mc-all-layers = 所有圖層
+    .mc-string-names = 含線串名稱的 DXF
+    .mc-name-tag = 名稱標籤
+    .mc-faces = DXF 中的曲面三角形
+    .mc-landxml-file = LandXML 檔案 (.xml)
+    .conform-point = 點位合格性檢查
+    .conform-other-points = 所有其他點位
+    .conform-select-alignment = 選取定線
+    .conform-pair-desc-nearest = 說明，其次為最近點
+    .conform-pair-desc = 說明即為設計 ID
+    .conform-pair-nearest = 最近點
+    .conform-check-radial = 徑向（2D 距離）
+    .conform-check-en = dE / dN
+    .conform-check-choff = 樁號 / 支距
+    .conform-design-points = 設計點位
+    .conform-asbuilt-points = 竣工點位
+    .conform-pair-by = 配對依據
+    .conform-plan-check = 平面檢查
+    .conform-plan = 平面公差 (mm)
+    .conform-level = 高程
+    .conform-check-level = 檢查高程
+    .conform-point-note = 會回報每一筆測點；搜尋距離留白或為 0 表示不設上限。
+    .conform-no-groups = __ocs_fmt_0__: 圖面中沒有 COGO 點。
+    .conform-point-usage = __ocs_fmt_0__: DESIGN "<point group>" | DESIGNLAYER "<layer>" [ASBUILT "<point group>" | ASBUILTLAYER "<layer>"] [PAIR NEAREST|DESC|DESCNEAREST] [SEARCH <d>] [DISTANCE 2D|3D] [CHECK RADIAL|EN|CHOFF] [ALIGNMENT "<name>"] [PLAN <mm>] [LEVEL ON|OFF] [ABOVE <mm>] [BELOW <mm>] [BY "<text>"] [FILE "<report.txt>"]
+    .conform-name-design = 請指定設計點位 (DESIGN "<point group>" 或 DESIGNLAYER "<layer>")。
+    .conform-same-groups = 設計點位與竣工點位相同。
+    .conform-empty-group = "__ocs_fmt_0__" 沒有 COGO 點。
+    .conform-no-shots = 沒有可供檢查的竣工 COGO 點。
+    .conform-needs-alignment = 樁號 / 支距檢查需要指定定線 (ALIGNMENT "<name>")。
+    .conform-point-summary = __ocs_fmt_0__: 共 __ocs_fmt_1__ 組配對：__ocs_fmt_2__ 組合格、__ocs_fmt_3__ 組不合格；__ocs_fmt_4__ 個設計點位無對應測點、__ocs_fmt_5__ 筆測點無對應設計點位。
+    .conform-nearest-in = 最近距離範圍
+    .conform-2d = 2D（平面）
+    .conform-3d = 3D
+    .conform-desc-note = 依說明：測點的說明（或其第一個字詞）即為設計點的名稱或編號。
+    .conform-drainage = 排水合格性檢查
+    .conform-pipes-layer = 設計管線（圖層）
+    .conform-select-layer = 選取圖層
+    .conform-pipe-shots = 管線測點
+    .conform-drainage-plan = 平面公差 (mm)
+    .conform-grade = 坡度公差 (%)
+    .conform-height = 管底高程以上測點高度
+    .conform-design-pits = 設計人孔／集水井
+    .conform-built-pits = 竣工人孔／集水井
+    .conform-no-pits = （無人孔／集水井）
+    .conform-pit-plan = 人孔／集水井平面公差 (mm)
+    .conform-pit-level = 人孔／集水井高程公差 (mm)
+    .conform-pipes-note = 設計管線依水流方向繪製於管底高程；每筆測點會比對搜尋距離內最近的管線。
+    .conform-pits-csv-note = 具有相同資料列的 CSV 檔案會儲存在文字報告旁邊（另附一份人孔／集水井 CSV）。
+    .conform-no-pipes = __ocs_fmt_0__: 圖面中沒有可用作管線的直線、3D 聚合線或地形線。
+    .conform-drainage-usage = __ocs_fmt_0__: LAYER "<layer>" [GROUP "<pipe shots>"] [PITS "<group>" | PITSLAYER "<layer>"] [PITSHOTS "<group>" | PITSHOTSLAYER "<layer>"] [PLAN <mm>] [ABOVE <mm>] [BELOW <mm>] [GRADE <%>] [HEIGHT <d>] [SEARCH <d>] [PITPLAN <mm>] [PITLEVEL <mm>] [BY "<text>"] [FILE "<report.txt>"]
+    .conform-name-layer = 請指定設計管線所在圖層 (LAYER "<layer>")。
+    .conform-no-pipe-layer = 圖層 "__ocs_fmt_0__" 上沒有直線、3D 聚合線或地形線。
+    .conform-pipes-no-length = 圖層 "__ocs_fmt_0__" 上的管線沒有長度。
+    .conform-drainage-summary = __ocs_fmt_0__: 共 __ocs_fmt_1__ 筆管線測點：__ocs_fmt_2__ 筆合格、__ocs_fmt_3__ 筆不合格、__ocs_fmt_4__ 筆超出所屬管線端點；__ocs_fmt_5__ 筆不在管線附近。
+    .conform-pits-summary = __ocs_fmt_0__: 共 __ocs_fmt_1__ 筆人孔／集水井資料列：__ocs_fmt_2__ 筆合格、__ocs_fmt_3__ 筆不合格。
+    .conform-no-pit-layer = 圖層 "__ocs_fmt_0__" 上沒有 COGO 點、點或圖塊。
     .create-ground-data = 建立地形資料
     .surf-new-drawing-placeholder = <Create a new drawing>
     .surf-select-template = 選取樣板
@@ -11225,10 +11386,45 @@ civil-cmd =
     .importjobxml-file-name = 輸入 JobXML 檔案名稱：
     .importjobxml-filter = JobXML 檔案 (*.jxl)
     .importjobxml-title = 匯入 JobXML
+    .importfxl-file-name = 輸入圖徵庫檔案名稱：
+    .importfxl-filter = 圖徵庫 (*.fxl)
+    .importfxl-title = 匯入圖徵庫
+    .importfxl-unreadable = IMPORTFXL：無法讀取 __ocs_fmt_0__：__ocs_fmt_1__
+    .importfxl-unwritable = IMPORTFXL：無法寫入至 __ocs_fmt_0__ 旁：__ocs_fmt_1__
+    .importfxl-done = IMPORTFXL：__ocs_fmt_0__ 個點碼、__ocs_fmt_1__ 個線碼、__ocs_fmt_2__ 個控制碼、__ocs_fmt_3__ 個符號、__ocs_fmt_4__ 個線型、__ocs_fmt_5__ 個警告。
+    .importfxl-written = IMPORTFXL：已寫入代碼表 __ocs_fmt_0__ 與圖徵庫 __ocs_fmt_1__；PROCESSLINEWORK 會使用此代碼表。
+    .importfxl-ltscale = IMPORTFXL：線型單位為圖紙公釐；在公制圖面中，請將 LTSCALE 設為比例 / 1000（1:500 時為 0.5）。
     .importjobxml-unreadable = 無法讀取 JobXML 檔案：__ocs_fmt_0__
     .importjobxml-no-points = IMPORTJOBXML：此檔案沒有可匯入的點。
     .importjobxml-done = IMPORTJOBXML：已建立 __ocs_fmt_0__ 個點（__ocs_fmt_1__ 個 GNSS、__ocs_fmt_2__ 個全測站、__ocs_fmt_3__ 個手動輸入或複製），__ocs_fmt_4__ 個已指派新編號（保留名稱），略過 __ocs_fmt_5__ 個已刪除的點。
     .importjobxml-skipped = IMPORTJOBXML：略過無座標的點：__ocs_fmt_0__
+    .adjustnetwork-the-observations-do-not-tie = ADJUSTNETWORK：觀測值未將這些點位與固定點連結：__ocs_fmt_0__
+    .adjustnetwork-not-tied-to-the-held = ADJUSTNETWORK：未連結至固定點，已略過：__ocs_fmt_0__
+    .importjobxml-points-imported-from = 已從 __ocs_fmt_0__ 匯入點位
+    .importjobxml-point-group-holds-the-imported = IMPORTJOBXML：點群組 __ocs_fmt_0__ 包含已匯入的點位。
+    .adjustnetwork-control-points-not-held-left = ADJUSTNETWORK：控制點未固定，保留原位置：__ocs_fmt_0__
+    .adjustnetwork-hold-needs-the-names-of = HOLD 需要指定要固定的點位名稱。
+    .adjustnetwork-free-takes-no-point-or = FREE 不需要點位，或需指定固定點與方位角參考點。
+    .adjustnetwork-unknown-option = ADJUSTNETWORK：未知選項：__ocs_fmt_0__
+    .adjustnetwork-adjust-3d-2d-1d-3d = 調整 [3D/2D/1D] <3D>:
+    .adjustnetwork-points-to-hold-comma-separated = 要固定的點位，以逗號分隔，或 [Free]:
+    .adjustnetwork-points-to-hold-comma-separated-2 = 要固定的點位，以逗號分隔，或 [Free] <__ocs_fmt_0__>:
+    .adjustnetwork-point-to-hold-and-point = 固定點與方位角參考點，以逗號分隔 <none: free network>:
+    .adjustnetwork-title = 網形平差
+    .adjustnetwork-the-file-has-no-point = ADJUSTNETWORK：檔案中沒有名為 __ocs_fmt_0__ 的點位
+    .adjustnetwork-error = ADJUSTNETWORK：__ocs_fmt_0__
+    .adjustnetwork-the-adjustment-did-not-converge = ADJUSTNETWORK：平差在 __ocs_fmt_0__ 次迭代後未收斂；未做任何變更。
+    .adjustnetwork-passed = 通過
+    .adjustnetwork-failed = 失敗
+    .adjustnetwork-not-tested-no-redundancy = 未檢定（無多餘觀測）
+    .adjustnetwork-observation-s-point-s-degree = ADJUSTNETWORK：__ocs_fmt_0__ __ocs_fmt_1__ 個觀測值，__ocs_fmt_2__ 個點位，__ocs_fmt_3__ 個自由度，參考因數 __ocs_fmt_4__，卡方檢定 __ocs_fmt_5__，標記 __ocs_fmt_6__ 個觀測值。
+    .adjustnetwork-flagged = ADJUSTNETWORK：已標記：__ocs_fmt_0__
+    .adjustnetwork-point-s-moved-in-the = ADJUSTNETWORK：圖面中已移動 __ocs_fmt_0__ 個點位（最大移動量 __ocs_fmt_1__ m）。
+    .adjustnetwork-not-in-the-drawing-importjobxml = ADJUSTNETWORK：不在圖面中（IMPORTJOBXML 會將其加入）：__ocs_fmt_0__
+    .adjustnetwork-record-s-left-out = ADJUSTNETWORK：已略過 __ocs_fmt_0__ 筆記錄：__ocs_fmt_1__
+    .adjustnetwork-report-saved = ADJUSTNETWORK：已儲存報告：__ocs_fmt_0__
+    .adjustnetwork-unable-to-save-the-report = ADJUSTNETWORK：無法儲存報告：__ocs_fmt_0__
+    .adjustnetwork-check-the-report-before-using = ADJUSTNETWORK：使用這些座標前請先檢查報告；U 可復原移動。
     .processlinework-prompt = PROCESSLINEWORK  要處理的點 [群組(Group)/表格(Table)/輸出(Output)] <Group>:
     .processlinework-group-name = 點群組名稱 <_All Points>:
     .processlinework-table-name = 輸入代碼表檔案名稱：
@@ -12567,7 +12763,7 @@ parcel-cmd =
     .parcel-pick-pi-delete = 在要刪除的 PI 附近點取點：
     .parcel-pick-pi-split = 在要分割的 PI 附近點取點：
     .parcel-split-pi-distance = 輸入分割 PI 的距離：
-    .parcel-expects-point-last-pick = 需要點或 Last/Pick]:
+    .parcel-expects-point-last-pick = 需要點或 [Last/Pick]:
     .parcel-expects-point-last-filter = 需要點或 Last/FIlter
     .parcel-no-solution-found = 找不到解答。
     .parcel-frontage-too-short = 選取的距離小於最小臨街面長度 __ocs_fmt_0__。
@@ -12575,27 +12771,27 @@ parcel-cmd =
     .parcel-parcel-has-no-site = 此宗地沒有工址。
 
 bscale =
-    .mode = Specify type of scaling [Absolute (final)/Relative (multiply)] <Absolute>:
+    .mode = 指定縮放類型 [Absolute (final)/Relative (multiply)] <Absolute>:
     .uniform = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } X scale or [XYZ] <1>:
+        [relative] 相對
+       *[absolute] 絕對
+    } X 比例或 [XYZ] <1>:
     .x = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } X scale <1>:
+        [relative] 相對
+       *[absolute] 絕對
+    } X 比例 <1>:
     .y = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } Y scale <use X scale>:
+        [relative] 相對
+       *[absolute] 絕對
+    } Y 比例 <use X scale>:
     .z = { $mode ->
-        [relative] Relative
-       *[absolute] Absolute
-    } Z scale <use X scale>:
-    .invalid-keyword = Invalid option keyword.
-    .nonzero = Value must be nonzero.
-    .number = Requires a number or option keyword.
-    .changed = { $count } block references changed
+        [relative] 相對
+       *[absolute] 絕對
+    } Z 比例 <use X scale>:
+    .invalid-keyword = 無效的選項關鍵字。
+    .nonzero = 數值不得為零。
+    .number = 需要輸入數字或選項關鍵字。
+    .changed = 已變更 { $count } 個圖塊參考
 
 quick-profile =
     .title = 快速縱斷面

@@ -90,6 +90,16 @@ pub fn unregister_region_decoder(name: &str) {
     forget_all();
 }
 
+/// Keep only the decoders whose name `keep` accepts: the host replaces the
+/// decoders plugins offer in one go when plugins load, reload or stop.
+pub fn retain_region_decoders(keep: impl Fn(&str) -> bool) {
+    decoders()
+        .write()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|decoder| keep(decoder.name()));
+    forget_all();
+}
+
 type Found = Option<(Arc<dyn RegionDecoder>, RasterInfo)>;
 
 /// The answer of [`region_decoder`] per reference, a `None` included, so a
@@ -124,8 +134,7 @@ pub fn forget_all() {
 /// network reference, or an empty one.
 pub fn region_decoder(path: &str) -> Found {
     let path = path.trim();
-    let lower = path.to_ascii_lowercase();
-    if path.is_empty() || lower.starts_with("http://") || lower.starts_with("https://") {
+    if path.is_empty() || super::image_source::is_http_reference(path) {
         return None;
     }
     if let Some(found) = found()

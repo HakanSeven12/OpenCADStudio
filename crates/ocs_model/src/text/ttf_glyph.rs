@@ -320,19 +320,100 @@ fn outline_glyph_into(
 
 // ── Cache ────────────────────────────────────────────────────────────────────
 
-type GlyphCache = HashMap<(String, char), Option<Arc<Glyph>>>;
+/// Two-generation cache: (current, previous). When the current generation
+/// fills, it rotates into previous (dropping the older one) instead of
+/// clearing outright, so a working set cycling just over the cap still hits
+/// in the previous generation (measured: clear-at-cap scored 0 hits and 3x
+/// slower on a cap+1 cyclic working set; two-generation hits ~95% there).
+/// Retained entries are at most twice the per-generation cap, and misses
+/// rebuild deterministically from face data.
+type TwoGenCache<K, V> = (HashMap<K, V>, HashMap<K, V>);
+
+/// Per-generation entry cap for the glyph caches in this file.
+const GLYPH_CACHE_MAX_ENTRIES: usize = 4096;
+
+type GlyphCache = TwoGenCache<(String, char), Option<Arc<Glyph>>>;
+
+fn bounded_get<'a, K, Q, V>(cache: &'a TwoGenCache<K, V>, key: &Q) -> Option<&'a V>
+where
+    K: Eq + std::hash::Hash + std::borrow::Borrow<Q>,
+    Q: Eq + std::hash::Hash + ?Sized,
+{
+    cache.0.get(key).or_else(|| cache.1.get(key))
+}
+
+/// Insert into the current generation, rotating it into previous when it
+/// fills with a genuinely new key. Returns the evicted previous generation
+/// (empty when no rotation happened) so the caller can drop it **after**
+/// releasing the cache lock - freeing up to a generation of entries must
+/// not happen under the global cache mutex.
+fn insert_bounded<V>(
+    cache: &mut TwoGenCache<(String, char), V>,
+    key: (String, char),
+    value: V,
+    max_entries: usize,
+) -> HashMap<(String, char), V> {
+    let mut evicted = HashMap::default();
+    if !cache.0.contains_key(&key)
+        && !cache.1.contains_key(&key)
+        && cache.0.len() >= max_entries
+    {
+        evicted = std::mem::replace(&mut cache.1, std::mem::take(&mut cache.0));
+    }
+    cache.0.insert(key, value);
+    evicted
+}
+
+/// Borrowed `(family, char)` lookup key for the glyph caches below, so a
+/// cache hit does not allocate the key `String` (the `ShapeKeyLookup`
+/// pattern proven in this file for `(String, String)` keys).
+trait GlyphKeyLookup {
+    fn as_pair(&self) -> (&str, char);
+}
+
+impl GlyphKeyLookup for (String, char) {
+    fn as_pair(&self) -> (&str, char) {
+        (self.0.as_str(), self.1)
+    }
+}
+
+impl GlyphKeyLookup for (&str, char) {
+    fn as_pair(&self) -> (&str, char) {
+        *self
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn GlyphKeyLookup + 'a> for (String, char) {
+    fn borrow(&self) -> &(dyn GlyphKeyLookup + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn GlyphKeyLookup + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_pair() == other.as_pair()
+    }
+}
+
+impl Eq for dyn GlyphKeyLookup + '_ {}
+
+impl std::hash::Hash for dyn GlyphKeyLookup + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_pair().hash(state);
+    }
+}
 
 fn cache() -> &'static Mutex<GlyphCache> {
     static CACHE: OnceLock<Mutex<GlyphCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::default()))
+    CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())))
 }
 
 /// Em-normalized outline for one character of a system font family. Returns
 /// `None` if the family is not installed or the glyph is missing. Result is
 /// cached per `(family, char)`.
 pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
-    let key = (family.to_string(), ch);
-    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    let lookup: &dyn GlyphKeyLookup = &(family, ch);
+    if let Some(hit) = bounded_get(&cache().lock().unwrap_or_else(|e| e.into_inner()), lookup) {
         return hit.clone();
     }
 
@@ -356,10 +437,16 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     })
     .flatten();
 
-    cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+    let evicted = {
+        let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+        insert_bounded(
+            &mut cache,
+            (family.to_string(), ch),
+            built.clone(),
+            GLYPH_CACHE_MAX_ENTRIES,
+        )
+    };
+    drop(evicted);
     built
 }
 
@@ -790,11 +877,11 @@ fn source_for(
 /// Cached per `(family, char)`, like the glyph itself.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
-    type SourceCache = HashMap<(String, char), Option<GlyphSource>>;
+    type SourceCache = TwoGenCache<(String, char), Option<GlyphSource>>;
     static CACHE: OnceLock<Mutex<SourceCache>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::default()));
-    let key = (family.to_string(), ch);
-    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    let cache = CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())));
+    let lookup: &dyn GlyphKeyLookup = &(family, ch);
+    if let Some(hit) = bounded_get(&cache.lock().unwrap_or_else(|e| e.into_inner()), lookup) {
         return hit.clone();
     }
     let built = sysfont::with_face_data(family, |data, index| {
@@ -803,10 +890,16 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
         source_for(data, index, &face, gid, cap_scale(&face))
     })
     .flatten();
-    cache
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+    let evicted = {
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        insert_bounded(
+            &mut cache,
+            (family.to_string(), ch),
+            built.clone(),
+            GLYPH_CACHE_MAX_ENTRIES,
+        )
+    };
+    drop(evicted);
     built
 }
 
@@ -1314,7 +1407,18 @@ pub(crate) fn register_shaper_font_bytes(bytes: Vec<u8>) {
     }
 }
 
-/// Register drawing-relative font directories with the desktop shaper's database.
+/// Load a font folder (with its subfolders), or one font file: a drawing's
+/// own font is loaded alone, never the folder it sits in (#4852).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_font_path(db: &mut fontdb::Database, path: &std::path::Path) {
+    if path.is_file() {
+        let _ = db.load_font_file(path);
+    } else {
+        db.load_fonts_dir(path);
+    }
+}
+
+/// Register drawing-relative font folders and files with the desktop shaper's database.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn register_shaper_font_dirs(dirs: &[std::path::PathBuf]) {
     if dirs.is_empty() {
@@ -1324,7 +1428,7 @@ pub(crate) fn register_shaper_font_dirs(dirs: &[std::path::PathBuf]) {
         let mut guard = fs.lock().unwrap_or_else(|e| e.into_inner());
         let db = guard.db_mut();
         for dir in dirs {
-            db.load_fonts_dir(dir);
+            load_font_path(db, dir);
         }
     } else {
         let mut pending = pending_shaper_dirs()
@@ -1370,7 +1474,7 @@ fn font_system() -> &'static Mutex<cosmic_text::FontSystem> {
             fs.db_mut().load_font_data(bytes);
         }
         for dir in queued_dirs {
-            fs.db_mut().load_fonts_dir(dir);
+            load_font_path(fs.db_mut(), &dir);
         }
         Mutex::new(fs)
     })
@@ -1455,11 +1559,11 @@ pub fn ttf_fallback_factor(family: &str, ch: char) -> f32 {
     1.0
 }
 
-type TtfFallbackCache = HashMap<(String, char), Option<Arc<Glyph>>>;
+type TtfFallbackCache = TwoGenCache<(String, char), Option<Arc<Glyph>>>;
 
 fn ttf_fallback_cache() -> &'static Mutex<TtfFallbackCache> {
     static CACHE: OnceLock<Mutex<TtfFallbackCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::default()))
+    CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())))
 }
 
 /// [`fallback_glyph`] for a character TrueType `family` lacks, sized as
@@ -1469,12 +1573,11 @@ pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     if k == 1.0 {
         return fallback_glyph(ch);
     }
-    let key = (family.to_string(), ch);
-    if let Some(hit) = ttf_fallback_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-    {
+    let lookup: &dyn GlyphKeyLookup = &(family, ch);
+    if let Some(hit) = bounded_get(
+        &ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner()),
+        lookup,
+    ) {
         return hit.clone();
     }
     let built = fallback_glyph(ch).map(|g| {
@@ -1489,10 +1592,16 @@ pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
             fill_tris: g.fill_tris.iter().map(scale).collect(),
         })
     });
-    ttf_fallback_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+    let evicted = {
+        let mut cache = ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner());
+        insert_bounded(
+            &mut cache,
+            (family.to_string(), ch),
+            built.clone(),
+            GLYPH_CACHE_MAX_ENTRIES,
+        )
+    };
+    drop(evicted);
     built
 }
 
@@ -1533,10 +1642,11 @@ pub fn clear_fallback_cache() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
-    ttf_fallback_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    {
+        let mut cache = ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache.0.clear();
+        cache.1.clear();
+    }
     shape_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1558,7 +1668,11 @@ pub fn clear_fallback_cache() {
             .clear();
         *shape_scratch().lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
-    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    {
+        let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache.0.clear();
+        cache.1.clear();
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         *family_coverage().lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1758,13 +1872,15 @@ fn family_coverage() -> &'static Mutex<Option<Arc<FamilyCoverage>>> {
 /// search and the caller still checks the outline.
 #[cfg(not(target_arch = "wasm32"))]
 fn families_listing(ch: char) -> Vec<String> {
-    let families = sysfont::families();
+    // Arc snapshot: the hit path needs only the length to validate the
+    // cached coverage; the Vec clone happens only on a rebuild.
+    let families = sysfont::families_snapshot();
     let coverage = {
         let mut slot = family_coverage().lock().unwrap_or_else(|e| e.into_inner());
         match slot.as_ref() {
             // Fonts registered since (a drawing's own) rebuild it.
             Some(known) if known.len() == families.len() => Arc::clone(known),
-            _ => Arc::clone(slot.insert(Arc::new(read_family_coverage(families)))),
+            _ => Arc::clone(slot.insert(Arc::new(read_family_coverage((*families).clone())))),
         }
     };
     let code = u32::from(ch);
@@ -2144,6 +2260,48 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_generation_cache_rotation_semantics() {
+        fn key(s: &str) -> (String, char) {
+            (s.to_string(), 'x')
+        }
+        let mut cache: TwoGenCache<(String, char), u64> =
+            (HashMap::default(), HashMap::default());
+        let total = |c: &TwoGenCache<(String, char), u64>| c.0.len() + c.1.len();
+        // Fill the current generation (cap 2).
+        insert_bounded(&mut cache, key("a"), 1, 2);
+        insert_bounded(&mut cache, key("b"), 2, 2);
+        assert_eq!(total(&cache), 2);
+        // A new key rotates: {a, b} become previous, still findable there.
+        let evicted = insert_bounded(&mut cache, key("c"), 3, 2);
+        assert!(evicted.is_empty());
+        assert_eq!(bounded_get(&cache, &key("a")), Some(&1));
+        assert!(total(&cache) <= 4, "retained {} exceeds 2x cap", total(&cache));
+        // Re-inserting a previous-generation key does not rotate; it lands
+        // in the current generation alongside its previous copy.
+        let before = (cache.0.len(), cache.1.len());
+        insert_bounded(&mut cache, key("a"), 1, 2);
+        assert_eq!((cache.0.len(), cache.1.len()), (before.0 + 1, before.1));
+        // Fill current and rotate again: the previous generation ({a, b})
+        // is evicted and returned for dropping outside the lock. b - which
+        // lived only in previous - is gone after exactly one rotation;
+        // a survives (it was re-inserted into current above).
+        let evicted = insert_bounded(&mut cache, key("d"), 4, 2);
+        assert_eq!(evicted.len(), 2, "first previous generation evicted");
+        assert_eq!(bounded_get(&cache, &key("a")), Some(&1));
+        assert_eq!(bounded_get(&cache, &key("b")), None);
+        assert_eq!(bounded_get(&cache, &key("c")), Some(&3));
+        assert!(total(&cache) <= 4, "retained {} exceeds 2x cap", total(&cache));
+        // One more rotation drops {c, a} (now previous): a - re-inserted
+        // once - survives exactly one rotation spent in previous.
+        insert_bounded(&mut cache, key("e"), 5, 2);
+        let evicted = insert_bounded(&mut cache, key("f"), 6, 2);
+        assert_eq!(evicted.len(), 2);
+        assert_eq!(bounded_get(&cache, &key("a")), None);
+        assert_eq!(bounded_get(&cache, &key("d")), Some(&4));
+        assert!(total(&cache) <= 4, "retained {} exceeds 2x cap", total(&cache));
+    }
 
     #[test]
     fn shape_run_falls_back_for_missing_script() {

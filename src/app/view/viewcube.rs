@@ -49,9 +49,11 @@ fn vc_btn<'a>(content: Element<'a, Message>, size: f32, msg: Message) -> Element
 }
 
 /// Overlay of home / roll / nudge controls sized to the whole nav region, so
-/// the caller can position it exactly like the cube hit area.
+/// the caller can position it exactly like the cube hit area. `plan_lock` is
+/// the 2D lock's state for the model view; a floating viewport has no lock.
 pub(super) fn viewcube_nav_controls<'a>(
     viewport: Option<document::Handle>,
+    plan_lock: Option<bool>,
 ) -> Element<'a, Message> {
     use crate::scene::NudgeDir;
     use crate::ui::icons;
@@ -146,6 +148,16 @@ pub(super) fn viewcube_nav_controls<'a>(
             )
         ),
     ];
+    // The 2D lock mirrors Home: Home in the upper-left corner, the lock in
+    // the lower-right one.
+    let controls = match plan_lock {
+        Some(locked) => controls.push(vc_place(
+            r - BTN - 3.0,
+            r - BTN - 3.0,
+            plan_lock_button(locked, BTN),
+        )),
+        None => controls,
+    };
 
     container(controls)
         .width(iced::Length::Fixed(r))
@@ -209,6 +221,34 @@ pub(super) fn tile_is_whole_canvas(rect: iced::Rectangle, canvas: (f32, f32)) ->
 
 /// Padding from the canvas top-right corner, as `(top, right)`, to the nav
 /// controls and to the UCS picker centred under them.
+/// The 2D lock (PLANLOCK) in the cube's lower-right corner: a closed lock
+/// while it is on, an open one while it is off. A click turns it on or off.
+fn plan_lock_button<'a>(locked: bool, size: f32) -> Element<'a, Message> {
+    use crate::ui::window::options::OptionsMsg;
+    const LOCKED: &[u8] = include_bytes!("../../../assets/icons/ui/view_lock.svg");
+    const UNLOCKED: &[u8] = include_bytes!("../../../assets/icons/ui/view_unlock.svg");
+    let lock = vc_btn(
+        crate::ui::icons::themed(if locked { LOCKED } else { UNLOCKED }, 13.0),
+        size,
+        Message::Options(OptionsMsg::PlanLockChanged(!locked)),
+    );
+    iced::widget::tooltip(
+        lock,
+        container(
+            iced::widget::text(if locked {
+                crate::t!("Unlock the model view")
+            } else {
+                crate::t!("Lock the model view to the drafting plane")
+            })
+            .size(11),
+        )
+        .padding([3, 7])
+        .style(container::rounded_box),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 pub(super) fn corner_paddings() -> ((f32, f32), (f32, f32)) {
     let pad = crate::scene::VIEWCUBE_PAD;
     let controls = (pad, pad);

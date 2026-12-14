@@ -14,6 +14,8 @@ pub mod edit_block;
 pub mod hyperlink_cmd;
 pub mod image_transparency;
 pub mod insert_block;
+#[cfg(test)]
+mod insunits_default_tests;
 pub mod minsert;
 mod mview_block;
 pub mod pc_attach;

@@ -313,8 +313,10 @@ fn content_wires(
             let mut wire = match batch.width {
                 None => {
                     let mut wire = content_wire(name, Vec::new(), batch.color);
-                    wire.fill_tris = high;
-                    wire.fill_tris_low = low;
+                    if !high.is_empty() {
+                        wire.fill_tris = high;
+                        wire.fill_tris_low = low;
+                    }
                     wire
                 }
                 Some(width) => {

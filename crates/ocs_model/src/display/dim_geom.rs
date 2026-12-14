@@ -104,6 +104,105 @@ pub fn trim_lines_at_arrow_bases(points: &mut [[f32; 3]], bases: &[(Vec3, Vec3)]
             trim_run_end(points, end, end - 1, bases);
         }
     }
+    // A curve (an angular dimension's arc) comes as chords, each its own run
+    // or one run of many: follow it from the tip to where it leaves the arrow.
+    // More than one can leave a tip (an arc split for its text, or run on
+    // past arrows drawn outside); each cut moves its points off the tip.
+    for &(tip, base) in bases {
+        for _ in 0..4 {
+            let Some((moved, cut)) = curved_cut(points, tip, base) else { break };
+            for index in moved {
+                points[index] = cut.to_array();
+            }
+        }
+    }
+}
+
+/// The cut for a curve leaving an arrow's tip into the arrow's body: it is
+/// followed span by span (chords that share their ends, in one run or
+/// several) to where it first gets an arrow length along the arrow. Every
+/// point under the arrow moves to that crossing, so the curve starts at the
+/// base. The arrowhead's own outline edges (tip to a base corner) stay.
+fn curved_cut(points: &[[f32; 3]], tip: Vec3, base: Vec3) -> Option<(Vec<usize>, Vec3)> {
+    let body = base - tip;
+    let len = body.length();
+    if len <= 1e-9 {
+        return None;
+    }
+    let dir = body / len;
+    let eps = len * 1e-3;
+    let at = |i: usize| Vec3::from(points[i]);
+    let near = |p: Vec3, q: Vec3| (p - q).length() <= eps;
+    let spans: Vec<(usize, usize)> = (1..points.len())
+        .filter(|&i| !points[i - 1][0].is_nan() && !points[i][0].is_nan())
+        .map(|i| (i - 1, i))
+        .collect();
+    // The span leaving the tip along the arrow, close to its axis: an
+    // outline edge leaves it a sixth of its length off to one side.
+    let (mut from, mut to, mut used) = spans.iter().enumerate().find_map(|(k, &(i, j))| {
+        let (from, to) = if near(at(i), tip) {
+            (i, j)
+        } else if near(at(j), tip) {
+            (j, i)
+        } else {
+            return None;
+        };
+        let run = at(to) - at(from);
+        let along = run.dot(dir);
+        let off = (run - dir * along).length();
+        let ok = run.length() > eps && along >= 0.95 * run.length() && off <= 0.12 * along;
+        ok.then_some((from, to, k))
+    })?;
+    let mut moved = Vec::new();
+    let mut before = (at(from) - tip).dot(dir);
+    for _ in 0..spans.len() {
+        let along = (at(to) - tip).dot(dir);
+        if along < before - len * 1e-6 {
+            return None;
+        }
+        if along >= len {
+            if moved.is_empty() {
+                return None; // one straight span: `trim_run_end` decides it
+            }
+            let (p, q) = (at(from), at(to));
+            let t = ((len - before) / (along - before)).clamp(0.0, 1.0);
+            let cut = p + (q - p) * t;
+            if (cut - base).length() > len * 0.35 {
+                return None;
+            }
+            moved.push(from);
+            return Some((moved, cut));
+        }
+        moved.push(from);
+        moved.push(to);
+        before = along;
+        let end = at(to);
+        let next = spans.iter().enumerate().find_map(|(k, &(i, j))| {
+            if k == used {
+                return None;
+            }
+            if near(at(i), end) && !moved.contains(&j) {
+                Some((k, i, j))
+            } else if near(at(j), end) && !moved.contains(&i) {
+                Some((k, j, i))
+            } else {
+                None
+            }
+        });
+        let Some((k, next_from, next_to)) = next else {
+            // The curve ends under the arrow (a short arc cut for its text):
+            // all of it is hidden there. A short straight line on the
+            // arrow's axis is kept; an arc's chord leaves the tip at an angle.
+            let first = at(moved[1]) - at(moved[0]);
+            let off = (first - dir * first.dot(dir)).length();
+            let curved = moved.len() >= 4 || off > 1e-3 * first.length();
+            return curved.then_some((moved, base));
+        };
+        used = k;
+        from = next_from;
+        to = next_to;
+    }
+    None
 }
 
 thread_local! {
@@ -125,7 +224,7 @@ pub fn keeps_lines_to_tip() -> bool {
     LINES_TO_TIP.with(|keep| keep.get())
 }
 
-fn trim_run_end(points: &mut [[f32; 3]], at: usize, next: usize, bases: &[(Vec3, Vec3)]) {
+fn trim_run_end(points: &mut [[f32; 3]], at: usize, next: usize, bases: &[(Vec3, Vec3)]) -> bool {
     let p = Vec3::from(points[at]);
     let q = Vec3::from(points[next]);
     for &(tip, base) in bases {
@@ -139,9 +238,15 @@ fn trim_run_end(points: &mut [[f32; 3]], at: usize, next: usize, bases: &[(Vec3,
         if run_len <= len || run.dot(body) < 0.999 * run_len * len {
             continue;
         }
-        points[at] = base.to_array();
-        return;
+        // Cut where the run crosses the arrow's back edge: a curve's chord
+        // is a little off the axis and would bend at the base's middle.
+        let t = (len * len / run.dot(body)).clamp(0.0, 1.0);
+        let cross = p + run * t;
+        let cut = if (cross - base).length() <= len * 1e-3 { base } else { cross };
+        points[at] = cut.to_array();
+        return true;
     }
+    false
 }
 
 pub fn add_segment(points: &mut Vec<[f32; 3]>, a: Vec3, b: Vec3) {
@@ -430,5 +535,57 @@ impl DimGeom {
             arrow_bases: Vec::new(),
             origin: document::types::Vector3::ZERO,
         }
+    }
+}
+
+#[cfg(test)]
+mod curved_trim_tests {
+    use super::*;
+
+    /// The leader ends at the base of its arrow; the arrowhead's three
+    /// outline edges keep their full length (the hover highlight draws them).
+    #[test]
+    fn a_filled_arrows_own_edges_are_not_trimmed() {
+        for size_mul in [1.0f32, 3.0] {
+            let mut g = DimGeom::new();
+            let tip = Vec3::new(10.0, 0.0, 0.0);
+            let dir = Vec3::new(-1.0, 0.0, 0.0);
+            add_segment(&mut g.dim_lines, tip, Vec3::new(-20.0, 0.0, 0.0));
+            append_arrow(&mut g, tip, dir, &ArrowKind::Triangle { size: 1.0, filled: true, size_mul });
+            let before = g.dim_lines.clone();
+            trim_lines_at_arrow_bases(&mut g.dim_lines, &g.arrow_bases);
+            // The leader is the first run: it now starts at the base.
+            let (_, base) = g.arrow_bases[0];
+            assert!((Vec3::from(g.dim_lines[0]) - base).length() < 1e-4, "leader starts at the base");
+            // Every arrow edge is as it was.
+            // (NaN separators: compare as printed.)
+            assert_eq!(format!("{:?}", &g.dim_lines[3..]), format!("{:?}", &before[3..]), "arrow outline (size_mul {size_mul})");
+        }
+    }
+
+    #[test]
+    fn an_arc_of_short_chords_ends_at_its_arrows_base() {
+        // A quarter arc of radius 10 in 64 chords, a closed arrow of
+        // length 2 at each end pointing along the arc.
+        let mut pts: Vec<[f32; 3]> = (0..=64)
+            .map(|i| {
+                let a = i as f32 / 64.0 * std::f32::consts::FRAC_PI_2;
+                [10.0 * a.cos(), 10.0 * a.sin(), 0.0]
+            })
+            .collect();
+        let tip0 = Vec3::new(10.0, 0.0, 0.0);
+        let a0 = 2.0f32 / 10.0;
+        let base0 = Vec3::new(10.0 * a0.cos(), 10.0 * a0.sin(), 0.0);
+        let tip1 = Vec3::new(0.0, 10.0, 0.0);
+        let base1 = Vec3::new(10.0 * a0.sin(), 10.0 * a0.cos(), 0.0);
+        trim_lines_at_arrow_bases(&mut pts, &[(tip0, base0), (tip1, base1)]);
+        let (len0, len1) = ((base0 - tip0).length(), (base1 - tip1).length());
+        for p in &pts {
+            let p = Vec3::from(*p);
+            assert!((p - tip0).length() >= len0 - 1e-3, "no arc inside the first arrow: {p:?}");
+            assert!((p - tip1).length() >= len1 - 1e-3, "no arc inside the last arrow: {p:?}");
+        }
+        assert!((Vec3::from(pts[0]) - base0).length() < 0.05, "starts at the base");
+        assert!((Vec3::from(pts[64]) - base1).length() < 0.05, "ends at the base");
     }
 }

@@ -36,6 +36,9 @@ pub struct UnitContext {
     /// MEASUREMENT — 0 imperial, 1 metric. Tells a unitless drawing which
     /// system a bare number belongs to.
     pub measurement: i16,
+    /// UNITMODE — 1 writes feet, inches and fractions in the form they are
+    /// typed (`1'5-1/2"`), 0 in the display form (`1'-5 1/2"`).
+    pub unitmode: i16,
 }
 
 impl UnitContext {
@@ -53,6 +56,7 @@ impl UnitContext {
             dimzin: header.dim_zero_suppression,
             insunits: header.insertion_units,
             measurement: header.measurement,
+            unitmode: header.unit_mode,
         }
     }
 }
@@ -70,6 +74,7 @@ impl UnitContext {
         dimzin: 0,
         insunits: 0,
         measurement: 1,
+        unitmode: 0,
     };
 }
 
@@ -145,10 +150,12 @@ pub fn set_unit_context(ctx: UnitContext) {
 
 /// Runs `f` with DIMZIN off: a command-line measurement shows every place
 /// LUPREC asks for (`Area = 5000.0000`); zero suppression is for the
-/// Properties palette.
+/// Properties palette. Feet and inches keep the form the command line has
+/// always written, no zero feet and the inches always (`6"`, `1'-0"`):
+/// DIMZIN 3, where 0 would drop the zero inches too.
 pub fn with_all_places<T>(f: impl FnOnce() -> T) -> T {
     let saved = unit_context();
-    set_unit_context(UnitContext { dimzin: 0, ..saved });
+    set_unit_context(UnitContext { dimzin: 3, ..saved });
     let out = f();
     set_unit_context(saved);
     out
@@ -158,11 +165,12 @@ pub fn unit_context() -> UnitContext {
     UNIT_CTX.with(|c| c.get())
 }
 
-/// Format a linear length using LUNITS / LUPREC. Architectural / fractional
-/// produce "n'-d/D"" style strings (1 unit = 1 inch); decimal / scientific /
-/// engineering / Windows-desktop fall back to plain decimal at LUPREC places.
+/// Format a linear length using LUNITS, LUPREC and DIMZIN, through the one
+/// length formatter ([`crate::entities::length_text`]). Architectural and
+/// fractional lengths count 1 unit as 1 inch.
 pub fn format_length(value: f64) -> String {
-    without_negative_zero(format_signed_length(value))
+    use crate::entities::length_text::{length_text, LengthStyle};
+    length_text(value, &LengthStyle::drawing(&unit_context()))
 }
 
 /// Drop the sign from a formatted number whose digits all rounded to zero. A
@@ -185,64 +193,6 @@ pub fn without_negative_zero(text: String) -> String {
 pub fn coordinate_text(value: f64, precision: i16) -> String {
     let precision = precision.clamp(0, 8) as usize;
     without_negative_zero(format!("{:.*}", precision, value))
-}
-
-fn format_signed_length(value: f64) -> String {
-    let ctx = unit_context();
-    let prec = ctx.luprec.max(0).min(15) as usize;
-    match ctx.lunits {
-        1 => format!("{:.*e}", prec, value),
-        3 => {
-            // Round before splitting so twelve inches carries into feet.
-            let sign = if value < 0.0 { "-" } else { "" };
-            let abs = value.abs();
-            let scale = 10f64.powi(prec.min(15) as i32);
-            let total = (abs * scale).round();
-            let per_foot = 12.0 * scale;
-            let feet = (total / per_foot).trunc();
-            let rem = (total - feet * per_foot) / scale;
-            if feet == 0.0 {
-                format!("{}{:.*}\"", sign, prec, rem)
-            } else {
-                format!("{}{:.0}'-{:.*}\"", sign, feet, prec, rem)
-            }
-        }
-        4 | 5 => {
-            // Architectural and fractional read LUPREC as the power of two
-            // of the smallest fraction: 4 rounds to 1/16, 8 to 1/256.
-            let sign = if value < 0.0 { "-" } else { "" };
-            let abs = value.abs();
-            let denom = 2f64.powi(ctx.luprec.clamp(0, 8) as i32);
-            let ticks = (abs * denom).round();
-            let (feet, rest) = if ctx.lunits == 4 {
-                let per_foot = 12.0 * denom;
-                (Some((ticks / per_foot).floor()), ticks.rem_euclid(per_foot))
-            } else {
-                (None, ticks)
-            };
-            let whole = (rest / denom).floor();
-            let mut n = (rest - whole * denom).round() as u64;
-            let mut d = denom as u64;
-            while d > 1 && n.is_multiple_of(2) && d.is_multiple_of(2) {
-                n /= 2;
-                d /= 2;
-            }
-            let frac_str = if n == 0 || d == 1 {
-                String::new()
-            } else {
-                format!(" {}/{}", n, d)
-            };
-            let unit_suffix = if ctx.lunits == 4 { "\"" } else { "" };
-            match feet {
-                Some(f) if f == 0.0 => {
-                    format!("{}{:.0}{}{}", sign, whole, frac_str, unit_suffix)
-                }
-                Some(f) => format!("{}{:.0}'-{:.0}{}{}", sign, f, whole, frac_str, unit_suffix),
-                None => format!("{}{:.0}{}", sign, whole, frac_str),
-            }
-        }
-        _ => trailing_zeros(fixed(value, prec), ctx.dimzin),
-    }
 }
 
 /// `value` at `precision` decimals, a tie rounding away from zero as the
@@ -281,7 +231,7 @@ pub fn format_area(value: f64) -> String {
     let ctx = unit_context();
     let precision = ctx.luprec.max(0).min(15) as usize;
     if ctx.lunits == 1 {
-        format!("{:.*e}", precision, value)
+        crate::entities::dimension::scientific_text(value, precision)
     } else {
         trailing_zeros(fixed(value, precision), ctx.dimzin)
     }
@@ -302,7 +252,7 @@ fn format_signed_angle(value_rad: f64) -> String {
             format!("{}g", fixed(g, prec))
         }
         3 => format!("{}r", fixed(value_rad, prec)),
-        4 => surveyor(value_rad, prec),
+        4 => surveyor(value_rad, prec, ctx.unitmode & 1 != 0),
         // Decimal degrees carry no mark.
         _ => trailing_zeros(fixed(value_rad.to_degrees(), prec), ctx.dimzin),
     }
@@ -347,12 +297,14 @@ fn dms_unit_seconds(prec: usize) -> f64 {
 }
 
 /// Surveyor's units: a bearing away from north or south, toward east or west,
-/// so the angle is never more than a quarter turn — `N 45d0'0" E`.
+/// so the angle is never more than a quarter turn — `N 45d0'0" E`. In the
+/// input form (UNITMODE 1) the parts have no spaces — `N45d0'0"E` — as the
+/// bearing is typed.
 ///
 /// Due north, south, east and west have no bearing to quote and are written as
 /// the single letter, which is also what keeps a 90° angle from reading as the
 /// contradictory `N 90d0'0" E`.
-fn surveyor(value_rad: f64, prec: usize) -> String {
+fn surveyor(value_rad: f64, prec: usize, input_form: bool) -> String {
     // Quantize as the bearing is written, before choosing a cardinal or
     // quadrant: steps per degree.
     let scale = 3600.0 / dms_unit_seconds(prec);
@@ -384,7 +336,8 @@ fn surveyor(value_rad: f64, prec: usize) -> String {
     } else {
         ("S", deg - 270.0, "E")
     };
-    format!("{pole} {} {side}", dms(bearing, prec))
+    let gap = if input_form { "" } else { " " };
+    format!("{pole}{gap}{}{gap}{side}", dms(bearing, prec))
 }
 
 // ── Reading numbers back ───────────────────────────────────────────────────
@@ -1493,10 +1446,13 @@ mod typed_range_tests {
 mod length_format_tests {
     use super::*;
 
+    /// DIMZIN 3 keeps the zero inches (`1'-0"`), so these tests show the
+    /// carry; `dimzin_feet_inch_tests` covers the other DIMZIN values.
     fn with_units(lunits: i16, luprec: i16, value: f64) -> String {
         let mut ctx = unit_context();
         ctx.lunits = lunits;
         ctx.luprec = luprec;
+        ctx.dimzin = 3;
         set_unit_context(ctx);
         format_length(value)
     }

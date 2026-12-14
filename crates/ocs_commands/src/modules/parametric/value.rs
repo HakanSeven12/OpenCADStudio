@@ -294,18 +294,24 @@ impl CadCommand for DistanceConstraintCommand {
     fn prompt(&self) -> String {
         match (self.is_circle, self.mode) {
             (true, DistanceMode::Diameter) => format!(
-                "Specify diameter <{:.4}> or [Radius]: ",
-                self.default_value * 2.0
+                "Specify diameter <{}> or [Radius]: ",
+                crate::entities::prompt_values::length(self.default_value * 2.0)
             ),
             (true, DistanceMode::Auto | DistanceMode::Radius) => format!(
-                "Specify distance <{:.4}> or [Diameter]: ",
-                self.default_value
+                "Specify distance <{}> or [Diameter]: ",
+                crate::entities::prompt_values::length(self.default_value)
             ),
-            (false, DistanceMode::X) => format!("Specify X distance <{:.4}>: ", self.default_x),
-            (false, DistanceMode::Y) => format!("Specify Y distance <{:.4}>: ", self.default_y),
+            (false, DistanceMode::X) => format!(
+                "Specify X distance <{}>: ",
+                crate::entities::prompt_values::length(self.default_x)
+            ),
+            (false, DistanceMode::Y) => format!(
+                "Specify Y distance <{}>: ",
+                crate::entities::prompt_values::length(self.default_y)
+            ),
             (false, DistanceMode::Auto | DistanceMode::Aligned | DistanceMode::Linear) => format!(
-                "Specify distance <{:.4}> or [Xdistance/Ydistance]: ",
-                self.default_value
+                "Specify distance <{}> or [Xdistance/Ydistance]: ",
+                crate::entities::prompt_values::length(self.default_value)
             ),
             _ => "Unsupported distance constraint mode.".to_string(),
         }
@@ -613,3 +619,7 @@ mod typed_unit_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "value_prompt_units_tests.rs"]
+mod value_prompt_units_tests;

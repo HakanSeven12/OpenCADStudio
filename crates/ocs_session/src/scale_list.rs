@@ -55,19 +55,15 @@ impl Session {
 }
 
 impl Session {
+    /// The scale a sheet draws its annotative objects at, and gives the ones
+    /// placed on it: the one the current layout's sheet stores, else the
+    /// drawing's "1:1" (or its first other 1:1 scale).
     pub fn paper_annotation_scale_handle(&self) -> Option<Handle> {
-        self.scale_object_handle("1:1").or_else(|| {
-            self.document
-                .objects
-                .iter()
-                .find_map(|(handle, object)| match object {
-                    ObjectType::Scale(scale)
-                        if !scale.is_temporary && (scale.factor() - 1.0).abs() <= 1.0e-9 =>
-                    {
-                        Some(*handle)
-                    }
-                    _ => None,
-                })
-        })
+        let stored = self
+            .find_layout(|name| name.eq_ignore_ascii_case(&self.current_layout))
+            .and_then(|(_, layout)| {
+                crate::annotative::sheet_annotation_scale(&self.document, layout)
+            });
+        stored.or_else(|| crate::annotative::unit_annotation_scale(&self.document, None))
     }
 }

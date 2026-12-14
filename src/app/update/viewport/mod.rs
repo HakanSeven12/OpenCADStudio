@@ -205,6 +205,7 @@ const ZOOM_DIR_FLIP_PX: f32 = 2.0;
 /// provenance (`ScrollSource::Wheel` for macOS scroll events with no gesture
 /// or momentum phase), mouse wheels keep zooming even with `touchpad_pan`
 /// enabled; trackpad gestures pan (or orbit with Shift) unless Ctrl is held.
+/// Without provenance, whole wheel lines count as a mouse wheel.
 fn scroll_intent(
     delta: mouse::ScrollDelta,
     touchpad_pan: bool,
@@ -218,8 +219,18 @@ fn scroll_intent(
     // smooth-scrolling mouse reports pixels with no gesture/momentum phase
     // (`ScrollSource::Wheel`). Both stay on the zoom path even when touchpad
     // panning is enabled (#2734).
+    // Elsewhere the platform does not say which device scrolled; a wheel
+    // notch arrives as whole lines on one axis, a touchpad as fractions or
+    // pixels, so the wheel keeps zooming with touchpad panning on (#4763).
+    // ponytail: a touchpad step of exactly one line zooms one notch; a
+    // high-resolution wheel in fractional lines pans.
     let wheel_scroll = source == crate::input::trackpad::ScrollSource::Wheel
-        || (cfg!(target_os = "macos") && matches!(delta, mouse::ScrollDelta::Lines { .. }));
+        || match delta {
+            mouse::ScrollDelta::Lines { x, y } => {
+                cfg!(target_os = "macos") || (x == 0.0 && y != 0.0 && y.fract() == 0.0)
+            }
+            mouse::ScrollDelta::Pixels { .. } => false,
+        };
     if touchpad_pan && !ctrl && !wheel_scroll {
         let (dx, dy) = match delta {
             mouse::ScrollDelta::Pixels { x, y } => (x, y),

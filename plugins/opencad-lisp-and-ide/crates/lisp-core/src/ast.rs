@@ -384,7 +384,10 @@ impl fmt::Debug for UserFunction {
 
 impl PartialEq for UserFunction {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.params == other.params && self.locals == other.locals
+        self.name == other.name
+            && self.params == other.params
+            && self.locals == other.locals
+            && self.body == other.body
     }
 }
 

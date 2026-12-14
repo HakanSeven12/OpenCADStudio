@@ -198,6 +198,20 @@ impl V4Client {
             interactive,
         )
     }
+
+    /// Create a `HostApi` proxy whose requests name the drawing of tab
+    /// `tab_id` (API v65): the host serves them there, though another drawing
+    /// is in front. `None` names none: the requests are served in the
+    /// drawing in front.
+    pub fn plugin_host_api_for_tab(
+        &self,
+        tab_id: Option<u64>,
+        interactive: Rc<RefCell<HashMap<u64, Box<dyn InteractiveCommand>>>>,
+    ) -> V4PluginHostApi {
+        let proxy = self.plugin_host_api(0, interactive);
+        proxy.tab_id_cache.set(tab_id);
+        proxy
+    }
 }
 
 fn notify_queue_size() -> usize {
@@ -1635,6 +1649,22 @@ impl HostApi for V4PluginHostApi {
             }
             Err(e) => {
                 eprintln!("[plugin] UpdatePanelValues request failed: {e}");
+                false
+            }
+        }
+    }
+
+    fn refresh_table(&mut self, panel_id: &str) -> bool {
+        match self.request(PluginRequest::RefreshPanelTable {
+            panel_id: panel_id.to_string(),
+        }) {
+            Ok(PluginResponse::Bool(done)) => done,
+            Ok(other) => {
+                eprintln!("[plugin] unexpected RefreshPanelTable response: {other:?}");
+                false
+            }
+            Err(e) => {
+                eprintln!("[plugin] RefreshPanelTable request failed: {e}");
                 false
             }
         }

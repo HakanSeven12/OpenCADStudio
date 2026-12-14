@@ -1009,6 +1009,11 @@ fn run_mesh_lifecycle(case: &MeshCase) {
         create_script = create_script.replace("DEFHANDLE", &handle.value().to_string());
     }
     run_script(&mut host, "create", &create_script);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let task = host.app.take_plugin_embed_picture_tasks();
+        let _ = host.app.drive_headless_task(task);
+    }
     let handle = host
         .document()
         .entities()
@@ -1794,6 +1799,9 @@ fn staged_python_light_lifecycle_over_real_ipc() {
 
 mod audit_entity_lifecycle;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod embed_picture;
+
 mod kernel_boolean_audits;
 
 #[test]
@@ -1864,6 +1872,10 @@ fn audit_python_ole2frame_creation_rules_over_real_ipc() {
     dispatch(&mut host, &embed(&png, ", layer='PICTURES'"));
     dispatch(&mut host, &embed(&jpeg, ""));
     dispatch(&mut host, &embed(&tiff, ""));
+    {
+        let task = host.app.take_plugin_embed_picture_tasks();
+        host.app.drive_headless_task(task).unwrap();
+    }
     assert_eq!(frames(&host), 3, "{}", last(&host));
     assert_eq!(
         picture_len(&host, 0),
@@ -1908,12 +1920,11 @@ fn audit_python_ole2frame_creation_rules_over_real_ipc() {
         "origin is the bottom-left corner"
     );
 
-    // V: refusals change nothing and record no undo step.
+    // V: synchronous argument/creation refusals change nothing and record no undo step;
+    // unreadable picture files fail asynchronously on the worker, reporting on the command line.
     let undo = host.app.tabs[0].history.undo_stack.len();
     let missing = dir.join("ocs_ole_rules_missing.png");
     for (command, message) in [
-            (embed(&missing, ""), "cannot read the picture"),
-            (embed(&text, ""), "cannot read the picture"),
             (embed(&png, ", layer=''").replace("width=16", "width=16"), "layer name is empty"),
             (embed(&png, "").replace("width=16", "width=0"), "must be finite and greater than zero"),
             (embed(&png, "").replace("origin=(1, 2, 3)", "origin=(float('nan'), 0, 0)"), "must be finite"),
@@ -1929,6 +1940,16 @@ fn audit_python_ole2frame_creation_rules_over_real_ipc() {
         undo,
         "refusals record no undo step"
     );
+    for (command, message) in [
+        (embed(&missing, ""), "cannot read the picture"),
+        (embed(&text, ""), "cannot read the picture"),
+    ] {
+        dispatch(&mut host, &format!("PY_EVAL {}", command.trim_start_matches("PY_EVAL ")));
+        let task = host.app.take_plugin_embed_picture_tasks();
+        host.app.drive_headless_task(task).unwrap();
+        assert!(last(&host).contains(message), "{command}: {}", last(&host));
+    }
+    assert_eq!(frames(&host), 5);
     for file in [&png, &jpeg, &tiff, &text] {
         let _ = std::fs::remove_file(file);
     }
@@ -5567,43 +5588,6 @@ fn script_command_bypasses_are_blocked() {
         app.command_line.error_revision > before_errors,
         "handle_script from PLUGIN must respect SCRIPTCOMMANDS = 0"
     );
-}
-
-#[test]
-fn embed_picture_rejects_paths_outside_allowed_roots_and_escaping_symlinks() {
-    use ocs_plugin_api::host::SolidOperation;
-
-    let mut app = OpenCADStudio::new_for_test();
-    app.tabs[0].is_start = false;
-
-    // 1x1 PNG bytes inside temp_dir should still be allowed by EmbedPicture checks
-    // (or fail in decoder cleanly inside temp_dir).
-    let mut host = HostSession::new(&mut app, 0);
-    let outside_res = host.solid_operation(SolidOperation::EmbedPicture {
-        path: "/etc/passwd".to_owned(),
-        origin: [0.0, 0.0, 0.0],
-        width: 10.0,
-        layer: None,
-    });
-    assert!(outside_res.is_err());
-
-    #[cfg(unix)]
-    {
-        let link_path = std::env::temp_dir().join(format!(
-            "ocs_embed_escape_{}.png",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&link_path);
-        std::os::unix::fs::symlink("/etc/passwd", &link_path).unwrap();
-        let sym_res = host.solid_operation(SolidOperation::EmbedPicture {
-            path: link_path.to_string_lossy().into_owned(),
-            origin: [0.0, 0.0, 0.0],
-            width: 10.0,
-            layer: None,
-        });
-        let _ = std::fs::remove_file(&link_path);
-        assert!(sym_res.is_err());
-    }
 }
 
 #[test]

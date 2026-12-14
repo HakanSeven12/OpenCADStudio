@@ -489,13 +489,13 @@ impl CadCommand for CylinderCommand {
                 t!("CYLINDER  Specify center point of base or [3P/2P/Ttr/Elliptical]:").into_owned()
             }
             Step::BaseRadius => crate::tf!(
-                "CYLINDER  Specify base radius or [Diameter] <{:.4}>:",
-                self.remembered.major_radius
+                "CYLINDER  Specify base radius or [Diameter] <{}>:",
+                crate::entities::prompt_values::length(self.remembered.major_radius)
             )
             .into_owned(),
             Step::BaseDiameter => crate::tf!(
-                "CYLINDER  Specify base diameter <{:.4}>:",
-                self.remembered.major_radius * 2.0
+                "CYLINDER  Specify base diameter <{}>:",
+                crate::entities::prompt_values::length(self.remembered.major_radius * 2.0)
             )
             .into_owned(),
             Step::ThreePointFirst => t!("CYLINDER  Specify first point on base:").into_owned(),
@@ -514,8 +514,8 @@ impl CadCommand for CylinderCommand {
             }
             Step::EllipseCenter => t!("CYLINDER  Specify center point:").into_owned(),
             Step::EllipseCenterFirstAxis(_) => crate::tf!(
-                "CYLINDER  Specify distance to first axis <{:.4}>:",
-                self.remembered.major_radius
+                "CYLINDER  Specify distance to first axis <{}>:",
+                crate::entities::prompt_values::length(self.remembered.major_radius)
             )
             .into_owned(),
             Step::EllipseCenterSecondAxis(_, _) => {
@@ -530,13 +530,13 @@ impl CadCommand for CylinderCommand {
             Step::TtrFirst => t!("CYLINDER  Select first tangent object:").into_owned(),
             Step::TtrSecond { .. } => t!("CYLINDER  Select second tangent object:").into_owned(),
             Step::TtrRadius { .. } => crate::tf!(
-                "CYLINDER  Specify base radius <{:.4}>:",
-                self.remembered.major_radius
+                "CYLINDER  Specify base radius <{}>:",
+                crate::entities::prompt_values::length(self.remembered.major_radius)
             )
             .into_owned(),
             Step::Height => crate::tf!(
-                "CYLINDER  Specify height or [2Point/Axis endpoint] <{:.4}>:",
-                self.remembered.height
+                "CYLINDER  Specify height or [2Point/Axis endpoint] <{}>:",
+                crate::entities::prompt_values::length(self.remembered.height)
             )
             .into_owned(),
             Step::HeightFirstPoint => t!("CYLINDER  Specify first point for height:").into_owned(),
@@ -881,6 +881,52 @@ fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {
 #[cfg(test)]
 mod cylinder_tests {
     use super::*;
+
+    /// The prompt defaults follow the drawing's LUNITS and LUPREC, not a
+    /// fixed four decimals. The fields are set on the command, not in the
+    /// remembered defaults, because other tests change those at the same time.
+    #[test]
+    fn prompt_defaults_follow_lunits() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let mut command = CylinderCommand::new();
+        command.remembered.major_radius = 18.0;
+        command.remembered.height = 30.0;
+        let cases = [
+            (
+                Step::BaseRadius,
+                "CYLINDER  Specify base radius or [Diameter] <1'-6\">:",
+            ),
+            (
+                Step::BaseDiameter,
+                "CYLINDER  Specify base diameter <3'-0\">:",
+            ),
+            (
+                Step::EllipseCenterFirstAxis(DVec3::ZERO),
+                "CYLINDER  Specify distance to first axis <1'-6\">:",
+            ),
+            (
+                Step::Height,
+                "CYLINDER  Specify height or [2Point/Axis endpoint] <2'-6\">:",
+            ),
+        ];
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 4,
+            ..saved
+        });
+        let prompts: Vec<String> = cases
+            .iter()
+            .map(|(step, _)| {
+                command.step = *step;
+                command.prompt()
+            })
+            .collect();
+        set_unit_context(saved);
+        for ((_, expected), prompt) in cases.iter().zip(prompts) {
+            assert_eq!(prompt, *expected);
+        }
+    }
 
     #[test]
     fn cylinder_creation_height_workflow() {

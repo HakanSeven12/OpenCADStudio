@@ -1290,6 +1290,11 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());
                 if context == crate::app::commands::GEOMETRY_CLEANUP_SCAN_TASK {
                     self.geometry_cleanup_stop_scan();
+                } else if context == crate::app::update::documents::IMAGE_ATTACH_TASK
+                    || context == crate::app::update::documents::IMAGE_EMBED_TASK
+                {
+                    self.file_jobs.pending_image_reads =
+                        self.file_jobs.pending_image_reads.saturating_sub(1);
                 }
                 Task::none()
             }
@@ -1304,6 +1309,11 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             BackgroundMsg::EmbedImageRead(tab_id, generation, read) => {
                 self.finish_control_embed_image(tab_id, generation, *read);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            BackgroundMsg::PluginEmbedPictureRead(read) => {
+                self.finish_plugin_embed_picture(*read);
                 Task::none()
             }
 

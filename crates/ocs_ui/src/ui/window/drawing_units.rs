@@ -324,6 +324,7 @@ fn with_context(state: &State, body: impl FnOnce() -> String) -> String {
         dimzin: 0,
         insunits: previous.insunits,
         measurement: previous.measurement,
+        unitmode: previous.unitmode,
     });
     let out = body();
     set_unit_context(previous);

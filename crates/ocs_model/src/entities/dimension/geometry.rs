@@ -1533,38 +1533,37 @@ pub fn map_wire_ocs_to_wcs(wire: &mut WireModel, normal: Vector3) {
     let map = |x: f64, y: f64, z: f64| {
         crate::entities::transform::ocs_point_to_wcs((x, y, z), normal_tuple)
     };
-    let map_split = |high: &mut Vec<[f32; 3]>, low: &mut Vec<[f32; 3]>| {
-        let mut mapped_high = Vec::with_capacity(high.len());
+    let map_split = |high: &mut [[f32; 3]], low: &mut Vec<[f32; 3]>| {
         let mut mapped_low = Vec::with_capacity(high.len());
-        for (index, point) in high.iter().enumerate() {
+        for (index, point) in high.iter_mut().enumerate() {
             if point[0].is_nan() {
-                mapped_high.push(*point);
                 mapped_low.push([0.0; 3]);
                 continue;
             }
             let residual = low.get(index).copied().unwrap_or([0.0; 3]);
-            let point = map(
+            let mapped = map(
                 point[0] as f64 + residual[0] as f64,
                 point[1] as f64 + residual[1] as f64,
                 point[2] as f64 + residual[2] as f64,
             );
-            let (xh, xl) = WireModel::split_ds(point.0);
-            let (yh, yl) = WireModel::split_ds(point.1);
-            let (zh, zl) = WireModel::split_ds(point.2);
-            mapped_high.push([xh, yh, zh]);
+            let (xh, xl) = WireModel::split_ds(mapped.0);
+            let (yh, yl) = WireModel::split_ds(mapped.1);
+            let (zh, zl) = WireModel::split_ds(mapped.2);
+            *point = [xh, yh, zh];
             mapped_low.push([xl, yl, zl]);
         }
-        *high = mapped_high;
         *low = mapped_low;
     };
 
     let geom = wire.geom_mut();
     map_split(&mut geom.points, geom.points_low.dense_mut());
-    if let Some(surfaces) = geom.surfaces.as_deref_mut() {
-        map_split(&mut surfaces.fill_tris, &mut surfaces.fill_tris_low);
-        map_split(&mut surfaces.pick_tris, &mut surfaces.pick_tris_low);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        map_split(&mut extras.fill_tris, &mut extras.fill_tris_low);
+        map_split(&mut extras.pick_tris, &mut extras.pick_tris_low);
+        if !extras.text_verts.is_empty() {
+            extras.text_verts = crate::display::wire_model::map_text_verts(&extras.text_verts, map);
+        }
     }
-    geom.text_verts = crate::display::wire_model::map_text_verts(&geom.text_verts, map);
     // OCS→WCS is rigid: unit height scale, no in-plane rotation change.
     wire.map_searchable_runs(
         &|p| {

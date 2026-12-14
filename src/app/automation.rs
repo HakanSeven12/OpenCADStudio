@@ -2442,6 +2442,8 @@ impl OpenCADStudio {
         // `task` already deferred goes on at once (#3650).
         let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
         self.on_plugin_frame_drawn();
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = iced::Task::batch([task, self.take_plugin_embed_picture_tasks()]);
         let driven = self.drive_headless_task_to_end(task);
         self.plugins.plugin_frame_pass = pass;
         driven
@@ -3679,6 +3681,41 @@ mod tests {
                 .all(|entry| *entry != format!("DocumentOpened({tab_id})")),
             "no duplicate open dispatch: {log:?}"
         );
+    }
+
+    /// API v65: a tab switch is announced at the message boundary that notices
+    /// it, once for the tab that came in front, and not again while it stays
+    /// in front.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn switching_the_tab_announces_the_tab_in_front_once() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        let _ = plugin_dispatch_log();
+        // The first drawing opened is in front: the boundary announces it.
+        app.automation_op(r#"{"op":"new"}"#);
+        let tab = app.tabs[app.active_tab].id;
+        let log = plugin_dispatch_log();
+        assert!(
+            log.contains(&format!("TabActivated({tab})")),
+            "the tab in front is announced: {log:?}"
+        );
+        // Staying in front is no change.
+        app.notify_plugins_document_changed();
+        let log = plugin_dispatch_log();
+        assert!(
+            log.iter().all(|entry| !entry.starts_with("TabActivated")),
+            "no second announcement of the same tab: {log:?}"
+        );
+        // Another drawing was in front (another tab of this kind of drawing
+        // would carry the next id); the one before is in front again.
+        app.plugin_ui.last_plugin_tab_in_front = Some(tab + 1);
+        app.notify_plugins_document_changed();
+        let log = plugin_dispatch_log();
+        let announced: Vec<_> = log
+            .iter()
+            .filter(|entry| **entry == format!("TabActivated({tab})"))
+            .collect();
+        assert_eq!(announced.len(), 1, "the tab in front is announced again: {log:?}");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

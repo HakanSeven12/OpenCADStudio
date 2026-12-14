@@ -85,7 +85,12 @@ fn a_restricted_build_matches_the_full_build_for_its_handles() {
                 only,
             )
             .into_iter()
-            .map(|wire| (wire.name.to_string(), std::sync::Arc::unwrap_or_clone(wire.geom).points))
+            .map(|wire| {
+                (
+                    wire.name.to_string(),
+                    std::sync::Arc::unwrap_or_clone(wire.geom).points.into_vec(),
+                )
+            })
             .collect();
         wires.sort_by(|a, b| a.0.cmp(&b.0));
         wires

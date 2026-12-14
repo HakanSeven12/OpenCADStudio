@@ -345,22 +345,61 @@ pub fn normalized(entity: &EntityType, ignore: u16) -> EntityType {
 }
 
 pub fn optimize(entity: &mut EntityType, tolerance: f64) {
-    if let EntityType::LwPolyline(p) = entity {
-        // Width changes and bulged spans carry geometry that must be retained.
-        if p.vertices
-            .iter()
-            .any(|v| v.bulge != 0.0 || v.start_width != 0.0 || v.end_width != 0.0)
-        {
-            return;
+    let EntityType::LwPolyline(p) = entity else {
+        return;
+    };
+    // A vertex goes when the spans on both sides of it are straight, carry
+    // one constant width and lie on one line through it (or one of them has
+    // no length). Arcs and width changes stay, with the straight runs
+    // between them merged.
+    let tol = tolerance.max(1e-12);
+    let plain = |v: &document::entities::LwVertex, w: f64| {
+        v.bulge == 0.0 && v.start_width == w && v.end_width == w
+    };
+    let removable = |vp: &document::entities::LwVertex,
+                     vi: &document::entities::LwVertex,
+                     vn: &document::entities::LwVertex| {
+        let w = vp.start_width;
+        if !plain(vp, w) || !plain(vi, w) {
+            return false;
         }
-        let points: Vec<_> = p
-            .vertices
-            .iter()
-            .map(|v| [v.location.x, v.location.y, p.elevation])
-            .collect();
-        let indices = ocs_geom::space::simplify_linear_chain(&points, tolerance);
-        if indices.len() >= if p.is_closed { 3 } else { 2 } {
-            p.vertices = indices.into_iter().map(|i| p.vertices[i]).collect();
+        let (a, m, c) = (vp.location, vi.location, vn.location);
+        let (ax, ay) = (m.x - a.x, m.y - a.y);
+        let (bx, by) = (c.x - m.x, c.y - m.y);
+        let (la, lb) = ((ax * ax + ay * ay).sqrt(), (bx * bx + by * by).sqrt());
+        if la <= tol || lb <= tol {
+            return true;
+        }
+        let (cx, cy) = (c.x - a.x, c.y - a.y);
+        let lc = (cx * cx + cy * cy).sqrt();
+        // Same direction (no turning back) and the vertex within the
+        // tolerance of the chord that replaces both spans.
+        ax * bx + ay * by > 0.0 && lc > tol && (cx * ay - cy * ax).abs() / lc <= tol
+    };
+    let closed = p.is_closed;
+    let min = if closed { 3 } else { 2 };
+    // One pass per round, each vertex judged against the last one kept, so a
+    // long straight run goes in linear time. A closed polyline takes a second
+    // round when its first vertex became removable once the last one went.
+    loop {
+        let v = std::mem::take(&mut p.vertices);
+        let n = v.len();
+        let mut keep = Vec::with_capacity(n);
+        for i in 0..n {
+            let end = !closed && (i == 0 || i + 1 == n);
+            let prev = keep.last().or(if closed { v.last() } else { None });
+            let next = if i + 1 < n { v.get(i + 1) } else if closed { keep.first() } else { None };
+            let drop = !end
+                && keep.len() + (n - i - 1) >= min
+                && matches!((prev, next), (Some(a), Some(c)) if removable(a, &v[i], c));
+            if !drop {
+                keep.push(v[i]);
+            }
+        }
+        let changed = keep.len() != n;
+        p.vertices = keep;
+        if !changed {
+            return;
         }
     }
 }
@@ -632,6 +671,61 @@ mod tests {
             normalized(&EntityType::Line(first), 1 | 2),
             normalized(&EntityType::Line(second), 1 | 2)
         );
+    }
+
+    #[test]
+    fn polyline_optimization_merges_straight_runs_beside_arcs() {
+        // A straight run of four spans, a rounded corner (one arc span), then
+        // a straight run of three: the runs merge, the arc stays as it is.
+        let mut p = LwPolyline::from_points(vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(1.0, 0.0),
+            Vector2::new(2.0, 0.0),
+            Vector2::new(3.0, 0.0),
+            Vector2::new(4.0, 0.0),
+            Vector2::new(5.0, 1.0),
+            Vector2::new(5.0, 2.0),
+            Vector2::new(5.0, 3.0),
+            Vector2::new(5.0, 4.0),
+        ]);
+        p.vertices[4].bulge = 0.414_213_562;
+        let mut e = EntityType::LwPolyline(p);
+        optimize(&mut e, 1e-6);
+        let EntityType::LwPolyline(p) = e else { unreachable!() };
+        let pts: Vec<_> = p.vertices.iter().map(|v| (v.location.x, v.location.y, v.bulge)).collect();
+        assert_eq!(
+            pts,
+            vec![(0.0, 0.0, 0.0), (4.0, 0.0, 0.414_213_562), (5.0, 1.0, 0.0), (5.0, 4.0, 0.0)]
+        );
+    }
+
+    #[test]
+    fn polyline_optimization_keeps_a_turn_back_and_a_closed_corner() {
+        // Going out and back along one line is not one span.
+        let mut back = EntityType::LwPolyline(LwPolyline::from_points(vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(2.0, 0.0),
+            Vector2::new(1.0, 0.0),
+        ]));
+        optimize(&mut back, 1e-6);
+        let EntityType::LwPolyline(back) = back else { unreachable!() };
+        assert_eq!(back.vertices.len(), 3);
+        // A closed square drawn with a midpoint on each side keeps its corners.
+        let mut sq = LwPolyline::from_points(vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(1.0, 0.0),
+            Vector2::new(2.0, 0.0),
+            Vector2::new(2.0, 1.0),
+            Vector2::new(2.0, 2.0),
+            Vector2::new(1.0, 2.0),
+            Vector2::new(0.0, 2.0),
+            Vector2::new(0.0, 1.0),
+        ]);
+        sq.is_closed = true;
+        let mut sq = EntityType::LwPolyline(sq);
+        optimize(&mut sq, 1e-6);
+        let EntityType::LwPolyline(sq) = sq else { unreachable!() };
+        assert_eq!(sq.vertices.len(), 4);
     }
 
     #[test]

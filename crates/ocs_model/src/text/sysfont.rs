@@ -25,7 +25,9 @@ struct FileFace {
 struct SysFonts {
     db: Mutex<fontdb::Database>,
     /// Sorted, de-duplicated family names for the picker and name resolution.
-    families: Mutex<Vec<String>>,
+    /// `Arc`-shared so per-miss resolution snapshots bump a refcount instead
+    /// of cloning every family String; replaced wholesale on font loads.
+    families: Mutex<std::sync::Arc<Vec<String>>>,
     /// Installed face file name (lower-case) → its exact face and family.
     /// A drawing references a TrueType style by *file* name, so this is what
     /// makes such a style resolve — see [`family_for_reference`]. Files a host
@@ -116,7 +118,7 @@ fn fonts() -> &'static SysFonts {
         let families = family_names(&db);
         SysFonts {
             db: Mutex::new(db),
-            families: Mutex::new(families),
+            families: Mutex::new(std::sync::Arc::new(families)),
             by_file: Mutex::new(by_file),
             #[cfg(not(target_arch = "wasm32"))]
             by_path: Mutex::new(HashMap::new()),
@@ -173,7 +175,7 @@ fn family_names(db: &fontdb::Database) -> Vec<String> {
         .faces()
         .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
         .collect();
-    families.sort_by_key(|n| n.to_lowercase());
+    families.sort_by_cached_key(|n| n.to_lowercase());
     families.dedup();
     families
 }
@@ -181,11 +183,19 @@ fn family_names(db: &fontdb::Database) -> Vec<String> {
 /// All known system font families, sorted case-insensitively, de-duped. On the
 /// web this is the fetched Noto set, so it grows as fetches complete.
 pub fn families() -> Vec<String> {
-    fonts()
+    (**fonts()
         .families
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+        .unwrap_or_else(|e| e.into_inner()))
+    .clone()
+}
+
+/// Refcounted snapshot of [`families`] for callers that only read (length
+/// checks, coverage scans): no per-family `String` clones on the hit path.
+pub(crate) fn families_snapshot() -> std::sync::Arc<Vec<String>> {
+    std::sync::Arc::clone(
+        &fonts().families.lock().unwrap_or_else(|e| e.into_inner()),
+    )
 }
 
 /// Sans families aliased to the Noto stand-in on the web.
@@ -262,7 +272,7 @@ fn merge_web_aliases(families: &mut Vec<String>) {
             .chain(SERIF_ALIASES.iter())
             .map(|name| name.to_string()),
     );
-    families.sort_by_key(|n| n.to_lowercase());
+    families.sort_by_cached_key(|n| n.to_lowercase());
     families.dedup();
 }
 
@@ -868,7 +878,7 @@ pub fn register_web_font(bytes: &[u8]) {
         // db lock released before the families lock is taken — the resolution
         // path takes them in the opposite order.
     };
-    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     invalidate_fontdb_snapshot(sys);
     canonical_cache()
         .lock()
@@ -915,7 +925,7 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
                 family: family.clone(),
             },
         );
-    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     invalidate_fontdb_snapshot(sys);
     canonical_cache()
         .lock()
@@ -952,17 +962,15 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
             if !is_face_file {
                 continue;
             }
-            if let Some(parent) = crate::paths::resolve_image_file(reference, base)
-                .map(std::path::PathBuf::from)
-                .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
-            {
-                dirs.push(parent);
+            // The named file only: its folder may be huge or a share (#4852).
+            if let Some(file) = crate::paths::resolve_image_file(reference, base) {
+                dirs.push(std::path::PathBuf::from(file));
             }
         }
     }
     let dirs: Vec<_> = dirs
         .into_iter()
-        .filter(|dir| dir.is_dir())
+        .filter(|dir| dir.is_dir() || dir.is_file())
         .map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir))
         .collect();
     if dirs.is_empty() {
@@ -984,7 +992,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
         let before: std::collections::HashSet<fontdb::ID> =
             db.faces().map(|face| face.id).collect();
         for dir in &dirs {
-            db.load_fonts_dir(dir);
+            crate::text::ttf_glyph::load_font_path(&mut db, dir);
         }
         let added: Vec<(String, std::path::PathBuf, FileFace)> = db
             .faces()
@@ -1023,7 +1031,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(path, face);
         }
-        *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = names;
+        *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     }
     invalidate_fontdb_snapshot(sys);
     canonical_cache()

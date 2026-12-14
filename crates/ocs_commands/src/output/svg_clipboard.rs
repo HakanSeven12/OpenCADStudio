@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn a_line_becomes_a_path_in_millimetres_with_y_up() {
         let mut wire = WireModel::default();
-        wire.points = vec![[0.0, 0.0, 0.0], [10.0, 5.0, 0.0]];
+        wire.points = vec![[0.0, 0.0, 0.0], [10.0, 5.0, 0.0]].into();
         wire.color = [1.0, 0.0, 0.0, 1.0];
         let svg = wires_svg(&[&wire]).unwrap();
         // 10 × 5 mm; the coordinates in CSS pixels, 96 to the inch.
@@ -238,7 +238,7 @@ mod tests {
             [60.0, 40.0, 0.0],
             [0.0, 40.0, 0.0],
             [0.0, 0.0, 0.0],
-        ];
+        ].into();
         wire.color = [0.0, 0.0, 1.0, 1.0];
         let svg = wires_svg(&[&wire]).unwrap();
         assert!(svg.contains(r#"width="60mm" height="40mm""#), "{svg}");

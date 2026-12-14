@@ -208,7 +208,7 @@ impl OpenCADStudio {
             handle,
             entity,
             &text_style_names,
-            tab.scene.displayed_annotation_scale_handle(),
+            tab.scene.drawn_annotation_scale_handle(handle),
             0,
         )
         .0

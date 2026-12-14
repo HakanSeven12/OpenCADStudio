@@ -309,6 +309,12 @@ struct BakedTile {
 
 /// Side of the reserved solid (all-255) block at the atlas corner.
 const SOLID_PX: u32 = 4;
+/// Empty texels kept between the solid block and the first glyphs. Minified
+/// text samples across each pixel's footprint, past its tile's edge; a tile
+/// packed against the block read it there and drew a dot by the glyph's
+/// corner. This keeps the samples off the block until a glyph is smaller
+/// than a pixel (a tile is about 70 texels tall).
+const SOLID_GUTTER_PX: u32 = 32;
 
 impl GlyphAtlas {
     pub fn new(width: u32, height: u32) -> Self {
@@ -326,9 +332,9 @@ impl GlyphAtlas {
             height,
             data,
             entries: HashMap::new(),
-            cursor_x: solid,
+            cursor_x: solid + SOLID_GUTTER_PX,
             cursor_y: 0,
-            shelf_h: solid,
+            shelf_h: solid + SOLID_GUTTER_PX,
             // Centre of the solid block, safely inside it under bilinear filtering.
             solid_uv: [
                 (solid as f32 * 0.5) / width as f32,
@@ -992,6 +998,29 @@ mod tests {
 
     // Full path over a real, embedded stroke font (no system fonts needed):
     // Face::resolve -> glyph -> bake -> pack, plus the (font, char) cache.
+    // The first glyphs packed keep a gap to the solid block, wider than the
+    // samples a minified glyph takes past its tile's edge.
+    #[test]
+    fn glyphs_keep_clear_of_the_solid_block() {
+        let mut atlas = GlyphAtlas::new(512, 512);
+        let mut entries = Vec::new();
+        for ch in ['1', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] {
+            entries.push(atlas.get_or_insert("txt", ch, false).expect("LFF glyph bakes"));
+        }
+        // A glyph about 2 px tall (footprint ~36 texels) samples about 13
+        // texels past its tile's edge, plus a texel of filtering.
+        let reach = 16.0;
+        let (fw, fh) = (atlas.width() as f32, MAX_ATLAS_PX as f32);
+        for e in entries {
+            let left = e.uv_min[0] * fw - 0.5;
+            let top = e.uv_min[1] * fh - 0.5;
+            assert!(
+                left >= SOLID_PX as f32 + reach || top >= SOLID_PX as f32 + reach,
+                "a tile at ({left}, {top}) samples the solid block when minified"
+            );
+        }
+    }
+
     #[test]
     fn real_lff_glyph_bakes_and_packs() {
         let mut atlas = GlyphAtlas::new(512, 512);

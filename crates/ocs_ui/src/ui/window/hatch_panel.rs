@@ -248,6 +248,7 @@ pub fn view<'a>(
     settings: HatchSettings,
     drafts: &'a Drafts,
     layers: Vec<String>,
+    max_height: f32,
 ) -> Element<'a, Message> {
     let tr = |key: &str| crate::i18n::loader().get_attr("hatch-panel", key);
     let kinds = choices(&["solid", "gradient", "pattern", "user-defined"]);
@@ -465,7 +466,7 @@ pub fn view<'a>(
         ),
     ]
     .spacing(6);
-    let body = column![
+    let fields = column![
         text(crate::tr!("hatch-panel", "title")).size(13),
         fill,
         form::hdivider(Length::Fill),
@@ -494,12 +495,22 @@ pub fn view<'a>(
         draw_order,
         layer,
         transparency,
-        buttons,
     ]
     .spacing(7)
-    .padding(10)
-    .width(Length::Fixed(WIDTH));
+    .padding(iced::Padding { right: 8.0, ..Default::default() });
+    // The settings scroll when the drawing area is too short for them (a
+    // raised UI scale); OK and Cancel stay below them, always on screen.
+    let fields = iced::widget::scrollable(fields)
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .height(Length::Fluid(iced_core::length::Constraint::Max));
+    let body = column![fields, buttons]
+        .spacing(7)
+        .padding(10)
+        .width(Length::Fixed(WIDTH));
     container(body)
+        .height(Length::Shrink.max(max_height.max(120.0)))
         .style(|theme: &Theme| container::Style {
             background: Some(Background::Color(theme.palette().background.base.color)),
             border: Border {

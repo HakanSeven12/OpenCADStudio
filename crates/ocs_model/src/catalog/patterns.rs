@@ -50,6 +50,21 @@ pub fn catalog() -> &'static [PatternDef] {
     })
 }
 
+/// Whether the bundled pattern file defines `name`. A user's own `.pat`
+/// file is not the bundled metric file, so its patterns keep their sizes in
+/// every drawing.
+pub fn is_bundled(name: &str) -> bool {
+    static NAMES: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            parse(PAT_SRC)
+                .into_iter()
+                .map(|def| def.name.to_ascii_uppercase())
+                .collect()
+        })
+        .contains(&name.to_ascii_uppercase())
+}
+
 /// The text of every `*.<ext>` file in `<config>/<folder>`, where users drop
 /// their own hatch patterns and linetypes, and in the support folder. Bundled names come first, so a
 /// user file adds definitions rather than replacing the built-in ones.

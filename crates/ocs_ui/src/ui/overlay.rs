@@ -513,6 +513,10 @@ pub struct SelectionVisualOptions {
     pub grip_hot: u8,
     pub grip_hover: u8,
     pub grip_dynamic: u8,
+    /// True colours for the grips; each wins over its ACI index above.
+    pub grip_rgb: Option<[u8; 3]>,
+    pub grip_hot_rgb: Option<[u8; 3]>,
+    pub grip_hover_rgb: Option<[u8; 3]>,
 }
 
 impl Default for SelectionVisualOptions {
@@ -528,6 +532,9 @@ impl Default for SelectionVisualOptions {
             grip_hot: 0,
             grip_hover: 0,
             grip_dynamic: 140,
+            grip_rgb: None,
+            grip_hot_rgb: None,
+            grip_hover_rgb: None,
         }
     }
 }
@@ -1478,6 +1485,7 @@ pub fn selection_overlay<'a>(
     ost_points: Vec<OstTrackPoint>,
     otrack_lines: Vec<(Point, Point)>,
     parallel_ref_marker: Option<Point>,
+    centre_cue: Option<Point>,
     cleanup_markers: Vec<CleanupMarker>,
     show_viewcube: bool,
     dividers: Vec<iced::Rectangle>,
@@ -1520,6 +1528,7 @@ pub fn selection_overlay<'a>(
         ost_points,
         otrack_lines,
         parallel_ref_marker,
+        centre_cue,
         cleanup_markers,
         show_viewcube,
         dividers,
@@ -1601,6 +1610,9 @@ struct SelectionCanvas {
     /// The acquired Parallel-snap reference point (screen), marked with a small
     /// ∥ glyph so the user sees which line is the parallel reference. (#277)
     parallel_ref_marker: Option<Point>,
+    /// The centre of the circle or arc last hovered with the Center snap on,
+    /// marked so it can be seen before the cursor reaches it (#311).
+    centre_cue: Option<Point>,
     /// The Geometry Cleanup errors in view, each marked with an X.
     cleanup_markers: Vec<CleanupMarker>,
     show_viewcube: bool,
@@ -1741,6 +1753,12 @@ fn draw_move_gizmo(frame: &mut canvas::Frame, grips: &[GripMarker]) {
     }
 }
 
+/// A grip colour set as a true colour or an ACI index; `None` for the
+/// theme's own colour.
+fn grip_display_color(rgb: Option<[u8; 3]>, aci: u8) -> Option<Color> {
+    crate::ui::prefs::display_rgb(rgb, aci).map(|[r, g, b]| Color::from_rgb8(r, g, b))
+}
+
 fn idle_grip_color(
     grip: &GripMarker,
     palette: &iced::theme::Palette,
@@ -1754,14 +1772,9 @@ fn idle_grip_color(
         // The table-cell fill grip and the alignment tag are light cyan, apart
         // from the cell range's square grips.
         Color::from_rgb8(0, 191, 255)
-    } else if visual.grip_color > 0 {
-        if let Some((r, g, b)) = document::types::aci_table::aci_to_rgb(visual.grip_color) {
-            Color::from_rgb8(r, g, b)
-        } else {
-            palette.primary.base.color
-        }
     } else {
-        palette.primary.base.color
+        grip_display_color(visual.grip_rgb, visual.grip_color)
+            .unwrap_or(palette.primary.base.color)
     }
 }
 
@@ -1892,27 +1905,13 @@ fn draw_grip_marker(
     };
 
     if grip.is_hot {
-        let hot_color = if visual.grip_hot > 0 {
-            if let Some((r, g, b)) = document::types::aci_table::aci_to_rgb(visual.grip_hot) {
-                Color::from_rgb8(r, g, b)
-            } else {
-                palette.danger.base.color
-            }
-        } else {
-            palette.danger.base.color
-        };
+        let hot_color = grip_display_color(visual.grip_hot_rgb, visual.grip_hot)
+            .unwrap_or(palette.danger.base.color);
         frame.fill(&path, hot_color);
     } else if grip.is_hovered {
         let pair = palette.primary.strong;
-        let hover_color = if visual.grip_hover > 0 {
-            if let Some((r, g, b)) = document::types::aci_table::aci_to_rgb(visual.grip_hover) {
-                Color::from_rgb8(r, g, b)
-            } else {
-                pair.color
-            }
-        } else {
-            pair.color
-        };
+        let hover_color =
+            grip_display_color(visual.grip_hover_rgb, visual.grip_hover).unwrap_or(pair.color);
         frame.fill(&path, hover_color);
         frame.stroke(
             &path,
@@ -3568,6 +3567,24 @@ impl canvas::Program<Message> for SelectionCanvas {
             for marker in &self.cleanup_markers {
                 draw_cleanup_marker(frame, *marker);
             }
+            // The hovered curve's centre: the Center snap glyph with a small
+            // cross, in the tracking colour, until the cursor moves away.
+            if let Some(c) = self.centre_cue {
+                let scale = self.crosshair.snap_size.clamp(1.0, 20.0) / 5.0;
+                let stroke = canvas::Stroke::default()
+                    .with_color(track_color)
+                    .with_width(1.5);
+                frame.stroke(&canvas::Path::circle(c, 5.5 * scale), stroke);
+                let h = 3.0 * scale;
+                frame.stroke(
+                    &canvas::Path::line(Point::new(c.x - h, c.y), Point::new(c.x + h, c.y)),
+                    stroke,
+                );
+                frame.stroke(
+                    &canvas::Path::line(Point::new(c.x, c.y - h), Point::new(c.x, c.y + h)),
+                    stroke,
+                );
+            }
             // The acquired Parallel-snap reference — a small ∥ glyph on its line so
             // the user sees which line the parallel is measured from. (#277)
             if let Some(m) = self.parallel_ref_marker {
@@ -5159,24 +5176,32 @@ fn ucs_icon_geometry(
         bounds.x + UCS_ICON_MARGIN,
         bounds.y + (bounds.height - UCS_ICON_MARGIN).max(UCS_ICON_MARGIN),
     );
-    // Snap the tripod to the projected UCS origin when it is on-screen
-    // (UCSICON ORigin); otherwise keep it in the corner.
+    // Scale so the longest projected axis fills UCS_ICON_LEN; shorter axes
+    // stay proportionally shorter (this IS the foreshortening effect).
+    let max_len = xlen.max(ylen).max(zlen).max(1e-4);
+    let sc = UCS_ICON_LEN / max_len;
+
+    // Snap the tripod to the projected UCS origin when the whole icon, its
+    // labels included, fits there (UCSICON ORigin); otherwise keep it in the
+    // corner rather than clip it at the edge (#4873).
+    let pad = UCS_ICON_TIP * 2.0;
+    let inside = |x: f32, y: f32| {
+        x >= bounds.x + pad
+            && x <= bounds.x + bounds.width - pad
+            && y >= bounds.y + pad
+            && y <= bounds.y + bounds.height - pad
+    };
     let (icon_origin, at_origin) = match origin_screen {
         Some(p)
-            if p.x >= bounds.x
-                && p.x <= bounds.x + bounds.width
-                && p.y >= bounds.y
-                && p.y <= bounds.y + bounds.height =>
+            if inside(p.x, p.y)
+                && [(xdx, xdy), (ydx, ydy), (zdx, zdy)]
+                    .iter()
+                    .all(|&(dx, dy)| inside(p.x + dx * sc, p.y + dy * sc)) =>
         {
             (p, true)
         }
         _ => (corner, false),
     };
-
-    // Scale so the longest projected axis fills UCS_ICON_LEN; shorter axes
-    // stay proportionally shorter (this IS the foreshortening effect).
-    let max_len = xlen.max(ylen).max(zlen).max(1e-4);
-    let sc = UCS_ICON_LEN / max_len;
 
     let mk = |dx: f32, dy: f32, len: f32, depth: f32| IconAxis {
         dx: dx * sc,
@@ -5495,6 +5520,7 @@ pub fn dynamic_input_overlay<'a>(
         boxes,
         prompt,
         tracking_hint,
+        inline_completion: None,
         suggestions: Vec::new(),
         highlighted: 0,
     })
@@ -5508,6 +5534,7 @@ pub fn dynamic_input_overlay<'a>(
 pub fn dynamic_prompt_overlay<'a>(
     cursor_screen: Point,
     prompt: String,
+    inline_completion: Option<String>,
     suggestions: Vec<String>,
     highlighted: usize,
 ) -> Element<'a, Message> {
@@ -5520,6 +5547,7 @@ pub fn dynamic_prompt_overlay<'a>(
         boxes: Vec::new(),
         prompt,
         tracking_hint: None,
+        inline_completion,
         suggestions,
         highlighted,
     })
@@ -5543,6 +5571,8 @@ struct DynInputCanvas {
     prompt: String,
     /// Active tracking-reference label.
     tracking_hint: Option<String>,
+    /// Inline completion suffix shown right after `prompt` (#4695).
+    inline_completion: Option<String>,
     /// Command matches listed under the prompt, and the highlighted one.
     suggestions: Vec<String>,
     highlighted: usize,
@@ -5680,15 +5710,21 @@ impl DynInputCanvas {
     /// The prompt pill's width, measured with the font it is drawn in.
     fn prompt_width(&self) -> f32 {
         let font = iced::Font::default();
-        crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font) + DYN_PAD * 2.0
+        let base_w = crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font);
+        let inline_w = self
+            .inline_completion
+            .as_deref()
+            .map_or(0.0, |s| crate::ui::ribbon::text_width(s, DYN_FONT, font));
+        base_w + inline_w + DYN_PAD * 2.0
     }
 
     /// Prompt pill at `pos`.
     fn draw_prompt(&self, frame: &mut canvas::Frame, pos: Point, theme: &Theme) {
-        if self.prompt.is_empty() {
+        if self.prompt.is_empty() && self.inline_completion.is_none() {
             return;
         }
         let palette = theme.palette();
+        let font = iced::Font::default();
         let pw = self.prompt_width();
         let rect = canvas::Path::rectangle(
             pos,
@@ -5704,6 +5740,7 @@ impl DynInputCanvas {
                 .with_color(palette.primary.base.color.scale_alpha(0.9))
                 .with_width(1.0),
         );
+        let base_w = crate::ui::ribbon::text_width(&self.prompt, DYN_FONT, font);
         frame.fill_text(canvas::Text {
             content: self.prompt.clone(),
             position: snap_point(Point {
@@ -5715,6 +5752,31 @@ impl DynInputCanvas {
             shaping: DYN_SHAPING,
             ..Default::default()
         });
+        if let Some(suffix) = &self.inline_completion {
+            let suffix_w = crate::ui::ribbon::text_width(suffix, DYN_FONT, font);
+            frame.fill_rectangle(
+                Point {
+                    x: pos.x + DYN_PAD + base_w,
+                    y: pos.y + 2.0,
+                },
+                Size {
+                    width: suffix_w,
+                    height: (DYN_BOX_H - 4.0).max(1.0),
+                },
+                palette.primary.base.color.scale_alpha(0.28),
+            );
+            frame.fill_text(canvas::Text {
+                content: suffix.clone(),
+                position: snap_point(Point {
+                    x: pos.x + DYN_PAD + base_w,
+                    y: pos.y + DYN_PAD,
+                }),
+                color: palette.background.strong.text.scale_alpha(0.75),
+                size: iced::Pixels(DYN_FONT),
+                shaping: DYN_SHAPING,
+                ..Default::default()
+            });
+        }
     }
 
     /// The command matches, one row each, from `pos` down.
@@ -7958,6 +8020,21 @@ mod ucs_icon_canvas_fit_tests {
         let (fitted, origin) = fit_ucs_icon_to_canvas(built_for, real, rect, None);
         let anchor = ucs_icon_anchor(fitted, origin).unwrap();
         assert_eq!(anchor, Point::new(50.0, 810.0));
+    }
+
+    /// An origin the icon would be clipped at sends it to the corner (#4873).
+    #[test]
+    fn the_ucs_icon_leaves_an_origin_where_it_would_be_clipped() {
+        let rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 800.0,
+            height: 400.0,
+        };
+        let inside = Point::new(300.0, 200.0);
+        assert_eq!(ucs_icon_anchor(rect, Some(inside)), Some(inside));
+        let at_edge = Some(Point::new(300.0, 398.0));
+        assert_eq!(ucs_icon_anchor(rect, at_edge), Some(Point::new(50.0, 350.0)));
     }
 
     #[test]

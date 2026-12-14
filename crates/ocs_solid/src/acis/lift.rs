@@ -900,7 +900,10 @@ fn read_surface(document: &SatDocument, record: &SatRecord) -> Option<(Read, boo
         return Some((
             Read::Surface(r::Surface::Torus {
                 frame: frame([cx, cy, cz], [ux, uy, uz], [nx, ny, nz])?,
-                major_radius: torus.major_radius(),
+                // A negative major radius is the same surface turned half round its axis (the
+                // tube on the far side, its v run back), with the same normals: the lemon part
+                // of a spindle torus is saved that way.
+                major_radius: torus.major_radius().abs(),
                 minor_radius: torus.minor_radius().abs(),
                 tube_start: 0.0,
             }),

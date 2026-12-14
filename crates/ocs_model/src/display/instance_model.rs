@@ -30,19 +30,18 @@ pub struct InstanceStub {
 /// Whether a prototype wire may be represented by a stub: one the block
 /// renderer draws from its source geometry alone (no glyphs, fills or
 /// markers of its own), or a stub already.
-pub fn stubbable(wire: &WireModel) -> bool {
+pub fn stubbable(wire: &WireModel, analytical: bool) -> bool {
     // Kill-switch: `OCS_NO_BLOCK_STUBS` keeps every copy as its own wires.
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *OFF.get_or_init(|| std::env::var("OCS_NO_BLOCK_STUBS").is_ok()) {
         return false;
     }
     wire.stub.is_some()
-        || (wire.render_instance.is_some()
-            && wire.text_verts.is_empty()
+        || ((wire.render_instance.is_some() || analytical)
             && wire.fill_tris.is_empty()
             && !wire.fill_is_3d
             && wire.point_marker.is_none()
-            && wire.searchable_text.is_empty())
+            && (wire.searchable_text.is_empty() || !wire.text_verts.is_empty()))
 }
 
 /// The XY box a prototype's wires cover, before any copy's offset.
@@ -382,16 +381,16 @@ pub fn translated_prototype_wire(
             },
         ));
     }
-    if let Some(instance) = wire.render_instance.as_mut() {
+    if let Some(instance) = wire.render_instance.as_deref_mut() {
         for axis in 0..3 {
             instance.translation[axis] += delta[axis];
         }
     }
     let geom = wire.geom_mut();
     translate_double_single(&mut geom.points, geom.points_low.dense_mut(), delta);
-    if let Some(surfaces) = geom.surfaces.as_deref_mut() {
-        translate_double_single(&mut surfaces.fill_tris, &mut surfaces.fill_tris_low, delta);
-        translate_double_single(&mut surfaces.pick_tris, &mut surfaces.pick_tris_low, delta);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        translate_double_single(&mut extras.fill_tris, &mut extras.fill_tris_low, delta);
+        translate_double_single(&mut extras.pick_tris, &mut extras.pick_tris_low, delta);
     }
     if let Some(marker) = &mut wire.point_marker {
         marker.origin += glam::DVec3::from_array(delta);
@@ -497,13 +496,13 @@ mod nested_stub_perf_tests {
         let mut leaf = WireModel::default();
         leaf.name = "original".to_string().into();
         leaf.aabb = [0.0, 0.0, 1.0, 1.0];
-        leaf.points = vec![[0.5, 0.5, 0.0]];
+        leaf.points = vec![[0.5, 0.5, 0.0]].into();
         leaf.key_vertices = vec![[0.5, 0.5, 0.0]];
         leaf.depth_override = Some(4.0);
-        leaf.render_instance = Some(RenderInstance {
+        leaf.render_instance = Some(Box::new(RenderInstance {
             source_id: 5,
             translation: [0.0; 3],
-        });
+        }));
         let inner = stub_wire(
             Arc::new(vec![leaf]),
             [0.0, 0.0, 1.0, 1.0],
@@ -529,7 +528,7 @@ mod nested_stub_perf_tests {
         assert_eq!(got.name, "77");
         assert!(got.selected);
         assert!(!got.display_visible);
-        assert_eq!(got.render_instance.unwrap().translation, [102.0, 40.0, 0.0]);
+        assert_eq!(got.render_instance.as_deref().unwrap().translation, [102.0, 40.0, 0.0]);
         assert_eq!(got.depth_override, Some(5.75));
         assert!((got.key_vertices[0][0] - 102.5).abs() < 1e-7);
         assert!((got.key_vertices[0][1] - 40.5).abs() < 1e-7);

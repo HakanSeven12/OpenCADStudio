@@ -18,7 +18,7 @@ pub fn view(
     paused: bool,
     details: bool,
 ) -> Vec<Section<'static>> {
-    let supported = cfg!(any(windows, target_os = "linux"));
+    let supported = cfg!(any(windows, target_os = "linux", target_os = "macos"));
     // Linux has no driver UI: the app maps every axis and the buttons itself.
     let linux = cfg!(target_os = "linux");
     let mut enabled = switch(preferences.enabled);

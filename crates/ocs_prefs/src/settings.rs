@@ -271,6 +271,9 @@ pub struct UserSettings {
     pub polar: bool,
     pub polar_increment_deg: f32,
     pub zoom_wheel_reversed: bool,
+    /// PLANLOCK: the model view stays on the drafting plane. A command that
+    /// tilts it asks first; orbit gestures pan instead.
+    pub plan_lock: bool,
     /// MBUTTONPAN: the middle button pans (on) or a middle click opens the
     /// snap override menu at the cursor (off).
     pub mbutton_pan: bool,
@@ -347,6 +350,9 @@ pub struct UserSettings {
     /// Hold duration that turns a time-sensitive right-click into the menu,
     /// in milliseconds (SHORTCUTMENUDURATION, 100..=1000).
     pub right_click_hold_ms: i32,
+    /// The right-click menu's submenus open beside it, as in other
+    /// programs' menus, instead of inside it under their row.
+    pub context_submenus_beside: bool,
     /// How long after a key the command line waits before it lists the
     /// matching commands, in milliseconds (INPUTSEARCHDELAY, 100..=10000).
     pub input_search_delay_ms: u64,
@@ -354,6 +360,10 @@ pub struct UserSettings {
     /// drawing names (AUTOCOMPLETEMODE). Off, a typed name or alias runs as
     /// typed; a running command's own suggestions still show.
     pub autocomplete: bool,
+    /// Whether the command line's suggestion list shows each command's
+    /// one-line description beside its name (CMDDESCRIPTIONS). Off, the
+    /// list shows the names only.
+    pub command_descriptions: bool,
     /// Whether the Quad cursor menu exists at all (F12, the status-bar QUAD
     /// field, `SETVAR QUAD`). Off by default: with a target present the quad
     /// takes over the right-click, so existing users keep their habit until
@@ -489,6 +499,53 @@ pub struct UserSettings {
     /// PROCESSLINEWORK: what the lines are written as, last chosen
     /// (`POLYLINES`, `FIGURES` or `FEATURELINES`; `None`: 3D polylines).
     pub linework_output: Option<String>,
+    /// CONFORMSURFACE: the last depth below the design (drawing units)
+    /// and tolerances above and below it (millimetres).
+    pub conform_depth: f64,
+    pub conform_above_mm: f64,
+    pub conform_below_mm: f64,
+    /// CONFORMSTRING: the last depth below the design string and gap
+    /// between runs (drawing units), and tolerances in, out, above and
+    /// below (millimetres).
+    pub conform_string_depth: f64,
+    pub conform_string_gap: f64,
+    pub conform_in_mm: f64,
+    pub conform_out_mm: f64,
+    pub conform_string_above_mm: f64,
+    pub conform_string_below_mm: f64,
+    /// CONFORMDRAINAGE: the last tolerances in plan, above and below
+    /// (millimetres) and grade (%), height of the shots above the invert
+    /// and search distance (drawing units), and the pits' tolerances in
+    /// plan and level (millimetres).
+    pub conform_drainage_plan_mm: f64,
+    pub conform_drainage_above_mm: f64,
+    pub conform_drainage_below_mm: f64,
+    pub conform_drainage_grade: f64,
+    pub conform_drainage_height: f64,
+    pub conform_drainage_search: f64,
+    pub conform_pit_plan_mm: f64,
+    pub conform_pit_level_mm: f64,
+    /// MCEXPORT: the DXF "with string names", the name tag the names go
+    /// under (as the field controllers expect it) and the surfaces'
+    /// triangles in the DXF, and the 12da archives, as last chosen.
+    pub mc_string_names: bool,
+    pub mc_name_tag: String,
+    pub mc_faces: bool,
+    /// `OFF`, `SEPARATE` or `ONE`.
+    pub mc_12da: String,
+    /// CONFORMPOINT: the last pairing (`NEAREST`, `DESC`, `DESCNEAREST`),
+    /// search distance (drawing units, 0 for no limit), whether nearest is
+    /// measured in 3D, plan check (`RADIAL`, `EN`,
+    /// `CHOFF`), plan tolerance, whether the level is checked, and the level
+    /// tolerances above and below (millimetres).
+    pub conform_point_pair: String,
+    pub conform_point_search: f64,
+    pub conform_point_3d: bool,
+    pub conform_point_check: String,
+    pub conform_point_plan_mm: f64,
+    pub conform_point_level: bool,
+    pub conform_point_above_mm: f64,
+    pub conform_point_below_mm: f64,
     /// The file type ATTACH's picker was last left on (1-based).
     pub attach_filter: u32,
     /// SURFACEASSOCIATIVITY: new surfaces stay associative to their sources.
@@ -572,6 +629,10 @@ pub struct UserSettings {
     /// when a drawing opens (see `crate::io::font_repo`).
     #[serde(default = "default_check_missing_fonts")]
     pub check_missing_fonts: bool,
+    /// Look for a newer release each time the program starts (#4739); off,
+    /// Help › Check for Updates still asks on demand.
+    #[serde(default = "default_true")]
+    pub check_updates_at_startup: bool,
     /// The application menu under the logo lists the recent drawings.
     #[serde(default = "default_true")]
     pub app_menu_recent: bool,
@@ -701,6 +762,12 @@ pub struct UserSettings {
     /// `modules::draw::defaults::get_scale_pick_mode`). Per user, never
     /// written into a drawing.
     pub scale_pick_mode: u8,
+    /// INSUNITSDEFSOURCE: the units of inserted content whose INSUNITS is 0
+    /// (see `insert_unit_scale`). Per user, never written into a drawing.
+    pub insunits_def_source: i16,
+    /// INSUNITSDEFTARGET: the units of the current drawing when its INSUNITS
+    /// is 0, for the scale of inserted content. Per user.
+    pub insunits_def_target: i16,
     /// Show the floating Quick Properties panel when objects are selected.
     pub quick_properties: bool,
     /// QPLOCATION 1: the Quick Properties panel floats where it was last
@@ -987,6 +1054,7 @@ impl Default for UserSettings {
             polar: false,
             polar_increment_deg: 45.0,
             zoom_wheel_reversed: false,
+            plan_lock: false,
             mbutton_pan: true,
             navigation_style: NavigationStyle::Cad,
             dynamic_ucs: true,
@@ -1032,8 +1100,10 @@ impl Default for UserSettings {
             double_click_block_attedit: true,
             right_click_mode: RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
+            context_submenus_beside: false,
             input_search_delay_ms: 300,
             autocomplete: true,
+            command_descriptions: true,
             // The quad is opt-in in v1 (see the run of `quad_*` fields); when
             // it is on, every trigger except command-launch ships enabled,
             // and the layout matches the commercial default of 6 columns.
@@ -1086,6 +1156,35 @@ impl Default for UserSettings {
             backup_folder: None,
             linework_table: None,
             linework_output: None,
+            conform_depth: 0.0,
+            conform_above_mm: 15.0,
+            conform_below_mm: 15.0,
+            conform_string_depth: 0.0,
+            conform_string_gap: 15.0,
+            conform_in_mm: 20.0,
+            conform_out_mm: 20.0,
+            conform_string_above_mm: 10.0,
+            conform_string_below_mm: 10.0,
+            conform_drainage_plan_mm: 50.0,
+            conform_drainage_above_mm: 10.0,
+            conform_drainage_below_mm: 10.0,
+            conform_drainage_grade: 0.5,
+            conform_drainage_height: 0.0,
+            conform_drainage_search: 1.0,
+            conform_pit_plan_mm: 50.0,
+            conform_pit_level_mm: 10.0,
+            mc_string_names: false,
+            mc_name_tag: String::new(),
+            mc_faces: true,
+            mc_12da: "SEPARATE".into(),
+            conform_point_pair: "NEAREST".into(),
+            conform_point_search: 0.5,
+            conform_point_3d: false,
+            conform_point_check: "RADIAL".into(),
+            conform_point_plan_mm: 10.0,
+            conform_point_level: true,
+            conform_point_above_mm: 10.0,
+            conform_point_below_mm: 10.0,
             attach_filter: 7,
             surface_associativity: true,
             ucs_ortho: true,
@@ -1107,6 +1206,7 @@ impl Default for UserSettings {
             otrack: false,
             default_assoc_prompted: false,
             check_missing_fonts: true,
+            check_updates_at_startup: true,
             app_menu_recent: true,
             start_recent: true,
             start_recent_centre: false,
@@ -1154,6 +1254,9 @@ impl Default for UserSettings {
             pick_auto: 5,
             pick_first: true,
             scale_pick_mode: 0,
+            // 0: a unitless block keeps its size by default (#706).
+            insunits_def_source: 0,
+            insunits_def_target: 0,
             quick_properties: false,
             quick_properties_float: false,
             quick_properties_pos: [40.0, 40.0],
@@ -1567,6 +1670,7 @@ impl UserSettings {
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
+            M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
             M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
             M::StartRecentChanged(on) => self.start_recent = on,
             M::StartRecentCentreChanged(on) => self.start_recent_centre = on,
@@ -1582,6 +1686,7 @@ impl UserSettings {
             M::RightClickHoldMsChanged(ms) => {
                 self.right_click_hold_ms = clamp_right_click_hold_ms(ms)
             }
+            M::ContextSubmenusBesideChanged(beside) => self.context_submenus_beside = beside,
             M::TextEditModeChanged(single) => self.texteditmode = single,
             M::DimContinueModeChanged(inherit) => {
                 self.dimension_continue_mode = i16::from(inherit)

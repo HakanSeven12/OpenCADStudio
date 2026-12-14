@@ -1340,7 +1340,7 @@ fn highlight(
         "__find_frame__",
         FIND_FRAME,
         WireGeom {
-            points,
+            points: points.into(),
             points_low: points_low.into(),
             ..WireGeom::default()
         },

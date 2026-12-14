@@ -481,3 +481,27 @@ fn stretch_hatch_round_loops_by_center() {
         );
     }
 }
+
+#[test]
+fn stretch_frame_projects_elevated_geometry_without_flattening_it() {
+    use document::entities::{Circle, Line, Point};
+    let start = Vector3::new(0., 1., 2.);
+    let end = Vector3::new(10., 1., 3.);
+    let EntityType::Line(line) = stretched(EntityType::Line(Line::from_points(start, end)), &[1])
+    else {
+        panic!()
+    };
+    assert_eq!(line.start, start);
+    assert_eq!(line.end, Vector3::new(15., 1., 3.));
+    let EntityType::Point(point) = stretched(EntityType::Point(Point::at(end)), &[0]) else {
+        panic!()
+    };
+    assert_eq!(point.location, line.end);
+    let EntityType::Circle(circle) = stretched(
+        EntityType::Circle(Circle::from_center_radius(end, 1.)),
+        &[0],
+    ) else {
+        panic!()
+    };
+    assert_eq!(circle.center, line.end);
+}

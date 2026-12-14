@@ -375,15 +375,6 @@ pub fn bind_existing(
         let entity = doc.get_entity(handle).ok_or("A Stretch target is unavailable.")?;
         let points = control_points(entity)?;
         // The crossing frame selects 3D vertices in XY, preserving elevation.
-        if !matches!(
-            entity,
-            EntityType::Helix(_) | EntityType::Polyline3D(_) | EntityType::Face3D(_) | EntityType::Mesh(_)
-                | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_)
-        )
-            && points.iter().any(|p| (p.z - plane).abs() > 1e-8)
-        {
-            return Err("Stretch targets must lie in the parameter's XY plane.");
-        }
         let indexes = points
             .into_iter()
             .enumerate()

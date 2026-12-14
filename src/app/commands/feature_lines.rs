@@ -394,6 +394,13 @@ impl OpenCADStudio {
             None => vec![String::new(); paths.len()],
         };
         let fallback = feature_line_layer(doc);
+        // The site keeps different marks and ids for a drawn line and one
+        // made from objects.
+        let origin = match label {
+            "DRAWFEATURELINE" => c3d::FeatureLineOrigin::Drawn,
+            "CREATEFEATURELINES" => c3d::FeatureLineOrigin::FromObjects,
+            _ => c3d::FeatureLineOrigin::Created,
+        };
         for (k, (points, source_layer, _, closed)) in paths.iter().enumerate() {
             let layer = s.layer.clone().or_else(|| source_layer.clone()).unwrap_or_else(|| fallback.clone());
             if doc.layers.get(&layer).is_none() {
@@ -403,11 +410,8 @@ impl OpenCADStudio {
             let name = names.get(k).map_or("", String::as_str);
             // A closed line is written closed, without its repeated first point.
             let repeated = vertices.len() > 3 && vertices.first().map(|v| (v.point.x, v.point.y)) == vertices.last().map(|v| (v.point.x, v.point.y));
-            if *closed && repeated {
-                c3d::add_closed_feature_line(doc, site, name, &vertices[..vertices.len() - 1], Some(&layer), s.style).map_err(refused)?;
-            } else {
-                c3d::add_feature_line_with(doc, site, name, &vertices, Some(&layer), s.style).map_err(refused)?;
-            }
+            let vertices = if *closed && repeated { &vertices[..vertices.len() - 1] } else { &vertices[..] };
+            c3d::add_feature_line_from(doc, site, name, vertices, *closed && repeated, Some(&layer), s.style, origin).map_err(refused)?;
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_geometry();

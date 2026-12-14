@@ -2329,7 +2329,12 @@ const FEATURE_LINE: usize = 0;
 /// topology, with the elevations in the nodes.
 fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let container = object_arch(document, data.feature_line_container()?)?;
-    let members = container.site_members();
+    // The site's gradings are listed with its members but own no edge.
+    let grading = |h: &u64| match document.get_entity(Handle::new(*h)) {
+        Some(EntityType::Extended(x)) => matches!(&x.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_GRADING"),
+        _ => false,
+    };
+    let members: Vec<u64> = container.site_members().into_iter().filter(|h| !grading(h)).collect();
     let topology = container.topology()?;
     // A siteless line has a container of its own that lists no members.
     let index = if members.is_empty() && topology.edges.len() == 1 {

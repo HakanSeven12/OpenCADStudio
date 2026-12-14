@@ -28,6 +28,8 @@ mod linetype_cmd_tests;
 #[cfg(test)]
 mod linetype_imperial_tests;
 #[cfg(test)]
+mod setvar_readout_units_tests;
+#[cfg(test)]
 mod typed_args_tests;
 #[cfg(test)]
 mod typed_prompt_args_tests;

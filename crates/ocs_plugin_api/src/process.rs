@@ -680,7 +680,15 @@ fn next_process_serial() -> u64 {
 
 /// Copy `cdylib_path` into a process-unique temp file so the runner loads the
 /// shadow copy and leaves the original binary unlocked for live rebuilds.
+///
+/// A plugin in a folder the user cannot write (an install under Program
+/// Files) cannot be rebuilt in place, so it loads from there: one antivirus
+/// exception for the install folder then covers it, where a per-process
+/// copy in the temp folder is a new file on every start (#4881).
 fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
+    if !cdylib_path.parent().is_some_and(folder_is_writable) {
+        return None;
+    }
     let dir = std::env::temp_dir().join("ocs-plugin-shadow");
     std::fs::create_dir_all(&dir).ok()?;
     let file_name = cdylib_path
@@ -691,6 +699,18 @@ fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
     let dest = dir.join(format!("{}-{seq}-{file_name}", std::process::id()));
     std::fs::copy(cdylib_path, &dest).ok()?;
     Some(dest)
+}
+
+/// Whether a file can be made in `dir`: a probe file created and removed.
+fn folder_is_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".ocs-write-probe-{}", std::process::id()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 static HOST_LANGUAGE: Mutex<String> = Mutex::new(String::new());

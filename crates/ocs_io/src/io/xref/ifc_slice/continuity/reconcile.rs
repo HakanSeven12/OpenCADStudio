@@ -219,7 +219,10 @@ fn unchanged_partial_matches(
     if old.completion != Completion::Partial
         || current.completion != Completion::Partial
         || old.preparation != current.preparation
-        || old.context.generation.semantics != current.context.generation.semantics
+        || old.context.generation.semantics.identity
+            != current.context.generation.semantics.identity
+        || old.context.generation.semantics.revision
+            != current.context.generation.semantics.revision
         || old.context.generation.output_contract_version
             != current.context.generation.output_contract_version
         || old.context.projection_configuration != current.context.projection_configuration

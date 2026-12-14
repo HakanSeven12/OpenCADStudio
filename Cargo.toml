@@ -908,3 +908,7 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+
+# Temporary: the codec commit of hakanaktt/acadrust#1363 until it is merged.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "0e20ddde7bc88845865e5700502c76709d23f634" }

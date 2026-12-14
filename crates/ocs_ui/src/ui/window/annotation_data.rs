@@ -790,6 +790,35 @@ impl iced::widget::canvas::Program<Message> for InsertTablePreview {
     }
 }
 
+/// One of a set of exclusive choices drawn as an on/off switch: turning a
+/// switch on picks its choice; the picked one stays on.
+fn switch_choice<'a>(
+    selected: bool,
+    label: impl Into<String>,
+    msg: Message,
+) -> Element<'a, Message> {
+    switch_choice_opt(selected, label, Some(msg))
+}
+
+/// `switch_choice` that may be unavailable (`None`: shown disabled).
+fn switch_choice_opt<'a>(
+    selected: bool,
+    label: impl Into<String>,
+    msg: Option<Message>,
+) -> Element<'a, Message> {
+    let mut switch = crate::ui::style::settings::switch(selected);
+    if let Some(msg) = msg.clone() {
+        switch = switch.on_toggle(move |_| msg.clone());
+    }
+    let label = text(label.into()).size(11);
+    let label: Element<'a, Message> = if msg.is_some() {
+        label.into()
+    } else {
+        label.style(muted).into()
+    };
+    row![switch, label].spacing(8).align_y(iced::Center).into()
+}
+
 pub fn table_insert_view<'a>(
     state: &'a TableInsertState,
     sizing: crate::ui::modal::ModalSizing,
@@ -802,7 +831,7 @@ pub fn table_insert_view<'a>(
     .text_size(12)
     .width(Fill);
     let source = column![
-        radio_button(
+        switch_choice(
             state.source == TableSource::Empty,
             if state.template.is_some() {
                 t!("Start from table style")
@@ -811,12 +840,12 @@ pub fn table_insert_view<'a>(
             },
             Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::Empty)))
         ),
-        radio_button(
+        switch_choice(
             state.source == TableSource::DataLink,
             t!("Start from data link"),
             Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::DataLink)))
         ),
-        radio_button(
+        switch_choice(
             state.source == TableSource::DataExtraction,
             t!("Start from data extraction"),
             Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::DataExtraction)))
@@ -843,32 +872,23 @@ pub fn table_insert_view<'a>(
         Space::new().height(0).into()
     };
     let insertion = column![
-        radio_button(
+        switch_choice(
             state.insertion == TableInsertion::Point,
             t!("Specify insertion point"),
             Message::Table(TableMsg::InsertField(TableInsertField::Insertion(TableInsertion::Point)))
         ),
-        if state.template.is_some() && state.source == TableSource::Empty {
-            // A starting table keeps its own sizes: no window (a radio that
-            // does nothing, drawn muted).
-            Element::from(
-                form_radio(t!("Specify window"), true, None, |_| Message::Noop).style(
-                    |theme: &Theme, status| iced::widget::radio::Style {
-                        text_color: muted(theme).color,
-                        ..iced::widget::radio::default(theme, status)
-                    },
-                ),
-            )
-        } else {
-            radio_button(
-                state.insertion == TableInsertion::Window,
-                t!("Specify window"),
-                Message::Table(TableMsg::InsertField(TableInsertField::Insertion(TableInsertion::Window))),
-            )
-        },
+        switch_choice_opt(
+            state.insertion == TableInsertion::Window,
+            t!("Specify window"),
+            // A starting table keeps its own sizes: no window (the switch
+            // shows disabled).
+            (!(state.template.is_some() && state.source == TableSource::Empty)).then(|| {
+                Message::Table(TableMsg::InsertField(TableInsertField::Insertion(TableInsertion::Window)))
+            }),
+        ),
     ];
     // In window mode one value of each pair comes from the window ("Auto");
-    // the dot marks the one kept.
+    // the switch marks the one kept.
     let window = state.insertion == TableInsertion::Window;
     let setting = |label: Cow<'static, str>,
                    value: &'a str,
@@ -899,9 +919,9 @@ pub fn table_insert_view<'a>(
         };
         let mut line = row![].spacing(6).align_y(iced::Center);
         if window {
-            line = line.push(form_radio("", true, kept.then_some(true), move |_| {
-                keep.clone()
-            }));
+            line = line.push(
+                crate::ui::style::settings::switch(kept).on_toggle(move |_| keep.clone()),
+            );
         }
         line = line
             .push(text(label).size(11).style(muted).width(92))

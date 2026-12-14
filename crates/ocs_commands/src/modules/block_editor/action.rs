@@ -26,6 +26,7 @@ pub struct ActionCommand {
     parameter: Option<Handle>,
     xy_key_point: Option<XyKeyPoint>,
     targets: Vec<Handle>,
+    stretch_members: std::collections::HashSet<Handle>,
     selecting: bool,
     choosing_rotation: bool,
     rotate_only: Vec<Handle>,
@@ -72,6 +73,15 @@ impl ActionCommand {
             parameter: None,
             xy_key_point: None,
             targets: vec![],
+            stretch_members: doc.block_records.iter()
+                .find(|record| record.handle == definition)
+                .filter(|_| matches!(kind, None | Some(Kind::Stretch)))
+                .into_iter()
+                .flat_map(|record| record.entity_handles.iter().copied())
+                .filter(|&h| doc.get_entity(h).is_some_and(|e| {
+                    e.common().owner_handle == definition && actions::supported(e)
+                }))
+                .collect(),
             selecting: false,
             choosing_rotation: false,
             rotate_only: vec![],
@@ -848,7 +858,12 @@ impl crate::command::SelectionGathering for ActionCommand {
     fn is_selection_gathering(&self) -> bool {
         self.selecting
     }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+    fn on_selection_complete(&mut self, mut handles: Vec<Handle>) -> CmdResult {
+        // A crossing window can include unsupported objects or geometry outside
+        // the definition. Don't let those invalidate the entire set at placement.
+        if self.kind == Some(Kind::Stretch) {
+            handles.retain(|h| self.stretch_members.contains(h));
+        }
         // The host calls this after every pick/window/removal, not just Enter.
         // Retain the current set while the user gathers additional objects.
         if self.choosing_rotation {
@@ -1226,6 +1241,38 @@ pub(super) fn polygon_preview(
 #[cfg(test)]
 mod typed_unit_tests {
     use super::*;
+
+    #[test]
+    fn stretch_keeps_only_definition_geometry_before_marker_placement() {
+        use crate::command::SelectionGathering;
+        use document::{entities::Line, EntityType};
+        let mut doc = Document::new();
+        let mut record = document::tables::BlockRecord::new("PART");
+        record.handle = doc.allocate_handle();
+        let definition = record.handle;
+        doc.block_records.add(record).unwrap();
+        let mut line = Line::new();
+        line.common.owner_handle = definition;
+        let member = doc.add_entity(EntityType::Line(line)).unwrap();
+        let outside = doc.add_entity(EntityType::Line(Line::new())).unwrap();
+        let mut cmd = ActionCommand::new(1, definition, Some(Kind::Stretch), &doc);
+        cmd.parameter = Some(doc.allocate_handle());
+        cmd.frame = vec![DVec3::ZERO, DVec3::new(2., 2., 0.)];
+        cmd.frame_done = true;
+        cmd.selecting = true;
+        cmd.on_selection_complete(vec![outside]);
+        assert!(matches!(cmd.on_enter(), CmdResult::ReportError(_)));
+        cmd.on_selection_complete(vec![outside, member]);
+        cmd.on_enter();
+        let marker = DVec3::new(4., 4., 0.);
+        let CmdResult::Edit(DocumentEdit::PlaceBlockAction { targets, location, .. }) =
+            cmd.on_point(marker)
+        else {
+            panic!("expected marker placement");
+        };
+        assert_eq!(targets, [member]);
+        assert_eq!(location, marker);
+    }
 
     /// An action's override reads the multiplier as a factor and the offset
     /// as an angle.

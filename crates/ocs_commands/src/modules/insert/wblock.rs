@@ -372,6 +372,34 @@ mod tests {
     }
 
     #[test]
+    fn wblock_keeps_a_wipeout_sent_behind_a_line() {
+        use document::objects::{ObjectType, SortEntitiesTable};
+        let mut doc = Document::new();
+        let mut block = document::tables::BlockRecord::new("MASK");
+        block.handle = doc.allocate_handle();
+        let owner = block.handle;
+        doc.block_records.add(block).unwrap();
+        let mut line = Line::new();
+        line.common.owner_handle = owner;
+        let line = doc.add_entity(EntityType::Line(line)).unwrap();
+        let mut mask = document::entities::Wipeout::new();
+        mask.common.owner_handle = owner;
+        let mask = doc.add_entity(EntityType::Wipeout(mask)).unwrap();
+        doc.header.sort_entities |= 4 | 16;
+        let mut order = SortEntitiesTable::for_block(owner);
+        order.handle = doc.allocate_handle();
+        order.add_entry(mask, line);
+        order.add_entry(line, mask);
+        doc.objects.insert(order.handle, ObjectType::SortEntitiesTable(order));
+
+        let out = extract_block_to_doc(&doc, "MASK", doc.header.insertion_units).unwrap();
+        let mut entities = out.entities();
+        let mask = entities.find(|e| matches!(e, EntityType::Wipeout(_))).unwrap();
+        let line = out.entities().find(|e| matches!(e, EntityType::Line(_))).unwrap();
+        assert!(mask.common().handle < line.common().handle);
+    }
+
+    #[test]
     fn test_extract_block_to_doc() {
         let mut doc = Document::new();
         let mut line = Line::new();

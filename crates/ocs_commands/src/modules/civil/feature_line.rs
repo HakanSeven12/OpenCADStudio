@@ -382,7 +382,7 @@ impl DrawFeatureLineCommand {
                 // Measured: with a surface the rise offers SUrface before
                 // Transition.
                 if self.surfaces {
-                    let at = o.iter().position(|c| c.label == "Transition").unwrap_or(o.len());
+                    let at = o.iter().position(|c| c.keyword == "T").unwrap_or(o.len());
                     o.insert(at, CmdOption::new("SUrface", "SU"));
                 }
                 o

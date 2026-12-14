@@ -1,9 +1,10 @@
 # Releases
 
-The **Weekly release** workflow runs every Sunday at 12:00 UTC. GitHub may
+The **Weekly release** workflow runs every Monday at 00:05 UTC. GitHub may
 queue the run after that time. Weeks without new commits are skipped.
 
-The release name uses the UTC ISO week year and week, such as `2026.35`.
+The release name uses the UTC ISO week year and week of the run, such as
+`2026.35`: the week that has just begun.
 The workflow updates `Cargo.toml` and `Cargo.lock`, commits `Release v2026.35`
 on `main`, and atomically pushes that commit and its `v2026.35` tag.
 It creates release notes using the existing section format and verifies the

@@ -46,22 +46,22 @@ impl OpenCADStudio {
         self.tabs[i].scene.remember_current_view();
         let now = Instant::now();
         let is_double = {
-            let sel = self.tabs[i].scene.selection.borrow();
-            sel.input
-                .middle_last_press_time
-                .map(|t| now.duration_since(t).as_millis() < 300)
-                .unwrap_or(false)
-        };
-        {
             let mut sel = self.tabs[i].scene.selection.borrow_mut();
             let Some(p) = sel.input.last_move_pos else {
                 return Task::none();
             };
+            // Two presses in quick succession at one spot (#4877): a press
+            // just after a pan stroke ended elsewhere is the next pan, and the
+            // press after a double click starts afresh.
+            let is_double = sel.input.middle_last_press_time.is_some_and(|t| now.duration_since(t).as_millis() < 300)
+                && sel.input.middle_last_press_pos.is_some_and(|q| (q.x - p.x).hypot(q.y - p.y) <= 4.0);
             sel.input.middle_down = true;
             sel.input.middle_last_pos = Some(p);
-            sel.input.middle_last_press_time = Some(now);
+            sel.input.middle_last_press_time = (!is_double).then_some(now);
+            sel.input.middle_last_press_pos = Some(p);
             sel.input.middle_pan_from = None;
-        }
+            is_double
+        };
         if is_double {
             self.tabs[i].scene.fit_all();
             self.tabs[i]

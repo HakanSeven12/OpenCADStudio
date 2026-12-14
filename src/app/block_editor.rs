@@ -989,6 +989,15 @@ impl OpenCADStudio {
         }
     }
 
+    /// The next drawing a quit asks about: an edited tab that is not a block
+    /// test (a test closes without asking). The prompt, its Save and its
+    /// Don't save all go by this, so they agree on which tabs are left.
+    pub(in crate::app) fn next_unsaved_at_quit(&self) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|tab| tab.dirty && tab.block_test.is_none())
+    }
+
     pub(super) fn request_quit_with_block_edits(&mut self) -> Task<Message> {
         if let Some(i) = self
             .tabs
@@ -997,11 +1006,7 @@ impl OpenCADStudio {
         {
             return self.request_block_edit_close(i, BlockEditContinuation::Quit);
         }
-        if self
-            .tabs
-            .iter()
-            .any(|tab| tab.dirty && tab.block_test.is_none())
-        {
+        if self.next_unsaved_at_quit().is_some() {
             self.pending.pending_close = Some(super::PendingClose::Quit);
             self.open_unsaved_dialog_window()
         } else {

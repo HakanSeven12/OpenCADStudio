@@ -5176,24 +5176,32 @@ fn ucs_icon_geometry(
         bounds.x + UCS_ICON_MARGIN,
         bounds.y + (bounds.height - UCS_ICON_MARGIN).max(UCS_ICON_MARGIN),
     );
-    // Snap the tripod to the projected UCS origin when it is on-screen
-    // (UCSICON ORigin); otherwise keep it in the corner.
+    // Scale so the longest projected axis fills UCS_ICON_LEN; shorter axes
+    // stay proportionally shorter (this IS the foreshortening effect).
+    let max_len = xlen.max(ylen).max(zlen).max(1e-4);
+    let sc = UCS_ICON_LEN / max_len;
+
+    // Snap the tripod to the projected UCS origin when the whole icon, its
+    // labels included, fits there (UCSICON ORigin); otherwise keep it in the
+    // corner rather than clip it at the edge (#4873).
+    let pad = UCS_ICON_TIP * 2.0;
+    let inside = |x: f32, y: f32| {
+        x >= bounds.x + pad
+            && x <= bounds.x + bounds.width - pad
+            && y >= bounds.y + pad
+            && y <= bounds.y + bounds.height - pad
+    };
     let (icon_origin, at_origin) = match origin_screen {
         Some(p)
-            if p.x >= bounds.x
-                && p.x <= bounds.x + bounds.width
-                && p.y >= bounds.y
-                && p.y <= bounds.y + bounds.height =>
+            if inside(p.x, p.y)
+                && [(xdx, xdy), (ydx, ydy), (zdx, zdy)]
+                    .iter()
+                    .all(|&(dx, dy)| inside(p.x + dx * sc, p.y + dy * sc)) =>
         {
             (p, true)
         }
         _ => (corner, false),
     };
-
-    // Scale so the longest projected axis fills UCS_ICON_LEN; shorter axes
-    // stay proportionally shorter (this IS the foreshortening effect).
-    let max_len = xlen.max(ylen).max(zlen).max(1e-4);
-    let sc = UCS_ICON_LEN / max_len;
 
     let mk = |dx: f32, dy: f32, len: f32, depth: f32| IconAxis {
         dx: dx * sc,
@@ -8012,6 +8020,21 @@ mod ucs_icon_canvas_fit_tests {
         let (fitted, origin) = fit_ucs_icon_to_canvas(built_for, real, rect, None);
         let anchor = ucs_icon_anchor(fitted, origin).unwrap();
         assert_eq!(anchor, Point::new(50.0, 810.0));
+    }
+
+    /// An origin the icon would be clipped at sends it to the corner (#4873).
+    #[test]
+    fn the_ucs_icon_leaves_an_origin_where_it_would_be_clipped() {
+        let rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 800.0,
+            height: 400.0,
+        };
+        let inside = Point::new(300.0, 200.0);
+        assert_eq!(ucs_icon_anchor(rect, Some(inside)), Some(inside));
+        let at_edge = Some(Point::new(300.0, 398.0));
+        assert_eq!(ucs_icon_anchor(rect, at_edge), Some(Point::new(50.0, 350.0)));
     }
 
     #[test]

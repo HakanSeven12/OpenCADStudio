@@ -34,6 +34,7 @@ pub struct IfcDetailsState {
     pub selected: Option<DrawingMethod>,
     pub remembered: Option<DrawingMethod>,
     pub current_available: bool,
+    pub partial_projection: bool,
     pub legacy_available: bool,
     pub geometry_warning: bool,
     pub known_affected_objects: Option<usize>,
@@ -117,6 +118,9 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
     }
     if state.error.is_some() {
         rows = rows.push(warning(crate::tr!("ifc-xref", "inspection-failed")));
+    }
+    if state.partial_projection && state.selected != Some(DrawingMethod::Legacy) {
+        rows = rows.push(warning(crate::tr!("ifc-xref", "partial-projection")));
     }
     if state.geometry_warning {
         let title = state.known_affected_objects.map_or_else(
@@ -237,14 +241,16 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
 pub fn footer(state: &IfcDetailsState) -> Element<'_, Message> {
     let pending_choice =
         state.legacy && (state.remembered.is_none() || state.selected != state.remembered);
-    if !pending_choice && state.error.is_none() {
+    let can_apply = pending_choice || (!state.legacy && state.partial_projection);
+    if !can_apply && state.error.is_none() {
         return iced::widget::Space::new().height(0).into();
     }
-    let target_available = match state.selected.unwrap_or(DrawingMethod::Current) {
-        DrawingMethod::Legacy => state.legacy_available,
-        DrawingMethod::Current => state.current_available,
-    };
-    let enabled = target_available && !state.loading && (!state.legacy || state.selected.is_some());
+    let enabled = !state.loading
+        && match state.selected {
+            Some(DrawingMethod::Legacy) => state.legacy_available,
+            Some(DrawingMethod::Current) => true,
+            None => false,
+        };
     let mut actions = row![].spacing(km::TOOL_GAP);
     if state.error.is_some() {
         actions = actions.push(kit::text_button(
@@ -253,7 +259,7 @@ pub fn footer(state: &IfcDetailsState) -> Element<'_, Message> {
             false,
         ));
     }
-    if pending_choice {
+    if can_apply {
         actions = actions.push(
             container(kit::text_button(
                 crate::tr!("ifc-xref", "apply-reload"),
@@ -281,6 +287,7 @@ mod tests {
             selected: Some(DrawingMethod::Current),
             remembered: None,
             current_available: true,
+            partial_projection: false,
             legacy_available: true,
             geometry_warning: true,
             known_affected_objects: None,
@@ -449,6 +456,20 @@ mod tests {
             .into_messages()
             .any(|m| matches!(m,Message::Xref(XrefMsg::IfcApplyMethod(row)) if row.key==7)));
     }
+    #[test]
+    fn ifc_xref_explicit_current_action_can_attempt_even_after_inspection_failure() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = state();
+        state.current_available = false;
+        state.error = Some("The projection produced no linework".into());
+        let label = crate::tr!("ifc-xref", "apply-reload");
+        let mut ui = Simulator::with_size(iced::Settings::default(), (500., 140.), footer(&state));
+        ui.click(label.as_str()).unwrap();
+        assert!(ui
+            .into_messages()
+            .any(|m| matches!(m, Message::Xref(XrefMsg::IfcApplyMethod(_)))));
+    }
+
     #[test]
     fn ifc_xref_unselected_legacy_does_not_apply_and_long_details_leave_footer_visible() {
         let _guard = crate::ui::headless_ui_lock();

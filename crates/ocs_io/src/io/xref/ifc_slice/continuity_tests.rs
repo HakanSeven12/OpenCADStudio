@@ -1348,7 +1348,7 @@ fn v4_partial_topology_reload_keeps_accepted_document_and_attachments() {
 }
 
 #[test]
-fn v4_v1_partial_upgrade_preserves_accepted_document_and_method_choice() {
+fn v4_v1_explicit_upgrade_accepts_usable_partial_output() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("building.ifc");
     std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
@@ -1387,15 +1387,74 @@ fn v4_v1_partial_upgrade_preserves_accepted_document_and_method_choice() {
     )
     .unwrap();
     let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
-    let result = review.apply(&mut doc, dir.path(), super::reload_policy::Choice::Current);
-    assert!(
-        result.is_err(),
-        "V1 accepted topology-Partial as its new drawing"
-    );
+    assert_eq!(doc, before, "inspection does not change the drawing");
+    let summary = review
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .unwrap();
+    assert_eq!(summary.unresolved_references, 1);
+    let packet = storage::read_snapshot(&doc, block).unwrap().unwrap();
     assert_eq!(
-        doc, before,
-        "failed V1 upgrade changed accepted body, dimensions, choice or history"
+        packet.view.completion,
+        bim_drawing::output::Completion::Partial
     );
+    assert!(!packet.source_handles.is_empty());
+    assert_eq!(
+        super::reload_policy::choice(&doc, block).unwrap(),
+        Some(super::reload_policy::Choice::Current)
+    );
+}
+
+#[test]
+fn v4_v2_explicit_upgrade_accepts_partial_and_restores_the_same_saved_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, insert) = attached(&path, false);
+    let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
+    let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
+        panic!()
+    };
+    let point = line.start;
+    let assoc = association(&mut doc, insert, copy, point);
+    let before = doc.clone();
+    std::fs::write(
+        &path,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/ifc-xref/ambiguous-edge.ifc"
+        )),
+    )
+    .unwrap();
+
+    let review = super::method_review::prepare(&doc, block, dir.path()).unwrap();
+    assert_eq!(doc, before);
+    let preview = review.current.as_ref().unwrap();
+    assert!(preview.partial_projection);
+    assert_eq!(preview.new_unresolved_dimensions, 1);
+    let summary = review
+        .apply(&mut doc, dir.path(), super::reload_policy::Choice::Current)
+        .unwrap();
+    assert_eq!(summary.unresolved_references, 1);
+    assert_eq!(reference(&doc, assoc).osnap_point, point);
+    let accepted = storage::read_snapshot(&doc, block).unwrap().unwrap();
+    assert_eq!(
+        accepted.view.completion,
+        bim_drawing::output::Completion::Partial
+    );
+
+    host::strip_resolved_xref_content(&mut doc);
+    let (bytes, _) = document::Dwg.write(&doc).unwrap();
+    let (mut reopened, _) = document::Dwg.read(&bytes).unwrap();
+    let (infos, _) = reload(&mut reopened, &path, block);
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Loaded,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    let restored = storage::read_snapshot(&reopened, block).unwrap().unwrap();
+    assert_eq!(restored.source_handles, accepted.source_handles);
+    assert_eq!(reference(&reopened, assoc).osnap_point, point);
 }
 
 #[test]

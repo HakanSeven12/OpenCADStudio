@@ -41,6 +41,7 @@ pub struct ReloadSummary {
 pub struct PendingUpgrade {
     pub new_unresolved_dimensions: usize,
     pub new_unresolved_references: usize,
+    pub partial_projection: bool,
     pub name: String,
     pub block: Handle,
     pub path: String,
@@ -94,6 +95,9 @@ pub fn review(
     Ok(PendingUpgrade {
         new_unresolved_dimensions: additional_dimensions.len(),
         new_unresolved_references: additional.len(),
+        partial_projection: read.ifc_reload.as_ref().is_some_and(|pending| {
+            pending.packet.view.completion == bim_drawing::output::Completion::Partial
+        }),
         name: name.into(),
         block,
         path,
@@ -562,10 +566,17 @@ pub fn apply(
         .ifc_reload
         .as_ref()
         .ok_or("Missing staged IFC reload")?;
-    // Initial staging is also used for an explicit frozen-V1 upgrade. Unlike
-    // a first attach, a reviewed/reloaded target already has accepted state.
-    // Never retire that state or its anchors using topology-partial output.
-    if pending.packet.view.completion != bim_drawing::output::Completion::Complete
+    use bim_drawing::output::Completion;
+    // A saved partial view can be rematerialized only if staging proved the
+    // same source and every accepted stroke and source key are identical.
+    let restoring = pending.baseline.as_ref().is_some_and(|previous| {
+        previous.view.completion == Completion::Partial
+            && previous.source_digest == pending.packet.source_digest
+            && previous.source_handles == pending.packet.source_handles
+    });
+    if pending.packet.view.completion == Completion::Partial
+        && !accept
+        && !restoring
         && (pending.guard.is_some()
             || pending.baseline.is_some()
             || storage::read_snapshot(doc, block)?.is_some()

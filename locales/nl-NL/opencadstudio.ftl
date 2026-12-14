@@ -12751,7 +12751,8 @@ ifc-xref =
     .current-choice = Nieuwe tekenmethode gebruiken
     .new-method = Er is een nieuwe versie van de tekenmethode beschikbaar.
     .checking = IFC-bron controleren…
-    .inspection-failed = De IFC-bron kon niet worden gecontroleerd. De bestaande tekening is niet gewijzigd.
+    .inspection-failed = Herladen kon niet worden voorbereid of toegepast. De bestaande verwijzing is niet gewijzigd.
+    .partial-projection = Er kunnen lijnen ontbreken. Maatkoppelingen die niet betrouwbaar kunnen worden overgenomen, moet je opnieuw koppelen.
     .geometry-warning = Openingen of randen kunnen onjuist zijn.
     .object-warning = { $count ->
         [one] 1 IFC-object mogelijk onjuist getekend.

@@ -77,6 +77,7 @@ impl OpenCADStudio {
         };
         state.remembered = state.selected;
         state.current_available = false;
+        state.partial_projection = false;
         state.legacy_available = false;
         // A still-running inspection has its own generation guard; retaining
         // its loading state is safe only while its original tab stays current.
@@ -174,6 +175,7 @@ impl OpenCADStudio {
             selected,
             remembered: selected,
             current_available: false,
+            partial_projection: false,
             legacy_available: false,
             geometry_warning: false,
             known_affected_objects: None,
@@ -291,6 +293,7 @@ impl OpenCADStudio {
                         state.warnings = review.warnings.clone();
                         state.error = review.current_error.clone();
                         if let Some(current) = &review.current {
+                            state.partial_projection = current.partial_projection;
                             state.expected_dimensions = current.new_unresolved_dimensions;
                             state.expected_points = current.new_unresolved_references;
                         }
@@ -332,7 +335,12 @@ impl OpenCADStudio {
         let Some((tab, generation, review_generation, review_row, review)) =
             &self.xref_ui.ifc_method_review
         else {
-            return Task::none();
+            // The source may have become available since the last inspection.
+            let task = self.inspect_ifc_reference(row);
+            if let Some(state) = &mut self.xref_ui.xref_manager.ifc_details {
+                state.selected = Some(choice);
+            }
+            return task;
         };
         if *tab != self.tabs[i].id
             || *generation != self.tabs[i].document_generation
@@ -354,9 +362,11 @@ impl OpenCADStudio {
         if let Err(error) = review.apply(&mut candidate, base, choice) {
             if let Some(state) = &mut self.xref_ui.xref_manager.ifc_details {
                 state.error = Some(error);
+                state.details_open = true;
                 state.current_available = false;
                 state.legacy_available = false;
             }
+            self.xref_ui.ifc_method_review = None;
             return Task::none();
         }
         // All source/target checks precede history. The saved choice, regenerated
@@ -379,6 +389,7 @@ impl OpenCADStudio {
             state.loading = false;
             state.error = None;
             state.current_available = false;
+            state.partial_projection = false;
             state.legacy_available = false;
         }
         Task::none()

@@ -1329,6 +1329,9 @@ impl OpenCADStudio {
                 if raw_pick {
                     snap_hit = None;
                 }
+                // OSNAPZ also covers the hits merged in above (sheet
+                // viewports, solid faces, the command's original geometry).
+                snap_hit = snap_hit.map(|hit| self.snapper.on_osnap_z_plane(hit));
                 self.pending.pending_click_snap = snap_hit.map(|hit| (hit, click_frame));
                 snapped = snap_hit.is_some();
                 tangent_obj_at_click = snap_hit.and_then(|hit| hit.tangent_obj);

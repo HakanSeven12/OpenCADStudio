@@ -2320,7 +2320,6 @@ impl Snapper {
             &[],
             previous,
         )
-        .map(|hit| self.on_osnap_z_plane(hit))
     }
 
     /// The snapped point moved onto the OSNAPZ plane along its normal; a grid
@@ -2401,6 +2400,7 @@ impl Snapper {
             previous,
             false,
         )
+        .map(|hit| self.on_osnap_z_plane(hit))
     }
 
     #[allow(clippy::too_many_arguments)]

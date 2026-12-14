@@ -150,7 +150,9 @@ fn feature_line_points(doc: &document::Document, e: &EntityType) -> Option<Vec<[
     let a = arch(e)?;
     let container = a.feature_line_container()?;
     let document::objects::ObjectType::Arch(o) = doc.objects.get(&Handle::new(container))? else { return None };
-    let index = o.site_members().iter().position(|h| *h == e.common().handle.value())?;
+    // A siteless line's own container lists no members.
+    let members = o.site_members();
+    let index = members.iter().position(|h| *h == e.common().handle.value()).or_else(|| members.is_empty().then_some(0))?;
     let topology = o.topology()?;
     Some(topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect())
 }

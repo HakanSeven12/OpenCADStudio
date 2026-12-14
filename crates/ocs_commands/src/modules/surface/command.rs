@@ -452,7 +452,7 @@ impl CadCommand for SurfaceCommand {
             }
             // Create Parcel from Objects' Xref: the objects come from
             // inside attached references, picked one by one.
-            Step::Objects { slot: 0, .. } if self.request.command == "CREATEPARCELFROMOBJECTS" && matches!(text.to_ascii_uppercase().as_str(), "X" | "XREF") => {
+            Step::Objects { slot: 0, .. } if matches!(self.request.command, "CREATEPARCELFROMOBJECTS" | "CREATEFEATURELINES" | "CREATEFEATURELINE") && matches!(text.to_ascii_uppercase().as_str(), "X" | "XREF") => {
                 self.steps.insert(self.at + 1, Step::Picks { prompt: XREF_PROMPT, slot: 0, once: false });
                 self.at += 1;
                 Some(CmdResult::NeedPoint)

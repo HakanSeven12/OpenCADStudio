@@ -354,6 +354,38 @@ fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
     (d.abs() > 1e-12).then(|| a + (u.perp() * v.length_squared() - v.perp() * u.length_squared()) / d)
 }
 
+/// An alignment's profiles: name and PVIs (station, elevation, vertical
+/// curve length); a surface profile gives its sampled points. By name
+/// (measured: "EG - Surface (1)" comes before the older "Layout (1)").
+pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>)> {
+    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>)> = document
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::Extended(x) => match &x.data {
+                ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PROFILE" && a.decode().handles.contains(&alignment) => Some(a),
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter_map(|a| {
+            let mut pvis = a.profile_pvis();
+            if pvis.is_empty() {
+                pvis = a.profile_surface_chain();
+            }
+            let pvis: Vec<(f64, f64, f64)> = pvis.iter().map(|p| (p.point.x, p.point.y, p.curve_length)).collect();
+            (pvis.len() >= 2).then(|| (a.profile_name().unwrap_or_default(), pvis))
+        })
+        .collect();
+    profiles.sort_by_key(|p| p.0.to_lowercase());
+    profiles
+}
+
+/// The elevation at `station` on a profile through `pvis` (station,
+/// elevation, vertical curve length); none outside it.
+pub fn profile_elevation(pvis: &[(f64, f64, f64)], station: f64) -> Option<f64> {
+    Profile { name: String::new(), pvis: pvis.to_vec(), drawn: Vec::new() }.elevation(station)
+}
+
 /// The profiles of the alignment `handle`, and whether a profile view
 /// shows it.
 fn profiles_of(document: &document::Document, handle: u64) -> (Vec<Profile>, bool) {

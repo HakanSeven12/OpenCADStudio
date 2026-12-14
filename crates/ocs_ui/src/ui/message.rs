@@ -374,6 +374,8 @@ pub enum Message {
     SurfaceDialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg),
     /// An edit in a window of the Parcel menu or the Parcel Layout Tools.
     ParcelDialog(crate::ui::window::parcel_dialogs::ParcelDialogMsg),
+    /// An edit in a window of the Feature Line menu.
+    FeatureLineDialog(crate::ui::window::feature_line_dialogs::FeatureLineDialogMsg),
     MTextDialog(crate::ui::window::mtext_dialogs::MTextDialogMsg),
     HyperlinkDialog(crate::ui::window::hyperlink_dialog::HyperlinkMsg),
     /// Check Spelling window.

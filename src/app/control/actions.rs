@@ -4045,6 +4045,17 @@ impl OpenCADStudio {
             // "site_elevation=", "site_tessellation=", "site_line_layer=",
             // "site_arc_layer=", "site_spiral_layer=", "site_next_auto=",
             // "site_next_manual=", "site_ok", "site_cancel"). "cancel" closes the window.
+            // With a Feature Line menu window open: "site=", "new_site",
+            // "name=on|off", "style=", "style_on=on|off", "layer=",
+            // "layer_choice=named|current|entity", "erase=", "assign=",
+            // "weed=", "profile=", "mid_ordinate=", "spiral=", "dynamic=",
+            // "template", "template_name=", "template_ok", "assign_mode=0|2",
+            // "assign_elevation=", "assign_surface=", "assign_ok",
+            // "weed_angle=", "weed_grade=", "weed_length=", "weed_distance=",
+            // "weed_ok", "list_pick=<row>", "list_ok", "row=<k>:on|off",
+            // "row_site=<k>:<site>", "row_style=<k>:<style>", "all=on|off",
+            // "join=", "settings", "settings_ok", "extract", "ok", "cancel";
+            // Site Properties over it takes the "site_*" keys.
             "parcel_dialog" => {
                 use crate::ui::window::parcel_dialogs::{LayoutMenu, ParcelDialogMsg as D};
                 let spec = string(req, "value")?;
@@ -4068,10 +4079,78 @@ impl OpenCADStudio {
                     "union" => Some(LayoutMenu::Union),
                     _ => None,
                 };
+                // The Feature Line menu's windows take the same action.
+                let feature_line = [crate::app::ModalKind::FeatureLineCreate, crate::app::ModalKind::FeatureLineList, crate::app::ModalKind::FeatureLineCorridor]
+                    .into_iter()
+                    .any(|k| self.focus_dialog(k));
+                if feature_line && !(key.starts_with("site_") && key != "site") {
+                    use crate::ui::window::feature_line_dialogs::{FeatureLineDialogMsg as F, LayerChoice};
+                    let on = value != "off";
+                    let at = |v: &str| v.parse::<usize>().map_err(|_| failure("invalid_value", spec));
+                    let row = |v: &str| {
+                        let (k, rest) = v.split_once(':').unwrap_or((v, ""));
+                        at(k).map(|k| (k, rest.to_string()))
+                    };
+                    let m = match key {
+                        "cancel" => return Ok(self.update(Message::CloseModal)),
+                        "site" => F::Site(value.into()),
+                        "new_site" => F::NewSite,
+                        "name" => F::NameOn(on),
+                        "style" => F::Style(value.into()),
+                        "style_on" => F::StyleOn(on),
+                        "layer" => F::LayerName(value.into()),
+                        "layer_choice" => F::Layer(match value {
+                            "current" => LayerChoice::Current,
+                            "entity" => LayerChoice::Entity,
+                            _ => LayerChoice::Named,
+                        }),
+                        "erase" => F::Erase(on),
+                        "assign" => F::Assign(on),
+                        "weed" => F::Weed(on),
+                        "profile" => F::Profile(value.into()),
+                        "mid_ordinate" => F::MidOrdinate(value.into()),
+                        "spiral" => F::Spiral(value.into()),
+                        "dynamic" => F::Dynamic(on),
+                        "template" => F::TemplateOpen,
+                        "template_name" => F::TemplateName(value.into()),
+                        "template_ok" => F::TemplateOk,
+                        "assign_mode" => F::AssignMode(at(value)?),
+                        "assign_elevation" => F::AssignElevation(value.into()),
+                        "assign_surface" => F::AssignSurface(value.into()),
+                        "assign_ok" => F::AssignOk,
+                        "weed_angle" => F::WeedAngleValue(value.into()),
+                        "weed_grade" => F::WeedGradeValue(value.into()),
+                        "weed_length" => F::WeedLengthValue(value.into()),
+                        "weed_distance" => F::WeedDistanceValue(value.into()),
+                        "weed_ok" => F::WeedOk,
+                        "list_pick" => F::ListPick(at(value)?),
+                        "list_ok" => F::ListOk,
+                        "row" => {
+                            let (k, v) = row(value)?;
+                            F::RowOn(k, v != "off")
+                        }
+                        "row_site" => {
+                            let (k, v) = row(value)?;
+                            F::RowSite(k, v)
+                        }
+                        "row_style" => {
+                            let (k, v) = row(value)?;
+                            F::RowStyle(k, v)
+                        }
+                        "all" => F::AllOn(on),
+                        "join" => F::Join(on),
+                        "settings" => F::SettingsOpen,
+                        "settings_ok" => F::SettingsOk,
+                        "extract" => F::Extract,
+                        "ok" => F::Ok,
+                        _ => return Err(failure("invalid_value", spec)),
+                    };
+                    return Ok(self.update(Message::FeatureLineDialog(m)));
+                }
                 let palette = matches!(key, "tool" | "menu" | "pick" | "expand" | "param" | "undo" | "redo");
                 let row = !palette && !self.focus_dialog(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelRow);
                 let misc = !palette && !row && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelMisc);
-                if !palette && !row && !misc && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
+                if !palette && !row && !misc && !feature_line && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
                     return Err(failure("no_dialog", "No Parcel menu window is open"));
                 }
                 if key == "cancel" {

@@ -227,7 +227,7 @@ pub(super) fn bearing_text(azimuth: f64) -> String {
 /// lie on its arc (`curvature` signed, positive to the left); a spiral's
 /// heading changes quadratically, so each step turns by the mean of the
 /// turns at its two ends (extrapolated at the piece's ends).
-fn piece_sweeps(kind: document::classes::civil::AlignmentPiece, curvature: f64, points: &[[f64; 2]]) -> Vec<f64> {
+pub fn piece_sweeps(kind: document::classes::civil::AlignmentPiece, curvature: f64, points: &[[f64; 2]]) -> Vec<f64> {
     use document::classes::civil::AlignmentPiece;
     let m = points.len().saturating_sub(1);
     let chord = |i: usize| glam::DVec2::from(points[i + 1]) - glam::DVec2::from(points[i]);
@@ -295,11 +295,19 @@ pub fn site_line_curve(document: &document::Document, e: &EntityType) -> Option<
         return None;
     }
     let handle = e.common().handle.value();
+    // A siteless feature line's own container lists no members.
+    let own = match e {
+        EntityType::Extended(x) => match &x.data {
+            document::entities::ExtendedEntityData::Arch(a) => a.feature_line_container(),
+            _ => None,
+        },
+        _ => None,
+    };
     document.objects.values().find_map(|o| {
         let document::objects::ObjectType::Arch(a) = o else { return None };
         let members = a.site_members();
-        let index = members.iter().position(|h| *h == handle)?;
-        let topology = a.topology().filter(|t| t.edges.len() == members.len())?;
+        let index = members.iter().position(|h| *h == handle).or_else(|| (members.is_empty() && own == Some(a.handle.value())).then_some(0))?;
+        let topology = a.topology().filter(|t| t.edges.len() == members.len().max(1))?;
         let mut run = topology.edges.get(index)?.clone();
         // A closed edge repeats its first point last.
         let closed = topology.edge_flags.get(index).is_some_and(|f| f & 1 != 0);

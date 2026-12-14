@@ -76,7 +76,7 @@ struct LayoutSettings {
 }
 
 /// The drawing's sites: (record, name).
-fn sites(doc: &document::Document) -> Vec<(Handle, String)> {
+pub(in crate::app) fn sites(doc: &document::Document) -> Vec<(Handle, String)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
@@ -320,6 +320,10 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_parcel_dialog(&mut self, message: M) -> Task<Message> {
+        // Site Properties over Create Feature Lines.
+        if self.active_modal == Some(ModalKind::FeatureLineCreate) && self.feature_line_site_message(&message) {
+            return Task::none();
+        }
         if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
             w.error = None;
         }
@@ -1844,7 +1848,7 @@ impl OpenCADStudio {
 
 /// A Site Properties field typed (the window over Create Parcels or on
 /// its own).
-fn site_field(p: &mut SitePropsWindow, message: &M) {
+pub(in crate::app) fn site_field(p: &mut SitePropsWindow, message: &M) {
     let use_flatten = crate::t!("Flatten to elevation").into_owned();
     match message {
         M::SiteTab(t) => p.tab = *t,
@@ -2481,7 +2485,7 @@ fn apply_design(doc: &document::CadDocument, mut st: c3d::ParcelStyleSettings, d
 
 /// What is wrong with Site Properties' values (`taken`: another site has
 /// the name).
-fn site_error(p: &SitePropsWindow, taken: bool) -> Option<String> {
+pub(in crate::app) fn site_error(p: &SitePropsWindow, taken: bool) -> Option<String> {
     let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
     let count = |v: &str| v.trim().parse::<i32>().ok().filter(|v| *v >= 1);
     let name = p.name.trim();

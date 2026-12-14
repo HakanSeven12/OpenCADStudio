@@ -121,6 +121,24 @@ impl OpenCADStudio {
             Some(K::ParcelCreate) if self.dialogs.parcel_dialogs.create.as_ref().is_some_and(|w| w.form == crate::ui::window::parcel_dialogs::ParcelForm::Layout) => crate::t!("Create Parcels - Layout").into_owned(),
             Some(K::ParcelCreate) => crate::t!("Create Parcels - From objects").into_owned(),
             Some(K::ParcelRow) => crate::t!("Create Right Of Way").into_owned(),
+            Some(K::FeatureLineCreate) => {
+                let w = self.dialogs.feature_line_dialogs.create.as_ref();
+                match w {
+                    Some(w) if w.site_props.is_some() => format!("{} - {}", crate::t!("Site Properties"), w.site_props.as_ref().map_or("", |p| p.name.as_str())),
+                    Some(w) if w.template_edit.is_some() => crate::t!("Name Template").into_owned(),
+                    Some(w) if w.layer_pick => crate::t!("Layer").into_owned(),
+                    Some(w) if w.assign_window.is_some() => crate::t!("Assign Elevations").into_owned(),
+                    Some(w) if w.weed_window.is_some() => crate::t!("Weed Vertices").into_owned(),
+                    Some(w) => crate::t!(crate::ui::window::feature_line_dialogs::title_of(w.form)).into_owned(),
+                    None => String::new(),
+                }
+            }
+            Some(K::FeatureLineList) => match self.dialogs.feature_line_dialogs.list.as_ref().map(|l| l.kind) {
+                Some(crate::ui::window::feature_line_dialogs::PickKind::Alignment) => crate::t!("Select Alignment").into_owned(),
+                Some(crate::ui::window::feature_line_dialogs::PickKind::Surface) => crate::t!("Select Surface").into_owned(),
+                _ => crate::t!("Select Feature Line").into_owned(),
+            },
+            Some(K::FeatureLineCorridor) => crate::t!("Extract Corridor Feature Lines").into_owned(),
             Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.site_edit.is_some() => {
                 format!("{} - {}", crate::t!("Site Properties"), self.dialogs.parcel_dialogs.site_edit.as_ref().map_or("", |(_, p, _)| p.name.as_str()))
             }
@@ -903,6 +921,19 @@ impl OpenCADStudio {
                     (460, 560)
                 };
                 sized_flow(ex, w, h, |flow| crate::ui::window::parcel_dialogs::view_create(state, flow))
+            }
+            super::super::ModalKind::FeatureLineCreate => {
+                let state = self.dialogs.feature_line_dialogs.create.as_ref()?;
+                let h = if state.site_props.is_some() { 560 } else if state.form == crate::ui::window::feature_line_dialogs::FeatureLineForm::Alignment { 680 } else { 600 };
+                sized_flow(ex, 460, h, |flow| crate::ui::window::feature_line_dialogs::view_create(state, flow))
+            }
+            super::super::ModalKind::FeatureLineList => {
+                let state = self.dialogs.feature_line_dialogs.list.as_ref()?;
+                sized_flow(ex, 440, 420, |flow| crate::ui::window::feature_line_dialogs::view_pick_list(state, flow))
+            }
+            super::super::ModalKind::FeatureLineCorridor => {
+                let state = self.dialogs.feature_line_dialogs.corridor.as_ref()?;
+                sized_flow(ex, 760, 480, |flow| crate::ui::window::feature_line_dialogs::view_corridor(state, flow))
             }
             super::super::ModalKind::ParcelRow => {
                 let state = self.dialogs.parcel_dialogs.row.as_ref()?;

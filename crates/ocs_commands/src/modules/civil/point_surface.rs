@@ -49,10 +49,10 @@ fn is_surface(e: &EntityType) -> bool {
 }
 
 /// A TIN surface: its name, drawn triangles and the contours its style shows.
-struct Surface {
-    handle: Handle,
-    name: String,
-    triangles: Vec<[DVec3; 3]>,
+pub struct Surface {
+    pub handle: Handle,
+    pub name: String,
+    pub triangles: Vec<[DVec3; 3]>,
     contours: Vec<Vec<DVec3>>,
 }
 
@@ -86,7 +86,7 @@ fn along(run: &[DVec3], distance: f64) -> Vec<DVec2> {
 }
 
 impl Surface {
-    fn of(e: &EntityType, document: &document::Document) -> Option<Surface> {
+    pub fn of(e: &EntityType, document: &document::Document) -> Option<Surface> {
         let EntityType::Extended(x) = e else { return None };
         let ExtendedEntityData::Arch(a) = &x.data else { return None };
         if a.dxf_name != "AECC_TIN_SURFACE" {
@@ -139,7 +139,7 @@ impl Surface {
     }
 
     /// The surface's elevation at `p`; none outside it.
-    fn elevation(&self, p: DVec2) -> Option<f64> {
+    pub fn elevation(&self, p: DVec2) -> Option<f64> {
         self.triangles.iter().find_map(|[a, b, c]| {
             let (a2, b2, c2) = (a.truncate(), b.truncate(), c.truncate());
             let d = (b2 - a2).perp_dot(c2 - a2);

@@ -84,9 +84,18 @@ pub fn unit_mark(insertion_units: i16) -> &'static str {
 /// A station as the reference writes it: hundreds, `+`, the rest with two
 /// decimals (`4+35.24`, `-0+50.00`).
 pub fn format_station(s: f64) -> String {
-    let cents = (s.abs() * 100.0).round() as i64;
-    let sign = if s < 0.0 && cents > 0 { "-" } else { "" };
-    format!("{sign}{}+{:02}.{:02}", cents / 10_000, cents / 100 % 100, cents % 100)
+    format_station_with(s, 2)
+}
+
+/// A station with `places` decimals (measured: the station precision, `0+97.574189`
+/// with 6 and `0+97.6` with 1).
+pub fn format_station_with(s: f64, places: usize) -> String {
+    let scale = 10i64.pow(places as u32);
+    let total = (s.abs() * scale as f64).round() as i64;
+    let sign = if s < 0.0 && total > 0 { "-" } else { "" };
+    let units = total / scale;
+    let whole = format!("{sign}{}+{:02}", units / 100, units % 100);
+    if places == 0 { whole } else { format!("{whole}.{:0places$}", total % scale) }
 }
 
 /// A profile of the picked alignment: its PVIs (station, elevation, curve
@@ -523,6 +532,9 @@ pub struct AlignmentPointCommand {
     /// The decimal places of the offset prompt's default: the drawing's
     /// unitless precision (measured: 8 and 1 places for 8 and 1).
     unitless: usize,
+    /// Station and distance precisions of the station/offset report.
+    station_places: usize,
+    distance_places: usize,
 }
 
 impl AlignmentPointCommand {
@@ -550,6 +562,8 @@ impl AlignmentPointCommand {
             station_indicator: -99999.0,
             metric: false,
             unitless: 3,
+            station_places: 2,
+            distance_places: 3,
         }
     }
 
@@ -773,7 +787,7 @@ impl CadCommand for AlignmentPointCommand {
             }
             Step::StartStation => crate::tf!("Starting station <{}>:", format_station(self.shown(self.start_station))).into_owned(),
             Step::EndStation => crate::tf!("Ending station <{}>:", format_station(self.shown(self.end_station))).into_owned(),
-            Step::Interval => crate::tf!("Enter an interval <{:.3}>:", self.interval).into_owned(),
+            Step::Interval => crate::tf!("Enter an interval <{}>:", format!("{:.*}", self.unitless, self.interval)).into_owned(),
             Step::Radial => t("Specify a point that is radial or perpendicular to the current alignment:"),
             Step::Format => t("Enter file format (1/2/3/4/5/6): <0>:"),
             Step::Delimiter => t("Enter a delimiter (1/2): <0>:"),
@@ -900,7 +914,7 @@ impl CadCommand for AlignmentPointCommand {
                 let unit = if self.metric { "m" } else { "" };
                 self.queue.push_back((at, elevation));
                 self.next();
-                CmdResult::ReportMessage(format!("{}\n{}", crate::tf!("Station: {}", format_station(station)), crate::tf!("Offset: {}", format!("{offset:.3}{unit}"))))
+                CmdResult::ReportMessage(format!("{}\n{}", crate::tf!("Station: {}", format_station_with(station, self.station_places)), crate::tf!("Offset: {}", format!("{offset:.*}{unit}", self.distance_places))))
             }
             _ => CmdResult::NeedPoint,
         }
@@ -1145,7 +1159,10 @@ impl crate::command::PickInjection for AlignmentPointCommand {
         let Some(mut alignment) = Alignment::of(e) else { return };
         let EntityType::Extended(x) = e else { return };
         self.metric = document.header.insertion_units == 6;
-        self.unitless = document::classes::civil::ambient_precision(document).unitless.map_or(3, |p| p as usize);
+        let precision = document::classes::civil::ambient_precision(document);
+        self.unitless = precision.unitless.map_or(3, |p| p as usize);
+        self.station_places = precision.station.map_or(2, |p| p as usize);
+        self.distance_places = precision.distance.map_or(3, |p| p as usize);
         (alignment.profiles, alignment.viewed) = profiles_of(document, x.common.handle.value());
         self.alignment = Some(alignment);
     }

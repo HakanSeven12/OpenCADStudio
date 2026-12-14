@@ -175,6 +175,9 @@ enum Step {
 
 pub struct SurfacePointCommand {
     kind: Kind,
+    /// Decimal places of the grid rotation and spacing defaults: the
+    /// drawing's angle precision (measured: 1 and 0 places give `5.0`, `5`).
+    angle_places: usize,
     step: Step,
     surfaces: Vec<Surface>,
     surface: Option<usize>,
@@ -208,6 +211,7 @@ impl SurfacePointCommand {
         let surfaces: Vec<Surface> = document.entities().filter_map(|e| Surface::of(e, document)).collect();
         let mut c = SurfacePointCommand {
             kind,
+            angle_places: document::classes::civil::ambient_precision(document).angle.map_or(4, |p| p as usize),
             step: Step::Surface,
             surface: None,
             surfaces,
@@ -426,9 +430,9 @@ impl CadCommand for SurfacePointCommand {
             Step::SurfacePick => t("Select Surface:"),
             Step::Location => t("Please specify a location for the new point:"),
             Step::Base => t("Specify a grid basepoint:"),
-            Step::Rotation => crate::tf!("Grid rotation <{:.4} (d)>:", self.rotation.to_degrees()).into_owned(),
-            Step::XSpacing => crate::tf!("Grid X spacing <{:.4}>:", self.x_spacing).into_owned(),
-            Step::YSpacing => crate::tf!("Grid Y spacing <{:.4}>:", self.y_spacing).into_owned(),
+            Step::Rotation => crate::tf!("Grid rotation <{} (d)>:", format!("{:.*}", self.angle_places, self.rotation.to_degrees())).into_owned(),
+            Step::XSpacing => crate::tf!("Grid X spacing <{}>:", format!("{:.*}", self.angle_places, self.x_spacing)).into_owned(),
+            Step::YSpacing => crate::tf!("Grid Y spacing <{}>:", format!("{:.*}", self.angle_places, self.y_spacing)).into_owned(),
             Step::UpperRight => t("Specify the upper right location for the grid:"),
             Step::Change => t("Change the size or rotation of the grid/grid squares [Yes/No] <No>:"),
             Step::Distance => crate::tf!("Distance between points <{:.4}>:", self.distance).into_owned(),

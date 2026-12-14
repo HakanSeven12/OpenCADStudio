@@ -137,6 +137,11 @@ pub struct ObjectPointCommand {
     /// Resection: the angles offered, the last ones given.
     angles: (f64, f64),
     description: Option<String>,
+    /// Decimal places of the drawing's unitless and angle precisions: the
+    /// station, offset and interval defaults take the first, the resection
+    /// angles the second (measured: 8 and 1 places, 1 and 0).
+    unitless: usize,
+    angle: usize,
 }
 
 fn t(s: &'static str) -> String {
@@ -213,7 +218,17 @@ impl ObjectPointCommand {
             default_elevation: 0.0,
             angles: (0.0, 0.0),
             description: None,
+            unitless: 3,
+            angle: 4,
         }
+    }
+
+    /// The prompt defaults with the drawing's precisions.
+    pub fn with_precisions(mut self, document: &document::Document) -> Self {
+        let p = document::classes::civil::ambient_precision(document);
+        self.unitless = p.unitless.map_or(3, |p| p as usize);
+        self.angle = p.angle.map_or(4, |p| p as usize);
+        self
     }
 
     /// Asks the next queued point, or goes back to where more are made.
@@ -399,22 +414,22 @@ impl CadCommand for ObjectPointCommand {
             Step::Object if self.kind == Kind::Resection => t("Specify first (backsight or reference) point:"),
             Step::Second(_) => t("Specify second point:"),
             Step::Third(..) => t("Specify third point:"),
-            Step::FirstAngle(_) => crate::tf!("Specify the angle between the first and second point <{:.4} (d)>:", self.angles.0).into_owned(),
-            Step::SecondAngle(_) => crate::tf!("Specify the angle between the first and third point <{:.4} (d)>:", self.angles.1).into_owned(),
+            Step::FirstAngle(_) => crate::tf!("Specify the angle between the first and second point <{} (d)>:", format!("{:.*}", self.angle, self.angles.0)).into_owned(),
+            Step::SecondAngle(_) => crate::tf!("Specify the angle between the first and third point <{} (d)>:", format!("{:.*}", self.angle, self.angles.1)).into_owned(),
             Step::Object if self.kind == Kind::Automatic => t("Select arcs, lines, lot lines, or feature lines:"),
             Step::Object if matches!(self.kind, Kind::PolylineManual | Kind::PolylineAuto) => t("Select a polyline object:"),
             Step::Object => t("Select an arc, line, polyline, lot line, or feature line:"),
-            Step::StartStation => crate::tf!("Starting station <{:.3}>:", self.start_station).into_owned(),
-            Step::EndStation => crate::tf!("Ending station <{:.3}>:", self.end_station).into_owned(),
-            Step::Station => crate::tf!("Specify a desired station <{:.3}>:", self.station).into_owned(),
+            Step::StartStation => crate::tf!("Starting station <{}>:", format!("{:.*}", self.unitless, self.start_station)).into_owned(),
+            Step::EndStation => crate::tf!("Ending station <{}>:", format!("{:.*}", self.unitless, self.end_station)).into_owned(),
+            Step::Station => crate::tf!("Specify a desired station <{}>:", format!("{:.*}", self.unitless, self.station)).into_owned(),
             Step::Segments => crate::tf!("Enter the number of segments <{}>:", self.segments).into_owned(),
-            Step::Offset => crate::tf!("Specify an offset <{:.3}>:", self.offset).into_owned(),
-            Step::Interval => crate::tf!("Enter an interval <{:.3}>:", self.interval).into_owned(),
+            Step::Offset => crate::tf!("Specify an offset <{}>:", format!("{:.*}", self.unitless, self.offset)).into_owned(),
+            Step::Interval => crate::tf!("Enter an interval <{}>:", format!("{:.*}", self.unitless, self.interval)).into_owned(),
             Step::Distance => t("Specify a distance:"),
             Step::Description => crate::tf!("Enter a point description <{}>:", self.description.as_deref().unwrap_or(".")).into_owned(),
             Step::Elevation(_) => t("Specify a point elevation <.>:"),
             Step::ValuePoint(ref inner, _) => match self.default_of(inner) {
-                Some(d) => crate::tf!("Specify second point <{:.3}>:", d).into_owned(),
+                Some(d) => crate::tf!("Specify second point <{}>:", format!("{:.*}", self.unitless, d)).into_owned(),
                 // The default elevation offers none (".").
                 None if matches!(**inner, Step::DefaultElevation) => t("Specify second point <.>:"),
                 None => t("Specify second point:"),

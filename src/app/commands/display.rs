@@ -3827,7 +3827,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
 fn start_point_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_object::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind);
+    let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind).with_precisions(&app.tabs[i].scene.session.document);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -3903,7 +3903,7 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
 fn start_point_intersect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_intersect::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind);
+    let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind).with_precisions(&app.tabs[i].scene.session.document);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))

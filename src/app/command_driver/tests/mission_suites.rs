@@ -1962,6 +1962,297 @@ mod mission_m058_tests {
         }
         assert!(held.is_empty(), "{}", held.join("\n"));
     }
+
+    /// Model points near the line of `sheet_over_a_line`.
+    const NEAR_THE_LINE: [glam::DVec3; 3] = [
+        glam::DVec3::new(500.0, 300.0, 0.0),
+        glam::DVec3::new(540.0, 325.0, 0.0),
+        glam::DVec3::new(470.0, 310.0, 15.0),
+    ];
+
+    /// The first of the four viewports of `sheet_over_a_line`, at 1:50 over
+    /// the line and entered; with `clipped`, a triangle over its lower left
+    /// half clips it. Returns the viewport and the triangle.
+    fn viewport_over_a_line(
+        app: &mut OpenCADStudio,
+        clipped: bool,
+    ) -> (document::Handle, document::Handle) {
+        sheet_over_a_line(app);
+        let i = app.active_tab;
+        let viewport = app.tabs[i].scene.first_user_viewport().expect("a viewport");
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.view_target = document::types::Vector3::new(500.0, 300.0, 0.0);
+            vp.view_center = document::types::Vector3::ZERO;
+            vp.view_height = vp.height * 50.0;
+            vp.custom_scale = 0.02;
+        }
+        let triangle = if clipped {
+            let [x0, y0, x1, y1] = covered(app, viewport);
+            let mut triangle = document::entities::LwPolyline::from_points(
+                [(x0, y0), (x1, y0), (x0, y1)]
+                    .map(|(x, y)| document::types::Vector2::new(x, y))
+                    .to_vec(),
+            );
+            triangle.is_closed = true;
+            let triangle = app.tabs[i]
+                .scene
+                .add_entity(document::EntityType::LwPolyline(triangle));
+            if let Some(document::EntityType::Viewport(vp)) =
+                app.tabs[i].scene.session.document.get_entity_mut(viewport)
+            {
+                vp.clip_boundary_handle = triangle;
+                vp.status.non_rectangular_clipping = true;
+            }
+            triangle
+        } else {
+            document::Handle::NULL
+        };
+        app.tabs[i].scene.notify_viewport_changed(viewport);
+        app.tabs[i].scene.session.active_viewport = Some(viewport);
+        (viewport, triangle)
+    }
+
+    /// A four-sided boundary inside the rectangle `[x0, y0, x1, y1]`, and its
+    /// extents.
+    fn boundary_inside([x0, y0, x1, y1]: [f64; 4]) -> (Vec<(f64, f64)>, [f64; 4]) {
+        let (w, h) = (x1 - x0, y1 - y0);
+        let points = [(0.2, 0.2), (0.8, 0.3), (0.7, 0.8), (0.3, 0.7)]
+            .map(|(u, v)| (x0 + u * w, y0 + v * h))
+            .to_vec();
+        (
+            points,
+            [x0 + 0.2 * w, y0 + 0.2 * h, x0 + 0.8 * w, y0 + 0.8 * h],
+        )
+    }
+
+    /// VPCLIP on `viewport`, typed while it is maximized: Polygonal through
+    /// `boundary`, or with no point, Delete. Then VPMIN, as after any work
+    /// in a maximized viewport. Whether VPCLIP took every answer.
+    fn clip_while_maximized(
+        app: &mut OpenCADStudio,
+        viewport: document::Handle,
+        boundary: &[(f64, f64)],
+    ) -> bool {
+        clip_with_while_maximized(app, "VPCLIP", viewport, boundary)
+    }
+
+    /// [`clip_while_maximized`] with `command`: VPCLIP, or CLIP, which
+    /// hands a viewport to VPCLIP.
+    fn clip_with_while_maximized(
+        app: &mut OpenCADStudio,
+        command: &str,
+        viewport: document::Handle,
+        boundary: &[(f64, f64)],
+    ) -> bool {
+        use crate::command::StepInput;
+        let i = app.active_tab;
+        let _ = app.run_command_line(command);
+        let _ = app.feed_command(StepInput::EntityPick(viewport, glam::DVec3::ZERO));
+        if boundary.is_empty() {
+            let _ = app.feed_command(StepInput::Text("D".into()));
+        } else {
+            let _ = app.feed_command(StepInput::Enter);
+            for &(x, y) in boundary {
+                let _ = app.feed_command(StepInput::Point(glam::DVec3::new(x, y, 0.0)));
+            }
+            let _ = app.feed_command(StepInput::Text("C".into()));
+        }
+        let done = app.tabs[i].active_cmd.is_none();
+        if !done {
+            let _ = app.feed_command(StepInput::Escape);
+        }
+        let _ = app.run_command_line("VPMIN");
+        done
+    }
+
+    #[test]
+    fn a_boundary_drawn_while_maximized_clips_the_viewport_put_back() {
+        // Whether the viewport was clipped before VPMAX, and the command:
+        // VPCLIP, or CLIP handing the viewport to VPCLIP.
+        let mut wrong = Vec::new();
+        for (case, clipped, command) in [
+            ("clipped before", true, "VPCLIP"),
+            ("not clipped before", false, "VPCLIP"),
+            ("clipped before, through CLIP", true, "CLIP"),
+            ("not clipped before, through CLIP", false, "CLIP"),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            let (viewport, triangle) = viewport_over_a_line(&mut app, clipped);
+            let i = app.active_tab;
+            let before = vp(&app, viewport).clone();
+            let on_sheet_before = on_sheet(&app, viewport, &NEAR_THE_LINE);
+            let (boundary, extents) = boundary_inside(covered(&app, viewport));
+            let _ = app.run_command_line("VPMAX");
+
+            if !clip_with_while_maximized(&mut app, command, viewport, &boundary) {
+                wrong.push(format!("{case}: VPCLIP did not end:\n{}", all_output(&app)));
+                continue;
+            }
+
+            let after = vp(&app, viewport).clone();
+            if !crate::entities::viewport::is_clipped(&after)
+                || after.clip_boundary_handle == triangle
+            {
+                wrong.push(format!(
+                    "{case}: the viewport is not clipped by the new boundary \
+                     (boundary {:?}, clipping {})",
+                    after.clip_boundary_handle, after.status.non_rectangular_clipping
+                ));
+            }
+            if clipped
+                && app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity(triangle)
+                    .is_some()
+            {
+                wrong.push(format!("{case}: the old boundary stays in the drawing"));
+            }
+            let covers = covered(&app, viewport);
+            if !same_rectangle(covers, extents) {
+                wrong.push(format!(
+                    "{case}: the viewport covers {covers:?}, not the boundary's extents {extents:?}"
+                ));
+            }
+            let on_sheet_after = on_sheet(&app, viewport, &NEAR_THE_LINE);
+            for (point, (b, a)) in NEAR_THE_LINE
+                .iter()
+                .zip(on_sheet_before.iter().zip(&on_sheet_after))
+            {
+                if (*a - *b).length() > 1e-3 {
+                    wrong.push(format!(
+                        "{case}: the model point {point} moved on the sheet from {b} to {a}"
+                    ));
+                }
+            }
+            let scale = |vp: &document::entities::Viewport| {
+                crate::scene::vp_effective_scale(vp.custom_scale, vp.view_height, vp.height)
+            };
+            if (scale(&after) - scale(&before)).abs() > 1e-9 {
+                wrong.push(format!(
+                    "{case}: the scale went from {} to {}",
+                    scale(&before),
+                    scale(&after)
+                ));
+            }
+            let (x0, y0, x1, y1) = (extents[0], extents[1], extents[2], extents[3]);
+            let shows = |x: f64, y: f64| {
+                app.tabs[i]
+                    .scene
+                    .viewport_displays_paper_point(viewport, glam::DVec2::new(x, y))
+            };
+            // Inside the boundary, and inside its extents but outside it.
+            if !shows((x0 + x1) / 2.0, (y0 + y1) / 2.0) || shows(x1 - 0.5, y0 + 0.5) {
+                wrong.push(format!(
+                    "{case}: the viewport is not clipped to the boundary"
+                ));
+            }
+            if app.tabs[i].vpmax_state.is_some() {
+                wrong.push(format!("{case}: a viewport is still maximized"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn deleting_the_clip_while_maximized_unclips_the_viewport_put_back() {
+        let mut app = OpenCADStudio::new_for_test();
+        let (viewport, triangle) = viewport_over_a_line(&mut app, true);
+        let i = app.active_tab;
+        let before = covered(&app, viewport);
+        let on_sheet_before = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        let _ = app.run_command_line("VPMAX");
+
+        assert!(
+            clip_while_maximized(&mut app, viewport, &[]),
+            "VPCLIP takes Delete for a viewport clipped before VPMAX:\n{}",
+            all_output(&app)
+        );
+
+        let after = vp(&app, viewport);
+        assert!(
+            after.clip_boundary_handle.is_null() && !after.status.non_rectangular_clipping,
+            "the clip is gone (boundary {:?}, clipping {})",
+            after.clip_boundary_handle,
+            after.status.non_rectangular_clipping
+        );
+        assert!(
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .get_entity(triangle)
+                .is_none(),
+            "the old boundary goes with the clip"
+        );
+        let covers = covered(&app, viewport);
+        assert!(
+            same_rectangle(covers, before),
+            "the viewport covers {covers:?}, not {before:?} as before VPMAX"
+        );
+        let on_sheet_after = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        for (b, a) in on_sheet_before.iter().zip(&on_sheet_after) {
+            assert!(
+                (*a - *b).length() < 1e-3,
+                "the model moved on the sheet from {b} to {a}"
+            );
+        }
+        // Near the upper right corner: outside the triangle, shown again.
+        assert!(app.tabs[i].scene.viewport_displays_paper_point(
+            viewport,
+            glam::DVec2::new(before[2] - 1.0, before[3] - 1.0)
+        ));
+        assert!(
+            app.tabs[i].vpmax_state.is_none(),
+            "no viewport stays maximized"
+        );
+    }
+
+    #[test]
+    fn undoing_a_clip_drawn_while_maximized_gives_back_the_viewport() {
+        let mut app = OpenCADStudio::new_for_test();
+        let (viewport, triangle) = viewport_over_a_line(&mut app, true);
+        let i = app.active_tab;
+        let before = covered(&app, viewport);
+        let on_sheet_before = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        let (boundary, _) = boundary_inside(before);
+        let _ = app.run_command_line("VPMAX");
+        assert!(clip_while_maximized(&mut app, viewport, &boundary));
+
+        let _ = app.update(crate::app::Message::History(
+            crate::ui::messages::HistoryMsg::Undo,
+        ));
+
+        let after = vp(&app, viewport);
+        assert!(
+            crate::entities::viewport::is_clipped(after)
+                && after.clip_boundary_handle == triangle
+                && app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .get_entity(triangle)
+                    .is_some(),
+            "the undo clips the viewport by the triangle again (boundary {:?}, clipping {})",
+            after.clip_boundary_handle,
+            after.status.non_rectangular_clipping
+        );
+        let covers = covered(&app, viewport);
+        assert!(
+            same_rectangle(covers, before),
+            "the viewport covers {covers:?}, not {before:?} as before VPMAX"
+        );
+        let on_sheet_after = on_sheet(&app, viewport, &NEAR_THE_LINE);
+        for (b, a) in on_sheet_before.iter().zip(&on_sheet_after) {
+            assert!(
+                (*a - *b).length() < 1e-3,
+                "the model moved on the sheet from {b} to {a}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

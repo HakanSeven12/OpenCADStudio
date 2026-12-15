@@ -72,10 +72,10 @@ fn the_height_field_shows_the_inline_height_at_the_caret_not_the_objects() {
     open_mleader(&mut app);
     // Reopened: the caret is at the end, on the empty last line the `\H0.2`
     // group of the line above still holds, so a character typed there is 0.2.
-    assert_eq!(ribbon_height(&app), "0.2", "caret at the end");
+    assert_eq!(ribbon_height(&app), "0.2000", "caret at the end");
     // Inside the first line.
     caret_at(&mut app, 3);
-    assert_eq!(ribbon_height(&app), "0.2", "caret inside Stalp");
+    assert_eq!(ribbon_height(&app), "0.2000", "caret inside Stalp");
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn the_height_field_follows_the_selection_and_keeps_a_height_typed_for_the_text(
         ed.sel_anchor = 0;
         ed.caret = 2;
     }
-    assert_eq!(ribbon_height(&app), "0.2");
+    assert_eq!(ribbon_height(&app), "0.2000");
     // 'bc' mixes 0.2 and the object's height: the object's is shown.
     {
         let ed = app.mtext_editor.as_mut().unwrap();
@@ -107,7 +107,7 @@ fn the_height_field_follows_the_selection_and_keeps_a_height_typed_for_the_text(
 fn a_plain_mtext_shows_the_inline_height_at_its_caret_too() {
     let mut app = new_app();
     app.open_mtext_editor(DVec3::ZERO, None, RAW, OBJECT_HEIGHT, None);
-    assert_eq!(ribbon_height(&app), "0.2");
+    assert_eq!(ribbon_height(&app), "0.2000");
 }
 
 // ── A: the editor frame is sized by the text laid out, not the object ────

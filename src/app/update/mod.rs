@@ -1096,9 +1096,8 @@ impl OpenCADStudio {
         // Annotate > Text: TEXTSIZE (unless it is being typed in) and
         // TEXTLAYER.
         if !self.ribbon.text_height_editing {
-            self.ribbon.text_height = crate::modules::annotate::text_height_label(
-                tab.scene.session.document.header.text_height,
-            );
+            self.ribbon.text_height =
+                crate::modules::annotate::text_height_label(&tab.scene.session.document.header);
         }
         self.ribbon.text_layer =
             crate::io::drawing_variable(&tab.scene.session.document, "TEXTLAYER")

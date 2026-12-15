@@ -1451,6 +1451,14 @@ impl OpenCADStudio {
             RibbonMsg::TextHeightSubmit => {
                 self.ribbon.text_height_editing = false;
                 let i = self.active_tab;
+                // The text shown is rounded to LUPREC: Enter on it keeps the
+                // exact height.
+                let shown = crate::modules::annotate::text_height_label(
+                    &self.tabs[i].scene.session.document.header,
+                );
+                if self.ribbon.text_height == shown {
+                    return Task::none();
+                }
                 // TEXTSIZE is a length in the drawing's unit (`2.5mm`, `=5/2`).
                 match crate::entities::common::parse_typed_length(&self.ribbon.text_height) {
                     Some(height) if height.is_finite() && height > 0.0 => {

@@ -345,3 +345,119 @@ fn a_letter_after_command_line_text_stays_on_the_command_line() {
     assert_eq!(app.command_line.input, "XM");
     assert_eq!(app.tabs[i].dyn_fields[0].buffer.as_deref(), Some("2"));
 }
+
+/// A 93-unit line along +X with the grip `grip_id` of it hot, the cursor at
+/// `cursor`.
+fn line_with_hot_grip(grip_id: usize, cursor: DVec3) -> (OpenCADStudio, document::Handle) {
+    let mut app = millimetre_drawing();
+    app.prefs.dyn_input = true;
+    let i = app.active_tab;
+    let handle = app.tabs[i]
+        .scene
+        .session
+        .document
+        .add_entity(EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(93.0, 0.0, 0.0),
+        )))
+        .expect("a line");
+    let grip = [DVec3::ZERO, DVec3::new(93.0, 0.0, 0.0), DVec3::new(46.5, 0.0, 0.0)][grip_id];
+    app.tabs[i].active_grip = Some(GripEdit::single(handle, grip_id, false, grip));
+    app.tabs[i].last_cursor_world = cursor;
+    // A session always has a pointer position; the commit reads it.
+    app.tabs[i].scene.selection.borrow_mut().input.last_move_pos =
+        Some(iced::Point::new(400.0, 300.0));
+    app.sync_dyn_fields();
+    (app, handle)
+}
+
+/// Type each text into its box, Tab between them, then Enter: the line.
+fn type_into_line_boxes(grip_id: usize, cursor: DVec3, texts: &[&str]) -> (DVec3, DVec3) {
+    let (mut app, handle) = line_with_hot_grip(grip_id, cursor);
+    for (n, text) in texts.iter().enumerate() {
+        if n > 0 {
+            let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
+        }
+        type_chars(&mut app, text);
+    }
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    let i = app.active_tab;
+    let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity(handle)
+    else {
+        panic!("line")
+    };
+    (
+        DVec3::new(line.start.x, line.start.y, line.start.z),
+        DVec3::new(line.end.x, line.end.y, line.end.z),
+    )
+}
+
+const ON_LINE: DVec3 = DVec3::new(100.0, 0.0, 0.0);
+/// The cursor drifted off the line after the click.
+const OFF_LINE: DVec3 = DVec3::new(100.0, 3.0, 0.0);
+
+/// A line's end grip asks for the length to add, the whole length and the
+/// angle, in that order, measured from the line's other end.
+#[test]
+fn a_line_end_grip_asks_for_change_length_and_angle() {
+    use crate::command::{DynGuide, DynRole};
+    for (grip_id, fixed) in [(1, DVec3::ZERO), (0, DVec3::new(93.0, 0.0, 0.0))] {
+        let (app, _) = line_with_hot_grip(grip_id, ON_LINE);
+        let tab = &app.tabs[app.active_tab];
+        assert_eq!(
+            tab.dyn_fields.iter().map(|f| f.role).collect::<Vec<_>>(),
+            [DynRole::LengthChange, DynRole::Distance, DynRole::Angle]
+        );
+        assert_eq!(tab.dyn_active, 0);
+        assert_eq!(tab.dyn_anchor, Some(fixed));
+        assert_eq!(tab.dyn_guide, DynGuide::PolarDim);
+    }
+}
+
+/// The middle grip moves the line: it still measures from where it was.
+#[test]
+fn a_line_middle_grip_keeps_its_own_base() {
+    let (app, _) = line_with_hot_grip(2, ON_LINE);
+    let tab = &app.tabs[app.active_tab];
+    assert_eq!(tab.dyn_anchor, Some(DVec3::new(46.5, 0.0, 0.0)));
+    assert_eq!(tab.dyn_fields.len(), 2);
+}
+
+/// Typed at once, the value is added to the line; a negative one is taken off.
+#[test]
+fn a_value_typed_on_a_line_end_grip_lengthens_the_line() {
+    for (text, x) in [("5", 98.0), ("-3", 90.0)] {
+        let (start, end) = type_into_line_boxes(1, OFF_LINE, &[text]);
+        assert!(close(start, DVec3::ZERO), "{start:?}");
+        assert!(close(end, DVec3::new(x, 0.0, 0.0)), "{text}: {end:?}");
+    }
+    let (start, end) = type_into_line_boxes(0, DVec3::new(-4.0, 1.0, 0.0), &["5"]);
+    assert!(close(start, DVec3::new(-5.0, 0.0, 0.0)), "{start:?}");
+    assert!(close(end, DVec3::new(93.0, 0.0, 0.0)), "{end:?}");
+}
+
+/// After one Tab the value is the line's whole length, and it keeps the
+/// line's angle.
+#[test]
+fn the_second_box_of_a_line_end_grip_sets_the_length() {
+    let (start, end) = type_into_line_boxes(1, OFF_LINE, &["", "135"]);
+    assert!(close(start, DVec3::ZERO), "{start:?}");
+    assert!(close(end, DVec3::new(135.0, 0.0, 0.0)), "{end:?}");
+}
+
+/// Typing the length frees the change typed before it.
+#[test]
+fn a_typed_length_replaces_a_typed_change() {
+    let (_, end) = type_into_line_boxes(1, OFF_LINE, &["5", "135"]);
+    assert!(close(end, DVec3::new(135.0, 0.0, 0.0)), "{end:?}");
+}
+
+/// The third box is the line's angle, with the length or the change typed
+/// before it.
+#[test]
+fn the_third_box_of_a_line_end_grip_sets_the_angle() {
+    let (_, end) = type_into_line_boxes(1, OFF_LINE, &["", "50", "90"]);
+    assert!(close(end, DVec3::new(0.0, 50.0, 0.0)), "{end:?}");
+    let (_, end) = type_into_line_boxes(1, OFF_LINE, &["7", "", "90"]);
+    assert!(close(end, DVec3::new(0.0, 100.0, 0.0)), "{end:?}");
+}

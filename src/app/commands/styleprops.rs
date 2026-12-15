@@ -2823,6 +2823,8 @@ mod tests {
         assert_eq!(app.theme.model_space.selection_halo_width, 2, "Options sets the halo width");
         let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(40)));
         assert_eq!(app.theme.model_space.selection_halo_width, 14, "the halo width stops at 14 px");
+        let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(0)));
+        assert_eq!(app.theme.model_space.selection_halo_width, 0, "the halo width can be 0, leaving the extra width alone");
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(
             app.theme.model_space.selection_opacity, 12,

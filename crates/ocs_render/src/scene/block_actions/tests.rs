@@ -597,6 +597,61 @@ fn instance_line(doc: &Document, insert: Handle) -> Vector3 {
 }
 
 #[test]
+fn rotate_after_move_uses_the_carried_center() {
+    use super::super::block_orientation_parameter::Kind as O;
+    let (mut doc, def, handles) = fixture();
+    let angle = orientation(&mut doc, def, O::Rotation);
+    let position = point::create(&mut doc, def, Vector3::ZERO, Vector3::UNIT_X).unwrap();
+    create(
+        &mut doc,
+        def,
+        Kind::Move,
+        position,
+        &[handles[0], angle],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    create(
+        &mut doc,
+        def,
+        Kind::Move,
+        position,
+        &[handles[1], angle],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    create(
+        &mut doc,
+        def,
+        Kind::Rotate,
+        angle,
+        &[handles[0]],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let center = DVec3::new(2., 1., 0.);
+    let moved = instance::evaluate_value(&doc, insert, position, Value::Point(center))
+        .unwrap()
+        .unwrap();
+    let rotation = all_parameters(&moved, def)
+        .into_iter()
+        .find(|p| p.handle == angle)
+        .unwrap();
+    assert_eq!(instance::frame(&moved, insert, &rotation).unwrap().base, center);
+    let rotated =
+        instance::evaluate_value(&moved, insert, angle, Value::Point(center + DVec3::Y * 10.))
+            .unwrap()
+            .unwrap();
+    assert!(v(instance_line(&rotated, insert)).distance(center + DVec3::Y) < 1e-8);
+}
+
+#[test]
 fn block_actions_saved_xy_polar_cache_metadata_and_rejections() {
     for kind in [distance::Kind::XY, distance::Kind::Polar] {
         let (mut doc, def, handles) = fixture();
@@ -5047,6 +5102,45 @@ fn dependent_scale_accumulates_base_edits_and_survives_refresh() {
         .unwrap();
     assert_eq!(c_ref.center, Vector3::new(37., 9., 0.));
     assert_eq!(c_ref.radius, 6.);
+}
+
+#[test]
+fn moving_a_scale_frame_back_restores_its_pivot() {
+    let (mut doc, def, handles) = fixture();
+    let size = linear(&mut doc, def);
+    let scale = add_action(&mut doc, def, size, handles[1], Kind::Scale);
+    let position = linear(&mut doc, def);
+    let movement = create(
+        &mut doc,
+        def,
+        Kind::Move,
+        position,
+        &[handles[1], size],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    // Imported actions can carry both a handle and a node binding.
+    let id = all_parameters(&doc, def)
+        .into_iter()
+        .find(|p| p.handle == size)
+        .unwrap()
+        .id;
+    action_object_mut(&mut doc, movement).action_ids = vec![id];
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let edit = |doc: &Document, x| {
+        instance::evaluate_value(doc, insert, position, Value::Point(DVec3::new(x, 0., 0.)))
+            .unwrap()
+            .unwrap()
+    };
+    let moved = edit(&doc, 15.);
+    let restored = edit(&moved, 10.);
+    let pivot = |d: &Document| instance::load_action_bases(d, insert, def).unwrap()[&scale];
+    assert_eq!(pivot(&moved) - pivot(&restored), DVec3::X * 5.);
 }
 
 #[test]

@@ -99,13 +99,11 @@ pub fn read(text: &str) -> Result<SurveyJob, ReadError> {
         // Text that the reduction has, else its record's.
         let either =
             |tag: &str| text_of(point, tag).or_else(|| record_node.and_then(|r| text_of(r, tag)));
-        let features = match child(point, "Features") {
-            Some(f) => features(f),
-            None => record_node
-                .and_then(|r| child(r, "Features"))
-                .map(features)
-                .unwrap_or_default(),
-        };
+        // An explicitly empty reduction takes precedence over its record.
+        // Absence at both levels means the source supplies no snapshot.
+        let features = child(point, "Features")
+            .or_else(|| record_node.and_then(|r| child(r, "Features")))
+            .map(features);
         let order = record.map_or(records.len() + k, |(i, _)| i);
         points.push((
             order,
@@ -366,7 +364,7 @@ mod tests {
         assert_eq!(point.name, "P1");
         assert_eq!(point.code, "TREE B");
         assert_eq!(point.east, 400000.0);
-        let features = &point.features;
+        let features = point.features.as_ref().unwrap();
         assert_eq!(features.len(), 3);
         assert!(features.iter().all(|feature| feature.code == "TREE"));
         let values = &features[0].attributes;

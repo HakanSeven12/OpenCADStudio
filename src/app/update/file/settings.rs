@@ -599,7 +599,7 @@ impl OpenCADStudio {
         ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
-        tab.scene.display_settings.selection_halo = f32::from(self.theme.model_space.selection_halo_width.clamp(1, 14));
+        tab.scene.display_settings.selection_halo = f32::from(self.theme.model_space.selection_halo_width.min(14));
         tab.scene.display_settings.selection_anno_display = self.prefs.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.prefs.anno_monitor;
         tab.scene.display_settings.pick_locked = self.prefs.pick_locked;
@@ -1045,7 +1045,7 @@ impl OpenCADStudio {
         ocs_render::scene::WireModel::set_hover(self.theme.model_space.resolve_hover_rgb());
         let sel_effect = self.theme.model_space.selection_effect;
         let sel_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
-        let sel_halo = f32::from(self.theme.model_space.selection_halo_width.clamp(1, 14));
+        let sel_halo = f32::from(self.theme.model_space.selection_halo_width.min(14));
         self.theme.default_bg_color = Some(model_bg);
         self.theme.default_paper_bg_color = Some(paper_bg);
 

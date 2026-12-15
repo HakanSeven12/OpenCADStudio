@@ -77,7 +77,7 @@ fn feature_attributes() {
     let job = job();
     assert_eq!(
         job.points[1].features,
-        [Feature {
+        Some(vec![Feature {
             code: "TK01".into(),
             attributes: vec![
                 Attribute {
@@ -89,9 +89,9 @@ fn feature_attributes() {
                     value: "0.150".into()
                 },
             ],
-        }]
+        }])
     );
-    assert!(job.points[2].features.is_empty());
+    assert_eq!(job.points[2].features, None);
 }
 
 #[test]
@@ -116,4 +116,38 @@ fn record_details_when_the_reduction_has_none() {
     assert_eq!(job.points[0].source, PointSource::KeyedIn);
     assert_eq!(job.points[1].source, PointSource::Gnss);
     assert_eq!(job.points[1].record_id, None);
+}
+
+#[test]
+fn feature_snapshot_presence_and_reduction_precedence() {
+    // All four combinations of record/reduction presence, including a
+    // reduction that explicitly clears the record's nonempty snapshot.
+    fn features(record: &str, reduction: &str) -> Option<Vec<Feature>> {
+        let xml = format!(
+            r#"<JOBFile>
+              <FieldBook><PointRecord ID="1">{record}</PointRecord></FieldBook>
+              <Reductions><Point><ID>1</ID><Name>A</Name>
+                <Grid><East>1</East><North>2</North></Grid>{reduction}
+              </Point></Reductions>
+            </JOBFile>"#
+        );
+        read(&xml).unwrap().points.remove(0).features
+    }
+    let old = r#"<Features><Feature Name="OLD"/></Features>"#;
+    let new = r#"<Features><Feature Name="NEW"/></Features>"#;
+    let empty = "<Features/>";
+    let snapshot = |code: &str| {
+        Some(vec![Feature {
+            code: code.into(),
+            attributes: Vec::new(),
+        }])
+    };
+
+    assert_eq!(features("", ""), None);
+    assert_eq!(features(old, ""), snapshot("OLD"));
+    assert_eq!(features("", new), snapshot("NEW"));
+    assert_eq!(features(old, new), snapshot("NEW"));
+    assert_eq!(features(old, empty), Some(Vec::new()));
+    assert_eq!(features(empty, ""), Some(Vec::new()));
+    assert_eq!(features("", empty), Some(Vec::new()));
 }

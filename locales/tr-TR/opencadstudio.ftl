@@ -3235,6 +3235,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: Nesne seçilmedi. Önce nesneleri seçin.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ için ölçülecek kapalı gövde yok.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Hacim=__ocs_fmt_1__  Ağırlık merkezi=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Toplam (__ocs_fmt_0__)  Hacim=__ocs_fmt_1__  Ağırlık merkezi=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Eylemsizlik momentleri  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Eylemsizlik çarpımları  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Jirasyon yarıçapları  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3269,7 +3270,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Tanıtıcı:__ocs_fmt_1__  Katman:__ocs_fmt_2__  Renk:__ocs_fmt_3__  ÇT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes = Eklenen blok __ocs_fmt_0__: öznitelik yok.
@@ -3405,6 +3408,8 @@ draw =
     .gradient = Renk Geçişi
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Desen:__ocs_arg_name__  Ölçek:__ocs_arg_scale__  Açı:__ocs_arg_angle__  [P <desen> / S <ölçek> / A <açı> | Uygulamak için Enter]:
     .hatchedit-select-hatch = HATCHEDIT  Taramayı seçin:
+    .select-hatch-object = Tarama nesnesi seçin:
+    .selected-object-not-hatch = Seçilen nesne bir tarama değil.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: Seçilen nesne bir tarama değil.
     .helix-enter-number-of-turns-3 = HELIX  Sarım sayısını girin <3>:
     .helix-specify-base-radius = HELIX  Taban yarıçapını belirtin:
@@ -9739,6 +9744,7 @@ matchprop-settings =
     .help = MATCHPROP komutunun kaynak nesneden hedef nesnelere hangi özellikleri kopyalayacağını seçer.
 
 hatch-panel =
+    .inherit = Özellikleri devral
     .title = Tarama
     .pattern = Desen
     .angle = Açı
@@ -11578,6 +11584,15 @@ civil-cmd =
     .offset-alignment-created = Öteleme güzergahı __ocs_fmt_0__ oluşturuldu.
     .select-tin-surface = Bir TIN yüzeyi seçin.
     .surface-profile-created = Yüzey profili __ocs_fmt_0__ oluşturuldu.
+    .select-first-surface = Birinci yüzeyi seçin:
+    .select-second-surface = İkinci yüzeyi seçin:
+    .accept-surface-intersection = Kesişimi oluşturmak için Enter'a basın veya [En kısa uzunluk]:
+    .minimum-length = En kısa uzunluk
+    .minimum-length-prompt = Tutulacak en kısa çizgi (çizim birimi)
+    .surface-intersection = Yüzey Kesişimi
+    .surface-intersection-created = Yüzey kesişimi: __ocs_fmt_0__ çizgi, __ocs_fmt_1__ kapalı, __ocs_fmt_2__ uzunluk.
+    .surfaces-coincide = Yüzeyler __ocs_fmt_0__ alanda çakışıyor; sınırı __ocs_fmt_1__ gri çizgiyle gösterildi.
+    .negative-minimum-length = En kısa uzunluk negatif olamaz.
     .vertical-exaggeration = Düşey abartma
     .vertical-exaggeration-prompt = Görünümün düşey abartması
     .equation-direction-prompt = İleri kilometreler artar mı azalır mı (listelemek için ?)
@@ -12810,6 +12825,8 @@ featureline-cmd =
     .fl-invalid-radius = Geçersiz yarıçap.
     .fl-join-feature-lines-in-adjacent-regions = Bitişik bölgelerdeki öznitelik çizgilerini birleştir
     .fl-mid-ordinate-distance = Orta ordinat uzaklığı
+    .fl-n-profiles-on-n = __ocs_fmt_1__ üzerinde __ocs_fmt_0__ profil
+    .fl-conversion-options-apply-only-when-converting-existi = Dönüştürme seçenekleri yalnız var olan nesneler dönüştürülürken geçerlidir.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = Yeni öznitelik çizgisi seçilmedi, toplam __ocs_fmt_0__ öznitelik çizgisi seçili.
     .fl-no-new-region-selected-n-region-s-selected-in-total = Yeni bölge seçilmedi, toplam __ocs_fmt_0__ bölge seçili.
     .fl-offset-layer-current = Öteleme katmanı = Geçerli

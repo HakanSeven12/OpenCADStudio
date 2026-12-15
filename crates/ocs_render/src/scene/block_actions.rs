@@ -114,7 +114,7 @@ pub struct Parameter {
 
 impl Parameter {
     pub fn is_move_target(&self) -> bool {
-        self.point || self.linear || self.flip
+        self.point || self.linear || self.flip || self.rotation
     }
 
     pub(super) fn is_flip_target(&self) -> bool {
@@ -1976,6 +1976,28 @@ fn evaluate_impl(
         }
     };
     let mut affected = std::collections::BTreeSet::new();
+    let mut directions = std::collections::BTreeMap::new();
+    for (handle, _, kind, owner) in &all {
+        if *kind != Kind::Stretch {
+            continue;
+        }
+        if let Some(ObjectType::DynamicBlock(o)) = baseline.objects.get(handle) {
+            if let DynamicBlockData::StretchAction(s) = &o.data {
+                let (sin, cos) = s.offsets.angle_offset.sin_cos();
+                if sin.abs() < 1e-9 {
+                    *directions.entry(*owner).or_insert(0u8) |= if cos < 0.0 { 1 } else { 2 };
+                }
+            }
+        }
+    }
+    let opposed: std::collections::BTreeSet<_> = all.iter()
+        .filter(|(h, _, kind, owner)| {
+            *kind == Kind::Scale && directions.get(owner) == Some(&3)
+                && options::base(baseline, *h).is_some_and(|b| b.dependent)
+        })
+        .map(|a| a.3)
+        .collect();
+    let mut stretch_origins = std::collections::BTreeMap::new();
     let mut geometric_targets = std::collections::BTreeMap::new();
     let mut prepared = std::collections::BTreeMap::new();
     let mut array_plans = std::collections::BTreeMap::new();
@@ -2085,6 +2107,15 @@ fn evaluate_impl(
         // when the transporting action runs later in schedule order.
         // Parameters without incoming transports keep the plain
         // definition-relative delta.
+        // Opposed stretches sharing a scale pivot act on the change in
+        // span. Rotating the base translation with each stretch would
+        // shear members selected by more than one of those actions.
+        let shared_pivot = q.linear && *kind == Kind::Stretch && opposed.contains(id);
+        if shared_pivot {
+            for target in &a.dependencies {
+                stretch_origins.insert(*target, base - q.base);
+            }
+        }
         let codes_target = {
             let params = all_parameters(baseline, definition);
             all.iter().any(|(h, _, k, _)| {
@@ -2105,6 +2136,7 @@ fn evaluate_impl(
         let (q_ctx, own_base, own_end) =
             if transported_off.0 != DVec3::ZERO
                 || transported_off.1 != DVec3::ZERO
+                || shared_pivot
                 || codes_target
             {
                 let mut c = q.clone();
@@ -2403,6 +2435,33 @@ fn evaluate_impl(
                     polar_partners[&action_handle],
                 )?;
             }
+            DynamicBlockData::RotateAction(rotation) if rotation.action.dependent => {
+                // A preceding Move may have translated both this entity and
+                // the rotation parameter. Rotate around the carried center.
+                let mut carried = DVec3::ZERO;
+                for &index in &order {
+                    let (handle, action, kind, _) = all[index];
+                    if handle == action_handle {
+                        break;
+                    }
+                    if kind == Kind::Move
+                        && action.dependencies.contains(&entity.common().handle)
+                        && (action.dependencies.contains(&q.handle)
+                            || action.dependencies.contains(&q.grip))
+                    {
+                        if let Some((_, _, _, crate::entities::transform::EntityTransform::Translate(d))) =
+                            prepared.get(&handle)
+                        {
+                            carried += *d;
+                        }
+                    }
+                }
+                let mut moved = transform.clone();
+                if let crate::entities::transform::EntityTransform::Rotate { center, .. } = &mut moved {
+                    *center += carried;
+                }
+                crate::entities::dispatch::apply_transform(entity, &moved);
+            }
             _ => crate::entities::dispatch::apply_transform(entity, transform),
         }
         if matches!(kind, Kind::Rotate | Kind::Scale)
@@ -2567,6 +2626,12 @@ fn evaluate_impl(
                     apply(&mut copy.entity, action_handle, kind)?;
                 }
             }
+        }
+        if let Some(delta) = stretch_origins.get(&h) {
+            crate::entities::dispatch::apply_transform(
+                &mut entity,
+                &crate::entities::transform::EntityTransform::Translate(*delta),
+            );
         }
         *staged
             .get_entity_mut(h)

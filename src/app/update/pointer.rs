@@ -1026,7 +1026,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             SelectionMsg::HaloWidthChanged(width) => {
-                self.theme.model_space.selection_halo_width = width.clamp(1, 14);
+                self.theme.model_space.selection_halo_width = width.min(14);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()

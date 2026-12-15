@@ -598,6 +598,9 @@ pub struct HatchCommand {
     gap_tolerance: f64,
     /// Properties, User defined: the spacing typed before the crossing.
     user_spacing: f64,
+    /// The Hatch panel's Inherit Properties: the next pick is a hatch whose
+    /// settings the panel takes (#4982).
+    inherit_pick: bool,
 }
 
 impl HatchCommand {
@@ -661,6 +664,7 @@ impl HatchCommand {
             inherited,
             plane,
             gap_tolerance: 0.0,
+            inherit_pick: false,
         };
         command.set_object_selection(selected_objects);
         command
@@ -1523,7 +1527,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn prompt(&self) -> String {
-        let text = if let Some(shape) = &self.shape {
+        let text = if self.inherit_pick {
+            t!("Select hatch object:").into_owned()
+        } else if let Some(shape) = &self.shape {
             shape.prompt()
         } else {
             match self.step {
@@ -1605,6 +1611,9 @@ impl CadCommand for HatchCommand {
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
         use crate::command::CmdOption;
+        if self.inherit_pick {
+            return Vec::new();
+        }
         if let Some(shape) = &self.shape {
             let mut options = shape.command().options();
             options.retain(|option| option.keyword != "TTT");
@@ -1701,6 +1710,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if self.inherit_pick {
+            return CmdResult::NeedPoint;
+        }
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
                 return CmdResult::ReportMeasurement(crate::tr!("hatch-cmd", "ttr-requires-star"));
@@ -1792,6 +1804,11 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
+        if self.inherit_pick {
+            // Enter or Esc leaves the pick and keeps the command.
+            self.inherit_pick = false;
+            return CmdResult::NeedPoint;
+        }
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
                 return CmdResult::ReportMeasurement(crate::tr!("hatch-cmd", "ttr-requires"));
@@ -1915,7 +1932,31 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_escape(&mut self) -> CmdResult {
+        if self.inherit_pick {
+            self.inherit_pick = false;
+            return CmdResult::NeedPoint;
+        }
         CmdResult::Cancel
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.inherit_pick
+    }
+
+    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        if !self.inherit_pick || handle.is_null() {
+            return CmdResult::NeedPoint;
+        }
+        self.inherit_pick = false;
+        CmdResult::Request(HostRequest::HatchInherit(handle))
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
     }
 
     fn wants_text_input(&self) -> bool {
@@ -1923,6 +1964,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        if self.inherit_pick {
+            return Some(CmdResult::NeedPoint);
+        }
         let input = text.trim();
         let upper = input.to_ascii_uppercase();
         let point_or_keyword =
@@ -2176,13 +2220,26 @@ impl CadCommand for HatchCommand {
 
 impl crate::command::PointStepDetails for HatchCommand {
     fn wants_raw_point(&self) -> bool {
-        self.shape.is_none() && self.mode == HatchMode::PickInside && self.step == HatchStep::Main
+        !self.inherit_pick
+            && self.shape.is_none()
+            && self.mode == HatchMode::PickInside
+            && self.step == HatchStep::Main
+    }
+}
+
+impl crate::command::EntityPickOptions for HatchCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 
 impl crate::command::SelectionGathering for HatchCommand {
     fn is_selection_gathering(&self) -> bool {
-        self.shape.is_none()
+        !self.inherit_pick
+            && self.shape.is_none()
             && self.mode == HatchMode::SelectObjects
             && self.step == HatchStep::Main
     }
@@ -2263,6 +2320,10 @@ impl crate::command::HatchPanel for HatchCommand {
     }
     fn set_hatch_settings(&mut self, settings: HatchSettings) {
         self.apply_settings(settings);
+    }
+    fn begin_hatch_inherit(&mut self) -> bool {
+        self.inherit_pick = true;
+        true
     }
     fn hatch_preview_models(&self) -> Option<Vec<HatchModel>> {
         let mut rings = self.combined_rings();

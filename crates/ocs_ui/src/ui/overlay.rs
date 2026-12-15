@@ -5995,9 +5995,24 @@ impl DynInputCanvas {
             (end, off_base, off_end)
         });
 
+        // PolarDim: the length's dimension line, clear of the measured line on
+        // the side away from the arc.
+        const DIM_OFF: f32 = 48.0;
+        let side = if sweep < 0.0 { -1.0 } else { 1.0 };
+        let (ox, oy) = (-dy * side * DIM_OFF, dx * side * DIM_OFF);
+
         // ── Guide geometry ──
         match self.guide {
-            DynGuide::Polar => {
+            DynGuide::Polar | DynGuide::PolarDim => {
+                if self.guide == DynGuide::PolarDim {
+                    let dim = canvas::Path::new(|p| {
+                        p.move_to(base);
+                        p.line_to(Point { x: base.x + ox, y: base.y + oy });
+                        p.line_to(Point { x: cursor.x + ox, y: cursor.y + oy });
+                        p.line_to(cursor);
+                    });
+                    frame.stroke(&dim, Self::dotted(theme));
+                }
                 // Reference line along `a_ref` (the +X axis, or the supplied
                 // reference direction), then the arc from it to the cursor.
                 let href = canvas::Path::new(|p| {
@@ -6085,6 +6100,15 @@ impl DynInputCanvas {
                         y: base.y + a_mid.sin() * r - ny * 18.0,
                     }
                 }),
+                // Right of the crosshair, where the end is placed.
+                DynRole::LengthChange => Point {
+                    x: cursor.x + 20.0 + Self::box_width(b) * 0.5,
+                    y: cursor.y,
+                },
+                DynRole::Distance if self.guide == DynGuide::PolarDim => Point {
+                    x: base.x + dx * len * 0.5 + ox,
+                    y: base.y + dy * len * 0.5 + oy,
+                },
                 DynRole::X | DynRole::Width => Point {
                     x: (base.x + cursor.x) * 0.5,
                     y: if self.guide == DynGuide::RectSides {

@@ -1049,8 +1049,10 @@ impl OpenCADStudio {
             self.tabs[i].last_cursor_screen = p_full;
 
             // Project the grip's original position into full-canvas coordinates.
-            // Dynamic Input uses this as the polar Distance/Angle anchor.
-            let anchor_ndc = view_rot.project_point3((grip.origin_world - eye).as_vec3());
+            // Dynamic Input uses this as the polar Distance/Angle anchor; a
+            // line's end grip measures from the line's other end.
+            let anchor = self.line_end_grip_anchor(i).unwrap_or(grip.origin_world);
+            let anchor_ndc = view_rot.project_point3((anchor - eye).as_vec3());
 
             self.tabs[i].last_point_screen = Some(Point::new(
                 (anchor_ndc.x + 1.0) * 0.5 * bounds.width + tile_b.x,

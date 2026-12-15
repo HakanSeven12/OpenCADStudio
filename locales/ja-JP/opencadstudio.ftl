@@ -3245,6 +3245,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: 図形が選択されていません。先に選択してください。
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ には計測できる閉じたボディがありません。
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  体積=__ocs_fmt_1__  重心=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = 合計 (__ocs_fmt_0__)  体積=__ocs_fmt_1__  重心=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = 慣性モーメント  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = 慣性乗積  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = 回転半径  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3279,7 +3280,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__、Y = __ocs_arg_y__、Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  ハンドル:__ocs_fmt_1__  レイヤー:__ocs_fmt_2__  色:__ocs_fmt_3__  線種:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = 読み込まれたマルチラインスタイル: __ocs_fmt_0__
@@ -3415,6 +3418,8 @@ draw =
     .gradient = グラデーション
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  パターン:__ocs_arg_name__  尺度:__ocs_arg_scale__  角度:__ocs_arg_angle__ [P <pat> / S <scale> / A <angle> | Enter で適用]:
     .hatchedit-select-hatch = HATCHEDIT  ハッチングを選択:
+    .select-hatch-object = ハッチング オブジェクトを選択:
+    .selected-object-not-hatch = 選択したオブジェクトはハッチングではありません。
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: 選択した図形はハッチングではありません。
     .helix-enter-number-of-turns-3 = HELIX  巻き数を入力 <3>:
     .helix-specify-base-radius = HELIX  底面半径を指定:
@@ -9802,6 +9807,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = プロパティを継承
     .title = ハッチング
     .pattern = パターン
     .angle = 角度
@@ -11641,6 +11647,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)
@@ -12873,6 +12888,8 @@ featureline-cmd =
     .fl-invalid-radius = Invalid radius.
     .fl-join-feature-lines-in-adjacent-regions = Join feature lines in adjacent regions
     .fl-mid-ordinate-distance = Mid-ordinate distance
+    .fl-n-profiles-on-n = __ocs_fmt_0__ profiles on __ocs_fmt_1__
+    .fl-conversion-options-apply-only-when-converting-existi = Conversion options apply only when converting existing objects.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = No new feature line selected, __ocs_fmt_0__ feature line(s) selected in total.
     .fl-no-new-region-selected-n-region-s-selected-in-total = No new region selected, __ocs_fmt_0__ region(s) selected in total.
     .fl-offset-layer-current = Offset layer = Current

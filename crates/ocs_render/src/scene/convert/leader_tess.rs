@@ -23,6 +23,24 @@ pub trait LeaderTess {
     ) -> crate::display::wire_model::WireModel;
 }
 
+#[test]
+fn zero_scale_override_sizes_the_arrow_at_the_annotation_scale() {
+    use crate::entities::dim_override as dov;
+    use document::{types::Vector3, xdata::XDataValue, Document, Handle};
+
+    let doc = Document::new();
+    let mut leader = Leader::from_vertices(vec![Vector3::ZERO, Vector3::new(1000., 0., 0.)]);
+    leader.arrow_enabled = true;
+    dov::set_on_common(&mut leader.common, dov::DIMASZ, Some(XDataValue::Real(1.5)));
+    dov::set_on_common(&mut leader.common, dov::DIMSCALE, Some(XDataValue::Real(0.)));
+    let arrow = |scale| {
+        let wire = leader.tessellate(&doc, Handle::NULL, false, [1.; 4], 1., scale);
+        wire.fill_tris.iter().map(|p| p[0]).fold(0f32, f32::max)
+    };
+    assert!(arrow(1.) > 0.);
+    assert!((arrow(100.) - 100. * arrow(1.)).abs() < 1e-4);
+}
+
 impl LeaderTess for Leader {
     fn tessellate(
         &self,
@@ -98,19 +116,17 @@ impl LeaderTess for Leader {
             });
         }
 
+        let style = crate::entities::dimension::leader_source_style(document, &self.dimension_style);
+        // A zero DIMSCALE override explicitly requests annotation scaling.
+        // Only an absent override inherits the style's fixed scale.
+        let dim_scale = dov::real(xd, dov::DIMSCALE)
+            .or_else(|| style.map(|s| s.dimscale))
+            .filter(|v| *v > 1e-6)
+            .unwrap_or(anno_scale as f64);
         if self.arrow_enabled {
             // Resolve the active dim style → DIMLDRBLK to pick the arrow shape.
             // DIMASZ × DIMSCALE drives the size when available; otherwise fall
             // back to the legacy text-height heuristic.
-            let style =
-                crate::entities::dimension::leader_source_style(document, &self.dimension_style);
-            // Each of DIMSCALE / DIMASZ / DIMLDRBLK prefers a per-object override
-            // over the style, so an edited leader arrow renders at its new size,
-            // scale and shape.
-            let dim_scale = dov::real(xd, dov::DIMSCALE)
-                .filter(|v| *v > 1e-6)
-                .or_else(|| style.map(|s| s.dimscale).filter(|v| *v > 1e-6))
-                .unwrap_or(anno_scale as f64);
             let ovr_asz = dov::real(xd, dov::DIMASZ);
             let arrow_size = match (ovr_asz, style) {
                 (Some(a), _) => (a * dim_scale) as f32,
@@ -174,12 +190,6 @@ impl LeaderTess for Leader {
             } else {
                 -1.0_f64
             };
-            let style =
-                crate::entities::dimension::leader_source_style(document, &self.dimension_style);
-            let dim_scale = dov::real(xd, dov::DIMSCALE)
-                .filter(|v| *v > 1e-6)
-                .or_else(|| style.map(|s| s.dimscale).filter(|v| *v > 1e-6))
-                .unwrap_or(anno_scale as f64);
             // Hook length: DIMASZ, like the arrowhead, when a style resolves;
             // the legacy text-height heuristic otherwise.
             let mut land_len = match dov::real(xd, dov::DIMASZ).or_else(|| style.map(|s| s.dimasz))

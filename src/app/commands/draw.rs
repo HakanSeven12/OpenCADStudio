@@ -181,6 +181,17 @@ impl OpenCADStudio {
                 return self.feed_command(StepInput::Enter);
             }
             M::Cancel => return self.feed_command(StepInput::Escape),
+            M::Inherit => {
+                let started = self.tabs[i]
+                    .active_cmd
+                    .as_mut()
+                    .and_then(|command| command.hatch_panel_mut())
+                    .is_some_and(|c| c.begin_hatch_inherit());
+                if started {
+                    self.hatch_reprompt();
+                }
+                return Task::none();
+            }
             M::Kind(kind) => {
                 use crate::modules::draw::draw::hatch::HatchFill;
                 if kind != crate::ui::window::hatch_panel::kind_code(&settings.fill) {

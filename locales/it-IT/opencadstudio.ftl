@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: nessuna entità selezionata. Seleziona prima le entità.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ non ha un corpo chiuso da misurare.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Volume=__ocs_fmt_1__  Baricentro=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Totale (__ocs_fmt_0__)  Volume=__ocs_fmt_1__  Baricentro=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Momenti d'inerzia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Prodotti d'inerzia  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Raggi di girazione  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z =X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Maniglia:__ocs_fmt_1__ Livello:__ocs_fmt_2__ Colore:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Totale (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Totale (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Stili multilinea caricati: __ocs_fmt_0__
@@ -3427,6 +3430,8 @@ draw =
     .gradient = Gradiente
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT Modello:__ocs_arg_name__ Scala:__ocs_arg_scale__ Angolo:__ocs_arg_angle__ [P <pat> / S <scale> / A <angle> | Enter da applicare]:
     .hatchedit-select-hatch = HATCHEDIT Seleziona tratteggio:
+    .select-hatch-object = Selezionare un tratteggio:
+    .selected-object-not-hatch = L'oggetto selezionato non è un tratteggio.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: l'entità selezionata non è un tratteggio.
     .helix-enter-number-of-turns-3 = HELIX Enter numero di giri <3>:
     .helix-specify-base-radius = HELIX Specificare il raggio della base:
@@ -9826,6 +9831,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Eredita proprietà
     .title = Tratteggio
     .pattern = Modello
     .angle = Angolo
@@ -11665,6 +11671,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)
@@ -12897,6 +12912,8 @@ featureline-cmd =
     .fl-invalid-radius = Invalid radius.
     .fl-join-feature-lines-in-adjacent-regions = Join feature lines in adjacent regions
     .fl-mid-ordinate-distance = Mid-ordinate distance
+    .fl-n-profiles-on-n = __ocs_fmt_0__ profiles on __ocs_fmt_1__
+    .fl-conversion-options-apply-only-when-converting-existi = Conversion options apply only when converting existing objects.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = No new feature line selected, __ocs_fmt_0__ feature line(s) selected in total.
     .fl-no-new-region-selected-n-region-s-selected-in-total = No new region selected, __ocs_fmt_0__ region(s) selected in total.
     .fl-offset-layer-current = Offset layer = Current

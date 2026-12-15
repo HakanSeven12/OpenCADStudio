@@ -1123,6 +1123,7 @@ impl OpenCADStudio {
                 self.hatch_reprompt();
             }
             CmdResult::Request(HostRequest::HatchBoundaryMissed(lead)) => self.hatch_boundary_missed(lead),
+            CmdResult::Request(HostRequest::HatchInherit(handle)) => self.hatch_inherit(handle),
             CmdResult::Edit(DocumentEdit::CommitHatchContinue {
                 hatch,
                 entity_style,

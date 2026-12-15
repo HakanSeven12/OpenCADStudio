@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP：未選取物件。請先選取物件。
     .massprop-has-no-closed-body-to-measure = MASSPROP：__ocs_fmt_0__ 沒有可量測的封閉物件。
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__ 體積=__ocs_fmt_1__ 質心=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = 合計 (__ocs_fmt_0__) 體積=__ocs_fmt_1__ 質心=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = 慣性矩 X=__ocs_fmt_0__ Y=__ocs_fmt_1__ Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = 慣性積 XY=__ocs_fmt_0__ YZ=__ocs_fmt_1__ ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = 迴轉半徑 X=__ocs_fmt_0__ Y=__ocs_fmt_1__ Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__，Y = __ocs_arg_y__，Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ 處理：__ocs_fmt_1__ 層：__ocs_fmt_2__ 顏色：__ocs_fmt_3__LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
+    .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
+    .massprop-total-area-3d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
 
 draw =
     .loaded-multiline-styles = 已載入的複線樣式：__ocs_fmt_0__
@@ -3427,6 +3430,8 @@ draw =
     .gradient = 漸層
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT 圖案：__ocs_arg_name__ 比例：__ocs_arg_scale__ 角度：__ocs_arg_angle__ [P <pat> / S <scale> / A <angle> | 按 Enter 套用]：
     .hatchedit-select-hatch = HATCHEDIT 選取填充：
+    .select-hatch-object = 選取填充線對象:
+    .selected-object-not-hatch = 選取的對象不是填充線。
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT：所選物件不是填充圖案。
     .helix-enter-number-of-turns-3 = HELIX 輸入圈數 <3>：
     .helix-specify-base-radius = HELIX 指定底面半徑：
@@ -9865,6 +9870,7 @@ matchprop-settings =
     .help = 選取 MATCHPROP 要將哪些性質從來源物件複製到目標物件。
 
 hatch-panel =
+    .inherit = 繼承性質
     .title = 填充線
     .pattern = 圖案
     .angle = 角度
@@ -11702,6 +11708,15 @@ civil-cmd =
     .offset-alignment-created = 已建立偏移定線 __ocs_fmt_0__。
     .select-tin-surface = 選取一個 TIN 地形。
     .surface-profile-created = 已建立地形縱斷面 __ocs_fmt_0__。
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = 垂直誇大倍率
     .vertical-exaggeration-prompt = 視圖的垂直誇大倍率
     .equation-direction-prompt = 前進樁號是遞增或遞減（？以列出）
@@ -12883,6 +12898,8 @@ featureline-cmd =
     .fl-invalid-radius = 無效的半徑。
     .fl-join-feature-lines-in-adjacent-regions = 接合相鄰區域中的地形線
     .fl-mid-ordinate-distance = 中垂距
+    .fl-n-profiles-on-n = __ocs_fmt_0__ profiles on __ocs_fmt_1__
+    .fl-conversion-options-apply-only-when-converting-existi = Conversion options apply only when converting existing objects.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = 未選取新的地形線，總共選取了 __ocs_fmt_0__ 條地形線。
     .fl-no-new-region-selected-n-region-s-selected-in-total = 未選取新的區域，總共選取了 __ocs_fmt_0__ 個區域。
     .fl-offset-layer-current = 偏移圖層 = 目前

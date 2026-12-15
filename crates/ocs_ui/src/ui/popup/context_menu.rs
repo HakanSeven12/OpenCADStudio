@@ -40,6 +40,22 @@ const CHECK_W: f32 = 10.0;
 const CARET_W: f32 = 9.0;
 /// How many recent entries the Recent Input / Repeat lists show.
 pub const RECENT_LIMIT: usize = 10;
+/// Longest recalled entry the menu shows, in characters. A script or plugin
+/// can dispatch a whole expression, and the menu is as wide as its widest
+/// entry, closed submenus included.
+const RECENT_LABEL_MAX: usize = 40;
+
+/// A recalled command or token as the menu shows it: its first line, cut to
+/// `RECENT_LABEL_MAX` characters with an ellipsis. The action keeps it whole.
+fn recent_label(entry: &str) -> String {
+    let line = entry.lines().next().unwrap_or("").trim_end();
+    let more = line.len() < entry.trim_end().len();
+    let mut out: String = line.chars().take(RECENT_LABEL_MAX).collect();
+    if more || line.chars().count() > RECENT_LABEL_MAX {
+        out.push('…');
+    }
+    out
+}
 
 /// Glyph drawn in a row's icon gutter (commercial solutions show one for object snaps
 /// and the navigation rows).
@@ -639,7 +655,10 @@ fn command_rows(
 
 /// Recent Input ▸ — always listed (commercial solutions keep the entry even when there
 /// is nothing to recall yet; it is simply disabled then).
-fn recent_input_submenu(items: Vec<MenuItem>, open_submenu: Option<SubmenuId>) -> MenuRow {
+fn recent_input_submenu(mut items: Vec<MenuItem>, open_submenu: Option<SubmenuId>) -> MenuRow {
+    for item in &mut items {
+        item.label = recent_label(&item.label);
+    }
     MenuRow::Submenu {
         id: SubmenuId::RecentInput,
         label: t!("Recent Input").into_owned(),
@@ -730,7 +749,7 @@ fn idle_rows(
     if let Some(last) = recent_cmds.first() {
         rows.push(MenuRow::Item(
             MenuItem::new(
-                t!("Repeat %{last}", last = last.clone()).into_owned(),
+                t!("Repeat %{last}", last = recent_label(last)).into_owned(),
                 MenuAction::Command(last.to_uppercase()),
             )
             .command_icon(last)
@@ -1216,6 +1235,28 @@ mod tests {
             props_open: false,
             saved_filters: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_long_recalled_command_does_not_widen_the_menu() {
+        let short = build_context_menu(&idle_ctx(false), None).width;
+        let long = "(command \"_.-INSERT\" \"BLOCK_A\" ".repeat(20) + "\n(princ)";
+        let mut ctx = idle_ctx(false);
+        if let MenuContext::Idle { recent_cmds: r, .. } = &mut ctx {
+            r.insert(1, long.clone());
+        }
+        let menu = build_context_menu(&ctx, Some(SubmenuId::RecentInput));
+        assert!(menu.width < short * 1.5, "{} vs {short}", menu.width);
+        let entry = menu
+            .rows
+            .iter()
+            .find_map(|r| match r {
+                MenuRow::Submenu { id: SubmenuId::RecentInput, items, .. } => items.get(1).cloned(),
+                _ => None,
+            })
+            .unwrap();
+        assert!(entry.label.chars().count() <= RECENT_LABEL_MAX + 1 && entry.label.ends_with('…'));
+        assert_eq!(entry.action, MenuAction::Command(long.to_uppercase()));
     }
 
     #[test]

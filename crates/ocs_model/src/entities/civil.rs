@@ -565,24 +565,26 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
 }
 
 /// The links of the corridor's applied subassemblies at each built station,
-/// placed by station and offset on their baseline's alignment and styled by
-/// their codes through the corridor's code set style (measured: the links
-/// at a station and their codes as the application lists them).
+/// placed by station and offset on their baseline's alignment, at their
+/// elevation above its profile, and styled by their codes through the
+/// corridor's code set style (measured: the links at a station and their
+/// codes as the application lists them).
 fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::Document, out: &mut Decoded) {
     // ponytail: cached on the corridor record alone; an alignment edited
     // without the corridor rebuilt keeps the links where they were.
     let links: Vec<(Vec<String>, Vec<[f64; 3]>)> = cached(data, 1, |data| {
         let baselines = data.corridor_definition()?.baselines;
-        let runs: Vec<Option<(f64, Vec<Vector2>)>> = baselines
+        let runs: Vec<Option<(f64, Vec<Vector2>, Vec<Vec<Vector2>>)>> = baselines
             .iter()
             .map(|b| {
                 let alignment = arch_of(document, b.alignment, CivilKind::Alignment)?;
-                Some((alignment.alignment_start_station().unwrap_or(0.0), alignment.alignment_polylines().into_iter().next()?))
+                let profile = arch_of(document, b.profile, CivilKind::Profile).map(|p| p.profile_polylines()).unwrap_or_default();
+                Some((alignment.alignment_start_station().unwrap_or(0.0), alignment.alignment_polylines().into_iter().next()?, profile))
             })
             .collect();
         let mut out = Vec::new();
         for section in data.corridor_sections() {
-            let Some(Some((start, run))) = runs.get(section.baseline) else { continue };
+            let Some(Some((start, run, profile))) = runs.get(section.baseline) else { continue };
             for link in section.links {
                 // Offsets are positive to the right of the alignment.
                 let points: Option<Vec<[f64; 3]>> = link
@@ -590,7 +592,8 @@ fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::D
                     .iter()
                     .map(|[station, offset, elevation]| {
                         let (p, d) = point_at(run, station - start)?;
-                        Some([p.x + d.y * offset, p.y - d.x * offset, *elevation])
+                        let base = elevation_at(profile, *station).unwrap_or(0.0);
+                        Some([p.x + d.y * offset, p.y - d.x * offset, base + elevation])
                     })
                     .collect();
                 if let Some(points) = points.filter(|p| p.len() >= 2) {

@@ -911,4 +911,4 @@ rfd_android = { path = "crates/rfd_android" }
 
 # Temporary: the codec commit of hakanaktt/acadrust#1380 until it is merged.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "2c9704f8a41fa8bc1dd78f306873c46497de5b43" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "462f6b12d379af7ba95fb130e4d87bcda08506cd" }

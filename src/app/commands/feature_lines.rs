@@ -288,6 +288,15 @@ impl OpenCADStudio {
             weed: form == FeatureLineForm::Alignment,
             alignment: alignment_name,
             profiles: profiles.iter().map(|p| p.0.clone()).collect(),
+            profile_details: profiles
+                .iter()
+                .map(|(_, pvis)| {
+                    use crate::modules::civil::point_alignment::format_station;
+                    let (first, last) = (pvis.first().map_or(0.0, |p| p.0), pvis.last().map_or(0.0, |p| p.0));
+                    format!("{} \u{2013} {}", format_station(first), format_station(last))
+                })
+                .collect(),
+            profile_open: false,
             profile: 0,
             mid_ordinate: "0.1000".into(),
             spiral: "0.2500".into(),
@@ -457,7 +466,11 @@ impl OpenCADStudio {
                 M::Erase(b) => w.erase = *b,
                 M::Assign(b) => w.assign = *b,
                 M::Weed(b) => w.weed = *b,
-                M::Profile(v) => w.profile = w.profiles.iter().position(|s| s == v).unwrap_or(w.profile),
+                M::Profile(v) => {
+                    w.profile = w.profiles.iter().position(|s| s == v).unwrap_or(w.profile);
+                    w.profile_open = false;
+                }
+                M::ProfileListOpen => w.profile_open = !w.profile_open,
                 M::MidOrdinate(v) => w.mid_ordinate = v.clone(),
                 M::Spiral(v) => w.spiral = v.clone(),
                 M::Dynamic(b) => w.dynamic = *b,

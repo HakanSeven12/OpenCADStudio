@@ -12814,6 +12814,8 @@ featureline-cmd =
     .fl-invalid-radius = Geçersiz yarıçap.
     .fl-join-feature-lines-in-adjacent-regions = Bitişik bölgelerdeki öznitelik çizgilerini birleştir
     .fl-mid-ordinate-distance = Orta ordinat uzaklığı
+    .fl-n-profiles-on-n = __ocs_fmt_1__ üzerinde __ocs_fmt_0__ profil
+    .fl-conversion-options-apply-only-when-converting-existi = Dönüştürme seçenekleri yalnız var olan nesneler dönüştürülürken geçerlidir.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = Yeni öznitelik çizgisi seçilmedi, toplam __ocs_fmt_0__ öznitelik çizgisi seçili.
     .fl-no-new-region-selected-n-region-s-selected-in-total = Yeni bölge seçilmedi, toplam __ocs_fmt_0__ bölge seçili.
     .fl-offset-layer-current = Öteleme katmanı = Geçerli

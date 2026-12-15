@@ -105,6 +105,10 @@ pub struct FeatureLineWindow {
     /// tessellation factor and the dynamic link.
     pub alignment: String,
     pub profiles: Vec<String>,
+    /// Each profile's station range, shown under its name.
+    pub profile_details: Vec<String>,
+    /// Whether the profile list is open.
+    pub profile_open: bool,
     pub profile: usize,
     pub mid_ordinate: String,
     pub spiral: String,
@@ -186,6 +190,7 @@ pub enum FeatureLineDialogMsg {
     Assign(bool),
     Weed(bool),
     Profile(String),
+    ProfileListOpen,
     MidOrdinate(String),
     Spiral(String),
     Dynamic(bool),
@@ -330,6 +335,7 @@ static NEW_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/plus.svg
 static LAYER_ICON: &[u8] = include_bytes!("../../../../../assets/icons/bylayer.svg");
 static PICK_ICON: &[u8] = include_bytes!("../../../../../assets/icons/blocks/select_objects.svg");
 static EDIT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/pencil.svg");
+static PROFILE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/profile.svg");
 
 /// A heading with a round badge.
 fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
@@ -442,53 +448,118 @@ pub fn view_create<'a>(state: &'a FeatureLineWindow, sizing: crate::ui::modal::M
         // Measured: off when the line is drawn.
         layers = layers.push(layer_choice(t!("Use selected entity layer").into_owned(), LayerChoice::Entity, state.form == FeatureLineForm::Objects));
     }
-    let mut body = column![
-        heading(icon, t!(title_of(state.form)).into_owned(), line_text.into_owned()),
-        card(t!("Site").into_owned(), site),
-        card(t!("Name").into_owned(), name),
-    ]
-    .spacing(10);
-    if alignment {
-        let profile = column![
-            row![
-                choice(state.profiles.get(state.profile).cloned().unwrap_or_default(), state.profiles.clone(), M::Profile, true),
-                icon_button(PICK_ICON, "Pick from drawing", None),
+    let head = heading(icon, t!(title_of(state.form)).into_owned(), line_text.into_owned());
+    let mut body = match state.form {
+        FeatureLineForm::Alignment => {
+            let profile = column![
+                row![profile_face(state), icon_button(PICK_ICON, "Pick from drawing", None)].spacing(6).align_y(iced::Center),
+                profile_list(state),
+                line(t!("Mid-ordinate distance").into_owned(), field(&state.mid_ordinate, M::MidOrdinate, true, 110.0), true),
+                switch_row(t!("Weed points").into_owned(), state.weed, M::Weed, true),
             ]
-            .spacing(6)
-            .align_y(iced::Center),
-            line(t!("Mid-ordinate distance").into_owned(), field(&state.mid_ordinate, M::MidOrdinate, true, 110.0), true),
-            switch_row(t!("Weed points").into_owned(), state.weed, M::Weed, true),
-        ]
-        .spacing(6);
-        body = body.push(card(t!("Profile").into_owned(), profile));
-    }
-    body = body.push(card(t!("Style").into_owned(), style)).push(card(t!("Layer").into_owned(), layers));
-    if alignment {
-        body = body.push(card(
-            t!("Alignment").into_owned(),
-            column![
+            .spacing(6);
+            let alignment = column![
                 line(t!("Spiral tessellation factor").into_owned(), field(&state.spiral, M::Spiral, true, 110.0), true),
                 switch_row(t!("Create dynamic link to the alignment").into_owned(), state.dynamic, M::Dynamic, true),
             ]
-            .spacing(6),
-        ));
-    } else {
-        // Measured: off when the line is drawn.
-        let on = state.form == FeatureLineForm::Objects;
-        body = body.push(card(
-            t!("Conversion options").into_owned(),
+            .spacing(6);
+            // Two columns: Site | Name, Profile | Style, Layer | Alignment.
+            let pair = |a: Element<'a, Message>, b: Element<'a, Message>| -> Element<'a, Message> {
+                row![container(a).width(Fill), container(b).width(Fill)].spacing(10).into()
+            };
             column![
-                switch_row(t!("Erase existing entities").into_owned(), state.erase, M::Erase, on),
-                switch_row(t!("Assign elevations").into_owned(), state.assign, M::Assign, on),
-                switch_row(t!("Weed points").into_owned(), state.weed, M::Weed, on),
+                head,
+                pair(card(t!("Site").into_owned(), site), card(t!("Name").into_owned(), name)),
+                pair(card(t!("Profile").into_owned(), profile), card(t!("Style").into_owned(), style)),
+                pair(card(t!("Layer").into_owned(), layers), card(t!("Alignment").into_owned(), alignment)),
             ]
-            .spacing(6),
-        ));
-    }
+            .spacing(10)
+        }
+        FeatureLineForm::Draw => {
+            // One card, the label before each field; the conversion options
+            // (off when the line is drawn, measured) are left out with a note.
+            let label = |s: &'static str| -> Element<'a, Message> { small(t!(s).into_owned()).width(Length::Fixed(70.0)).into() };
+            let name_line = row![
+                toggler(state.name_on).size(16.0).on_toggle(|b| msg(M::NameOn(b))),
+                container(shown(state.template.name.clone(), state.name_on)).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style),
+                icon_button(EDIT_ICON, "Name Template", state.name_on.then_some(M::TemplateOpen)),
+            ]
+            .spacing(6)
+            .align_y(iced::Center);
+            let style_line = row![
+                toggler(state.style_on).size(16.0).on_toggle(|b| msg(M::StyleOn(b))),
+                choice(state.styles.get(state.style).cloned().unwrap_or_default(), state.styles.clone(), M::Style, state.style_on),
+            ]
+            .spacing(6)
+            .align_y(iced::Center);
+            let fields = column![
+                row![label("Site"), site].spacing(8).align_y(iced::Center),
+                row![label("Name"), name_line].spacing(8).align_y(iced::Center),
+                row![label("Style"), style_line].spacing(8).align_y(iced::Center),
+                row![label("Layer"), layers].spacing(8),
+            ]
+            .spacing(8);
+            column![
+                head,
+                container(fields).padding([10, 12]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style),
+                small(t!("Conversion options apply only when converting existing objects.").into_owned()).style(muted_style),
+            ]
+            .spacing(10)
+        }
+        FeatureLineForm::Objects => column![
+            head,
+            card(t!("Site").into_owned(), site),
+            card(t!("Name").into_owned(), name),
+            card(t!("Style").into_owned(), style),
+            card(t!("Layer").into_owned(), layers),
+            card(
+                t!("Conversion options").into_owned(),
+                column![
+                    switch_row(t!("Erase existing entities").into_owned(), state.erase, M::Erase, true),
+                    switch_row(t!("Assign elevations").into_owned(), state.assign, M::Assign, true),
+                    switch_row(t!("Weed points").into_owned(), state.weed, M::Weed, true),
+                ]
+                .spacing(6),
+            ),
+        ]
+        .spacing(10),
+    };
     if let Some(band) = error_band(&state.error) {
         body = body.push(band);
     }
     column![scrollable(body).height(Fill), footer("create", "OK", msg(M::Ok), Message::CloseModal)].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+/// The profile list's face: the picked profile, opening the list.
+fn profile_face<'a>(state: &'a FeatureLineWindow) -> Element<'a, Message> {
+    let current = state.profiles.get(state.profile).cloned().unwrap_or_default();
+    button(row![small(current).width(Fill), text(if state.profile_open { "\u{25B4}" } else { "\u{25BE}" }).size(11)].spacing(6).align_y(iced::Center))
+        .on_press(msg(FeatureLineDialogMsg::ProfileListOpen))
+        .style(button_style(state.profile_open))
+        .padding([4, 8])
+        .width(Fill)
+        .into()
+}
+
+/// The open profile list: each profile on two lines, its name over its
+/// station range, in the reference's order, then the count.
+fn profile_list<'a>(state: &'a FeatureLineWindow) -> Element<'a, Message> {
+    if !state.profile_open {
+        return Space::new().into();
+    }
+    let rows = column(state.profiles.iter().enumerate().map(|(i, name)| {
+        let detail = state.profile_details.get(i).cloned().unwrap_or_default();
+        let icon = crate::ui::icons::themed(PROFILE_ICON, 14.0);
+        button(row![icon, column![small(name.clone()), text(detail).size(10).style(muted_style)].spacing(1)].spacing(8).align_y(iced::Center))
+            .on_press(msg(FeatureLineDialogMsg::Profile(name.clone())))
+            .style(button_style(i == state.profile))
+            .width(Fill)
+            .padding([3, 8])
+            .into()
+    }))
+    .spacing(1);
+    let count = small(crate::tf!("{} profiles on {}", state.profiles.len(), state.alignment).into_owned()).style(muted_style);
+    container(column![rows, count].spacing(6)).padding(4).width(Fill).style(crate::ui::window::pdf_dialogs::card_style).into()
 }
 
 fn view_layer_pick<'a>(state: &'a FeatureLineWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {

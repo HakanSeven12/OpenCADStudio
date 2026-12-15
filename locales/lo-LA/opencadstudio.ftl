@@ -12893,6 +12893,8 @@ featureline-cmd =
     .fl-invalid-radius = Invalid radius.
     .fl-join-feature-lines-in-adjacent-regions = Join feature lines in adjacent regions
     .fl-mid-ordinate-distance = Mid-ordinate distance
+    .fl-n-profiles-on-n = __ocs_fmt_0__ profiles on __ocs_fmt_1__
+    .fl-conversion-options-apply-only-when-converting-existi = Conversion options apply only when converting existing objects.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = No new feature line selected, __ocs_fmt_0__ feature line(s) selected in total.
     .fl-no-new-region-selected-n-region-s-selected-in-total = No new region selected, __ocs_fmt_0__ region(s) selected in total.
     .fl-offset-layer-current = Offset layer = Current

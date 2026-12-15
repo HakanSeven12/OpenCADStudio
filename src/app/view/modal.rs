@@ -933,8 +933,17 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::FeatureLineCreate => {
                 let state = self.dialogs.feature_line_dialogs.create.as_ref()?;
-                let h = if state.site_props.is_some() { 560 } else if state.form == crate::ui::window::feature_line_dialogs::FeatureLineForm::Alignment { 680 } else { 600 };
-                sized_flow(ex, 460, h, |flow| crate::ui::window::feature_line_dialogs::view_create(state, flow))
+                use crate::ui::window::feature_line_dialogs::FeatureLineForm as F;
+                let main = state.site_props.is_none() && state.template_edit.is_none() && !state.layer_pick && state.assign_window.is_none() && state.weed_window.is_none();
+                let (w, h) = match state.form {
+                    _ if state.site_props.is_some() => (460, 560),
+                    // Two columns of cards; the open profile list adds its rows.
+                    F::Alignment if main => (760, if state.profile_open { 470 + 34 * state.profiles.len().min(8) as u16 } else { 470 }),
+                    F::Draw if main => (480, 360),
+                    F::Alignment => (460, 680),
+                    _ => (460, 600),
+                };
+                sized_flow(ex, w, h, |flow| crate::ui::window::feature_line_dialogs::view_create(state, flow))
             }
             super::super::ModalKind::FeatureLineList => {
                 let state = self.dialogs.feature_line_dialogs.list.as_ref()?;

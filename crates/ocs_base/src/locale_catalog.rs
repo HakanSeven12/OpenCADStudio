@@ -9707,6 +9707,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Invalid radius." => Some(("featureline-cmd", "fl-invalid-radius")),
         "Join feature lines in adjacent regions" => Some(("featureline-cmd", "fl-join-feature-lines-in-adjacent-regions")),
         "Mid-ordinate distance" => Some(("featureline-cmd", "fl-mid-ordinate-distance")),
+        "{} profiles on {}" => Some(("featureline-cmd", "fl-n-profiles-on-n")),
+        "Conversion options apply only when converting existing objects." => Some(("featureline-cmd", "fl-conversion-options-apply-only-when-converting-existi")),
         "No new feature line selected, {} feature line(s) selected in total." => Some(("featureline-cmd", "fl-no-new-feature-line-selected-n-feature-line-s-select")),
         "No new region selected, {} region(s) selected in total." => Some(("featureline-cmd", "fl-no-new-region-selected-n-region-s-selected-in-total")),
         "Offset layer = Current" => Some(("featureline-cmd", "fl-offset-layer-current")),

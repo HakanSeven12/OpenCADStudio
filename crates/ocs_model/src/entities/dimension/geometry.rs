@@ -2,6 +2,41 @@
 
 use super::*;
 
+/// The visible leader of an ordinate dimension: from the feature (less the
+/// extension offset, or a fixed length back from the elbow) along the axis
+/// the ordinate reads across, a jog that starts two doglegs short of the end,
+/// and a last dogleg back on that axis into the end, so the text past the end
+/// stands on a straight leg. An end in line with the feature gives a straight
+/// leader; with no dogleg the leader turns square at the end.
+pub fn ordinate_leader_points(
+    dimension: &DimensionOrdinate,
+    dogleg_length: f64,
+    extension_offset: f64,
+    fixed_extension_length: Option<f64>,
+) -> [Vector3; 4] {
+    let (x_axis, y_axis) = dimension.local_axes();
+    let axis = if dimension.is_ordinate_type_x {
+        y_axis
+    } else {
+        x_axis
+    };
+    let delta = dimension.leader_endpoint - dimension.feature_location;
+    let along = if delta.dot(&axis) < 0.0 { -axis } else { axis };
+    let distance = delta.dot(&along).abs();
+    let dogleg = dogleg_length.max(0.0);
+    let first_leg = (distance - 2.0 * dogleg).max(dogleg);
+    let elbow = dimension.feature_location + along * first_leg;
+    // A leader too short for both doglegs keeps what is left after the first
+    // leg for the last one, so it never runs back on itself.
+    let last_leg = dogleg.min(distance - first_leg).max(0.0);
+    let landing = dimension.leader_endpoint - along * last_leg;
+    let extension_start = match fixed_extension_length {
+        Some(length) => elbow - along * length.max(0.0),
+        None => dimension.feature_location + along * extension_offset.max(0.0),
+    };
+    [extension_start, elbow, landing, dimension.leader_endpoint]
+}
+
 pub fn apply_dimension_breaks(
     document: &Document,
     dimension: Handle,
@@ -582,7 +617,8 @@ pub fn dimension_geometry(
         Dimension::Ordinate(d) => {
             if !suppress.ext1 {
                 let fixed_length = params.dimfxlon.then_some(params.dimfxl.max(0.0) as f64);
-                let points = d.leader_polyline(
+                let points = ordinate_leader_points(
+                    d,
                     (params.arrow_len * 2.0) as f64,
                     params.dimexo as f64,
                     fixed_length,

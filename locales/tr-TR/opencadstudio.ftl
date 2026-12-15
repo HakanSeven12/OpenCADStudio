@@ -11590,6 +11590,10 @@ civil-cmd =
     .minimum-length = En kısa uzunluk
     .minimum-length-prompt = Tutulacak en kısa çizgi (çizim birimi)
     .surface-intersection = Yüzey Kesişimi
+    .water-drop-tool = Su Damlası
+    .smooth-surface-tool = Yüzeyi Yumuşat
+    .simplify-surface-tool = Yüzeyi Sadeleştir
+    .watersheds-tool = Su Toplama Havzaları
     .surface-intersection-created = Yüzey kesişimi: __ocs_fmt_0__ çizgi, __ocs_fmt_1__ kapalı, __ocs_fmt_2__ uzunluk.
     .surfaces-coincide = Yüzeyler __ocs_fmt_0__ alanda çakışıyor; sınırı __ocs_fmt_1__ gri çizgiyle gösterildi.
     .negative-minimum-length = En kısa uzunluk negatif olamaz.
@@ -12768,6 +12772,24 @@ bscale =
     .nonzero = Değer sıfırdan farklı olmalı.
     .number = Bir sayı veya seçenek anahtar sözcüğü gerekli.
     .changed = { $count } blok referansı değişti
+
+surface-tools =
+    .pick = Yüzey üzerinde bir nokta seçin:
+    .passes = Yumuşatma geçişi sayısı <3>:
+    .tolerance = Korunacak en büyük kot farkı <0.1>:
+    .off-surface = Bu nokta bir yüzeyin üzerinde değil.
+    .no-surfaces = Çizimde yüzey yok.
+    .no-watersheds = Yüzeyde çizilecek havza yok.
+    .bad-value = Pozitif bir sayı girin.
+    .smoothed = yumuşatılmış
+    .simplified = sadeleştirilmiş
+    .added = "{ $name }" yüzeyi eklendi.
+
+water-drop =
+    .start = Suyun bırakılacağı noktayı belirtin:
+    .no-run = WATERDROP: su bu noktadan aşağı akmıyor.
+    .off-surface = WATERDROP: nokta bir yüzeyin üzerinde değil.
+    .no-surfaces = WATERDROP: çizimde yüzey yok.
 
 quick-profile =
     .title = Hızlı Profil

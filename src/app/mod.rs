@@ -2847,6 +2847,8 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn new() -> Self {
+        // Surface records are built by the surface engine, not the codec.
+        crate::entities::civil::use_surface_engine();
         crate::sys::startup_times::mark("App::new: begin");
         let (config, config_notice) = config::AppConfig::load();
         crate::sys::startup_times::mark("App::new: config loaded");

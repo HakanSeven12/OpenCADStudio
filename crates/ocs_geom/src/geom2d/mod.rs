@@ -35,6 +35,7 @@ pub mod nurbs;
 pub mod offset;
 pub mod polyline;
 pub mod polyline_edit;
+pub mod right_of_way;
 pub mod snap;
 pub mod tessellate;
 pub mod triangulate;

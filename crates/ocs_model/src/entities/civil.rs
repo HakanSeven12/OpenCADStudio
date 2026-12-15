@@ -4,6 +4,7 @@
 //! so each kind is rebuilt from the decoded record.
 
 use document::classes::arch::ArchEntityData;
+use document::classes::civil as c3d;
 use document::classes::arch::ArchObject;
 use document::classes::civil::{
     display_station, parse_format, property, AlignmentPiece, CogoPoint, AssemblyLayout, CivilKind, DisplayComponent, LabelPart, LabelText,
@@ -190,7 +191,7 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let shown = |index| component(document, components.as_deref(), index).is_some();
     let (major_shown, minor_shown) = (shown(SURFACE_MAJOR_CONTOUR), shown(SURFACE_MINOR_CONTOUR));
-    surface
+    engine_tin_of(&surface)
         .contours(minor)
         .into_iter()
         .filter(|(z, _)| if is_major_contour(*z, major) { major_shown } else { minor_shown })
@@ -366,6 +367,47 @@ pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
     data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
 }
 
+/// A drawing point as the surface engine takes it.
+pub fn engine_point(p: document::types::Vector3) -> ocs_tin::Vector3 {
+    ocs_tin::Vector3::new(p.x, p.y, p.z)
+}
+
+/// A surface engine point as the drawing takes it.
+pub fn drawing_point(p: ocs_tin::Vector3) -> document::types::Vector3 {
+    document::types::Vector3::new(p.x, p.y, p.z)
+}
+
+/// Metres per unit of the drawing's coordinates (INSUNITS; unitless is
+/// metres), the scale the surface engine's tolerances are kept in.
+pub fn metres_per_unit(document: &document::Document) -> f64 {
+    ocs_tin::metres_per_unit(document.header.insertion_units)
+}
+
+/// The surface `handle` (a TIN surface, or a grid surface as triangles) as
+/// the surface engine takes it. `None` when it is no surface.
+pub fn engine_tin(document: &document::Document, handle: document::Handle) -> Option<ocs_tin::Tin> {
+    let Some(document::EntityType::Extended(x)) = document.get_entity(handle) else { return None };
+    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    Some(engine_tin_of(&surface_tin(data)?))
+}
+
+/// A surface's triangulation as the surface engine takes it.
+pub fn engine_tin_of(tin: &TinSurface) -> ocs_tin::Tin {
+    ocs_tin::Tin {
+        vertices: tin.vertices.iter().map(|v| engine_point(v.position)).collect(),
+        triangles: tin.triangles.iter().map(|t| t.vertices.map(|v| v as usize)).collect(),
+        drawn: tin.triangles.iter().map(|t| t.is_visible()).collect(),
+    }
+}
+
+/// The drawn triangles of surface `handle` with a plan area, as the
+/// engine's overlays take a source. Refused when it is no surface or has
+/// no such triangle.
+pub fn engine_source(document: &document::Document, handle: document::Handle) -> Result<Vec<[ocs_tin::Vector3; 3]>, String> {
+    let tin = engine_tin(document, handle).ok_or("a source is not a surface")?;
+    ocs_tin::overlay::surface_triangles(tin.drawn_triangles()).map_err(|e| e.0)
+}
+
 /// The grids read from the files beside their drawings, by record.
 fn file_grids() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>> {
     static GRIDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>>> = std::sync::OnceLock::new();
@@ -489,7 +531,7 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
     draw(out, SURFACE_TRIANGLES, 1, &|surface| Arc::new(tin_edges(surface)));
     draw(out, SURFACE_BOUNDARY, 2, &|surface| {
         Arc::new(chains(
-            surface
+            engine_tin_of(surface)
                 .boundary()
                 .into_iter()
                 .map(|run| run.into_iter().map(|p| [p.x, p.y, p.z]).collect()),
@@ -501,7 +543,7 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
         let is_major = move |z: f64| is_major_contour(z, major);
         let contours = move |surface: &TinSurface, want_major: bool| {
             chains(
-                surface
+                engine_tin_of(surface)
                     .contours(minor)
                     .into_iter()
                     .filter(|(z, _)| is_major(*z) == want_major)
@@ -1646,12 +1688,12 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
                 rows.push(row("Fill Factor", "ext_civil_fill_factor", format!("{fill_factor:.3}")));
                 if let Some(surface) = surface_tin(data) {
                     // Adjusted by the factors.
-                    let (cut, fill) = cut_fill(surface.visible_triangles());
-                    let (cut, fill) = (cut * cut_factor, fill * fill_factor);
+                    let report = ocs_tin::volume::volume_report(surface.visible_triangles().map(|t| t.map(engine_point)));
+                    let (cut, fill) = (report.cut * cut_factor, report.fill * fill_factor);
                     rows.push(row("Cut volume", "ext_civil_cut_volume", format!("{cut:.3}")));
                     rows.push(row("Fill volume", "ext_civil_fill_volume", format!("{fill:.3}")));
                     rows.push(row("Net volume", "ext_civil_net_volume", format!("{:.3}", fill - cut)));
-                    let (cut_area, fill_area, total_area) = cut_fill_areas(surface.visible_triangles());
+                    let (cut_area, fill_area, total_area) = (report.cut_area, report.fill_area, report.area);
                     rows.push(row("Cut area", "ext_civil_cut_area", format!("{cut_area:.3}")));
                     rows.push(row("Fill area", "ext_civil_fill_area", format!("{fill_area:.3}")));
                     rows.push(row("Total area", "ext_civil_total_area", format!("{total_area:.3}")));
@@ -1670,59 +1712,6 @@ fn other_properties(data: &ArchEntityData, _handle: u64, document: &document::Do
         return Vec::new();
     }
     vec![crate::entities::object::PropSection { title: crate::t!("Class").into_owned(), props: rows }]
-}
-
-/// Cut and fill volumes (both positive) of a volume surface, whose
-/// elevations are the comparison surface minus the base: a triangle whose
-/// depths change sign is split along its zero line, so both are exact.
-fn cut_fill(triangles: impl Iterator<Item = [document::types::Vector3; 3]>) -> (f64, f64) {
-    let (mut cut, mut fill) = (0.0, 0.0);
-    for [p, q, r] in triangles {
-        let area = ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() / 2.0;
-        let d = [p.z, q.z, r.z];
-        let total = area * (d[0] + d[1] + d[2]) / 3.0;
-        // The signed volume of the corner the zero line cuts off at `i`.
-        let corner = |i: usize| {
-            let (a, b, c) = (d[i], d[(i + 1) % 3], d[(i + 2) % 3]);
-            area * a.powi(3) / (3.0 * (a - b) * (a - c))
-        };
-        let above = match d.iter().filter(|z| **z > 0.0).count() {
-            0 => 0.0,
-            1 => corner(d.iter().position(|z| *z > 0.0).unwrap_or(0)),
-            2 => total - corner(d.iter().position(|z| *z <= 0.0).unwrap_or(0)),
-            _ => total,
-        };
-        fill += above;
-        cut += above - total;
-    }
-    (cut, fill)
-}
-
-/// The plan areas of a volume surface where the comparison is below the
-/// base (cut), above it (fill), and in all (#4117). The depth is linear in
-/// each triangle, so the zero line splits off a corner of area
-/// `area · a² / ((a − b)(a − c))` at the vertex alone on its side.
-fn cut_fill_areas(triangles: impl Iterator<Item = [document::types::Vector3; 3]>) -> (f64, f64, f64) {
-    let (mut cut, mut fill, mut total) = (0.0, 0.0, 0.0);
-    for [p, q, r] in triangles {
-        let area = ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() / 2.0;
-        total += area;
-        let positive = |d: [f64; 3]| {
-            let corner = |i: usize| {
-                let (a, b, c) = (d[i], d[(i + 1) % 3], d[(i + 2) % 3]);
-                area * a * a / ((a - b) * (a - c))
-            };
-            match d.iter().filter(|z| **z > 0.0).count() {
-                0 => 0.0,
-                1 => corner(d.iter().position(|z| *z > 0.0).unwrap_or(0)),
-                2 => area - corner(d.iter().position(|z| *z <= 0.0).unwrap_or(0)),
-                _ => area,
-            }
-        };
-        fill += positive([p.z, q.z, r.z]);
-        cut += positive([-p.z, -q.z, -r.z]);
-    }
-    (cut, fill, total)
 }
 
 fn surface_name_of(document: &document::Document, h: u64) -> String {
@@ -3411,36 +3400,6 @@ mod tests {
 }
 
 #[cfg(test)]
-mod cut_fill_tests {
-    use document::types::Vector3;
-
-    /// The unit square as two triangles, at depth `f(x, y)`.
-    fn square(f: fn(f64, f64) -> f64) -> Vec<[Vector3; 3]> {
-        let v = |x: f64, y: f64| Vector3::new(x, y, f(x, y));
-        vec![[v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0)], [v(0.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)]]
-    }
-
-    #[test]
-    fn crossing_planes_split_at_the_zero_line() {
-        let close = |(cut, fill): (f64, f64), want: (f64, f64)| (cut - want.0).abs() < 1e-12 && (fill - want.1).abs() < 1e-12;
-        assert!(close(super::cut_fill(square(|_, _| 2.0).into_iter()), (0.0, 2.0)));
-        assert!(close(super::cut_fill(square(|x, _| -x).into_iter()), (0.5, 0.0)));
-        assert!(close(super::cut_fill(square(|x, _| x - 0.5).into_iter()), (0.125, 0.125)));
-        assert!(close(super::cut_fill(square(|x, y| x + y - 1.0).into_iter()), (1.0 / 6.0, 1.0 / 6.0)));
-    }
-
-    #[test]
-    fn crossing_planes_split_the_plan_area_at_the_zero_line() {
-        let close = |(cut, fill, total): (f64, f64, f64), want: (f64, f64)| {
-            (cut - want.0).abs() < 1e-12 && (fill - want.1).abs() < 1e-12 && (total - 1.0).abs() < 1e-12
-        };
-        assert!(close(super::cut_fill_areas(square(|_, _| 2.0).into_iter()), (0.0, 1.0)));
-        assert!(close(super::cut_fill_areas(square(|x, _| x - 0.5).into_iter()), (0.5, 0.5)));
-        assert!(close(super::cut_fill_areas(square(|x, y| x + y - 0.5).into_iter()), (0.125, 0.875)));
-    }
-}
-
-#[cfg(test)]
 mod tin_edges_tests {
     use document::classes::civil::{TinSurface, TinTriangle, TinVertex};
     use document::types::Vector3;
@@ -3524,5 +3483,113 @@ mod tin_edges_tests {
         surface.triangles[0].flags = 0x1;
         surface.triangles[1].flags = 0x4;
         assert!(super::tin_edges(&surface).is_empty());
+    }
+}
+
+/// The surface engine the drawing codec builds surface records with:
+/// `ocs_tin`, set once with [`use_surface_engine`].
+struct SurfaceEngine;
+
+static SURFACE_ENGINE: SurfaceEngine = SurfaceEngine;
+
+/// Sets `ocs_tin` as the codec's surface engine (once; later calls do
+/// nothing).
+pub fn use_surface_engine() {
+    c3d::set_surface_engine(&SURFACE_ENGINE);
+}
+
+fn engine_kind(kind: c3d::TinBoundaryType) -> ocs_tin::BoundaryKind {
+    match kind {
+        c3d::TinBoundaryType::Outer => ocs_tin::BoundaryKind::Outer,
+        c3d::TinBoundaryType::Hide => ocs_tin::BoundaryKind::Hide,
+        c3d::TinBoundaryType::Show => ocs_tin::BoundaryKind::Show,
+        c3d::TinBoundaryType::DataClip => ocs_tin::BoundaryKind::DataClip,
+    }
+}
+
+fn engine_definition(definition: &c3d::TinDefinition) -> ocs_tin::definition::TinDefinition {
+    use ocs_tin::definition::{TinBreaklineType as B, TinLines, TinOperation as O};
+    let v2 = |p: document::types::Vector2| ocs_tin::Vector2::new(p.x, p.y);
+    let points = |p: &[document::types::Vector3]| p.iter().map(|p| engine_point(*p)).collect::<Vec<_>>();
+    let lines = |l: &c3d::TinLines| TinLines {
+        polylines: l.polylines.iter().map(|p| points(p)).collect(),
+        mid_ordinate: l.mid_ordinate,
+        maximum_distance: l.maximum_distance,
+        weeding_distance: l.weeding_distance,
+        weeding_angle: l.weeding_angle,
+    };
+    let operation = match &definition.operation {
+        c3d::TinOperation::AddPoints(p) => O::AddPoints(points(p)),
+        c3d::TinOperation::Breaklines(kind, l) => O::Breaklines(
+            match kind {
+                c3d::TinBreaklineType::Standard => B::Standard,
+                c3d::TinBreaklineType::Proximity => B::Proximity,
+                c3d::TinBreaklineType::NonDestructive => B::NonDestructive,
+            },
+            lines(l),
+        ),
+        c3d::TinOperation::Contours(l) => O::Contours(lines(l)),
+        c3d::TinOperation::Boundary { boundary_type, non_destructive, lines: l } => O::Boundary { boundary_type: engine_kind(*boundary_type), non_destructive: *non_destructive, lines: lines(l) },
+        c3d::TinOperation::AddVertex(p) => O::AddVertex(engine_point(*p)),
+        c3d::TinOperation::DeleteVertex(p) => O::DeleteVertex(v2(*p)),
+        c3d::TinOperation::MoveVertex { from, to } => O::MoveVertex { from: v2(*from), to: v2(*to) },
+        c3d::TinOperation::VertexElevation(p) => O::VertexElevation(engine_point(*p)),
+        c3d::TinOperation::SwapEdge(p) => O::SwapEdge(v2(*p)),
+        c3d::TinOperation::AddLine(a, b) => O::AddLine(v2(*a), v2(*b)),
+        c3d::TinOperation::DeleteLine(p) => O::DeleteLine(v2(*p)),
+        c3d::TinOperation::Raise(d) => O::Raise(*d),
+        c3d::TinOperation::PasteSurface => O::PasteSurface,
+        c3d::TinOperation::DrawingObjects { object_type, maintain_edges, points: p } => O::DrawingObjects { object_type: *object_type, maintain_edges: *maintain_edges, points: points(p) },
+        _ => O::Other,
+    };
+    ocs_tin::definition::TinDefinition { operation }
+}
+
+fn engine_triangles(t: &[[document::types::Vector3; 3]]) -> Vec<[ocs_tin::Vector3; 3]> {
+    t.iter().map(|t| t.map(engine_point)).collect()
+}
+
+fn drawing_overlay((vertices, triangles, hidden): (Vec<ocs_tin::Vector3>, Vec<[usize; 3]>, Vec<bool>)) -> c3d::Overlay {
+    (vertices.into_iter().map(drawing_point).collect(), triangles, hidden)
+}
+
+impl c3d::SurfaceEngine for SurfaceEngine {
+    fn build(&self, definitions: &[c3d::TinDefinition], crossing: c3d::TinCrossingElevation, pasted: &[Vec<Vec<[document::types::Vector3; 3]>>], unit: f64) -> Option<(c3d::Triangulation, Vec<bool>)> {
+        use ocs_tin::definition::TinCrossingElevation as C;
+        let definitions: Vec<_> = definitions.iter().map(engine_definition).collect();
+        let crossing = match crossing {
+            c3d::TinCrossingElevation::UseNone => C::UseNone,
+            c3d::TinCrossingElevation::UseFirst => C::UseFirst,
+            c3d::TinCrossingElevation::UseLast => C::UseLast,
+            c3d::TinCrossingElevation::UseAverage => C::UseAverage,
+        };
+        let pasted: Vec<Vec<_>> = pasted.iter().map(|p| p.iter().map(|s| engine_triangles(s)).collect()).collect();
+        let (tin, hidden) = ocs_tin::build::build_pasting(&definitions, crossing, &pasted, unit)?;
+        Some((c3d::Triangulation { vertices: tin.vertices.into_iter().map(drawing_point).collect(), triangles: tin.triangles }, hidden))
+    }
+
+    fn overlay(&self, sources: &[Vec<[document::types::Vector3; 3]>], keep: c3d::MergeKeep, unit: f64) -> Result<c3d::Overlay, String> {
+        let keep = match keep {
+            c3d::MergeKeep::Minimum => ocs_tin::MergeKeep::Minimum,
+            c3d::MergeKeep::Maximum => ocs_tin::MergeKeep::Maximum,
+            c3d::MergeKeep::Last => ocs_tin::MergeKeep::Last,
+        };
+        let sources: Vec<_> = sources.iter().map(|s| engine_triangles(s)).collect();
+        ocs_tin::overlay::overlay(&sources, keep, unit).map(drawing_overlay).map_err(|e| e.0)
+    }
+
+    fn volume_overlay(&self, base: &[[document::types::Vector3; 3]], comparison: &[[document::types::Vector3; 3]], unit: f64, boundaries: &[(c3d::TinBoundaryType, Vec<Vec<document::types::Vector3>>)]) -> Result<c3d::Overlay, String> {
+        let boundaries: Vec<_> = boundaries.iter().map(|(k, rings)| (engine_kind(*k), rings.iter().map(|r| r.iter().map(|p| engine_point(*p)).collect()).collect())).collect();
+        ocs_tin::overlay::volume_overlay(&engine_triangles(base), &engine_triangles(comparison), unit, &boundaries).map(drawing_overlay).map_err(|e| e.0)
+    }
+
+    fn grid_volume(&self, base: Vec<[document::types::Vector3; 3]>, comparison: Vec<[document::types::Vector3; 3]>, spacing: document::types::Vector2, orientation: f64) -> Result<c3d::GridNodes, String> {
+        let g = ocs_tin::volume::grid_volume(engine_triangles(&base), engine_triangles(&comparison), ocs_tin::Vector2::new(spacing.x, spacing.y), orientation).map_err(|e| e.0)?;
+        Ok(c3d::GridNodes {
+            first_column: g.first_column,
+            first_row: g.first_row,
+            rows: g.rows,
+            columns: g.columns.into_iter().map(|(first_row, nodes)| c3d::GridColumn { first_row, nodes }).collect(),
+        })
     }
 }

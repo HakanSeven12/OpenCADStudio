@@ -4031,6 +4031,22 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_surface,
 });
 
+fn start_water_drop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::modules::civil::water_drop::WaterDropCommand::new(&app.tabs[i].scene.session.document);
+    if !c.has_surfaces() {
+        app.command_line.push_error(&crate::tr!("water-drop", "no-surfaces"));
+        return Some(Task::none());
+    }
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd == "WATERDROP",
+    start: start_water_drop,
+});
+
 fn start_point_alignment(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_alignment::Kind::of(cmd).unwrap();

@@ -24,6 +24,8 @@ pub mod parcel_layout;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod water_drop;
+pub mod surface_tools;
 pub mod conform;
 pub mod conform_drainage;
 pub mod conform_string;
@@ -509,6 +511,10 @@ impl CadModule for CivilModule {
                                 ("CORRIDOREXTRACTSURFACES", "Create Surface from Corridor", icon!("surfaces/corridor")),
                                 ("CREATECROPSURFACE", "Create Cropped Surface", icon!("surfaces/cropped")),
                                 ("SURFACEINTERSECT", "Surface Intersection", icon!("surfaces/intersect")),
+                                ("WATERDROP", "Water Drop", icon!("surfaces/waterdrop")),
+                                ("SURFACEWATERSHEDS", "Watersheds", icon!("surfaces/watersheds")),
+                                ("SURFACESMOOTH", "Smooth Surface", icon!("surfaces/smooth")),
+                                ("SURFACESIMPLIFY", "Simplify Surface", icon!("surfaces/simplify")),
                             ],
                             // The face opens the list and keeps its own icon.
                             default: "",

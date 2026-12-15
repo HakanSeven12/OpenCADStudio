@@ -11714,6 +11714,10 @@ civil-cmd =
     .minimum-length = Minimum length
     .minimum-length-prompt = Shortest string to keep (drawing units)
     .surface-intersection = Surface Intersection
+    .water-drop-tool = Water Drop
+    .smooth-surface-tool = Smooth Surface
+    .simplify-surface-tool = Simplify Surface
+    .watersheds-tool = Watersheds
     .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
     .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
     .negative-minimum-length = The minimum length cannot be negative.
@@ -12841,6 +12845,24 @@ bscale =
     .nonzero = 數值不得為零。
     .number = 需要輸入數字或選項關鍵字。
     .changed = 已變更 { $count } 個圖塊參考
+
+surface-tools =
+    .pick = Pick a point on the surface:
+    .passes = Number of smoothing passes <3>:
+    .tolerance = Largest height difference to keep <0.1>:
+    .off-surface = That point is not on a surface.
+    .no-surfaces = The drawing has no surfaces.
+    .no-watersheds = The surface has no watersheds to draw.
+    .bad-value = Enter a positive number.
+    .smoothed = smoothed
+    .simplified = simplified
+    .added = Added surface "{ $name }".
+
+water-drop =
+    .start = Specify the point to drop water at:
+    .no-run = WATERDROP: water does not run down from that point.
+    .off-surface = WATERDROP: that point is not on a surface.
+    .no-surfaces = WATERDROP: the drawing has no surfaces.
 
 quick-profile =
     .title = 快速縱斷面

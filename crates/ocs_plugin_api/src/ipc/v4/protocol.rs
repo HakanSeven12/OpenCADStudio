@@ -358,6 +358,10 @@ mod tests {
                 style: None,
                 label_style: Some(document::Handle::new(0x2E)),
             },
+            TableOperation::CivilProfileViewStyleSet {
+                view: document::Handle::new(0x2F),
+                style: document::Handle::new(0x30),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

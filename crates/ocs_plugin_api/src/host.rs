@@ -456,6 +456,13 @@ pub enum TableOperation {
         reals: Vec<(i16, f64)>,
         ints: Vec<(i16, i16)>,
     },
+    /// Give the civil profile view `view` the profile view style `style` (an
+    /// `AECC_PROFILE_VIEW_STYLE` object), as the style picker does: the
+    /// view's automatic range re-pads to the new style's grid and its title
+    /// and vertical scale follow the style. Refused for a view or style the
+    /// writer cannot rewrite exactly (a hand-set range, a style whose title
+    /// or axis titles differ). One undo step; returns `view` (API v68).
+    CivilProfileViewStyleSet { view: Handle, style: Handle },
 }
 
 /// Write a layout's PLOTSETTINGS groups, as `TableOperation::LayoutSetPlotSettings`

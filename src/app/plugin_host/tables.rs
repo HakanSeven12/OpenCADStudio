@@ -264,6 +264,9 @@ impl<'a> HostSession<'a> {
                 style,
                 label_style,
             } => self.civil_point_styles_set(object, style, label_style),
+            TableOperation::CivilProfileViewStyleSet { view, style } => {
+                self.civil_profile_view_style_set(view, style)
+            }
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -1046,6 +1049,25 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].scene.bump_geometry();
         self.publish_document_view();
         Ok(object)
+    }
+
+    /// `TableOperation::CivilProfileViewStyleSet`: a profile view's style,
+    /// in one undo step. The codec checks the view and the style before it
+    /// writes anything.
+    fn civil_profile_view_style_set(&mut self, view: Handle, style: Handle) -> Result<Handle, String> {
+        let own_scope = !self.undo_group_open();
+        self.push_undo("Profile view style");
+        let doc = &mut self.app.tabs[self.tab].scene.session.document;
+        if let Err(error) = document::classes::civil::set_profile_view_style(doc, view, style) {
+            if own_scope {
+                self.app.discard_last_undo_entry(self.tab);
+            }
+            return Err(error.to_string());
+        }
+        self.app.tabs[self.tab].dirty = true;
+        self.app.tabs[self.tab].scene.bump_geometry();
+        self.publish_document_view();
+        Ok(view)
     }
 
     /// `TableOperation::LayerViewportColor`: what VPLAYER COLOR writes, for

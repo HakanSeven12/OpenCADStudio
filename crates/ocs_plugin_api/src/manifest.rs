@@ -413,7 +413,10 @@
 /// media names (`HostApi::plot_media_names`, `PluginRequest::PlotMediaNames`).
 /// A plugin that asks declares v67.
 ///
-pub const API_VERSION: u32 = 67;
+/// v68 appends `TableOperation::CivilProfileViewStyleSet` (a civil profile
+/// view's style). A v67 host cannot decode it, so a plugin that sends it
+/// declares v68.
+pub const API_VERSION: u32 = 68;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

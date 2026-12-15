@@ -1703,14 +1703,9 @@ pub fn resolve_inline_color(c: &InlineColor, layer: Option<&InlineColor>) -> Opt
         InlineColor::ByLayer => layer
             .filter(|l| **l != InlineColor::ByLayer)
             .and_then(|l| resolve_inline_color(l, None)),
-        InlineColor::Aci(idx) => aci_to_rgb(*idx).map(|(r, g, b)| {
-            let rgb = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0];
-            if *idx == 7 {
-                rgb
-            } else {
-                crate::display::tess_util::authored_rgb(rgb)
-            }
-        }),
+        InlineColor::Aci(idx) => {
+            aci_to_rgb(*idx).map(|_| crate::display::screen_palette::screen_rgb(*idx))
+        }
         InlineColor::True(rgb) => Some(crate::display::tess_util::authored_rgb(*rgb)),
     }
 }

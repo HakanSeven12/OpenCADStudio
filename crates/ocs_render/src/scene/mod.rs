@@ -81,6 +81,8 @@ mod dwg_edit_after_open_tests;
 #[cfg(test)]
 mod inline_bylayer_text_tests;
 #[cfg(test)]
+mod screen_palette_tests;
+#[cfg(test)]
 mod layer_visibility_block_cache_tests;
 #[cfg(test)]
 mod layer_visibility_block_editor_tests;
@@ -10214,7 +10216,10 @@ impl Scene {
                     } else {
                         common.color
                     };
-                    let object_color = color.rgb().map_or([255; 3], |(r, g, b)| [r, g, b]);
+                    let object_color = color.rgb().map_or([255; 3], |_| {
+                        let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&color);
+                        [r, g, b].map(|c| (c * 255.0).round() as u8)
+                    });
                     clouds.extend(point_cloud::placed(
                         &self.session.document,
                         data,
@@ -10297,14 +10302,18 @@ impl Scene {
             } else {
                 common.color
             };
-            let (r, g, b) = color.rgb().unwrap_or((255, 255, 255));
+            let [r, g, b, _] = if color.rgb().is_some() {
+                crate::display::tess_util::aci_to_rgba(&color)
+            } else {
+                [1.0; 4]
+            };
             wires.push(WireModel::solid_f64(
                 common.handle.value().to_string(),
                 crate::entities::extended::point_cloud_2d_style_lines(data),
                 [
-                    f32::from(r) / 255.0,
-                    f32::from(g) / 255.0,
-                    f32::from(b) / 255.0,
+                    r,
+                    g,
+                    b,
                     1.0,
                 ],
                 false,

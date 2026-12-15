@@ -332,7 +332,7 @@ pub fn explicit_mtext_background(entity: &EntityType) -> Option<[f32; 4]> {
     }
     text.background_color
         .rgb()
-        .map(|(r, g, b)| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0])
+        .map(|_| crate::display::tess_util::aci_to_rgba(&text.background_color))
 }
 
 pub fn text_contrast_background(entity: &EntityType, canvas: [f32; 4]) -> [f32; 4] {

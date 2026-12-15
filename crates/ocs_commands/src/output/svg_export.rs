@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use crate::output::pdf_export::adapt_to_paper;
+use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::scene::WireModel;
@@ -559,7 +559,7 @@ fn emit_wire(
         }
     }
     if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-        [r, g, b] = adapt_to_paper([r, g, b]);
+        [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
     }
     [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
@@ -678,7 +678,7 @@ fn emit_wire_fills(
             }
         }
         if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-            [r, g, b] = adapt_to_paper([r, g, b]);
+            [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, options);
     }
@@ -764,7 +764,7 @@ fn emit_hatch(
         && hatch.aci != 0
         && !(hatch.aci == 7 && matches!(hatch.pattern, HatchPattern::Solid))
     {
-        [r, g, b] = adapt_to_paper([r, g, b]);
+        [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
     [r, g, b] = plotted_color([r, g, b], a, screening, options);
     let (wox, woy) = (hatch.world_origin[0], hatch.world_origin[1]);
@@ -1037,7 +1037,7 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
         let rgb = ctb_color.unwrap_or_else(|| {
             let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
             if wire.aci != 0 || raw == [1.0; 3] {
-                adapt_to_paper(raw)
+                index_to_paper(wire.aci, raw)
             } else {
                 raw
             }
@@ -1181,7 +1181,7 @@ fn emit_searchable_text(
         let rgb = ctb_color.unwrap_or_else(|| {
             let raw = [run.color[0], run.color[1], run.color[2]];
             if wire.aci != 0 || raw == [1.0; 3] {
-                adapt_to_paper(raw)
+                index_to_paper(wire.aci, raw)
             } else {
                 raw
             }

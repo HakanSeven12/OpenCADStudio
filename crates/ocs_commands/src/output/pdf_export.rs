@@ -2178,7 +2178,7 @@ fn append_pdf_page(
             // `aci == 0` is an explicit true colour and plots as drawn, like the
             // hatch pass (#1621); only a pure white there is an unresolved colour 7.
             if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = adapt_to_paper([r, g, b]);
+                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
@@ -2979,7 +2979,7 @@ fn emit_wire_fills(
                 }
             }
             if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = adapt_to_paper([r, g, b]);
+                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
         }
@@ -3308,7 +3308,7 @@ fn emit_hatch(
         // A gradient's stops are true colours: its white plots white.
         && !matches!(hatch.pattern, HatchPattern::Gradient { .. })
     {
-        [r, g, b] = adapt_to_paper([r, g, b]);
+        [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
     [r, g, b] = plotted_color([r, g, b], a, screening, options);
     // `boundary` holds f32 offsets from the f64 `world_origin`, so resolve the
@@ -3525,6 +3525,12 @@ pub fn adapt_to_paper([r, g, b]: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// [`adapt_to_paper`] for a colour drawn by index `aci`: the sheet takes the
+/// index's own RGB, not the colour the screen draws it in.
+pub fn index_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
+    adapt_to_paper(crate::display::screen_palette::plot_rgb(aci, rgb))
+}
+
 /// Invisible searchable text layer for laid-out runs (`Tr 3`).
 ///
 /// Each `SearchableTextRun` carries the visible string plus its final
@@ -3633,7 +3639,7 @@ fn emit_searchable_text(
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [run.color[0], run.color[1], run.color[2]];
                 if wire.aci != 0 || raw == [1.0; 3] {
-                    adapt_to_paper(raw)
+                    index_to_paper(wire.aci, raw)
                 } else {
                     raw
                 }
@@ -4010,7 +4016,7 @@ fn emit_text(
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
                 if wire.aci != 0 || raw == [1.0; 3] {
-                    adapt_to_paper(raw)
+                    index_to_paper(wire.aci, raw)
                 } else {
                     raw
                 }

@@ -331,4 +331,44 @@ mod typed_unit_tests {
             InputKind::SingleToken
         ));
     }
+
+    #[test]
+    fn the_jog_angle_shows_and_keeps_degrees() {
+        let prompt = value_prompt("DIMJOGANG");
+        assert!(prompt.ends_with("<45.00>:"), "{prompt}");
+        let mut command = asking("DIMJOGANG");
+        // Radians are out of the range of degrees.
+        let Some(CmdResult::ReportError(refusal)) = command.on_text_input("0.7854") else {
+            panic!("refused");
+        };
+        assert!(refusal.contains("invalid value"), "{refusal}");
+        let _ = command.on_enter();
+        let CmdResult::Dispatch(line) = command.on_enter() else {
+            panic!("the overrides go to DIMOVERRIDE_APPLY");
+        };
+        assert_eq!(line, "DIMOVERRIDE_APPLY DIMJOGANG=45");
+        assert_eq!(
+            parse_spec("DIMJOGANG=45"),
+            Ok(vec![(
+                ov::DIMJOGANG,
+                XDataValue::Real(std::f64::consts::FRAC_PI_4)
+            )])
+        );
+    }
+
+    #[test]
+    fn only_a_refused_size_or_factor_asks_for_a_distance() {
+        let refusal = |variable: &str| match asking(variable).on_text_input("abc") {
+            Some(CmdResult::ReportError(message)) => message,
+            _ => panic!("{variable} takes no text"),
+        };
+        for variable in ["DIMASZ", "DIMLFAC"] {
+            let message = refusal(variable);
+            assert!(message.contains("numeric distance"), "{message}");
+        }
+        for variable in ["DIMJOGANG", "DIMTAD"] {
+            let message = refusal(variable);
+            assert!(message.contains("invalid value"), "{message}");
+        }
+    }
 }

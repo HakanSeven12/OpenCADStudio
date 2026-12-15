@@ -136,3 +136,23 @@ fn a_dimension_size_that_shows_like_the_style_value_is_still_set() {
     let _ = output_of(&mut app, "SETVAR DIMASZ 0.18004");
     assert_eq!(dim_overrides(&app, i), []);
 }
+
+#[test]
+fn the_jog_angle_is_in_degrees() {
+    use crate::entities::dim_override::DIMJOGANG;
+    use document::xdata::XDataValue;
+    let (mut app, i) = architectural();
+    current_dim_style(&mut app, i).dimjogang = 45f64.to_radians();
+    let prompt = output_of(&mut app, "SETVAR DIMJOGANG");
+    assert!(prompt.contains("DIMJOGANG <45.0000>:"), "{prompt}");
+    let _ = output_of(&mut app, "DIMJOGANG 30");
+    // The style and its overrides hold radians.
+    assert_eq!(
+        dim_overrides(&app, i),
+        [(DIMJOGANG, XDataValue::Real(30f64.to_radians()))]
+    );
+    let prompt = output_of(&mut app, "DIMJOGANG");
+    assert!(prompt.contains("DIMJOGANG <30.0000>:"), "{prompt}");
+    let _ = output_of(&mut app, "DIMJOGANG 45");
+    assert_eq!(dim_overrides(&app, i), []);
+}

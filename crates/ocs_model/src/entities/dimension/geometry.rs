@@ -594,6 +594,28 @@ pub fn dimension_geometry(
                         add_segment(&mut g.ext_lines, start, end);
                     }
                 }
+                // Text above or below the leader (DIMTAD) stands beside its
+                // last leg past the end: the leg carries on under the text to
+                // its far edge. Text centred on the leader leaves it at the end.
+                if params.text_lifted {
+                    let (x_axis, y_axis) = d.local_axes();
+                    let axis = if d.is_ordinate_type_x { y_axis } else { x_axis };
+                    let delta = d.leader_endpoint - d.feature_location;
+                    let along = if delta.dot(&axis) < 0.0 { -axis } else { axis };
+                    let along = normalized_or(
+                        Vec3::new(along.x as f32, along.y as f32, along.z as f32),
+                        Vec3::X,
+                    );
+                    let end = lv(d.leader_endpoint);
+                    let half_text = params
+                        .text_break
+                        .map(|text| text.half_width)
+                        .unwrap_or(params.text_width * 0.5);
+                    let reach = (params.text_position - end).dot(along) + half_text;
+                    if reach > 1e-6 {
+                        add_segment(&mut g.ext_lines, end, end + along * reach);
+                    }
+                }
             }
         }
         Dimension::Arc(d) => {

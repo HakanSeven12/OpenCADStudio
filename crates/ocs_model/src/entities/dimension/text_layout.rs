@@ -1685,7 +1685,18 @@ pub fn dimension_text_pos_f64(
             } else {
                 1.0
             };
-            let perpendicular_sign = if delta.dot(&perpendicular) < 0.0 {
+            // DIMTAD stands the text on the side its letters stand on,
+            // whichever way the leader jogs: work it out in the dimension's
+            // plane, where the text rotation is measured.
+            let rotation = dimension_text_rotation(dim, style);
+            let up = (-rotation.sin(), rotation.cos());
+            let ucs_x = -base.horizontal_direction;
+            let side = if d.is_ordinate_type_x {
+                (ucs_x.cos(), ucs_x.sin())
+            } else {
+                (-ucs_x.sin(), ucs_x.cos())
+            };
+            let perpendicular_sign = if up.0 * side.0 + up.1 * side.1 < 0.0 {
                 -1.0
             } else {
                 1.0

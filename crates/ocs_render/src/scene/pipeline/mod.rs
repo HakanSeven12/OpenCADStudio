@@ -3170,12 +3170,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     }
 
     /// The share of the draw order this viewport keeps: 1 everywhere but in
-    /// the 3-D wireframe ([`WIREFRAME_3D_DRAW_ORDER_SHARE`]).
-    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, share: f32) {
+    /// the 3-D wireframe ([`WIREFRAME_3D_DRAW_ORDER_SHARE`]); then 1 where
+    /// the order alone sets the depth of the 2D (the 2-D wireframe: what is
+    /// drawn later lies over what is drawn before it, whatever their heights).
+    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, [share, order_only]: [f32; 2]) {
         queue.write_buffer(
             &self.draw_order_buffer,
             0,
-            bytemuck::cast_slice(&[share, 0.0, 0.0, 0.0]),
+            bytemuck::cast_slice(&[share, order_only, 0.0, 0.0]),
         );
     }
 

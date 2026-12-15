@@ -253,8 +253,10 @@ pub struct ViewportData {
     pub(in crate::scene) show_2d_solid_fills: bool,
     /// How much of the entity draw order the viewport keeps: all of it, or
     /// in the 3-D wireframe only enough to settle objects in one plane
-    /// ([`crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE`]).
-    pub(in crate::scene) draw_order_share: f32,
+    /// ([`crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE`]); then 1
+    /// in the 2-D wireframe, where the order alone decides what is on top,
+    /// 0 elsewhere (see [`crate::scene::pipeline::Pipeline::set_draw_order_share`]).
+    pub(in crate::scene) draw_order_share: [f32; 2],
     /// Whether the active render mode wants 3D mesh fills uploaded. Off
     /// in `Wireframe2D` / `Wireframe3D`; on for every shaded variant. Set
     /// at the same point `view_wireframe` is computed so the two stay in
@@ -2635,7 +2637,7 @@ fn render_signature(
     vp.fill_mode.hash(&mut h);
     vp.view_wireframe.hash(&mut h);
     vp.show_2d_solid_fills.hash(&mut h);
-    vp.draw_order_share.to_bits().hash(&mut h);
+    vp.draw_order_share.map(f32::to_bits).hash(&mut h);
     vp.mesh_fill.hash(&mut h);
     vp.show_3d_edges.hash(&mut h);
     vp.display_silhouette.hash(&mut h);
@@ -7127,12 +7129,12 @@ impl Scene {
             fill_mode: self.session.document.header.fill_mode,
             view_wireframe,
             show_2d_solid_fills: flags.show_2d_solid_fills,
-            draw_order_share: if inst.render_mode
-                == document::entities::ViewportRenderMode::Wireframe3D
-            {
-                crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE
-            } else {
-                1.0
+            draw_order_share: match inst.render_mode {
+                document::entities::ViewportRenderMode::Wireframe3D => {
+                    [crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE, 0.0]
+                }
+                document::entities::ViewportRenderMode::Wireframe2D => [1.0, 1.0],
+                _ => [1.0, 0.0],
             },
             mesh_fill: flags.mesh_fill,
             show_3d_edges: flags.show_3d_edges,

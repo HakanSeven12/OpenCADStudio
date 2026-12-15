@@ -4146,6 +4146,56 @@ mod v_anchor_tests {
         assert_eq!(lines(40.0, 1000.0), 1);
     }
 
+    /// A TrueType line wraps on its ink, the width it is laid out with: a
+    /// box as wide as the line's ink holds it, though the pen runs past that
+    /// by the first glyph's left bearing and the last glyph's right one.
+    #[test]
+    fn a_truetype_line_as_wide_as_its_ink_stays_on_one_line() {
+        use crate::entities::text_support::{
+            layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+        };
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/fonts/latin.ttf"
+        ))
+        .expect("bundled web font");
+        let (family, _) = crate::text::sysfont::register_font_file("WrapOnInk-Test.ttf", &bytes)
+            .expect("a face");
+        let style = ResolvedTextStyle {
+            font_name: family,
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+            is_backward: false,
+            is_upside_down: false,
+            is_vertical: false,
+        };
+        let layout = |rect_w: f32| {
+            layout_mtext(&MTextRenderOpts {
+                layer_color: None,
+                columns: Default::default(),
+                value: "LINE 2",
+                insertion: [0.0, 0.0, 0.0],
+                height: 10.0,
+                rect_w,
+                rotation: 0.0,
+                style: &style,
+                attach_h_anchor: 0.0,
+                v_anchor: MTextVAnchor::Top,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: false,
+                break_long_words: false,
+            })
+        };
+        let free = layout(0.0);
+        assert_eq!(free.line_count, 1);
+        let ink = free.line_widths[0];
+        assert_eq!(layout(ink * 1.0001).line_count, 1, "a box as wide as the ink {ink}");
+        assert_eq!(layout(ink * 0.98).line_count, 2, "a box narrower than the ink {ink}");
+    }
+
     /// A word split into runs by a format change wraps as one word: the
     /// title block of #2470 stores "BİLGİLERİ" as "B", a font change, then
     /// "İLGİLERİ", and it was cut between the two.

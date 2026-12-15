@@ -4236,13 +4236,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     match crate::io::crs::document_crs(&app.tabs[i].scene.session.document) {
     Ok(Some(crs)) if !crs.is_geographic() => {
-        use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
+        use crate::modules::civil::point_geodetic::{Formats, GeodeticDirectCommand, LocalGrid};
         // A transformation the drawing settings switch off leaves
         // the drawing coordinates as grid coordinates.
         let document = &app.tabs[i].scene.session.document;
         let applied = document::classes::civil::transformation_applied(document) != Some(false);
         let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
-        let c = GeodeticDirectCommand::new(crs, transform);
+        let c = GeodeticDirectCommand::new(crs, transform, Formats::of(document));
         app.command_line.push_info(&c.prompt());
         app.tabs[i].active_cmd = Some(Box::new(c));
     }

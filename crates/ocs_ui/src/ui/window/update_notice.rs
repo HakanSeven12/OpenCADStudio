@@ -12,12 +12,6 @@ fn primary_style(theme: &Theme) -> iced::widget::text::Style {
     }
 }
 
-fn danger_style(theme: &Theme) -> iced::widget::text::Style {
-    iced::widget::text::Style {
-        color: Some(theme.palette().danger.base.color),
-    }
-}
-
 /// Renders one of the two "Installed" / "Latest" cards. The `highlight`
 /// flag tints the border + label with the accent colour, making the new
 /// version the visual anchor of the row.
@@ -25,7 +19,6 @@ fn version_card<'a>(
     label: Cow<'static, str>,
     value: String,
     highlight: bool,
-    outdated: bool,
     width: iced::Length,
 ) -> Element<'a, Message> {
     container(
@@ -34,8 +27,6 @@ fn version_card<'a>(
                 .size(10)
                 .style(move |theme: &Theme| if highlight {
                     primary_style(theme)
-                } else if outdated {
-                    danger_style(theme)
                 } else {
                     muted_style(theme)
                 }),
@@ -64,8 +55,6 @@ fn version_card<'a>(
             border: Border {
                 color: if highlight {
                     palette.primary.base.color
-                } else if outdated {
-                    palette.danger.base.color
                 } else {
                     palette.background.neutral.color
                 },
@@ -137,36 +126,23 @@ fn strip_inline_md(s: &str) -> String {
     out
 }
 
-/// The update window. With `required` (its text) the update cannot be put
-/// off: the title says so, the installed version is marked out of date and
-/// "Later" gives way to "Quit".
 pub fn view_window<'a>(
     latest: &'a str,
     body: &'a str,
     can_install: bool,
-    required: Option<&'a str>,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let (title, subtitle): (Element<'a, Message>, Element<'a, Message>) = match required {
-        Some(reason) => (
-            text(crate::tr!("view", "update-required-title")).size(20).style(danger_style).into(),
-            text(reason)
-                .size(11)
-                .style(muted_style)
-                .align_x(iced::Center)
-                .width(sizing.width)
-                .into(),
-        ),
-        None => (
-            text(t!("New Release Available")).size(20).style(primary_style).into(),
-            text(t!("A newer Open CAD Studio version is published on GitHub."))
-                .size(11)
-                .style(muted_style)
-                .into(),
-        ),
-    };
     let header = container(
-        column![title, subtitle]
+        column![
+            text(t!("New Release Available"))
+                .size(20)
+                .style(primary_style),
+            text(t!(
+                "A newer Open CAD Studio version is published on GitHub."
+            ))
+            .size(11)
+            .style(muted_style),
+        ]
         .spacing(4)
         .align_x(iced::Center),
     )
@@ -186,15 +162,15 @@ pub fn view_window<'a>(
         t!("Installed"),
         format!("v{}", ocs_base::APP_VERSION),
         false,
-        required.is_some(),
         sizing.width,
     );
-    let latest_card = version_card(t!("Latest"), format!("v{}", latest), true, false, sizing.width);
+    let latest_card = version_card(t!("Latest"), format!("v{}", latest), true, sizing.width);
     let arrow = container(crate::ui::icons::themed_secondary(
         crate::ui::icons::ARROW_LONG_RIGHT,
         20.0,
     ))
     .width(iced::Length::Fixed(32.0))
+    .height(sizing.height)
     .align_x(iced::Center)
     .align_y(iced::Center);
     let info_block = row![installed, arrow, latest_card]
@@ -202,13 +178,10 @@ pub fn view_window<'a>(
         .align_y(iced::Center)
         .width(sizing.width);
 
-    let later_btn = match required {
-        Some(_) => button(text(crate::tr!("view", "update-quit")).size(11))
-            .on_press(Message::Update(UpdateMsg::Quit)),
-        None => button(text(t!("Later")).size(11)).on_press(Message::Update(UpdateMsg::NoticeClose)),
-    }
-    .style(button::secondary)
-    .padding([6, 16]);
+    let later_btn = button(text(t!("Later")).size(11))
+        .on_press(Message::Update(UpdateMsg::NoticeClose))
+        .style(button::secondary)
+        .padding([6, 16]);
 
     let open_btn = button(text(t!("Open Release Page")).size(11))
         .on_press(Message::Update(UpdateMsg::NoticeOpenRelease))

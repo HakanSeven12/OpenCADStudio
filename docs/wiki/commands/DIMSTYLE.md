@@ -49,4 +49,4 @@ The buttons above the list:
 
 Type `?` at a name prompt to list the styles.
 
-In a script, `-DIMSTYLE ["VARIABLES", style, variable, value]` sets one variable of a style. A size takes a unit name (`DIMASZ 2cm`), a factor takes arithmetic (`DIMSCALE =3/2`). DIMJOGANG is in radians: a plain number stays radians.
+In a script, `-DIMSTYLE ["VARIABLES", style, variable, value]` sets one variable of a style. A size takes a unit name (`DIMASZ 2cm`), a factor takes arithmetic (`DIMSCALE =3/2`). DIMJOGANG is in degrees, from 5 to 90; an angle unit name converts (`50g`).

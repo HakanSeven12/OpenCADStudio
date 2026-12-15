@@ -491,7 +491,7 @@ impl RectCommand {
             RectStep::AreaValue => crate::tr!(
                 "hatch-cmd",
                 "rect-area",
-                value = crate::entities::prompt_values::area(defaults::get_rect_area())
+                value = crate::entities::prompt_values::area_value(defaults::get_rect_area())
             ),
             RectStep::AreaBasis(_) => crate::tr!("hatch-cmd", "rect-area-basis"),
             RectStep::AreaDimension {

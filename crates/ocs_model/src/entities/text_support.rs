@@ -1527,6 +1527,8 @@ pub fn wrap_paragraph(
     let ink = |atom: &LayoutAtom| {
         atom_width(atom, entity_h, base_wf, base_font)
             - trailing_letter_gap(atom, entity_h, base_wf, base_font)
+            - side_bearing(atom, entity_h, base_wf, base_font, false)
+            - side_bearing(atom, entity_h, base_wf, base_font, true)
     };
     let full_w = line_max_w(1);
     let atoms: Vec<LayoutAtom> = atoms
@@ -1582,8 +1584,15 @@ pub fn wrap_paragraph(
                     .iter()
                     .any(|a| !matches!(a.kind, AtomKind::Space));
                 // A word fits when its ink does: the letter spacing after its
-                // last glyph may run past the edge.
-                let ink_w = w - trailing_letter_gap(&atom, entity_h, base_wf, base_font);
+                // last glyph may run past the edge, and so may the bearings a
+                // TrueType line drops at its ends (the line is laid out on its
+                // ink, see `side_bearing`).
+                let ink_w = w
+                    - trailing_letter_gap(&atom, entity_h, base_wf, base_font)
+                    - side_bearing(&atom, entity_h, base_wf, base_font, true)
+                    - cur.first().map_or(0.0, |first| {
+                        side_bearing(first, entity_h, base_wf, base_font, false)
+                    });
                 if has_content && cur_w + ink_w > max_w && !after_align_tab {
                     let word = cur.split_off(word_start);
                     while matches!(cur.last().map(|a| &a.kind), Some(AtomKind::Space)) {

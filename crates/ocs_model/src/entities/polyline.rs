@@ -832,17 +832,22 @@ pub fn polyline2d_global_width(pline: &Polyline2D) -> Option<f64> {
     Some(w0)
 }
 
+/// Area and length of the drawn curve (a spline-fit polyline's samples,
+/// bulges along their arcs), measured by the kernel.
+pub fn polyline2d_area_length(pline: &Polyline2D) -> (f64, f64) {
+    let curve = crate::entities::curve::polyline2d_curve(pline);
+    let area = curve
+        .as_ref()
+        .and_then(|curve| curve.curve.chord_closed_area())
+        .unwrap_or(0.0)
+        .abs();
+    let length = curve.as_ref().map_or(0.0, |curve| curve.length());
+    (area, length)
+}
+
 impl PropertyEditable for Polyline2D {
     fn geometry_properties(&self, _text_style_names: &[String]) -> Vec<PropSection> {
-        // Area and length are the drawn curve's (a spline-fit polyline's
-        // samples, bulges along their arcs), measured by the kernel.
-        let curve = crate::entities::curve::polyline2d_curve(self);
-        let area = curve
-            .as_ref()
-            .and_then(|curve| curve.curve.chord_closed_area())
-            .unwrap_or(0.0)
-            .abs();
-        let length = curve.as_ref().map_or(0.0, |curve| curve.length());
+        let (area, length) = polyline2d_area_length(self);
 
         let n = polyline2d_frame_indices(self).len();
         let (vi, index) = polyline2d_focused_vertex(self);

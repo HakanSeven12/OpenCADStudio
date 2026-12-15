@@ -83,6 +83,8 @@ pub const COMMANDS: &[&str] = &[
     "ADDSUPERELEVATION",
     "CREATEPROFILE",
     "CREATESURFACEPROFILE",
+    // The live line where two surfaces cross (#4699).
+    "SURFACEINTERSECT",
     "CREATEOFFSETPROFILE",
     "CREATEPROFILEVIEW",
     "CREATEFEATURELINES",
@@ -235,6 +237,15 @@ fn pipe_families() -> Vec<&'static str> {
     document::classes::civil::network_part_families().into_iter().filter(|f| is_pipe_family(f)).collect()
 }
 
+/// SURFACEINTERSECT's closing options.
+const INTERSECT_OPTIONS: &[Opt] = &[Opt {
+    label: "Minimum length",
+    keyword: "M",
+    key: "min_length",
+    prompt: "Shortest string to keep (drawing units)",
+    kind: OptKind::Number,
+}];
+
 /// The surfaces CREATECORRIDOR offers to build, by the link codes they follow.
 pub const CORRIDOR_SURFACES: [&str; 4] = ["Top", "Datum", "Top and Datum", "None"];
 
@@ -355,6 +366,11 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Points { prompt: "Specify PVI (station,elevation) or press Enter to end:" },
             Step::Value { prompt: "Specify vertical curve length, K value or radius at the inner PVIs (0 for none)", key: "curve", default: 0.0 },
             Step::Accept { prompt: "Press Enter to create the profile or [Curve type/Layout]:", options: PROFILE_OPTIONS },
+        ],
+        "SURFACEINTERSECT" => vec![
+            Step::Objects { prompt: "Select the first surface:", filter: TinSurfaces, slot: 0 },
+            Step::Objects { prompt: "Select the second surface:", filter: TinSurfaces, slot: 1 },
+            Step::Accept { prompt: "Press Enter to create the intersection or [Minimum length]:", options: INTERSECT_OPTIONS },
         ],
         "CREATESURFACEPROFILE" => vec![
             Step::Objects { prompt: "Select an alignment for the surface profile:", filter: Alignments, slot: 0 },
@@ -492,6 +508,7 @@ impl CadModule for CivilModule {
                                 ("CREATEDETACHEDGRADINGSURF", "Create Surface from Grading", icon!("surfaces/grading")),
                                 ("CORRIDOREXTRACTSURFACES", "Create Surface from Corridor", icon!("surfaces/corridor")),
                                 ("CREATECROPSURFACE", "Create Cropped Surface", icon!("surfaces/cropped")),
+                                ("SURFACEINTERSECT", "Surface Intersection", icon!("surfaces/intersect")),
                             ],
                             // The face opens the list and keeps its own icon.
                             default: "",

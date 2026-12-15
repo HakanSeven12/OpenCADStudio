@@ -7,3 +7,6 @@ related: FACETERDEVNORMAL, MESHOPTIONS
 ---
 
 0 leaves the distance to the angle limit alone.
+
+## Notes
+- The value is a length. The prompt shows it in the drawing's units, and a typed value can have unit names (`1mm`).

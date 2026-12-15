@@ -668,3 +668,7 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 270,
     dispatch: |app, cmd, i| app.dispatch_mesh(cmd, i),
 });
+
+#[cfg(test)]
+#[path = "meshing_units_tests.rs"]
+mod meshing_units_tests;

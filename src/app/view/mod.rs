@@ -5818,11 +5818,22 @@ fn start_page_content<'a>(
             crate::ui::style::start_metrics::HEADLINE
         })
         .style(start_primary_style);
+    // In that narrow column the buttons stack, one full-width button per
+    // row (#4919); elsewhere they flow in rows at their own width.
+    let stacked = show_recent && shown.recent_centre;
+    let fill = if stacked { Fill } else { iced::Length::Shrink };
+    let label_text = move |label: String| {
+        text(label)
+            .size(crate::ui::style::start_metrics::ACTION_TEXT)
+            .width(fill)
+            .align_x(iced::alignment::Horizontal::Center)
+    };
 
     // Plain outlined button (Open / New / Help / Contribute).
     let outline_btn = |label: String, msg: Message| {
-        button(text(label).size(crate::ui::style::start_metrics::ACTION_TEXT))
+        button(label_text(label))
             .on_press(msg)
+            .width(fill)
             .padding(crate::ui::style::start_metrics::ACTION_PAD)
             .style(move |theme: &Theme, status| {
                 let pair = match status {
@@ -5851,14 +5862,18 @@ fn start_page_content<'a>(
     // Donate — the prominent call-to-action, using the theme's danger role.
     let donate_btn = {
         button(
-            row![
-                crate::ui::icons::themed_danger_text(crate::ui::icons::HEART, 14.0),
-                text(crate::tr!("start", "donate"))
-                    .size(crate::ui::style::start_metrics::ACTION_TEXT),
-            ]
-            .spacing(5)
-            .align_y(iced::Center),
+            container(
+                row![
+                    crate::ui::icons::themed_danger_text(crate::ui::icons::HEART, 14.0),
+                    text(crate::tr!("start", "donate"))
+                        .size(crate::ui::style::start_metrics::ACTION_TEXT),
+                ]
+                .spacing(5)
+                .align_y(iced::Center),
+            )
+            .center_x(fill),
         )
+        .width(fill)
         .on_press(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "DONATE".to_string(),
             event: crate::modules::ModuleEvent::Command("DONATE".to_string()),
@@ -5867,7 +5882,23 @@ fn start_page_content<'a>(
         .style(|theme: &Theme, status| start_action_shape(button::danger(theme, status)))
     };
 
-    let primary_row = WrapFlow::new(vec![
+    // A row of buttons: stacked in the narrow column, else flowing.
+    let flow = |items: Vec<Element<'a, Message>>, row_h: f32| -> Element<'a, Message> {
+        if stacked {
+            column(items)
+                .spacing(crate::ui::style::start_metrics::GAP)
+                .padding([0.0, 16.0])
+                .width(Fill)
+                .into()
+        } else {
+            WrapFlow::new(items)
+                .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
+                .row_h(row_h)
+                .report_natural_width(action_width_out.clone())
+                .into()
+        }
+    };
+    let primary_row = flow(vec![
         outline_btn(crate::tr!("start", "new-drawing"), Message::Tab(TabMsg::New)).into(),
         // The templates beside the default one, then Browse (NEW asks for a
         // .dwt, .dwg or .dxf); straight to NEW when there is no such folder.
@@ -5923,10 +5954,7 @@ fn start_page_content<'a>(
         },
         outline_btn(crate::tr!("start", "open-file"), Message::FileOpen(FileOpenMsg::OpenFile)).into(),
         donate_btn.into(),
-    ])
-    .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
-    .row_h(48.0)
-    .report_natural_width(action_width_out.clone());
+    ], 48.0);
 
     #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
     let mut secondary_items: Vec<Element<'a, Message>> = vec![
@@ -5948,7 +5976,8 @@ fn start_page_content<'a>(
     {
         // Filled with the active theme's primary colour.
         secondary_items.push(
-            button(text(crate::t!("OCS Web")).size(crate::ui::style::start_metrics::ACTION_TEXT))
+            button(label_text(crate::t!("OCS Web").to_string()))
+                .width(fill)
                 .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                     tool_id: "WEBVERSION".to_string(),
                     event: crate::modules::ModuleEvent::Command("WEBVERSION".to_string()),
@@ -5960,7 +5989,8 @@ fn start_page_content<'a>(
     }
     #[cfg(target_arch = "wasm32")]
     secondary_items.push(
-        button(text(crate::t!("OCS Desktop")).size(crate::ui::style::start_metrics::ACTION_TEXT))
+        button(label_text(crate::t!("OCS Desktop").to_string()))
+            .width(fill)
             .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
                 "https://github.com/HakanSeven12/OpenCADStudio/releases/latest".to_string(),
             )))
@@ -5968,23 +5998,24 @@ fn start_page_content<'a>(
             .style(|theme: &Theme, status| start_action_shape(button::primary(theme, status)))
             .into(),
     );
-    let secondary_row = WrapFlow::new(secondary_items)
-        .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
-        .row_h(44.0)
-        .report_natural_width(action_width_out.clone());
+    let secondary_row = flow(secondary_items, 44.0);
 
     let reddit_btn = button(
-        row![
-            iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!(
-                "../../../assets/icons/reddit.svg"
-            )))
-            .width(crate::ui::style::start_metrics::ACTION_ICON)
-            .height(crate::ui::style::start_metrics::ACTION_ICON),
-            text("r/OpenCADStudio").size(crate::ui::style::start_metrics::ACTION_TEXT),
-        ]
-        .spacing(7)
-        .align_y(iced::Center),
+        container(
+            row![
+                iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!(
+                    "../../../assets/icons/reddit.svg"
+                )))
+                .width(crate::ui::style::start_metrics::ACTION_ICON)
+                .height(crate::ui::style::start_metrics::ACTION_ICON),
+                text("r/OpenCADStudio").size(crate::ui::style::start_metrics::ACTION_TEXT),
+            ]
+            .spacing(7)
+            .align_y(iced::Center),
+        )
+        .center_x(fill),
     )
+    .width(fill)
     .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
         "https://www.reddit.com/r/OpenCADStudio/".to_string(),
     )))
@@ -6032,6 +6063,7 @@ fn start_page_content<'a>(
     ]
     .spacing(crate::ui::style::start_metrics::GAP_L)
     .align_x(iced::alignment::Horizontal::Center)
+    .padding([0.0, if stacked { 16.0 } else { 0.0 }])
     .width(Fill);
 
     let content = column![
@@ -6042,7 +6074,9 @@ fn start_page_content<'a>(
         Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)),
         container(secondary_row).center_x(Fill),
         Space::new().height(iced::Length::Fixed(crate::ui::style::start_metrics::GAP_L)),
-        container(reddit_btn).center_x(Fill),
+        container(reddit_btn)
+            .center_x(Fill)
+            .padding([0.0, if stacked { 16.0 } else { 0.0 }]),
         Space::new().height(iced::Length::Fixed(20.0)),
         sponsors,
         Space::new().height(iced::Length::Fixed(52.0)),

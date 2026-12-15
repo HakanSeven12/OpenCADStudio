@@ -606,6 +606,20 @@ fn surfaceintersect_is_one_undo_step() {
 }
 
 #[test]
+fn refused_surfaceintersect_leaves_no_undo_step() {
+    let (mut app, i) = app();
+    let (a, _) = crossing_surfaces(&mut app);
+    app.finish_pending_history(i);
+    let depth = app.tabs[i].history.undo_stack.len();
+    assert!(run(&mut app, "SURFACEINTERSECT", [vec![a], vec![a], Vec::new()], &[], &[], &[]).is_err(), "the same surface twice");
+    assert!(app.tabs[i].history.pending.is_none(), "a refused command opens no undo step");
+    assert!(run(&mut app, "SURFACEINTERSECT", [vec![a], Vec::new(), Vec::new()], &[], &[], &[]).is_err(), "no second surface");
+    assert!(app.tabs[i].history.pending.is_none(), "a refused command opens no undo step");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth, "a refused command adds no undo step");
+    assert!(intersections(&app).is_empty());
+}
+
+#[test]
 fn surfaceintersect_follows_an_edited_surface() {
     let (mut app, i) = app();
     let (a, b) = crossing_surfaces(&mut app);

@@ -99,6 +99,17 @@ fn refused(error: document::error::DxfError) -> String {
     }
 }
 
+/// Where surfaces `a` and `b` cross, without changing the drawing. Refused
+/// when either is not a surface or they are the same one.
+pub fn compute(
+    document: &Document,
+    a: Handle,
+    b: Handle,
+    min_length: f64,
+) -> Result<c3d::SurfaceIntersection, String> {
+    c3d::surface_intersection(document, a, b, min_length).map_err(refused)
+}
+
 /// Adds the live intersection of surfaces `a` and `b` on `layer`: the
 /// strings in a new anonymous block and one reference to it. Returns the
 /// reference and what it holds. Refused (nothing added) when either is not
@@ -110,7 +121,20 @@ pub fn create(
     layer: &str,
     min_length: f64,
 ) -> Result<(Handle, IntersectionReport), String> {
-    let result = c3d::surface_intersection(document, a, b, min_length).map_err(refused)?;
+    let result = compute(document, a, b, min_length)?;
+    add(document, a, b, layer, min_length, &result)
+}
+
+/// Adds `result`, the intersection of `a` and `b` from [`compute`], as a live
+/// intersection on `layer` (see [`create`]).
+pub fn add(
+    document: &mut Document,
+    a: Handle,
+    b: Handle,
+    layer: &str,
+    min_length: f64,
+    result: &c3d::SurfaceIntersection,
+) -> Result<(Handle, IntersectionReport), String> {
     let name = crate::scene::assoc_array::next_anonymous_name(document);
     let record = document.allocate_handle();
     let marker = document.allocate_handle();
@@ -136,7 +160,7 @@ pub fn create(
     document
         .add_entity(EntityType::BlockEnd(block_end))
         .map_err(|e| e.to_string())?;
-    fill(document, record, layer, &result)?;
+    fill(document, record, layer, result)?;
     let mut insert = Insert::new(name, Vector3::ZERO);
     insert.common.layer = layer.to_string();
     let handle = document
@@ -161,7 +185,7 @@ pub fn create(
         SURFACE_INTERSECT_APP,
         Some(values),
     );
-    Ok((handle, IntersectionReport::of(&result)))
+    Ok((handle, IntersectionReport::of(result)))
 }
 
 /// The strings of `result` as 3D polylines in block `record`, on `layer`.

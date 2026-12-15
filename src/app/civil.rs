@@ -882,9 +882,11 @@ impl OpenCADStudio {
                     return Err(crate::t!("The minimum length cannot be negative.").into_owned());
                 }
                 let layer = self.tabs[i].active_layer.clone();
+                // Worked out before the undo snapshot, so a refused pick leaves no empty undo step.
+                let result = crate::scene::surface_intersect::compute(&self.tabs[i].scene.session.document, a, b, min_length)?;
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                let (h, report) = crate::scene::surface_intersect::create(doc, a, b, &layer, min_length)?;
+                let (h, report) = crate::scene::surface_intersect::add(doc, a, b, &layer, min_length, &result)?;
                 changes.push((h, ChangeKind::Added));
                 let mut message = crate::tf!("Surface intersection: {} string(s), {} closed, {} long.", report.strings, report.closed, crate::entities::common::format_length(report.length)).into_owned();
                 if report.coincident_edges > 0 {

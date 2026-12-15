@@ -345,8 +345,21 @@ impl SurfaceCommand {
     }
 }
 
-fn number(text: &str) -> Option<f64> {
-    crate::entities::common::parse_typed_length(text.trim()).filter(|v| v.is_finite())
+/// The number typed for `key`: a mesh setting reads as its class says, any
+/// other value as a length.
+fn number(key: &str, text: &str) -> Option<f64> {
+    match crate::modules::mesh::setting(key) {
+        Some(var) => var.read(text.trim()),
+        None => crate::entities::common::parse_typed_length(text.trim()).filter(|v| v.is_finite()),
+    }
+}
+
+/// How a prompt shows the value `key` holds, by the same rule as [`number`].
+fn number_text(key: &str, value: f64) -> String {
+    match crate::modules::mesh::setting(key) {
+        Some(var) => var.text(value),
+        None => crate::entities::common::format_length(value),
+    }
 }
 
 impl CadCommand for SurfaceCommand {
@@ -357,7 +370,7 @@ impl CadCommand for SurfaceCommand {
     fn prompt(&self) -> String {
         if let Some(opt) = self.asking {
             let current = match opt.kind {
-                OptKind::Number => crate::entities::common::format_length(self.current(opt.key, 0.0)),
+                OptKind::Number => number_text(opt.key, self.current(opt.key, 0.0)),
                 OptKind::Text | OptKind::Choice(_) => self.current_text(&opt),
             };
             return format!("{} <{}>:", crate::t!(opt.prompt), current);
@@ -376,11 +389,11 @@ impl CadCommand for SurfaceCommand {
                 let current = self.current(key, default);
                 let shown = if key == "crease" && current < 0.0 {
                     crate::t!("Always").into_owned()
-                } else if matches!(key, "start" | "angle" | "level" | "crease") || key.starts_with("DIVMESH") {
+                } else if matches!(key, "start" | "angle" | "level" | "crease") {
                     // Counts and angles, not lengths.
                     format!("{current}")
                 } else {
-                    crate::entities::common::format_length(current)
+                    number_text(key, current)
                 };
                 format!("{} <{}>:", crate::t!(prompt), shown)
             }
@@ -409,7 +422,7 @@ impl CadCommand for SurfaceCommand {
         if let Some(opt) = self.asking {
             match opt.kind {
                 OptKind::Number => {
-                    let value = number(text)?;
+                    let value = number(opt.key, text)?;
                     self.set(opt.key, value);
                 }
                 OptKind::Text => self.set_text(opt.key, text.to_string()),
@@ -433,7 +446,7 @@ impl CadCommand for SurfaceCommand {
                 self.set("crease", -1.0);
                 Some(self.advance())
             }
-            Step::Value { key, .. } => match number(text) {
+            Step::Value { key, .. } => match number(key, text) {
                 Some(value) => {
                     self.set(key, value);
                     Some(self.advance())

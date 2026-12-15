@@ -81,17 +81,21 @@ impl OpenCADStudio {
             }
             return Some(Task::none());
         }
-        let known = module::VARS.iter().find(|v| v.name == name)?;
+        let known = module::setting(name)?;
         match value {
-            Some(text) => match text.parse::<f64>().map_err(|_| String::new()).and_then(|v| module::set_var(known.name, v)) {
+            Some(text) => match known
+                .read(text)
+                .ok_or_else(String::new)
+                .and_then(|v| module::set_var(known.name, v))
+            {
                 Ok(()) => {}
                 Err(e) => {
                     let e = if e.is_empty() { crate::t!("Requires a number.").into_owned() } else { e };
                     self.command_line.push_rejection(&e);
-                    self.ask_mesh_var(known.name, format!("{}", var(known.name)));
+                    self.ask_mesh_var(known.name, known.text(var(known.name)));
                 }
             },
-            None => self.ask_mesh_var(known.name, format!("{}", var(known.name))),
+            None => self.ask_mesh_var(known.name, known.text(var(known.name))),
         }
         Some(Task::none())
     }
@@ -664,3 +668,7 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 270,
     dispatch: |app, cmd, i| app.dispatch_mesh(cmd, i),
 });
+
+#[cfg(test)]
+#[path = "meshing_units_tests.rs"]
+mod meshing_units_tests;

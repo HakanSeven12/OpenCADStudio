@@ -123,6 +123,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
+                self.release_other_length_field(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()
@@ -135,6 +136,7 @@ impl OpenCADStudio {
                     .buffer
                     .get_or_insert_with(String::new)
                     .push_str(&s);
+                self.release_other_length_field(i, a);
                 if self.tabs[i]
                     .active_grip
                     .as_ref()

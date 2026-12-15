@@ -81,6 +81,8 @@ mod dwg_edit_after_open_tests;
 #[cfg(test)]
 mod inline_bylayer_text_tests;
 #[cfg(test)]
+mod screen_palette_tests;
+#[cfg(test)]
 mod layer_visibility_block_cache_tests;
 #[cfg(test)]
 mod layer_visibility_block_editor_tests;

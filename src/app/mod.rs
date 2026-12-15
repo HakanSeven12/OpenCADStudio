@@ -4176,6 +4176,7 @@ impl OpenCADStudio {
         if let Some(t) = self.tabs.get_mut(tab) {
             t.active_cmd = Some(cmd);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         self.sync_plugin_drafting_base(tab);
         if let Some(dialog_def) = dialog {
             self.open_plugin_dialog_on_tab(tab, dialog_def, owner_pid);

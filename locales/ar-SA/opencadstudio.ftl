@@ -3274,6 +3274,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: لم تُحدد كيانات. حدد الكيانات أولًا.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ لا يحتوي على جسم مغلق لقياسه.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  الحجم=__ocs_fmt_1__  مركز الثقل=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = الإجمالي (__ocs_fmt_0__)  الحجم=__ocs_fmt_1__  مركز الثقل=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = عزوم القصور الذاتي  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = جداءات القصور الذاتي  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = أنصاف أقطار الدوران  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3308,7 +3309,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__، Y = __ocs_arg_y__، Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  المعرّف:__ocs_fmt_1__  الطبقة:__ocs_fmt_2__  اللون:__ocs_fmt_3__  نوع الخط:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = أنماط الخطوط المتعددة المحمّلة: __ocs_fmt_0__
@@ -3444,6 +3447,8 @@ draw =
     .gradient = تدرج
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  النمط:__ocs_arg_name__  المقياس:__ocs_arg_scale__  الزاوية:__ocs_arg_angle__  [P <pat> / S <scale> / A <angle> | Enter للتطبيق]:
     .hatchedit-select-hatch = HATCHEDIT  حدد التهشير:
+    .select-hatch-object = حدد كائن تهشير:
+    .selected-object-not-hatch = الكائن المحدد ليس تهشيرًا.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: الكيان المحدد ليس تهشيرًا.
     .helix-enter-number-of-turns-3 = HELIX  أدخل عدد اللفات <3>:
     .helix-specify-base-radius = HELIX  حدد نصف قطر القاعدة:
@@ -5780,10 +5785,6 @@ view =
     .update-installer-started = مثبّت الإصدار { $version } مفتوح. أغلق Open CAD Studio عندما يطلب ذلك.
     .update-plugins-need-update = ستحتاج هذه الإضافات إلى تحديث خاص بها لتعمل في الإصدار { $version }: { $names }
     .update-failed = تعذّر تثبيت التحديث: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = يعمل تطبيق الويب دائمًا بأحدث إصدار.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: اسحب بزر الفأرة الأيسر. اضغط Esc للخروج.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW  حدد الزاوية الأولى لنافذة الطباعة:
@@ -9838,6 +9839,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = وراثة الخصائص
     .title = تهشير
     .pattern = النمط
     .angle = الزاوية
@@ -11677,6 +11679,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)

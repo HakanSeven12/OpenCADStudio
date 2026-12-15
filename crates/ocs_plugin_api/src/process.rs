@@ -49,6 +49,7 @@ mod entity_hooks;
 mod manager;
 mod region;
 mod v4;
+pub use entity_hooks::XdataProperties;
 pub use region::RegionDecoderSpec;
 pub use manager::{
     AttachOutcome, DispatchResult, NotificationHandler, PluginManager, RecordSchemaLookup,

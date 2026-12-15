@@ -3263,6 +3263,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: nebyly vybrány žádné objekty. Nejprve vyberte objekty.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ nemá žádné uzavřené těleso k měření.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Objem=__ocs_fmt_1__  Těžiště=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Celkem (__ocs_fmt_0__)  Objem=__ocs_fmt_1__  Těžiště=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Momenty setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Deviační momenty  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Poloměry setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3297,7 +3298,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Úchyt:__ocs_fmt_1__ Hladina:__ocs_fmt_2__ Barva:__ocs_fmt_3__ Typ čáry:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Načtené styly multičar: __ocs_fmt_0__
@@ -3433,6 +3436,8 @@ draw =
     .gradient = Gradient
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Vzor:__ocs_arg_name__  Měřítko:__ocs_arg_scale__  Úhel:__ocs_arg_angle__  [P <vzor> / S <měřítko> / A <úhel> | Enter = použít]:
     .hatchedit-select-hatch = HATCHEDIT  Vyberte šrafy:
+    .select-hatch-object = Vyberte šrafu:
+    .selected-object-not-hatch = Vybraný objekt není šrafa.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: vybraný objekt nejsou šrafy.
     .helix-enter-number-of-turns-3 = HELIX  Zadejte počet závitů <3>:
     .helix-specify-base-radius = HELIX  Určete poloměr základny:
@@ -5767,10 +5772,6 @@ view =
     .update-installer-started = Instalátor verze { $version } je otevřen. Až o to požádá, zavřete Open CAD Studio.
     .update-plugins-need-update = Tyto doplňky budou potřebovat vlastní aktualizaci, aby se načetly ve verzi { $version }: { $names }
     .update-failed = Aktualizaci nelze nainstalovat: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = Webová aplikace vždy běží v nejnovější verzi.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: táhněte levým tlačítkem myši. Ukončíte klávesou Esc.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW  Určete první roh okna vykreslení:
@@ -9838,6 +9839,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Zdědit vlastnosti
     .title = Šrafy
     .pattern = Vzor
     .angle = Úhel
@@ -11677,6 +11679,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)

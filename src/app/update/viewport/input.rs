@@ -332,7 +332,7 @@ impl OpenCADStudio {
     /// the guide and value boxes stay on the geometry instead of waiting for
     /// the next cursor move.
     pub(in crate::app) fn reproject_dyn_guide(&mut self, i: usize) {
-        if self.tabs[i].active_cmd.is_none() {
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
             return;
         }
         let vp_size = self.tabs[i].scene.selection.borrow().view.vp_size;

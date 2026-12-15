@@ -3258,6 +3258,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP : aucune entité sélectionnée. Sélectionnez d'abord les entités.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ n'a aucun corps fermé à mesurer.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Volume=__ocs_fmt_1__  Centre de gravité=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Total (__ocs_fmt_0__)  Volume=__ocs_fmt_1__  Centre de gravité=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Moments d'inertie  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Produits d'inertie  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Rayons de giration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3292,7 +3293,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Identifiant : __ocs_fmt_1__ Calque : __ocs_fmt_2__ Couleur : __ocs_fmt_3__ Type de ligne : __ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Styles de multilignes chargés : __ocs_fmt_0__
@@ -3428,6 +3431,8 @@ draw =
     .gradient = Gradient
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT Motif : __ocs_arg_name__ Échelle : __ocs_arg_scale__ Angle : __ocs_arg_angle__ [P <motif> / S <échelle> / A <angle> | Entrée pour appliquer] :
     .hatchedit-select-hatch = HATCHEDIT Sélectionnez une hachure :
+    .select-hatch-object = Sélectionnez une hachure :
+    .selected-object-not-hatch = L'objet sélectionné n'est pas une hachure.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT : l’objet sélectionné n’est pas une hachure.
     .helix-enter-number-of-turns-3 = HELIX Saisissez le nombre de tours <3>:
     .helix-specify-base-radius = HELIX Spécifier le rayon de base:
@@ -5765,10 +5770,6 @@ view =
     .update-installer-started = Le programme d'installation de la version { $version } est ouvert. Fermez Open CAD Studio lorsqu'il le demande.
     .update-plugins-need-update = Ces modules complémentaires devront être mis à jour pour se charger dans la version { $version } : { $names }
     .update-failed = La mise à jour n'a pas pu être installée : { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = L'application web exécute toujours la dernière version.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN : faites glisser avec le bouton gauche de la souris. Appuyez sur Esc pour sortir.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW Spécifiez le premier coin de la fenêtre de tracé :
@@ -9831,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Hériter des propriétés
     .title = Hachures
     .pattern = Motif
     .angle = Angle
@@ -11670,6 +11672,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)

@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: не са избрани обекти. Първо избери обекти.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ няма затворено тяло за измерване.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Обем=__ocs_fmt_1__  Център на тежестта=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Общо (__ocs_fmt_0__)  Обем=__ocs_fmt_1__  Център на тежестта=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Инерционни моменти  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Центробежни моменти  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Радиуси на инерция  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Манипулатор:__ocs_fmt_1__  Слой:__ocs_fmt_2__  Цвят:__ocs_fmt_3__  Тип линия:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Заредени стилове за мултилинии: __ocs_fmt_0__
@@ -3427,6 +3430,8 @@ draw =
     .gradient = Градиент
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Шаблон:__ocs_arg_name__  Мащаб:__ocs_arg_scale__  Ъгъл:__ocs_arg_angle__  [P <шаблон> / S <мащаб> / A <ъгъл> | Enter за прилагане]:
     .hatchedit-select-hatch = HATCHEDIT  Избери щриховка:
+    .select-hatch-object = Изберете щриховка:
+    .selected-object-not-hatch = Избраният обект не е щриховка.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: избраният обект не е щриховка.
     .helix-enter-number-of-turns-3 = HELIX  Въведи брой навивки <3>:
     .helix-specify-base-radius = HELIX  Посочи базов радиус:
@@ -5763,10 +5768,6 @@ view =
     .update-installer-started = Инсталаторът на версия { $version } е отворен. Затворете Open CAD Studio, когато поиска.
     .update-plugins-need-update = Тези добавки ще се нуждаят от собствена актуализация, за да се зареждат във версия { $version }: { $names }
     .update-failed = Актуализацията не можа да бъде инсталирана: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = Уеб приложението винаги работи с най-новата версия.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: влачи с левия бутон на мишката. Натисни Esc за изход.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW  Посочи първи ъгъл на прозореца за плотиране:
@@ -9831,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Наследяване на свойства
     .title = Щриховка
     .pattern = Шарка
     .angle = Ъгъл
@@ -11670,6 +11672,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)

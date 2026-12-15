@@ -74,8 +74,9 @@ pub struct SurveyPoint {
     /// The two free-text descriptions, when the job uses them.
     pub description1: Option<String>,
     pub description2: Option<String>,
-    /// Feature codes with their attributes.
-    pub features: Vec<Feature>,
+    /// Feature codes with their attributes. None means neither the reduction
+    /// nor its field book record supplies Features; Some(empty) is explicit.
+    pub features: Option<Vec<Feature>>,
     pub source: PointSource,
     /// The controller's measuring method as written in the file
     /// (`GpsRTKQuickMark`, `DirectReading`, `Coordinates` ...).

@@ -29,6 +29,11 @@ pub fn area(value: f64) -> String {
     with_all_places(|| format_area(value))
 }
 
+/// An area as a bare number, for a default that is typed back.
+pub fn area_value(value: f64) -> String {
+    with_all_places(|| crate::entities::common::format_area_value(value))
+}
+
 /// An angular size (an included angle, a pattern angle given in radians) in
 /// the drawing's AUNITS / AUPREC.
 pub fn angle(value_rad: f64) -> String {
@@ -107,7 +112,11 @@ mod tests {
     #[test]
     fn dimensionless_values_and_areas_stay_decimal_in_an_architectural_drawing() {
         assert_eq!(under(units(4, 4, 0, 0, 0), || decimal(2.5)), "2.5000");
-        assert_eq!(under(units(4, 4, 0, 0, 8), || area(144.0)), "144.0000");
+        assert_eq!(under(units(4, 4, 0, 0, 8), || area_value(144.0)), "144.0000");
+        assert_eq!(
+            under(units(4, 4, 0, 0, 8), || area(144.0)),
+            "144.0000 sq in (1.0000 sq ft)"
+        );
     }
 
     #[test]

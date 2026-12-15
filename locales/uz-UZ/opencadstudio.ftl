@@ -3258,6 +3258,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: obyektlar tanlanmagan. Avval obyektlarni tanlang.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ da ölçaş uçun yopiq jism yöq.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Hajm=__ocs_fmt_1__  Massa markazi=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Jami (__ocs_fmt_0__)  Hajm=__ocs_fmt_1__  Massa markazi=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Inersiya momentlari  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Markazdan qoçma inersiya momentlari  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Aylaniş radiuslari  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3292,7 +3293,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Tutqiç:__ocs_fmt_1__  Qatlam:__ocs_fmt_2__  Rang:__ocs_fmt_3__  ÇT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes =   Kiritma __ocs_fmt_0__: atributlar yöq.
@@ -3428,6 +3431,8 @@ draw =
     .gradient = Gradiyent
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Naqş:__ocs_arg_name__  Masştab:__ocs_arg_scale__  Burçak:__ocs_arg_angle__  [P <naqş> / S <masştab> / A <burçak> | qöllaş uçun Enter]:
     .hatchedit-select-hatch = HATCHEDIT  Ştrixni tanlang:
+    .select-hatch-object = Shtrix obyektini tanlang:
+    .selected-object-not-hatch = Tanlangan obyekt shtrix emas.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: tanlangan obyekt ştrix emas.
     .helix-enter-number-of-turns-3 = HELIX  Öramlar sonini kiriting <3>:
     .helix-specify-base-radius = HELIX  Asos radiusini belgilang:
@@ -5759,10 +5764,6 @@ view =
     .update-installer-started = { $version } versiyasining o‘rnatuvchisi ochiq. U so‘raganda Open CAD Studio’ni yoping.
     .update-plugins-need-update = Bu qo‘shimchalar { $version } versiyasida yuklanishi uchun o‘z yangilanishiga muhtoj bo‘ladi: { $names }
     .update-failed = Yangilanishni o‘rnatib bo‘lmadi: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = Veb-ilova har doim eng sönggi versiyada işlaydi.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: siçqonçaning çap tugmasi bilan suring. Çiqiş uçun Esc tugmasini bosing.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW  Çop etiş oynasining birinçi burçagini belgilang:
@@ -9830,6 +9831,7 @@ matchprop-settings =
     .help = MATCHPROP manba obyektidan maqsadli obyektlarga qaysi xususiyatlarni nusxalaşini tanlaydi.
 
 hatch-panel =
+    .inherit = Xususiyatlarni meros olish
     .title = Ştrixovka
     .pattern = Şablon
     .angle = Burçak
@@ -11669,6 +11671,15 @@ civil-cmd =
     .offset-alignment-created = __ocs_fmt_0__ siljigan trassasi yaratildi.
     .select-tin-surface = TIN sirtini tanlang.
     .surface-profile-created = __ocs_fmt_0__ sirt profili yaratildi.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertikal masştab
     .vertical-exaggeration-prompt = Körinişning vertikal masştabi
     .equation-direction-prompt = Oldingi piketlar oşişi yoki kamayişi (röyxat uçun ?)

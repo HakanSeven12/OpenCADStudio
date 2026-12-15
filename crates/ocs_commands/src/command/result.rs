@@ -36,6 +36,9 @@ pub enum HostRequest {
     /// A QuickCalc pick finished: the point, distance or angle it measured,
     /// for the pallet's input.
     QuickCalcPick(crate::calc::Value),
+    /// HATCH's Inherit Properties picked an object: the panel takes its
+    /// settings when it is a hatch.
+    HatchInherit(document::Handle),
     /// The Table Style window's starting-table pick ended: the picked
     /// object, or none when the pick was left with Enter or Esc.
     TableTemplatePick(Option<document::Handle>),

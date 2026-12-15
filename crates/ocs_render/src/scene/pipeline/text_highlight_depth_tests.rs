@@ -21,13 +21,13 @@ fn text_quad(x0: f32, x1: f32, y0: f32, y1: f32, depth: f32) -> Vec<text_gpu::Te
         pen: 0.0,
         bg_rule: 0.0,
     };
-    let (a, b, c, d) = (corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1));
-    vec![a, b, c, a, c, d]
+    vec![corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)]
 }
 
-/// The frame (RGBA8, `SIZE` square): a text across the middle, selected,
+/// The frame (RGBA8, `SIZE` square): a text across the middle, selected or
+/// (`hover`) hovered,
 /// and a green wipeout drawn after it over the text's right half.
-fn render(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     use document::{entities::Wipeout, types::Vector2, EntityType};
 
     let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
@@ -58,22 +58,27 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
     masks[0].draw_depth = 0.1;
     pipeline.upload_wipeouts(device, queue, &masks);
 
-    let mut text = WireModel::solid("text".into(), Vec::new(), [1.0; 4], false);
-    text.text_verts = verts.into();
+    // The wire's own glyphs carry no draw order: the base text gets it from
+    // the depth map when gathered, and the highlight has to as well.
     let handle = document::Handle::new(100);
+    let mut text = WireModel::solid(handle.value().to_string(), Vec::new(), [1.0; 4], false);
+    text.text_verts = text_quad(-0.6, 0.6, -0.2, 0.2, 0.0).into();
+    let depths = rustc_hash::FxHashMap::from_iter([(handle.value(), [0.05, 0.0])]);
     pipeline.wire_handle_index = std::sync::Arc::new(rustc_hash::FxHashMap::from_iter([(
         handle.value(),
         vec![0],
     )]));
-    let selected = rustc_hash::FxHashSet::from_iter([handle]);
+    let lit = rustc_hash::FxHashSet::from_iter([handle]);
+    let none = rustc_hash::FxHashSet::default();
+    let (selected, hovered) = if hover { (&none, &lit) } else { (&lit, &none) };
     pipeline.upload_text_highlight(
         device,
         queue,
         &[text],
-        &selected,
-        &rustc_hash::FxHashSet::default(),
+        selected,
+        hovered,
         &[],
-        &rustc_hash::FxHashMap::default(),
+        &depths,
         Some([1.0, 0.5, 0.0, 1.0]),
     );
     pipeline.prepare_wire_highlight_overlay(device, true, true);
@@ -168,29 +173,31 @@ fn pixels_in(bytes: &[u8], x0: f32, x1: f32, y0: f32, y1: f32) -> Vec<[u8; 3]> {
 
 #[test]
 #[ignore = "requires a GPU adapter"]
-fn selected_text_highlight_stays_under_a_fill_drawn_after_it() {
+fn text_highlight_shows_with_the_text_and_stays_under_a_fill_drawn_after_it() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
     let (device, queue) =
         block_on(adapter.request_device(&Default::default())).expect("GPU device");
-    let bytes = render(&device, &queue);
-    // The uncovered half is highlighted: its halo lights the black
-    // background just above the text.
-    let halo = pixels_in(&bytes, -0.5, -0.1, 0.205, 0.26);
-    assert!(
-        halo.iter().any(|p| p[0] > 40),
-        "the text's uncovered half has its halo"
-    );
-    // The fill drawn after the text is untouched by the text's highlight,
-    // along the hidden text's edges too.
-    let stray: Vec<_> = pixels_in(&bytes, 0.02, 0.68, -0.68, 0.68)
-        .into_iter()
-        .filter(|p| !(p[1] > 200 && p[0] < 40 && p[2] < 40))
-        .collect();
-    assert!(
-        stray.is_empty(),
-        "{} fill pixels show the covered text's highlight, e.g. {:?}",
-        stray.len(),
-        stray.first()
-    );
+    for hover in [false, true] {
+        let bytes = render(&device, &queue, hover);
+        // The uncovered half is highlighted: its halo lights the black
+        // background just above the text.
+        let halo = pixels_in(&bytes, -0.5, -0.1, 0.205, 0.26);
+        assert!(
+            halo.iter().any(|p| p.iter().any(|&c| c > 40)),
+            "the text's uncovered half has its halo (hover: {hover})"
+        );
+        // The fill drawn after the text is untouched by the text's highlight,
+        // along the hidden text's edges too.
+        let stray: Vec<_> = pixels_in(&bytes, 0.02, 0.68, -0.68, 0.68)
+            .into_iter()
+            .filter(|p| !(p[1] > 200 && p[0] < 40 && p[2] < 40))
+            .collect();
+        assert!(
+            stray.is_empty(),
+            "{} fill pixels show the covered text's highlight, e.g. {:?}",
+            stray.len(),
+            stray.first()
+        );
+    }
 }

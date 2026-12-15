@@ -61,6 +61,47 @@ impl OpenCADStudio {
         self.hatch_reprompt();
     }
 
+    /// Inherit Properties picked `handle`: a hatch's pattern, scale, angle,
+    /// origin, islands, association and entity settings go to the running
+    /// HATCH; the boundary method and the creation options stay (#4982).
+    pub(in crate::app) fn hatch_inherit(&mut self, handle: document::Handle) {
+        let i = self.active_tab;
+        let Some(mut current) = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
+        else {
+            return;
+        };
+        match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(document::EntityType::Hatch(hatch)) => {
+                let picked = crate::entities::hatch::panel_settings(hatch, current.annotative);
+                current = crate::entities::hatch::HatchSettings {
+                    method: current.method,
+                    separate: current.separate,
+                    keep_boundaries: current.keep_boundaries,
+                    gap_tolerance: current.gap_tolerance,
+                    draw_order: current.draw_order,
+                    ..picked
+                };
+                if let Some(c) = self.tabs[i]
+                    .active_cmd
+                    .as_mut()
+                    .and_then(|command| command.hatch_panel_mut())
+                {
+                    c.set_hatch_settings(current);
+                }
+                self.hatch_ui.hatch_drafts = Default::default();
+                self.refresh_area_preview(i);
+                self.refresh_hatch_panel_preview(i);
+            }
+            _ => self
+                .command_line
+                .push_error(&crate::t!("The selected object is not a hatch.")),
+        }
+        self.hatch_reprompt();
+    }
+
     /// The running command's prompt and options again.
     pub(in crate::app) fn hatch_reprompt(&mut self) {
         let i = self.active_tab;

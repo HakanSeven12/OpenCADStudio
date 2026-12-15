@@ -435,7 +435,7 @@ impl CadCommand for SurfacePointCommand {
             Step::YSpacing => crate::tf!("Grid Y spacing <{}>:", format!("{:.*}", self.angle_places, self.y_spacing)).into_owned(),
             Step::UpperRight => t("Specify the upper right location for the grid:"),
             Step::Change => t("Change the size or rotation of the grid/grid squares [Yes/No] <No>:"),
-            Step::Distance => crate::tf!("Distance between points <{:.4}>:", self.distance).into_owned(),
+            Step::Distance => crate::tf!("Distance between points <{}>:", format!("{:.*}", self.angle_places, self.distance)).into_owned(),
             Step::Polyline => t("Select a polyline or contour:"),
             Step::Description => crate::tf!("Enter a point description <{}>:", self.description.as_deref().unwrap_or(".")).into_owned(),
         }

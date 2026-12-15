@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: δεν έχουν επιλεγεί οντότητες. Επιλέξτε πρώτα οντότητες.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ δεν έχει κλειστό σώμα για μέτρηση.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Όγκος=__ocs_fmt_1__  Κέντρο βάρους=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Σύνολο (__ocs_fmt_0__)  Όγκος=__ocs_fmt_1__  Κέντρο βάρους=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Ροπές αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Γινόμενα αδράνειας  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Ακτίνες αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Αναγν.:__ocs_fmt_1__  Επίπεδο:__ocs_fmt_2__  Χρώμα:__ocs_fmt_3__  ΤΓ:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes = Εισαγωγή __ocs_fmt_0__: χωρίς χαρακτηριστικά.
@@ -3427,6 +3430,8 @@ draw =
     .gradient = Διαβάθμιση
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Μοτίβο:__ocs_arg_name__  Κλίμακα:__ocs_arg_scale__  Γωνία:__ocs_arg_angle__  [P <μοτίβο> / S <κλίμακα> / A <γωνία> | Enter για εφαρμογή]:
     .hatchedit-select-hatch = HATCHEDIT  Επιλέξτε διαγράμμιση:
+    .select-hatch-object = Επιλέξτε διαγράμμιση:
+    .selected-object-not-hatch = Το επιλεγμένο αντικείμενο δεν είναι διαγράμμιση.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: η επιλεγμένη οντότητα δεν είναι διαγράμμιση.
     .helix-enter-number-of-turns-3 = HELIX  Δώστε αριθμό στροφών <3>:
     .helix-specify-base-radius = HELIX  Ορίστε ακτίνα βάσης:
@@ -5758,10 +5763,6 @@ view =
     .update-installer-started = Το πρόγραμμα εγκατάστασης της έκδοσης { $version } είναι ανοιχτό. Κλείστε το Open CAD Studio όταν σας ζητηθεί.
     .update-plugins-need-update = Αυτά τα πρόσθετα θα χρειαστούν δική τους ενημέρωση για να φορτωθούν στην έκδοση { $version }: { $names }
     .update-failed = Δεν ήταν δυνατή η εγκατάσταση της ενημέρωσης: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = Η εφαρμογή ιστού εκτελεί πάντα την τελευταία έκδοση.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: σύρετε με το αριστερό πλήκτρο του ποντικιού. Πατήστε Esc για έξοδο.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW  Ορίστε πρώτη γωνία του παραθύρου εκτύπωσης:
@@ -9831,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Κληρονόμηση ιδιοτήτων
     .title = Διαγράμμιση
     .pattern = Μοτίβο
     .angle = Γωνία
@@ -11670,6 +11672,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)

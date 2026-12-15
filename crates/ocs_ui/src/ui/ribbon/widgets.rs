@@ -132,17 +132,14 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
     });
 }
 
-/// Whether ribbon tool `id` can be clicked: neither a plugin nor the remote
-/// switches turned it off.
+/// Whether ribbon tool `id` can be clicked.
 pub fn tool_enabled(id: &str) -> bool {
     DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
-        && !crate::io::remote_config::command_disabled(id)
 }
 
-/// Dropdown items that report a state, or were turned off remotely, and
-/// cannot be picked.
+/// Dropdown items that report a state and cannot be picked.
 pub(super) fn is_disabled_item(cmd: &str) -> bool {
-    matches!(cmd, "FRAMES3" | "UOSNAP2") || crate::io::remote_config::command_disabled(cmd)
+    matches!(cmd, "FRAMES3" | "UOSNAP2")
 }
 
 fn ribbon_label_bounds(
@@ -503,24 +500,6 @@ pub(super) fn make_icon(icon: IconKind, size: f32) -> Element<'static, Message> 
     }
 }
 
-/// A tool's icon, drawn faded when the tool cannot be clicked.
-fn tool_icon(t: &ToolDef, size: f32) -> Element<'static, Message> {
-    faded_icon(t.icon, !tool_enabled(t.id), size)
-}
-
-/// `make_icon`, faded when `off`.
-pub(super) fn faded_icon(icon: IconKind, off: bool, size: f32) -> Element<'static, Message> {
-    match icon {
-        IconKind::Svg(bytes) if off => icons::tool_disabled(bytes, size),
-        icon => make_icon(icon, size),
-    }
-}
-
-/// Whether a dropdown face shows a command the remote switches turned off.
-fn face_off(cmd: &str) -> bool {
-    crate::io::remote_config::command_disabled(cmd)
-}
-
 pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &ToggleState) -> bool {
     match id {
         "ORTHO" => state.ortho_mode,
@@ -826,7 +805,7 @@ fn labeled_tool<'a>(
     // One row: a label's line break becomes a space.
     let label = label.replace('\n', " ");
     let content = row![
-        tool_icon(t, SMALL_ICON),
+        make_icon(t.icon, SMALL_ICON),
         super::keytips::label_anchor(
             || super::keytips::label_id(t.id),
             text(label)
@@ -908,7 +887,7 @@ fn small_button<'a>(
             let event = t.event.clone();
             let tool_id = t.id.to_string();
             let tip_text = tool_tip_text(&t!(t.label), tip_command(t));
-            let btn = button(tool_icon(t, SMALL_ICON))
+            let btn = button(make_icon(t.icon, SMALL_ICON))
                 .on_press_maybe(
             tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
         )
@@ -974,7 +953,7 @@ fn small_button<'a>(
                 .unwrap_or(*id);
             let tip_text = tool_tip_text(&t!(cur_label), last);
 
-            let icon_btn = button(faded_icon(cur_icon, face_off(last), SMALL_ICON))
+            let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
                 .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                     tool_id: last.to_string(),
                     event: ModuleEvent::Command(last.to_string()),
@@ -1061,7 +1040,7 @@ fn small_button<'a>(
                 t!(*label).into_owned()
             };
             let face = row![
-                faded_icon(cur_icon, follows && face_off(last), SMALL_ICON),
+                make_icon(cur_icon, SMALL_ICON),
                 super::keytips::label_anchor(
                     || super::keytips::label_id(id),
                     text(localized_label.replace('\n', " "))
@@ -1209,7 +1188,7 @@ pub(super) fn render_large_dropdown<'a>(
     // list. A one-line label has the arrow under it, a two-line one at the
     // end of its second line.
     let top_btn = button(
-        container(faded_icon(cur_icon, follows && !names_item && face_off(last), LARGE_ICON))
+        container(make_icon(cur_icon, LARGE_ICON))
             .width(Fill)
             .height(Fill)
             .align_x(iced::Center)
@@ -1414,7 +1393,7 @@ fn large_item<'a>(
             let tip_text = tool_tip_text(&label, tip_command(t));
             let btn = button(
                 column![
-                    container(tool_icon(t, LARGE_ICON))
+                    container(make_icon(t.icon, LARGE_ICON))
                         .width(Fill)
                         .height(LARGE_ICON)
                         .align_x(iced::Center),

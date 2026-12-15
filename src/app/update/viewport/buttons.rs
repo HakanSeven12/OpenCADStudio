@@ -2033,10 +2033,12 @@ impl OpenCADStudio {
                         world_pt
                     };
                     self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(fallback_pt));
-                    self.tabs[i]
+                    let result = self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .map(|c| c.on_point(fallback_pt))
+                        .map(|c| c.on_point(fallback_pt));
+                    self.sync_last_point_to_anchor(i);
+                    result
                 }
             };
 

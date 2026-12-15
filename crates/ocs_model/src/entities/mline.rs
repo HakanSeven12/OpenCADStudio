@@ -1455,6 +1455,25 @@ pub fn sync_mline_element_parameters(
         MLineJustification::Zero => 0.0,
         MLineJustification::Bottom => -minimum,
     };
+    // A new distance along the miter (another justification or scale) moves
+    // each element's start along its segment: note where the broken ones
+    // ran, so their breaks stay put and an end that reached a corner still
+    // does (#2068).
+    let broken: Vec<_> = (0..mline.vertices.len())
+        .flat_map(|vertex| (0..offsets.len()).map(move |element| (vertex, element)))
+        .filter(|&(vertex, element)| {
+            mline.vertices[vertex]
+                .segments
+                .get(element)
+                .is_some_and(|segment| {
+                    segment.parameters.len() > 2 || !segment.area_fill_parameters.is_empty()
+                })
+        })
+        .filter_map(|(vertex, element)| {
+            let (start, end) = mline_element_endpoints(mline, vertex, element)?;
+            Some((vertex, element, start, end))
+        })
+        .collect();
     let normal = mline.normal;
     for vertex in &mut mline.vertices {
         let factor = crate::entities::mline::mline_miter_factor(vertex, normal);
@@ -1472,6 +1491,32 @@ pub fn sync_mline_element_parameters(
         }
     }
     mline.style_element_count = offsets.len();
+    for (vertex, element, start, end) in broken {
+        let Some((new_start, new_end)) = mline_element_endpoints(mline, vertex, element) else {
+            continue;
+        };
+        let Some(direction) = (new_end - new_start).normalize() else {
+            continue;
+        };
+        let source_length = start.distance(end);
+        let target_length = new_start.distance(new_end);
+        let shift = (start - new_start).dot(direction);
+        let segment = &mut mline.vertices[vertex].segments[element];
+        let drawn = shift_mline_ranges(
+            &mline_drawn_ranges(&segment.parameters, source_length),
+            source_length,
+            shift,
+            target_length,
+        );
+        let cuts = shift_mline_ranges(
+            &mline_cut_ranges(&segment.area_fill_parameters, source_length),
+            source_length,
+            shift,
+            target_length,
+        );
+        store_mline_drawn_ranges(&mut segment.parameters, target_length, &drawn);
+        store_mline_cut_ranges(&mut segment.area_fill_parameters, target_length, &cuts);
+    }
 }
 
 #[cfg(test)]

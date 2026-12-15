@@ -3242,6 +3242,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: कोई ऑब्जेक्ट नहीं चुना गया। पहले ऑब्जेक्ट चुनें।
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ में मापने के लिए कोई बंद पिंड नहीं है।
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  आयतन=__ocs_fmt_1__  केन्द्रक=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = कुल (__ocs_fmt_0__)  आयतन=__ocs_fmt_1__  केन्द्रक=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = जड़त्व आघूर्ण  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = जड़त्व गुणनफल  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = घूर्णन त्रिज्याएँ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3276,7 +3277,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ हैंडल:__ocs_fmt_1__ लेयर:__ocs_fmt_2__ कलर:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = लोड की गई मल्टीलाइन शैलियाँ: __ocs_fmt_0__
@@ -3412,6 +3415,8 @@ draw =
     .gradient = ग्रेडियेंट
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT पैटर्न: __ocs_arg_name__ स्केल: __ocs_arg_scale__ कोण: __ocs_arg_angle__ [P <पैटर्न> / S <स्केल> / A <कोण> | लागू करने के लिए Enter दबाएँ]:
     .hatchedit-select-hatch = HATCHEDIT हैच चुनें:
+    .select-hatch-object = हैच ऑब्जेक्ट चुनें:
+    .selected-object-not-hatch = चुना गया ऑब्जेक्ट हैच नहीं है।
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: चुना गया ऑब्जेक्ट हैच नहीं है।
     .helix-enter-number-of-turns-3 = HELIX <3> <3> की संख्या दर्ज करें:
     .helix-specify-base-radius = HELIX आधार त्रिज्या निर्दिष्ट करें:
@@ -5748,10 +5753,6 @@ view =
     .update-installer-started = संस्करण { $version } का इंस्टॉलर खुला है। पूछे जाने पर Open CAD Studio बंद करें।
     .update-plugins-need-update = संस्करण { $version } में लोड होने के लिए इन ऐड-ऑन को अपने अपडेट की आवश्यकता होगी: { $names }
     .update-failed = अपडेट इंस्टॉल नहीं किया जा सका: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = वेब ऐप हमेशा नवीनतम रिलीज़ चलाता है।
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: बाएं माउस बटन के साथ खींचें। बाहर निकलने के लिए Esc प्रेस करें।
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW प्लॉट विंडो के पहले कोने को निर्दिष्ट करें:
@@ -9815,6 +9816,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = गुण इनहेरिट करें
     .title = हैच
     .pattern = पैटर्न
     .angle = कोण
@@ -11654,6 +11656,15 @@ civil-cmd =
     .offset-alignment-created = Offset alignment __ocs_fmt_0__ created.
     .select-tin-surface = Select a TIN surface.
     .surface-profile-created = Surface profile __ocs_fmt_0__ created.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Vertical exaggeration
     .vertical-exaggeration-prompt = Vertical exaggeration of the view
     .equation-direction-prompt = Whether the stations ahead increase or decrease (? to list)

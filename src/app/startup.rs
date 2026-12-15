@@ -28,14 +28,6 @@ impl OpenCADStudio {
     }
 
     pub(super) fn show_next_startup_modal(&mut self) {
-        // A required update holds the window open: closed, it comes back
-        // as soon as nothing else is showing.
-        if self.lifecycle.update_required.is_some() {
-            if self.active_modal.is_none() {
-                self.show_required_update();
-            }
-            return;
-        }
         // One startup prompt at a time, also while the shown one sits open
         // beside the drawing.
         let showing = self.tool_ui.tool_windows.iter().any(|tool| {

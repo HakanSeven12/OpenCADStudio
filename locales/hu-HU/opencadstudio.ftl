@@ -3251,6 +3251,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: nincs kijelölt objektum. Először jelöljön ki objektumokat.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ nem tartalmaz mérhető zárt testet.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Térfogat=__ocs_fmt_1__  Súlypont=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Összesen (__ocs_fmt_0__)  Térfogat=__ocs_fmt_1__  Súlypont=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Tehetetlenségi nyomatékok  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Deviációs nyomatékok  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Tehetetlenségi sugarak  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3285,7 +3286,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Azonosító:__ocs_fmt_1__  Fólia:__ocs_fmt_2__  Szín:__ocs_fmt_3__  Vonaltípus:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Betöltött többvonal-stílusok: __ocs_fmt_0__
@@ -3423,6 +3426,8 @@ draw =
     .gradient = Színátmenet
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Minta:__ocs_arg_name__  Lépték:__ocs_arg_scale__  Szög:__ocs_arg_angle__  [P <pat> / S <scale> / A <angle> | Enter az alkalmazáshoz]:
     .hatchedit-select-hatch = HATCHEDIT  Sraffozás kijelölése:
+    .select-hatch-object = Válasszon sraffozást:
+    .selected-object-not-hatch = A kijelölt objektum nem sraffozás.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: a kijelölt objektum nem sraffozás.
     .helix-enter-number-of-turns-3 = HELIX  Adja meg a menetek számát <3>:
     .helix-specify-base-radius = HELIX  Adja meg az alap sugarát:
@@ -5751,10 +5756,6 @@ view =
     .update-installer-started = A(z) { $version } verzió telepítője megnyílt. Zárja be az Open CAD Studiót, amikor kéri.
     .update-plugins-need-update = Ezeknek a bővítményeknek saját frissítés kell ahhoz, hogy a(z) { $version } verzióban betöltődjenek: { $names }
     .update-failed = A frissítést nem sikerült telepíteni: { $error }
-    .update-required-title = Update Required
-    .update-required-text = This version can no longer be used. Install the latest version to continue.
-    .update-quit = Quit
-    .command-turned-off = { $command } is turned off for now.
     .web-always-latest = A webalkalmazás mindig a legújabb kiadást futtatja.
     .pan-drag-with-the-left-mouse-button-press-esc = PAN: húzás bal egérgombbal. Kilépés: Esc.
     .plotwindow-specify-first-corner-of-plot-window = PLOTWINDOW Adja meg a nyomtatási ablak első sarkát:
@@ -9809,6 +9810,7 @@ matchprop-settings =
     .help = Kiválasztja, mely tulajdonságokat másolja a MATCHPROP a forrásobjektumról a célobjektumokra.
 
 hatch-panel =
+    .inherit = Tulajdonságok átvétele
     .title = Sraffozás
     .pattern = Minta
     .angle = Szög
@@ -11648,6 +11650,15 @@ civil-cmd =
     .offset-alignment-created = A(z) __ocs_fmt_0__ eltolt nyomvonal létrehozva.
     .select-tin-surface = Válasszon ki egy TIN-felületet.
     .surface-profile-created = A(z) __ocs_fmt_0__ felületi hossz-szelvény létrehozva.
+    .select-first-surface = Select the first surface:
+    .select-second-surface = Select the second surface:
+    .accept-surface-intersection = Press Enter to create the intersection or [Minimum length]:
+    .minimum-length = Minimum length
+    .minimum-length-prompt = Shortest string to keep (drawing units)
+    .surface-intersection = Surface Intersection
+    .surface-intersection-created = Surface intersection: __ocs_fmt_0__ string(s), __ocs_fmt_1__ closed, __ocs_fmt_2__ long.
+    .surfaces-coincide = The surfaces coincide over __ocs_fmt_0__, outlined by __ocs_fmt_1__ grey string(s).
+    .negative-minimum-length = The minimum length cannot be negative.
     .vertical-exaggeration = Magassági torzítás
     .vertical-exaggeration-prompt = A nézet magassági torzítása
     .equation-direction-prompt = A szelvényszámok előre nőnek vagy csökkennek (? a listázáshoz)

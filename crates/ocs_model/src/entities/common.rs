@@ -227,7 +227,23 @@ pub fn format_decimal(value: f64) -> String {
 
 /// Format an area with the drawing's linear precision. Area stays a decimal
 /// scalar even when linear distances use architectural or fractional notation.
+/// Engineering and architectural units count 1 unit as 1 inch, so their area
+/// also reads in square feet: `576 sq in (4 sq ft)`.
 pub fn format_area(value: f64) -> String {
+    let ctx = unit_context();
+    if matches!(ctx.lunits, 3 | 4) {
+        return format!(
+            "{} sq in ({} sq ft)",
+            format_area_value(value),
+            format_area_value(value / 144.0)
+        );
+    }
+    format_area_value(value)
+}
+
+/// An area as a bare number at the drawing's linear precision, for a value
+/// that is typed back (a prompt's default).
+pub fn format_area_value(value: f64) -> String {
     let ctx = unit_context();
     let precision = ctx.luprec.max(0).min(15) as usize;
     if ctx.lunits == 1 {
@@ -1510,6 +1526,15 @@ mod length_format_tests {
         // Values that are not ties keep their reading.
         assert_eq!(with_units(2, 2, 1.0049), "1.00");
         assert_eq!(with_units(2, 4, 1.005), "1.0050");
+    }
+
+    #[test]
+    fn architectural_area_also_reads_in_square_feet() {
+        with_units(4, 2, 0.0);
+        assert_eq!(format_area(576.0), "576.00 sq in (4.00 sq ft)");
+        assert_eq!(format_area_value(576.0), "576.00");
+        with_units(2, 2, 0.0);
+        assert_eq!(format_area(576.0), "576.00");
     }
 
     #[test]

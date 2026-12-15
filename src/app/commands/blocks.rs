@@ -143,14 +143,14 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Where the platform has a registered SVG format, the markup
-            // goes there as well as text, in one write; drawing programs
-            // read it from there (#2018); on Windows a metafile goes with it
-            // (#3431). Elsewhere the toolkit writes text.
-            if crate::sys::clipboard_svg::write(&svg, &strokes) {
-                Task::none()
-            } else {
-                iced::clipboard::write(svg).discard()
+            // goes there, never as text (#4974); drawing programs read it
+            // from there (#2018); on Windows a metafile goes with it
+            // (#3431). Elsewhere nothing is written, and a paste here takes
+            // the drawing's own copy whatever text the clipboard holds.
+            if !crate::sys::clipboard_svg::write(&svg, &strokes) {
+                self.copied.system_clipboard_hash = None;
             }
+            Task::none()
         }
     }
 
@@ -3976,14 +3976,8 @@ mod svg_clipboard_format_tests {
             .iter()
             .map(|(format, _)| format.as_ref())
             .collect();
-        if cfg!(target_os = "windows") {
-            assert_eq!(formats, ["CF_UNICODETEXT", "image/svg+xml"]);
-        } else {
-            assert_eq!(
-                formats,
-                ["UTF8_STRING", "text/plain;charset=utf-8", "image/svg+xml"]
-            );
-        }
+        // No text format: text-only programs got the markup (#4974).
+        assert_eq!(formats, ["image/svg+xml"]);
         let (_, svg) = written[0]
             .iter()
             .find(|(format, _)| *format == "image/svg+xml")

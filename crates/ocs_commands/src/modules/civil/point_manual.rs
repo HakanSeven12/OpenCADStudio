@@ -268,8 +268,8 @@ impl CadCommand for CreatePointManualCommand {
     fn prompt(&self) -> String {
         match &self.step {
             Step::Location => t("Please specify a location for the new point:"),
-            Step::Northing => crate::tf!(">>>>Enter northing <{:.3}>:", self.ne.0).into_owned(),
-            Step::Easting(_) => crate::tf!(">>>>Enter easting <{:.3}>:", self.ne.1).into_owned(),
+            Step::Northing => crate::tf!(">>>>Enter northing <{:.4}>:", self.ne.0).into_owned(),
+            Step::Easting(_) => crate::tf!(">>>>Enter easting <{:.4}>:", self.ne.1).into_owned(),
             Step::Start if matches!(self.mode, Mode::Bearing | Mode::Azimuth) => t(">>Select starting point or [.P/.N/.G]:"),
             Step::Start => t(">>Specify starting point or [.P/.N/.G]:"),
             Step::Line => t(">>Select line or [Points]:"),

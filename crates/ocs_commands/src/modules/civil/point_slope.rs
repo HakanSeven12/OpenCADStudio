@@ -199,7 +199,7 @@ impl SlopePointCommand {
         let z = self.start.z + g1 * x;
         self.queue = VecDeque::from([at.extend(z)]);
         self.step = Step::AddPoint;
-        CmdResult::ReportMessage(crate::tf!("New point: X: {:.3}, Y: {:.3}, Z: {:.3}", at.x, at.y, z).into_owned())
+        CmdResult::ReportMessage(crate::tf!("New point: X: {}, Y: {}, Z: {}", format!("{:.*}", self.unitless, at.x), format!("{:.*}", self.unitless, at.y), format!("{:.*}", self.unitless, z)).into_owned())
     }
 
     fn next(&mut self) -> Option<String> {
@@ -261,8 +261,8 @@ impl CadCommand for SlopePointCommand {
                 match (self.kind == Kind::HighLow && !self.toggled, *second, self.as_grade) {
                     (true, false, false) => crate::tf!("First Slope (run:rise) or [Grade] <{}>:", slope).into_owned(),
                     (true, true, false) => crate::tf!("Second Slope (run:rise) or [Grade] <{}>:", slope).into_owned(),
-                    (true, true, true) => crate::tf!("Second Grade (percent) or [Slope] <{:.2}>:", default).into_owned(),
-                    (_, _, true) => crate::tf!("Grade (percent) or [Slope] <{:.2}>:", default).into_owned(),
+                    (true, true, true) => crate::tf!("Second Grade (percent) or [Slope] <{}>:", format!("{default:.*}", self.grade_places)).into_owned(),
+                    (_, _, true) => crate::tf!("Grade (percent) or [Slope] <{}>:", format!("{default:.*}", self.grade_places)).into_owned(),
                     _ => crate::tf!("Slope (run:rise) or [Grade] <{}>:", slope).into_owned(),
                 }
             }

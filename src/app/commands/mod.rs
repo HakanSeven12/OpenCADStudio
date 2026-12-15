@@ -1484,6 +1484,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "NCOPYALL",
         // Close tab, hidden-line / visual styles, calculator, hyperlink.
         "CLOSE",
+        "CLOSEALL",
         "HIDE",
         "HI",
         "VISUALSTYLES",

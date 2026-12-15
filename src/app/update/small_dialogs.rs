@@ -1167,10 +1167,10 @@ impl OpenCADStudio {
                     return Task::perform(crate::sys::read_clipboard_text(), decide);
                     #[cfg(not(target_arch = "wasm32"))]
                     {
-                        // No text at all: the drawing's copy (written as SVG
-                        // text) was replaced by something else, such as a
-                        // screenshot. Its image is pasted; only when there is
-                        // none does the drawing's own copy come in.
+                        // No text at all: the clipboard holds the drawing's
+                        // copy (written as SVG, not text) or something else,
+                        // such as a screenshot. An image is pasted; only when
+                        // there is none does the drawing's own copy come in.
                         let folder = self.pasted_image_folder();
                         iced::clipboard::read_text().then(move |text| {
                             match text.ok().map(|text| (*text).clone()) {

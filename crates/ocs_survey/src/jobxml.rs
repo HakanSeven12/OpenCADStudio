@@ -192,6 +192,21 @@ fn precision(record: Node) -> Option<Precision> {
     (precision != Precision::default()).then_some(precision)
 }
 
+/// Feature attributes are original field data, not normalized identifiers.
+/// Keep their decoded XML text, including whitespace and adjacent text parts.
+/// Missing and empty still both map to the model's empty string.
+fn feature_text(node: Node, tag: &str) -> String {
+    child(node, tag)
+        .map(|element| {
+            element
+                .children()
+                .filter(|part| part.is_text())
+                .filter_map(|part| part.text())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn features(node: Node) -> Vec<Feature> {
     node.children()
         .filter(|n| n.has_tag_name("Feature"))
@@ -201,8 +216,8 @@ fn features(node: Node) -> Vec<Feature> {
                 .children()
                 .filter(|a| a.has_tag_name("Attribute"))
                 .map(|a| Attribute {
-                    name: text_of(a, "Name").unwrap_or_default(),
-                    value: text_of(a, "Value").unwrap_or_default(),
+                    name: feature_text(a, "Name"),
+                    value: feature_text(a, "Value"),
                 })
                 .collect(),
         })
@@ -311,6 +326,66 @@ mod tests {
         let deep = "<a>".repeat(100_000);
         assert!(!within_depth(&deep, MAX_DEPTH));
         assert!(matches!(read(&deep), Err(ReadError::Xml(_))));
+    }
+
+    #[test]
+    fn feature_attribute_text_is_not_trimmed() {
+        let job = read(
+            r#"
+            <JOBFile>
+              <FieldBook>
+                <PointRecord ID="1">
+                  <Features>
+                    <Feature Name="TREE">
+                      <Attribute><Name> Label </Name><Value> 00123 </Value></Attribute>
+                      <Attribute><Name>Note</Name><Value>  &amp; ä </Value></Attribute>
+                      <Attribute><Name>Empty</Name><Value/></Attribute>
+                      <Attribute><Name>Whitespace</Name><Value>  </Value></Attribute>
+                      <Attribute><Name>Combined</Name><Value>A<![CDATA[ B ]]><!-- split -->C</Value></Attribute>
+                    </Feature>
+                    <Feature Name="TREE"/>
+                    <Feature Name="TREE">
+                      <Attribute><Name> Label </Name><Value>second</Value></Attribute>
+                      <Attribute><Name> Label </Name><Value>third</Value></Attribute>
+                    </Feature>
+                  </Features>
+                </PointRecord>
+              </FieldBook>
+              <Reductions>
+                <Point>
+                  <ID>1</ID><Name> P1 </Name><Code> TREE B </Code>
+                  <Grid><East> 400000 </East><North> 5600000 </North></Grid>
+                </Point>
+              </Reductions>
+            </JOBFile>
+        "#,
+        )
+        .unwrap();
+        let point = &job.points[0];
+        // Non-attribute fields keep their existing normalization.
+        assert_eq!(point.name, "P1");
+        assert_eq!(point.code, "TREE B");
+        assert_eq!(point.east, 400000.0);
+        let features = &point.features;
+        assert_eq!(features.len(), 3);
+        assert!(features.iter().all(|feature| feature.code == "TREE"));
+        let values = &features[0].attributes;
+        assert_eq!(values.len(), 5);
+        assert_eq!(
+            values[0].name, " Label ",
+            "JobXML feature attribute name was trimmed"
+        );
+        assert_eq!(values[0].value, " 00123 ");
+        assert_eq!(values[1].value, "  & ä ");
+        assert_eq!(values[2].value, "");
+        assert_eq!(values[3].value, "  ");
+        assert_eq!(values[4].value, "A B C");
+        assert!(features[1].attributes.is_empty());
+        assert_eq!(features[2].attributes.len(), 2);
+        assert_eq!(features[2].attributes[0].name, " Label ");
+        assert_eq!(features[2].attributes[0].value, "second");
+        assert_eq!(features[2].attributes[1].name, " Label ");
+        assert_eq!(features[2].attributes[1].value, "third");
     }
 
     #[test]

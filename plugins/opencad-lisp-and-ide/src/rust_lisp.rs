@@ -1658,6 +1658,23 @@ fn valid_number_var(key: &str, val: &DxfValue) -> Result<i64, String> {
     }
 }
 
+/// DIMTXSTY: the header's dimension text style (by handle, which survives
+/// a rename, then by name), else the current dimension style's, else
+/// Standard.
+fn dim_text_style_name(doc: &CadDocument) -> String {
+    let h = &doc.header;
+    let by_handle = |handle: Handle| {
+        (!handle.is_null()).then(|| doc.text_styles.iter().find(|s| s.handle == handle).map(|s| s.name.clone())).flatten()
+    };
+    by_handle(h.dim_text_style_handle)
+        .or_else(|| (!h.dim_text_style_name.is_empty()).then(|| h.dim_text_style_name.clone()))
+        .or_else(|| {
+            let ds = doc.dim_styles.get(&h.current_dimstyle_name)?;
+            by_handle(ds.dimtxsty_handle).or_else(|| (!ds.dimtxsty.is_empty()).then(|| ds.dimtxsty.clone()))
+        })
+        .unwrap_or_else(|| "Standard".to_string())
+}
+
 pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> {
     let h = &doc.header;
     match key {
@@ -1667,6 +1684,7 @@ pub(crate) fn read_header_var(doc: &CadDocument, key: &str) -> Option<DxfValue> 
         "CELTYPE" => Some(DxfValue::Str(h.current_linetype_name.clone())),
         "TEXTSTYLE" => Some(DxfValue::Str(h.current_text_style_name.clone())),
         "DIMSTYLE" => Some(DxfValue::Str(h.current_dimstyle_name.clone())),
+        "DIMTXSTY" => Some(DxfValue::Str(dim_text_style_name(doc))),
         "CMLSTYLE" => Some(DxfValue::Str(h.multiline_style.clone())),
         "CTABLESTYLE" => Some(DxfValue::Str(h.current_table_style_name.clone())),
         "LTSCALE" => Some(DxfValue::Real(h.linetype_scale)),
@@ -7173,7 +7191,7 @@ impl CadBridge for OpenCadRustBridge {
 
     fn get_dist(&mut self, base_pt: Option<[f64; 3]>, prompt: &str) -> Result<Option<f64>, String> {
         self.flush_host_dirty_now();
-        self.init_get_state = None;
+        let (bits, _) = self.init_get_state.take().unwrap_or((0, String::new()));
         flush_lisp_output();
         let bridge = if let Some(b) = active_interactive() {
             b
@@ -7195,46 +7213,50 @@ impl CadBridge for OpenCadRustBridge {
             b
         };
 
-        let p1 = if let Some(pt) = base_pt {
-            pt
-        } else {
-            let p1_prompt = if prompt.is_empty() {
-                "Specify first point: "
-            } else {
-                prompt
-            };
-            bridge.coordinator.set_prompt(p1_prompt.to_string());
-            match bridge.get_point_with_rubber_band(Some(p1_prompt), None) {
-                Some(pt) => pt,
-                None => {
-                    bridge.check_cancelled()?;
-                    return Ok(None);
+        // Each step takes a point, typed coordinates, or a typed distance,
+        // which is the answer; Enter answers nil unless `initget` bit 1.
+        let last = self.sysvars.get("LASTPOINT").and_then(|v| match v {
+            DxfValue::Point(p) => Some(*p),
+            _ => None,
+        });
+        let step = |step_prompt: &str, from: Option<[f64; 3]>| -> Result<Result<[f64; 3], Option<f64>>, String> {
+            loop {
+                let rb = from.map(|from| RubberBandSpec::Line { from, color: None });
+                let got = bridge.get_point_or_text(step_prompt, rb);
+                bridge.check_cancelled()?;
+                let text = match got {
+                    Some(crate::interactive::PointOrText::Point(pt)) => return Ok(Ok(pt)),
+                    Some(crate::interactive::PointOrText::Text(text)) => text,
+                    None => return Ok(Err(None)),
+                };
+                if let Some(pt) = parse_lisp_real(&text).is_none().then(|| parse_point_token(&text, from.or(last))).flatten() {
+                    return Ok(Ok(pt));
+                }
+                match check_initget_real(bits, &text) {
+                    Ok(d) => return Ok(Err(d)),
+                    Err(msg) => emit_interactive_output(msg),
                 }
             }
         };
 
-        let p2_prompt = if !prompt.is_empty() {
-            prompt
-        } else {
-            "Specify second point: "
-        };
-        bridge.coordinator.set_prompt(p2_prompt.to_string());
-        let rb = RubberBandSpec::Line { from: p1, color: None };
-        let res2 = bridge.get_point_with_rubber_band(Some(p2_prompt), Some(rb));
-        bridge.check_cancelled()?;
-
-        let dist_opt = match res2 {
-            Some(pt2) => {
-                self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
-                let dx = pt2[0] - p1[0];
-                let dy = pt2[1] - p1[1];
-                let dz = pt2[2] - p1[2];
-                Some((dx * dx + dy * dy + dz * dz).sqrt())
+        let p1 = match base_pt {
+            Some(pt) => pt,
+            None => {
+                let p1_prompt = if prompt.is_empty() { "Specify first point: " } else { prompt };
+                match step(p1_prompt, None)? {
+                    Ok(pt) => pt,
+                    Err(answer) => return Ok(answer),
+                }
             }
-            None => None,
         };
-
-        Ok(dist_opt)
+        let p2_prompt = if prompt.is_empty() { "Specify second point: " } else { prompt };
+        let pt2 = match step(p2_prompt, Some(p1))? {
+            Ok(pt) => pt,
+            Err(answer) => return Ok(answer),
+        };
+        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
+        let (dx, dy, dz) = (pt2[0] - p1[0], pt2[1] - p1[1], pt2[2] - p1[2]);
+        Ok(Some((dx * dx + dy * dy + dz * dz).sqrt()))
     }
 
     fn get_string(&mut self, has_spaces: bool, prompt: &str) -> Result<Option<String>, String> {

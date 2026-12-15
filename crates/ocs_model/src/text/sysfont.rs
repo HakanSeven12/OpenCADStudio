@@ -1128,6 +1128,67 @@ mod tests {
         assert_eq!(family_for_reference("   "), None);
     }
 
+    /// The bundled face with its family renamed (same length) and, when
+    /// `east_asian`, a Japanese code page added to its OS/2 table.
+    fn renamed_face(family: &[u8; 9], east_asian: bool) -> Vec<u8> {
+        let mut bytes =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/fonts/greek.ttf"))
+                .expect("bundled web font");
+        let table = |bytes: &[u8], tag: &[u8; 4]| {
+            let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+            (0..count).map(|i| 12 + 16 * i).find(|&at| &bytes[at..at + 4] == tag).map(|at| {
+                let word = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+                (word(at + 8) as usize, word(at + 12) as usize)
+            })
+        };
+        let (name, length) = table(&bytes, b"name").unwrap();
+        let wide = |text: &[u8]| text.iter().flat_map(|&b| [0, b]).collect::<Vec<u8>>();
+        for (from, to) in [
+            (b"Noto Sans".to_vec(), family.to_vec()),
+            (wide(b"Noto Sans"), wide(family)),
+        ] {
+            let mut at = name;
+            while let Some(found) =
+                bytes[at..name + length].windows(from.len()).position(|w| w == from)
+            {
+                at += found;
+                bytes[at..at + to.len()].copy_from_slice(&to);
+                at += to.len();
+            }
+        }
+        if east_asian {
+            let (os2, _) = table(&bytes, b"OS/2").unwrap();
+            bytes[os2 + 79] |= 0x02; // bit 17 of ulCodePageRange1: JIS/Japan
+        }
+        bytes
+    }
+
+    /// `@Family` names the vertical-writing use of a face that covers an East
+    /// Asian code page: text set in it uses that face. Any other face has no
+    /// such name.
+    #[test]
+    fn at_prefix_names_only_an_east_asian_face() {
+        let _one = one_at_a_time();
+        let (vertical, _) = register_font_file(
+            "C:\\Fonts\\AtPrefixVert-Test.ttf",
+            &renamed_face(b"Vertxtest", true),
+        )
+        .expect("a face");
+        assert_eq!(vertical, "Vertxtest");
+        assert_eq!(family_for_reference("@Vertxtest").as_deref(), Some("Vertxtest"));
+        assert_eq!(family_for_reference(" @Vertxtest ").as_deref(), Some("Vertxtest"));
+
+        let (latin, _) = register_font_file(
+            "C:\\Fonts\\AtPrefixLatin-Test.ttf",
+            &renamed_face(b"Latnxtest", false),
+        )
+        .expect("a face");
+        assert_eq!(latin, "Latnxtest");
+        assert_eq!(family_for_reference("Latnxtest").as_deref(), Some("Latnxtest"));
+        assert_eq!(family_for_reference("@Latnxtest"), None);
+        assert_eq!(family_for_reference("@"), None);
+    }
+
     #[test]
     fn sans_aliases_map_to_noto_sans() {
         let _one = one_at_a_time();

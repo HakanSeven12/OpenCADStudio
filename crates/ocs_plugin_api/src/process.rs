@@ -555,6 +555,7 @@ fn ui_blocking_cap(kind: &'static str) -> Option<Duration> {
         "InteractiveEvent"
         | "GetPrompt"
         | "GetInputKind"
+        | "GetDraftingBase"
         | "NeedsEntityPick"
         | "IsSelectionGathering"
         | "AcceptsDragSelection"
@@ -603,6 +604,7 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::ContextMenu { .. } => "ContextMenu",
         HostRequest::RegionInfo { .. } => "RegionInfo",
         HostRequest::DecodeRegion { .. } => "DecodeRegion",
+        HostRequest::GetDraftingBase { .. } => "GetDraftingBase",
         HostRequest::Shutdown => "Shutdown",
     }
 }
@@ -1489,6 +1491,26 @@ impl PluginProcess {
                     other => Err(Box::new(other)),
                 },
             )
+        }
+    }
+
+    /// Ask the plugin process for the point an interactive command's ortho and
+    /// polar tracking measure from (API v71). `None` for an older plugin.
+    pub fn get_drafting_base(&self, command_id: u64) -> Result<Option<[f64; 3]>, PluginError> {
+        if self.manifest.api_version < 71 {
+            return Ok(None);
+        }
+        let request = HostRequest::GetDraftingBase { command_id };
+        if let Some(v4) = &self.v4 {
+            match self.call_unhosted(v4, request, &mut |_| {})? {
+                HostResponse::DraftingBase(base) => Ok(base),
+                other => Err(PluginError::UnexpectedResponse(Box::new(other))),
+            }
+        } else {
+            self.call_simple(request, "GetDraftingBase", "get_drafting_base", |resp| match resp {
+                HostResponse::DraftingBase(base) => Ok(base),
+                other => Err(Box::new(other)),
+            })
         }
     }
 

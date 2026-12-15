@@ -3941,6 +3941,11 @@ pub trait PluginCommand {
     fn plugin_command_id(&self) -> Option<u64> {
         None
     }
+    /// The point the plugin named for ortho and polar tracking to measure the
+    /// next point from (API v71); `None` keeps the host's last point.
+    fn drafting_base(&self) -> Option<DVec3> {
+        None
+    }
     /// Run the step stored when the command returned `CmdResult::PluginStep`,
     /// with `host` serving the plugin's reads and table changes meanwhile.
     #[cfg(not(target_arch = "wasm32"))]

@@ -1821,6 +1821,17 @@ pub trait InteractiveCommand: Send {
     fn on_object_pick_ref(&mut self, _pick: ObjectPickRef) -> CommandStep {
         CommandStep::Cancel
     }
+    /// The point ortho, polar tracking and the Shift axis lock measure the
+    /// next point from (API v71, additive), in world coordinates. A command
+    /// that continues a run another command began (one segment written per
+    /// click, then [`HostApi::start_interactive`] again) names the end of
+    /// that run here, since the host keeps no last point across the restart.
+    /// The host reads it when the command starts and after each step; `None`
+    /// (the default) keeps the host's own last point. Only plugins whose
+    /// manifest declares v71 or newer are asked.
+    fn drafting_base(&self) -> Option<[f64; 3]> {
+        None
+    }
 }
 
 /// A preview wire rendered in real-time during interactive commands.

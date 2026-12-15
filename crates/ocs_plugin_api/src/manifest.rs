@@ -421,7 +421,15 @@
 /// `key=value` strings of its XDATA records that the Properties window shows
 /// as rows (`BuiltinPlugin::declarations`). An older host ignores the key,
 /// so a plugin that declares it declares v69.
-pub const API_VERSION: u32 = 69;
+///
+/// v71 appends `InteractiveCommand::drafting_base` with
+/// `HostRequest::GetDraftingBase` (request tag 27) and
+/// `HostResponse::DraftingBase` (response tag 18): an interactive command
+/// names the point ortho and polar tracking measure its next point from, so
+/// a command restarted after each written segment keeps drawing straight.
+/// The host asks only plugins declaring v71. (v70 is the plugin grip
+/// drafting base, a separate change.)
+pub const API_VERSION: u32 = 71;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

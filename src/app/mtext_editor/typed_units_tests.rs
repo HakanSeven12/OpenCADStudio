@@ -139,3 +139,34 @@ fn the_paragraph_window_reads_distances_in_the_drawing_unit() {
     let props = app.mtext_editor.as_ref().unwrap().caret_paragraph_props();
     assert_ne!(props.line_spacing, Some(MTextLineSpacing::Multiple(2.0)));
 }
+
+#[test]
+fn the_height_shows_in_the_drawing_units_and_stays_exact() {
+    let (mut app, h) = with_text();
+    let exact = 1.0 / 18.0;
+    let document = &mut app.tabs[1].scene.session.document;
+    document.header.linear_unit_format = 4;
+    document.header.linear_unit_precision = 4;
+    if let Some(EntityType::MText(mt)) = document.get_entity_mut(h) {
+        mt.height = exact;
+    }
+    let ribbon_height = |app: &OpenCADStudio| app.text_editor_ribbon_state().unwrap().height;
+    // The first letter 18 high, the second as high as the text.
+    app.open_mtext_editor(DVec3::ZERO, Some(h), r"{\H18;a}b", exact, None);
+    send(&mut app, MTextMsg::Width("1".into()));
+    let select = |app: &mut OpenCADStudio, from: usize, to: usize| {
+        let ed = app.mtext_editor.as_mut().unwrap();
+        ed.sel = Some((from, to));
+        ed.sel_anchor = from;
+        ed.caret = to;
+    };
+    select(&mut app, 0, 1);
+    assert_eq!(ribbon_height(&app), "1'-6\"");
+    select(&mut app, 1, 2);
+    assert_eq!(ribbon_height(&app), "0 1/16\"");
+    // Different heights: the height of the text as a whole.
+    select(&mut app, 0, 2);
+    assert_eq!(ribbon_height(&app), "0 1/16\"");
+    // The box only shows the rounded height.
+    assert_eq!(app.mtext_editor.as_ref().unwrap().height_value(), exact);
+}

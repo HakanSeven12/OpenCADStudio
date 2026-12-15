@@ -6410,6 +6410,28 @@ impl OpenCADStudio {
                 }
                 return Ok(Task::none());
             }
+            // Read what an open native dialog shows (#4839): `dialog` names it
+            // as `state` lists it (`modal`, `tool_windows`), else the
+            // front-most one. The answer comes once the window was walked.
+            "dialog_inspect" => {
+                let open: Vec<crate::app::ModalKind> = self
+                    .active_modal
+                    .into_iter()
+                    .chain(self.tool_ui.tool_windows.iter().rev().map(|t| t.kind))
+                    .collect();
+                let kind = match req["dialog"].as_str() {
+                    Some(name) => open.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(name)),
+                    None => open.into_iter().next(),
+                };
+                let Some(kind) = kind else {
+                    return Err(failure("no_dialog", "No dialog of that name is open"));
+                };
+                return Ok(crate::ui::modal::dialog_inspect(kind).map(move |items| {
+                    Message::Control(ControlMsg::DialogInspected(
+                        json!({"dialog":format!("{kind:?}"),"items":items}),
+                    ))
+                }));
+            }
             "close_document" => Message::Tab(TabMsg::Close(self.tabs[self.active_tab].id)),
             "toggle_properties" => Message::Panels(PanelsMsg::ToggleProperties),
             "toggle_layers" => Message::Panels(PanelsMsg::ToggleLayers),

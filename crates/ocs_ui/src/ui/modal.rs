@@ -273,6 +273,71 @@ pub fn dialog_focus_step<T: Send + 'static>(
     )))
 }
 
+/// What dialog `kind` shows, for automation: its texts (labels, button and
+/// checkbox captions) and its text fields with their visible text, in layout
+/// order, each with its bounds in its window. The task gives one JSON array;
+/// it is empty when the dialog is not on screen. iced reports no state for
+/// check boxes, pick lists or sliders, so those show only their captions.
+pub fn dialog_inspect(kind: crate::ui::messages::ModalKind) -> iced::Task<serde_json::Value> {
+    use iced::advanced::widget::operation::scope;
+    iced_runtime::task::widget(scope(dialog_focus_id(kind), Inspect::default()))
+}
+
+/// The walk behind [`dialog_inspect`].
+#[derive(Default)]
+struct Inspect {
+    items: Vec<serde_json::Value>,
+}
+
+fn bounds_json(b: iced::Rectangle) -> serde_json::Value {
+    serde_json::json!([b.x, b.y, b.width, b.height])
+}
+
+impl iced::advanced::widget::Operation<serde_json::Value> for Inspect {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<serde_json::Value>),
+    ) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+        if !text.trim().is_empty() {
+            self.items
+                .push(serde_json::json!({"kind":"text","text":text,"bounds":bounds_json(bounds)}));
+        }
+    }
+
+    fn text_input(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        self.items.push(
+            serde_json::json!({"kind":"text_input","text":state.text(),"bounds":bounds_json(bounds)}),
+        );
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        // A text field reports its focus right after itself.
+        if let Some(last) = self.items.last_mut().filter(|i| i["kind"] == "text_input") {
+            last["focused"] = serde_json::json!(state.is_focused());
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<serde_json::Value> {
+        iced::advanced::widget::operation::Outcome::Some(serde_json::Value::Array(
+            self.items.clone(),
+        ))
+    }
+}
+
 /// A focus step in two passes: the first counts the fields and finds the
 /// focused one, the second moves the focus. iced's own `focus_next` does not
 /// wrap (after the last field no field has the focus) and does not know

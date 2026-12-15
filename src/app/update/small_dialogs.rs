@@ -1334,6 +1334,10 @@ impl OpenCADStudio {
                 Task::none()
             }
             ControlMsg::CaptureFrame { redrew } => self.on_control_capture_frame(redrew),
+            ControlMsg::DialogInspected(result) => {
+                self.set_control_result(result);
+                Task::none()
+            }
             ControlMsg::Toggle => {
                 self.control.enabled = !self.control.enabled;
                 self.control.start_enabled = self.control.enabled;

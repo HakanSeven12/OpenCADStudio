@@ -1378,6 +1378,8 @@ pub enum ControlMsg {
     CaptureFrame {
         redrew: bool,
     },
+    /// What a `dialog_inspect` request found in the dialog: its result.
+    DialogInspected(serde_json::Value),
     Toggle,
     /// Copy a ready-to-paste MCP client config for this install (#2401).
     CopySetup,

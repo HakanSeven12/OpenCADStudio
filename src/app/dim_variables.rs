@@ -132,9 +132,21 @@ pub(crate) const DIM_VARIABLES: &[DimVariable] = &[
     // Formatting
     v("DIMPOST", Kind::Str, "Measurement prefix and suffix string."),
     v("DIMFRAC", Kind::Int { min: 0, max: 2 }, "Fraction format."),
-    v("DIMARCSYM", Kind::Int { min: 0, max: 2 }, "Arc length symbol position."),
-    v("DIMJOGANG", Kind::Float, "Jog angle for radius dimensions, radians."),
-    v("DIMUNIT", Kind::Int { min: 1, max: 6 }, "Legacy primary units format (obsolete)."),
+    v(
+        "DIMARCSYM",
+        Kind::Int { min: 0, max: 2 },
+        "Arc length symbol position.",
+    ),
+    v(
+        "DIMJOGANG",
+        Kind::Float,
+        "Jog angle for radius dimensions, degrees.",
+    ),
+    v(
+        "DIMUNIT",
+        Kind::Int { min: 1, max: 6 },
+        "Legacy primary units format (obsolete).",
+    ),
 ];
 
 /// Format a float for display: trims trailing zeros.
@@ -259,7 +271,7 @@ pub(crate) fn get(style: &DimStyle, name: &str) -> Option<String> {
         "DIMPOST" => style.dimpost.clone(),
         "DIMFRAC" => style.dimfrac.to_string(),
         "DIMARCSYM" => style.dimarcsym.to_string(),
-        "DIMJOGANG" => fmt_float(style.dimjogang),
+        "DIMJOGANG" => fmt_float(style.dimjogang.to_degrees()),
         "DIMUNIT" => style.dimunit.to_string(),
         _ => return None,
     };
@@ -292,14 +304,17 @@ pub(crate) fn dump(style: &DimStyle) -> Vec<String> {
 
 /// Parse the real variable `name` for write, returning a reason on failure:
 /// a size reads in the drawing's unit with unit names, a factor with
-/// arithmetic only.
+/// arithmetic only, the jog angle in degrees.
 fn parse_float(name: &str, raw: &str) -> Result<f64, String> {
-    let kind = crate::entities::dim_override::real_var_kind(name)
-        .unwrap_or(crate::entities::entry::EntryKind::Scalar);
-    crate::entities::entry::parse_entry(raw, kind)
-        .ok()
-        .filter(|value| value.is_finite())
-        .ok_or_else(|| format!("\"{raw}\" is not a number"))
+    use crate::entities::dim_override::{read_real, JOG_DEGREES};
+    read_real(name, raw).ok_or_else(|| {
+        if name == "DIMJOGANG" {
+            let (min, max) = (JOG_DEGREES.start(), JOG_DEGREES.end());
+            format!("\"{raw}\" is not an angle from {min} to {max} degrees")
+        } else {
+            format!("\"{raw}\" is not a number")
+        }
+    })
 }
 
 /// Parse a boolean for write, returning a reason on failure.
@@ -674,7 +689,8 @@ mod tests {
                         .unwrap_or_else(|reason| panic!("{}: {reason}", variable.name));
                 }
                 Kind::Float | Kind::Positive | Kind::NonNegative | Kind::NonZero => {
-                    let _ = set(&mut style, variable.name, "1", &no_blocks, &no_styles)
+                    // 45 is also in the range of the jog angle.
+                    let _ = set(&mut style, variable.name, "45", &no_blocks, &no_styles)
                         .unwrap_or_else(|reason| panic!("{}: {reason}", variable.name));
                 }
                 Kind::BlockName | Kind::TextStyleName => {
@@ -705,12 +721,18 @@ mod typed_unit_tests {
         assert!(write("DIMASZ", "2cm").is_ok());
         assert!(write("DIMSCALE", "=3/2").is_ok());
         let refused = write("DIMLFAC", "2m");
-        // DIMJOGANG is held in radians: a plain number stays radians.
-        assert!(write("DIMJOGANG", "=1/2").is_ok());
+        // The style holds DIMJOGANG in radians, but it reads in degrees.
+        assert!(write("DIMJOGANG", "=60/2").is_ok());
+        let radians = write("DIMJOGANG", "0.7854");
         set_unit_context(saved);
         assert!(refused.is_err(), "a factor refuses a unit name");
         assert!((style.dimasz - 20.0).abs() < 1e-9, "{}", style.dimasz);
         assert!((style.dimscale - 1.5).abs() < 1e-9);
-        assert!((style.dimjogang - 0.5).abs() < 1e-9);
+        assert!((style.dimjogang - 30f64.to_radians()).abs() < 1e-9);
+        assert_eq!(super::get(&style, "DIMJOGANG").as_deref(), Some("30"));
+        assert_eq!(
+            radians,
+            Err("\"0.7854\" is not an angle from 5 to 90 degrees".to_string())
+        );
     }
 }

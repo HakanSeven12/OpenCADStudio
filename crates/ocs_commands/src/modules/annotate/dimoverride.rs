@@ -8,7 +8,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::entities::dim_override::{
-    named_var, parse_var_value, style_real, style_value_text, VarKind,
+    exact_text, named_var, parse_var_value, style_real, style_value_text, VarKind,
 };
 use crate::t;
 
@@ -95,7 +95,8 @@ impl DimOverrideCommand {
 
     fn value_refusal(&self, name: &str, kind: VarKind, value: &str) -> Option<String> {
         match (kind, parse_var_value(name, kind, value)) {
-            (_, None) if kind == VarKind::Real => {
+            // The jog angle is not a distance.
+            (_, None) if kind == VarKind::Real && name != "DIMJOGANG" => {
                 Some(t!("Requires numeric distance or two points.").into_owned())
             }
             (_, None) => Some(t!("DIMOVERRIDE: invalid value for this variable.").into_owned()),
@@ -190,7 +191,7 @@ impl CadCommand for DimOverrideCommand {
                     .unwrap_or_default();
                 let kept = style
                     .and_then(|style| style_real(style, code))
-                    .map_or_else(|| shown.clone(), |value| value.to_string());
+                    .map_or_else(|| shown.clone(), |value| exact_text(code, value));
                 self.pending = Some(Pending {
                     name: upper,
                     kind,
@@ -329,5 +330,45 @@ mod typed_unit_tests {
             asking("DIMASZ").input_kind(),
             InputKind::SingleToken
         ));
+    }
+
+    #[test]
+    fn the_jog_angle_shows_and_keeps_degrees() {
+        let prompt = value_prompt("DIMJOGANG");
+        assert!(prompt.ends_with("<45.00>:"), "{prompt}");
+        let mut command = asking("DIMJOGANG");
+        // Radians are out of the range of degrees.
+        let Some(CmdResult::ReportError(refusal)) = command.on_text_input("0.7854") else {
+            panic!("refused");
+        };
+        assert!(refusal.contains("invalid value"), "{refusal}");
+        let _ = command.on_enter();
+        let CmdResult::Dispatch(line) = command.on_enter() else {
+            panic!("the overrides go to DIMOVERRIDE_APPLY");
+        };
+        assert_eq!(line, "DIMOVERRIDE_APPLY DIMJOGANG=45");
+        assert_eq!(
+            parse_spec("DIMJOGANG=45"),
+            Ok(vec![(
+                ov::DIMJOGANG,
+                XDataValue::Real(std::f64::consts::FRAC_PI_4)
+            )])
+        );
+    }
+
+    #[test]
+    fn only_a_refused_size_or_factor_asks_for_a_distance() {
+        let refusal = |variable: &str| match asking(variable).on_text_input("abc") {
+            Some(CmdResult::ReportError(message)) => message,
+            _ => panic!("{variable} takes no text"),
+        };
+        for variable in ["DIMASZ", "DIMLFAC"] {
+            let message = refusal(variable);
+            assert!(message.contains("numeric distance"), "{message}");
+        }
+        for variable in ["DIMJOGANG", "DIMTAD"] {
+            let message = refusal(variable);
+            assert!(message.contains("invalid value"), "{message}");
+        }
     }
 }

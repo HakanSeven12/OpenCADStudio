@@ -606,9 +606,13 @@ fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::D
     let code_set = handles.get(2).and_then(|h| object_arch(document, *h)).filter(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
+    // A link with several codes draws once, in the style of its last code
+    // the code set lists (measured: a "Top, Datum, Median" link in the
+    // median's style, a "SubBase, Datum" one in the datum's), and the links
+    // in their record order, so a later one covers an earlier one in plan.
     for (codes, points) in links {
-        for style in code_set_styles(document, &entries, &defaults, &codes, "AECC_ROADWAYLINK_STYLE", 1, 4) {
-            styled(out, style_component(document, style, 0), points.clone());
+        if let Some(style) = code_set_styles(document, &entries, &defaults, &codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
+            styled(out, style_component(document, *style, 0), points);
         }
     }
 }

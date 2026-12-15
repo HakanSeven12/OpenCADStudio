@@ -323,6 +323,18 @@ fn oriented_mtext_corner_groups(
         .collect()
 }
 
+/// Opacity of an MTEXT background mask from its transparency (group 441),
+/// packed like other DWG transparencies: 0x02 in the top byte marks an
+/// explicit alpha in the low byte (255 opaque). Anything else (0, ByLayer,
+/// ByBlock) draws the mask opaque. Like a leader's fill, the mask never
+/// drops below 10 % so it stays visible.
+pub fn mtext_background_opacity(transparency: i32) -> f32 {
+    if (transparency as u32) >> 24 != 0x02 {
+        return 1.0;
+    }
+    ((transparency & 0xff) as f32 / 255.0).clamp(0.1, 1.0)
+}
+
 pub fn explicit_mtext_background(entity: &EntityType) -> Option<[f32; 4]> {
     let EntityType::MText(text) = entity else {
         return None;
@@ -1772,11 +1784,15 @@ fn tessellate_wires(
                                 );
                                 // Fill / mask — two triangles behind the glyphs.
                                 if has_fill {
-                                    let fill_color = if m.background_fill_flags & 0x02 != 0 {
+                                    let mut fill_color = if m.background_fill_flags & 0x02 != 0 {
                                         bg_color
                                     } else {
                                         color_or_inherit(&m.background_color, bg_color)
                                     };
+                                    // Group 441: the mask's own transparency,
+                                    // as a leader's background fill does.
+                                    fill_color[3] *=
+                                        mtext_background_opacity(m.background_transparency);
                                     let mut ft = Vec::with_capacity(6 * corner_groups.len());
                                     let mut ftl = Vec::with_capacity(6 * corner_groups.len());
                                     for corners in &corner_groups {
@@ -3648,6 +3664,52 @@ mod tests {
             assert_eq!(wires(value, 0x03).len(), bare.len() + 1, "{value}: mask");
             assert_eq!(wires(value, 0x10).len(), bare.len() + 1, "{value}: frame");
         }
+    }
+
+    /// Group 441 carries the mask's own transparency, packed with 0x02 in
+    /// the top byte and the alpha in the low byte; the fill takes that
+    /// alpha, and a mask with no explicit transparency stays opaque.
+    #[test]
+    fn mtext_mask_takes_its_transparency() {
+        let fill_alpha = |transparency: i32| {
+            let mut text = document::entities::MText::with_value(
+                "MASK",
+                document::types::Vector3::new(0., 0., 0.),
+            );
+            text.height = 2.5;
+            text.background_fill_flags = 0x01;
+            text.background_color = document::types::Color::Index(1);
+            text.background_transparency = transparency;
+            let wires = tessellate(
+                &document::Document::new(),
+                Handle::new(123),
+                &EntityType::MText(Box::new(text)),
+                false,
+                [1.0; 4],
+                0.0,
+                [0.0; 8],
+                1.0,
+                1.0,
+                None,
+                None,
+                [0.0, 0.0, 0.0, 1.0],
+                false,
+                Default::default(),
+            );
+            let [fill] = &wires
+                .iter()
+                .filter(|wire| !wire.fill_tris.is_empty() && wire.points.is_empty())
+                .collect::<Vec<_>>()[..]
+            else {
+                panic!("one fill");
+            };
+            fill.color[3]
+        };
+        assert_eq!(fill_alpha(0), 1.0, "no transparency: opaque");
+        assert!((fill_alpha(0x0200_0080) - 128.0 / 255.0).abs() < 1e-6, "half");
+        assert_eq!(fill_alpha(0x0200_00ff), 1.0, "explicit opaque");
+        assert_eq!(fill_alpha(0x0200_0000), 0.1, "never below 10 %");
+        assert_eq!(fill_alpha(0x0100_0000), 1.0, "ByBlock: opaque");
     }
 
     /// The window's colour is a choice of colour, not a mask: bit 0 of the

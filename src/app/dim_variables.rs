@@ -3,6 +3,7 @@
 //! listing and write forms and by the style comparison so every surface
 //! prints the same columns.
 
+use crate::entities::dim_override;
 use document::tables::DimStyle;
 
 /// How the variable validates on write.
@@ -149,15 +150,6 @@ pub(crate) const DIM_VARIABLES: &[DimVariable] = &[
     ),
 ];
 
-/// Format a float for display: trims trailing zeros.
-fn fmt_float(value: f64) -> String {
-    let trimmed = format!("{value:.4}");
-    trimmed
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_string()
-}
-
 /// Format a colour value as the command line accepts it.
 fn fmt_color(value: i16) -> String {
     match value {
@@ -193,37 +185,61 @@ pub(crate) fn find(name: &str) -> Option<&'static DimVariable> {
         .find(|variable| variable.name.eq_ignore_ascii_case(name))
 }
 
+/// The real variable `name`: its code and the number that `style` holds.
+fn real(style: &DimStyle, name: &str) -> Option<(i16, f64)> {
+    let (code, _) = dim_override::named_var(name)?;
+    Some((code, dim_override::style_real(style, code)?))
+}
+
+/// How a variable differs between two styles: its two values as shown, or
+/// `None` when they are the same. Real values compare as numbers. Two that
+/// show the same after rounding are shown in full.
+pub(crate) fn difference(
+    first: &DimStyle,
+    second: &DimStyle,
+    name: &str,
+) -> Option<(String, String)> {
+    let shown = (get(first, name)?, get(second, name)?);
+    let (Some((code, a)), Some((_, b))) = (real(first, name), real(second, name)) else {
+        return (shown.0 != shown.1).then_some(shown);
+    };
+    if (a - b).abs() <= 1e-9 {
+        return None;
+    }
+    Some(if shown.0 == shown.1 {
+        (
+            dim_override::exact_text(code, a),
+            dim_override::exact_text(code, b),
+        )
+    } else {
+        shown
+    })
+}
+
 /// Read the current value of a variable from `style`, or `None` when the
-/// name is not a dimension variable.
+/// name is not a dimension variable. A size shows in the drawing's units, a
+/// factor and the jog angle as decimals, as SETVAR shows them.
 pub(crate) fn get(style: &DimStyle, name: &str) -> Option<String> {
+    if let Some((code, value)) = real(style, name) {
+        return Some(dim_override::real_text(code, value));
+    }
     let value = match name.to_ascii_uppercase().as_str() {
         "DIMCLRD" => fmt_color(style.dimclrd),
-        "DIMDLE" => fmt_float(style.dimdle),
-        "DIMDLI" => fmt_float(style.dimdli),
-        "DIMGAP" => fmt_float(style.dimgap),
         "DIMLWD" => fmt_line_weight(style.dimlwd),
         "DIMSD1" => fmt_bool(style.dimsd1),
         "DIMSD2" => fmt_bool(style.dimsd2),
         "DIMCLRE" => fmt_color(style.dimclre),
-        "DIMEXE" => fmt_float(style.dimexe),
-        "DIMEXO" => fmt_float(style.dimexo),
         "DIMLWE" => fmt_line_weight(style.dimlwe),
         "DIMSE1" => fmt_bool(style.dimse1),
         "DIMSE2" => fmt_bool(style.dimse2),
-        "DIMFXL" => fmt_float(style.dimfxl),
         "DIMFXLON" => fmt_bool(style.dimfxlon),
-        "DIMASZ" => fmt_float(style.dimasz),
         "DIMBLK" => style.dimblk_name.clone(),
         "DIMBLK1" => style.dimblk1_name.clone(),
         "DIMBLK2" => style.dimblk2_name.clone(),
         "DIMSAH" => fmt_bool(style.dimsah),
-        "DIMCEN" => fmt_float(style.dimcen),
-        "DIMTSZ" => fmt_float(style.dimtsz),
         "DIMCLRT" => fmt_color(style.dimclrt),
-        "DIMTXT" => fmt_float(style.dimtxt),
         "DIMJUST" => style.dimjust.to_string(),
         "DIMTAD" => style.dimtad.to_string(),
-        "DIMTVP" => fmt_float(style.dimtvp),
         "DIMTIH" => fmt_bool(style.dimtih),
         "DIMTOH" => fmt_bool(style.dimtoh),
         "DIMTIX" => fmt_bool(style.dimtix),
@@ -233,35 +249,25 @@ pub(crate) fn get(style: &DimStyle, name: &str) -> Option<String> {
         "DIMTMOVE" => style.dimtmove.to_string(),
         "DIMTXTDIRECTION" => fmt_bool(style.dimtxtdirection),
         "DIMTXSTY" => style.dimtxsty.clone(),
-        "DIMSCALE" => fmt_float(style.dimscale),
-        "DIMLFAC" => fmt_float(style.dimlfac),
         "DIMLUNIT" => style.dimlunit.to_string(),
         "DIMDEC" => style.dimdec.to_string(),
-        "DIMRND" => fmt_float(style.dimrnd),
         "DIMDSEP" => style.dimdsep.to_string(),
         "DIMZIN" => style.dimzin.to_string(),
         "DIMAUNIT" => style.dimaunit.to_string(),
         "DIMADEC" => style.dimadec.to_string(),
         "DIMAZIN" => style.dimazin.to_string(),
         "DIMALT" => fmt_bool(style.dimalt),
-        "DIMALTF" => fmt_float(style.dimaltf),
         "DIMALTD" => style.dimaltd.to_string(),
         "DIMALTU" => style.dimaltu.to_string(),
         "DIMALTTD" => style.dimalttd.to_string(),
-        "DIMALTRND" => fmt_float(style.dimaltrnd),
         "DIMAPOST" => style.dimapost.clone(),
         "DIMALTZ" => style.dimaltz.to_string(),
         "DIMALTTZ" => style.dimalttz.to_string(),
-        "DIMALTMZF" => fmt_float(style.dimaltmzf),
         "DIMALTMZS" => style.dimaltmzs.clone(),
-        "DIMMZF" => fmt_float(style.dimmzf),
         "DIMMZS" => style.dimmzs.clone(),
         "DIMTOL" => fmt_bool(style.dimtol),
         "DIMLIM" => fmt_bool(style.dimlim),
-        "DIMTP" => fmt_float(style.dimtp),
-        "DIMTM" => fmt_float(style.dimtm),
         "DIMTDEC" => style.dimtdec.to_string(),
-        "DIMTFAC" => fmt_float(style.dimtfac),
         "DIMTOLJ" => style.dimtolj.to_string(),
         "DIMTZIN" => style.dimtzin.to_string(),
         "DIMATFIT" => style.dimatfit.to_string(),
@@ -271,7 +277,6 @@ pub(crate) fn get(style: &DimStyle, name: &str) -> Option<String> {
         "DIMPOST" => style.dimpost.clone(),
         "DIMFRAC" => style.dimfrac.to_string(),
         "DIMARCSYM" => style.dimarcsym.to_string(),
-        "DIMJOGANG" => fmt_float(style.dimjogang.to_degrees()),
         "DIMUNIT" => style.dimunit.to_string(),
         _ => return None,
     };
@@ -288,14 +293,14 @@ pub(crate) fn factory_default(name: &str) -> Option<String> {
 /// variable.
 pub(crate) fn dump(style: &DimStyle) -> Vec<String> {
     let mut rows = vec![format!(
-        "{:<16}{:<12}{:<12}{}",
+        "{:<16}{:<13} {:<13} {}",
         "Variable", "Value", "Default", "Description"
     )];
     rows.extend(DIM_VARIABLES.iter().filter_map(|variable| {
         let current = get(style, variable.name)?;
         let default = factory_default(variable.name).unwrap_or_default();
         Some(format!(
-            "{:<16}{:<12}{:<12}{}",
+            "{:<16}{:<13} {:<13} {}",
             variable.name, current, default, variable.description
         ))
     }));
@@ -729,7 +734,8 @@ mod typed_unit_tests {
         assert!((style.dimasz - 20.0).abs() < 1e-9, "{}", style.dimasz);
         assert!((style.dimscale - 1.5).abs() < 1e-9);
         assert!((style.dimjogang - 30f64.to_radians()).abs() < 1e-9);
-        assert_eq!(super::get(&style, "DIMJOGANG").as_deref(), Some("30"));
+        let jog = super::get(&style, "DIMJOGANG").unwrap_or_default();
+        assert!(jog.starts_with("30"), "{jog}");
         assert_eq!(
             radians,
             Err("\"0.7854\" is not an angle from 5 to 90 degrees".to_string())

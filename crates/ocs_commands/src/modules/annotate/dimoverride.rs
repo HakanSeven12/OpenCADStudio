@@ -7,7 +7,9 @@
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::entities::dim_override::{named_var, parse_var_value, VarKind};
+use crate::entities::dim_override::{
+    named_var, parse_var_value, style_real, style_value_text, VarKind,
+};
 use crate::t;
 
 /// The variables whose values are names: arrowhead blocks and the text style.
@@ -22,10 +24,20 @@ pub struct NamedValues {
     pub text_styles: Vec<String>,
 }
 
+/// The variable whose value is asked.
+struct Pending {
+    name: String,
+    kind: VarKind,
+    /// The current value as the prompt shows it.
+    shown: String,
+    /// The current value as Enter keeps it: a real in full, because the text
+    /// shown is rounded.
+    kept: String,
+}
+
 pub struct DimOverrideCommand {
     vars: Vec<(String, String)>,
-    /// The variable whose value is asked, and the value Enter keeps.
-    pending: Option<(String, VarKind, String)>,
+    pending: Option<Pending>,
     /// The current dimension style, whose values are the defaults.
     style: Option<document::tables::DimStyle>,
     named: NamedValues,
@@ -63,18 +75,19 @@ impl DimOverrideCommand {
 
     /// Record `value` for the variable being asked, or say why it is refused.
     fn accept(&mut self, value: &str) -> CmdResult {
-        let Some((name, kind, current)) = self.pending.take() else {
+        let Some(pending) = self.pending.take() else {
             return CmdResult::NeedPoint;
         };
-        let refused = if NAMED_VALUE_VARS.contains(&name.as_str()) {
-            self.named_refusal(&name, value)
+        let refused = if NAMED_VALUE_VARS.contains(&pending.name.as_str()) {
+            self.named_refusal(&pending.name, value)
         } else {
-            self.value_refusal(&name, kind, value)
+            self.value_refusal(&pending.name, pending.kind, value)
         };
         if let Some(message) = refused {
-            self.pending = Some((name, kind, current));
+            self.pending = Some(pending);
             return CmdResult::ReportError(message);
         }
+        let name = pending.name;
         self.vars.retain(|(known, _)| *known != name);
         self.vars.push((name, value.to_string()));
         CmdResult::NeedPoint
@@ -109,9 +122,12 @@ impl CadCommand for DimOverrideCommand {
             }
             None => t!("DIMOVERRIDE  Enter dimension variable name to override:").into_owned(),
             // The reference names no variable here: "dimension variable".
-            Some((_, _, current)) => format!(
+            Some(pending) => format!(
                 "DIMOVERRIDE  {}",
-                crate::command::prompt::value_prompt(t!("dimension variable").as_ref(), current)
+                crate::command::prompt::value_prompt(
+                    t!("dimension variable").as_ref(),
+                    &pending.shown
+                )
             ),
         }
     }
@@ -124,7 +140,7 @@ impl CadCommand for DimOverrideCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        if matches!(self.pending, Some((_, VarKind::Text, _))) {
+        if matches!(&self.pending, Some(pending) if pending.kind == VarKind::Text) {
             InputKind::FreeText
         } else {
             InputKind::SingleToken
@@ -158,17 +174,29 @@ impl CadCommand for DimOverrideCommand {
                 .find(|(name, _)| name == var)
                 .map(|(_, value)| value.clone())
                 .unwrap_or_default();
-            self.pending = Some((upper, VarKind::Text, current));
+            self.pending = Some(Pending {
+                name: upper,
+                kind: VarKind::Text,
+                kept: current.clone(),
+                shown: current,
+            });
             return Some(CmdResult::NeedPoint);
         }
         Some(match named_var(&upper) {
             Some((code, kind)) => {
-                let current = self
-                    .style
-                    .as_ref()
-                    .and_then(|style| crate::entities::dim_override::style_value_text(style, code))
+                let style = self.style.as_ref();
+                let shown = style
+                    .and_then(|style| style_value_text(style, code))
                     .unwrap_or_default();
-                self.pending = Some((upper, kind, current));
+                let kept = style
+                    .and_then(|style| style_real(style, code))
+                    .map_or_else(|| shown.clone(), |value| value.to_string());
+                self.pending = Some(Pending {
+                    name: upper,
+                    kind,
+                    shown,
+                    kept,
+                });
                 CmdResult::NeedPoint
             }
             None => {
@@ -183,9 +211,9 @@ impl CadCommand for DimOverrideCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         // Enter at the value keeps the current one.
-        if let Some((_, _, current)) = &self.pending {
-            let current = current.clone();
-            return self.accept(&current);
+        if let Some(pending) = &self.pending {
+            let kept = pending.kept.clone();
+            return self.accept(&kept);
         }
         if self.vars.is_empty() {
             return CmdResult::Cancel;

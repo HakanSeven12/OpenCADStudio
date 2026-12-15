@@ -12898,6 +12898,8 @@ featureline-cmd =
     .fl-invalid-radius = 無效的半徑。
     .fl-join-feature-lines-in-adjacent-regions = 接合相鄰區域中的地形線
     .fl-mid-ordinate-distance = 中垂距
+    .fl-n-profiles-on-n = __ocs_fmt_0__ profiles on __ocs_fmt_1__
+    .fl-conversion-options-apply-only-when-converting-existi = Conversion options apply only when converting existing objects.
     .fl-no-new-feature-line-selected-n-feature-line-s-select = 未選取新的地形線，總共選取了 __ocs_fmt_0__ 條地形線。
     .fl-no-new-region-selected-n-region-s-selected-in-total = 未選取新的區域，總共選取了 __ocs_fmt_0__ 個區域。
     .fl-offset-layer-current = 偏移圖層 = 目前

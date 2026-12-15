@@ -598,3 +598,49 @@ fn associative_refresh_keeps_the_format_flag_with_the_rederived_contents() {
         assert!(polyline.is_closed, "re-derived rectangles close their loops");
     }
 }
+
+/// A disc of radius 10 whose outline is `count` small arcs, each bulging out
+/// over a sixth of a turn, as traced outlines such as signatures store them.
+fn scalloped_disc(center: [f64; 2], count: usize) -> BoundaryPath {
+    use document::entities::hatch::CircularArcEdge;
+    let sweep = std::f64::consts::FRAC_PI_3;
+    let mut path = BoundaryPath::new();
+    path.flags = BoundaryPathFlags::from_bits(1);
+    for k in 0..count {
+        let turn = |k: usize| std::f64::consts::TAU * k as f64 / count as f64;
+        let [a, b] = [turn(k), turn(k + 1)].map(|t| [10.0 * t.cos(), 10.0 * t.sin()]);
+        let chord = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let radius = chord / (2.0 * (sweep / 2.0).sin());
+        let inward = radius * (sweep / 2.0).cos() / 10.0 / (turn(1) / 2.0).cos();
+        let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        let arc_center = [mid[0] * (1.0 - inward), mid[1] * (1.0 - inward)];
+        let start = (a[1] - arc_center[1]).atan2(a[0] - arc_center[0]);
+        path.add_edge(BoundaryEdge::CircularArc(CircularArcEdge {
+            center: Vector2::new(center[0] + arc_center[0], center[1] + arc_center[1]),
+            radius,
+            start_angle: start,
+            end_angle: start + sweep,
+            counter_clockwise: true,
+        }));
+    }
+    path
+}
+
+// Two discs of 1 500 arcs each tessellate past the hatch vertex cap: the
+// second disc's outline began past the cap and was dropped, so only the
+// first filled.
+#[test]
+fn a_hatch_past_the_vertex_cap_keeps_every_loop() {
+    let mut hatch = Hatch::new();
+    hatch.is_solid = true;
+    hatch.paths.push(scalloped_disc([0.0, 0.0], 1_500));
+    hatch.paths.push(scalloped_disc([25.0, 0.0], 1_500));
+    let model = Scene::hatch_model_from_dxf(&hatch, [1.0; 4]).unwrap();
+    assert!(model.boundary.len() <= 16_384, "{}", model.boundary.len());
+    let breaks = model.boundary.iter().filter(|p| p[0].is_nan()).count();
+    assert_eq!(breaks, 1);
+    assert_eq!(model.fill_plane_boundary.as_ref().unwrap().len(), model.boundary.len());
+    let disc = std::f64::consts::PI * 100.0;
+    let area = filled_area(&model);
+    assert!((area - 2.0 * disc).abs() < 0.02 * disc, "filled {area}, two discs {}", 2.0 * disc);
+}

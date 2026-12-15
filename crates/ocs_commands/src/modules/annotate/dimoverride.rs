@@ -251,6 +251,7 @@ inventory::submit!(crate::command::CommandRegistration {
 #[cfg(test)]
 mod typed_unit_tests {
     use super::parse_spec;
+    use crate::command::{CadCommand, CmdResult};
     use crate::entities::common::{set_unit_context, unit_context, UnitContext};
     use crate::entities::dim_override as ov;
     use document::xdata::XDataValue;
@@ -273,5 +274,60 @@ mod typed_unit_tests {
             ])
         );
         assert_eq!(refused, Err("DIMSCALE=2m".to_string()));
+    }
+
+    /// DIMOVERRIDE asking for `variable` in a drawing with a 0.18004 arrow and
+    /// architectural units to 1/4".
+    fn asking(variable: &str) -> super::DimOverrideCommand {
+        let mut style = document::tables::DimStyle::new("Test");
+        style.dimasz = 0.18004;
+        style.dimtxt = 18.0;
+        style.dimlfac = 2.0;
+        let mut command = super::DimOverrideCommand::new(Some(style), Default::default());
+        let _ = command.on_text_input(variable);
+        command
+    }
+
+    /// The prompt for the value of `variable`.
+    fn value_prompt(variable: &str) -> String {
+        use crate::modules::prompt_units_test_support::{in_drawing_units, plain};
+        plain(&in_drawing_units(|| asking(variable).prompt()))
+    }
+
+    #[test]
+    fn the_current_value_shows_a_size_in_the_drawing_units_and_a_factor_as_a_decimal() {
+        let size = value_prompt("DIMTXT");
+        assert!(size.ends_with("<1'-6\">:"), "{size}");
+        let factor = value_prompt("DIMLFAC");
+        assert!(factor.ends_with("<2.00>:"), "{factor}");
+    }
+
+    #[test]
+    fn enter_keeps_the_current_value_in_full_not_the_rounded_text() {
+        use crate::modules::prompt_units_test_support::in_drawing_units;
+        // The prompt rounds it to the 1/4" of LUPREC.
+        assert!(value_prompt("DIMASZ").ends_with("<0 1/4\">:"));
+        let line = in_drawing_units(|| {
+            let mut command = asking("DIMASZ");
+            let _ = command.on_enter();
+            match command.on_enter() {
+                CmdResult::Dispatch(line) => line,
+                _ => panic!("the overrides go to DIMOVERRIDE_APPLY"),
+            }
+        });
+        assert_eq!(line, "DIMOVERRIDE_APPLY DIMASZ=0.18004");
+    }
+
+    #[test]
+    fn a_text_value_can_hold_a_space_and_a_number_cannot() {
+        use crate::command::InputKind;
+        assert!(matches!(
+            asking("DIMPOST").input_kind(),
+            InputKind::FreeText
+        ));
+        assert!(matches!(
+            asking("DIMASZ").input_kind(),
+            InputKind::SingleToken
+        ));
     }
 }

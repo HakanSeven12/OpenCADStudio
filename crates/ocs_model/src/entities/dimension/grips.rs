@@ -2,6 +2,19 @@
 
 use super::*;
 
+#[test]
+fn imported_automatic_text_follows_the_edited_span() {
+    use document::types::Vector3;
+    let mut line = DimensionLinear::new(Vector3::ZERO, Vector3::new(100., 0., 0.));
+    line.definition_point = Vector3::new(100., 20., 0.);
+    line.base.text_middle_point = Vector3::new(50., 20., 0.);
+    line.base.text_user_positioned = false;
+    let mut dim = Dimension::Linear(line);
+    dim.apply_grip(1, GripApply::Translate(DVec3::X * 100.));
+    let text = dim.grips().into_iter().find(|g| g.id == 3).unwrap();
+    assert!((text.world.x - 100.).abs() < 1e-8);
+}
+
 #[derive(Clone, Copy)]
 pub struct DimTextRelativePosition {
     pub along_fraction: f64,
@@ -518,6 +531,9 @@ impl Grippable for Dimension {
 
         if let Some(saved) = relative_text {
             restore_dim_text_relative_position(self, saved);
+        } else if matches!(self, Dimension::Linear(_) | Dimension::Aligned(_)) {
+            // Imported dimensions can store their last automatic layout in group 11.
+            reset_automatic_text_position(self.base_mut());
         }
 
         let definition_point = dimension_definition_point(self);

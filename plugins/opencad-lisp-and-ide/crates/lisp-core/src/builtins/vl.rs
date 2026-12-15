@@ -1239,6 +1239,43 @@ pub fn register(env: &mut Env) {
         Ok(Value::T)
     });
 
+    // `(gc)`: memory is freed as values go out of use, so there is nothing to collect.
+    env.def_subr("GC", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    // `(acet-str-format "text %1 %2" arg1 arg2)`: each `%n` takes the n-th argument as `princ` shows it.
+    env.def_subr("ACET-STR-FORMAT", |args, _| {
+        let [Value::Str(format), rest @ ..] = args else {
+            return match args.first() {
+                Some(other) => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+                None => Err(LispError::WrongArgCount { expected: "1 or more", actual: 0 }),
+            };
+        };
+        let mut out = String::new();
+        let mut chars = format.chars().peekable();
+        while let Some(c) = chars.next() {
+            let arg = match chars.peek().and_then(|d| d.to_digit(10)) {
+                Some(n) if c == '%' && n >= 1 => rest.get(n as usize - 1),
+                _ => None,
+            };
+            match arg {
+                Some(value) => {
+                    chars.next();
+                    match value {
+                        Value::Str(s) => out.push_str(s),
+                        other => out.push_str(&other.to_string()),
+                    }
+                }
+                None => out.push(c),
+            }
+        }
+        Ok(Value::Str(out.into()))
+    });
+
     // `(defun-q-list-ref 'name)`: the list a `defun-q` function is kept as.
     env.def_subr("DEFUN-Q-LIST-REF", |args, env_rc| {
         let [Value::Sym(sym)] = args else {

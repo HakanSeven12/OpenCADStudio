@@ -180,16 +180,18 @@ impl<'a> Graph<'a> {
             }
             for (target, part) in targets {
                 edges.insert((source.handle, target));
-                graph
-                    .nodes
-                    .get_mut(&source.handle)
-                    .unwrap()
-                    .links
-                    .push(Link {
-                        target,
-                        part,
-                        action,
-                    });
+                let rotation = graph.nodes[&target].parameter.rotation;
+                let links = &mut graph.nodes.get_mut(&source.handle).unwrap().links;
+                // Separate selections for alternate labels may share one
+                // rotation grip. An identical binding carries that frame once.
+                if rotation && links.iter().any(|link| {
+                    link.target == target
+                        && link.action.connections == action.connections
+                        && link.action.offsets == action.offsets
+                }) {
+                    continue;
+                }
+                links.push(Link { target, part, action });
             }
         }
         let mut indegree = graph

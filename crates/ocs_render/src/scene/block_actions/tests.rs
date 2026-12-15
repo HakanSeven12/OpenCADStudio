@@ -614,6 +614,15 @@ fn rotate_after_move_uses_the_carried_center() {
     create(
         &mut doc,
         def,
+        Kind::Move,
+        position,
+        &[handles[1], angle],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    create(
+        &mut doc,
+        def,
         Kind::Rotate,
         angle,
         &[handles[0]],
@@ -630,6 +639,11 @@ fn rotate_after_move_uses_the_carried_center() {
     let moved = instance::evaluate_value(&doc, insert, position, Value::Point(center))
         .unwrap()
         .unwrap();
+    let rotation = all_parameters(&moved, def)
+        .into_iter()
+        .find(|p| p.handle == angle)
+        .unwrap();
+    assert_eq!(instance::frame(&moved, insert, &rotation).unwrap().base, center);
     let rotated =
         instance::evaluate_value(&moved, insert, angle, Value::Point(center + DVec3::Y * 10.))
             .unwrap()

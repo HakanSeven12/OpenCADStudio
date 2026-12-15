@@ -35,12 +35,16 @@ fn ground_mesh(
     (vertices, triangles, drawn)
 }
 
-fn ground(z: impl Fn(f64, f64) -> f64, hole: impl Fn(usize, usize) -> bool) -> c3d::TriangleCut {
+fn ground(
+    z: impl Fn(f64, f64) -> f64,
+    hole: impl Fn(usize, usize) -> bool,
+) -> ocs_tin::TriangleCut {
     let (v, t, d) = ground_mesh(z, hole);
-    c3d::TriangleCut::new(v, t, &d).unwrap()
+    let v = v.into_iter().map(engine_point).collect();
+    ocs_tin::TriangleCut::new(v, t, &d).unwrap()
 }
 
-fn flat() -> c3d::TriangleCut {
+fn flat() -> ocs_tin::TriangleCut {
     ground(|_, _| 10.0, |_, _| false)
 }
 
@@ -129,12 +133,10 @@ fn cut_batters_on_the_left_run_up_to_level_ground() {
     )
     .unwrap();
     assert_eq!(tie.strings.len(), 1);
-    assert!(
-        tie.strings[0]
-            .points
-            .iter()
-            .all(|q| near(local(*q).1, 6.0) && near(q.z, 10.0))
-    );
+    assert!(tie.strings[0]
+        .points
+        .iter()
+        .all(|q| near(local(*q).1, 6.0) && near(q.z, 10.0)));
 }
 
 #[test]
@@ -218,12 +220,11 @@ fn a_square_corner_runs_both_faces_on_until_they_meet() {
         local(corner[0].daylight)
     );
     // The daylight string is the square outline 8 m out.
-    assert!(
-        s.points
-            .iter()
-            .map(|q| local(*q))
-            .all(|(x, y, _)| near(y, -8.0) || near(x, 28.0))
-    );
+    assert!(s
+        .points
+        .iter()
+        .map(|q| local(*q))
+        .all(|(x, y, _)| near(y, -8.0) || near(x, 28.0)));
 }
 
 #[test]
@@ -342,12 +343,11 @@ fn a_closed_string_gives_a_closed_daylight_ring() {
     let s = &tie.strings[0];
     assert!(s.closed);
     assert_eq!(s.points.len(), 80);
-    assert!(
-        s.points
-            .iter()
-            .map(|q| local(*q))
-            .all(|(x, y, _)| near(x, -8.0) || near(x, 28.0) || near(y, -8.0) || near(y, 28.0))
-    );
+    assert!(s
+        .points
+        .iter()
+        .map(|q| local(*q))
+        .all(|(x, y, _)| near(x, -8.0) || near(x, 28.0) || near(y, -8.0) || near(y, 28.0)));
     let defs = surface_definitions(&tie);
     assert!(matches!(
         defs[1].operation,
@@ -367,6 +367,7 @@ fn a_closed_string_gives_a_closed_daylight_ring() {
 
 /// A drawing with a level TIN surface at `z` and a 3D polyline base string.
 fn drawing(z: f64, base: Vec<Vector3>) -> (Document, Handle, Handle) {
+    ocs_model::entities::civil::use_surface_engine();
     let mut doc = Document::new();
     let target = target_surface(&mut doc, z);
     let polyline = Polyline3D::from_points(base);

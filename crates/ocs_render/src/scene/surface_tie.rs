@@ -28,6 +28,7 @@ use document::tables::BlockRecord;
 use document::types::{Vector2, Vector3};
 use document::xdata::XDataValue;
 use document::{Document, EntityType, Handle};
+use ocs_model::entities::civil::{drawing_point, engine_point, engine_tin};
 
 /// The application name under which a tie keeps what it is made from.
 pub const SURFACE_TIE_APP: &str = "OCS_SURFACETIE";
@@ -460,30 +461,31 @@ fn stations(
 struct Tried {
     chainage: f64,
     base: Vector3,
-    outcome: c3d::BatterOutcome,
+    outcome: ocs_tin::BatterOutcome,
     /// The direction of a batter along an inside corner's valley.
     valley: Option<Vector2>,
 }
 
 fn batter(
-    target: &c3d::TriangleCut,
+    target: &ocs_tin::TriangleCut,
     base: Vector3,
     direction: Vector2,
     scale: f64,
     settings: &TieSettings,
-) -> Result<c3d::BatterOutcome, String> {
-    let grades = c3d::Batter {
+) -> Result<ocs_tin::BatterOutcome, String> {
+    let grades = ocs_tin::Batter {
         cut_grade: settings.cut_grade * scale,
         fill_grade: settings.fill_grade * scale,
         max_distance: settings.max_distance,
     };
-    c3d::batter_daylight(target, base, direction, &grades).map_err(refused)
+    let direction = ocs_tin::Vector2::new(direction.x, direction.y);
+    ocs_tin::batter_daylight(target, engine_point(base), direction, &grades).map_err(|e| e.0)
 }
 
 /// Every batter of one side, a fan's spread out at about the interval
 /// along its daylight.
 fn try_side(
-    target: &c3d::TriangleCut,
+    target: &ocs_tin::TriangleCut,
     specs: &[Spec],
     settings: &TieSettings,
 ) -> Result<Vec<Tried>, String> {
@@ -608,7 +610,7 @@ fn crosses_a_valley(
                         t.base.z,
                     )
                 },
-                |d| d.position,
+                |d| drawing_point(d.position),
             );
             Some((t.chainage, t.base, end))
         })
@@ -616,7 +618,11 @@ fn crosses_a_valley(
     let reach = 2.0 * settings.max_distance + settings.interval;
     let apart = |a: f64, b: f64| {
         let d = (a - b).abs();
-        if closed { d.min(total - d) } else { d }
+        if closed {
+            d.min(total - d)
+        } else {
+            d
+        }
     };
     tried
         .iter()
@@ -626,7 +632,7 @@ fn crosses_a_valley(
             };
             valleys.iter().any(|(c, v, e)| {
                 apart(t.chainage, *c) <= reach
-                    && crossing(t.base, d.position, *v, *e)
+                    && crossing(t.base, drawing_point(d.position), *v, *e)
                         .is_some_and(|(along, on)| along > 1e-6 && along < 1.0 - 1e-6 && on > 1e-6)
             })
         })
@@ -659,7 +665,7 @@ fn base_between(segments: &[Segment], from: f64, to: f64) -> Vec<Vector3> {
 /// is in range; `ends` are the base string chainages the range ends at.
 pub fn work_out(
     points: &[Vector3],
-    target: &c3d::TriangleCut,
+    target: &ocs_tin::TriangleCut,
     settings: &TieSettings,
     ends: &[f64],
     keep: &dyn Fn(f64, Vector3) -> bool,
@@ -691,11 +697,11 @@ pub fn work_out(
                 continue;
             }
             match t.outcome {
-                c3d::BatterOutcome::Daylight(_) => run.push(k),
+                ocs_tin::BatterOutcome::Daylight(_) => run.push(k),
                 other => {
                     let why = match other {
-                        c3d::BatterOutcome::OffSurface => Missing::OffSurface,
-                        c3d::BatterOutcome::InGap { .. } => Missing::InGap,
+                        ocs_tin::BatterOutcome::OffSurface => Missing::OffSurface,
+                        ocs_tin::BatterOutcome::InGap { .. } => Missing::InGap,
                         _ => Missing::NotReached,
                     };
                     tie.missing.push(MissingStation {
@@ -731,7 +737,7 @@ pub fn work_out(
                         tried[k]
                             .outcome
                             .daylight()
-                            .map_or(Vector3::ZERO, |d| d.position),
+                            .map_or(Vector3::ZERO, |d| drawing_point(d.position)),
                     )
                 })
                 .collect();
@@ -978,15 +984,15 @@ impl Stationing {
 }
 
 /// The target surface ready for many cuts.
-fn target_of(document: &Document, target: Handle) -> Result<c3d::TriangleCut, String> {
+fn target_of(document: &Document, target: Handle) -> Result<ocs_tin::TriangleCut, String> {
     let entity = document
         .get_entity(target)
         .ok_or("the target surface is gone")?;
-    let surface = arch(entity)
+    arch(entity)
         .filter(|a| a.dxf_name == "AECC_TIN_SURFACE")
-        .and_then(|a| a.tin_surface())
         .ok_or("the target is not a TIN surface")?;
-    surface.cutter().map_err(refused)
+    let surface = engine_tin(document, target).ok_or("the target is not a TIN surface")?;
+    surface.cutter().map_err(|e| e.0)
 }
 
 /// Works out the tie that `link` describes from the drawing as it is now.

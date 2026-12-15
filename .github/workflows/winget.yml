@@ -75,8 +75,27 @@ jobs:
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
 
-      - name: Publish to WinGet with run-komac
+      - name: Check the winget-pkgs fork
+        id: check-fork
         if: steps.check-token.outputs.configured == 'true' && steps.resolve-tag.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          # komac pushes the manifest branch to <token owner>/winget-pkgs and
+          # opens the pull request from there, so that fork has to exist.
+          owner="$(gh api user --jq .login)"
+          if gh api "repos/$owner/winget-pkgs" --silent 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "### WinGet Publish: Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "There is no \`$owner/winget-pkgs\` fork of microsoft/winget-pkgs. Fork it once under \`$owner\` and re-run this workflow." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::$owner/winget-pkgs does not exist; fork microsoft/winget-pkgs to publish to WinGet."
+          fi
+
+      - name: Publish to WinGet with run-komac
+        if: steps.check-fork.outputs.exists == 'true'
         uses: michidk/run-komac@b5627eaf2c8b839aa3be7580be1e2e5b72c13f91 # v2
         with:
           args: >-

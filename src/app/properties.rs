@@ -82,6 +82,55 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
 impl OpenCADStudio {
     /// Rebuild the PropertiesPanel from the current entity selection.
     /// Preserves UI state (open pickers, edit buffer) across refreshes.
+    /// The Properties sections loaded plugins declare for `xd`'s records
+    /// (API v69 `xdata_properties`), each with the app it reads.
+    fn plugin_xdata_property_sections(
+        &self,
+        xd: &document::xdata::ExtendedData,
+    ) -> Vec<(String, crate::scene::model::object::PropSection)> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = xd;
+            Vec::new()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let apps: Vec<&str> = xd.records().iter().map(|rec| rec.application_name.as_str()).collect();
+            let disabled = self.disabled_plugin_ids();
+            let declared: Vec<ocs_plugin_api::process::XdataProperties> = crate::plugin::external::with_manager(|manager| {
+                manager
+                    .xdata_owners(&apps, |id| disabled.contains(id))
+                    .iter()
+                    .flat_map(|process| process.xdata_properties())
+                    .collect()
+            });
+            let mut out = Vec::new();
+            for rec in xd.records() {
+                let Some(declaration) = declared.iter().find(|d| d.app.eq_ignore_ascii_case(&rec.application_name)) else {
+                    continue;
+                };
+                let strings: Vec<&str> = rec
+                    .values
+                    .iter()
+                    .filter_map(|value| match value {
+                        document::xdata::XDataValue::String(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                let props = declaration
+                    .rows_of(&strings)
+                    .into_iter()
+                    .map(|(label, value)| crate::entities::common::ro_prop(&label, "xdata_value", value))
+                    .collect();
+                out.push((
+                    rec.application_name.clone(),
+                    crate::scene::model::object::PropSection { title: declaration.title.clone(), props },
+                ));
+            }
+            out
+        }
+    }
+
     /// Sections and title of the Properties panel's single-object page for
     /// `handle` — also what the node graph shows as a node's ports.
     #[allow(clippy::ptr_arg)]
@@ -470,6 +519,12 @@ impl OpenCADStudio {
                 });
             }
             if !xd.is_empty() && !matches!(source_entity, document::EntityType::Ole2Frame(_)) {
+                // A loaded plugin's declared `key=value` strings are rows of
+                // their own section (#4962); that record's raw row goes.
+                let declared = self.plugin_xdata_property_sections(xd);
+                for (_, section) in &declared {
+                    sections.push(section.clone());
+                }
                 let mut xd_props = Vec::new();
                 // A hyperlink shows on its own row; inspection data is the
                 // dimension's own; a centre object's association shows as its
@@ -484,6 +539,7 @@ impl OpenCADStudio {
                         // A cloud's arc length is its Arc Length row.
                         && rec.application_name != crate::entities::revcloud::APP
                         && !(ifc_source.is_some() && rec.application_name == crate::ifc_plan::source::APPLICATION)
+                        && !declared.iter().any(|(app, _)| app.eq_ignore_ascii_case(&rec.application_name))
                 }) {
                     let value_text = rec
                         .values

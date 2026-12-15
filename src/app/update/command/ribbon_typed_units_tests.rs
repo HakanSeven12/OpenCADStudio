@@ -72,3 +72,79 @@ fn the_graphic_attributes_linetype_scale_is_a_factor() {
     submit(&mut app, "2'");
     assert_eq!(scale(&app), 1.5);
 }
+
+/// A new architectural drawing to 1/16" (LUNITS 4, LUPREC 4) with TEXTSIZE
+/// `height`, and the ribbon as it shows it.
+fn architectural(height: f64) -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let header = &mut app.tabs[i].scene.session.document.header;
+    header.linear_unit_format = 4;
+    header.linear_unit_precision = 4;
+    header.text_height = height;
+    refresh(&mut app);
+    app
+}
+
+/// An update that changes nothing but what the ribbon shows.
+fn refresh(app: &mut OpenCADStudio) {
+    let _ = app.update(Message::CommandInput(String::new()));
+}
+
+#[test]
+fn the_ribbon_text_height_shows_in_the_drawing_units() {
+    let mut app = architectural(18.0);
+    assert_eq!(app.ribbon.text_height, "1'-6\"");
+    let i = app.active_tab;
+    let header = &mut app.tabs[i].scene.session.document.header;
+    header.linear_unit_format = 2;
+    header.text_height = 1.0 / 18.0;
+    refresh(&mut app);
+    assert_eq!(app.ribbon.text_height, "0.0556");
+}
+
+#[test]
+fn the_ribbon_text_height_shows_in_the_units_of_the_tab_on_show() {
+    let mut app = architectural(18.0);
+    let first = app.active_tab;
+    // A second drawing in decimal units.
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::New));
+    let second = app.active_tab;
+    assert_ne!(first, second);
+    let header = &mut app.tabs[second].scene.session.document.header;
+    header.linear_unit_format = 2;
+    header.linear_unit_precision = 4;
+    header.text_height = 2.5;
+    refresh(&mut app);
+    let decimal = app.ribbon.text_height.clone();
+    assert!(decimal.starts_with("2.5"), "{decimal}");
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(first)));
+    assert_eq!(app.ribbon.text_height, "1'-6\"");
+}
+
+#[test]
+fn enter_on_the_ribbon_text_height_keeps_the_exact_height() {
+    let exact = 1.0 / 18.0;
+    let mut app = architectural(exact);
+    let height = |app: &OpenCADStudio| {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .header
+            .text_height
+    };
+    // It shows the nearest 1/16".
+    assert_eq!(app.ribbon.text_height, "0 1/16\"");
+    let _ = app.update(Message::Ribbon(RibbonMsg::TextHeightSubmit));
+    assert_eq!(height(&app), exact);
+    // Typed again just as it shows, it stays too; another text is taken.
+    let _ = app.update(Message::Ribbon(RibbonMsg::TextHeight("0 1/16\"".into())));
+    let _ = app.update(Message::Ribbon(RibbonMsg::TextHeightSubmit));
+    assert_eq!(height(&app), exact);
+    let _ = app.update(Message::Ribbon(RibbonMsg::TextHeight("1/8\"".into())));
+    let _ = app.update(Message::Ribbon(RibbonMsg::TextHeightSubmit));
+    assert_eq!(height(&app), 0.125);
+    assert_eq!(app.ribbon.text_height, "0 1/8\"");
+}

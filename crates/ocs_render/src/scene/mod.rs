@@ -5592,8 +5592,12 @@ impl Scene {
             let depth_generation = self.draw_depth_side_generation(false);
             for (gen, wires) in prewarm {
                 pipeline::request_arena_prewarm(pipeline::ArenaPrewarmRequest {
-                    // A 2D-wireframe viewport's `wire_content_id` for it.
-                    content_id: gen.wrapping_mul(2),
+                    // The `wire_content_id` of a viewport showing it: the
+                    // set's own id. A slot takes a pooled arena by id alone,
+                    // so one filed under any other id was taken by whatever
+                    // content came to have it, another sheet's model at
+                    // another viewport scale.
+                    content_id: gen,
                     depth_generation,
                     wires,
                     depths: Arc::clone(&depths),

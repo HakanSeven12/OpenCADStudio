@@ -2198,7 +2198,48 @@ pub fn materialize(
             }
         }
     }
+    update_attribute_positions(doc, &mut scene.session.document, insert);
     Ok(scene.session.document)
+}
+
+// ATTRIBs live in drawing coordinates and retain their own value and handle.
+// Compare the two evaluated placements so unrelated edits keep manual offsets.
+fn update_attribute_positions(before: &Document, after: &mut Document, insert: Handle) {
+    let Some(EntityType::Insert(old)) = before.get_entity(insert) else {
+        return;
+    };
+    if old.attributes.is_empty() {
+        return;
+    }
+    let Some(EntityType::Insert(new)) = after.get_entity(insert) else {
+        return;
+    };
+    let mut previous = crate::scene::Scene::attributes_from_definitions(before, old, |_| None);
+    let mut current = crate::scene::Scene::attributes_from_definitions(after, new, |_| None);
+    let Some(EntityType::Insert(reference)) = after.get_entity_mut(insert) else {
+        return;
+    };
+    for attribute in &mut reference.attributes {
+        let Some(from) = previous
+            .iter()
+            .position(|a| a.tag.eq_ignore_ascii_case(&attribute.tag))
+        else {
+            continue;
+        };
+        let Some(to) = current
+            .iter()
+            .position(|a| a.tag.eq_ignore_ascii_case(&attribute.tag))
+        else {
+            continue;
+        };
+        let from = previous.remove(from);
+        let to = current.remove(to);
+        attribute.insertion_point =
+            attribute.insertion_point + (to.insertion_point - from.insertion_point);
+        attribute.alignment_point =
+            attribute.alignment_point + (to.alignment_point - from.alignment_point);
+        attribute.rotation += to.rotation - from.rotation;
+    }
 }
 
 pub(super) fn save_resolved_frames(

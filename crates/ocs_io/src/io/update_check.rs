@@ -304,7 +304,8 @@ fn parse_iso8601_utc(s: &str) -> Option<u64> {
     )
 }
 
-pub(crate) fn is_newer(latest: &str, installed: &str) -> bool {
+#[cfg(not(target_arch = "wasm32"))]
+fn is_newer(latest: &str, installed: &str) -> bool {
     let parse = |version: &str| {
         let version = version.trim_start_matches('v');
         // `2026.40` and its fix release `2026.40.1`; the week may be zero-padded.

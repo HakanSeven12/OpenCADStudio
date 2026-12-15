@@ -49,7 +49,6 @@ pub mod tds_legacy;
 pub mod thumbnail;
 pub mod transmit;
 pub mod transmit_zip;
-pub mod remote_config;
 pub mod update_check;
 pub use crate::catalog::visual_styles;
 #[cfg(target_arch = "wasm32")]

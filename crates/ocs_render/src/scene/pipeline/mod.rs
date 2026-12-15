@@ -1768,11 +1768,30 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         let mut out: Vec<text_gpu::TextVertex> = Vec::new();
         let mut selected_blocks: Vec<&WireModel> = Vec::new();
         let mut hover_blocks: Vec<&WireModel> = Vec::new();
+        // The glyphs at the depth the text pass draws them at: it adds the
+        // wire's draw order (`gather_text_verts`). Without it the highlight
+        // lay behind its own text and the depth test hid it (#4973).
+        fn push_text(
+            w: &WireModel,
+            tint: [f32; 4],
+            depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+            out: &mut Vec<text_gpu::TextVertex>,
+        ) {
+            let d = wire_gpu::wire_draw_depth(w, depth_map);
+            for v in &w.text_verts {
+                out.push(text_gpu::TextVertex {
+                    color: [tint[0], tint[1], tint[2], v.color[3]],
+                    draw_depth: v.draw_depth + d,
+                    ..*v
+                });
+            }
+        }
         fn push<'a>(
             index: &rustc_hash::FxHashMap<u64, Vec<u32>>,
             handle_val: u64,
             tint: [f32; 4],
             wires: &'a [WireModel],
+            depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
             out: &mut Vec<text_gpu::TextVertex>,
             blocks: &mut Vec<&'a WireModel>,
         ) {
@@ -1783,12 +1802,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                             blocks.push(w);
                             continue;
                         }
-                        for v in &w.text_verts {
-                            out.push(text_gpu::TextVertex {
-                                color: [tint[0], tint[1], tint[2], v.color[3]],
-                                ..*v
-                            });
-                        }
+                        push_text(w, tint, depth_map, out);
                     }
                 }
             }
@@ -1804,7 +1818,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 .map(|chunk| {
                     let (mut verts, mut blocks) = (Vec::new(), Vec::new());
                     for &handle in chunk {
-                        push(index, handle, tint, wires, &mut verts, &mut blocks);
+                        push(index, handle, tint, wires, depth_map, &mut verts, &mut blocks);
                     }
                     (verts, blocks)
                 })
@@ -1821,6 +1835,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 h.value(),
                 WireModel::hover(),
                 wires,
+                depth_map,
                 &mut out,
                 &mut hover_blocks,
             );
@@ -1832,12 +1847,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 WireModel::hover()
             };
             if !wire.selected || selected_tint.is_some() {
-                for vertex in &wire.text_verts {
-                    out.push(text_gpu::TextVertex {
-                        color: [tint[0], tint[1], tint[2], vertex.color[3]],
-                        ..*vertex
-                    });
-                }
+                push_text(wire, tint, depth_map, &mut out);
             }
         }
         let t_gather = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);

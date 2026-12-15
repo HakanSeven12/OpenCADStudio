@@ -416,7 +416,12 @@
 /// v68 appends `TableOperation::CivilProfileViewStyleSet` (a civil profile
 /// view's style). A v67 host cannot decode it, so a plugin that sends it
 /// declares v68.
-pub const API_VERSION: u32 = 68;
+///
+/// v69 reads the `xdata_properties` key of a plugin's declarations: the
+/// `key=value` strings of its XDATA records that the Properties window shows
+/// as rows (`BuiltinPlugin::declarations`). An older host ignores the key,
+/// so a plugin that declares it declares v69.
+pub const API_VERSION: u32 = 69;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

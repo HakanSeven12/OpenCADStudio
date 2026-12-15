@@ -1549,6 +1549,14 @@ pub trait BuiltinPlugin: Send + Sync {
     /// - `region_decoders` (API v66): a list of `{ "name", "extensions" }`
     ///   entries. Images of files with one of the extensions are drawn
     ///   through [`Self::region_info`] and [`Self::decode_region`].
+    /// - `xdata_properties` (API v69): a list of `{ "app", "title",
+    ///   "separator", "rows": [{ "key", "label" }] }` entries, `app` one of the
+    ///   manifest's `xdata_apps`. While the plugin is loaded, the Properties
+    ///   window shows an entity's record under `app` as a read-only section
+    ///   `title` (default: the app), with one row per declared key the
+    ///   record holds as a `key<separator>value` string (separator default
+    ///   `=`), in declared order, named by its `label` (default: the key).
+    ///   Undeclared strings stay out, as does the record's raw row.
     fn declarations(&self) -> Option<&'static str> {
         None
     }

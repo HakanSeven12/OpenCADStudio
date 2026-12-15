@@ -43,6 +43,20 @@ impl PluginProcess {
         entries(self.declarations_json.as_ref())
     }
 
+    /// The plugin's XDATA property rows, from the `xdata_properties` key of
+    /// its declarations (API v69); only entries for an app of its manifest
+    /// `xdata_apps` count. Empty for a plugin that predates them.
+    pub fn xdata_properties(&self) -> Vec<XdataProperties> {
+        if self.manifest.api_version < 69 {
+            return Vec::new();
+        }
+        let apps = &self.manifest.xdata_apps;
+        property_entries(self.declarations_json.as_ref())
+            .into_iter()
+            .filter(|entry| apps.iter().any(|app| app.eq_ignore_ascii_case(&entry.app)))
+            .collect()
+    }
+
     /// Hand a pick of the right-click menu entry `id` with the selected
     /// entities the plugin owns, `handles`, to the plugin (API v53) and wait for its answer, serving
     /// its HostApi requests meanwhile. An interactive command the plugin
@@ -88,9 +102,71 @@ fn entries(declarations: Option<&serde_json::Value>) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// One `xdata_properties` entry of a plugin's declarations (API v69): the
+/// `key<separator>value` strings of the plugin's XDATA records under `app`
+/// that the Properties window shows as rows of a section titled `title`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XdataProperties {
+    pub app: String,
+    pub title: String,
+    pub separator: String,
+    /// Key → row label, in display order.
+    pub rows: Vec<(String, String)>,
+}
+
+impl XdataProperties {
+    /// `(label, value)` for each declared key one of `strings` holds, in
+    /// declared order; the first string with the key counts.
+    pub fn rows_of(&self, strings: &[&str]) -> Vec<(String, String)> {
+        self.rows
+            .iter()
+            .filter_map(|(key, label)| {
+                strings.iter().find_map(|text| {
+                    let value = text.strip_prefix(key.as_str())?.strip_prefix(self.separator.as_str())?;
+                    Some((label.clone(), value.to_owned()))
+                })
+            })
+            .collect()
+    }
+}
+
+/// The `xdata_properties` entries of a plugin's declarations: `{ "app",
+/// "title", "separator", "rows": [{ "key", "label" }] }`. `separator`
+/// defaults to `=`, `title` to the app and a row's `label` to its key; an
+/// entry without an `app` or rows, or a row without a `key`, is skipped.
+fn property_entries(declarations: Option<&serde_json::Value>) -> Vec<XdataProperties> {
+    let text = |value: &serde_json::Value, key: &str| value.get(key).and_then(serde_json::Value::as_str).map(str::to_owned);
+    declarations
+        .and_then(|json| json.get("xdata_properties"))
+        .and_then(serde_json::Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|entry| {
+                    let app = text(entry, "app").filter(|app| !app.is_empty())?;
+                    let rows: Vec<(String, String)> = entry
+                        .get("rows")?
+                        .as_array()?
+                        .iter()
+                        .filter_map(|row| {
+                            let key = text(row, "key").filter(|key| !key.is_empty())?;
+                            Some((key.clone(), text(row, "label").unwrap_or(key)))
+                        })
+                        .collect();
+                    (!rows.is_empty()).then(|| XdataProperties {
+                        title: text(entry, "title").unwrap_or_else(|| app.clone()),
+                        separator: text(entry, "separator").filter(|s| !s.is_empty()).unwrap_or_else(|| "=".to_owned()),
+                        app,
+                        rows,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::entries;
+    use super::{entries, property_entries};
     use crate::host::{Handle, PluginNotification};
     use crate::ipc::protocol::{HostRequest, HostResponse, PluginRequest, PluginResponse};
     use crate::ipc::transport::{recv, send};
@@ -205,5 +281,34 @@ mod tests {
         );
         assert!(entries(Some(&serde_json::json!({ "capabilities": [] }))).is_empty());
         assert!(entries(None).is_empty());
+    }
+
+    /// #4962: declared keys become rows in declared order, with their labels;
+    /// undeclared keys and keys the record lacks give no row.
+    #[test]
+    fn xdata_property_rows_follow_the_declaration() {
+        let json = serde_json::json!({
+            "xdata_properties": [
+                {
+                    "app": "MYAPP",
+                    "title": "Luminaire",
+                    "rows": [
+                        { "key": "Power_W", "label": "Power [W]" },
+                        { "key": "Pos", "label": "Position" },
+                        { "key": "Colour" },
+                        { "key": "Height_m", "label": "Height [m]" },
+                    ]
+                },
+                { "app": "NOROWS", "rows": [] },
+                { "rows": [{ "key": "x" }] },
+            ]
+        });
+        let declared = property_entries(Some(&json));
+        assert_eq!(declared.len(), 1);
+        assert_eq!((declared[0].title.as_str(), declared[0].separator.as_str()), ("Luminaire", "="));
+        let rows = declared[0].rows_of(&["Type=Luminaire", "Power_W=45", "Pos=VL12", "Height_m=8", "Ref=1A2B"]);
+        let rows: Vec<(&str, &str)> = rows.iter().map(|(l, v)| (l.as_str(), v.as_str())).collect();
+        assert_eq!(rows, [("Power [W]", "45"), ("Position", "VL12"), ("Height [m]", "8")]);
+        assert!(property_entries(None).is_empty());
     }
 }

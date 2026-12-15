@@ -85,6 +85,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Open Sheet Set...", "OPENSHEETSET", ""),
             Cmd("Load Markup Set...", "MARKUP", ""),
             Cmd("Close", "CLOSE", CLOSE_KEY),
+            Cmd("Close All", "CLOSEALL", ""),
             Sep,
             Cmd("Import...", "IMPORT", ""),
             Cmd("Attach...", "ATTACH", ""),

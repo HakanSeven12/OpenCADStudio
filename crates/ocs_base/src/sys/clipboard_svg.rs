@@ -64,25 +64,13 @@ pub const CAP_RATIO: f64 = 0.72;
 pub const SVG_FORMAT: &str = "image/svg+xml";
 
 /// The formats one copy puts on this platform's clipboard, with their
-/// bytes: the markup as text, and as SVG. Empty where this module does not
-/// write the clipboard.
+/// bytes: the markup under the SVG format only. As text it reached every
+/// program that pastes text: Rhino ran it as commands, Notepad and Word
+/// showed the markup (#4974). Empty where this module does not write the
+/// clipboard.
 pub fn formats(svg: &str) -> Vec<(&'static str, Vec<u8>)> {
-    if cfg!(target_os = "windows") {
-        let text: Vec<u8> = svg
-            .encode_utf16()
-            .chain([0])
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        vec![
-            ("CF_UNICODETEXT", text),
-            (SVG_FORMAT, svg.as_bytes().to_vec()),
-        ]
-    } else if cfg!(target_os = "linux") {
-        vec![
-            ("UTF8_STRING", svg.as_bytes().to_vec()),
-            ("text/plain;charset=utf-8", svg.as_bytes().to_vec()),
-            (SVG_FORMAT, svg.as_bytes().to_vec()),
-        ]
+    if cfg!(any(target_os = "windows", target_os = "linux")) {
+        vec![(SVG_FORMAT, svg.as_bytes().to_vec())]
     } else {
         Vec::new()
     }
@@ -90,8 +78,7 @@ pub fn formats(svg: &str) -> Vec<(&'static str, Vec<u8>)> {
 
 /// Put `svg` on the system clipboard in all its `formats`, in one write,
 /// and on Windows `strokes` as a metafile with them. `false` when this
-/// platform has no such write, or it failed; the caller then puts the text
-/// there through the GUI toolkit.
+/// platform has no such write, or it failed.
 pub fn write(svg: &str, strokes: &[Stroke]) -> bool {
     let formats = formats(svg);
     if formats.is_empty() {
@@ -632,5 +619,17 @@ mod tests {
                 (Some(SVG_FORMAT), svg.as_bytes().to_vec()),
             ]
         );
+    }
+
+    /// A copy offers no text: Rhino ran the markup as commands (#4974).
+    #[test]
+    fn a_copy_puts_the_svg_on_no_text_format() {
+        let formats = formats("<svg/>");
+        if cfg!(any(target_os = "windows", target_os = "linux")) {
+            assert_eq!(formats, vec![(SVG_FORMAT, b"<svg/>".to_vec())]);
+            assert_eq!(wayland_offers(&formats), vec![(Some(SVG_FORMAT), b"<svg/>".to_vec())]);
+        } else {
+            assert!(formats.is_empty());
+        }
     }
 }

@@ -582,28 +582,40 @@ fn ellipse_through(points: &[[f64; 3]], normal: [f64; 3], tolerance: f64) -> Opt
 /// any about its axis: a face keeps the spline as the form it is parameterised on).
 // ponytail: tori are left splines; recognise them when a command makes them often.
 pub fn quadric_of(surface: &r::Surface, domain: [[f64; 2]; 2]) -> Option<r::Surface> {
-    if !matches!(surface, r::Surface::Spline { .. } | r::Surface::RationalSpline { .. }) {
-        return None;
-    }
     let on = OnSurface::of(surface)?;
+    let (r::Surface::Spline { u_knots, v_knots, .. } | r::Surface::RationalSpline { u_knots, v_knots, .. }) = surface else {
+        return None;
+    };
     const N: usize = 6;
-    let mut samples = Vec::with_capacity(N * N);
-    for i in 0..N {
-        for j in 0..N {
-            let uv = [
-                domain[0][0] + (domain[0][1] - domain[0][0]) * (i as f64 + 0.5) / N as f64,
-                domain[1][0] + (domain[1][1] - domain[1][0]) * (j as f64 + 0.5) / N as f64,
-            ];
-            samples.push((on.point(uv)?, on.normal(uv)?));
+    let grid = |[lo, hi]: [f64; 2]| -> Vec<f64> { (0..N).map(|i| lo + (hi - lo) * (i as f64 + 0.5) / N as f64).collect() };
+    // The middle of every knot span: a short span (a mitred pipe's short chord beside a long
+    // one) lies wholly between grid points and would go unseen (#4961).
+    let spans = |[lo, hi]: [f64; 2], knots: &[f64]| -> Vec<f64> {
+        knots.windows(2).filter(|w| w[0] < w[1] && w[0] >= lo && w[1] <= hi).map(|w| 0.5 * (w[0] + w[1])).collect()
+    };
+    let sample = |us: &[f64], vs: &[f64]| -> Option<Vec<([f64; 3], [f64; 3])>> {
+        let mut out = Vec::with_capacity(us.len() * vs.len());
+        for &u in us {
+            for &v in vs {
+                out.push((on.point([u, v])?, on.normal([u, v])?));
+            }
         }
-    }
+        Some(out)
+    };
+    let (us, vs) = (grid(domain[0]), grid(domain[1]));
+    let mut samples = sample(&us, &vs)?;
+    let all_us: Vec<f64> = us.iter().copied().chain(spans(domain[0], u_knots)).collect();
+    let all_vs: Vec<f64> = vs.iter().copied().chain(spans(domain[1], v_knots)).collect();
+    let mut checks = sample(&all_us, &all_vs)?;
     let tolerance = label_tolerance(1e-8, samples.iter().map(|(p, _)| *p));
     // Fitted about the surface itself: about the world's origin, the rounding of survey
     // coordinates tilts a thin cylinder into a cone, of a negative radius at its origin.
     let base = samples[0].0;
-    for (p, _) in &mut samples {
+    for (p, _) in samples.iter_mut().chain(checks.iter_mut()) {
         *p = sub(*p, base);
     }
+    // Fitted on the grid; the span middles only confirm that one surface holds them all.
+    quadric_through(&checks, tolerance)?;
     let mut quadric = quadric_through(&samples, tolerance)?;
     if let r::Surface::Sphere { frame, .. } | r::Surface::Cylinder { frame, .. } | r::Surface::Cone { frame, .. } = &mut quadric {
         frame.origin = add(frame.origin, base);

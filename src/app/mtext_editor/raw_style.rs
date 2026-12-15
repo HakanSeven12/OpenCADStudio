@@ -340,6 +340,13 @@ pub(in crate::app) enum ValueOrigin {
     Mixed,
 }
 
+/// A text height as the Height field shows it, in the drawing's units. The
+/// text is rounded to LUPREC; [`MTextEditorState::height_value`] has the
+/// height itself.
+fn height_text(height: f64) -> String {
+    crate::entities::common::format_length(height)
+}
+
 impl MTextEditorState {
     /// Fill the font and width fields and the style's defaults from the
     /// source and the current style.
@@ -369,7 +376,8 @@ impl MTextEditorState {
     /// What the Height field shows: the height of the selected characters
     /// when they share one, else of the text typed at the caret (an inline
     /// `\H` group it sits in sets it), else the object's height. A height
-    /// being typed for the whole text shows as typed.
+    /// being typed for the whole text shows as typed, any other in the
+    /// drawing's units.
     pub(in crate::app) fn height_field(&self) -> String {
         if self.height_dirty {
             return self.height.clone();
@@ -408,9 +416,9 @@ impl MTextEditorState {
         };
         match heights.split_first() {
             Some((first, rest)) if rest.iter().all(|h| (h - first).abs() < 1e-9) => {
-                number_text(*first)
+                height_text(*first)
             }
-            _ => self.height.clone(),
+            _ => height_text(base),
         }
     }
 

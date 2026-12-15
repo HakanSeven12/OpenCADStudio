@@ -811,7 +811,9 @@ fn copy_mismatches(
         let moved = glyphs_a
             .iter()
             .zip(&glyphs_b)
-            .filter(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| (p - q).abs() > 1e-3))
+            // Positions only: the UVs are places in the shared glyph atlas,
+            // which other tests running at the same time grow.
+            .filter(|(x, y)| x[..2].iter().zip(&y[..2]).any(|(p, q)| (p - q).abs() > 1e-3))
             .count();
         if moved > 0 {
             out.push(format!(

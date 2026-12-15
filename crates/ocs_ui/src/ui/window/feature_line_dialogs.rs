@@ -336,6 +336,8 @@ static LAYER_ICON: &[u8] = include_bytes!("../../../../../assets/icons/bylayer.s
 static PICK_ICON: &[u8] = include_bytes!("../../../../../assets/icons/blocks/select_objects.svg");
 static EDIT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/pencil.svg");
 static PROFILE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/profile.svg");
+static UP_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/tri_up.svg");
+static DOWN_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/tri_down.svg");
 
 /// A heading with a round badge.
 fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
@@ -533,7 +535,7 @@ pub fn view_create<'a>(state: &'a FeatureLineWindow, sizing: crate::ui::modal::M
 /// The profile list's face: the picked profile, opening the list.
 fn profile_face<'a>(state: &'a FeatureLineWindow) -> Element<'a, Message> {
     let current = state.profiles.get(state.profile).cloned().unwrap_or_default();
-    button(row![small(current).width(Fill), text(if state.profile_open { "\u{25B4}" } else { "\u{25BE}" }).size(11)].spacing(6).align_y(iced::Center))
+    button(row![small(current).width(Fill), crate::ui::icons::themed(if state.profile_open { UP_ICON } else { DOWN_ICON }, 11.0)].spacing(6).align_y(iced::Center))
         .on_press(msg(FeatureLineDialogMsg::ProfileListOpen))
         .style(button_style(state.profile_open))
         .padding([4, 8])

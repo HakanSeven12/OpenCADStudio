@@ -9,7 +9,11 @@ use ocs_expr::{
     eval_math, eval_scalar, tokenize, AngleMode, LexOptions, ParseOptions, ScalarEnv, TokKind,
 };
 
-pub use ocs_expr::{Expr, ExprKind};
+pub use ocs_expr::{Expr, ExprKind, UnitTable};
+
+/// Whether each parameter is a length or an angle, as far as its use tells
+/// (see [`ParameterTable::kinds`]).
+pub type ParameterKinds = HashMap<String, UnitTable>;
 
 /// Everything that can go wrong parsing, defining, or resolving a
 /// parameter. Every case is reported back to the caller (and, in later
@@ -140,6 +144,44 @@ fn call_builtin(name: &str, args: &[f64]) -> Result<f64, ParamError> {
 pub fn parse(source: &str) -> Result<Expr, ParamError> {
     ocs_expr::parse_expr(source, ParseOptions::PARAMETERS)
         .map_err(|err| ParamError::Parse(err.to_string()))
+}
+
+/// A formula as the user typed it, ready for [`ParameterTable::set`]: each
+/// number with a unit becomes a number in the drawing's unit (`2m` is `2000`
+/// in millimetres), an angle a number of degrees. `kind` is what the parameter
+/// is, when its use tells; a unit of the other kind is refused.
+pub fn typed_formula(source: &str, kind: Option<UnitTable>) -> Result<String, ParamError> {
+    ocs_model::entities::entry::formula_in_drawing_units(source, kind)
+        .map_err(|error| ParamError::Parse(error.to_string()))
+}
+
+/// The names that `expr` adds up, compares or scales by plain numbers, so
+/// each is the same kind of value as `expr` itself: `gap` in `2 * gap + 5`.
+/// A product or quotient of names (`n * pitch`) does not tell which is which.
+fn same_kind_names<'a>(expr: &'a Expr, out: &mut Vec<&'a str>) {
+    let has_names = |expr: &Expr| {
+        let mut names = Vec::new();
+        expr.collect_refs(&mut names);
+        !names.is_empty()
+    };
+    match &expr.kind {
+        ExprKind::Ident(name) | ExprKind::QuotedIdent(name) => out.push(name),
+        ExprKind::Neg(a) => same_kind_names(a, out),
+        ExprKind::Add(a, b) | ExprKind::Sub(a, b) => {
+            same_kind_names(a, out);
+            same_kind_names(b, out);
+        }
+        ExprKind::Mul(a, b) => match (has_names(a), has_names(b)) {
+            (true, false) => same_kind_names(a, out),
+            (false, true) => same_kind_names(b, out),
+            _ => {}
+        },
+        ExprKind::Div(a, b) if !has_names(b) => same_kind_names(a, out),
+        ExprKind::Call(name, args) if matches!(name.as_str(), "abs" | "min" | "max") => {
+            args.iter().for_each(|arg| same_kind_names(arg, out));
+        }
+        _ => {}
+    }
 }
 
 /// One named parameter: a name plus its formula, both the original typed
@@ -361,6 +403,35 @@ impl ParameterTable {
             out.insert(param.name.clone(), self.resolve(&param.name));
         }
         out
+    }
+
+    /// Which parameters are lengths and which are angles. A parameter itself
+    /// is a plain number: the kind comes from what reads it. `driven` lists
+    /// the direct readers (a distance or an angle constraint), and a formula
+    /// passes its kind on to the names it adds up, so `width` is a length when
+    /// `d1 = width / 2` drives a distance. A parameter that is read both ways
+    /// has no kind.
+    pub fn kinds(&self, driven: impl IntoIterator<Item = (String, UnitTable)>) -> ParameterKinds {
+        // `None` marks a name read both ways.
+        let mut kinds: HashMap<String, Option<UnitTable>> = HashMap::new();
+        let mut pending: Vec<(String, UnitTable)> = driven.into_iter().collect();
+        while let Some((name, kind)) = pending.pop() {
+            match kinds.get(&name) {
+                None => kinds.insert(name.clone(), Some(kind)),
+                Some(Some(known)) if *known != kind => kinds.insert(name.clone(), None),
+                // Nothing new to pass on, which also ends a cycle.
+                Some(_) => continue,
+            };
+            if let Some(parameter) = self.get(&name) {
+                let mut names = Vec::new();
+                same_kind_names(&parameter.expr, &mut names);
+                pending.extend(names.into_iter().map(|name| (name.to_string(), kind)));
+            }
+        }
+        kinds
+            .into_iter()
+            .filter_map(|(name, kind)| Some((name, kind?)))
+            .collect()
     }
 
     fn resolve_inner(

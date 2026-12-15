@@ -1916,7 +1916,7 @@ impl PropertiesPanel {
         index: usize,
         name: &'a str,
         formula: &'a str,
-        resolved: &'a Result<f64, String>,
+        resolved: &'a Result<String, String>,
     ) -> Element<'a, Message> {
         use crate::ui::window::named_parameters::ParamField;
 
@@ -1969,7 +1969,7 @@ impl PropertiesPanel {
             .width(Length::FillPortion(3));
 
         let (value_text, is_error) = match resolved {
-            Ok(v) => (format!("{v:.4}"), false),
+            Ok(value) => (value.clone(), false),
             Err(_) => ("—".to_string(), true),
         };
         let value_label = container(

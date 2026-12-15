@@ -27,6 +27,11 @@ pub const MARK: f32 = 1.0 / 65536.0;
 
 /// The screen colour of each index on a dark background, 0-255. Index 0 is
 /// unused.
+///
+/// These are the values of `DXF_DEFAULT_COLORS` in ezdxf (`ezdxf/colors.py`,
+/// MIT), all 255 of them. They were checked against screen captures of a
+/// drawing with one filled square per index on a dark model background,
+/// sampled at the centre of each square.
 pub const SCREEN: [[u8; 3]; 256] = [
     [0, 0, 0],
     [255, 0, 0],
@@ -288,6 +293,12 @@ pub const SCREEN: [[u8; 3]; 256] = [
 
 /// The indices drawn in another colour on a light background, besides 7,
 /// with that colour.
+///
+/// These are the entries where `DXF_DEFAULT_PAPERSPACE_COLORS` in ezdxf
+/// (`ezdxf/colors.py`) differs from `DXF_DEFAULT_COLORS`, but 7, which the
+/// background adaptation already turns black. They were checked the same way
+/// as [`SCREEN`], on a white sheet. 255 ends darker than 254 there: white
+/// paper would hide it otherwise.
 pub const ON_LIGHT: [(u8, [u8; 3]); 26] = [
     (109, [19, 38, 23]),
     (119, [19, 38, 28]),

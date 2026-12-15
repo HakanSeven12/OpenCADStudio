@@ -31,6 +31,8 @@ macro_rules! draw_order_shader {
 }
 
 mod analytic_slots;
+#[cfg(test)]
+mod arena_prewarm_tests;
 pub mod circle_gpu;
 #[cfg(test)]
 mod depth_tests;

@@ -1006,8 +1006,9 @@ pub fn emit_wire_packed(
     instances
 }
 
-/// The colour to upload and its background rule: `1` swaps pure white and
-/// black by the background's luminance (`adapt_to_bg`), `2` paints the
+/// The colour to upload and its background rule: `1` adapts it to the
+/// background as `adapt_to_bg` does (pure white and black swap by its
+/// luminance, an index's marked screen colour takes its colour for it), `2` paints the
 /// background itself. A colour the rule cannot explain from the recorded raw
 /// one (a highlight, a fade applied after resolution) goes up as it is.
 pub fn bg_rule_of(wire: &WireModel, color: [f32; 4]) -> ([f32; 4], f32) {
@@ -1024,23 +1025,30 @@ pub fn bg_rule_of(wire: &WireModel, color: [f32; 4]) -> ([f32; 4], f32) {
         return (color, 0.0);
     }
     let raw = adapt.raw_color;
-    let white = [1.0f32; 3];
-    let black = [0.0f32; 3];
-    let swapped = (raw[..3] == white && color[..3] == black) || (raw[..3] == black && color[..3] == white);
-    if (color == raw || swapped) && color[3] == raw[3] {
+    if adapts_from(raw, color) {
         (raw, 1.0)
     } else {
         (color, 0.0)
     }
 }
 
+/// True when `color` is what adapting `raw` to some background gives.
+fn adapts_from(raw: [f32; 4], color: [f32; 4]) -> bool {
+    use crate::scene::view::render::adapt_to_bg;
+    color[3] == raw[3]
+        && (color == raw || color == adapt_to_bg(raw, [1.0; 4]) || color == adapt_to_bg(raw, [0.0, 0.0, 0.0, 1.0]))
+}
+
 /// The rule of a colour nothing recorded: pure white or black is what
 /// `adapt_to_bg` makes of colour 7 (authored colours are nudged off both,
-/// #1500), and swapping it again by the view's background gives what
-/// adapting the raw colour would, whichever background it was adapted to.
+/// #1500), and an index's marked screen colour what it makes of that index;
+/// adapting it again by the view's background gives what adapting the raw
+/// colour would, whichever background it was adapted to.
 /// A highlight colour (passed in place of the wire's own) goes up as it is.
 fn unrecorded_rule(wire: &WireModel, color: [f32; 4]) -> f32 {
-    let pure = color[..3] == [1.0f32; 3] || color[..3] == [0.0f32; 3];
+    let pure = color[..3] == [1.0f32; 3]
+        || color[..3] == [0.0f32; 3]
+        || crate::display::screen_palette::is_marked([color[0], color[1], color[2]]);
     if pure && (color == wire.color || wire.text_verts.iter().any(|vertex| vertex.color == color)) {
         1.0
     } else {
@@ -1063,10 +1071,7 @@ pub fn text_bg_rule_of(wire: &WireModel, index: usize, color: [f32; 4]) -> ([f32
     let Some(&raw) = adapt.text_raw_colors.get(index) else {
         return (color, 0.0);
     };
-    let white = [1.0f32; 3];
-    let black = [0.0f32; 3];
-    let swapped = (raw[..3] == white && color[..3] == black) || (raw[..3] == black && color[..3] == white);
-    if (color == raw || swapped) && color[3] == raw[3] {
+    if adapts_from(raw, color) {
         (raw, 1.0)
     } else {
         (color, 0.0)

@@ -366,8 +366,11 @@ fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
 /// An alignment's profiles: name and PVIs (station, elevation, vertical
 /// curve length); a surface profile gives its sampled points. By name
 /// (measured: "EG - Surface (1)" comes before the older "Layout (1)").
-pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>)> {
-    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>)> = document
+/// Each profile of an alignment: its name, its points (station,
+/// elevation, curve length) and the form its record names (design,
+/// sampled from a surface, ...), when it reads.
+pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::civil::ProfileForm>)> {
+    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::civil::ProfileForm>)> = document
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
@@ -382,7 +385,7 @@ pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<
                 pvis = a.profile_surface_chain();
             }
             let pvis: Vec<(f64, f64, f64)> = pvis.iter().map(|p| (p.point.x, p.point.y, p.curve_length)).collect();
-            (pvis.len() >= 2).then(|| (a.profile_name().unwrap_or_default(), pvis))
+            (pvis.len() >= 2).then(|| (a.profile_name().unwrap_or_default(), pvis, a.profile_header().map(|h| h.form())))
         })
         .collect();
     profiles.sort_by_key(|p| logical_key(&p.0));

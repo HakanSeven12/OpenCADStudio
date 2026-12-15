@@ -472,6 +472,11 @@ pub struct NativeFootprint {
     /// Extra codec scratch allowance the decoder stacks on the reserve
     /// (image's TIFF codec needs ~3x in the worst strip/tile layout).
     pub codec_factor: u64,
+    /// Peak bytes per pixel of the decode alone, before any RGBA
+    /// conversion: what an image over the display cap holds, since it is
+    /// area-averaged in its native layout and only the small result is
+    /// turned into RGBA.
+    pub decode_bpp: u64,
 }
 
 pub fn native_footprint(
@@ -509,11 +514,12 @@ pub fn native_footprint(
         native_bpp + 4
     };
     let peak_bpp = jpeg2000_peak.unwrap_or(peak_bpp);
+    let decode_bpp = jpeg2000_peak.unwrap_or(native_bpp);
     // GIF decodes the frame into its own buffer while the screen-sized
     // output buffer is live — two RGBA-sized allocations coexist.
-    let peak_bpp = match format {
-        Some(image::ImageFormat::Gif) => peak_bpp.max(8),
-        _ => peak_bpp,
+    let (peak_bpp, decode_bpp) = match format {
+        Some(image::ImageFormat::Gif) => (peak_bpp.max(8), decode_bpp.max(8)),
+        _ => (peak_bpp, decode_bpp),
     };
     // tiff 0.11 splits the given budget between the frame buffer and the
     // chunk scratch (a TOTAL cap), so no multiplier is needed: the honest
@@ -522,6 +528,7 @@ pub fn native_footprint(
     NativeFootprint {
         peak_bpp,
         codec_factor,
+        decode_bpp,
     }
 }
 
@@ -530,7 +537,7 @@ pub fn native_footprint(
 /// budgets; the decode path always passes this target's constants.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn tier_for(width: u32, height: u32, max_decode_bytes: u64, max_display_pixels: u64) -> DecodeTier {
-    tier_for_native(width, height, 4, 1, max_decode_bytes, max_display_pixels)
+    tier_for_native(width, height, 4, 4, 1, max_decode_bytes, max_display_pixels)
 }
 
 /// [`tier_for`] with the probed format's native footprint: the caller
@@ -540,12 +547,20 @@ pub fn tier_for_native(
     width: u32,
     height: u32,
     peak_bpp: u64,
+    decode_bpp: u64,
     codec_factor: u64,
     max_decode_bytes: u64,
     max_display_pixels: u64,
 ) -> DecodeTier {
     let pixels = width as u64 * height as u64;
-    if decode_peak_bytes(width, height, peak_bpp, codec_factor, max_display_pixels)
+    if decode_peak_bytes(
+        width,
+        height,
+        peak_bpp,
+        decode_bpp,
+        codec_factor,
+        max_display_pixels,
+    )
         > max_decode_bytes
     {
         DecodeTier::OverBudget
@@ -558,25 +573,26 @@ pub fn tier_for_native(
 
 /// The most memory decoding an image of this size holds at once: the
 /// decoder's native buffer next to its RGBA output, or, when it is over the
-/// display cap, the decoded RGBA next to the downsampled output (the area
-/// average needs no scratch of its own).
+/// display cap, the native buffer next to the downsampled output in native
+/// layout and its RGBA copy (the area average needs no scratch of its own,
+/// and the full-size image is never turned into RGBA).
 pub fn decode_peak_bytes(
     width: u32,
     height: u32,
     peak_bpp: u64,
+    decode_bpp: u64,
     codec_factor: u64,
     max_display_pixels: u64,
 ) -> u64 {
     let pixels = width as u64 * height as u64;
-    let decode = pixels.saturating_mul(peak_bpp).saturating_mul(codec_factor);
     if pixels <= max_display_pixels {
-        return decode;
+        return pixels.saturating_mul(peak_bpp).saturating_mul(codec_factor);
     }
     let (target_w, target_h) = downsample_to_cap(width, height, max_display_pixels);
-    let resize = pixels
-        .saturating_mul(4)
-        .saturating_add(target_w as u64 * target_h as u64 * 4);
-    decode.max(resize)
+    pixels
+        .saturating_mul(decode_bpp)
+        .saturating_mul(codec_factor)
+        .saturating_add(target_w as u64 * target_h as u64 * (decode_bpp + 4))
 }
 
 /// Largest dimensions that keep `width × height` within `cap` while
@@ -655,6 +671,7 @@ pub fn decode_with_budgets<R: std::io::BufRead + std::io::Seek>(
             width,
             height,
             footprint.peak_bpp,
+            footprint.decode_bpp,
             footprint.codec_factor,
             max_decode_bytes,
             max_display_pixels,
@@ -668,6 +685,7 @@ pub fn decode_with_budgets<R: std::io::BufRead + std::io::Seek>(
             width,
             height,
             footprint.peak_bpp,
+            footprint.decode_bpp,
             footprint.codec_factor,
             max_display_pixels,
         )
@@ -730,8 +748,7 @@ pub fn decode_with_budgets<R: std::io::BufRead + std::io::Seek>(
         Err(_) => return DecodeAttempt::Failed,
     };
 
-    let rgba = img.into_rgba8();
-    let (width, height) = rgba.dimensions();
+    let (width, height) = (img.width(), img.height());
     // Display cap: an OverBudget decode that succeeded (native headroom) is
     // necessarily over the cap too — the budgets' invariant guarantees it —
     // so both capping tiers downsample before storing.
@@ -741,13 +758,15 @@ pub fn decode_with_budgets<R: std::io::BufRead + std::io::Seek>(
             downsample_to_cap(width, height, max_display_pixels)
         }
     };
-    // An area average: right for the large reductions the cap makes, and it
-    // allocates only the output, so a raster of a few hundred megapixels
-    // still fits the budget (#2726).
+    // An area average in the decoder's own layout: right for the large
+    // reductions the cap makes, and it allocates only the output, so only
+    // the reduced image is turned into RGBA. A 3 B/px RGB orthophoto of a
+    // few hundred megapixels then needs no full-size RGBA copy (#2726,
+    // #4999).
     let rgba = if target_w != width || target_h != height {
-        image::imageops::thumbnail(&rgba, target_w, target_h)
+        img.thumbnail_exact(target_w, target_h).into_rgba8()
     } else {
-        rgba
+        img.into_rgba8()
     };
     let (stored_w, stored_h) = rgba.dimensions();
     // Sizing truth: the file's probed dimensions, not the (possibly reduced)

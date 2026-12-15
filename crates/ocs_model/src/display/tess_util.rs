@@ -29,7 +29,13 @@ pub type FallbackGeometry = (
 // ── Colour helper ──────────────────────────────────────────────────────────
 
 /// Convert a document Color (ACI index or true-color) to a GPU RGBA value.
+/// An index draws in its screen colour (`screen_palette`), not in the RGB its
+/// properties show.
 pub fn aci_to_rgba(color: &AcadColor) -> [f32; 4] {
+    if let AcadColor::Index(index @ 1..=255) = color {
+        let [r, g, b] = crate::display::screen_palette::screen_rgb(*index);
+        return [r, g, b, 1.0];
+    }
     if let Some((r, g, b)) = color.rgb() {
         let rgb = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0];
         // Only colour 7 swaps white/black with the background; any other

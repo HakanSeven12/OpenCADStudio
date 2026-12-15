@@ -78,6 +78,8 @@ fn resolve_bg(color: vec4<f32>, rule_value: f32) -> vec4<f32> {
                 rgb = vec3<f32>(0.0);
             } else if all(rgb == vec3<f32>(0.0)) && luminance <= 0.5 {
                 rgb = vec3<f32>(1.0);
+            } else {
+                rgb = palette_for_bg(rgb, luminance > 0.5);
             }
         }
         // Bits 8-15: percent faded toward the background after adapting

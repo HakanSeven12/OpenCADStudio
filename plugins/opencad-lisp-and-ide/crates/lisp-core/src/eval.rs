@@ -28,6 +28,16 @@ const MAX_QUASIQUOTE_DEPTH: usize = 512;
 thread_local! {
     static CURRENT_CALL_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CURRENT_EVAL_NESTING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Whether a program has bound `T` (a parameter or local named `T`, or a
+    /// `setq` of it). Until then `T` evaluates to itself without a lookup.
+    static T_REBOUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `T` read as a symbol: the reader gives `Value::T`, but a program may still
+/// name a parameter or local `T` and set it, as in `(defun c:b0 (/ t j) ...)`.
+fn t_symbol() -> Symbol {
+    T_REBOUND.with(|c| c.set(true));
+    Symbol::new("T")
 }
 
 struct CellDepthGuard {
@@ -256,7 +266,15 @@ pub fn eval_with_depth(
     }
 
     let cons_rc = match expr {
-        Value::Nil | Value::T | Value::Int(_) | Value::Real(_) | Value::Str(_) => {
+        Value::T => {
+            if T_REBOUND.with(|c| c.get()) {
+                if let Some(value) = env.borrow().get(&Symbol::new("T")) {
+                    return Ok(value);
+                }
+            }
+            return Ok(Value::T);
+        }
+        Value::Nil | Value::Int(_) | Value::Real(_) | Value::Str(_) => {
             return Ok(expr.clone());
         }
         Value::Subr(_)
@@ -802,6 +820,7 @@ fn eval_setq(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Resu
     while let Value::Cons(sym_cell) = curr {
         let sym = match sym_cell.car {
             Value::Sym(s) => s,
+            Value::T => t_symbol(),
             ref other => {
                 return Err(LispError::TypeError {
                     expected: "symbol to set",
@@ -1060,6 +1079,7 @@ fn eval_let(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Resul
                 }
                 let sym = match &pair[0] {
                     Value::Sym(s) => s.clone(),
+                    Value::T => t_symbol(),
                     other => return Err(LispError::TypeError { expected: "symbol", actual: other.to_string() }),
                 };
                 let val = if pair.len() == 2 {
@@ -1251,6 +1271,7 @@ fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> R
     }
     let var_sym = match c1.car {
         Value::Sym(s) => s,
+        Value::T => t_symbol(),
         ref other => {
             record_error_primitive("FOREACH");
             return Err(LispError::TypeError {
@@ -1701,6 +1722,8 @@ fn parse_param_list(val: &Value) -> Result<(Vec<Symbol>, Vec<Symbol>), LispError
                     params.push(s);
                 }
             }
+            Value::T if in_locals => locals.push(t_symbol()),
+            Value::T => params.push(t_symbol()),
             other => {
                 return Err(LispError::TypeError {
                     expected: "symbol in parameter list",

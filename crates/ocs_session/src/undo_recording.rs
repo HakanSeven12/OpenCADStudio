@@ -68,8 +68,8 @@ impl Session {
 
     /// Whether a modified table had its cells or layout rewritten, not only
     /// moved, turned or scaled: its rows or columns differ from the image the
-    /// open undo recording keeps; without a recording, the edit dropped the
-    /// table's saved picture. A table read from a file and only moved stays
+    /// open undo recording keeps; without such an image, the edit dropped
+    /// the table's saved picture. A table read from a file and only moved stays
     /// as the file has it.
     pub fn table_cells_rewritten(&self, handle: Handle) -> bool {
         let Some(EntityType::Table(table)) = self.document.get_entity(handle) else {
@@ -83,7 +83,10 @@ impl Session {
                     }
                     _ => true,
                 },
-                _ => false,
+                Some(None) => false,
+                // Changed before the recording opened (a grip drag commits
+                // that way): the dropped picture tells, as without one.
+                None => table.block_record_handle.is_none(),
             },
             None => table.block_record_handle.is_none(),
         }

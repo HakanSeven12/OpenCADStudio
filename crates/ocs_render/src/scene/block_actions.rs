@@ -114,7 +114,7 @@ pub struct Parameter {
 
 impl Parameter {
     pub fn is_move_target(&self) -> bool {
-        self.point || self.linear || self.flip
+        self.point || self.linear || self.flip || self.rotation
     }
 
     pub(super) fn is_flip_target(&self) -> bool {

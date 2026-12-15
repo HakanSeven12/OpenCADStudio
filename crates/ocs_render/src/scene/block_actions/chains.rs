@@ -44,7 +44,7 @@ fn frame_index(
     let mut index = BTreeMap::new();
     for p in parameters.iter().filter(|p| p.is_move_target()) {
         let mut members = vec![(p.handle, WHOLE)];
-        if p.point || p.flip {
+        if p.point || p.flip || p.rotation {
             members.push((p.grip, WHOLE));
         } else if p.linear {
             // A Linear grip in a Move selection carries that end only.

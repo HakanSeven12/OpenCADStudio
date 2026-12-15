@@ -597,6 +597,47 @@ fn instance_line(doc: &Document, insert: Handle) -> Vector3 {
 }
 
 #[test]
+fn rotate_after_move_uses_the_carried_center() {
+    use super::super::block_orientation_parameter::Kind as O;
+    let (mut doc, def, handles) = fixture();
+    let angle = orientation(&mut doc, def, O::Rotation);
+    let position = point::create(&mut doc, def, Vector3::ZERO, Vector3::UNIT_X).unwrap();
+    create(
+        &mut doc,
+        def,
+        Kind::Move,
+        position,
+        &[handles[0], angle],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    create(
+        &mut doc,
+        def,
+        Kind::Rotate,
+        angle,
+        &[handles[0]],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let center = DVec3::new(2., 1., 0.);
+    let moved = instance::evaluate_value(&doc, insert, position, Value::Point(center))
+        .unwrap()
+        .unwrap();
+    let rotated =
+        instance::evaluate_value(&moved, insert, angle, Value::Point(center + DVec3::Y * 10.))
+            .unwrap()
+            .unwrap();
+    assert!(v(instance_line(&rotated, insert)).distance(center + DVec3::Y) < 1e-8);
+}
+
+#[test]
 fn block_actions_saved_xy_polar_cache_metadata_and_rejections() {
     for kind in [distance::Kind::XY, distance::Kind::Polar] {
         let (mut doc, def, handles) = fixture();

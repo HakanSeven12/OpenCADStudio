@@ -2435,6 +2435,33 @@ fn evaluate_impl(
                     polar_partners[&action_handle],
                 )?;
             }
+            DynamicBlockData::RotateAction(rotation) if rotation.action.dependent => {
+                // A preceding Move may have translated both this entity and
+                // the rotation parameter. Rotate around the carried center.
+                let mut carried = DVec3::ZERO;
+                for &index in &order {
+                    let (handle, action, kind, _) = all[index];
+                    if handle == action_handle {
+                        break;
+                    }
+                    if kind == Kind::Move
+                        && action.dependencies.contains(&entity.common().handle)
+                        && (action.dependencies.contains(&q.handle)
+                            || action.dependencies.contains(&q.grip))
+                    {
+                        if let Some((_, _, _, crate::entities::transform::EntityTransform::Translate(d))) =
+                            prepared.get(&handle)
+                        {
+                            carried += *d;
+                        }
+                    }
+                }
+                let mut moved = transform.clone();
+                if let crate::entities::transform::EntityTransform::Rotate { center, .. } = &mut moved {
+                    *center += carried;
+                }
+                crate::entities::dispatch::apply_transform(entity, &moved);
+            }
             _ => crate::entities::dispatch::apply_transform(entity, transform),
         }
         if matches!(kind, Kind::Rotate | Kind::Scale)

@@ -3,9 +3,10 @@
 
 use super::common::{set_unit_context, unit_context, UnitContext};
 use super::dim_override::{
-    named_var, named_var_names, real_text, real_var_kind, style_real, style_value_text, VarKind,
+    exact_text, named_var, named_var_names, read_real, real_text, real_var_kind, style_real,
+    style_value_text, VarKind,
 };
-use super::entry::LENGTH;
+use super::entry::{EntryKind, LENGTH};
 use document::tables::DimStyle;
 
 #[test]
@@ -29,10 +30,18 @@ fn each_real_variable_shows_the_style_value_by_its_class() {
             wrong.push(format!("{name}: {value:?} for {kind:?}"));
         }
         let Some(value) = value else { continue };
-        // Only a size has feet and inches.
-        let size = real_var_kind(name) == Some(LENGTH);
-        if real_text(code, 18.0) != if size { "1'-6\"" } else { "18.0000" } {
-            wrong.push(format!("{name}: {}", real_text(code, 18.0)));
+        // Only a size has feet and inches; the style holds the jog angle in
+        // radians.
+        let (held, shown) = match real_var_kind(name) {
+            Some(LENGTH) => (18.0, "1'-6\""),
+            Some(EntryKind::Angle) => (18f64.to_radians(), "18.0000"),
+            _ => (18.0, "18.0000"),
+        };
+        if real_text(code, held) != shown {
+            wrong.push(format!("{name}: {}", real_text(code, held)));
+        }
+        if read_real(name, &exact_text(code, held)) != Some(held) {
+            wrong.push(format!("{name}: {}", exact_text(code, held)));
         }
         if style_value_text(&style, code) != Some(real_text(code, value)) {
             wrong.push(format!("{name}: {:?}", style_value_text(&style, code)));

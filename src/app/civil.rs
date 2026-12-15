@@ -605,22 +605,12 @@ impl OpenCADStudio {
                 }
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                let mut failed = None;
-                for p in &req.points {
-                    match c3d::add_cogo_point(doc, None, Vector3::new(p.x, p.y, p.z), None, None, layer) {
-                        Ok(h) => changes.push((h, ChangeKind::Added)),
-                        Err(e) => {
-                            failed = Some(refused(e));
-                            break;
-                        }
-                    }
-                }
-                match failed {
-                    // Nothing written: the drawing is as it was.
-                    Some(error) if changes.is_empty() => return Err(error),
-                    Some(error) => format!("{} {error}", crate::tf!("{} point(s) created.", changes.len())),
-                    None => crate::tf!("{} point(s) created.", changes.len()).into_owned(),
-                }
+                // One pass over the point database for all of them.
+                let new: Vec<_> = req.points.iter().map(|p| (None, Vector3::new(p.x, p.y, p.z), None)).collect();
+                // Nothing written on a refusal: the drawing is as it was.
+                let handles = c3d::create::add_cogo_points(doc, &new, layer).map_err(refused)?;
+                changes.extend(handles.into_iter().map(|h| (h, ChangeKind::Added)));
+                crate::tf!("{} point(s) created.", changes.len()).into_owned()
             }
             "CREATEPOINTLABELSTYLE" => {
                 let points = req.objects[0].clone();

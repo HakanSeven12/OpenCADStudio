@@ -173,6 +173,16 @@ pub fn update_fields(
     document.update_fields(&context, event, hosts)
 }
 
+/// Evaluate the fields of a reference's drawing the way its host shows them:
+/// the variables they read (DWGNAME, DWGPREFIX, custom properties, …) are the
+/// host's, not the referenced file's. Runs as the host's open event.
+pub fn update_xref_fields(xref: &mut Document, host: &Document) -> Vec<Handle> {
+    if xref.fields.is_empty() || fieldeval(host) & 1 == 0 {
+        return Vec::new();
+    }
+    xref.update_fields(&OcsFieldContext(Some(host)), 1, None).0
+}
+
 /// Recompute a table's cell formulas into its block after the table changed;
 /// returns the cell texts that changed.
 pub fn refresh_table_formulas(document: &mut Document, table: Handle) -> Vec<Handle> {

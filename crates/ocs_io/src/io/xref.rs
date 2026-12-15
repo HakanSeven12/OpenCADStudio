@@ -2472,10 +2472,14 @@ fn merge_xref_block_content(
     doc: &mut Document,
     xref_block_name: &str,
     br_handle: Handle,
-    xref_doc: Document,
+    mut xref_doc: Document,
     track: bool,
 ) {
     let prefix = xref_block_name;
+
+    // Fields in a reference show the host's values (its DWGNAME, …), not the
+    // ones the referenced file computed for itself when it was read.
+    crate::entities::field::update_xref_fields(&mut xref_doc, doc);
 
     // Carry the xref's INSUNITS onto the host BlockRecord. Used at INSERT
     // time so the inserted xref scales to the host's units (INSUNITS).

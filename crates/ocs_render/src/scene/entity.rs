@@ -3150,26 +3150,12 @@ impl Scene {
             boundary_exterior.push(depth == 0);
             boundary_sources.push(sources);
         }
-        // The batched hatch renderer keeps boundaries in a GPU storage
-        // buffer (no fixed length), so a hatch with many island loops must
-        // retain *every* loop or even-odd island detection breaks. The old
-        // flat `truncate(1024)` cut complex multi-loop hatches mid-boundary:
-        // trailing islands were dropped and the final partial loop was left
-        // open, flipping the even-odd parity so the fill bled across the
-        // rest of the shape. Only guard against pathological vertex counts,
-        // and when trimming, cut at a whole-loop (NaN sentinel) boundary so
-        // no sub-loop is ever left open. (#148)
+        // The kernel triangulates each boundary on the CPU, so a hatch keeps
+        // at most this many boundary vertices. Every loop must survive the
+        // limit or even-odd island detection breaks: a dropped outline leaves
+        // only its islands filled. Past the limit the loops are thinned below,
+        // after spline refinement, not dropped.
         const MAX_HATCH_MODEL_VERTS: usize = 16_384;
-        if boundary.len() > MAX_HATCH_MODEL_VERTS {
-            // Drop only whole trailing loops: cut at the last NaN sentinel
-            // at/before the cap. If the first loop alone exceeds the cap,
-            // keep it whole rather than leaving it open.
-            let cut = boundary[..MAX_HATCH_MODEL_VERTS]
-                .iter()
-                .rposition(|&[x, y]| x.is_nan() || y.is_nan())
-                .unwrap_or(boundary.len());
-            boundary.truncate(cut);
-        }
 
         // When the HATCH carries its own resolved pattern-line geometry
         // (angle + world-unit offset, exactly as the DWG stores it), use THAT
@@ -3339,6 +3325,10 @@ impl Scene {
                     refined.into_iter().map(|[x, y]| [x as f32, y as f32]),
                 );
             }
+        }
+
+        if boundary.len() > MAX_HATCH_MODEL_VERTS {
+            thin_hatch_boundary(&mut boundary, &mut local_boundary, MAX_HATCH_MODEL_VERTS);
         }
 
         let boundary_f32: Vec<[f32; 2]> = boundary
@@ -5020,4 +5010,112 @@ pub fn wire_thumbnail_bgra(wires: &[WireModel], size: usize) -> Option<Vec<[u8; 
 thread_local! {
     /// The image rasters drawn on this thread, for the tests that count them.
     pub(super) static IMAGE_SEEDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Thins a hatch boundary longer than `cap` vertices until it fits, keeping
+/// every loop. Loops are separated by a NaN vertex; `local` runs parallel to
+/// `boundary` and keeps the same vertices. Each loop is simplified with a
+/// tolerance that starts at a millionth of the boundary's extent and doubles
+/// until the whole boundary fits. Only when even the smallest loops cannot fit
+/// are trailing loops dropped, whole.
+fn thin_hatch_boundary(boundary: &mut Vec<[f64; 2]>, local: &mut Vec<[f32; 2]>, cap: usize) {
+    let is_break = |p: &[f64; 2]| !(p[0].is_finite() && p[1].is_finite());
+    let parallel = local.len() == boundary.len();
+    let mut loops = Vec::new();
+    let mut start = 0;
+    for (index, point) in boundary.iter().enumerate() {
+        if is_break(point) {
+            loops.push(start..index);
+            start = index + 1;
+        }
+    }
+    loops.push(start..boundary.len());
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for point in boundary.iter().filter(|p| !is_break(p)) {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
+        }
+    }
+    let extent = (max[0] - min[0]).hypot(max[1] - min[1]);
+    if parallel && extent.is_finite() && extent > 0.0 {
+        let mut tolerance = extent * 1e-6;
+        for _ in 0..48 {
+            let mut keep: Vec<bool> = boundary.iter().map(is_break).collect();
+            let mut total = loops.len() - 1;
+            for range in &loops {
+                total += keep_loop_vertices(boundary, range.clone(), tolerance, &mut keep);
+            }
+            if total <= cap {
+                let kept = |index: &usize| keep[*index];
+                *boundary = (0..boundary.len()).filter(kept).map(|i| boundary[i]).collect();
+                *local = (0..local.len()).filter(kept).map(|i| local[i]).collect();
+                return;
+            }
+            tolerance *= 2.0;
+        }
+    }
+    let cut = boundary[..cap]
+        .iter()
+        .rposition(is_break)
+        .unwrap_or(boundary.len());
+    boundary.truncate(cut);
+    if parallel {
+        local.truncate(cut);
+    }
+}
+
+/// Marks in `keep` the vertices of the loop `range` that a Douglas-Peucker
+/// pass with `tolerance` retains, and returns how many that is. The loop is
+/// split at the vertex farthest from its first, so a closed loop keeps at
+/// least three vertices; loops of four or fewer are kept whole.
+fn keep_loop_vertices(
+    points: &[[f64; 2]],
+    range: std::ops::Range<usize>,
+    tolerance: f64,
+    keep: &mut [bool],
+) -> usize {
+    if range.len() <= 4 {
+        keep[range.clone()].iter_mut().for_each(|k| *k = true);
+        return range.len();
+    }
+    let distance = |p: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx * dx + dy * dy;
+        let t = if length > 0.0 {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    };
+    let (first, last) = (range.start, range.end - 1);
+    let far = (first + 1..last)
+        .max_by(|&i, &j| {
+            let di = distance(points[i], points[first], points[first]);
+            let dj = distance(points[j], points[first], points[first]);
+            di.total_cmp(&dj)
+        })
+        .unwrap_or(last);
+    keep[first] = true;
+    keep[far] = true;
+    keep[last] = true;
+    let mut count = if far == last { 2 } else { 3 };
+    let mut stack = vec![(first, far), (far, last)];
+    while let Some((a, b)) = stack.pop() {
+        if b <= a + 1 {
+            continue;
+        }
+        let (index, worst) = (a + 1..b)
+            .map(|i| (i, distance(points[i], points[a], points[b])))
+            .max_by(|x, y| x.1.total_cmp(&y.1))
+            .unwrap();
+        if worst > tolerance {
+            keep[index] = true;
+            count += 1;
+            stack.push((a, index));
+            stack.push((index, b));
+        }
+    }
+    count
 }

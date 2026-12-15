@@ -80,18 +80,51 @@ impl Tin {
         Ok(self.cut(line)?.into_iter().map(|run| run.into_iter().map(|p| p.position).collect()).collect())
     }
 
-    /// The drawn triangles by slope band: band `k` holds the triangles
-    /// whose slope (rise over run) lies in `breaks[k]..breaks[k + 1]`;
-    /// slopes outside every band are left out.
-    pub fn slope_bands(&self, breaks: &[f64]) -> Vec<Vec<[Vector3; 3]>> {
+    /// The drawn triangles (indices into [`Tin::triangles`]) by slope
+    /// band: band `k` holds those whose slope (rise over run) lies in
+    /// `breaks[k]..breaks[k + 1]`; slopes outside every band are left out.
+    pub fn slope_bands(&self, breaks: &[f64]) -> Vec<Vec<usize>> {
         let mut bands = vec![Vec::new(); breaks.len().saturating_sub(1)];
-        for t in self.drawn_triangles() {
-            let s = slope(&t);
-            if let Some(k) = breaks.windows(2).position(|w| s >= w[0] && s < w[1]) {
-                bands[k].push(t);
+        for (k, t) in self.triangles.iter().enumerate() {
+            if !self.drawn.get(k).copied().unwrap_or(false) {
+                continue;
+            }
+            let s = slope(&t.map(|i| self.vertices[i]));
+            if let Some(b) = breaks.windows(2).position(|w| s >= w[0] && s < w[1]) {
+                bands[b].push(k);
             }
         }
         bands
+    }
+
+    /// One arrow per drawn triangle that is not flat: from its centroid,
+    /// `length` (in plan) the way water runs, falling with the triangle.
+    pub fn slope_arrows(&self, length: f64) -> Vec<(Vector3, Vector3)> {
+        self.drawn_triangles()
+            .iter()
+            .filter_map(|t| {
+                let (d, s) = descent(t)?;
+                let c = (t[0] + t[1] + t[2]) / 3.0;
+                Some((c, c + Vector3::new(d.x * length, d.y * length, -s * length)))
+            })
+            .collect()
+    }
+
+    /// The outline of the triangles `members` (indices into
+    /// [`Tin::triangles`]): one loop per piece and hole.
+    pub fn outline_of(&self, members: &[usize]) -> Vec<Vec<Vector3>> {
+        let mut part = Tin { vertices: self.vertices.clone(), triangles: self.triangles.clone(), drawn: vec![false; self.triangles.len()] };
+        for &t in members {
+            part.drawn[t] = true;
+        }
+        part.boundary()
+    }
+
+    /// The watershed water dropped at `at` runs into: every drawn triangle
+    /// whose water ends where this water ends. `None` off the surface.
+    pub fn catchment(&self, at: Vector2) -> Option<Watershed> {
+        let outlet = WaterDrop::new(self).outlet(at)?;
+        self.watersheds().into_iter().find(|w| w.outlet == outlet)
     }
 
     /// The drawn surface cut into elevation bands: band `k` holds the
@@ -133,13 +166,7 @@ impl Tin {
                 continue;
             }
             let [a, b, c] = tri.map(|i| plan(self.vertices[i]));
-            let (path, outlet) = drop.run((a + b + c) / 3.0);
-            if !path.is_empty() {
-                // A low point on the edge lets the water off the surface.
-                let outlet = match outlet {
-                    Outlet::Pit(v) if drop.on_edge(v) => Outlet::Edge,
-                    o => o,
-                };
+            if let Some(outlet) = drop.outlet((a + b + c) / 3.0) {
                 sheds.entry(outlet).or_default().push(t);
             }
         }
@@ -296,6 +323,19 @@ impl<'a> WaterDrop<'a> {
             }
         }
         WaterDrop { tin, left, around }
+    }
+
+    /// Where water dropped at `start` ends (`None` off the surface); a
+    /// low point on the edge lets the water off the surface.
+    fn outlet(&self, start: Vector2) -> Option<Outlet> {
+        let (path, outlet) = self.run(start);
+        if path.is_empty() {
+            return None;
+        }
+        Some(match outlet {
+            Outlet::Pit(v) if self.on_edge(v) => Outlet::Edge,
+            o => o,
+        })
     }
 
     /// `true` when vertex `v` is on the drawn surface's edge.
@@ -530,6 +570,9 @@ mod tests {
         assert_eq!(pits.len(), 2, "{sheds:?}");
         assert!(pits.iter().all(|p| p.z.abs() < 1e-9 && (p.y - 4.0).abs() < 1e-9), "{pits:?}");
         assert_eq!(sheds.iter().map(|w| w.triangles.len()).sum::<usize>(), 128);
+        let left = bowls.catchment(Vector2::new(1.2, 3.3)).unwrap();
+        assert!(matches!(left.outlet, Outlet::Pit(v) if bowls.vertices[v].x == 2.0), "{left:?}");
+        assert!(bowls.catchment(Vector2::new(20.0, 3.0)).is_none());
         let plane = grid(6, |x, _| x);
         let sheds = plane.watersheds();
         assert_eq!((sheds.len(), sheds[0].outlet, sheds[0].triangles.len()), (1, Outlet::Edge, 72));
@@ -562,6 +605,11 @@ mod tests {
         let tin = grid(10, |x, _| 0.5 * x);
         let slopes = tin.slope_bands(&[0.0, 0.25, 0.75]);
         assert_eq!((slopes[0].len(), slopes[1].len()), (0, 200));
+        let arrows = tin.slope_arrows(0.5);
+        assert_eq!(arrows.len(), 200);
+        assert!(arrows.iter().all(|(a, b)| (b.x - a.x + 0.5).abs() < 1e-9 && (b.y - a.y).abs() < 1e-9 && (a.z - b.z - 0.25).abs() < 1e-9));
+        let all: Vec<usize> = (0..200).collect();
+        assert_eq!(tin.outline_of(&all).len(), 1);
         let bands = tin.elevation_bands(&[0.0, 2.5, 5.0]);
         let area = |polys: &Vec<Vec<Vector3>>| -> f64 {
             polys.iter().map(|p| (0..p.len()).map(|k| plan(p[k]).cross(&plan(p[(k + 1) % p.len()]))).sum::<f64>() / 2.0).sum()

@@ -1570,3 +1570,35 @@ impl OpenCADStudio {
         }
     }
 }
+
+fn start_surface_drape(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.surface_drape(i, &command_text[crate::modules::civil::surface_tools::DRAPE.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::DRAPE,
+    start: start_surface_drape,
+});
+
+impl OpenCADStudio {
+    /// Drapes the object `rest` (its handle) on the first surface it
+    /// crosses: one 3D polyline per stretch over the surface.
+    fn surface_drape(&mut self, i: usize, rest: &str) {
+        let Ok(handle) = u64::from_str_radix(rest.trim(), 16) else { return };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(polylines) = crate::modules::civil::surface_tools::drape(doc, Handle::new(handle)) else {
+            self.command_line.push_error(&crate::tr!("surface-tools", "no-path"));
+            return;
+        };
+        if polylines.is_empty() {
+            self.command_line.push_error(&crate::tr!("surface-tools", "nothing"));
+            return;
+        }
+        self.push_undo_snapshot(i, "SURFACEDRAPE");
+        for p in polylines {
+            self.tabs[i].scene.add_entity_clone(p);
+        }
+        self.tabs[i].dirty = true;
+    }
+}

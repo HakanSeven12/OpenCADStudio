@@ -503,6 +503,9 @@ pub struct Pipeline {
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
     /// The overlay those lists hold (0 for none).
     pub(in crate::scene) overlay_id: u64,
+    /// The parts of that overlay other slots draw alike, whose buffers those
+    /// lists also hold (`MultiPipeline::shared_overlays`).
+    pub(in crate::scene) overlay_shared: Vec<std::sync::Arc<SharedOverlayGpu>>,
     /// What the block, circle and ellipse uploads were built from: the arena's
     /// content, or (`analytic_own`) a frozen-layer view's own set, which a
     /// slot borrowing this one's arena must not take.
@@ -1919,6 +1922,47 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_overlay_block_wires = std::mem::replace(&mut self.gpu_preview_block_wires, preview.1);
         self.gpu_overlay_circles = std::mem::replace(&mut self.gpu_preview_circles, preview.2);
         self.gpu_overlay_ellipses = std::mem::replace(&mut self.gpu_preview_ellipses, preview.3);
+    }
+
+    /// Upload a part of an overlay that other views draw alike, on its own
+    /// buffers, for [`Self::attach_shared_overlay`].
+    pub fn upload_shared_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &[WireModel],
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        upload_analytical: bool,
+    ) -> SharedOverlayGpu {
+        let preview = (
+            std::mem::take(&mut self.gpu_preview_wires),
+            std::mem::take(&mut self.gpu_preview_block_wires),
+            std::mem::take(&mut self.gpu_preview_circles),
+            std::mem::take(&mut self.gpu_preview_ellipses),
+        );
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
+        SharedOverlayGpu {
+            wires: std::mem::replace(&mut self.gpu_preview_wires, preview.0),
+            block_wires: std::mem::replace(&mut self.gpu_preview_block_wires, preview.1),
+            circles: std::mem::replace(&mut self.gpu_preview_circles, preview.2),
+            ellipses: std::mem::replace(&mut self.gpu_preview_ellipses, preview.3),
+            block_text: if wires.is_empty() {
+                Vec::new()
+            } else {
+                text_gpu::upload_block_vertices(device, queue, wires, depth_map)
+            },
+        }
+    }
+
+    /// Draw a shared overlay part beside this view's own overlay, after
+    /// [`Self::upload_overlay_wires`] and [`Self::upload_overlay_text`].
+    pub fn attach_shared_overlay(&mut self, part: std::sync::Arc<SharedOverlayGpu>) {
+        self.gpu_overlay_wires.extend(part.wires.iter().cloned());
+        self.gpu_overlay_block_wires.extend(part.block_wires.iter().cloned());
+        self.gpu_overlay_circles.extend(part.circles.iter().cloned());
+        self.gpu_overlay_ellipses.extend(part.ellipses.iter().cloned());
+        self.overlay_block_text_gpu.extend(part.block_text.iter().cloned());
+        self.overlay_shared.push(part);
     }
 
     /// Upload a view's overlay glyphs (see `gpu_overlay_wires`).
@@ -5023,6 +5067,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_overlay_block_wires.clear();
         self.gpu_overlay_circles.clear();
         self.gpu_overlay_ellipses.clear();
+        self.overlay_shared.clear();
         self.wire_handle_index = std::sync::Arc::new(rustc_hash::FxHashMap::default());
         self.wire_arena = None;
         self.wire_arena_mesh = None;
@@ -5810,11 +5855,23 @@ fn idle_release(
     }
 }
 
+/// A part of a view's overlay uploaded once for every view drawing it alike
+/// (`MultiPipeline::shared_overlays`).
+#[derive(Default)]
+pub struct SharedOverlayGpu {
+    pub(in crate::scene) wires: Vec<WireGpu>,
+    pub(in crate::scene) block_wires: Vec<BlockWireGpu>,
+    pub(in crate::scene) circles: Vec<CircleGpu>,
+    pub(in crate::scene) ellipses: Vec<EllipseGpu>,
+    pub(in crate::scene) block_text: Vec<text_gpu::BlockTextGpu>,
+}
+
 impl MultiPipeline {
     /// After a panic in `prepare` the caches can be half written: forget
     /// them, so that the next draw builds them again.
     pub(in crate::scene) fn forget_after_draw_panic(&mut self) {
         self.wire_buffer_cache.clear();
+        self.shared_overlays.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
         for inner in &mut self.inners {
@@ -5881,6 +5938,12 @@ impl MultiPipeline {
         self.mesh_batch_cache
             .retain(|_, entry| std::sync::Arc::strong_count(&entry.1) > 1);
         self.block_geometry.clear();
+        self.prune_shared_overlays();
+    }
+
+    /// Let go of the overlay parts no slot draws any longer.
+    pub(in crate::scene) fn prune_shared_overlays(&mut self) {
+        self.shared_overlays.retain(|_, part| std::sync::Arc::strong_count(part) > 1);
     }
 
     /// Release cold slots after 64 frames, or two frames under memory pressure.
@@ -6236,6 +6299,9 @@ pub struct MultiPipeline {
     pub block_geometry: wire_gpu::BlockGeometryCache,
     /// Solid-mesh batches shared across slots, keyed by mesh-set identity.
     pub mesh_batch_cache: MeshBatchCache,
+    /// Overlay parts several views draw alike, keyed by their content: a
+    /// sheet of viewports at one scale holds one copy of each.
+    pub(in crate::scene) shared_overlays: rustc_hash::FxHashMap<u64, std::sync::Arc<SharedOverlayGpu>>,
     /// Shared resident batches, keyed by wire content identity.
     pub wire_buffer_cache: rustc_hash::FxHashMap<
         u64,
@@ -6772,6 +6838,7 @@ impl MultiPipeline {
             gpu_clean_frames: 0,
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
+            shared_overlays: rustc_hash::FxHashMap::default(),
             arena_pool: ArenaPool::default(),
         }
     }
@@ -6798,6 +6865,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             gpu_clean_frames: 0,
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
+            shared_overlays: rustc_hash::FxHashMap::default(),
             arena_pool: ArenaPool::default(),
         }
     }

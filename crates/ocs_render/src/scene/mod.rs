@@ -169,6 +169,8 @@ pub use selection::SELECT_SIMILAR_DEFAULT;
 #[cfg(test)]
 mod base_walk_tests;
 #[cfg(test)]
+mod shared_overlay_tests;
+#[cfg(test)]
 mod layout_frame_wires_tests;
 #[cfg(test)]
 mod layout_saved_without_sheet_tests;
@@ -4648,7 +4650,8 @@ pub struct RenderCaches {
     base_walk_cut: RefCell<Option<(u64, bool, Option<Arc<Vec<WireModel>>>)>>,
     /// Each view's overlay over the shared base (`ViewArenaBase`), by
     /// overlay id: the same Arc frame to frame, so it uploads once.
-    pub(in crate::scene) overlay_cache: RefCell<HashMap<u64, Arc<Vec<WireModel>>>>,
+    pub(in crate::scene) overlay_cache:
+        RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Arc<Vec<view::render::OverlayPart>>)>>,
     /// [`Scene::frozen_view_hidden`], by frozen-set signature and the
     /// dependency index it was read from.
     #[allow(clippy::type_complexity)]

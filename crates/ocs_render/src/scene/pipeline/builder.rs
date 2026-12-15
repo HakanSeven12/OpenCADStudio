@@ -2368,6 +2368,7 @@ impl Pipeline {
             gpu_overlay_block_wires: vec![],
             gpu_overlay_circles: vec![],
             gpu_overlay_ellipses: vec![],
+            overlay_shared: Vec::new(),
             overlay_id: u64::MAX,
             analytic_key: u64::MAX,
             analytic_own: false,

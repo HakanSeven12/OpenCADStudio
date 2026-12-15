@@ -132,6 +132,9 @@ pub struct ArenaBase {
     pub(in crate::scene) patch: Option<(u64, Arc<crate::scene::WireGpuPatch>)>,
     pub(in crate::scene) overlay: Arc<Vec<WireModel>>,
     pub(in crate::scene) overlay_id: u64,
+    /// The parts of `overlay` other views may draw alike, uploaded once for
+    /// all of them; the wires after the last part are this view's own.
+    pub(in crate::scene) overlay_parts: Arc<Vec<OverlayPart>>,
     /// The overlay's glyphs; `ViewportData::text_verts` then holds the
     /// base's, shared by every view of it.
     pub(in crate::scene) overlay_text: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
@@ -625,6 +628,7 @@ impl Primitive {
         }
         if recovering {
             pipeline.wire_buffer_cache.clear();
+            pipeline.shared_overlays.clear();
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
             pipeline.gpu_error_epoch = errors_at_entry;
@@ -2161,15 +2165,46 @@ retained_contributors={}",
             // hundred, uploaded when they change and drawn unculled.
             match &base_wires {
                 Some((base, _)) if inner.overlay_id != base.overlay_id => {
-                    inner.upload_overlay_wires(
-                        device, queue, &base.overlay, &draw_depths, base.hidden.is_none(),
-                    );
-                    inner.upload_overlay_text(device, queue, &base.overlay_text, &base.overlay, &draw_depths);
+                    let analytical = base.hidden.is_none();
+                    let own_start = base.overlay_parts.last().map_or(0, |part| part.range.end);
+                    let own = &base.overlay[own_start..];
+                    inner.upload_overlay_wires(device, queue, own, &draw_depths, analytical);
+                    inner.upload_overlay_text(device, queue, &base.overlay_text, own, &draw_depths);
+                    // The parts another view of this frame (or an earlier one)
+                    // drew alike are on the GPU already: draw their buffers.
+                    inner.overlay_shared.clear();
+                    let mut added = false;
+                    for part in base.overlay_parts.iter() {
+                        let key = part.key
+                            ^ vp.draw_depth_generation.rotate_left(17)
+                            ^ if analytical { 0xA4A1_0000_0000 } else { 0 };
+                        let shared = match pipeline.shared_overlays.get(&key) {
+                            Some(shared) => Arc::clone(shared),
+                            None => {
+                                let shared = Arc::new(inner.upload_shared_overlay(
+                                    device,
+                                    queue,
+                                    &base.overlay[part.range.clone()],
+                                    &draw_depths,
+                                    analytical,
+                                ));
+                                pipeline.shared_overlays.insert(key, Arc::clone(&shared));
+                                added = true;
+                                shared
+                            }
+                        };
+                        inner.attach_shared_overlay(shared);
+                    }
                     inner.overlay_id = base.overlay_id;
+                    if added {
+                        // Parts no slot draws any longer (`prune_shared_overlays`).
+                        pipeline.shared_overlays.retain(|_, part| Arc::strong_count(part) > 1);
+                    }
                 }
                 None if inner.overlay_id != 0 => {
                     inner.upload_overlay_wires(device, queue, &[], &draw_depths, false);
                     inner.upload_overlay_text(device, queue, &[], &[], &draw_depths);
+                    inner.overlay_shared.clear();
                     inner.overlay_id = 0;
                 }
                 _ => {}
@@ -2765,6 +2800,23 @@ pub fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, li
             wire.pattern_stations = vec![0.0, station, station];
         }
         wire.scale_dash_pattern(scale);
+    }
+}
+
+/// What a shared overlay part draws (`Scene::share_overlay_parts`): what
+/// [`hash_preview_wires`] tells apart, and what the overlay pass reads besides.
+fn hash_overlay_part(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    hash_preview_wires(wires, h);
+    for wire in wires {
+        wire.aci.hash(h);
+        wire.aabb.map(f32::to_bits).hash(h);
+        wire.selected.hash(h);
+        wire.snap_only.hash(h);
+        wire.plot_visible.hash(h);
+        wire.effective_layer().hash(h);
+        wire.block_member().hash(h);
+        wire.follows_scale().hash(h);
     }
 }
 
@@ -8091,12 +8143,12 @@ impl Scene {
         let overlay_id =
             (view_content ^ content_id.rotate_left(23) ^ depth.rotate_left(47) ^ hidden_sig.rotate_left(11)) | 1;
         let changed = frozen_view.as_ref().map(|(_, changed, _)| Arc::clone(changed));
-        let overlay = {
+        let (overlay, overlay_parts) = {
             let mut cache = self.caches.overlay_cache.borrow_mut();
             match cache.get(&overlay_id) {
-                Some(overlay) => Arc::clone(overlay),
+                Some((overlay, parts)) => (Arc::clone(overlay), Arc::clone(parts)),
                 None => {
-                    let overlay: Arc<Vec<WireModel>> = Arc::new(
+                    let overlay: Vec<WireModel> =
                         all_wires
                             .iter()
                             .filter(|wire| {
@@ -8107,13 +8159,14 @@ impl Scene {
                                     })
                             })
                             .cloned()
-                            .collect(),
-                    );
+                            .collect();
+                    let (overlay, parts) = self.share_overlay_parts(overlay);
+                    let (overlay, parts) = (Arc::new(overlay), Arc::new(parts));
                     if cache.len() > self.frame_wire_set_count() + 4 {
                         cache.clear();
                     }
-                    cache.insert(overlay_id, Arc::clone(&overlay));
-                    overlay
+                    cache.insert(overlay_id, (Arc::clone(&overlay), Arc::clone(&parts)));
+                    (overlay, parts)
                 }
             }
         };
@@ -8127,6 +8180,7 @@ impl Scene {
             patch,
             overlay,
             overlay_id,
+            overlay_parts,
             overlay_text: Arc::new(Vec::new()),
             hidden: frozen_view.map(|(hidden, _, _)| hidden),
             hidden_sig,
@@ -8134,7 +8188,69 @@ impl Scene {
     }
 }
 
+/// A run of an overlay's wires that other views may draw alike, and the key of
+/// what it draws.
+#[derive(Clone, Debug)]
+pub(in crate::scene) struct OverlayPart {
+    pub(in crate::scene) key: u64,
+    pub(in crate::scene) range: std::ops::Range<usize>,
+}
+
+/// The least a layer's overlay wires weigh to be uploaded as a part of their
+/// own: below it, one more buffer for each view saves less than it costs.
+const SHARED_OVERLAY_PART_BYTES: usize = 256 << 10;
+
 impl Scene {
+    /// `overlay` reordered as its shared parts, then the view's own wires.
+    ///
+    /// A sheet's viewports at one scale draw the same objects the scale
+    /// reaches. Each froze other layers, though, so their overlays differ as a
+    /// whole and each was uploaded on its own: a fence linetype walked along
+    /// a site took 37 MB of video memory in each of 36 viewports. Cut by the
+    /// layer of the object that draws them, the overlays share their heavy
+    /// parts, which are uploaded once (`MultiPipeline::shared_overlays`). An
+    /// object's wires stay together and in their order.
+    fn share_overlay_parts(&self, overlay: Vec<WireModel>) -> (Vec<WireModel>, Vec<OverlayPart>) {
+        let document = &self.session.document;
+        let mut layer_of_handle: rustc_hash::FxHashMap<u64, usize> = Default::default();
+        let mut layers: rustc_hash::FxHashMap<&str, usize> = Default::default();
+        let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
+        for (index, wire) in overlay.iter().enumerate() {
+            let handle = Scene::handle_from_wire_name(&wire.name).map_or(0, |handle| handle.value());
+            let group = *layer_of_handle.entry(handle).or_insert_with(|| {
+                let layer = document
+                    .get_entity(Handle::new(handle))
+                    .map_or("", |entity| entity.common().layer.as_str());
+                let next = layers.len();
+                let group = *layers.entry(layer).or_insert(next);
+                if group == groups.len() {
+                    groups.push((0, Vec::new()));
+                }
+                group
+            });
+            groups[group].0 += wire.estimated_resident_bytes();
+            groups[group].1.push(index);
+        }
+        if groups.iter().all(|(bytes, _)| *bytes < SHARED_OVERLAY_PART_BYTES) {
+            return (overlay, Vec::new());
+        }
+        let mut slots: Vec<Option<WireModel>> = overlay.into_iter().map(Some).collect();
+        let mut ordered = Vec::with_capacity(slots.len());
+        let mut parts = Vec::new();
+        for (_, members) in groups.iter().filter(|(bytes, _)| *bytes >= SHARED_OVERLAY_PART_BYTES) {
+            let start = ordered.len();
+            ordered.extend(members.iter().filter_map(|&index| slots[index].take()));
+            let mut hasher = rustc_hash::FxHasher::default();
+            hash_overlay_part(&ordered[start..], &mut hasher);
+            parts.push(OverlayPart {
+                key: std::hash::Hasher::finish(&hasher) | 1,
+                range: start..ordered.len(),
+            });
+        }
+        ordered.extend(slots.into_iter().flatten());
+        (ordered, parts)
+    }
+
     /// `base` without the wires walked along complex linetypes
     /// ([`WireModel::follows_scale`]), kept for its content `gen`, and whether
     /// anything was cut. A base that walks nothing is returned as it is.

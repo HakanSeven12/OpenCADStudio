@@ -16,7 +16,7 @@ use crate::scene::Scene;
 const PLAIN_LINES: u32 = 40;
 
 /// A 1.5 dash and an "X" in a 0.02 gap: a fence.
-fn add_fence_linetype(scene: &mut Scene) {
+pub(super) fn add_fence_linetype(scene: &mut Scene) {
     let document = &mut scene.session.document;
     let mut style = TextStyle::new("FENCE-TEXT");
     style.handle = document.allocate_handle();
@@ -42,7 +42,7 @@ fn add_fence_linetype(scene: &mut Scene) {
     document.line_types.add(fence).unwrap();
 }
 
-fn add_layer(scene: &mut Scene, name: &str) -> Handle {
+pub(super) fn add_layer(scene: &mut Scene, name: &str) -> Handle {
     let document = &mut scene.session.document;
     let mut layer = Layer::new(name);
     layer.handle = document.allocate_handle();
@@ -117,7 +117,7 @@ fn site() -> Site {
     }
 }
 
-fn frame(scene: &Scene) -> Primitive {
+pub(super) fn frame(scene: &Scene) -> Primitive {
     scene.view_state.camera.borrow_mut().fit_to_bounds(
         glam::Vec3::new(-40.0, -40.0, 0.0),
         glam::Vec3::new(160.0, 40.0, 0.0),

@@ -1359,7 +1359,7 @@ fn evaluate_input(
             frame.end = end;
         }
     }
-    let action_bases = update_action_bases(
+    let mut action_bases = update_action_bases(
         doc,
         insert,
         def,
@@ -1401,6 +1401,30 @@ fn evaluate_input(
     }
     let mut result = materialize(doc, insert, def, &evaluated)?;
     save_resolved_frames(&mut result, &parameters, insert, &resolved_frames)?;
+    // Evaluation discounts the previous Move transport from a dependent
+    // scale pivot. Persist the new transport alongside the resolved frame.
+    let actions = super::actions(doc, def);
+    for (handle, pivot) in &mut action_bases {
+        let Some((_, _, _, owner)) = actions.iter().find(|a| a.0 == *handle) else {
+            continue;
+        };
+        let Some(p) = parameters.iter().find(|p| p.id == *owner) else {
+            continue;
+        };
+        let carried = actions.iter().any(|(_, action, kind, _)| {
+            *kind == Kind::Move
+                && action.dependencies.contains(&p.handle)
+                && action.action_ids.contains(owner)
+        });
+        if carried {
+            if let (Some(old), Some(new)) = (
+                previous_frames.get(&p.handle),
+                resolved_frames.get(&p.handle),
+            ) {
+                *pivot += new.base - old.base;
+            }
+        }
+    }
     save_action_bases(&mut result, insert, def, &action_bases)?;
     // Newly generated representation members (array copies) inherit the
     // definition's first-state invisibility; reapply this reference's

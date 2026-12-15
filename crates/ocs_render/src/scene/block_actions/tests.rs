@@ -5050,6 +5050,45 @@ fn dependent_scale_accumulates_base_edits_and_survives_refresh() {
 }
 
 #[test]
+fn moving_a_scale_frame_back_restores_its_pivot() {
+    let (mut doc, def, handles) = fixture();
+    let size = linear(&mut doc, def);
+    let scale = add_action(&mut doc, def, size, handles[1], Kind::Scale);
+    let position = linear(&mut doc, def);
+    let movement = create(
+        &mut doc,
+        def,
+        Kind::Move,
+        position,
+        &[handles[1], size],
+        DVec3::ZERO,
+    )
+    .unwrap();
+    // Imported actions can carry both a handle and a node binding.
+    let id = all_parameters(&doc, def)
+        .into_iter()
+        .find(|p| p.handle == size)
+        .unwrap()
+        .id;
+    action_object_mut(&mut doc, movement).action_ids = vec![id];
+    let insert = doc
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "ACTIONS",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let edit = |doc: &Document, x| {
+        instance::evaluate_value(doc, insert, position, Value::Point(DVec3::new(x, 0., 0.)))
+            .unwrap()
+            .unwrap()
+    };
+    let moved = edit(&doc, 15.);
+    let restored = edit(&moved, 10.);
+    let pivot = |d: &Document| instance::load_action_bases(d, insert, def).unwrap()[&scale];
+    assert_eq!(pivot(&moved) - pivot(&restored), DVec3::X * 5.);
+}
+
+#[test]
 fn dependent_scale_ignores_move_transport_already_in_its_cached_base() {
     let (mut doc, def, handles) = fixture();
     let scale_param = linear(&mut doc, def);

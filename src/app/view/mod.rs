@@ -4397,6 +4397,13 @@ bg={bg_ms:.1}ms n={view_count}"
                             selection_cycling: self.selection_ui.selection_cycling > 0,
                             render_mode: status_render_mode,
                             render_style_name: named_visual_style(&tab.scene, status_render_mode),
+                            view_direction: (tab.scene.session.current_layout == "Model"
+                                || tab.scene.session.active_viewport.is_some())
+                            .then(|| {
+                                crate::ui::popup::view_direction_popup::label_for(
+                                    tab.scene.active_gaze_dir(),
+                                )
+                            }),
                         },
                         crate::ui::statusbar::StatusBarReadout {
                             cursor_world: cursor_coord,

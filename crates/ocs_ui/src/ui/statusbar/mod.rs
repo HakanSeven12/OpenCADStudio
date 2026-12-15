@@ -174,6 +174,9 @@ pub struct StatusBarModes {
     /// and the named style it is drawn as, if any (Realistic, ...).
     pub render_mode: document::entities::ViewportRenderMode,
     pub render_style_name: Option<String>,
+    /// The standard view the current view looks from ("Top", "Custom", …);
+    /// `None` on a layout with no viewport entered.
+    pub view_direction: Option<&'static str>,
 }
 
 /// Cursor coordinate readout inputs.
@@ -285,6 +288,7 @@ impl StatusBar {
             selection_cycling,
             render_mode,
             render_style_name,
+            view_direction,
         } = modes;
         let StatusBarReadout {
             cursor_world,
@@ -765,6 +769,17 @@ impl StatusBar {
             pills.push(tip(
                 status_pill(vp_label),
                 t!("Viewport count in active layout"),
+            ));
+        }
+        if let (true, Some(current)) = (vis(StatusPill::ViewDirection), view_direction) {
+            pills.push(status_menu::menu_bar(
+                menu_tip(
+                    popup_pill(t!(current).into_owned()),
+                    format!("{}\n{} -VIEW", t!("View Direction"), t!("Command:")).into(),
+                    tooltip_hidden,
+                ),
+                crate::ui::popup::view_direction_popup::menu_entries(current),
+                160.0,
             ));
         }
         if vis(StatusPill::VisualStyle) {

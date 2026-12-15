@@ -4918,7 +4918,7 @@ impl OpenCADStudio {
         // Graphics verdict: a device appears inside the first frame and a
         // dropped scene shows up as draws without one, but neither arrives
         // as a message. Tick until the verdict is in — one frame on a
-        // working GPU, three on none — then stop. The Start page draws no
+        // working GPU, two seconds of them on none — then stop. The Start page draws no
         // viewport, so there is nothing to learn there.
         let gpu_probe = if matches!(self.gpu.gpu_status, crate::scene::pipeline::GpuStatus::Unknown)
             && !self.tabs[self.active_tab].is_start

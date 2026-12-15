@@ -25,24 +25,17 @@ use super::*;
     }
 
     #[test]
-    fn the_verdict_needs_either_a_device_or_enough_dropped_draws() {
-        assert_eq!(gpu_status_from(None, 0), GpuStatus::Unknown);
-        assert_eq!(
-            gpu_status_from(None, SCENE_DRAWS_BEFORE_NO_RENDERER - 1),
-            GpuStatus::Unknown
-        );
-        assert_eq!(
-            gpu_status_from(None, SCENE_DRAWS_BEFORE_NO_RENDERER),
-            GpuStatus::NoRenderer
-        );
+    fn the_verdict_needs_either_a_device_or_enough_dropped_draws_over_time() {
+        assert_eq!(gpu_status_from(None, false), GpuStatus::Unknown);
+        assert_eq!(gpu_status_from(None, true), GpuStatus::NoRenderer);
         let gpu = adapter("NVIDIA GeForce GT 1030", wgpu::DeviceType::DiscreteGpu);
         assert_eq!(
-            gpu_status_from(Some(gpu.clone()), 100),
+            gpu_status_from(Some(gpu.clone()), true),
             GpuStatus::Hardware(gpu)
         );
         let cpu = adapter("llvmpipe", wgpu::DeviceType::Cpu);
         assert_eq!(
-            gpu_status_from(Some(cpu.clone()), 0),
+            gpu_status_from(Some(cpu.clone()), false),
             GpuStatus::Software(cpu)
         );
     }

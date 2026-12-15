@@ -6602,6 +6602,18 @@ static SCENE_DRAWS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32:
 /// presented (an outdated surface, an occluded window).
 const SCENE_DRAWS_BEFORE_NO_RENDERER: u32 = 3;
 
+/// How long after the first draw a still-missing device may count as
+/// `NoRenderer`. A drawing opened from the command line (`--new`,
+/// `--script`) is drawn while the window is still coming up, and on macOS
+/// those draws can outnumber the margin above before a frame is presented.
+const NO_RENDERER_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// When the viewport was first drawn.
+static FIRST_SCENE_DRAW: std::sync::OnceLock<iced::time::Instant> = std::sync::OnceLock::new();
+
+/// Set once enough draws over enough time went by without a device.
+static NO_RENDERER_DUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Bumped whenever the verdict of [`gpu_status`] can have changed: a device
 /// was created, or the draw count reached its threshold. The app compares it
 /// against what it last saw, so the per-message check is one atomic load.
@@ -6610,7 +6622,12 @@ static GPU_STATUS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::
 /// Called by the viewport's `shader::Program::draw`, whichever renderer runs it.
 pub fn note_scene_draw() {
     use std::sync::atomic::Ordering;
-    if SCENE_DRAWS.fetch_add(1, Ordering::Relaxed) + 1 == SCENE_DRAWS_BEFORE_NO_RENDERER {
+    let draws = SCENE_DRAWS.fetch_add(1, Ordering::Relaxed) + 1;
+    let first = *FIRST_SCENE_DRAW.get_or_init(iced::time::Instant::now);
+    if draws >= SCENE_DRAWS_BEFORE_NO_RENDERER
+        && first.elapsed() >= NO_RENDERER_GRACE
+        && !NO_RENDERER_DUE.swap(true, Ordering::Relaxed)
+    {
         GPU_STATUS_GENERATION.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -6642,13 +6659,13 @@ fn record_gpu_adapter(device: &wgpu::Device) {
 }
 
 /// The verdict from what has been recorded so far. Pure, so it can be tested
-/// without a device: `adapter` is the last device's adapter, `scene_draws`
-/// how often the viewport asked to be drawn.
-fn gpu_status_from(adapter: Option<GpuAdapter>, scene_draws: u32) -> GpuStatus {
+/// without a device: `adapter` is the last device's adapter,
+/// `no_renderer_due` whether the viewport went undrawn for long enough.
+fn gpu_status_from(adapter: Option<GpuAdapter>, no_renderer_due: bool) -> GpuStatus {
     match adapter {
         Some(adapter) if adapter.is_software() => GpuStatus::Software(adapter),
         Some(adapter) => GpuStatus::Hardware(adapter),
-        None if scene_draws >= SCENE_DRAWS_BEFORE_NO_RENDERER => GpuStatus::NoRenderer,
+        None if no_renderer_due => GpuStatus::NoRenderer,
         None => GpuStatus::Unknown,
     }
 }
@@ -6658,7 +6675,7 @@ pub fn gpu_status() -> GpuStatus {
     let adapter = GPU_ADAPTER.lock().ok().and_then(|slot| slot.clone());
     gpu_status_from(
         adapter,
-        SCENE_DRAWS.load(std::sync::atomic::Ordering::Relaxed),
+        NO_RENDERER_DUE.load(std::sync::atomic::Ordering::Relaxed),
     )
 }
 

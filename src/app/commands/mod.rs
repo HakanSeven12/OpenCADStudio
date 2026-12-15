@@ -707,18 +707,6 @@ impl OpenCADStudio {
             .is_some_and(|verb| verb.trim_start_matches(['_', '.']).starts_with('-'));
         let resolved = self.resolve_alias(cmd);
         let cmd = resolved.as_deref().unwrap_or(cmd);
-        // Nothing runs while a required update waits, nor a command the
-        // remote switches turned off, whichever button or line sent it.
-        if self.lifecycle.update_required.is_some() {
-            self.show_required_update();
-            return Some(Task::none());
-        }
-        if crate::io::remote_config::command_disabled(cmd) {
-            let name = cmd.split_whitespace().next().unwrap_or(cmd).to_ascii_uppercase();
-            self.command_line
-                .push_warning(&crate::tr!("view", "command-turned-off", command = name));
-            return Some(Task::none());
-        }
         // A transparent family answers before anything below can end the
         // running command.
         for family in inventory::iter::<AppTransparentFamily> {

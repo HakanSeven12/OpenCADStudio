@@ -3262,6 +3262,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: không có thực thể nào được chọn. Chọn thực thể trước.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ không có thân kín để đo.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Thể tích=__ocs_fmt_1__  Trọng tâm=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Tổng (__ocs_fmt_0__)  Thể tích=__ocs_fmt_1__  Trọng tâm=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Momen quán tính X=__ocs_fmt_0__ Y=__ocs_fmt_1__ Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Tích quán tính XY=__ocs_fmt_0__ YZ=__ocs_fmt_1__ ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Bán kính hồi chuyển X=__ocs_fmt_0__ Y=__ocs_fmt_1__ Z=__ocs_fmt_2__
@@ -3296,7 +3297,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  Lớp:__ocs_fmt_2__  Màu:__ocs_fmt_3__  Kiểu đường:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes =   Chèn __ocs_fmt_0__: không có thuộc tính.
@@ -3433,6 +3436,8 @@ draw =
     .gradient = Chuyển màu
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT Mẫu:__ocs_arg_name__ Tỷ lệ:__ocs_arg_scale__ Góc:__ocs_arg_angle__ [P <mẫu> / S <tỷ lệ> / A <góc> | Enter để áp dụng]:
     .hatchedit-select-hatch = HATCHEDIT Chọn đối tượng Hatch:
+    .select-hatch-object = Chọn đối tượng mặt cắt:
+    .selected-object-not-hatch = Đối tượng đã chọn không phải là mặt cắt.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: đối tượng được chọn không phải là hatch.
     .helix-enter-number-of-turns-3 = HELIX Nhập số vòng xoắn <3>:
     .helix-specify-base-radius = HELIX Chỉ định bán kính đáy:
@@ -9824,6 +9829,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Kế thừa thuộc tính
     .title = Mặt cắt
     .pattern = Mẫu
     .angle = Góc

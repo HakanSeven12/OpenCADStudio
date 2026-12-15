@@ -3263,6 +3263,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: nebyly vybrány žádné objekty. Nejprve vyberte objekty.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ nemá žádné uzavřené těleso k měření.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Objem=__ocs_fmt_1__  Těžiště=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Celkem (__ocs_fmt_0__)  Objem=__ocs_fmt_1__  Těžiště=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Momenty setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Deviační momenty  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Poloměry setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3297,7 +3298,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Úchyt:__ocs_fmt_1__ Hladina:__ocs_fmt_2__ Barva:__ocs_fmt_3__ Typ čáry:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Načtené styly multičar: __ocs_fmt_0__
@@ -3433,6 +3436,8 @@ draw =
     .gradient = Gradient
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Vzor:__ocs_arg_name__  Měřítko:__ocs_arg_scale__  Úhel:__ocs_arg_angle__  [P <vzor> / S <měřítko> / A <úhel> | Enter = použít]:
     .hatchedit-select-hatch = HATCHEDIT  Vyberte šrafy:
+    .select-hatch-object = Vyberte šrafu:
+    .selected-object-not-hatch = Vybraný objekt není šrafa.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: vybraný objekt nejsou šrafy.
     .helix-enter-number-of-turns-3 = HELIX  Zadejte počet závitů <3>:
     .helix-specify-base-radius = HELIX  Určete poloměr základny:
@@ -9834,6 +9839,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Zdědit vlastnosti
     .title = Šrafy
     .pattern = Vzor
     .angle = Úhel

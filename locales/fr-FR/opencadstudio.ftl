@@ -3258,6 +3258,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP : aucune entité sélectionnée. Sélectionnez d'abord les entités.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ n'a aucun corps fermé à mesurer.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Volume=__ocs_fmt_1__  Centre de gravité=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Total (__ocs_fmt_0__)  Volume=__ocs_fmt_1__  Centre de gravité=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Moments d'inertie  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Produits d'inertie  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Rayons de giration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3292,7 +3293,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Identifiant : __ocs_fmt_1__ Calque : __ocs_fmt_2__ Couleur : __ocs_fmt_3__ Type de ligne : __ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Styles de multilignes chargés : __ocs_fmt_0__
@@ -3428,6 +3431,8 @@ draw =
     .gradient = Gradient
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT Motif : __ocs_arg_name__ Échelle : __ocs_arg_scale__ Angle : __ocs_arg_angle__ [P <motif> / S <échelle> / A <angle> | Entrée pour appliquer] :
     .hatchedit-select-hatch = HATCHEDIT Sélectionnez une hachure :
+    .select-hatch-object = Sélectionnez une hachure :
+    .selected-object-not-hatch = L'objet sélectionné n'est pas une hachure.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT : l’objet sélectionné n’est pas une hachure.
     .helix-enter-number-of-turns-3 = HELIX Saisissez le nombre de tours <3>:
     .helix-specify-base-radius = HELIX Spécifier le rayon de base:
@@ -9827,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Hériter des propriétés
     .title = Hachures
     .pattern = Motif
     .angle = Angle

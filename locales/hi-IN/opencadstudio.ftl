@@ -3242,6 +3242,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: कोई ऑब्जेक्ट नहीं चुना गया। पहले ऑब्जेक्ट चुनें।
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ में मापने के लिए कोई बंद पिंड नहीं है।
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  आयतन=__ocs_fmt_1__  केन्द्रक=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = कुल (__ocs_fmt_0__)  आयतन=__ocs_fmt_1__  केन्द्रक=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = जड़त्व आघूर्ण  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = जड़त्व गुणनफल  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = घूर्णन त्रिज्याएँ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3276,7 +3277,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ हैंडल:__ocs_fmt_1__ लेयर:__ocs_fmt_2__ कलर:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = लोड की गई मल्टीलाइन शैलियाँ: __ocs_fmt_0__
@@ -3412,6 +3415,8 @@ draw =
     .gradient = ग्रेडियेंट
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT पैटर्न: __ocs_arg_name__ स्केल: __ocs_arg_scale__ कोण: __ocs_arg_angle__ [P <पैटर्न> / S <स्केल> / A <कोण> | लागू करने के लिए Enter दबाएँ]:
     .hatchedit-select-hatch = HATCHEDIT हैच चुनें:
+    .select-hatch-object = हैच ऑब्जेक्ट चुनें:
+    .selected-object-not-hatch = चुना गया ऑब्जेक्ट हैच नहीं है।
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: चुना गया ऑब्जेक्ट हैच नहीं है।
     .helix-enter-number-of-turns-3 = HELIX <3> <3> की संख्या दर्ज करें:
     .helix-specify-base-radius = HELIX आधार त्रिज्या निर्दिष्ट करें:
@@ -9811,6 +9816,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = गुण इनहेरिट करें
     .title = हैच
     .pattern = पैटर्न
     .angle = कोण

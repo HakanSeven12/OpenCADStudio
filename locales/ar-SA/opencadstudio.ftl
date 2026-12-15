@@ -3274,6 +3274,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: لم تُحدد كيانات. حدد الكيانات أولًا.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ لا يحتوي على جسم مغلق لقياسه.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  الحجم=__ocs_fmt_1__  مركز الثقل=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = الإجمالي (__ocs_fmt_0__)  الحجم=__ocs_fmt_1__  مركز الثقل=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = عزوم القصور الذاتي  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = جداءات القصور الذاتي  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = أنصاف أقطار الدوران  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3308,7 +3309,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__، Y = __ocs_arg_y__، Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  المعرّف:__ocs_fmt_1__  الطبقة:__ocs_fmt_2__  اللون:__ocs_fmt_3__  نوع الخط:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = أنماط الخطوط المتعددة المحمّلة: __ocs_fmt_0__
@@ -3444,6 +3447,8 @@ draw =
     .gradient = تدرج
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  النمط:__ocs_arg_name__  المقياس:__ocs_arg_scale__  الزاوية:__ocs_arg_angle__  [P <pat> / S <scale> / A <angle> | Enter للتطبيق]:
     .hatchedit-select-hatch = HATCHEDIT  حدد التهشير:
+    .select-hatch-object = حدد كائن تهشير:
+    .selected-object-not-hatch = الكائن المحدد ليس تهشيرًا.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: الكيان المحدد ليس تهشيرًا.
     .helix-enter-number-of-turns-3 = HELIX  أدخل عدد اللفات <3>:
     .helix-specify-base-radius = HELIX  حدد نصف قطر القاعدة:
@@ -9834,6 +9839,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = وراثة الخصائص
     .title = تهشير
     .pattern = النمط
     .angle = الزاوية

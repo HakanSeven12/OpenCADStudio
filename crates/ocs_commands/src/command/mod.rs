@@ -3980,6 +3980,11 @@ pub trait HatchPanel {
     }
     /// Settings edited in the Hatch panel.
     fn set_hatch_settings(&mut self, _settings: crate::entities::hatch::HatchSettings) {}
+    /// The panel's Inherit Properties: ask for a hatch to take the settings
+    /// from. `false` when the command has no such pick (HATCHEDIT).
+    fn begin_hatch_inherit(&mut self) -> bool {
+        false
+    }
     /// HATCHEDIT's panel edit: the hatch, the settings the panel opened
     /// with, and the settings it shows now. Default `None`.
     fn hatch_panel_edit(

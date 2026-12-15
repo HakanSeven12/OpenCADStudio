@@ -3277,6 +3277,10 @@ bg={bg_ms:.1}ms n={view_count}"
                         - top
                         - command_line_inset(self)
                         - 8.0;
+                    // Inherit Properties picks for a new hatch only.
+                    let inherit = tab.active_cmd.as_ref().is_some_and(|command| {
+                        command.hatch_panel().is_some_and(|c| c.hatch_panel_edit().is_none())
+                    });
                     viewport_stack = viewport_stack.push(position_canvas_overlay(
                         iced::Point::new(12.0, top),
                         crate::ui::window::hatch_panel::view(
@@ -3284,6 +3288,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             &self.hatch_ui.hatch_drafts,
                             layers,
                             max_height,
+                            inherit,
                         ),
                     ));
                 }

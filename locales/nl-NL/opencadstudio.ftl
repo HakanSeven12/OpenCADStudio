@@ -3258,6 +3258,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: geen objecten geselecteerd. Selecteer eerst objecten.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ heeft geen gesloten lichaam om te meten.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Volume=__ocs_fmt_1__  Zwaartepunt=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Totaal (__ocs_fmt_0__)  Volume=__ocs_fmt_1__  Zwaartepunt=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Traagheidsmomenten  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Deviatiemomenten  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Gyratiestralen  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3292,7 +3293,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Handvat:__ocs_fmt_1__ Laag:__ocs_fmt_2__ Kleur:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Geladen multilijnstijlen: __ocs_fmt_0__
@@ -3428,6 +3431,8 @@ draw =
     .gradient = Kleurverloop
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT Patroon: __ocs_arg_name__ Schaal: __ocs_arg_scale__ Hoek: __ocs_arg_angle__ [P <patroon> / S <schaal> / A <hoek> | Enter om toe te passen]:
     .hatchedit-select-hatch = HATCHEDIT Selecteer arcering:
+    .select-hatch-object = Selecteer arceringsobject:
+    .selected-object-not-hatch = Het geselecteerde object is geen arcering.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: geselecteerd object is geen arcering.
     .helix-enter-number-of-turns-3 = HELIX Aantal toeren <3> invoeren:
     .helix-specify-base-radius = HELIX Basisstraal specificeren:
@@ -9825,6 +9830,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Eigenschappen overnemen
     .title = Arcering
     .pattern = Patroon
     .angle = Hoek

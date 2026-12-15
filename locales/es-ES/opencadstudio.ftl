@@ -3258,6 +3258,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: no hay entidades seleccionadas. Seleccione primero las entidades.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ no tiene un cuerpo cerrado que medir.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Volumen=__ocs_fmt_1__  Centroide=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Total (__ocs_fmt_0__)  Volumen=__ocs_fmt_1__  Centroide=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Momentos de inercia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Productos de inercia  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Radios de giro  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3292,7 +3293,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Identificador:__ocs_fmt_1__  Capa:__ocs_fmt_2__  Color:__ocs_fmt_3__  TL:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Estilos de línea múltiple cargados: __ocs_fmt_0__
@@ -3428,6 +3431,8 @@ draw =
     .gradient = Degradado
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Patrón:__ocs_arg_name__  Escala:__ocs_arg_scale__  Ángulo:__ocs_arg_angle__ [P <patrón>/S <escala>/A <ángulo> | Enter para aplicar]:
     .hatchedit-select-hatch = HATCHEDIT  Seleccione el sombreado:
+    .select-hatch-object = Designe objeto de sombreado:
+    .selected-object-not-hatch = El objeto designado no es un sombreado.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: la entidad seleccionada no es un sombreado.
     .helix-enter-number-of-turns-3 = HELIX  Introduzca el número de vueltas <3>:
     .helix-specify-base-radius = HELIX  Especifique el radio de la base:
@@ -9827,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Heredar propiedades
     .title = Sombreado
     .pattern = Patrón
     .angle = Ángulo

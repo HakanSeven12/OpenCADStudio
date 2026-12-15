@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: entiteettejä ei ole valittu. Valitse ensin entiteetit.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ ei sisällä suljettua kappaletta mitattavaksi.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Tilavuus=__ocs_fmt_1__  Painopiste=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Yhteensä (__ocs_fmt_0__)  Tilavuus=__ocs_fmt_1__  Painopiste=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Hitausmomentit  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Tulohitausmomentit  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Hitaussäteet  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z =X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Kahva: __ocs_fmt_1__ Kerros: __ocs_fmt_2__ Väri: __ocs_fmt_3__ LT: __ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Ladatut moniviivatyylit: __ocs_fmt_0__
@@ -3427,6 +3430,8 @@ draw =
     .gradient = Gradientti
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Kuvio:__ocs_arg_name__  Mittakaava:__ocs_arg_scale__  Kulma:__ocs_arg_angle__  [P <pat> / S <scale> / A <angle> | Enter hakea]:
     .hatchedit-select-hatch = HATCHEDIT Valitse luukku:
+    .select-hatch-object = Valitse viivoitus:
+    .selected-object-not-hatch = Valittu kohde ei ole viivoitus.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: valittu entiteetti ei ole luukku.
     .helix-enter-number-of-turns-3 = HELIX Enter kierrosten lukumäärä <3>:
     .helix-specify-base-radius = HELIX Määritä perussäde:
@@ -9824,6 +9829,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Peri ominaisuudet
     .title = Viivoitus
     .pattern = Kuvio
     .angle = Kulma

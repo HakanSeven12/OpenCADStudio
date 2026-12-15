@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: δεν έχουν επιλεγεί οντότητες. Επιλέξτε πρώτα οντότητες.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ δεν έχει κλειστό σώμα για μέτρηση.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Όγκος=__ocs_fmt_1__  Κέντρο βάρους=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Σύνολο (__ocs_fmt_0__)  Όγκος=__ocs_fmt_1__  Κέντρο βάρους=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Ροπές αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Γινόμενα αδράνειας  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Ακτίνες αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Αναγν.:__ocs_fmt_1__  Επίπεδο:__ocs_fmt_2__  Χρώμα:__ocs_fmt_3__  ΤΓ:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes = Εισαγωγή __ocs_fmt_0__: χωρίς χαρακτηριστικά.
@@ -3427,6 +3430,8 @@ draw =
     .gradient = Διαβάθμιση
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Μοτίβο:__ocs_arg_name__  Κλίμακα:__ocs_arg_scale__  Γωνία:__ocs_arg_angle__  [P <μοτίβο> / S <κλίμακα> / A <γωνία> | Enter για εφαρμογή]:
     .hatchedit-select-hatch = HATCHEDIT  Επιλέξτε διαγράμμιση:
+    .select-hatch-object = Επιλέξτε διαγράμμιση:
+    .selected-object-not-hatch = Το επιλεγμένο αντικείμενο δεν είναι διαγράμμιση.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: η επιλεγμένη οντότητα δεν είναι διαγράμμιση.
     .helix-enter-number-of-turns-3 = HELIX  Δώστε αριθμό στροφών <3>:
     .helix-specify-base-radius = HELIX  Ορίστε ακτίνα βάσης:
@@ -9827,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Κληρονόμηση ιδιοτήτων
     .title = Διαγράμμιση
     .pattern = Μοτίβο
     .angle = Γωνία

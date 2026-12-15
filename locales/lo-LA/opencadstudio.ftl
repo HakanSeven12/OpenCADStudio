@@ -3258,6 +3258,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: ບໍ່ມີອົງປະກອບຖືກເລືອກ. ກະລຸນາເລືອກອົງປະກອບກ່ອນ.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ ບໍ່ມີຕົວປິດໃຫ້ວັດແທກ.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  ປະລິມາດ=__ocs_fmt_1__  ຈຸດສູນກາງມວນ=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = ລວມ (__ocs_fmt_0__)  ປະລິມາດ=__ocs_fmt_1__  ຈຸດສູນກາງມວນ=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = ໂມເມັນຄວາມເສື່ອຍ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = ຜົນຄູນຄວາມເສື່ອຍ  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = ລັດສະໝີການໝູນ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3292,7 +3293,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  ຊັ້ນງານ:__ocs_fmt_2__  ສີ:__ocs_fmt_3__  LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .insert-x-no-attributes =   ແຊກ __ocs_fmt_0__: ບໍ່ມີຄຸນລັກສະນະ.
@@ -3428,6 +3431,8 @@ draw =
     .gradient = ໄລ່ລະດັບສີ (Gradient)
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  ລວດລາຍ:__ocs_arg_name__  ມາດຕາສ່ວນ:__ocs_arg_scale__  ມຸມ:__ocs_arg_angle__  [P <pat> / S <scale> / A <angle> | Enter ເພື່ອນຳໃຊ້]:
     .hatchedit-select-hatch = HATCHEDIT  ເລືອກລວດລາຍ hatch:
+    .select-hatch-object = ເລືອກວັດຖຸແຮັດ:
+    .selected-object-not-hatch = ວັດຖຸທີ່ເລືອກບໍ່ແມ່ນແຮັດ.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: ອົງປະກອບທີ່ເລືອກບໍ່ແມ່ນ hatch.
     .helix-enter-number-of-turns-3 = HELIX  ປ້ອນຈຳນວນຮອບ <3>:
     .helix-specify-base-radius = HELIX  ກຳນົດລັດສະໝີພື້ນ:
@@ -9818,6 +9823,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = ສືບທອດຄຸນສົມບັດ
     .title = ແຮັດ
     .pattern = ແບບລາຍ
     .angle = ມຸມ

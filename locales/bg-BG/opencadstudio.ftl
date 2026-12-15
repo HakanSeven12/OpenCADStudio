@@ -3257,6 +3257,7 @@ inquiry =
     .massprop-no-entities-selected-select-entities = MASSPROP: не са избрани обекти. Първо избери обекти.
     .massprop-has-no-closed-body-to-measure = MASSPROP: __ocs_fmt_0__ няма затворено тяло за измерване.
     .volume-4-centroid-4-4-4 = __ocs_fmt_0__  Обем=__ocs_fmt_1__  Център на тежестта=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-volume = Общо (__ocs_fmt_0__)  Обем=__ocs_fmt_1__  Център на тежестта=(__ocs_fmt_2__,__ocs_fmt_3__,__ocs_fmt_4__)
     .moments-of-inertia-x-4-y-4-z-4 = Инерционни моменти  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .products-of-inertia-xy-4-yz-4-zx-4 = Центробежни моменти  XY=__ocs_fmt_0__  YZ=__ocs_fmt_1__  ZX=__ocs_fmt_2__
     .radii-of-gyration-x-4-y-4-z-4 = Радиуси на инерция  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
@@ -3291,7 +3292,9 @@ inquiry =
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
     .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Манипулатор:__ocs_fmt_1__  Слой:__ocs_fmt_2__  Цвят:__ocs_fmt_3__  Тип линия:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
+    .massprop-total-area-2d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-total-area-3d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
 
 draw =
     .loaded-multiline-styles = Заредени стилове за мултилинии: __ocs_fmt_0__
@@ -3427,6 +3430,8 @@ draw =
     .gradient = Градиент
     .hatchedit-pattern-name-scale-scale-angle-angle = HATCHEDIT  Шаблон:__ocs_arg_name__  Мащаб:__ocs_arg_scale__  Ъгъл:__ocs_arg_angle__  [P <шаблон> / S <мащаб> / A <ъгъл> | Enter за прилагане]:
     .hatchedit-select-hatch = HATCHEDIT  Избери щриховка:
+    .select-hatch-object = Изберете щриховка:
+    .selected-object-not-hatch = Избраният обект не е щриховка.
     .hatchedit-selected-entity-is-not-a-hatch = HATCHEDIT: избраният обект не е щриховка.
     .helix-enter-number-of-turns-3 = HELIX  Въведи брой навивки <3>:
     .helix-specify-base-radius = HELIX  Посочи базов радиус:
@@ -9827,6 +9832,7 @@ matchprop-settings =
     .help = Chooses which properties MATCHPROP copies from the source object to the destination objects.
 
 hatch-panel =
+    .inherit = Наследяване на свойства
     .title = Щриховка
     .pattern = Шарка
     .angle = Ъгъл

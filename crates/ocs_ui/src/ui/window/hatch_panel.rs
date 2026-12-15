@@ -51,6 +51,8 @@ pub enum HatchPanelMsg {
     /// HPDRAWORDER, 0–4.
     DrawOrder(u8),
     Annotative(bool),
+    /// Inherit Properties: pick a hatch and take its settings.
+    Inherit,
     Accept,
     Cancel,
 }
@@ -249,6 +251,7 @@ pub fn view<'a>(
     drafts: &'a Drafts,
     layers: Vec<String>,
     max_height: f32,
+    inherit: bool,
 ) -> Element<'a, Message> {
     let tr = |key: &str| crate::i18n::loader().get_attr("hatch-panel", key);
     let kinds = choices(&["solid", "gradient", "pattern", "user-defined"]);
@@ -453,6 +456,11 @@ pub fn view<'a>(
         HatchPanelMsg::Transparency,
     );
     let buttons = row![
+        inherit.then(|| dialog_button(
+            crate::tr!("hatch-panel", "inherit"),
+            Message::HatchPanel(HatchPanelMsg::Inherit),
+            false
+        )),
         iced::widget::Space::new().width(Length::Fill),
         dialog_button(
             crate::tr!("hatch-panel", "cancel"),

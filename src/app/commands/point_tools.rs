@@ -212,8 +212,8 @@ impl OpenCADStudio {
         // the drawing's local-to-grid transformation.
         if let Ok(Some(crs)) = crate::io::crs::document_crs(doc) {
             if !crs.is_geographic() {
-                use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
-                let c = GeodeticDirectCommand::new(crs, crate::io::crs::model_space_geo_data(doc).and_then(LocalGrid::of));
+                use crate::modules::civil::point_geodetic::{Formats, GeodeticDirectCommand, LocalGrid};
+                let c = GeodeticDirectCommand::new(crs, crate::io::crs::model_space_geo_data(doc).and_then(LocalGrid::of), Formats::of(doc));
                 for p in &mut points {
                     p.geo = c.geodetic(glam::DVec3::new(p.position[0], p.position[1], 0.0)).map(|(g, latitude, longitude, scale, convergence)| pq::Geo {
                         grid: [g.x, g.y],

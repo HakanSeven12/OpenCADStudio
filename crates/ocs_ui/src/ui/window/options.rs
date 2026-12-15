@@ -1387,12 +1387,12 @@ pub fn view_window<'a>(
                         crate::t!("Selection halo width"),
                         slider_value(
                             slider(
-                                1..=14,
-                                model_space.selection_halo_width.clamp(1, 14),
+                                0..=14,
+                                model_space.selection_halo_width.min(14),
                                 |v0| Message::Selection(SelectionMsg::HaloWidthChanged(v0)),
                             ).style(crate::ui::style::panel_look::slider_style)
                             .step(1),
-                            format!("{} px", model_space.selection_halo_width.clamp(1, 14)),
+                            format!("{} px", model_space.selection_halo_width.min(14)),
                         ),
                     ),
                 ],

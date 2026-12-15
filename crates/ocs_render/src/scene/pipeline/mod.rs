@@ -3346,9 +3346,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     }
 
     /// Write the halo strength and reach that follow the selection
-    /// highlight opacity (0.1..1), halo width (1..14 px) and extra width
+    /// highlight opacity (0.1..1), halo width (0..14 px) and extra width
     /// (0..6 px) settings; the defaults (100 %, 8 px, 0 px) keep the 8 px
-    /// halo, and the extra width adds to the halo width up to 14 px.
+    /// halo, and the extra width adds to the halo width, together at least
+    /// 1 px (both at 0 would draw nothing) and at most 14 px.
     /// Without `glow` (SELECTIONEFFECT 0) the highlighted objects are drawn
     /// in their highlight colour at that opacity instead, with no halo.
     /// `backdrop` is the plain colour the frame is cleared to: the halo stays
@@ -3365,7 +3366,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     ) {
         let opacity = opacity.clamp(0.1, 1.0);
         let (strength, recolour) = if glow { (0.85 * opacity, 0.0) } else { (0.0, opacity) };
-        let reach = (halo.clamp(1.0, 14.0) + widen.clamp(0.0, 6.0)).min(14.0);
+        let reach = (halo.clamp(0.0, 14.0) + widen.clamp(0.0, 6.0)).clamp(1.0, 14.0);
         self.halo_glow.store(glow, std::sync::atomic::Ordering::Relaxed);
         queue.write_buffer(
             &self.blit_uniform_buffer,

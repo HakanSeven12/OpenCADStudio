@@ -218,6 +218,40 @@ fn clipped(curve: Curve, boundary: &[Curve]) -> Vec<Curve> {
         .collect()
 }
 
+/// The parts of `curve`, in `plane`'s local frame, inside every clip
+/// boundary (world XY points) of the reference it is drawn through.
+fn clip_to(curve: Curve, clips: &[Vec<[f64; 2]>], plane: &WorkingPlane) -> Vec<Curve> {
+    let mut pieces = vec![curve];
+    for clip in clips {
+        let determinant = plane.x.x * plane.y.y - plane.x.y * plane.y.x;
+        if determinant.abs() < 1e-12 {
+            return Vec::new();
+        }
+        let points = clip
+            .iter()
+            .map(|point| {
+                let dx = point[0] - plane.origin.x;
+                let dy = point[1] - plane.origin.y;
+                [
+                    (dx * plane.y.y - dy * plane.y.x) / determinant,
+                    (plane.x.x * dy - plane.x.y * dx) / determinant,
+                ]
+            })
+            .collect::<Vec<_>>();
+        let boundary = points
+            .iter()
+            .zip(points.iter().cycle().skip(1))
+            .take(points.len())
+            .map(|(a, b)| Curve::Line(Line { start: *a, end: *b }))
+            .collect::<Vec<_>>();
+        pieces = pieces
+            .into_iter()
+            .flat_map(|curve| clipped(curve, &boundary))
+            .collect();
+    }
+    pieces
+}
+
 impl Targets {
     pub fn from_scene(scene: &Scene, moving: Handle, plane: WorkingPlane) -> Self {
         let mut curves = Vec::new();
@@ -247,6 +281,28 @@ impl Targets {
                         || !scene.entity_temporarily_hidden(entity.common().handle))
             },
             |entity, context| {
+                // A multiline has no single curve: each of its element lines
+                // is a target, as drawn.
+                if let EntityType::MLine(m) = entity {
+                    for element in crate::entities::mline::mline_lines(m, &scene.session.document) {
+                        let local = element
+                            .points
+                            .iter()
+                            .map(|p| {
+                                plane.to_local(actions::v(
+                                    context.transform.apply(actions::native(DVec3::from_array(*p))),
+                                ))
+                            })
+                            .collect::<Vec<_>>();
+                        for pair in local.windows(2) {
+                            if pair.iter().all(|p| p.z.abs() < 1e-7) {
+                                let line = Curve::Line(Line { start: [pair[0].x, pair[0].y], end: [pair[1].x, pair[1].y] });
+                                curves.extend(clip_to(line, &context.clips, &plane));
+                            }
+                        }
+                    }
+                    return;
+                }
                 let Some(native) = crate::entities::curve::entity_curve(entity) else {
                     return;
                 };
@@ -300,36 +356,7 @@ impl Targets {
                     }) else {
                         continue;
                     };
-                    let mut pieces = vec![curve];
-                    for clip in &context.clips {
-                        let determinant = plane.x.x * plane.y.y - plane.x.y * plane.y.x;
-                        if determinant.abs() < 1e-12 {
-                            pieces.clear();
-                            break;
-                        }
-                        let points = clip
-                            .iter()
-                            .map(|point| {
-                                let dx = point[0] - plane.origin.x;
-                                let dy = point[1] - plane.origin.y;
-                                [
-                                    (dx * plane.y.y - dy * plane.y.x) / determinant,
-                                    (plane.x.x * dy - plane.x.y * dx) / determinant,
-                                ]
-                            })
-                            .collect::<Vec<_>>();
-                        let boundary = points
-                            .iter()
-                            .zip(points.iter().cycle().skip(1))
-                            .take(points.len())
-                            .map(|(a, b)| Curve::Line(Line { start: *a, end: *b }))
-                            .collect::<Vec<_>>();
-                        pieces = pieces
-                            .into_iter()
-                            .flat_map(|curve| clipped(curve, &boundary))
-                            .collect();
-                    }
-                    curves.extend(pieces);
+                    curves.extend(clip_to(curve, &context.clips, &plane));
                 }
             },
         );

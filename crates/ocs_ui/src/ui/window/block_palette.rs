@@ -488,8 +488,14 @@ impl BlockPalette {
     /// The items of the current tab that pass the filter.
     pub fn items(&self) -> Vec<Item> {
         let pattern = self.search.trim();
-        let pass =
-            |name: &str| pattern.is_empty() || crate::io::xref_model::wildcard_match(name, pattern);
+        // Plain text finds every name that holds it; `*` and `?` ask for a
+        // pattern the whole name must fit.
+        let pattern = if pattern.contains(['*', '?']) {
+            pattern.to_owned()
+        } else {
+            format!("*{pattern}*")
+        };
+        let pass = |name: &str| crate::io::xref_model::wildcard_match(name, &pattern);
         match self.tab {
             Tab::Current => self
                 .blocks
@@ -1603,6 +1609,27 @@ mod tests {
         palette.set_blocks(vec![entry("Wall")]);
         assert!(palette.current_entry("door").is_none());
         assert_eq!(palette.current_entry("wall").unwrap().name, "Wall");
+    }
+
+    #[test]
+    fn plain_text_finds_a_name_by_any_part_of_it() {
+        let mut palette = BlockPalette::default();
+        palette.tab = Tab::Current;
+        palette.blocks = vec![entry("BMPM(T) - Fuse"), entry("Door")];
+        for (search, found) in [
+            ("", 2),
+            ("bmp", 1),
+            (" fuse ", 1),
+            ("(t)", 1),
+            ("*BMP*", 1),
+            ("BMP*", 1),
+            ("fuse*", 0),
+            ("D??r", 1),
+            ("window", 0),
+        ] {
+            palette.search = search.into();
+            assert_eq!(palette.items().len(), found, "search {search:?}");
+        }
     }
 
     #[test]

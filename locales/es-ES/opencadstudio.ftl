@@ -12622,6 +12622,7 @@ parcel-cmd =
     .parcel-style-detail = Style Detail
     .parcel-style-create-new = Create New
     .parcel-style-copy-current = Copy Current Selection
+    .parcel-style-list-empty = The drawing has no styles in this list yet. Start the drawing from a template that has Civil styles.
     .parcel-style-edit-current = Edit Current Selection
     .parcel-style-pick = Pick from Drawing
     .parcel-style-title = Parcel Style

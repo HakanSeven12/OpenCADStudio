@@ -12621,6 +12621,7 @@ parcel-cmd =
     .parcel-style-detail = Uslub tafsilotlari
     .parcel-style-create-new = Yangi yaratiş
     .parcel-style-copy-current = Joriy tanlovni nusxalaş
+    .parcel-style-list-empty = The drawing has no styles in this list yet. Start the drawing from a template that has Civil styles.
     .parcel-style-edit-current = Joriy tanlovni tahrirlaş
     .parcel-style-pick = Çizmadan tanlaş
     .parcel-style-title = Uçastka uslubi

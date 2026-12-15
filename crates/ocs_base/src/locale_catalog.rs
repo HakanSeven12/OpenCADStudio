@@ -9532,6 +9532,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Style Detail" => Some(("parcel-cmd", "parcel-style-detail")),
         "Create New" => Some(("parcel-cmd", "parcel-style-create-new")),
         "Copy Current Selection" => Some(("parcel-cmd", "parcel-style-copy-current")),
+        "The drawing has no styles in this list yet. Start the drawing from a template that has Civil styles." => Some(("parcel-cmd", "parcel-style-list-empty")),
         "Edit Current Selection" => Some(("parcel-cmd", "parcel-style-edit-current")),
         "Pick from Drawing" => Some(("parcel-cmd", "parcel-style-pick")),
         "Parcel Style" => Some(("parcel-cmd", "parcel-style-title")),

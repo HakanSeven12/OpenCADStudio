@@ -12633,6 +12633,7 @@ parcel-cmd =
     .parcel-style-detail = 樣式詳細資料
     .parcel-style-create-new = 建立新樣式
     .parcel-style-copy-current = 複製目前選取
+    .parcel-style-list-empty = The drawing has no styles in this list yet. Start the drawing from a template that has Civil styles.
     .parcel-style-edit-current = 編輯目前選取
     .parcel-style-pick = 從圖面挑選
     .parcel-style-title = 宗地樣式

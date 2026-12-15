@@ -2593,7 +2593,15 @@ impl OpenCADStudio {
             w.style_menu = None;
         }
         let (names, k) = self.style_list(list);
-        let Some(&(ref current, source)) = names.get(k) else { return Task::none() };
+        let Some(&(ref current, source)) = names.get(k) else {
+            // Every action starts from a style of the list (a new one is
+            // made in its collection), so an empty list says why nothing
+            // happens instead (#4921).
+            if let Some(w) = self.dialogs.parcel_dialogs.create.as_mut() {
+                w.error = Some(crate::t!("The drawing has no styles in this list yet. Start the drawing from a template that has Civil styles.").into_owned());
+            }
+            return Task::none();
+        };
         let doc = &self.tabs[i].scene.session.document;
         // A name no style of the list has: the one given, then "(n)" after it.
         let free = |base: String| std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} ({n})"))).find(|n| !names.iter().any(|s| s.0.eq_ignore_ascii_case(n))).unwrap_or(base);

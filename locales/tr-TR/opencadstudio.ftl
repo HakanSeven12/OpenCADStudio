@@ -12534,6 +12534,7 @@ parcel-cmd =
     .parcel-style-detail = Stil Ayrıntısı
     .parcel-style-create-new = Yeni Oluştur
     .parcel-style-copy-current = Geçerli Seçimin Kopyasını Oluştur
+    .parcel-style-list-empty = Çizimde bu listede henüz stil yok. Çizime Civil stilleri olan bir şablondan başlayın.
     .parcel-style-edit-current = Geçerli Seçimi Düzenle
     .parcel-style-pick = Çizimden Seç
     .parcel-style-title = Parsel Stili

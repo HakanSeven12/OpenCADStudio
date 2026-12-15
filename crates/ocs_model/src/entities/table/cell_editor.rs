@@ -41,20 +41,26 @@ pub fn cell_picture(
     .into_iter()
     .find(|u| u.active && u.role == crate::entities::block_ref::BlockRole::TablePicture);
     let block_name = block_use.as_ref().map(|u| u.insert.block_name.clone());
+    // Cell edges are laid out along the table's horizontal direction from its
+    // insertion point. The picture block is drawn there unturned: it holds
+    // the table already turned to that direction.
+    let direction = table
+        .horizontal_direction
+        .y
+        .atan2(table.horizontal_direction.x);
+    let frame = {
+        let mut insert = document::entities::Insert::new("", table.insertion_point);
+        insert.normal = table.normal;
+        insert.rotation = direction;
+        insert.get_transform()
+    };
     let transform = block_use
         .as_ref()
         .map(|u| crate::entities::block_ref::insert_transform(doc, &u.insert))
-        .unwrap_or_else(|| {
-            let mut insert = document::entities::Insert::new("", table.insertion_point);
-            insert.normal = table.normal;
-            insert.rotation = table
-                .horizontal_direction
-                .y
-                .atan2(table.horizontal_direction.x);
-            insert.get_transform()
-        });
+        .unwrap_or(frame);
+    let (cos, sin) = (direction.cos(), direction.sin());
     let world = |x, y| {
-        let p = transform.apply(document::types::Vector3::new(x, y, 0.0));
+        let p = frame.apply(document::types::Vector3::new(x, y, 0.0));
         DVec3::new(p.x, p.y, p.z)
     };
     let corners = [
@@ -75,7 +81,9 @@ pub fn cell_picture(
             let Some(EntityType::MText(text)) = doc.get_entity(handle) else {
                 continue;
             };
-            let (x, y) = (text.insertion_point.x, sign * text.insertion_point.y);
+            // From the block (turned to the direction) to the table's frame.
+            let p = &text.insertion_point;
+            let (x, y) = (p.x * cos + p.y * sin, sign * (p.y * cos - p.x * sin));
             if x < x0 - 1e-6 || x > x1 + 1e-6 || y < y0 - 1e-6 || y > y1 + 1e-6 {
                 continue;
             }
@@ -178,6 +186,14 @@ pub fn cell_picture(
         }
         mt
     };
+    // A text made here is laid out in the table's frame; with a picture
+    // block, `transform` places block coordinates, which are turned.
+    if members.is_empty() && block_name.is_some() {
+        let p = text.insertion_point;
+        text.insertion_point =
+            document::types::Vector3::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos, p.z);
+        text.rotation += direction;
+    }
     // The buffer contains source, including a formula, rather than its result.
     text.value = cell
         .contents

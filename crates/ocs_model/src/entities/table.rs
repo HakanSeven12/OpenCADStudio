@@ -4912,6 +4912,8 @@ impl PropertyEditable for Table {
                 self.horizontal_direction.x = radians.cos();
                 self.horizontal_direction.y = radians.sin();
                 self.horizontal_direction.z = 0.0;
+                // The picture block holds the table turned to its direction.
+                self.block_record_handle = None;
             }
             "tbl_rows" => {
                 let requested = number.round().max(1.0) as usize;
@@ -5173,6 +5175,7 @@ pub mod scaling;
 
 impl Transformable for Table {
     fn apply_transform(&mut self, t: &EntityTransform) {
+        let direction = self.horizontal_direction;
         scaling::prepare_unstyled(self, t);
         transform::apply_standard_entity_transform(self, t, |entity, p1, p2| {
             transform::reflect_xy_point(
@@ -5189,6 +5192,15 @@ impl Transformable for Table {
             entity.horizontal_direction.y = tip_y - entity.insertion_point.y;
         });
         scaling::finish(self, t);
+        // The picture block holds the table turned to its direction, so a
+        // turned table lets go of it and is drawn again from its cells; the
+        // picture is written anew along the new direction.
+        let turned = |a: &document::types::Vector3| a.y.atan2(a.x);
+        let tau = std::f64::consts::TAU;
+        let delta = (turned(&self.horizontal_direction) - turned(&direction)).rem_euclid(tau);
+        if delta.min(tau - delta) > 1e-9 {
+            self.block_record_handle = None;
+        }
     }
 }
 

@@ -273,11 +273,10 @@ pub fn entity_owned_block_uses(
             });
             let mut uses = Vec::new();
             if let Some(record) = picture_record {
+                // The picture block holds the table already turned to its
+                // horizontal direction (texts, grid and fills), relative to the
+                // insertion point: it is drawn there with no rotation of its own.
                 let mut insert = Insert::new(record.name.clone(), table.insertion_point);
-                insert.rotation = table
-                    .horizontal_direction
-                    .y
-                    .atan2(table.horizontal_direction.x);
                 insert.common = table.common.clone();
                 uses.push(block_use(
                     document,

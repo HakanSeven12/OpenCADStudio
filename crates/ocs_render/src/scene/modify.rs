@@ -337,6 +337,11 @@ impl Scene {
                     }
                 }
             }
+            let scaled = scaled_table.is_some();
+            let had_picture = matches!(
+                self.session.document.get_entity(h),
+                Some(EntityType::Table(table)) if table.block_record_handle.is_some()
+            );
             if let Some(entity) = self.session.document.get_entity_mut(h) {
                 if let (EntityType::Table(table), Some(prepared)) = (&mut *entity, scaled_table) {
                     **table = prepared;
@@ -345,6 +350,28 @@ impl Scene {
                 render_graph::clear_dim_picture_placement(entity);
                 if mirror_true {
                     mirror_true_text_flags(entity);
+                }
+            }
+            // A turned table lets go of its picture, which is written anew
+            // along the new direction: its members change as when scaled.
+            let detached = match self.session.document.get_entity(h) {
+                Some(EntityType::Table(table))
+                    if !scaled && had_picture && table.block_record_handle.is_none() =>
+                {
+                    Some(crate::entities::table::scaling::picture_members(
+                        table,
+                        &self.session.document,
+                    ))
+                }
+                _ => None,
+            };
+            if let Some(members) = detached {
+                scaled_table_handles.push(h);
+                if self.session.is_recording_undo() {
+                    for member in members {
+                        let before = self.session.document.get_entity_arc(member);
+                        self.record_undo_before(member, before);
+                    }
                 }
             }
             if let Some(attributes) = insert_attributes_before {

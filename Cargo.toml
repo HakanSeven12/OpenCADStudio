@@ -241,7 +241,7 @@ winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "de4ce85bb064
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
 getrandom = "0.4"
 ocs_mcp = { path = "crates/ocs_mcp" }
 ocs_plugin_api = { path = "crates/ocs_plugin_api", features = ["host"] }

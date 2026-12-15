@@ -118,9 +118,43 @@ impl Grippable for RasterImage {
                     self.insertion_point.z = p.z;
                 }
             }
+            return;
         }
-        // Corner grips 1-3 are display-only (resizing changes u/v vectors,
-        // which requires careful normalization — deferred).
+        // Corner grips 1-3 scale the image about the opposite corner and keep
+        // its aspect ratio: the scale is the dragged point's projection on the
+        // diagonal (#4976).
+        let corners = world_corners(self.corners()).map(glam::DVec3::from);
+        let Some(&current) = corners.get(grip_id) else {
+            return;
+        };
+        let target = match apply {
+            GripApply::Translate(delta) => current + delta,
+            GripApply::Absolute(point) => point,
+        };
+        let anchor = corners[(grip_id + 2) % 4];
+        let diagonal = current - anchor;
+        let length2 = diagonal.length_squared();
+        if length2 <= f64::EPSILON {
+            return;
+        }
+        let scale = (target - anchor).dot(diagonal) / length2;
+        if !scale.is_finite() || scale <= 1e-9 {
+            return;
+        }
+        let insertion = glam::DVec3::new(
+            self.insertion_point.x,
+            self.insertion_point.y,
+            self.insertion_point.z,
+        );
+        let moved = anchor + (insertion - anchor) * scale;
+        self.insertion_point.x = moved.x;
+        self.insertion_point.y = moved.y;
+        self.insertion_point.z = moved.z;
+        for v in [&mut self.u_vector, &mut self.v_vector] {
+            v.x *= scale;
+            v.y *= scale;
+            v.z *= scale;
+        }
     }
 }
 

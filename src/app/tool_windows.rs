@@ -1223,10 +1223,13 @@ impl OpenCADStudio {
                 // The text editor's windows share one key, and so do all plugin
                 // dialogs, so a remembered size belongs to whichever of them was
                 // last open (a small dialog opened at a large one's size): they
-                // keep only its place.
+                // keep only its place. Create Feature Lines is one window for
+                // three forms of different sizes (drawn, from objects, from an
+                // alignment): each opens at its own size, in the same place.
                 .map(|placement| {
                     let shared = kind == ModalKind::MTextDialog
                         || kind == ModalKind::PluginDialog
+                        || kind == ModalKind::FeatureLineCreate
                         || kind.fixed_size();
                     let (w, h) = if shared {
                         (natural_w, natural_h)

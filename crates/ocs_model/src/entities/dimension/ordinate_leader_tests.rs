@@ -87,3 +87,49 @@ fn leader_stops_at_its_end_when_the_text_is_on_it() {
         "DIMTAD 0: X ordinate leader reaches y {reach:.3}, expected its end at -20"
     );
 }
+
+/// Where OCS places an ordinate's text when the file gives no text point.
+fn placed_text(feature: (f64, f64), end: (f64, f64), is_x: bool) -> Vector3 {
+    let doc = drawing(1);
+    let mut dimension = DimensionOrdinate::new(
+        Vector3::new(feature.0, feature.1, 0.0),
+        Vector3::new(end.0, end.1, 0.0),
+        is_x,
+    );
+    dimension.base.style_name = "Ordinates".to_string();
+    let dimension = Dimension::Ordinate(dimension);
+    let style = dimension_source_style(&doc, &dimension)
+        .map(|style| resolved_dimension_style(style, &dimension, &doc));
+    dimension_text_pos_f64(&dimension, style.as_ref(), 2.5, 1.0, Some(&doc))
+}
+
+// DIMTAD 1 puts the text a gap plus half a text height (0.625 + 1.25) off the
+// leader, on the side its letters stand on: left of an X ordinate's upright
+// text, above a Y ordinate's, whichever way the leader jogs.
+const LIFT: f64 = 1.875;
+
+#[test]
+fn x_ordinate_text_stands_left_of_its_leader_whichever_way_it_jogs() {
+    for (end_x, what) in [(40.0, "jogging right"), (20.0, "jogging left")] {
+        let text = placed_text((30.0, 10.0), (end_x, -20.0), true);
+        assert!(
+            (text.x - (end_x - LIFT)).abs() < 1.0e-6,
+            "X ordinate {what}: text middle at x {:.3}, expected {:.3}",
+            text.x,
+            end_x - LIFT
+        );
+    }
+}
+
+#[test]
+fn y_ordinate_text_stands_above_its_leader_whichever_way_it_jogs() {
+    for (end_y, what) in [(20.0, "jogging up"), (0.0, "jogging down")] {
+        let text = placed_text((10.0, 10.0), (-20.0, end_y), false);
+        assert!(
+            (text.y - (end_y + LIFT)).abs() < 1.0e-6,
+            "Y ordinate {what}: text middle at y {:.3}, expected {:.3}",
+            text.y,
+            end_y + LIFT
+        );
+    }
+}

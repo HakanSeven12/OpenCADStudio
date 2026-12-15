@@ -741,4 +741,63 @@ mod typed_unit_tests {
             Err("\"0.7854\" is not an angle from 5 to 90 degrees".to_string())
         );
     }
+
+    /// Runs `f` with lengths in architectural units to 1/16".
+    fn in_architectural_units<R>(f: impl FnOnce() -> R) -> R {
+        let saved = unit_context();
+        set_unit_context(UnitContext {
+            lunits: 4,
+            luprec: 4,
+            dimzin: 0,
+            ..saved
+        });
+        let result = f();
+        set_unit_context(saved);
+        result
+    }
+
+    #[test]
+    fn the_list_shows_sizes_in_the_drawing_units_with_a_gap_after_each_value() {
+        let mut style = document::tables::DimStyle::new("Site");
+        // The longest values: each is wider than its column.
+        style.dimtxt = 123456.9375;
+        style.dimscale = 96.0;
+        let rows = in_architectural_units(|| super::dump(&style));
+        let row = |name: &str| {
+            rows.iter()
+                .find(|row| row.split_whitespace().next() == Some(name))
+                .cloned()
+                .unwrap_or_default()
+        };
+        let text = row("DIMTXT");
+        assert!(text.contains("10288'-0 15/16\" "), "{text}");
+        assert!(text.contains(" 0 3/16\" "), "{text}");
+        let scale = row("DIMSCALE");
+        assert!(scale.contains(" 96.0000 "), "{scale}");
+        let jog = row("DIMJOGANG");
+        assert!(jog.contains(" 45.0000 "), "{jog}");
+    }
+
+    #[test]
+    fn a_comparison_finds_a_difference_that_the_rounded_values_hide() {
+        use super::difference;
+        let first = document::tables::DimStyle::new("A");
+        let mut second = first.clone();
+        in_architectural_units(|| {
+            assert_eq!(difference(&first, &second, "DIMASZ"), None);
+            second.dimasz = first.dimasz + 1e-12;
+            assert_eq!(difference(&first, &second, "DIMASZ"), None);
+            // Both show as 0 3/16": the values in full tell them apart.
+            second.dimasz = 0.1875;
+            let exact = ("0.18".to_string(), "0.1875".to_string());
+            assert_eq!(difference(&first, &second, "DIMASZ"), Some(exact));
+            second.dimasz = 18.0;
+            let shown = ("0 3/16\"".to_string(), "1'-6\"".to_string());
+            assert_eq!(difference(&first, &second, "DIMASZ"), Some(shown));
+            second.dimtad = first.dimtad + 1;
+            let whole = (first.dimtad.to_string(), second.dimtad.to_string());
+            assert_eq!(difference(&first, &second, "DIMTAD"), Some(whole));
+            assert_eq!(difference(&first, &second, "NOT_A_VARIABLE"), None);
+        });
+    }
 }

@@ -3234,7 +3234,7 @@ impl OpenCADStudio {
         let h = &mut tab.scene.session.document.header;
         let current = match kind {
             'I' => int(h, slot).to_string(),
-            'R' => real(h, slot).to_string(),
+            'R' => crate::entities::prompt_values::decimal(*real(h, slot)),
             _ => tab.user_strings[slot].clone(),
         };
         let accepted = match value.map(str::trim).filter(|v| !v.is_empty()) {

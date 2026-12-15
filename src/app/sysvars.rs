@@ -3158,11 +3158,12 @@ fn setvar_plinewid(
     match value.as_deref().map(|v| v.trim().replace(',', ".").parse::<f64>()) {
         Some(Ok(number)) if number.is_finite() && number >= 0.0 => {
             set_pline_width(number);
+            let number = crate::entities::prompt_values::length(number);
             app.command_line.push_output(&crate::tf!("{name} = {number}"));
         }
         Some(_) => app.command_line.push_rejection(crate::t!("Requires a number.").as_ref()),
         None => {
-            let current = get_pline_width();
+            let current = crate::entities::prompt_values::length(get_pline_width());
             app.command_line
                 .push_output(crate::tf!("Enter new value for {name} <{current}>:").as_ref());
             app.pending.pending_setvar = Some(name.clone());
@@ -3179,11 +3180,11 @@ fn setvar_donutid(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = if name == "DONUTID" {
+    let current = crate::entities::prompt_values::length(if name == "DONUTID" {
         crate::modules::draw::defaults::get_donut_inner_diameter()
     } else {
         crate::modules::draw::defaults::get_donut_outer_diameter()
-    };
+    });
     if let Some(value) = &value {
         let parsed = value
             .trim()
@@ -3208,6 +3209,7 @@ fn setvar_donutid(
                     number,
                 );
             }
+            let number = crate::entities::prompt_values::length(number);
             app.command_line
                 .push_output(&crate::tf!("{name} = {number}"));
         } else {

@@ -698,7 +698,7 @@ impl OpenCADStudio {
             "OLEQUALITY" => self.prefs.ole_quality.to_string(),
             "OLESTARTUP" => i16::from(document.header.ole_startup).to_string(),
             "OLEFRAME" => ole2frame::frame_mode(document).to_string(),
-            _ => format!("{:.4}", ms_ole_scale(document)),
+            _ => crate::entities::prompt_values::decimal(ms_ole_scale(document)),
         }
     }
 
@@ -716,7 +716,13 @@ impl OpenCADStudio {
             return Task::none();
         };
         if name == "MSOLESCALE" {
-            match value.parse::<f64>() {
+            // This path reads the typed text itself, not through SETVAR's
+            // reader: arithmetic works here too (`=1/2`).
+            let scale = crate::entities::entry::parse_entry(
+                value,
+                crate::entities::entry::EntryKind::Scalar,
+            );
+            match scale {
                 Ok(scale) if scale >= 0.0 && scale.is_finite() => {
                     let document = &mut self.tabs[i].scene.session.document;
                     if (ms_ole_scale(document) - scale).abs() > 0.0 {

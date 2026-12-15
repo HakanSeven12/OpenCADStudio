@@ -374,9 +374,10 @@ pub(super) fn apply_visibility(
 ) -> Result<(), &'static str> {
     let parameter = crate::scene::block_visibility::parameter(doc, def)
         .ok_or("Missing visibility parameter.")?;
+    let index = state;
     let state = parameter
         .states
-        .get(state)
+        .get(index)
         .ok_or("Missing visibility state.")?;
     let flags = parameter
         .all_blocks
@@ -399,6 +400,7 @@ pub(super) fn apply_visibility(
         .clone();
     let (node, point, name) = (parameter.eval_node_id, parameter.def_point, state.name.clone());
     super::instance::save_visibility_name(doc, insert, node, point, &name);
+    super::instance::update_attribute_visibility(doc, insert, index);
     for h in members {
         let id = doc.get_entity(h).and_then(authoring::element_id);
         // Array copies carry legacy tags (source id + cell * 100000);

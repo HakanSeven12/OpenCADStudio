@@ -568,6 +568,15 @@ impl OpenCADStudio {
                 .common_mut()
                 .invisible = hidden;
         }
+        let name = &parameter.states.get(state).ok_or(INVALID)?.name;
+        crate::scene::block_actions::instance::save_visibility_name(
+            doc,
+            key.insert,
+            parameter.eval_node_id,
+            parameter.def_point,
+            name,
+        );
+        crate::scene::block_actions::instance::update_attribute_visibility(doc, key.insert, state);
         Ok(Some(scene.session.document))
     }
 
@@ -868,6 +877,7 @@ impl OpenCADStudio {
                     !visible || crate::scene::block_construction::is_construction(e.common());
             }
         }
+        crate::scene::block_actions::instance::update_attribute_visibility(doc, insert_handle, state_idx);
         scene.bump_block_visibility(insert_handle, &anon_name);
         true
     }

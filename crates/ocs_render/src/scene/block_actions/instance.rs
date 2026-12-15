@@ -332,6 +332,36 @@ pub fn action_grips(
     grips
 }
 
+/// A state governs the definition, but the displayed value belongs to the INSERT.
+pub fn update_attribute_visibility(doc: &mut Document, insert: Handle, index: usize) {
+    let Some((_, parameter)) = doc.dynamic_visibility_for_insert(insert) else {
+        return;
+    };
+    let Some(state) = parameter.states.get(index) else {
+        return;
+    };
+    let mut flags = parameter
+        .all_blocks
+        .iter()
+        .filter_map(|h| {
+            let EntityType::AttributeDefinition(def) = doc.get_entity(*h)? else {
+                return None;
+            };
+            Some((def.tag.clone(), !state.visible_blocks.contains(h)))
+        })
+        .collect::<Vec<_>>();
+    if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
+        for attr in &mut reference.attributes {
+            if let Some(i) = flags
+                .iter()
+                .position(|(tag, _)| tag.eq_ignore_ascii_case(&attr.tag))
+            {
+                attr.common.invisible = flags.remove(i).1;
+            }
+        }
+    }
+}
+
 /// Whether the reference's visibility state shows a parameter. States saved
 /// by other CAD programs list the parameters they show; a definition whose
 /// states list none (as this program's authoring leaves them) shows all.

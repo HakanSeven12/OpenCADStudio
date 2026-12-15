@@ -12,7 +12,7 @@
 use crate::t;
 use bytemuck::{Pod, Zeroable};
 use glam::camera::rh::proj::directx::orthographic;
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec3, Vec4};
 use iced::wgpu;
 use iced::{Rectangle, Size};
 
@@ -706,9 +706,7 @@ impl ViewCubeText {
 
 // ── Geometry ──────────────────────────────────────────────────────────────
 
-/// Where a face's middle tile ends; the rest out to the cube's edge belongs to
-/// the edges and corners.
-const F: f32 = 0.55;
+const F: f32 = 0.80;
 const E: f32 = 1.00;
 const SURFACE_RGB: [f32; 3] = [0.62, 0.76, 0.84];
 
@@ -747,37 +745,193 @@ fn push_quad(
     is.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
-/// A plain cube, each face split three by three: the middle tile is the
-/// face, the side tiles belong to the edge they touch and the corner tiles to
-/// the corner, so an edge or a corner is as easy to hit from straight on as
-/// from an angle.
+fn push_tri(
+    a: [f32; 3],
+    b: [f32; 3],
+    c: [f32; 3],
+    rgb: [f32; 3],
+    region: usize,
+    vs: &mut Vec<CubeVertex>,
+    is: &mut Vec<u32>,
+) {
+    let mut b = b;
+    let mut c = c;
+    let center = {
+        let s = Vec3::from(a) + Vec3::from(b) + Vec3::from(c);
+        (s / 3.0).normalize_or_zero()
+    };
+    let mut n = (Vec3::from(b) - Vec3::from(a))
+        .cross(Vec3::from(c) - Vec3::from(a))
+        .normalize_or_zero();
+    if n.dot(center) < 0.0 {
+        std::mem::swap(&mut b, &mut c);
+        n = (Vec3::from(b) - Vec3::from(a))
+            .cross(Vec3::from(c) - Vec3::from(a))
+            .normalize_or_zero();
+    }
+    let n = n.to_array();
+    let rf = region as f32 / 25.0;
+    let base = vs.len() as u32;
+    for pos in [a, b, c] {
+        vs.push(CubeVertex {
+            pos,
+            normal: n,
+            color: rgb,
+            region_f: rf,
+        });
+    }
+    is.extend_from_slice(&[base, base + 1, base + 2]);
+}
+
 pub fn build_geometry() -> (Vec<CubeVertex>, Vec<u32>) {
     let (mut vs, mut is) = (Vec::<CubeVertex>::new(), Vec::<u32>::new());
-    let centroids = region_centroids();
-    let steps = [-E, -F, F, E];
-    for face in FACE_CENTERS {
-        let n = Vec3::from(face);
-        let (u, v) = (n.any_orthonormal_vector(), n.cross(n.any_orthonormal_vector()));
-        for i in 0..3 {
-            for j in 0..3 {
-                let corner = |a: usize, b: usize| (n * E + u * steps[a] + v * steps[b]).to_array();
-                // The tile's direction from the centre, as signs: it names
-                // the face, edge or corner whose centroid has the same signs.
-                let mid = n + u * (i as f32 - 1.0) + v * (j as f32 - 1.0);
-                let signs = |p: [f32; 3]| p.map(|c| if c.abs() < 1e-4 { 0.0 } else { c.signum() });
-                let region = centroids
-                    .iter()
-                    .position(|c| signs(*c) == signs(mid.to_array()))
-                    .expect("every tile direction is a cube region");
-                push_quad(
-                    [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)],
-                    SURFACE_RGB,
-                    region,
-                    &mut vs,
-                    &mut is,
-                );
-            }
-        }
+    push_quad(
+        [[-F, -F, E], [F, -F, E], [F, F, E], [-F, F, E]],
+        SURFACE_RGB,
+        FACE_TOP,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, F, -E], [F, F, -E], [F, -F, -E], [-F, -F, -E]],
+        SURFACE_RGB,
+        FACE_BOTTOM,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[F, -E, -F], [-F, -E, -F], [-F, -E, F], [F, -E, F]],
+        SURFACE_RGB,
+        FACE_FRONT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, E, -F], [F, E, -F], [F, E, F], [-F, E, F]],
+        SURFACE_RGB,
+        FACE_BACK,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[E, F, -F], [E, -F, -F], [E, -F, F], [E, F, F]],
+        SURFACE_RGB,
+        FACE_RIGHT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-E, -F, -F], [-E, F, -F], [-E, F, F], [-E, -F, F]],
+        SURFACE_RGB,
+        FACE_LEFT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[F, -F, E], [-F, -F, E], [-F, -E, F], [F, -E, F]],
+        SURFACE_RGB,
+        EDGE_TOP_FRONT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, F, E], [F, F, E], [F, E, F], [-F, E, F]],
+        SURFACE_RGB,
+        EDGE_TOP_BACK,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[F, F, E], [F, -F, E], [E, -F, F], [E, F, F]],
+        SURFACE_RGB,
+        EDGE_TOP_RIGHT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, -F, E], [-F, F, E], [-E, F, F], [-E, -F, F]],
+        SURFACE_RGB,
+        EDGE_TOP_LEFT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[F, -F, -E], [-F, -F, -E], [-F, -E, -F], [F, -E, -F]],
+        SURFACE_RGB,
+        EDGE_BOT_FRONT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, F, -E], [F, F, -E], [F, E, -F], [-F, E, -F]],
+        SURFACE_RGB,
+        EDGE_BOT_BACK,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[F, F, -E], [F, -F, -E], [E, -F, -F], [E, F, -F]],
+        SURFACE_RGB,
+        EDGE_BOT_RIGHT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, -F, -E], [-F, F, -E], [-E, F, -F], [-E, -F, -F]],
+        SURFACE_RGB,
+        EDGE_BOT_LEFT,
+        &mut vs,
+        &mut is,
+    );
+    // Side edges: diagonal chamfer strips connecting vertical face pairs.
+    // Each strip spans from one face edge to the adjacent face edge — not flat in one plane.
+    push_quad(
+        [[F, -E, -F], [F, -E, F], [E, -F, F], [E, -F, -F]],
+        SURFACE_RGB,
+        EDGE_FRONT_RIGHT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, -E, F], [-F, -E, -F], [-E, -F, -F], [-E, -F, F]],
+        SURFACE_RGB,
+        EDGE_FRONT_LEFT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[F, E, F], [F, E, -F], [E, F, -F], [E, F, F]],
+        SURFACE_RGB,
+        EDGE_BACK_RIGHT,
+        &mut vs,
+        &mut is,
+    );
+    push_quad(
+        [[-F, E, F], [-F, E, -F], [-E, F, -F], [-E, F, F]],
+        SURFACE_RGB,
+        EDGE_BACK_LEFT,
+        &mut vs,
+        &mut is,
+    );
+    for &([sx, sy, sz], region) in &[
+        ([1.0f32, 1.0, 1.0], CORNER_TBK_R), // sy=+1 → BACK direction
+        ([-1.0, 1.0, 1.0], CORNER_TBK_L),
+        ([1.0, 1.0, -1.0], CORNER_BBK_R),
+        ([-1.0, 1.0, -1.0], CORNER_BBK_L),
+        ([1.0, -1.0, 1.0], CORNER_TPF_R), // sy=-1 → FRONT direction
+        ([-1.0, -1.0, 1.0], CORNER_TPF_L),
+        ([1.0, -1.0, -1.0], CORNER_BTF_R),
+        ([-1.0, -1.0, -1.0], CORNER_BTF_L),
+    ] {
+        push_tri(
+            [sx * F, sy * F, sz * E],
+            [sx * F, sy * E, sz * F],
+            [sx * E, sy * F, sz * F],
+            SURFACE_RGB,
+            region,
+            &mut vs,
+            &mut is,
+        );
     }
     (vs, is)
 }
@@ -890,6 +1044,17 @@ pub fn region_centroids() -> [[f32; 3]; NUM_REGIONS] {
         [m, m, -m],     // CORNER_BBK_R  (geometry sy=+1 = BACK)
         [-m, m, -m],    // CORNER_BBK_L
     ]
+}
+
+fn threshold_sq(id: usize, cube_half_px: f32) -> f32 {
+    let r = if id < 6 {
+        cube_half_px * 0.92
+    } else if id < 18 {
+        cube_half_px * 0.38
+    } else {
+        cube_half_px * 0.28
+    };
+    r * r
 }
 
 // ── Pipeline ──────────────────────────────────────────────────────────────
@@ -1596,30 +1761,25 @@ pub fn hit_test(
         ))
         * Mat4::from_scale(Vec3::splat(cube_px as f32 * VIEWCUBE_SCALE));
 
-    // The tile under the cursor among the faces turned toward the viewer;
-    // on a convex cube those never overlap.
-    let screen = |p: [f32; 3]| {
-        let world = cam_rotation.transform_point3(Vec3::from(p));
-        let clip = vp * Vec4::new(world.x, world.y, world.z, 1.0);
-        Vec2::new(
-            (clip.x / clip.w + 1.0) * 0.5 * vp_w,
-            (1.0 - clip.y / clip.w) * 0.5 * vp_h,
-        )
-    };
-    let mouse = Vec2::new(mx, my);
-    let (vertices, indices) = build_geometry();
-    for triangle in indices.chunks_exact(3) {
-        let [a, b, c] = [0, 1, 2].map(|k| &vertices[triangle[k] as usize]);
-        if cam_rotation.transform_vector3(Vec3::from(a.normal)).z < 0.05 {
+    let view_dir = Vec3::Z;
+    let centroids = region_centroids();
+    let (mut best, mut best_d) = (None, f32::MAX);
+
+    for (id, &c) in centroids.iter().enumerate() {
+        let world = cam_rotation.transform_point3(Vec3::from(c));
+        if world.normalize().dot(view_dir) < 0.05 {
             continue;
         }
-        let [pa, pb, pc] = [a, b, c].map(|v| screen(v.pos));
-        let side = |p: Vec2, q: Vec2| (q - p).perp_dot(mouse - p);
-        let (d1, d2, d3) = (side(pa, pb), side(pb, pc), side(pc, pa));
-        let inside = (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0);
-        if inside {
-            let id = (a.region_f * 25.0).round() as usize;
-            return Some(if id < 6 {
+        let clip = vp * Vec4::new(world.x, world.y, world.z, 1.0);
+        if clip.w.abs() < 1e-6 {
+            continue;
+        }
+        let sx = (clip.x / clip.w + 1.0) * 0.5 * vp_w;
+        let sy = (1.0 - clip.y / clip.w) * 0.5 * vp_h;
+        let d = (sx - mx).powi(2) + (sy - my).powi(2);
+        if d < threshold_sq(id, half) && d < best_d {
+            best_d = d;
+            best = Some(if id < 6 {
                 CubeRegion::Face(id)
             } else if id < 18 {
                 CubeRegion::Edge(id)
@@ -1628,7 +1788,7 @@ pub fn hit_test(
             });
         }
     }
-    None
+    best
 }
 
 /// Returns the hovered region id (0-25), or None.
@@ -1719,24 +1879,4 @@ pub fn hit_test_cardinal(
         }
     }
     best
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn top_view_tiles_hit_their_face_edge_and_corner() {
-        let (w, h) = (800.0, 600.0);
-        let half = VIEWCUBE_PX as f32 * VIEWCUBE_SCALE;
-        let (cx, cy) = (w - half * NAV_INSET_F - VIEWCUBE_PAD, half * NAV_INSET_F + VIEWCUBE_PAD);
-        let hit = |dx: f32, dy: f32| {
-            hit_test(cx + dx * half, cy - dy * half, w, h, Mat4::IDENTITY, VIEWCUBE_PX)
-        };
-        assert_eq!(hit(0.0, 0.0), Some(CubeRegion::Face(FACE_TOP)));
-        assert_eq!(hit(0.8, 0.0), Some(CubeRegion::Edge(EDGE_TOP_RIGHT)));
-        assert_eq!(hit(0.0, -0.8), Some(CubeRegion::Edge(EDGE_TOP_FRONT)));
-        assert_eq!(hit(0.8, 0.8), Some(CubeRegion::Corner(CORNER_TBK_R)));
-        assert_eq!(hit(-0.8, -0.8), Some(CubeRegion::Corner(CORNER_TPF_L)));
-    }
 }

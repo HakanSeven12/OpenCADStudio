@@ -1351,15 +1351,24 @@ fn tessellate_wires(
     // Zoom-adaptive circles scale their segment count from the current zoom level and radius.
     // Relative-PDSIZE points size their glyph from the current zoom so they
     // stay a roughly constant on-screen size; otherwise the header-driven path.
-    let te = crate::entities::circle::relative_render(entity, document, world_per_pixel)
-        .or_else(|| crate::entities::point::relative_render(entity, document, world_per_pixel))
-        .or_else(|| crate::entities::light::relative_render(entity, document, world_per_pixel))
-        .or_else(|| match entity {
-            EntityType::Text(text) => Some(crate::entities::text::to_render_at_scale(
-                text, document, anno_scale,
-            )),
-            _ => convert(entity, document),
-        });
+    let convert_entity = || {
+        crate::entities::circle::relative_render(entity, document, world_per_pixel)
+            .or_else(|| crate::entities::point::relative_render(entity, document, world_per_pixel))
+            .or_else(|| crate::entities::light::relative_render(entity, document, world_per_pixel))
+            .or_else(|| match entity {
+                EntityType::Text(text) => Some(crate::entities::text::to_render_at_scale(
+                    text, document, anno_scale,
+                )),
+                _ => convert(entity, document),
+            })
+    };
+    // A dashed curve is drawn from its points at every zoom, not by the GPU's
+    // exact circles and arcs, so the zoom-independent set samples it finely.
+    let te = if world_per_pixel.is_none() && pattern_length > 0.0 {
+        crate::entities::curve::with_fine_curves(convert_entity)
+    } else {
+        convert_entity()
+    };
     if let Some(mut te) = te {
         if let Some(center) = geometric_center(entity) {
             te.snap_pts.push((center, SnapHint::GeometricCenter));

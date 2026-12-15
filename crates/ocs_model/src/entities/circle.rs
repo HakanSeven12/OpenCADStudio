@@ -29,6 +29,9 @@ pub fn circle_segments(radius: f64, wpp: Option<f32>) -> usize {
         if r > ANALYTIC_MAX_RADIUS && r.is_finite() {
             return 16384;
         }
+        if let Some(fine) = crate::entities::curve::fine_curve_angle() {
+            return ((std::f64::consts::TAU / fine).ceil() as usize).max(MIN_SEGMENTS);
+        }
         return MIN_SEGMENTS;
     };
     if !r.is_finite() || r <= 0.0 {
@@ -404,6 +407,24 @@ mod tests {
 
         circle.apply_grip_menu_value(1, GripMenuAction::Radius, 5.0);
         assert_eq!(circle.radius, 5.0);
+    }
+
+    /// #5008: a dashed circle of the zoom-independent set stays within a
+    /// hundredth of a unit of its radius, so it no longer cuts a circle half a
+    /// unit inside it; outside the scope circles keep the coarse floor.
+    #[test]
+    fn dashed_circles_are_sampled_close_to_their_radius() {
+        let r = 250.5f64;
+        let n = crate::entities::curve::with_fine_curves(|| circle_segments(r, None));
+        let sagitta = r * (1.0 - (std::f64::consts::PI / n as f64).cos());
+        assert!(sagitta < 0.01, "{n} segments leave {sagitta}");
+        assert_eq!(circle_segments(r, None), 48);
+        let arc = document::entities::Arc { radius: r, start_angle: 0.0, end_angle: 1.0, ..Default::default() };
+        let coarse = crate::entities::curve::curve_points(&crate::entities::curve::arc_curve(&arc)).len();
+        let fine = crate::entities::curve::with_fine_curves(|| {
+            crate::entities::curve::curve_points(&crate::entities::curve::arc_curve(&arc)).len()
+        });
+        assert!(fine > 10 * coarse, "{coarse} -> {fine}");
     }
 
     #[test]

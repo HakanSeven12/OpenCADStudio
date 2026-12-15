@@ -528,18 +528,30 @@ pub(crate) fn screenshot_if_drawn(
     })
 }
 
-/// The viewport VPMAX enlarged, with the geometry and active-viewport choice
-/// VPMIN must put back.
+/// The viewport VPMAX enlarged in a drawing, as it was before: VPMIN puts
+/// its rectangle, its view and its annotation scale back.
 #[derive(Clone, Debug)]
 pub(crate) struct VpMaxState {
-    pub layout: String,
+    /// The Layout object, which keeps its handle through a rename.
+    pub layout: document::Handle,
     pub handle: document::Handle,
-    pub center: document::types::Vector3,
-    pub width: f64,
-    pub height: f64,
-    pub view_height: f64,
+    pub viewport: Box<document::entities::Viewport>,
+    pub annotation_scale: Option<document::Handle>,
     pub scale: f64,
-    pub active_viewport: Option<document::Handle>,
+}
+
+impl VpMaxState {
+    /// Whether the layout and the viewport are still in the drawing: an undo
+    /// or a deleted layout takes them away.
+    pub(crate) fn is_live(&self, document: &document::Document) -> bool {
+        matches!(
+            document.objects.get(&self.layout),
+            Some(document::objects::ObjectType::Layout(_))
+        ) && matches!(
+            document.get_entity(self.handle),
+            Some(document::EntityType::Viewport(_))
+        )
+    }
 }
 
 pub(super) struct OpenCADStudio {
@@ -1979,8 +1991,6 @@ pub(crate) struct LayoutUi {
     layout_manager_rename_buf: String,
     /// Show a lightweight notice until the next layout redraw.
     pub(super) layout_settling: bool,
-    /// VPMAX's saved viewport state; `None` while not maximized.
-    vpmax_state: Option<VpMaxState>,
     /// Pane-move drag in progress: the source pane's tile index, armed by the
     /// controls-bar drag handle. On release over another pane the two swap.
     pane_move_from: Option<usize>,
@@ -3381,7 +3391,6 @@ impl OpenCADStudio {
                 // Layout Manager
                 layout_manager_selected: "Model".to_string(),
                 layout_manager_rename_buf: String::new(),
-                vpmax_state: None,
                 pane_move_from: None,
             },
             anno_scale: AnnotationScaleUi {

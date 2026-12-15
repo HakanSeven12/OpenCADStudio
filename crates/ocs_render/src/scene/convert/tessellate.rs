@@ -2591,9 +2591,10 @@ fn tessellate_wires(
 
     // ── Fallback for Viewport / Insert / Hatch / Ole2Frame ────────────────
     let (mut points_f64, snap_pts, tangent_geoms, mut key_vertices) = fallback_geometry(entity);
-    // A clipped viewport's frame follows its clip boundary.
+    // A clipped viewport's frame follows its clip boundary; a boundary kept
+    // with the clipping off draws the rectangle, as the viewport shows.
     if let EntityType::Viewport(viewport) = entity {
-        if !viewport.clip_boundary_handle.is_null() {
+        if crate::entities::viewport::is_clipped(viewport) {
             let polygon = crate::scene::project::clip_boundary_polygon_for_document(
                 document,
                 viewport.clip_boundary_handle,

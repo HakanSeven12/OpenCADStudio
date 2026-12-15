@@ -631,7 +631,7 @@ impl OpenCADStudio {
 // How the application handles `SpaceMsg`, the messages of `crate::ui::messages`.
 
 impl OpenCADStudio {
-    pub(super) fn update_space(&mut self, msg: SpaceMsg) -> Task<Message> {
+    pub(in crate::app) fn update_space(&mut self, msg: SpaceMsg) -> Task<Message> {
         match msg {
             SpaceMsg::SplitModelViewport(horizontal) => {
                 let i = self.active_tab;

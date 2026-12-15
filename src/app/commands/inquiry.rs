@@ -1980,7 +1980,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// them, and in the drawing's units with every place LUPREC asks for, as LIST
 /// writes them.
 fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    use crate::entities::prompt_values::{area, decimal, length};
+    use crate::entities::prompt_values::{area_value as area, decimal, length};
     let selected = app.tabs[i].scene.selected_entities();
     let plane = app.tabs[i].ucs_xform().working_plane();
     if selected.is_empty() {

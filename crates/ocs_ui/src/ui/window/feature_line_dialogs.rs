@@ -105,8 +105,10 @@ pub struct FeatureLineWindow {
     /// tessellation factor and the dynamic link.
     pub alignment: String,
     pub profiles: Vec<String>,
-    /// Each profile's station range, shown under its name.
+    /// Each profile's kind and station range, shown under its name.
     pub profile_details: Vec<String>,
+    /// Which profiles are sampled from a surface (their icon).
+    pub profile_surfaces: Vec<bool>,
     /// Whether the profile list is open.
     pub profile_open: bool,
     pub profile: usize,
@@ -338,6 +340,7 @@ static EDIT_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/pencil.
 static PROFILE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/profile.svg");
 static UP_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/tri_up.svg");
 static DOWN_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/tri_down.svg");
+static SURFACE_PROFILE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/surfaceprofile.svg");
 
 /// A heading with a round badge.
 fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
@@ -544,14 +547,15 @@ fn profile_face<'a>(state: &'a FeatureLineWindow) -> Element<'a, Message> {
 }
 
 /// The open profile list: each profile on two lines, its name over its
-/// station range, in the reference's order, then the count.
+/// kind and station range, in the reference's order, then the count.
 fn profile_list<'a>(state: &'a FeatureLineWindow) -> Element<'a, Message> {
     if !state.profile_open {
         return Space::new().into();
     }
     let rows = column(state.profiles.iter().enumerate().map(|(i, name)| {
         let detail = state.profile_details.get(i).cloned().unwrap_or_default();
-        let icon = crate::ui::icons::themed(PROFILE_ICON, 14.0);
+        let surface = state.profile_surfaces.get(i).copied().unwrap_or(false);
+        let icon = crate::ui::icons::themed(if surface { SURFACE_PROFILE_ICON } else { PROFILE_ICON }, 14.0);
         button(row![icon, column![small(name.clone()), text(detail).size(10).style(muted_style)].spacing(1)].spacing(8).align_y(iced::Center))
             .on_press(msg(FeatureLineDialogMsg::Profile(name.clone())))
             .style(button_style(i == state.profile))

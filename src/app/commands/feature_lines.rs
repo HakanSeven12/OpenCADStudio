@@ -267,7 +267,7 @@ impl OpenCADStudio {
         layers.sort_by_key(|l| l.to_lowercase());
         let alignment = self.dialogs.feature_line_dialogs.alignment;
         let alignment_name = alignment.and_then(|h| doc.get_entity(h)).and_then(arch).and_then(|a| a.alignment_name()).unwrap_or_default();
-        let profiles: Vec<(String, Vec<(f64, f64, f64)>)> = alignment.map(|h| crate::modules::civil::point_alignment::alignment_profiles(doc, h.value())).unwrap_or_default();
+        let profiles = alignment.map(|h| crate::modules::civil::point_alignment::alignment_profiles(doc, h.value())).unwrap_or_default();
         let w = FeatureLineWindow {
             form,
             // Measured: the drawing's first site (<None> without one).
@@ -290,12 +290,21 @@ impl OpenCADStudio {
             profiles: profiles.iter().map(|p| p.0.clone()).collect(),
             profile_details: profiles
                 .iter()
-                .map(|(_, pvis)| {
+                .map(|(_, pvis, form)| {
                     use crate::modules::civil::point_alignment::format_station;
+                    use document::classes::civil::ProfileForm as F;
+                    // The range is the points' (a design record keeps its
+                    // header stations at zero, measured).
                     let (first, last) = (pvis.first().map_or(0.0, |p| p.0), pvis.last().map_or(0.0, |p| p.0));
-                    format!("{} \u{2013} {}", format_station(first), format_station(last))
+                    let range = format!("{} \u{2013} {}", format_station(first), format_station(last));
+                    match form {
+                        Some(F::Design) => format!("{} \u{00B7} {range}", crate::t!("Layout profile")),
+                        Some(F::Sampled | F::SampledInPieces) => format!("{} \u{00B7} {range}", crate::t!("Surface profile")),
+                        _ => range,
+                    }
                 })
                 .collect(),
+            profile_surfaces: profiles.iter().map(|p| matches!(p.2, Some(document::classes::civil::ProfileForm::Sampled | document::classes::civil::ProfileForm::SampledInPieces))).collect(),
             profile_open: false,
             profile: 0,
             mid_ordinate: "0.1000".into(),

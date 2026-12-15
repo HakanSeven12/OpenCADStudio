@@ -2040,6 +2040,28 @@ struct XrefSymbolMaps {
     underlay_defs: HashMap<Handle, Handle>,
 }
 
+/// Entries (name, placeholder handle) of a drawing's ACAD_PLOTSTYLENAME
+/// dictionary: the root dictionary's entry first, the header pointer otherwise.
+fn plot_style_names(doc: &Document) -> Vec<(String, Handle)> {
+    use document::objects::ObjectType;
+    let entries = |handle: Handle| match doc.objects.get(&handle)? {
+        ObjectType::DictionaryWithDefault(d) => Some(d.entries.clone()),
+        ObjectType::Dictionary(d) => Some(d.entries.clone()),
+        _ => None,
+    };
+    let from_root = match doc.objects.get(&doc.header.named_objects_dict_handle) {
+        Some(ObjectType::Dictionary(root)) => root
+            .entries
+            .iter()
+            .find(|(name, _)| name == "ACAD_PLOTSTYLENAME")
+            .and_then(|(_, h)| entries(*h)),
+        _ => None,
+    };
+    from_root
+        .or_else(|| entries(doc.header.acad_plotstylename_dict_handle))
+        .unwrap_or_default()
+}
+
 /// Import a source doc's symbol tables + IMAGE/UNDERLAY definitions into the
 /// host doc under `naming`, returning the old→new maps for entity remap.
 ///
@@ -2057,9 +2079,14 @@ fn import_xref_symbols(
 
     // A layer's plot style and material point at objects of the file it came
     // from; carried over verbatim they point at whatever the host keeps under
-    // those handles. Take the host's defaults (its layer 0) instead.
-    // ponytail: every imported layer gets the default plot style and material;
-    // map them by name if a reference ever carries non-default ones.
+    // those handles. A dependent layer the host already records keeps the host's
+    // values (the host saved them, overrides included); otherwise the plot style
+    // is found by name in the host's ACAD_PLOTSTYLENAME, else the host's
+    // defaults (its layer 0) are taken.
+    // ponytail: materials are not mapped by name; a new dependent layer gets
+    // the host's layer 0 material.
+    let host_styles = plot_style_names(doc);
+    let xref_styles = plot_style_names(xref_doc);
     let (host_plotstyle, host_material) = doc
         .layers
         .get("0")
@@ -2088,8 +2115,21 @@ fn import_xref_symbols(
         let new = naming.name_for(SymbolKind::Layer, &old);
         let mut cloned = layer.clone();
         cloned.name = new.clone();
-        cloned.plotstyle_handle = host_plotstyle;
-        cloned.material = host_material;
+        let by_name = xref_styles
+            .iter()
+            .find(|(_, h)| *h == layer.plotstyle_handle)
+            .and_then(|(name, _)| host_styles.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)))
+            .map(|(_, h)| *h);
+        match doc.layers.get(&new) {
+            Some(saved) if host_styles.iter().any(|(_, h)| *h == saved.plotstyle_handle) => {
+                cloned.plotstyle_handle = saved.plotstyle_handle;
+                cloned.material = saved.material;
+            }
+            _ => {
+                cloned.plotstyle_handle = by_name.unwrap_or(host_plotstyle);
+                cloned.material = host_material;
+            }
+        }
         cloned.set_handle(doc.allocate_handle());
         doc.layers.add_or_replace(cloned);
         maps.layers.insert(old.to_uppercase(), new);

@@ -91,9 +91,15 @@ pub(super) fn failed_read(raw: &str, base: &Path, error: &str) -> XrefRead {
 
 type SourceModel = OnceLock<Result<continuity::bootstrap::FrozenIfcReloadInput, String>>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ReadSourceKey {
+    Path(PathBuf),
+    BoundResource(u64),
+}
+
 /// Share a source snapshot across slices in one open or reload operation.
 pub struct ReadBatch {
-    models: Mutex<HashMap<PathBuf, Arc<SourceModel>>>,
+    models: Mutex<HashMap<ReadSourceKey, Arc<SourceModel>>>,
     registered: bool,
 }
 
@@ -116,7 +122,7 @@ impl ReadBatch {
     }
 
     pub fn read(&self, raw: &str, base: &Path, view: &View) -> XrefRead {
-        self.read_mode(raw, base, view, None)
+        self.read_mode(raw, base, view, None, None)
     }
     pub fn read_for_host(
         &self,
@@ -127,6 +133,31 @@ impl ReadBatch {
         block: Handle,
         offer_upgrade: bool,
     ) -> XrefRead {
+        self.read_for_host_with_source(raw, base, view, (doc, block), offer_upgrade, None)
+    }
+
+    pub fn read_bound_for_host(
+        &self,
+        raw: &str,
+        base: &Path,
+        view: &View,
+        host: (&Document, Handle),
+        offer_upgrade: bool,
+        source: &ocs_save::ExternalSourceBytes,
+    ) -> XrefRead {
+        self.read_for_host_with_source(raw, base, view, host, offer_upgrade, Some(source))
+    }
+
+    fn read_for_host_with_source(
+        &self,
+        raw: &str,
+        base: &Path,
+        view: &View,
+        host: (&Document, Handle),
+        offer_upgrade: bool,
+        source: Option<&ocs_save::ExternalSourceBytes>,
+    ) -> XrefRead {
+        let (doc, block) = host;
         let choice = match reload_policy::choice(doc, block) {
             Ok(choice) => choice,
             Err(error) => return failed_read(raw, base, &error),
@@ -143,7 +174,7 @@ impl ReadBatch {
                 None => return failed_read(raw, base, METHOD_CHOICE_REQUIRED),
                 Some(reload_policy::Choice::Legacy) => {
                     match continuity::storage::read_snapshot(doc, block) {
-                        Ok(None) => return self.read(raw, base, view),
+                        Ok(None) => return self.read_mode(raw, base, view, None, source),
                         Ok(Some(_)) => {
                             return failed_read(
                                 raw,
@@ -159,7 +190,7 @@ impl ReadBatch {
         }
         if !offer_upgrade && view.profile == ProjectionProfile::SharedV2 && view.token.is_none() {
             match continuity::storage::read_snapshot(doc, block) {
-                Ok(None) => return self.read(raw, base, view),
+                Ok(None) => return self.read_mode(raw, base, view, None, source),
                 Ok(Some(_)) => {
                     return failed_read(
                         raw,
@@ -170,7 +201,7 @@ impl ReadBatch {
                 Err(error) => return failed_read(raw, base, &error),
             }
         }
-        self.read_mode(raw, base, view, Some((doc, block)))
+        self.read_mode(raw, base, view, Some((doc, block)), source)
     }
     fn read_mode(
         &self,
@@ -178,22 +209,29 @@ impl ReadBatch {
         base: &Path,
         view: &View,
         host: Option<(&Document, Handle)>,
+        source: Option<&ocs_save::ExternalSourceBytes>,
     ) -> XrefRead {
         let mut pending = None;
-        let resolved = if self.registered {
+        let resolved = if source.is_some() {
+            Some(base.join(raw))
+        } else if self.registered {
             find_registered_source(raw).map(PathBuf::from)
         } else {
             resolve_path(raw, base)
         };
         let outcome = resolved.as_ref().map(|path| {
-            let key = if self.registered {
-                PathBuf::from(file_name_key(&path.to_string_lossy()))
+            let key = if let Some(source) = source {
+                ReadSourceKey::BoundResource(source.resource_id)
+            } else if self.registered {
+                ReadSourceKey::Path(PathBuf::from(file_name_key(&path.to_string_lossy())))
             } else {
-                path.canonicalize().unwrap_or_else(|_| path.clone())
+                ReadSourceKey::Path(path.canonicalize().unwrap_or_else(|_| path.clone()))
             };
             let slot = self.models.lock().unwrap().entry(key).or_default().clone();
             let model = slot.get_or_init(|| {
-                let bytes = if self.registered {
+                let bytes = if let Some(source) = source {
+                    Arc::clone(&source.bytes)
+                } else if self.registered {
                     registered_bytes(&path.to_string_lossy()).ok_or_else(|| {
                         format!("IFC source is no longer registered: {}", path.display())
                     })?
@@ -220,6 +258,7 @@ impl ReadBatch {
         });
         let mut read = read_result(resolved, outcome);
         read.ifc_reload = pending;
+        read.resource_id = source.map(|source| source.resource_id);
         read
     }
 }
@@ -392,8 +431,7 @@ pub fn tracked_view(
     cut: f64,
     depth: f64,
 ) -> Result<View, String> {
-    View::new(model, storey, cut, depth)?
-        .tracked(ProjectionProfile::Current, &fresh_token()?)
+    View::new(model, storey, cut, depth)?.tracked(ProjectionProfile::Current, &fresh_token()?)
 }
 
 #[cfg(test)]

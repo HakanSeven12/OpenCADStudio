@@ -413,7 +413,7 @@ impl OpenCADStudio {
         json!({"ok":true, "count":xrefs.len(), "xrefs":xrefs})
     }
 
-    /// Bind explicitly selected DWG bytes to one source in the active native tab.
+    /// Bind explicitly selected source bytes to one source in the active native tab.
     pub(super) fn control_xref_source_register(
         &mut self,
         req: &Value,

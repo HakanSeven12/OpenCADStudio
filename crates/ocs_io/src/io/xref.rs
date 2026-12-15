@@ -1157,7 +1157,10 @@ fn resolve_xrefs_with_ifc_batch(
                 .and_then(|s| s.external_source(br_handle))
                 .map(|source| source.source.format());
             let ifc_read = ifc_views.get(&br_handle).map(|view| match view {
-                Ok(view) => ifc_sources.read_for_host(&raw_path, base_dir, view, doc, br_handle, upgrades.is_some()),
+                Ok(view) => match session.and_then(|s| s.external_source_bytes(br_handle, &raw_path)) {
+                    Some(source) => ifc_sources.read_bound_for_host(&raw_path, base_dir, view, (doc, br_handle), upgrades.is_some(), &source),
+                    None => ifc_sources.read_for_host(&raw_path, base_dir, view, doc, br_handle, upgrades.is_some()),
+                },
                 Err(error) => ifc_slice::failed_read(&raw_path, base_dir, error),
             });
             let mut read = if let Some(read) = ifc_read {

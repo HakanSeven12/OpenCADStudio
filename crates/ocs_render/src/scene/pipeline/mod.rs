@@ -4,8 +4,9 @@ mod gpu_memory;
 /// surfaces take, as the device reports it; 8192 (wgpu's default limit)
 /// until the first drawn frame reads it.
 pub static MAX_SURFACE_SIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(8192);
-// WGSL has no includes. Compose one shared draw-order function into each 2D
-// shader at compile time, including the sources used by shader validation tests.
+// WGSL has no includes. Compose one shared draw-order function (and the screen
+// palette `resolve_bg` adapts by) into each 2D shader at compile time,
+// including the sources used by shader validation tests.
 macro_rules! draw_order_shader {
     ($file:literal) => {
         concat!(
@@ -17,6 +18,11 @@ macro_rules! draw_order_shader {
             include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../src/shaders/dash_layout.wgsl"
+            )),
+            "\n",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../src/shaders/screen_palette.wgsl"
             )),
             "\n",
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/shaders/", $file))

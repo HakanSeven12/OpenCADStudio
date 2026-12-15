@@ -5359,7 +5359,9 @@ pub fn render_style_for_block_sub_viewport(
 
 /// Adapt white→black or black→white based on background luminance.
 /// White entities on light backgrounds become black, black entities on dark
-/// backgrounds become white. All other colors pass through unchanged.
+/// backgrounds become white. An index's marked screen colour takes its colour
+/// for the background (`screen_palette`): a light sheet darkens the greys.
+/// All other colors pass through unchanged.
 pub fn adapt_to_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
     let lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2];
     // Only exact white / black swap: that is colour 7 (and interface colours).
@@ -5371,6 +5373,10 @@ pub fn adapt_to_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
         [0.0, 0.0, 0.0, color[3]]
     } else if is_black && lum <= 0.5 {
         [1.0, 1.0, 1.0, color[3]]
+    } else if let Some([r, g, b]) =
+        crate::display::screen_palette::for_background([color[0], color[1], color[2]], lum > 0.5)
+    {
+        [r, g, b, color[3]]
     } else {
         color
     }

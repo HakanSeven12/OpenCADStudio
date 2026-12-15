@@ -129,6 +129,16 @@ pub enum PlotMsg {
     StylePanelSelectAci(u8),
     /// The panel's ACI list was scrolled.
     StyleListScrolled(crate::ui::list_keys::ListView),
+    /// Select a style of a named (STB) table in the panel.
+    StylePanelSelectNamed(String),
+    /// The name typed for a new named style.
+    StylePanelNewNameBuf(String),
+    /// Add a named style with the typed name, a copy of Normal.
+    StylePanelAddNamed,
+    /// Delete the selected named style.
+    StylePanelDeleteNamed,
+    /// Edit one property of the selected style.
+    StylePanelEntryEdit(crate::ui::style::plotstyle::PlotStyleEdit),
     /// Edit buffers changed.
     StylePanelColorBuf(String),
     StylePanelLwBuf(String),

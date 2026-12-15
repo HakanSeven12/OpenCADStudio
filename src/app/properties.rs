@@ -6162,6 +6162,43 @@ pub(crate) fn plot_style_entries(
         .or_else(|| entries(doc.header.acad_plotstylename_dict_handle))
 }
 
+/// The placeholder of the named plot style `name` in the drawing's
+/// ACAD_PLOTSTYLENAME dictionary (matched ignoring case), added to the
+/// dictionary when it has none by that name. `None` when the drawing has no
+/// such dictionary (a colour-dependent drawing).
+pub(crate) fn ensure_plot_style_entry(
+    doc: &mut document::Document,
+    name: &str,
+) -> Option<document::Handle> {
+    use document::objects::{ObjectType, PlaceHolder};
+    if let Some((_, handle)) = plot_style_entries(doc)?
+        .iter()
+        .find(|(entry, _)| entry.eq_ignore_ascii_case(name))
+    {
+        return Some(*handle);
+    }
+    let dictionary = crate::scene::annotative::as_dict(doc, doc.header.named_objects_dict_handle)
+        .and_then(|root| {
+            root.entries
+                .iter()
+                .find(|(entry, _)| entry == "ACAD_PLOTSTYLENAME")
+                .map(|(_, handle)| *handle)
+        })
+        .unwrap_or(doc.header.acad_plotstylename_dict_handle);
+    let handle = doc.allocate_handle();
+    let mut placeholder = PlaceHolder::new();
+    placeholder.handle = handle;
+    placeholder.owner = dictionary;
+    let entries = match doc.objects.get_mut(&dictionary)? {
+        ObjectType::DictionaryWithDefault(d) => &mut d.entries,
+        ObjectType::Dictionary(d) => &mut d.entries,
+        _ => return None,
+    };
+    entries.push((name.to_string(), handle));
+    doc.objects.insert(handle, ObjectType::PlaceHolder(placeholder));
+    Some(handle)
+}
+
 pub(crate) fn lineweight_options() -> Vec<String> {
     crate::entities::common::lineweight_options()
 }

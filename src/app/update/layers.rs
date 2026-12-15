@@ -406,6 +406,12 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            LayerMsg::PlotStyleSet(style) => {
+                let i = self.active_tab;
+                let names = self.selected_layer_names(i);
+                self.set_layers_plot_style(i, &names, &style);
+                Task::none()
+            }
             LayerMsg::TransparencyEdit(name, s) => {
                 let i = self.active_tab;
                 if self.layer_panel_index(i, &name).is_none() {

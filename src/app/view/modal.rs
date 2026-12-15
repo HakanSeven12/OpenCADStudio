@@ -1536,6 +1536,8 @@ impl OpenCADStudio {
                     &self.tabs[self.active_tab].scene.session.document,
                     self.plot_style_panel.active_plot_style.as_ref(),
                     self.plot_style_panel.plotstyle_panel_aci,
+                    self.plot_style_panel.plotstyle_panel_named.as_deref(),
+                    &self.plot_style_panel.ps_new_style_buf,
                     &self.plot_style_panel.ps_color_buf,
                     &self.plot_style_panel.ps_lineweight_buf,
                     &self.plot_style_panel.ps_screening_buf,

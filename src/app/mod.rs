@@ -1421,6 +1421,10 @@ pub(crate) struct PlotStylePanel {
     plotstyle_keys_active: bool,
     /// Where the ACI list is scrolled, as it last reported it.
     plotstyle_list_view: Option<crate::ui::list_keys::ListView>,
+    /// The style of a named (STB) table the panel shows.
+    plotstyle_panel_named: Option<String>,
+    /// The name typed for a new named style.
+    ps_new_style_buf: String,
     /// Edit buffers for the selected entry.
     ps_color_buf: String,
     ps_lineweight_buf: String,
@@ -3128,6 +3132,8 @@ impl OpenCADStudio {
                 plotstyle_panel_aci: 1,
                 plotstyle_keys_active: false,
                 plotstyle_list_view: None,
+                plotstyle_panel_named: None,
+                ps_new_style_buf: String::new(),
                 ps_color_buf: String::new(),
                 ps_lineweight_buf: "255".to_string(),
                 ps_screening_buf: "100".to_string(),

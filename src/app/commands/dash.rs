@@ -1284,6 +1284,31 @@ impl OpenCADStudio {
         self.refresh_layer_panel();
     }
 
+    /// Give the layers `names` the named plot style `style`, adding the
+    /// name to the drawing's plot style names when it lacks it (one undo
+    /// step). A drawing that plots by colour has no named styles to give.
+    pub(in crate::app) fn set_layers_plot_style(&mut self, i: usize, names: &[String], style: &str) {
+        let doc = &mut self.tabs[i].scene.session.document;
+        if doc.header.plotstyle_mode {
+            self.command_line.push_error(
+                crate::t!("This drawing uses color-dependent plot styles.").as_ref(),
+            );
+            return;
+        }
+        let Some(handle) = crate::app::properties::ensure_plot_style_entry(doc, style) else {
+            return;
+        };
+        let stored = if style.eq_ignore_ascii_case("Normal") {
+            String::new()
+        } else {
+            style.to_string()
+        };
+        self.edit_layers(i, "LAYER PLOTSTYLE", names, move |layer| {
+            layer.plotstyle_handle = handle;
+            layer.plot_style.clone_from(&stored);
+        });
+    }
+
     /// Add the layers in `list` that do not exist yet (one undo step).
     fn create_layers(&mut self, i: usize, list: &str) {
         let doc = &self.tabs[i].scene.session.document;
@@ -1805,9 +1830,8 @@ impl OpenCADStudio {
                     style
                 };
                 let names = self.listed_layers(i, &arg(2));
-                self.edit_layers(i, "LAYER PLOTSTYLE", &names, move |layer| {
-                    layer.plot_style = style.clone()
-                });
+                let style = if style.is_empty() { "Normal".to_string() } else { style };
+                self.set_layers_plot_style(i, &names, &style);
             }
             "PLOT" => {
                 let names = self.listed_layers(i, &arg(2));

@@ -559,6 +559,27 @@ pub fn merged_copies() -> &'static Mutex<HashMap<Handle, HashMap<Handle, Handle>
     MERGED.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
+/// The plot style each dependent layer has in its own drawing, by name, keyed
+/// by the reference's block record and the layer's name in the host. The
+/// Layer manager marks a dependent layer whose plot style in the host differs
+/// as overridden.
+// ponytail: session-wide like `merged_copies`; two open hosts with the same
+// block record handle and dependent layer name share an entry.
+fn xref_layer_plot_styles() -> &'static Mutex<HashMap<(Handle, String), String>> {
+    static STYLES: OnceLock<Mutex<HashMap<(Handle, String), String>>> = OnceLock::new();
+    STYLES.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+/// The plot style the dependent layer `layer` of the reference `block` has in
+/// the referenced drawing, when it was loaded in this session.
+pub fn xref_layer_plot_style(block: Handle, layer: &str) -> Option<String> {
+    xref_layer_plot_styles()
+        .lock()
+        .ok()?
+        .get(&(block, layer.to_uppercase()))
+        .cloned()
+}
+
 /// FingerprintGUID of the drawing each xref block last loaded, keyed by the
 /// host's own GUID and the block, so a reload can tell a revision (same
 /// GUID) from another drawing that took the file's place.
@@ -2038,6 +2059,8 @@ struct XrefSymbolMaps {
     br_handles: HashMap<Handle, Handle>,
     image_defs: HashMap<Handle, Handle>,
     underlay_defs: HashMap<Handle, Handle>,
+    /// New layer name → the plot style it has in the source drawing.
+    layer_plot_styles: HashMap<String, String>,
 }
 
 /// Entries (name, placeholder handle) of a drawing's ACAD_PLOTSTYLENAME
@@ -2115,9 +2138,11 @@ fn import_xref_symbols(
         let new = naming.name_for(SymbolKind::Layer, &old);
         let mut cloned = layer.clone();
         cloned.name = new.clone();
-        let by_name = xref_styles
-            .iter()
-            .find(|(_, h)| *h == layer.plotstyle_handle)
+        let source_style = xref_styles.iter().find(|(_, h)| *h == layer.plotstyle_handle);
+        if let Some((name, _)) = source_style {
+            maps.layer_plot_styles.insert(new.clone(), name.clone());
+        }
+        let by_name = source_style
             .and_then(|(name, _)| host_styles.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)))
             .map(|(_, h)| *h);
         match doc.layers.get(&new) {
@@ -2506,6 +2531,11 @@ fn merge_xref_block_content(
         if let Some(layer) = doc.layers.get_mut(name) {
             layer.flags.xref_dependent = true;
             layer.xref_block_record_handle = br_handle;
+        }
+        if let (Some(style), Ok(mut styles)) =
+            (maps.layer_plot_styles.get(name), xref_layer_plot_styles().lock())
+        {
+            styles.insert((br_handle, name.to_uppercase()), style.clone());
         }
     }
     for name in maps.linetypes.values() {

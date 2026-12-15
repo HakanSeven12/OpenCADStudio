@@ -738,6 +738,39 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_passes_through_formulas_to_the_names_that_share_it() {
+        let mut table = ParameterTable::new();
+        for (name, source) in [
+            ("d1", "width/2 - max(gap, 3)"),
+            ("width", "base*2"),
+            ("base", "100"),
+            ("gap", "5"),
+            ("d2", "n*pitch"),
+            ("n", "3"),
+            ("pitch", "20"),
+            ("d3", "run/steps"),
+            ("run", "90"),
+            ("steps", "6"),
+            ("free", "1"),
+        ] {
+            table.set(name, source).unwrap();
+        }
+        let length = |name: &str| (name.to_string(), UnitTable::Length);
+        let kinds = table.kinds([length("d1"), length("d2"), length("d3")]);
+        for name in ["d1", "width", "base", "gap", "d2"] {
+            assert_eq!(kinds.get(name), Some(&UnitTable::Length), "{name}");
+        }
+        for name in ["n", "pitch", "run", "steps", "free"] {
+            assert_eq!(kinds.get(name), None, "{name}");
+        }
+        // Read as an angle too: neither it nor what it is made of has a kind.
+        let both = table.kinds([length("d1"), ("width".to_string(), UnitTable::Angle)]);
+        assert_eq!(both.get("width"), None);
+        assert_eq!(both.get("base"), None);
+        assert_eq!(both.get("gap"), Some(&UnitTable::Length));
+    }
+
+    #[test]
     fn iter_preserves_insertion_order_across_redefinitions() {
         let mut table = ParameterTable::new();
         table.set("z", "1").unwrap();

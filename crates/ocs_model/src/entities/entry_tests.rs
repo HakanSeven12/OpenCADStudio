@@ -1,5 +1,6 @@
 use super::common::UnitContext;
 use super::entry::*;
+use ocs_expr::UnitTable;
 
 #[test]
 fn conventions_default_to_the_spec() {
@@ -1135,4 +1136,129 @@ fn a_typed_count_is_a_whole_number_not_negative() {
     assert_eq!(parse_typed_count("-3"), None);
     assert_eq!(parse_typed_count("2.5"), None);
     assert_eq!(parse_typed_count("2m"), None);
+}
+
+// ── Formulas ───────────────────────────────────────────────────────────────
+
+const LENGTH_UNITS: UnitTable = UnitTable::Length;
+const ANGLE_UNITS: UnitTable = UnitTable::Angle;
+
+fn formula(text: &str, expected: Option<UnitTable>) -> String {
+    formula_in_drawing_units(text, expected).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+fn formula_fails(text: &str, expected: Option<UnitTable>) -> EntryError {
+    formula_in_drawing_units(text, expected).expect_err(text)
+}
+
+#[test]
+fn a_formula_keeps_its_names_and_turns_units_into_drawing_units() {
+    // Millimetres, then inches.
+    with_ctx(4, 2, 0, 1, d(), || {
+        assert_eq!(formula("2m", None), "2000");
+        assert_eq!(formula("2m + gap/2", None), "2000 + gap/2");
+        assert_eq!(formula("max(`a m`, 3cm) * 2", None), "max(`a m`, 30) * 2");
+        assert_eq!(formula("3.3ft", None), "1005.84");
+        assert_eq!(formula("= 5'-9\"", None), "1752.6");
+        assert_eq!(formula("2m*m", None), "2000*m", "a lone m is a name");
+        assert_eq!(formula("2,5cm", None), "25");
+    });
+    with_ctx(1, 2, 0, 0, d(), || {
+        assert_eq!(formula("1ft + 1\"", None), "12 + 1")
+    });
+}
+
+#[test]
+fn a_formula_without_units_stays_as_typed() {
+    with_ctx(4, 2, 0, 1, d(), || {
+        for text in [
+            "2 * hole_dia + 1.5",
+            "a-1/2",
+            "9-1/2",
+            "sqrt(16)",
+            "1e3",
+            "-(3 + 4)",
+        ] {
+            assert_eq!(formula(text, None), text);
+            assert_eq!(formula(text, Some(LENGTH_UNITS)), text);
+        }
+    });
+    // An architectural drawing writes a mixed number with a dash.
+    with_ctx(1, 4, 0, 0, d(), || {
+        assert_eq!(formula("w + 9-1/2", None), "w + 9.5")
+    });
+}
+
+#[test]
+fn an_angle_formula_is_in_degrees_and_a_plain_number_counts_the_angle_unit() {
+    with_ctx(4, 2, 0, 1, d(), || {
+        assert_eq!(formula("45d30'", None), "45.5");
+        assert_eq!(formula("30'", Some(ANGLE_UNITS)), "0.5");
+        assert_eq!(formula("50g + ang1", Some(ANGLE_UNITS)), "45 + ang1");
+        assert_eq!(formula("50", Some(ANGLE_UNITS)), "50");
+    });
+    // AUNITS 2: gradians.
+    with_ctx(4, 2, 2, 1, d(), || {
+        assert_eq!(formula("50", Some(ANGLE_UNITS)), "45");
+        assert_eq!(formula("ang1 - 2*25", Some(ANGLE_UNITS)), "ang1 - 45");
+        assert_eq!(formula("2*ang1 + 30deg", Some(ANGLE_UNITS)), "2*ang1 + 30");
+        assert_eq!(formula("50", None), "50", "no kind: only a number");
+        assert_eq!(formula("50 + 1cm", Some(LENGTH_UNITS)), "50 + 10");
+        // Mixed numbers: an angle here, a factor there.
+        assert_eq!(formula("9 1/2", Some(ANGLE_UNITS)), "8.55");
+        assert_eq!(formula("9 1/2 + 50g", Some(ANGLE_UNITS)), "8.55 + 45");
+        assert_eq!(formula("2 1/2*ang1", Some(ANGLE_UNITS)), "2.5*ang1");
+        assert_eq!(formula("-(ang1 + 50)", Some(ANGLE_UNITS)), "-(ang1 + 45)");
+        assert_eq!(formula("max(ang1, 50)", Some(ANGLE_UNITS)), "max(ang1, 45)");
+        assert_eq!(formula("pow(ang1, 2)", Some(ANGLE_UNITS)), "pow(ang1, 2)");
+    });
+}
+
+#[test]
+fn a_formula_refuses_units_of_the_wrong_kind() {
+    with_ctx(4, 2, 0, 1, d(), || {
+        assert_eq!(
+            formula_fails("gap + 30deg", Some(LENGTH_UNITS)),
+            EntryError::WrongKind {
+                expected: LENGTH,
+                found: Found::Angle
+            }
+        );
+        assert_eq!(
+            formula_fails("2m * 3m", Some(LENGTH_UNITS)),
+            EntryError::WrongKind {
+                expected: LENGTH,
+                found: Found::Area
+            }
+        );
+        assert_eq!(
+            formula_fails("2m", Some(ANGLE_UNITS)),
+            EntryError::UnknownUnit("m".into())
+        );
+        assert_eq!(
+            formula_fails("gap*2m + 30deg", None),
+            EntryError::UnitMismatch
+        );
+        assert_eq!(formula("2m * 3m", None), "2000 * 3000");
+        assert_eq!(
+            formula_fails("2q", None),
+            EntryError::UnknownUnit("q".into())
+        );
+    });
+    let refuse = EntryConventions {
+        unitless: UnitlessReading::Refuse,
+        ..d()
+    };
+    with_ctx(0, 2, 0, 1, refuse, || {
+        assert_eq!(formula_fails("2m", None), EntryError::UnitlessDrawing);
+    });
+}
+
+#[test]
+fn text_that_is_no_formula_comes_back_for_its_reader_to_refuse() {
+    with_ctx(4, 2, 0, 1, d(), || {
+        for text in ["", "1 +", "(1 + 2", "1 @ 2"] {
+            assert_eq!(formula(text, None), text);
+        }
+    });
 }

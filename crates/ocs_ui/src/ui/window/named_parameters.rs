@@ -541,6 +541,31 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_row_reads_units_and_an_untouched_row_keeps_its_value() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let saved = unit_context();
+        // An architectural inch drawing.
+        set_unit_context(UnitContext {
+            lunits: 4,
+            insunits: 1,
+            ..saved
+        });
+        let mut previous = ParameterTable::new();
+        previous.set("old", "9-1/2").unwrap();
+        let mut old = row("renamed", "9-1/2");
+        old.original_name = Some("old".to_string());
+        let rows = [old, row("typed", "9-1/2"), row("wide", "5'-9\" + renamed")];
+        let driven = vec![("old".to_string(), UnitTable::Length)];
+        let (results, kinds) = super::preview(&rows, &previous, driven);
+        set_unit_context(saved);
+        assert_eq!(results[0], Some(Ok(8.5)), "not typed again");
+        assert_eq!(results[1], Some(Ok(9.5)));
+        assert_eq!(results[2], Some(Ok(77.5)));
+        assert_eq!(kinds.get("renamed"), Some(&UnitTable::Length));
+        assert_eq!(kinds.get("typed"), None);
+    }
+
+    #[test]
     fn usage_lines_names_the_constraint_kind_and_its_entities() {
         use crate::scene::parametric_constraints::{
             ConstraintKind, ParametricRef, ParametricScope,

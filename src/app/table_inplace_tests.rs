@@ -1933,3 +1933,74 @@ fn table_wire_colors(wire: &crate::display::wire_model::WireModel) -> Vec<[f32; 
     colors.extend(wire.text_verts.iter().map(|v| v.color));
     colors
 }
+
+/// A table made shorter than its text, by the bottom arrow or by the Table
+/// height property, keeps every row high enough for its wrapped lines: the
+/// rows grow back instead of sliding under the texts of their neighbours.
+#[test]
+fn a_table_made_shorter_keeps_its_rows_as_high_as_their_text() {
+    let long = "word ".repeat(40);
+    let heights = |app: &OpenCADStudio, handle: Handle| -> Vec<f64> {
+        match app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .get_entity(handle)
+        {
+            Some(EntityType::Table(table)) => table.rows.iter().map(|row| row.height).collect(),
+            _ => panic!("table"),
+        }
+    };
+    let needed = {
+        let (app, handle) = fixture(&long);
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table")
+        };
+        let mut table = (**table).clone();
+        for row in &mut table.rows {
+            row.height = 1.0e-6;
+        }
+        crate::entities::table::settle_table(&mut table, document);
+        table.rows.iter().map(|row| row.height).collect::<Vec<_>>()
+    };
+    let fits = |found: &[f64], how: &str| {
+        for (row, (height, need)) in found.iter().zip(&needed).enumerate() {
+            assert!(
+                *height >= need - 1e-6,
+                "{how}: row {row} is {height} high, its text needs {need}"
+            );
+        }
+        assert!(
+            found.iter().sum::<f64>() < 30.0,
+            "{how}: the table got shorter"
+        );
+    };
+
+    let (mut app, handle) = fixture(&long);
+    let i = app.active_tab;
+    let dragged = app.perform_grip_drag(i, handle, 2, [0.0, -0.5, 0.0]);
+    assert!(dragged.is_ok(), "the drag was refused");
+    fits(&heights(&app, handle), "grip");
+    app.undo_active_tab();
+    assert_eq!(
+        heights(&app, handle),
+        [10.0; 3],
+        "one undo brings the rows back"
+    );
+
+    let (mut app, handle) = fixture(&long);
+    app.automation_op(&format!(
+        r#"{{"op":"select","handles":["{:X}"]}}"#,
+        handle.value()
+    ));
+    app.refresh_properties();
+    let _ = app.update(Message::Prop(crate::ui::properties::PropMsg::GeomInput {
+        field: "tbl_height",
+        value: "0.5".to_owned(),
+    }));
+    let _ = app.update(Message::Prop(crate::ui::properties::PropMsg::GeomCommit(
+        "tbl_height",
+    )));
+    fits(&heights(&app, handle), "property");
+}

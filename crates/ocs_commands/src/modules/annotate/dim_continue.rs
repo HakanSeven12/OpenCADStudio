@@ -920,3 +920,7 @@ fn push_local(points: &mut Vec<[f64; 3]>, plane: Plane, point: Vec2) {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMCONTINUE"]
 });
+
+#[cfg(test)]
+#[path = "dim_continue_ordinate_ucs_tests.rs"]
+mod dim_continue_ordinate_ucs_tests;

@@ -5941,9 +5941,9 @@ impl MultiPipeline {
         self.prune_shared_overlays();
     }
 
-    /// Let go of the overlay parts no slot draws any longer.
+    /// Forget the overlay parts no slot draws any longer.
     pub(in crate::scene) fn prune_shared_overlays(&mut self) {
-        self.shared_overlays.retain(|_, part| std::sync::Arc::strong_count(part) > 1);
+        self.shared_overlays.retain(|_, part| part.strong_count() > 0);
     }
 
     /// Release cold slots after 64 frames, or two frames under memory pressure.
@@ -6300,8 +6300,10 @@ pub struct MultiPipeline {
     /// Solid-mesh batches shared across slots, keyed by mesh-set identity.
     pub mesh_batch_cache: MeshBatchCache,
     /// Overlay parts several views draw alike, keyed by their content: a
-    /// sheet of viewports at one scale holds one copy of each.
-    pub(in crate::scene) shared_overlays: rustc_hash::FxHashMap<u64, std::sync::Arc<SharedOverlayGpu>>,
+    /// sheet of viewports at one scale holds one copy of each. Only the slots
+    /// drawing a part keep it: releasing them frees it at once, as it frees
+    /// a view's own overlay.
+    pub(in crate::scene) shared_overlays: rustc_hash::FxHashMap<u64, std::sync::Weak<SharedOverlayGpu>>,
     /// Shared resident batches, keyed by wire content identity.
     pub wire_buffer_cache: rustc_hash::FxHashMap<
         u64,

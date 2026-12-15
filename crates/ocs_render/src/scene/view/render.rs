@@ -2178,8 +2178,8 @@ retained_contributors={}",
                         let key = part.key
                             ^ vp.draw_depth_generation.rotate_left(17)
                             ^ if analytical { 0xA4A1_0000_0000 } else { 0 };
-                        let shared = match pipeline.shared_overlays.get(&key) {
-                            Some(shared) => Arc::clone(shared),
+                        let shared = match pipeline.shared_overlays.get(&key).and_then(std::sync::Weak::upgrade) {
+                            Some(shared) => shared,
                             None => {
                                 let shared = Arc::new(inner.upload_shared_overlay(
                                     device,
@@ -2188,7 +2188,7 @@ retained_contributors={}",
                                     &draw_depths,
                                     analytical,
                                 ));
-                                pipeline.shared_overlays.insert(key, Arc::clone(&shared));
+                                pipeline.shared_overlays.insert(key, Arc::downgrade(&shared));
                                 added = true;
                                 shared
                             }
@@ -2198,7 +2198,7 @@ retained_contributors={}",
                     inner.overlay_id = base.overlay_id;
                     if added {
                         // Parts no slot draws any longer (`prune_shared_overlays`).
-                        pipeline.shared_overlays.retain(|_, part| Arc::strong_count(part) > 1);
+                        pipeline.shared_overlays.retain(|_, part| part.strong_count() > 0);
                     }
                 }
                 None if inner.overlay_id != 0 => {

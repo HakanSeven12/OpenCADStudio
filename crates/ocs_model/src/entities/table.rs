@@ -338,7 +338,10 @@ pub fn shown_cell_text_height(
     cell: &document::entities::table::TableCell,
     row_height: Option<f64>,
 ) -> Option<f64> {
-    let content = cell.contents.first()?;
+    // An empty cell holds nothing yet: text typed into it takes the height
+    // the style chain gives, so that is the height it shows.
+    let blank = document::entities::table::CellContent::new();
+    let content = cell.contents.first().unwrap_or(&blank);
     let base = || cell_text_height(table, row, column, cell, content, row_height);
     match whole_text_inline_height_code(cell.text_value()) {
         Some((height, false)) => Some(height),
@@ -5977,6 +5980,17 @@ mod tests {
             text.aabb[2]
         );
         assert!(text.aabb[0] >= 0.0, "text starts at {}", text.aabb[0]);
+    }
+
+    /// An empty cell shows the height text typed into it will have: the
+    /// table style's, not a fixed one.
+    #[test]
+    fn an_empty_cell_shows_the_text_height_of_its_style() {
+        let table = Table::new(document::types::Vector3::ZERO, 3, 2);
+        let cell = table.cell(2, 1).unwrap();
+        assert!(cell.contents.is_empty(), "a new cell has no content");
+        let shown = panel_cell_text_height(&table, &table.rows[2], 1, cell, Some(4.572));
+        assert_eq!(shown, 4.572);
     }
 
     /// A row fitted to wrapped text holds every line: the last line ends

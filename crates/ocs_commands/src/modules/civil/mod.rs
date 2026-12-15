@@ -209,7 +209,8 @@ fn label_orientations() -> Vec<&'static str> {
 }
 
 const LABEL_STYLE_OPTIONS: &[Opt] = &[
-    Opt { label: "Text height", keyword: "H", key: "height", prompt: "Text height of the label's texts", kind: OptKind::Number },
+    Opt { label: "Name", keyword: "N", key: "name", prompt: "Name of the label style", kind: OptKind::Text },
+    Opt { label: "Text height", keyword: "H", key: "height", prompt: "Plotted text height of the label's texts (mm, or inches in imperial drawings)", kind: OptKind::Number },
     Opt { label: "Color", keyword: "C", key: "color", prompt: "Color number of the label's texts (1-255)", kind: OptKind::Number },
     Opt { label: "Orientation", keyword: "O", key: "orientation", prompt: "Orient the label to the object, the view or the world (? to list)", kind: OptKind::Choice(label_orientations) },
 ];
@@ -356,7 +357,7 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
         ],
         "CREATEPOINTLABELSTYLE" => vec![
             Step::Objects { prompt: "Select COGO points to give the label style or press Enter for none:", filter: CogoPoints, slot: 0 },
-            Step::Accept { prompt: "Press Enter to create the label style or [Text height/Color/Orientation]:", options: LABEL_STYLE_OPTIONS },
+            Step::Accept { prompt: "Press Enter to create the label style or [Name/Text height/Color/Orientation]:", options: LABEL_STYLE_OPTIONS },
         ],
         "-CREATESURFACE" => vec![
             Step::Objects { prompt: "Select COGO points or points to make the surface of:", filter: SurfacePoints, slot: 0 },

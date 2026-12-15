@@ -1599,6 +1599,14 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
         return parcel_sections(data, e.common.handle.value(), document);
     }
     let Some(point) = cogo_point_of(data, document) else { return other_properties(data, e.common.handle.value(), document) };
+    // The styles the point draws with: its group's, or its own.
+    let (point_style, label_style) = point_styles(&point, document);
+    let style_name = |h: u64| {
+        object_arch(document, h)
+            .filter(|_| h != 0)
+            .map(|o| o.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into()))
+            .unwrap_or_default()
+    };
     vec![crate::entities::object::PropSection {
         title: crate::t!("Class").into_owned(),
         props: vec![
@@ -1609,6 +1617,8 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
                 value: crate::entities::object::PropValue::PlainText(point.name.clone().unwrap_or_default()),
             },
             ro_prop(crate::t!("Description").as_ref(), "ext_civil_description", point.description.clone().unwrap_or_default()),
+            ro_prop(crate::t!("Point Style").as_ref(), "ext_civil_point_style", style_name(point_style)),
+            ro_prop(crate::t!("Point Label Style").as_ref(), "ext_civil_point_label_style", style_name(label_style)),
             ro_prop(crate::t!("Easting").as_ref(), "ext_civil_easting", format!("{:.4}", point.position.x)),
             ro_prop(crate::t!("Northing").as_ref(), "ext_civil_northing", format!("{:.4}", point.position.y)),
             ro_prop(

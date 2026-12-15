@@ -620,12 +620,22 @@ impl OpenCADStudio {
                     return Err(crate::t!("The text height must be positive and the color 1 to 255.").into_owned());
                 }
                 let orientation = req.text("orientation").and_then(|t| crate::modules::civil::LABEL_ORIENTATIONS.iter().position(|o| *o == t)).map(|o| o as i32);
+                // The height is given as plotted, as the style editor shows
+                // it: millimetres, or inches in an imperial drawing; the
+                // style keeps it in drawing units.
+                let units = self.tabs[i].scene.session.document.header.insertion_units;
+                let typed_mm = if matches!(units, 1 | 2 | 3 | 10 | 21) { 25.4 } else { 1.0 };
+                let height = match crate::entities::units::insunits_to_mm(units) {
+                    Some(unit_mm) if units != 0 => height.map(|h| h * typed_mm / unit_mm),
+                    _ => height,
+                };
+                let named = req.text("name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                // The first free "Point Label Style n".
+                // The name given, else the first free "Point Label Style n".
                 let mut k = 1;
                 let (style, h) = loop {
-                    let style = format!("Point Label Style {k}");
+                    let style = named.clone().unwrap_or_else(|| format!("Point Label Style {k}"));
                     let made = c3d::add_point_label_style(doc, &style, |s| {
                         if orientation.is_some() {
                             s.settings.orientation = orientation;
@@ -641,6 +651,9 @@ impl OpenCADStudio {
                     });
                     match made {
                         Ok(h) => break (style, h),
+                        Err(e) if named.is_some() && e.to_string().contains("exists") => {
+                            return Err(crate::tf!("A label style named {} already exists.", style).into_owned());
+                        }
                         Err(e) if k < 1000 && e.to_string().contains("exists") => k += 1,
                         Err(e) => return Err(refused(e)),
                     }

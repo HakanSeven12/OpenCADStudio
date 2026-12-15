@@ -4912,6 +4912,8 @@ impl PropertyEditable for Table {
                 self.horizontal_direction.x = radians.cos();
                 self.horizontal_direction.y = radians.sin();
                 self.horizontal_direction.z = 0.0;
+                // The picture block holds the table turned to its direction.
+                self.block_record_handle = None;
             }
             "tbl_rows" => {
                 let requested = number.round().max(1.0) as usize;
@@ -5173,6 +5175,7 @@ pub mod scaling;
 
 impl Transformable for Table {
     fn apply_transform(&mut self, t: &EntityTransform) {
+        let direction = self.horizontal_direction;
         scaling::prepare_unstyled(self, t);
         transform::apply_standard_entity_transform(self, t, |entity, p1, p2| {
             transform::reflect_xy_point(
@@ -5189,6 +5192,15 @@ impl Transformable for Table {
             entity.horizontal_direction.y = tip_y - entity.insertion_point.y;
         });
         scaling::finish(self, t);
+        // The picture block holds the table turned to its direction, so a
+        // turned table lets go of it and is drawn again from its cells; the
+        // picture is written anew along the new direction.
+        let turned = |a: &document::types::Vector3| a.y.atan2(a.x);
+        let tau = std::f64::consts::TAU;
+        let delta = (turned(&self.horizontal_direction) - turned(&direction)).rem_euclid(tau);
+        if delta.min(tau - delta) > 1e-9 {
+            self.block_record_handle = None;
+        }
     }
 }
 
@@ -5839,6 +5851,98 @@ mod tests {
             (picture.text.insertion_point.y.abs() - margin).abs() < 1e-9,
             "the text starts {} below the top, not {margin}",
             picture.text.insertion_point.y.abs()
+        );
+    }
+
+    /// A table turned a quarter (direction +Y) as files save it: its picture
+    /// block already holds the table turned, relative to the insertion point
+    /// (the top edge runs up from it, the cell text reads along +Y). The
+    /// picture is drawn there unturned, not turned a second time, and the
+    /// cell editor still finds the cell's drawn text in it. (#4453)
+    #[test]
+    fn a_turned_tables_picture_is_drawn_as_saved() {
+        use document::types::Vector3;
+        let mut document = document::Document::new();
+        let mut text = document::MText::new();
+        text.value = "A".into();
+        text.height = 0.5;
+        // Laid out along +X it would be at (3, -1); turned a quarter, (1, 3).
+        text.insertion_point = Vector3::new(1.0, 3.0, 0.0);
+        text.rotation = std::f64::consts::FRAC_PI_2;
+        let top = document::entities::Line::from_points(Vector3::ZERO, Vector3::new(0.0, 6.0, 0.0));
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "*T1",
+            Vector3::ZERO,
+            &[
+                document::EntityType::MText(Box::new(text)),
+                document::EntityType::Line(top),
+            ],
+        );
+        let record = document.block_records.get("*T1").expect("the picture block");
+        let (record_handle, text_handle) = (record.handle, record.entity_handles[0]);
+        let mut table = Table::new(Vector3::new(40.0, 0.0, 0.0), 1, 1);
+        table.horizontal_direction = Vector3::new(0.0, 1.0, 0.0);
+        table.columns[0].width = 6.0;
+        table.rows[0].height = 2.0;
+        table.set_cell_text(0, 0, "A");
+        table.block_name = "*T1".into();
+        table.block_record_handle = Some(record_handle);
+
+        let picture = crate::entities::block_ref::entity_render_block_uses(
+            &document,
+            &document::EntityType::Table(Box::new(table.clone())),
+            1.0,
+        )
+        .into_iter()
+        .find(|u| u.active && u.role == crate::entities::block_ref::BlockRole::TablePicture)
+        .expect("the table draws its picture");
+        let transform = crate::entities::block_ref::insert_transform(&document, &picture.insert);
+        let end = transform.apply(Vector3::new(0.0, 6.0, 0.0));
+        assert!(
+            (end.x - 40.0).abs() < 1e-9 && (end.y - 6.0).abs() < 1e-9,
+            "the top edge ends at (40, 6), up from the insertion point, not at ({}, {})",
+            end.x,
+            end.y
+        );
+        let cell = cell_picture(&document, &table, 0, 0).expect("the cell has a picture");
+        assert_eq!(cell.members, [text_handle], "the cell's drawn text is found");
+    }
+
+    /// The picture holds the table turned to its direction: turning the table
+    /// lets go of it (drawn again from the cells, and written anew along the
+    /// new direction), moving it keeps the picture.
+    #[test]
+    fn turning_a_table_lets_go_of_its_picture_and_moving_keeps_it() {
+        use document::types::Vector3;
+        let turned_or_moved = |transform: &EntityTransform| {
+            let mut table = Table::new(Vector3::ZERO, 1, 1);
+            table.block_name = "*T1".into();
+            table.block_record_handle = Some(document::Handle::new(0x40));
+            table.apply_transform(transform);
+            table.block_record_handle
+        };
+        assert!(
+            turned_or_moved(&EntityTransform::Translate(DVec3::new(5.0, 2.0, 0.0))).is_some(),
+            "a moved table keeps its picture"
+        );
+        assert!(
+            turned_or_moved(&EntityTransform::Rotate {
+                center: DVec3::ZERO,
+                axis: DVec3::Z,
+                angle_rad: std::f64::consts::FRAC_PI_2,
+            })
+            .is_none(),
+            "a turned table lets go of its picture"
+        );
+        assert!(
+            turned_or_moved(&EntityTransform::Rotate {
+                center: DVec3::ZERO,
+                axis: DVec3::Z,
+                angle_rad: std::f64::consts::TAU,
+            })
+            .is_some(),
+            "a full turn leaves it as it was"
         );
     }
 

@@ -1485,12 +1485,16 @@ fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Docu
         _ => ("", ""),
     };
     let (area, perimeter) = parcel_measures(data, document).unwrap_or_default();
+    // The drawing's area and distance precisions (measured: 4 and 1 show
+    // 40000.0000sq.m and 800.0m).
+    let precision = document::classes::civil::ambient_precision(document);
+    let (area_places, length_places) = (precision.area.map_or(2, |p| p as usize), precision.distance.map_or(3, |p| p as usize));
     let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|e| e.0)).unwrap_or_default();
     let text = |label: &str, field: &'static str, value: String| row(label, field, PropValue::PlainText(value));
     let mut data_rows = vec![
         ro_prop(crate::t!("Parcel Site Name").as_ref(), "ext_civil_parcel_site", site.unwrap_or_default()),
-        ro_prop(crate::t!("Parcel Area").as_ref(), "ext_civil_parcel_area", format!("{area:.2}{area_unit}")),
-        ro_prop(crate::t!("Parcel Perimeter").as_ref(), "ext_civil_parcel_perimeter", format!("{perimeter:.3}{length_unit}")),
+        ro_prop(crate::t!("Parcel Area").as_ref(), "ext_civil_parcel_area", format!("{area:.area_places$}{area_unit}")),
+        ro_prop(crate::t!("Parcel Perimeter").as_ref(), "ext_civil_parcel_perimeter", format!("{perimeter:.length_places$}{length_unit}")),
         text("Parcel Number", PARCEL_NUMBER_FIELD, number.to_string()),
     ];
     // Measured: a parcel without an address or tax ID shows neither row.

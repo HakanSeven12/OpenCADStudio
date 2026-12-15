@@ -1527,6 +1527,8 @@ pub fn wrap_paragraph(
     let ink = |atom: &LayoutAtom| {
         atom_width(atom, entity_h, base_wf, base_font)
             - trailing_letter_gap(atom, entity_h, base_wf, base_font)
+            - side_bearing(atom, entity_h, base_wf, base_font, false)
+            - side_bearing(atom, entity_h, base_wf, base_font, true)
     };
     let full_w = line_max_w(1);
     let atoms: Vec<LayoutAtom> = atoms
@@ -1582,8 +1584,15 @@ pub fn wrap_paragraph(
                     .iter()
                     .any(|a| !matches!(a.kind, AtomKind::Space));
                 // A word fits when its ink does: the letter spacing after its
-                // last glyph may run past the edge.
-                let ink_w = w - trailing_letter_gap(&atom, entity_h, base_wf, base_font);
+                // last glyph may run past the edge, and so may the bearings a
+                // TrueType line drops at its ends (the line is laid out on its
+                // ink, see `side_bearing`).
+                let ink_w = w
+                    - trailing_letter_gap(&atom, entity_h, base_wf, base_font)
+                    - side_bearing(&atom, entity_h, base_wf, base_font, true)
+                    - cur.first().map_or(0.0, |first| {
+                        side_bearing(first, entity_h, base_wf, base_font, false)
+                    });
                 if has_content && cur_w + ink_w > max_w && !after_align_tab {
                     let word = cur.split_off(word_start);
                     while matches!(cur.last().map(|a| &a.kind), Some(AtomKind::Space)) {
@@ -4144,6 +4153,56 @@ mod v_anchor_tests {
         }
         // A width that holds the line keeps it whole, as before.
         assert_eq!(lines(40.0, 1000.0), 1);
+    }
+
+    /// A TrueType line wraps on its ink, the width it is laid out with: a
+    /// box as wide as the line's ink holds it, though the pen runs past that
+    /// by the first glyph's left bearing and the last glyph's right one.
+    #[test]
+    fn a_truetype_line_as_wide_as_its_ink_stays_on_one_line() {
+        use crate::entities::text_support::{
+            layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+        };
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/fonts/latin.ttf"
+        ))
+        .expect("bundled web font");
+        let (family, _) = crate::text::sysfont::register_font_file("WrapOnInk-Test.ttf", &bytes)
+            .expect("a face");
+        let style = ResolvedTextStyle {
+            font_name: family,
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+            is_backward: false,
+            is_upside_down: false,
+            is_vertical: false,
+        };
+        let layout = |rect_w: f32| {
+            layout_mtext(&MTextRenderOpts {
+                layer_color: None,
+                columns: Default::default(),
+                value: "LINE 2",
+                insertion: [0.0, 0.0, 0.0],
+                height: 10.0,
+                rect_w,
+                rotation: 0.0,
+                style: &style,
+                attach_h_anchor: 0.0,
+                v_anchor: MTextVAnchor::Top,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: false,
+                break_long_words: false,
+            })
+        };
+        let free = layout(0.0);
+        assert_eq!(free.line_count, 1);
+        let ink = free.line_widths[0];
+        assert_eq!(layout(ink * 1.0001).line_count, 1, "a box as wide as the ink {ink}");
+        assert_eq!(layout(ink * 0.98).line_count, 2, "a box narrower than the ink {ink}");
     }
 
     /// A word split into runs by a format change wraps as one word: the

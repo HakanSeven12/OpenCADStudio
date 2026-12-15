@@ -1444,6 +1444,17 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_close
 ));
 
+/// CLOSEALL closes every open drawing, asking about each unsaved one
+/// as the tab bar's Close All does (#4970).
+fn start_closeall(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(Task::done(Message::DocTab(crate::ui::messages::DocTabMsg::CloseAll)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CLOSEALL"],
+    start_closeall
+));
+
 /// With FILEDIA 0 or in a script, each unsaved drawing is asked
 /// about on the command line, so a script can end the program.
 fn start_exit(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {

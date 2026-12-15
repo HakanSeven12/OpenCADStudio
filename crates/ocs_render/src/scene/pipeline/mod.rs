@@ -1773,6 +1773,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             handle_val: u64,
             tint: [f32; 4],
             wires: &'a [WireModel],
+            depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
             out: &mut Vec<text_gpu::TextVertex>,
             blocks: &mut Vec<&'a WireModel>,
         ) {
@@ -1783,9 +1784,13 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                             blocks.push(w);
                             continue;
                         }
+                        // The text's own draw-order depth, or the copy fails
+                        // the depth test against the text it highlights.
+                        let depth = wire_gpu::wire_draw_depth(w, depth_map);
                         for v in &w.text_verts {
                             out.push(text_gpu::TextVertex {
                                 color: [tint[0], tint[1], tint[2], v.color[3]],
+                                draw_depth: v.draw_depth + depth,
                                 ..*v
                             });
                         }
@@ -1804,7 +1809,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 .map(|chunk| {
                     let (mut verts, mut blocks) = (Vec::new(), Vec::new());
                     for &handle in chunk {
-                        push(index, handle, tint, wires, &mut verts, &mut blocks);
+                        push(index, handle, tint, wires, depth_map, &mut verts, &mut blocks);
                     }
                     (verts, blocks)
                 })
@@ -1821,6 +1826,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 h.value(),
                 WireModel::hover(),
                 wires,
+                depth_map,
                 &mut out,
                 &mut hover_blocks,
             );
@@ -1832,9 +1838,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 WireModel::hover()
             };
             if !wire.selected || selected_tint.is_some() {
+                let depth = wire_gpu::wire_draw_depth(wire, depth_map);
                 for vertex in &wire.text_verts {
                     out.push(text_gpu::TextVertex {
                         color: [tint[0], tint[1], tint[2], vertex.color[3]],
+                        draw_depth: vertex.draw_depth + depth,
                         ..*vertex
                     });
                 }

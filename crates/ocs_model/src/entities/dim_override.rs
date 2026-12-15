@@ -507,8 +507,52 @@ const NAMED_VARS: &[(&str, i16, VarKind)] = named_vars! {
     Text: DIMPOST, DIMAPOST, DIMALTMZS, DIMMZS;
 };
 
-/// How DIMOVERRIDE shows a variable's current value (`<2.5000>`): reals to
-/// four places, colours by name for ByBlock and ByLayer.
+/// The number that `style` holds for the real variable stored under `code`.
+/// `None` for a variable that is not a real number.
+pub fn style_real(style: &document::tables::DimStyle, code: i16) -> Option<f64> {
+    Some(match code {
+        DIMSCALE => style.dimscale,
+        DIMASZ => style.dimasz,
+        DIMEXO => style.dimexo,
+        DIMDLI => style.dimdli,
+        DIMEXE => style.dimexe,
+        DIMRND => style.dimrnd,
+        DIMDLE => style.dimdle,
+        DIMTP => style.dimtp,
+        DIMTM => style.dimtm,
+        DIMFXL => style.dimfxl,
+        DIMJOGANG => style.dimjogang,
+        DIMTXT => style.dimtxt,
+        DIMCEN => style.dimcen,
+        DIMTSZ => style.dimtsz,
+        DIMALTF => style.dimaltf,
+        DIMLFAC => style.dimlfac,
+        DIMTVP => style.dimtvp,
+        DIMTFAC => style.dimtfac,
+        DIMGAP => style.dimgap,
+        DIMALTRND => style.dimaltrnd,
+        DIMALTMZF => style.dimaltmzf,
+        DIMMZF => style.dimmzf,
+        _ => return None,
+    })
+}
+
+/// How a prompt shows `value` of the real variable stored under `code`: a
+/// size as a length in the drawing's units (`<1'-6">`), a factor with every
+/// place of LUPREC (`<1.0000>`). The text is rounded, so it never goes back
+/// in as the value: see [`style_real`].
+pub fn real_text(code: i16, value: f64) -> String {
+    use super::entry::LENGTH;
+    let size = variable_for_code(code).is_some_and(|(name, _)| real_var_kind(name) == Some(LENGTH));
+    if size {
+        super::prompt_values::length(value)
+    } else {
+        super::prompt_values::decimal(value)
+    }
+}
+
+/// How SETVAR and DIMOVERRIDE show a variable's current value: reals as
+/// [`real_text`] does, colours by name for ByBlock and ByLayer.
 pub fn style_value_text(style: &document::tables::DimStyle, code: i16) -> Option<String> {
     fn color_name(index: i16) -> String {
         match index {
@@ -517,29 +561,10 @@ pub fn style_value_text(style: &document::tables::DimStyle, code: i16) -> Option
             other => other.to_string(),
         }
     }
+    if let Some(value) = style_real(style, code) {
+        return Some(real_text(code, value));
+    }
     Some(match code {
-        DIMSCALE => format!("{:.4}", style.dimscale),
-        DIMASZ => format!("{:.4}", style.dimasz),
-        DIMEXO => format!("{:.4}", style.dimexo),
-        DIMDLI => format!("{:.4}", style.dimdli),
-        DIMEXE => format!("{:.4}", style.dimexe),
-        DIMRND => format!("{:.4}", style.dimrnd),
-        DIMDLE => format!("{:.4}", style.dimdle),
-        DIMTP => format!("{:.4}", style.dimtp),
-        DIMTM => format!("{:.4}", style.dimtm),
-        DIMFXL => format!("{:.4}", style.dimfxl),
-        DIMJOGANG => format!("{:.4}", style.dimjogang),
-        DIMTXT => format!("{:.4}", style.dimtxt),
-        DIMCEN => format!("{:.4}", style.dimcen),
-        DIMTSZ => format!("{:.4}", style.dimtsz),
-        DIMALTF => format!("{:.4}", style.dimaltf),
-        DIMLFAC => format!("{:.4}", style.dimlfac),
-        DIMTVP => format!("{:.4}", style.dimtvp),
-        DIMTFAC => format!("{:.4}", style.dimtfac),
-        DIMGAP => format!("{:.4}", style.dimgap),
-        DIMALTRND => format!("{:.4}", style.dimaltrnd),
-        DIMALTMZF => format!("{:.4}", style.dimaltmzf),
-        DIMMZF => format!("{:.4}", style.dimmzf),
         DIMTOL => i16::from(style.dimtol).to_string(),
         DIMLIM => i16::from(style.dimlim).to_string(),
         DIMTIH => i16::from(style.dimtih).to_string(),

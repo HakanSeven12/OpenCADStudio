@@ -2854,7 +2854,7 @@ fn start_dimoverridelist(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     let format_value = |code: i16, value: &document::xdata::XDataValue| {
         use document::xdata::XDataValue as V;
         match value {
-            V::Real(v) => format!("{v:.4}"),
+            V::Real(v) => dov::real_text(code, *v),
             V::Integer16(v) => v.to_string(),
             V::Integer32(v) => v.to_string(),
             V::String(s) => s.clone(),

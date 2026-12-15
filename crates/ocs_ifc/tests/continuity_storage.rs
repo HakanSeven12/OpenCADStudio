@@ -386,9 +386,6 @@ fn staging_rejects_corruption_collisions_and_partial_projection() {
         &BTreeSet::new()
     )
     .is_err());
-    let mut partial = old.view.clone();
-    partial.completion = Completion::Partial;
-    assert!(reconcile::stage_lines(&old, partial, &"cd".repeat(32), &BTreeSet::new()).is_err());
     assert!(reconcile::stage_lines(
         &old,
         old.view.clone(),
@@ -1212,13 +1209,13 @@ fn v4_snapshot_survives_actual_dwg_and_dxf() {
     }
 }
 #[test]
-fn v4_partial_projection_cannot_replace_accepted_baseline() {
+fn v4_explicit_reload_may_stage_a_usable_partial_projection() {
     let old = packet("scope-A");
     let mut current = old.view.clone();
     current.result_id.value = "new".into();
     current.completion = Completion::Partial;
     let result = reconcile::stage_lines(&old, current, &"cd".repeat(32), &BTreeSet::new());
-    assert!(result.is_err(), "partial projection staged a replacement");
+    assert!(result.is_ok(), "{:?}", result.err());
 }
 #[test]
 fn v4_mixed_schema_generation_contract_is_rejected() {

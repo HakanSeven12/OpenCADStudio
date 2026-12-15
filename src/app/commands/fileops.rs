@@ -527,6 +527,27 @@ fn saveas_flow(format: String, path: String) -> crate::command::PromptFlow {
     })
 }
 
+/// DXFOUT on the command line: the file name, then the DXF's own prompts
+/// (no file format: it is DXF).
+fn dxfout_flow(path: String) -> crate::command::PromptFlow {
+    use crate::command::{PromptAnswers, PromptStep};
+    Box::new(move |answers| {
+        let mut q = PromptAnswers::new(answers);
+        let run = |q: &mut PromptAnswers| -> Result<PromptStep, PromptStep> {
+            let path = q.text(
+                crate::t!("SAVEAS  Save drawing as <%{name}>:", name = path).into_owned(),
+                Some(path.clone()),
+            )?;
+            let options = dxf_options(q, true)?;
+            Ok(PromptStep::Run(format!(
+                "SAVEAS {}",
+                serde_json::json!(["DXF", path, options])
+            )))
+        };
+        run(&mut q).unwrap_or_else(|step| step)
+    })
+}
+
 /// A DXF save's own prompts: the decimal places of its real values, or
 /// first binary output, the DXF version and whether the preview image is
 /// kept. A number or Binary ends them, and so does Objects (offered when
@@ -982,10 +1003,7 @@ fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
             .as_ref()
             .map(|path| path.with_extension("dxf").to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.dxf", app.tabs[i].tab_title));
-        let c = crate::command::ScriptPromptCommand::new(
-            "SAVEAS",
-            saveas_flow("DXF".to_string(), path),
-        );
+        let c = crate::command::ScriptPromptCommand::new("SAVEAS", dxfout_flow(path));
         app.command_line.push_info(&c.prompt());
         app.command_line.set_step_options(c.options());
         app.tabs[i].active_cmd = Some(Box::new(c));

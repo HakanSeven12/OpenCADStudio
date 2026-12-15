@@ -52,18 +52,59 @@ pub const COMMANDS: &[&str] = &[
     "MESHOPTIONS",
 ];
 
+/// What the value of a setting is: how it is typed and shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VarClass {
+    /// A whole number: a count, a level or a mode.
+    Count,
+    /// A length in the drawing's unit.
+    Length,
+    /// An angle in degrees, whatever the drawing's angle unit.
+    Degrees,
+}
+
 /// A setting of the mesh commands, typed like a system variable.
 pub struct Var {
     pub name: &'static str,
     pub default: f64,
     pub min: f64,
     pub max: f64,
-    /// Whole numbers only.
-    pub integer: bool,
+    pub class: VarClass,
+}
+
+impl Var {
+    /// `value` as a prompt shows it: a length in the drawing's units, an
+    /// angle as the plain number of degrees that can be typed back.
+    pub fn text(&self, value: f64) -> String {
+        match self.class {
+            VarClass::Count => value.to_string(),
+            VarClass::Length => crate::entities::prompt_values::length(value),
+            VarClass::Degrees => crate::entities::prompt_values::decimal(value),
+        }
+    }
+
+    /// A typed value: arithmetic works in each, a length takes unit names
+    /// (`2cm`) and an angle converts from a named angle unit (`50g`).
+    pub fn read(&self, text: &str) -> Option<f64> {
+        use crate::entities::common::{parse_typed_degrees, parse_typed_length};
+        use crate::entities::entry::{parse_entry, EntryKind};
+        match self.class {
+            VarClass::Count => parse_entry(text, EntryKind::Scalar).ok(),
+            VarClass::Length => parse_typed_length(text),
+            VarClass::Degrees => parse_typed_degrees(text),
+        }
+        .filter(|value| value.is_finite())
+    }
 }
 
 const fn int(name: &'static str, default: i32, min: i32, max: i32) -> Var {
-    Var { name, default: default as f64, min: min as f64, max: max as f64, integer: true }
+    Var {
+        name,
+        default: default as f64,
+        min: min as f64,
+        max: max as f64,
+        class: VarClass::Count,
+    }
 }
 
 /// The settings, by name.
@@ -88,8 +129,20 @@ pub const VARS: &[Var] = &[
     int("DIVMESHWEDGELENGTH", 4, 1, 64),
     int("DIVMESHWEDGESLOPE", 3, 1, 64),
     int("DIVMESHWEDGEWIDTH", 3, 1, 64),
-    Var { name: "FACETERDEVNORMAL", default: 40.0, min: 0.0, max: 91.0, integer: false },
-    Var { name: "FACETERDEVSURFACE", default: 0.001, min: 0.0, max: f64::MAX, integer: false },
+    Var {
+        name: "FACETERDEVNORMAL",
+        default: 40.0,
+        min: 0.0,
+        max: 91.0,
+        class: VarClass::Degrees,
+    },
+    Var {
+        name: "FACETERDEVSURFACE",
+        default: 0.001,
+        min: 0.0,
+        max: f64::MAX,
+        class: VarClass::Length,
+    },
     int("FACETERMESHTYPE", 0, 0, 2),
     int("FACETERSMOOTHLEV", 1, 0, 4),
     int("SMOOTHMESHCONVERT", 0, 0, 3),
@@ -102,6 +155,11 @@ fn values() -> &'static Mutex<HashMap<&'static str, f64>> {
     VALUES.get_or_init(|| Mutex::new(VARS.iter().map(|v| (v.name, v.default)).collect()))
 }
 
+/// The entry of [`VARS`] called `name`.
+pub fn setting(name: &str) -> Option<&'static Var> {
+    VARS.iter().find(|v| v.name == name)
+}
+
 /// The setting `name` (as listed in [`VARS`]).
 pub fn var(name: &str) -> f64 {
     values().lock().unwrap_or_else(|e| e.into_inner()).get(name).copied().unwrap_or(0.0)
@@ -109,9 +167,10 @@ pub fn var(name: &str) -> f64 {
 
 /// Sets `name` to `value`; `Err` names the range it must be in.
 pub fn set_var(name: &str, value: f64) -> Result<(), String> {
-    let v = VARS.iter().find(|v| v.name == name).ok_or_else(|| format!("{name}?"))?;
-    if !value.is_finite() || value < v.min || value > v.max || (v.integer && value.fract() != 0.0) {
-        return Err(if v.integer {
+    let v = setting(name).ok_or_else(|| format!("{name}?"))?;
+    let whole = v.class == VarClass::Count;
+    if !value.is_finite() || value < v.min || value > v.max || (whole && value.fract() != 0.0) {
+        return Err(if whole {
             crate::tf!("Requires an integer between {min} and {max}.", min = v.min, max = v.max).into_owned()
         } else {
             crate::tf!("Requires a value between {min} and {max}.", min = v.min, max = v.max).into_owned()

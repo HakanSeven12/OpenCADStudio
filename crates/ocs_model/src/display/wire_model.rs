@@ -1259,6 +1259,10 @@ pub struct WireStyle {
     /// Block-local composed draw-order offset in (-1, 1) for a wire that must
     /// order against its *siblings inside the block*.
     pub depth_override: Option<f32>,
+    /// A block member's complex linetype walked at the annotation scale and
+    /// viewport scale it was expanded for. The rest of the reference holds
+    /// still at another scale; only these wires are drawn again.
+    pub follows_scale: bool,
 }
 
 impl WireStyle {
@@ -1269,6 +1273,7 @@ impl WireStyle {
             && self.pattern_length == 0.0
             && self.pattern == [0.0; 8]
             && self.depth_override.is_none()
+            && !self.follows_scale
     }
 
     pub fn into_optional(self) -> Option<std::sync::Arc<Self>> {
@@ -1381,6 +1386,12 @@ impl WireModel {
         }
         self.style_mut().effective_layer = layer;
         self.compact_style();
+    }
+
+    /// See [`WireStyle::follows_scale`].
+    #[inline]
+    pub fn follows_scale(&self) -> bool {
+        self.style.as_deref().is_some_and(|s| s.follows_scale)
     }
 
     #[inline]

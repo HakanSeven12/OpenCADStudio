@@ -8074,12 +8074,17 @@ impl Scene {
         } else {
             (base, false)
         };
+        // A reference reached only through members whose complex linetype is
+        // walked stays in the base without those walks: each view draws them
+        // at its own scale, from its overlay, and not the whole reference.
+        let (base, walks_cut) = self.base_without_walks(base, gen, face_split);
         // Split, the arena's set is a copy: its index is rebuilt, not patched.
         let patch = self
             .model_wire_patch_for(gen)
-            .map(|(previous, patch)| match face_split {
-                true => (previous, patch.for_derived_set()),
-                false => (previous, patch),
+            .map(|(previous, patch)| match (face_split, walks_cut) {
+                (_, true) => (previous, patch.for_base_without_walks()),
+                (true, false) => (previous, patch.for_derived_set()),
+                (false, false) => (previous, patch),
             });
         let depth = self.draw_depth_side_generation(false);
         let hidden_sig = frozen_view.as_ref().map_or(0, |(_, _, sig)| *sig);
@@ -8095,10 +8100,11 @@ impl Scene {
                         all_wires
                             .iter()
                             .filter(|wire| {
-                                Scene::handle_from_wire_name(&wire.name).is_some_and(|handle| {
-                                    reached.contains(&handle)
-                                        || changed.as_ref().is_some_and(|changed| changed.contains(&handle))
-                                })
+                                wire.follows_scale()
+                                    || Scene::handle_from_wire_name(&wire.name).is_some_and(|handle| {
+                                        reached.contains(&handle)
+                                            || changed.as_ref().is_some_and(|changed| changed.contains(&handle))
+                                    })
                             })
                             .cloned()
                             .collect(),
@@ -8125,6 +8131,34 @@ impl Scene {
             hidden: frozen_view.map(|(hidden, _, _)| hidden),
             hidden_sig,
         })
+    }
+}
+
+impl Scene {
+    /// `base` without the wires walked along complex linetypes
+    /// ([`WireModel::follows_scale`]), kept for its content `gen`, and whether
+    /// anything was cut. A base that walks nothing is returned as it is.
+    fn base_without_walks(
+        &self,
+        base: Arc<Vec<WireModel>>,
+        gen: u64,
+        face_split: bool,
+    ) -> (Arc<Vec<WireModel>>, bool) {
+        let mut cache = self.caches.base_walk_cut.borrow_mut();
+        let cut = match cache.as_ref() {
+            Some((of, split, cut)) if *of == gen && *split == face_split => cut.clone(),
+            _ => {
+                let cut = base.iter().any(WireModel::follows_scale).then(|| {
+                    Arc::new(base.iter().filter(|wire| !wire.follows_scale()).cloned().collect::<Vec<_>>())
+                });
+                *cache = Some((gen, face_split, cut.clone()));
+                cut
+            }
+        };
+        match cut {
+            Some(cut) => (cut, true),
+            None => (base, false),
+        }
     }
 }
 

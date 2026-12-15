@@ -1186,6 +1186,14 @@ struct SceneDependencyIndex {
     /// scale re-tessellating every hatch and every reference holding one
     /// was most of a 1.5 s MVIEW on a hatch-heavy sheet.
     annotation_wires: DependencyTargets,
+    /// The part of `annotation_wires` whose every wire follows the scale.
+    /// Left out: a reference reached only through members whose complex
+    /// linetype is walked at expand time. Those walks are wires of their own
+    /// ([`WireStyle::follows_scale`]), and the rest of the reference holds
+    /// still at every scale.
+    ///
+    /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
+    annotation_whole_wires: DependencyTargets,
     signatures: HashMap<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
@@ -1854,6 +1862,38 @@ impl WireGpuPatch {
             new_handles_are_suffix: self.new_handles_are_suffix,
             face_pass_changed: self.face_pass_changed,
             text_pass_changed: self.text_pass_changed,
+            rebuild_handle_index: true,
+        })
+    }
+
+    /// This patch for the shared base cut of its walked complex linetypes
+    /// ([`WireModel::follows_scale`]): each view draws those from its overlay,
+    /// so a changed reference must not bring them back into the base.
+    pub fn for_base_without_walks(self: Arc<Self>) -> Arc<Self> {
+        let derived = self.for_derived_set();
+        if !derived.runs.values().any(|run| run.iter().any(WireModel::follows_scale)) {
+            return derived;
+        }
+        let runs = derived
+            .runs
+            .iter()
+            .map(|(handle, run)| {
+                let run = if run.iter().any(WireModel::follows_scale) {
+                    Arc::new(run.iter().filter(|wire| !wire.follows_scale()).cloned().collect())
+                } else {
+                    Arc::clone(run)
+                };
+                (*handle, run)
+            })
+            .collect();
+        Arc::new(WireGpuPatch {
+            preserve_hidden: derived.preserve_hidden,
+            changes: Arc::clone(&derived.changes),
+            runs: Arc::new(runs),
+            index_edits: Arc::clone(&derived.index_edits),
+            new_handles_are_suffix: derived.new_handles_are_suffix,
+            face_pass_changed: derived.face_pass_changed,
+            text_pass_changed: derived.text_pass_changed,
             rebuild_handle_index: true,
         })
     }
@@ -4602,6 +4642,10 @@ pub struct RenderCaches {
     /// this cache would silently force a full rebuild on every edit (#358).
     #[allow(clippy::type_complexity)]
     split_cache: RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>>,
+    /// The shared base without its walked complex linetypes, which each view
+    /// draws at its own scale: `(base content, faces split off, the cut set)`,
+    /// the set `None` when the base walks none.
+    base_walk_cut: RefCell<Option<(u64, bool, Option<Arc<Vec<WireModel>>>)>>,
     /// Each view's overlay over the shared base (`ViewArenaBase`), by
     /// overlay id: the same Arc frame to frame, so it uploads once.
     pub(in crate::scene) overlay_cache: RefCell<HashMap<u64, Arc<Vec<WireModel>>>>,
@@ -4733,6 +4777,7 @@ impl RenderCaches {
             block_defn_cache: RefCell::new(HashMap::default()),
             entity_index_cache: RefCell::new(None),
             split_cache: RefCell::new(HashMap::default()),
+            base_walk_cut: RefCell::new(None),
             overlay_cache: RefCell::new(HashMap::default()),
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
@@ -15240,16 +15285,25 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     _ => false,
                 };
             let hatch = matches!(entity, EntityType::Hatch(_));
-            let wires_follow_scale = complex_linetype
-                || complex_mline
-                || (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
+            let annotative = (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
                 || matches!(entity, EntityType::Insert(insert)
                     if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
+            let wires_follow_scale = complex_linetype || complex_mline || annotative;
             if wires_follow_scale || hatch {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);
             }
             if wires_follow_scale {
                 render_handles.extend_into(&mut index.annotation_wires, common.handle);
+                // A block member whose complex linetype is walked when its
+                // reference is expanded reaches only the walked wires.
+                let walked_only = complex_linetype
+                    && !complex_mline
+                    && !annotative
+                    && matches!(render_handles, RenderHandles::Block(_))
+                    && cache::block_cache::linetype_follows_path(entity);
+                if !walked_only {
+                    render_handles.extend_into(&mut index.annotation_whole_wires, common.handle);
+                }
             }
             // The raw-name probe avoids a normalized-name allocation per
             // entity; a miss still inserts under the normalized key, so

@@ -654,7 +654,10 @@ impl Scene {
             .base_reached
             .borrow()
             .as_ref()
-            .is_some_and(|(_, _, reached)| !reached.is_empty());
+            .is_some_and(|(index, _, reached)| {
+                !reached.is_empty()
+                    || index.upgrade().is_some_and(|index| index.annotation_wires.render_count() > 0)
+            });
         let protected = shown + 1 + usize::from(base_in_use);
         // A single active Model set is kept regardless of its estimate.
         // Skip the drawing-wide mesh, hatch and raster accounting on edits
@@ -754,10 +757,12 @@ impl Scene {
                             faded.extend(roots.iter().copied());
                         }
                     }
-                    let mut reached: HashSet<Handle> = index.annotation_wires.renders().collect();
+                    // A reference reached only through walked complex
+                    // linetypes stays: each view draws those walks again.
+                    let mut reached: HashSet<Handle> = index.annotation_whole_wires.renders().collect();
                     reached.extend(faded.iter().copied());
-                    let mut signature = index.annotation_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
-                    for handle in index.annotation_wires.renders() {
+                    let mut signature = index.annotation_whole_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
+                    for handle in index.annotation_whole_wires.renders() {
                         signature ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
                     }
                     self.tessellation.base_family_sig.set(signature);
@@ -773,7 +778,10 @@ impl Scene {
                 }
             }
         };
-        if reached.is_empty() {
+        // Walked complex linetypes are left out of what the base draws as
+        // well (`view_arena_base`): a drawing reaching nothing else still
+        // shares one base among its views.
+        if reached.is_empty() && index.annotation_wires.render_count() == 0 {
             return None;
         }
         let previous = self.tessellation.base_exclude.replace(Some(Arc::clone(&reached)));

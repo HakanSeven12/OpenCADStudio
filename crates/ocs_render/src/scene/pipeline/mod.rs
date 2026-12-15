@@ -5839,6 +5839,38 @@ impl MultiPipeline {
         released
     }
 
+    /// Give back everything a headless capture uploaded: every slot's render
+    /// targets and uploads, the caches the slots share and this thread's
+    /// raster tiles.
+    ///
+    /// The GUI frees a slot when its scene closes or after it sits idle for a
+    /// number of frames. A headless capture has neither: its viewports belong
+    /// to a scene that stays open, and no later frame ages them, so each
+    /// layout captured kept its slots, sized to the capture, and its raster
+    /// tiles until the device ran out of memory. Each capture is drawn
+    /// whole from the scene, so there is nothing to keep between two.
+    /// Returns the number of slots that held something.
+    pub fn release_after_capture(&mut self, device: &wgpu::Device) -> usize {
+        let mut released = 0;
+        for inner in &mut self.inners {
+            if inner.slot_id != u64::MAX
+                || inner.alloc_size != Size::new(0, 0)
+                || inner.shadow_full.is_some()
+            {
+                released += 1;
+            }
+            inner.release_heavy_resources(device);
+            inner.slot_id = u64::MAX;
+            inner.slot_owner = std::sync::Weak::new();
+        }
+        self.slot_by_instance.clear();
+        self.wire_buffer_cache.clear();
+        self.mesh_batch_cache.clear();
+        self.block_geometry.clear();
+        image_gpu::release_tile_cache();
+        released
+    }
+
     fn prune_shared_resources(&mut self) {
         self.wire_buffer_cache.retain(|_, entry| {
             std::sync::Arc::strong_count(&entry.0) > 1

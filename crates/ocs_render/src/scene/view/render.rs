@@ -629,6 +629,7 @@ impl Primitive {
         if recovering {
             pipeline.wire_buffer_cache.clear();
             pipeline.shared_overlays.clear();
+            pipeline.text_atlas = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
             pipeline.gpu_error_epoch = errors_at_entry;
@@ -674,6 +675,7 @@ impl Primitive {
                 }
             };
             memory_stage("before-viewport");
+            pipeline.share_text_atlas(device, queue, slots[i]);
             let _viewport_timer = ViewportTimer(crate::perf::enabled().then(iced::time::Instant::now), i);
             // What the wire arena draws: the shared scale-free base when the
             // view has one (and the slot holds storage arenas), else the

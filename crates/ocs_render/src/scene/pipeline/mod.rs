@@ -5872,6 +5872,7 @@ impl MultiPipeline {
     pub(in crate::scene) fn forget_after_draw_panic(&mut self) {
         self.wire_buffer_cache.clear();
         self.shared_overlays.clear();
+        self.text_atlas = None;
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
         for inner in &mut self.inners {
@@ -5939,6 +5940,40 @@ impl MultiPipeline {
             .retain(|_, entry| std::sync::Arc::strong_count(&entry.1) > 1);
         self.block_geometry.clear();
         self.prune_shared_overlays();
+    }
+
+    /// Hand `slot` the glyph atlas the other slots draw with.
+    ///
+    /// The atlas is the process's one CPU atlas, so every slot uploaded the
+    /// same texture: a sheet of thirty viewports held thirty copies, about
+    /// 450 MB of video memory. The first slot to need a newer revision
+    /// brings the copy up to date, and the rest take it.
+    pub(in crate::scene) fn share_text_atlas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, slot: usize) {
+        let Ok(revision) = crate::text::sdf_atlas::text_atlas().lock().map(|atlas| atlas.revision()) else {
+            return;
+        };
+        let inner = &mut self.inners[slot];
+        match &self.text_atlas {
+            Some((shared, atlas)) if *shared == revision => {
+                if !inner
+                    .text_atlas_gpu
+                    .as_ref()
+                    .is_some_and(|own| std::sync::Arc::ptr_eq(own, atlas))
+                {
+                    inner.text_atlas_gpu = Some(std::sync::Arc::clone(atlas));
+                }
+                inner.text_atlas_revision = revision;
+            }
+            _ => {
+                // Holding the shared copy, it writes the new glyphs into it in
+                // place when they fit, as each slot did into its own.
+                inner.sync_text_atlas(device, queue);
+                self.text_atlas = inner
+                    .text_atlas_gpu
+                    .as_ref()
+                    .map(|atlas| (inner.text_atlas_revision, std::sync::Arc::clone(atlas)));
+            }
+        }
     }
 
     /// Forget the overlay parts no slot draws any longer.
@@ -6299,6 +6334,9 @@ pub struct MultiPipeline {
     pub block_geometry: wire_gpu::BlockGeometryCache,
     /// Solid-mesh batches shared across slots, keyed by mesh-set identity.
     pub mesh_batch_cache: MeshBatchCache,
+    /// The glyph atlas every slot draws text with, and the revision of the
+    /// CPU atlas it holds (`share_text_atlas`).
+    pub(in crate::scene) text_atlas: Option<(u64, std::sync::Arc<text_gpu::TextAtlasGpu>)>,
     /// Overlay parts several views draw alike, keyed by their content: a
     /// sheet of viewports at one scale holds one copy of each. Only the slots
     /// drawing a part keep it: releasing them frees it at once, as it frees
@@ -6841,6 +6879,7 @@ impl MultiPipeline {
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
             shared_overlays: rustc_hash::FxHashMap::default(),
+            text_atlas: None,
             arena_pool: ArenaPool::default(),
         }
     }
@@ -6868,6 +6907,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
             shared_overlays: rustc_hash::FxHashMap::default(),
+            text_atlas: None,
             arena_pool: ArenaPool::default(),
         }
     }

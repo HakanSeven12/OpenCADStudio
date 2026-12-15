@@ -10,6 +10,8 @@ use document::types::Vector3;
 use iced::Task;
 use ocs_survey::PointSource;
 
+mod features;
+
 use super::point_status::{self, Status};
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
@@ -258,6 +260,8 @@ impl OpenCADStudio {
         let mut changes = Vec::new();
         let mut created = 0;
         let mut updated: Vec<String> = Vec::new();
+        let mut feature_updates: Vec<String> = Vec::new();
+        let mut coordinate_updates: Vec<String> = Vec::new();
         let mut unchanged = 0;
         let mut kept: Vec<String> = Vec::new();
         let mut group_numbers: Vec<u32> = Vec::new();
@@ -279,6 +283,17 @@ impl OpenCADStudio {
                         ));
                         continue;
                     }
+                    // Preflight before touching this point, even when only
+                    // its feature snapshot has changed.
+                    let snapshot = match features::prepare(doc, Some(old.handle), p.features.as_deref()) {
+                        Ok(snapshot) => snapshot,
+                        Err(e) => {
+                            self.command_line.push_error(&crate::tf!(
+                                "IMPORTJOBXML: point {}: {}", p.name, e
+                            ));
+                            continue;
+                        }
+                    };
                     // A 2D record keeps the drawing's elevation.
                     let at = Vector3::new(p.east, p.north, p.elevation.unwrap_or(old.position.z));
                     let description = description.map(str::to_string).or(old.description.clone());
@@ -286,7 +301,24 @@ impl OpenCADStudio {
                         && description == old.description
                         && (status.is_none() || status == old.status);
                     if same {
-                        unchanged += 1;
+                        if let Some(snapshot) = snapshot {
+                            if let Err(e) = features::write(doc, old.handle, snapshot) {
+                                self.command_line.push_error(&crate::tf!(
+                                    "IMPORTJOBXML: point {}: {}", p.name, e
+                                ));
+                                continue;
+                            }
+                            if !updated.contains(&p.name) {
+                                updated.push(p.name.clone());
+                            }
+                            if !feature_updates.contains(&p.name) {
+                                feature_updates.push(p.name.clone());
+                            }
+                            changes.push((old.handle, crate::scene::ChangeKind::Modified));
+                        } else {
+                            unchanged += 1;
+                        }
+                        // Feature-only changes do not replace coordinate provenance.
                         continue;
                     }
                     if let Err(e) =
@@ -294,6 +326,14 @@ impl OpenCADStudio {
                     {
                         self.command_line.push_error(&e.to_string());
                         continue;
+                    }
+                    if let Some(snapshot) = snapshot {
+                        if let Err(e) = features::write(doc, old.handle, snapshot) {
+                            self.command_line.push_error(&crate::tf!(
+                                "IMPORTJOBXML: point {}: {}", p.name, e
+                            ));
+                            continue;
+                        }
                     }
                     known.insert(
                         id,
@@ -307,10 +347,22 @@ impl OpenCADStudio {
                     if !updated.contains(&p.name) {
                         updated.push(p.name.clone());
                     }
+                    if !coordinate_updates.contains(&p.name) {
+                        coordinate_updates.push(p.name.clone());
+                    }
                     changes.push((old.handle, crate::scene::ChangeKind::Modified));
                     old.handle
                 }
                 None => {
+                    let snapshot = match features::prepare(doc, None, p.features.as_deref()) {
+                        Ok(snapshot) => snapshot,
+                        Err(e) => {
+                            self.command_line.push_error(&crate::tf!(
+                                "IMPORTJOBXML: point {}: {}", p.name, e
+                            ));
+                            continue;
+                        }
+                    };
                     let (number, name) = numbering[&id].clone();
                     let at =
                         Vector3::new(p.east, p.north, p.elevation.unwrap_or(c3d::NO_ELEVATION));
@@ -328,6 +380,14 @@ impl OpenCADStudio {
                             break;
                         }
                     };
+                    if let Some(snapshot) = snapshot {
+                        if let Err(e) = features::write(doc, handle, snapshot) {
+                            self.command_line.push_error(&crate::tf!(
+                                "IMPORTJOBXML: point {}: {}", p.name, e
+                            ));
+                            break;
+                        }
+                    }
                     if let Some(name) = name {
                         if let Err(e) = c3d::set_cogo_point_name(doc, handle, Some(&name)) {
                             self.command_line.push_error(&e.to_string());
@@ -388,10 +448,16 @@ impl OpenCADStudio {
             renamed,
             job.deleted
         ));
-        if !updated.is_empty() {
+        if !coordinate_updates.is_empty() {
             self.command_line.push_info(&crate::tf!(
                 "IMPORTJOBXML: updated with this file's coordinates: {}",
-                listed(&updated, 20)
+                listed(&coordinate_updates, 20)
+            ));
+        }
+        if !feature_updates.is_empty() {
+            self.command_line.push_info(&crate::tf!(
+                "IMPORTJOBXML: updated feature attributes: {}",
+                listed(&feature_updates, 20)
             ));
         }
         if !kept.is_empty() {
@@ -533,8 +599,20 @@ mod tests {
             "{log}"
         );
 
-        // Each point knows its file and, where the file says, its status.
+        // The initial import stores only the snapshots supplied by the file.
         let doc = &app.tabs[i].scene.session.document;
+        let handle_for = |n| doc.entities().find_map(|e| {
+            (crate::modules::civil::traverse_pick::cogo_number(e) == Some(n))
+                .then_some(e.common().handle)
+        }).unwrap();
+        let point = handle_for(1);
+        let expected = ocs_survey::jobxml::read(DAY1).unwrap().points[1].features.clone();
+        assert_eq!(features::read(doc, point).unwrap(), expected);
+        assert_eq!(features::read(doc, handle_for(2)).unwrap(), None);
+        let dictionary = doc.extension_dictionary_handle(point).unwrap();
+        let record = doc.xrecord(point, "OCS_JOBXML_FEATURES").unwrap().handle;
+
+        // Each point knows its file and, where the file says, its status.
         let source = super::super::point_status::source_key(doc).expect("source property");
         assert!(points.iter().all(|p| p.properties.contains(&(
             source.clone(),
@@ -586,6 +664,9 @@ mod tests {
             c3d::cogo_points(&app.tabs[i].scene.session.document).is_empty(),
             "one undo takes back every point"
         );
+        let doc = &app.tabs[i].scene.session.document;
+        assert!(!doc.objects.contains_key(&dictionary));
+        assert!(!doc.objects.contains_key(&record));
     }
 
     fn log(app: &OpenCADStudio) -> String {
@@ -720,6 +801,71 @@ mod tests {
         assert_eq!(points_of(&app, i), second);
         let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert_eq!(points_of(&app, i), first);
+    }
+
+    #[test]
+    fn jobxml_feature_only_reimport_undo_redo_and_status_policy() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let xml = |class: &str, snapshot: &str| format!(
+            r#"<JOBFile><Reductions><Point><Name>1</Name><Code>TREE</Code>
+              <Classification>{class}</Classification><SurveyMethod>RTK</SurveyMethod>
+              <Grid><East>1</East><North>2</North><Elevation>3</Elevation></Grid>
+              {snapshot}</Point></Reductions></JOBFile>"#
+        );
+        let import = |app: &mut OpenCADStudio, file: &str, class: &str, snapshot: &str| {
+            let path = job_file("features", file, &xml(class, snapshot));
+            app.import_jobxml(i, &path.to_string_lossy());
+            assert_eq!(app.command_line.last_error, None, "{}", log(app));
+        };
+        let snapshot = |app: &OpenCADStudio| {
+            let doc = &app.tabs[i].scene.session.document;
+            let handle = doc.entities().find_map(|e| {
+                (crate::modules::civil::traverse_pick::cogo_number(e) == Some(1))
+                    .then_some(e.common().handle)
+            }).unwrap();
+            features::read(doc, handle).unwrap()
+        };
+        let first = r#"<Features><Feature Name="TREE">
+          <Attribute><Name> Label </Name><Value> 00123 </Value></Attribute>
+          <Attribute><Name> Label </Name><Value>second &amp; ä</Value></Attribute>
+          </Feature><Feature Name="TREE"/></Features>"#;
+        let second = r#"<Features><Feature Name="TREE">
+          <Attribute><Name>Label</Name><Value>changed</Value></Attribute>
+          </Feature></Features>"#;
+        let read_expected = |value: &str| {
+            ocs_survey::jobxml::read(&xml("Control", value)).unwrap().points.remove(0).features
+        };
+
+        import(&mut app, "no_features.jxl", "Control", "");
+        let coordinates = points_of(&app, i);
+        assert_eq!(snapshot(&app), None);
+        import(&mut app, "first_features.jxl", "Control", first);
+        assert_eq!(snapshot(&app), read_expected(first));
+        assert_eq!(points_of(&app, i), coordinates, "feature-only import keeps point provenance");
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+        assert_eq!(snapshot(&app), None, "undo dictionary and XRecord creation");
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Redo));
+        assert_eq!(snapshot(&app), read_expected(first), "redo creates the snapshot");
+
+        import(&mut app, "second_features.jxl", "Control", second);
+        assert_eq!(snapshot(&app), read_expected(second));
+        assert_eq!(points_of(&app, i), coordinates);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
+        assert_eq!(snapshot(&app), read_expected(first), "undo feature-only replacement");
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Redo));
+        assert_eq!(snapshot(&app), read_expected(second), "redo feature-only replacement");
+
+        import(&mut app, "same.jxl", "Control", second);
+        assert!(log(&app).contains("0 created, 0 updated, 1 already in the drawing unchanged"));
+        import(&mut app, "lower.jxl", "Normal", first);
+        assert_eq!(snapshot(&app), read_expected(second), "lower status cannot replace features");
+        import(&mut app, "absent.jxl", "Control", "");
+        assert_eq!(snapshot(&app), read_expected(second), "absent features do not clear");
+        import(&mut app, "empty.jxl", "Control", "<Features/>");
+        assert_eq!(snapshot(&app), Some(Vec::new()), "explicit empty clears features");
+        assert_eq!(points_of(&app, i), coordinates);
     }
 
     #[test]

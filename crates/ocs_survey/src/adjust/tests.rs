@@ -997,7 +997,7 @@ mod from_a_job {
             code: String::new(),
             description1: None,
             description2: None,
-            features: Vec::new(),
+            features: None,
             source: PointSource::TotalStation,
             method: None,
             classification: None,

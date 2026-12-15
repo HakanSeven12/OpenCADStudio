@@ -710,21 +710,28 @@ impl OpenCADStudio {
     }
 
     fn open_weed(&mut self, alignment: bool) {
+        // The drawing's weed settings, written with its precisions, unit
+        // and angle format (measured: metric template 000.5000 (d), 0.20%,
+        // 10.000m, 0.100m; a feet drawing 0.5000 (d), 0.010%, 5.0000',
+        // 0.1000'); from an alignment the angle is off.
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let s = c3d::weed_settings(doc).unwrap_or(c3d::WeedSettings { angle_on: true, angle: 0.5f64.to_radians(), grade_on: true, grade: 0.002, length_on: true, length: 10.0, distance_on: true, distance: 0.1 });
+        let p = c3d::ambient_precision(doc);
+        let unit = crate::modules::civil::point_alignment::unit_mark(doc.header.insertion_units);
+        let (distance, grade, angle) = (p.distance.map_or(3, |v| v as usize), p.grade.map_or(2, |v| v as usize), p.angle.map_or(4, |v| v as usize));
+        let width = if p.angle_format == Some(2708) { 4 + angle } else { 0 };
         let d = &mut self.dialogs.feature_line_dialogs;
         let Some(w) = d.create.as_mut() else { return };
-        // Measured defaults: from objects angle 0.5, grade 0.20%, length
-        // 10, 3D distance 0.1; from an alignment the angle is off, grade
-        // 0.010%, length 5.
         w.weed_window = Some(WeedWindow {
-            angle_on: true,
-            angle: "0.5000 (d)".into(),
+            angle_on: s.angle_on,
+            angle: format!("{:0width$.angle$} (d)", s.angle.to_degrees()),
             angle_enabled: !alignment,
-            grade_on: true,
-            grade: if alignment { "0.010%".into() } else { "0.20%".into() },
-            length_on: true,
-            length: if alignment { "5.000".into() } else { "10.000".into() },
-            distance_on: true,
-            distance: "0.100".into(),
+            grade_on: s.grade_on,
+            grade: format!("{:.grade$}%", s.grade * 100.0),
+            length_on: s.length_on,
+            length: format!("{:.distance$}{unit}", s.length),
+            distance_on: s.distance_on,
+            distance: format!("{:.distance$}{unit}", s.distance),
             weeded: (0, 0),
         });
         self.count_weeded();

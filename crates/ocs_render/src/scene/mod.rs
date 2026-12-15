@@ -167,6 +167,8 @@ mod viewport_color;
 pub use selection::TableCellSelection;
 pub use selection::SELECT_SIMILAR_DEFAULT;
 #[cfg(test)]
+mod base_walk_tests;
+#[cfg(test)]
 mod layout_frame_wires_tests;
 #[cfg(test)]
 mod layout_saved_without_sheet_tests;

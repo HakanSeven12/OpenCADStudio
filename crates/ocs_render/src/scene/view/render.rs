@@ -630,6 +630,7 @@ impl Primitive {
             pipeline.wire_buffer_cache.clear();
             pipeline.shared_overlays.clear();
             pipeline.text_atlas = None;
+            pipeline.analytic_base = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
             pipeline.gpu_error_epoch = errors_at_entry;
@@ -887,7 +888,24 @@ impl Primitive {
                             && !pipeline.inners[other].analytic_own
                             && pipeline.inners[other].analytic_key == want
                     });
-                    if let Some(donor) = donor {
+                    let stored = pipeline
+                        .analytic_base
+                        .as_ref()
+                        .filter(|(key, _)| donor.is_none() && *key == want)
+                        .map(|(_, uploads)| uploads.lists());
+                    if let Some(lists) = stored {
+                        let target = &mut pipeline.inners[slot];
+                        (
+                            target.gpu_block_wires,
+                            target.gpu_circles,
+                            target.gpu_ellipses,
+                            target.partition_contributors,
+                            target.partition_depth_generation,
+                        ) = lists;
+                        target.analytic_slots = None;
+                        target.analytic_key = want;
+                        target.analytic_own = false;
+                    } else if let Some(donor) = donor {
                         let source = &pipeline.inners[donor];
                         let lists = (
                             Arc::clone(&source.gpu_block_wires),
@@ -2134,14 +2152,77 @@ retained_contributors={}",
             // Over a shared base, the block, circle and ellipse uploads come
             // from the base (shared with the slots drawing it), or for a view
             // freezing layers from its own set, which leaves those out.
+            let mut overlay_analytical = false;
             if let Some((base, _)) = base_wires.as_ref() {
                 let own = base.hidden.is_some();
+                let base_want = arena_content ^ vp.draw_depth_generation.rotate_left(7) ^ 0xBA5E_0000;
                 let want = if own {
                     vp.wire_content_id ^ base.hidden_sig.rotate_left(29) ^ vp.draw_depth_generation.rotate_left(7) ^ 0x0E11
                 } else {
-                    arena_content ^ vp.draw_depth_generation.rotate_left(7) ^ 0xBA5E_0000
+                    base_want
                 };
-                if inner.analytic_key != want {
+                // A view freezing layers draws a copy of the base's
+                // placements with its frozen objects hidden: the block
+                // geometry stays the base's, one copy for every such view.
+                let from_base = want ^ 0xF00D_0000_0000;
+                if let Some(hidden) = base.hidden.as_ref().filter(|_| {
+                    inner.analytic_key != from_base && crate::scene::pipeline::analytic_patch_enabled()
+                }) {
+                    if pipeline.analytic_base.as_ref().is_none_or(|(key, _)| *key != base_want) {
+                        if inner.analytic_key != base_want || inner.analytic_own {
+                            let partitioned =
+                                crate::scene::pipeline::wire_arena::partition_wires(&arena_wires, &draw_depths);
+                            let (blocks, tracking) = inner.upload_block_wires_tracked(
+                                device,
+                                queue,
+                                &partitioned.instanced,
+                                &draw_depths,
+                                &mut pipeline.block_geometry,
+                            );
+                            inner.gpu_block_wires = Arc::new(blocks);
+                            let (circles, circle_slots) = inner.upload_circles_tracked(
+                                device,
+                                queue,
+                                &partitioned.circle_instances,
+                                &partitioned.circle_owners,
+                            );
+                            inner.gpu_circles = Arc::new(circles);
+                            let (ellipses, ellipse_slots) = inner.upload_ellipses_tracked(
+                                device,
+                                queue,
+                                &partitioned.ellipse_instances,
+                                &partitioned.ellipse_owners,
+                            );
+                            inner.gpu_ellipses = Arc::new(ellipses);
+                            inner.record_analytic_slots(tracking, circle_slots, ellipse_slots, vp.draw_depth_generation);
+                            inner.partition_contributors.clone_from(&partitioned.contributors);
+                            inner.partition_depth_generation = vp.draw_depth_generation;
+                        }
+                        // Built here or by this slot's arena build just now.
+                        pipeline.analytic_base = inner.take_analytic().map(|uploads| (base_want, uploads));
+                    }
+                    let copied = pipeline
+                        .analytic_base
+                        .as_ref()
+                        .and_then(|(_, uploads)| uploads.duplicate(device, queue));
+                    if let Some(copy) = copied {
+                        inner.install_analytic_copy(copy);
+                        match inner.hide_analytic(queue, hidden) {
+                            Ok(_) => {
+                                inner.analytic_key = from_base;
+                                inner.analytic_own = true;
+                            }
+                            Err(reason) => {
+                                inner.analytic_key = u64::MAX;
+                                if crate::perf::enabled() {
+                                    crate::perf_record!("[perf] analytic-from-base rebuild reason={reason}");
+                                }
+                            }
+                        }
+                    }
+                }
+                overlay_analytical = !own || inner.analytic_key == from_base;
+                if inner.analytic_key != want && inner.analytic_key != from_base {
                     let source = if own { &vp_wires } else { &arena_wires };
                     let partitioned = crate::scene::pipeline::wire_arena::partition_wires(source, &draw_depths);
                     let blocks = inner.upload_block_wires(
@@ -2166,8 +2247,12 @@ retained_contributors={}",
             // The wires only this view shows over the shared base: a few
             // hundred, uploaded when they change and drawn unculled.
             match &base_wires {
-                Some((base, _)) if inner.overlay_id != base.overlay_id => {
-                    let analytical = base.hidden.is_none();
+                Some((base, _))
+                    if inner.overlay_id != base.overlay_id || inner.overlay_analytical != overlay_analytical =>
+                {
+                    // The overlay carries its own blocks, circles and
+                    // ellipses unless the view's own set already does.
+                    let analytical = overlay_analytical;
                     let own_start = base.overlay_parts.last().map_or(0, |part| part.range.end);
                     let own = &base.overlay[own_start..];
                     inner.upload_overlay_wires(device, queue, own, &draw_depths, analytical);
@@ -2198,6 +2283,7 @@ retained_contributors={}",
                         inner.attach_shared_overlay(shared);
                     }
                     inner.overlay_id = base.overlay_id;
+                    inner.overlay_analytical = analytical;
                     if added {
                         // Parts no slot draws any longer (`prune_shared_overlays`).
                         pipeline.shared_overlays.retain(|_, part| part.strong_count() > 0);

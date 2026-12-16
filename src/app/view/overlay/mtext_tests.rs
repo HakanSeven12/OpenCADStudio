@@ -434,7 +434,10 @@ fn a_ruler_drag_is_one_undo_step_and_the_field_takes_typing() {
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!(ed.rect_width, 33.0);
     assert!(ed.keep_width);
-    assert_eq!(ed.rect_width_field(), "33");
+    assert_eq!(
+        ed.rect_width_field(),
+        crate::entities::common::format_length(33.0)
+    );
     app.mtext_undo();
     assert_eq!(app.mtext_editor.as_ref().unwrap().rect_width, before);
     // Typing: a valid width applies at once; a half-typed one is shown as typed.

@@ -1137,7 +1137,10 @@ pub(super) fn mtext_inplace_overlay<'a>(
     let surface = with_editor_menus(ed, cell, angle, bottom_inset, toolbar_setting_on, surface);
     // Keep the commonly edited fields visible together on a normal viewport.
     // The first row still scrolls horizontally when the viewport is narrow.
-    let toolbar_width = size.0.min(1000.0).max(1.0);
+    // The toolbar takes the width its controls need and scrolls sideways
+    // only in a window narrower than that; this is the width it is kept
+    // inside the window by.
+    let toolbar_width = size.0.min(1200.0).max(1.0);
     // With the ribbon's Text Editor tab on show (MTEXTTOOLBAR 2), the text
     // has no toolbar of its own; a panel the tab opens shows by the text.
     if !show_toolbar {
@@ -1180,8 +1183,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
         .spacing(2),
     )
     .style(container::bordered_box)
-    .padding(3)
-    .width(toolbar_width);
+    .padding(3);
     let x = cell
         .corners
         .iter()
@@ -1206,9 +1208,11 @@ pub(super) fn mtext_inplace_overlay<'a>(
         (x + ed.toolbar_offset.x).clamp(0.0, (size.0 - toolbar_width).max(0.0)),
         (toolbar_y + ed.toolbar_offset.y).clamp(0.0, (size.1 - 100.0).max(0.0)),
     );
+    // Laid out at its own width and kept inside the canvas: a toolbar wider
+    // than the room right of the text moves left.
     mouse_area(stack![
         surface,
-        position_canvas_overlay(anchor, toolbar.into())
+        position_canvas_overlay_clamped(anchor, 0.0, Vector::ZERO, toolbar.into())
     ])
     .on_move(|v0| Message::MText(MTextMsg::ToolbarMove(v0)))
     .on_release(Message::MText(MTextMsg::ToolbarRelease))
@@ -1549,6 +1553,13 @@ fn mtext_editor_content<'a>(
     // ── Row 2: character formatting, undo, alignment and the menus ─────────
     // Below its full width the row scrolls sideways; the thin bar sits
     // under the controls, never over them.
+    // The floating toolbar is as wide as its controls (#5070): its rows
+    // scroll only when the window is narrower than that.
+    let row_width = if toolbar_only {
+        iced::Length::Shrink
+    } else {
+        width
+    };
     let row2 = iced::widget::scrollable(mtext_toolbar::format_row(ed))
         .id("mtext-toolbar-2")
         .direction(iced::widget::scrollable::Direction::Horizontal(
@@ -1557,7 +1568,7 @@ fn mtext_editor_content<'a>(
                 .scroller_width(4)
                 .spacing(2),
         ))
-        .width(width);
+        .width(row_width);
 
     if toolbar_only {
         let fields = scrollable(row1)
@@ -1566,7 +1577,7 @@ fn mtext_editor_content<'a>(
                     .width(3)
                     .scroller_width(3),
             ))
-            .width(width);
+            .width(row_width);
         return column![
             fields,
             row![row2, mtext_toolbar::compact_status_bar(ed)]
@@ -1574,7 +1585,6 @@ fn mtext_editor_content<'a>(
                 .align_y(iced::Alignment::Center)
         ]
         .spacing(2)
-        .width(width)
         .into();
     }
 

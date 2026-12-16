@@ -2135,6 +2135,9 @@ mod dock_visibility_tests;
 #[cfg(test)]
 mod free_text_entry_tests;
 
+#[cfg(test)]
+mod block_list_keys_tests;
+
 /// Focus the layer-name field with its whole text selected, so typing
 /// replaces the name instead of reaching the command line (#2610).
 fn focus_layer_name_field() -> Task<Message> {

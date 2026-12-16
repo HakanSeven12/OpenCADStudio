@@ -3340,7 +3340,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P Určete koncový bod:
     .arc-3p-specify-second-point-on-arc = ARC 3P Určete druhý bod na oblouku:
     .arc-3p-specify-start-point = ARC 3P Určete počáteční bod:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Klikněte ve směru konce nebo zadejte úhel oblouku ve stupních [počátek=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Klikněte ve směru konce nebo zadejte úhel oblouku [počátek=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA Určete střed:
     .arc-csa-specify-start-point = ARC CSA Určete počáteční bod:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Klikněte na konec tětivy nebo zadejte délku tětivy [r=__ocs_arg_r__]:
@@ -3348,7 +3348,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL Určete počáteční bod:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Pokračovat: neexistuje předchozí úsečka ani oblouk, na který lze navázat.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Pokračovat  Určete koncový bod [Ctrl = obrátit směr]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Klikněte ve směru konce nebo zadejte úhel oblouku ve stupních [počátek=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Klikněte ve směru konce nebo zadejte úhel oblouku [počátek=__ocs_arg_sa__]:
     .arc-sca-specify-center =ARC SCA Určete střed:
     .arc-sca-specify-start-point = ARC SCA Určete počáteční bod:
     .arc-sce-specify-center = ARC SCE Určete střed:
@@ -3425,10 +3425,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (osa)  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (osa) Určete druhý koncový bod hlavní osy:
     .ellipse-arc-specify-center = ELLIPSE ARC Určete střed:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Určete bod koncového úhlu nebo zadejte úhel ve stupních [počátek=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Určete bod koncového úhlu nebo zadejte úhel [počátek=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Určete koncový bod hlavní osy:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Určete bod počátečního úhlu nebo zadejte úhel ve stupních:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Určete bod počátečního úhlu nebo zadejte úhel:
     .isocircle = Izokružnice
     .ellipse-isocircle-specify-center = ELLIPSE (Izokružnice)  Zadejte střed izokružnice:
     .ellipse-isocircle-specify-radius = ELLIPSE (Izokružnice)  Zadejte poloměr izokružnice:
@@ -3801,7 +3801,7 @@ modify =
     .arraypath-method-measure = Metoda: Měřit
     .arraypath-select-path-entity-objects = ARRAYPATH  Vyberte objekt trajektorie [objektů: __ocs_fmt_0__]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Zadejte počet položek <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Zadejte celkový úhel ve stupních <__ocs_fmt_0__> [položek: __ocs_fmt_1__]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Zadejte celkový úhel <__ocs_fmt_0__> [položek: __ocs_fmt_1__]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Určete střed [objektů: __ocs_fmt_0__]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Rozteč sloupců <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, řádky=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Zadejte počet sloupců <__ocs_fmt_0__> [řádků: __ocs_fmt_1__]:
@@ -4244,7 +4244,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Určete náhradní polohu středu:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Určete polohu kótovací čáry [Mtext/Text/Úhel]:
     .dimjogged-specify-jog-location = DIMJOGGED  Určete polohu zalomení:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Určete úhel textu (stupně):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Určete úhel textu:
     .table-cell-enter-text-row-column-current = TABLE CELL  Zadejte text pro [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Zadejte šířku sloupce [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Zadejte počet datových řádků [__ocs_arg_rows__] (sloupců: __ocs_arg_cols__):
@@ -4269,7 +4269,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Určete polohu kótovací čáry [Mtext/Text/Úhel]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Určete počátek první vynášecí čáry nebo <vyberte objekt>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  Určete počátek druhé vynášecí čáry:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Určete úhel textu (stupně):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Určete úhel textu:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Zadejte text kóty (prázdné = naměřená hodnota):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Zadejte formátovaný text kóty (prázdné = naměřená hodnota):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Vyberte oblouk, kružnici nebo úsečku, nebo určete vrchol úhlu:
@@ -4292,7 +4292,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER Vyberte oblouk, kružnici nebo obloukový segment křivky:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Určete polohu kótovací čáry [Mtext/Text/Úhel]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER Určete bod na kružnici:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Určete úhel textu (stupně):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Určete úhel textu:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Zadejte přepsání textu (prázdné = obnovit naměřenou hodnotu):
     .dimedit-select-dimension = DIMEDIT  Vyberte kótu:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: vytvořena zalomená kóta poloměru.
@@ -4304,16 +4304,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Určete polohu kótovací čáry [Text/Úhel]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Určete počátek první vynášecí čáry:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Určete počátek druhé vynášecí čáry [Text/Úhel]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Určete úhel textu (stupně):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Určete úhel textu:
     .dimordinate-specify-feature-location = DIMORDINATE  Určete polohu prvku:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Zadejte text kóty (prázdné = naměřená hodnota):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Určete koncový bod odkazové čáry [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE Určete úhel textu (stupně):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE Určete úhel textu:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Zadejte text kóty (prázdné = naměřená hodnota):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS Vyberte oblouk, kružnici nebo obloukový segment křivky:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Určete polohu kótovací čáry [Mtext/Text/Úhel]:
     .dimradius-specify-radius-point = DIMRADIUS Určete bod poloměru:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Určete úhel textu (stupně):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Určete úhel textu:
     .dimspace-enter-value-0-auto = DIMSPACE  Zadejte hodnotu (0 = auto):
     .dimspace-select-base-dimension = DIMSPACE  Vyberte základní kótu:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4417,7 +4417,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: očíslováno textových objektů: __ocs_fmt_0__, od čísla __ocs_fmt_1__ s krokem __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Zadejte text kóty (prázdné = naměřená hodnota):
-    .dimarc-specify-text-angle-degrees = DIMARC Určete úhel textu (stupně):
+    .dimarc-specify-text-angle-degrees = DIMARC Určete úhel textu:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4430,7 +4430,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  Určete bod ramena odkazu:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Zadejte formátovaný text kóty (prázdné = naměřená hodnota):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Určete počátek první vynášecí čáry nebo <vyberte objekt>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  Určete počátek druhé vynášecí čáry:

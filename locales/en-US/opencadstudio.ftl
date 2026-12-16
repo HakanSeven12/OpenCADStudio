@@ -3333,7 +3333,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Specify end point:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Specify second point on arc:
     .arc-3p-specify-start-point = ARC 3P  Specify start point:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Click end direction or type arc span in degrees  [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Click end direction or type arc span  [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Specify center:
     .arc-csa-specify-start-point = ARC CSA  Specify start point:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Click chord end or type chord length  [r=__ocs_arg_r__]:
@@ -3341,7 +3341,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Specify start point:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Continue  No previous line or arc to continue.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Continue  Specify end point  [Ctrl = flip direction]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Click end direction or type arc span in degrees  [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Click end direction or type arc span  [start=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Specify center:
     .arc-sca-specify-start-point = ARC SCA  Specify start point:
     .arc-sce-specify-center = ARC SCE  Specify center:
@@ -3420,10 +3420,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis)  Specify second endpoint of major axis:
     .ellipse-arc-specify-center = ELLIPSE ARC  Specify center:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Specify end angle point or type degrees  [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Specify end angle point or type an angle  [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Specify major axis endpoint:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Specify minor axis point or type half-length  [major r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Specify start angle point or type degrees:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Specify start angle point or type an angle:
     .isocircle = Isocircle
     .ellipse-isocircle-specify-center = ELLIPSE (Isocircle)  Specify center of isocircle:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isocircle)  Specify radius of isocircle:
@@ -3797,7 +3797,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH  Select path entity  [__ocs_fmt_0__ objects]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Enter item count <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Enter total angle in degrees <__ocs_fmt_0__>  [__ocs_fmt_1__ items]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Enter total angle <__ocs_fmt_0__>  [__ocs_fmt_1__ items]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Specify center point  [__ocs_fmt_0__ objects]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Column spacing <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, row=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Enter column count <__ocs_fmt_0__>  [__ocs_fmt_1__ rows]:
@@ -4334,7 +4334,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Specify dimension line location  [Mtext/Text/Angle]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Specify first extension line origin or <select object>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  Specify second extension line origin:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Specify text angle (degrees):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Specify text angle:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  Enter dimension text (blank = measured value):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  Enter formatted dimension text (blank = measured value):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Select arc, circle, line, or specify an angle vertex:
@@ -4357,7 +4357,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Select arc, circle, polyline arc, or circular region edge:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Specify dimension line location  [Mtext/Text/Angle]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Specify point on circle:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Specify text angle (degrees):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Specify text angle:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Enter text override (blank = reset to measured):
     .dimedit-select-dimension = DIMEDIT  Select dimension:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: created a jogged radius dimension.
@@ -4368,23 +4368,23 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Specify center location override:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Specify dimension line location  [Mtext/Text/Angle]:
     .dimjogged-specify-jog-location = DIMJOGGED  Specify jog location:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Specify text angle (degrees):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Specify text angle:
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  Select linear or aligned dimension:
     .dimjogline-specify-jog-location = DIMJOGLINE  Specify jog location:
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR  Enter dimension text (blank = measured value):
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Specify dimension line location  [Text/Angle]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Specify first extension line origin:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Specify second extension line origin  [Text/Angle]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Specify text angle (degrees):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Specify text angle:
     .dimordinate-specify-feature-location = DIMORDINATE  Specify feature location:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Enter dimension text (blank = measured value):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Specify leader endpoint [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Specify text angle (degrees):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Specify text angle:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Enter dimension text (blank = measured value):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Select arc, circle, polyline arc, or circular region edge:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Specify dimension line location  [Mtext/Text/Angle]:
     .dimradius-specify-radius-point = DIMRADIUS  Specify radius point:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  Specify text angle (degrees):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  Specify text angle:
     .dimspace-enter-value-0-auto = DIMSPACE  Enter value (0 = auto):
     .dimspace-select-base-dimension = DIMSPACE  Select base dimension:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4493,7 +4493,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: numbered __ocs_fmt_0__ text object(s) from __ocs_fmt_1__ by __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Enter dimension text (blank = measured value):
-    .dimarc-specify-text-angle-degrees = DIMARC  Specify text angle (degrees):
+    .dimarc-specify-text-angle-degrees = DIMARC  Specify text angle:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  Select arc, polyline arc segment, or circular region arc edge:
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  Specify arc length dimension location [Mtext/Text/Angle/Partial__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  Specify first point of partial arc:
@@ -4506,7 +4506,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  Specify second extension line origin [Select/Undo] <Select>:
     .leader-specify-landing-point = LEADER  Specify landing point:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  Enter formatted dimension text (blank = measured value):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  Specify dimension line angle (degrees):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  Specify dimension line angle:
     .dimlinear-select-object-to-dimension = DIMLINEAR  Select object to dimension:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Specify first extension line origin or <select object>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  Specify second extension line origin:

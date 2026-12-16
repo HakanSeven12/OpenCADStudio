@@ -106,7 +106,7 @@ impl CadCommand for OrdinateDimCommand {
             return t!("DIMORDINATE  Enter dimension text (blank = measured value):").into_owned();
         }
         if self.awaiting_angle {
-            return t!("DIMORDINATE  Specify text angle (degrees):").into_owned();
+            return t!("DIMORDINATE  Specify text angle:").into_owned();
         }
         match self.step {
             Step::FeaturePoint => t!("DIMORDINATE  Specify feature location:").into_owned(),

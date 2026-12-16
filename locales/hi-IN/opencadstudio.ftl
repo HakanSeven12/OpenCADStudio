@@ -3319,7 +3319,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P निर्दिष्ट अंतिम बिंदु:
     .arc-3p-specify-second-point-on-arc = ARC 3P आर्क पर दूसरे बिंदु को निर्दिष्ट करें:
     .arc-3p-specify-start-point = ARC 3P निर्दिष्ट प्रारंभ बिंदु:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA डिग्री में अंतिम दिशा या प्रकार के आर्क स्पैन पर क्लिक करें [ start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA अंतिम दिशा पर क्लिक करें या आर्क स्पैन टाइप करें [ start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA निर्दिष्ट केंद्र:
     .arc-csa-specify-start-point = ARC CSA शुरू होने वाले बिंदु को निर्दिष्ट करें:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL क्लिक करें chord अंत या प्रकार chord लंबाई [r = __ocs_arg_r__]:
@@ -3327,7 +3327,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL शुरू होने वाले बिंदु को निर्दिष्ट करें:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC जारी रखने के लिए कोई पिछली पंक्ति या चाप नहीं।
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC जारी रखें अंतिम बिंदु निर्दिष्ट करें [Ctrl = फ्लिप दिशा]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA डिग्री में अंतिम दिशा या प्रकार के आर्क स्पैन पर क्लिक करें [ start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA अंतिम दिशा पर क्लिक करें या आर्क स्पैन टाइप करें [ start=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA निर्दिष्ट केंद्र:
     .arc-sca-specify-start-point = ARC SCA शुरू होने वाले बिंदु को निर्दिष्ट करें:
     .arc-sce-specify-center = ARC SCE निर्दिष्ट केंद्र:
@@ -3404,10 +3404,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) लघु अक्ष बिंदु निर्दिष्ट करें या अर्ध-लंबाई दर्ज करें [दीर्घ अक्ष त्रिज्या=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) प्रमुख अक्ष के दूसरे समापन बिंदु को निर्दिष्ट करें:
     .ellipse-arc-specify-center = ELLIPSE ARC निर्दिष्ट केंद्र:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC अंतिम कोण बिंदु या प्रकार की डिग्री निर्दिष्ट करें [ start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC अंतिम कोण बिंदु निर्दिष्ट करें या कोण टाइप करें [ start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC प्रमुख अक्ष समापन बिंदु निर्दिष्ट करें:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC लघु अक्ष बिंदु या प्रकार अर्ध-लंबाई निर्दिष्ट करें [अंजूर r = __ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC प्रारंभ कोण बिंदु या प्रकार की डिग्री निर्दिष्ट करें:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC प्रारंभ कोण बिंदु निर्दिष्ट करें या कोण टाइप करें:
     .isocircle = आइसोसर्कल
     .ellipse-isocircle-specify-center = ELLIPSE (आइसोसर्कल)  आइसोसर्कल का केंद्र निर्दिष्ट करें:
     .ellipse-isocircle-specify-radius = ELLIPSE (आइसोसर्कल)  आइसोसर्कल की त्रिज्या निर्दिष्ट करें:
@@ -3780,7 +3780,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH पथ ऑब्जेक्ट चुनें [__ocs_fmt_0__ ऑब्जेक्ट]:
     .arraypolar-enter-item-count = ARRAYPOLAR आइटम की संख्या दर्ज करें <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR कुल कोण (डिग्री में) दर्ज करें <__ocs_fmt_0__> [__ocs_fmt_1__ आइटम]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR कुल कोण दर्ज करें <__ocs_fmt_0__> [__ocs_fmt_1__ आइटम]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR केंद्र बिंदु निर्दिष्ट करें [__ocs_fmt_0__ ऑब्जेक्ट]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT कॉलम अंतराल दर्ज करें <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, पंक्ति=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT कॉलम की संख्या दर्ज करें <__ocs_fmt_0__> [__ocs_fmt_1__ पंक्तियाँ]:
@@ -4225,7 +4225,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  केंद्र का वैकल्पिक स्थान निर्दिष्ट करें:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  माप रेखा का स्थान निर्दिष्ट करें [बहुपंक्ति पाठ/पाठ/कोण]:
     .dimjogged-specify-jog-location = DIMJOGGED  मोड़ का स्थान निर्दिष्ट करें:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  पाठ कोण (डिग्री) निर्दिष्ट करें:
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  पाठ कोण निर्दिष्ट करें:
     .table-cell-enter-text-row-column-current = TABLE CELL  कक्ष [__ocs_arg_row__,__ocs_arg_column__] के लिए पाठ दर्ज करें <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  कॉलम की चौड़ाई दर्ज करें [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  डेटा पंक्तियों की संख्या दर्ज करें [__ocs_arg_rows__] (__ocs_arg_cols__ कॉलम):
@@ -4250,7 +4250,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED आयाम रेखा का स्थान निर्दिष्ट करें [Mtext/टेक्स्ट/कोण]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED पहली एक्सटेंशन रेखा का मूल निर्दिष्ट करें या <ऑब्जेक्ट चुनें>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED दूसरी एक्सटेंशन रेखा का मूल निर्दिष्ट करें:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED पाठ कोण निर्दिष्ट करें (डिग्री):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED पाठ कोण निर्दिष्ट करें:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR आयाम टेक्स्ट दर्ज करें (खाली = मापा मान):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR स्वरूपित आयाम टेक्स्ट दर्ज करें (खाली = मापा मान):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR चाप, वृत्त या रेखा चुनें, या कोण का शीर्ष निर्दिष्ट करें:
@@ -4273,7 +4273,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER आर्क, सर्कल या पॉलीलाइन आर्क चुनें:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER आयाम लाइन स्थान निर्दिष्ट करें [एमटेक्स्ट/टेक्स्ट/एंगल]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER सर्कल पर बिंदु निर्दिष्ट करें:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER पाठ कोण निर्दिष्ट करें (डिग्री):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER पाठ कोण निर्दिष्ट करें:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT टेक्स्ट ओवरराइड (ब्लैंक = मापा गया करने के लिए रीसेट):
     .dimedit-select-dimension = DIMEDIT आयाम का चयन करें:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: एक जॉग त्रिज्या आयाम बनाया।
@@ -4285,16 +4285,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR आयाम लाइन स्थान निर्दिष्ट करें [टेक्स्ट / एंगल]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR पहली एक्सटेंशन लाइन उत्पत्ति निर्दिष्ट करें:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR दूसरी एक्सटेंशन लाइन उत्पत्ति निर्दिष्ट करें [टेक्स्ट / एंगल]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR पाठ कोण निर्दिष्ट करें (डिग्री):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR पाठ कोण निर्दिष्ट करें:
     .dimordinate-specify-feature-location = DIMORDINATE सुविधा स्थान निर्दिष्ट करें:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE आयाम टेक्स्ट दर्ज करें (रिक्त = मापा मान):
     .dimordinate-specify-leader-endpoint = DIMORDINATE लीडर समापन बिंदु निर्दिष्ट करें [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE पाठ कोण निर्दिष्ट करें (डिग्री):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE पाठ कोण निर्दिष्ट करें:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS आयाम टेक्स्ट दर्ज करें (blank = मापा मान):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS आर्क, सर्कल या पॉलीलाइन आर्क चुनें:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS आयाम लाइन स्थान निर्दिष्ट करें [एमटेक्स्ट/टेक्स्ट/एंगल]:
     .dimradius-specify-radius-point = DIMRADIUS त्रिज्या बिंदु निर्दिष्ट करें:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS पाठ कोण निर्दिष्ट करें (डिग्री):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS पाठ कोण निर्दिष्ट करें:
     .dimspace-enter-value-0-auto = DIMSPACE मान दर्ज करें (0 = ऑटो):
     .dimspace-select-base-dimension = DIMSPACE आधार आयाम का चयन करें:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4398,7 +4398,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ टेक्स्ट वस्तु(ओं) को __ocs_fmt_1__ से आरंभ करके __ocs_fmt_2__ की वृद्धि से क्रमांकित किया गया (__ocs_fmt_3__)।
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC आयाम टेक्स्ट दर्ज करें (blank = मापा मान):
-    .dimarc-specify-text-angle-degrees = DIMARC पाठ कोण निर्दिष्ट करें (डिग्री):
+    .dimarc-specify-text-angle-degrees = DIMARC पाठ कोण निर्दिष्ट करें:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4411,7 +4411,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER लैंडिंग बिंदु निर्दिष्ट करें:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR स्वरूपित आयाम टेक्स्ट दर्ज करें (खाली = मापा मान):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR पहली एक्सटेंशन रेखा का मूल निर्दिष्ट करें या <ऑब्जेक्ट चुनें>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR दूसरी एक्सटेंशन रेखा का मूल निर्दिष्ट करें:

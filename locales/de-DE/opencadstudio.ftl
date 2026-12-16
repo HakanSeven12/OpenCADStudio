@@ -3335,7 +3335,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P Endpunkt angeben:
     .arc-3p-specify-second-point-on-arc = ARC 3P Zweiten Punkt auf dem Bogen angeben:
     .arc-3p-specify-start-point = ARC 3P Startpunkt angeben:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Klicken Sie auf die Endrichtung oder Typ Bogen in Grad [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Klicken Sie auf die Endrichtung oder geben Sie den Bogenwinkel ein [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA Mittelpunkt angeben:
     .arc-csa-specify-start-point = ARC CSA Startpunkt angeben:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL Sehnenende oder Sehnenlänge eingeben [r=__ocs_arg_r__]:
@@ -3343,7 +3343,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL Startpunkt angeben:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Fortfahren, keine vorherige Linie oder Bogen, um fortzufahren.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Forfahren, Endpunkt angeben [Strg = Flip-Richtung]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Klicken Sie auf die Endrichtung oder Typ Bogen in Grad [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Klicken Sie auf die Endrichtung oder geben Sie den Bogenwinkel ein [start=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA Mittelpunkt angeben:
     .arc-sca-specify-start-point = ARC SCA Startpunkt angeben:
     .arc-sce-specify-center = ARC SCE Mittelpunkt angeben:
@@ -3420,10 +3420,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Achse) Kleineren Achsenpunkt oder Typhalblänge angeben [großes r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Achse) Geben Sie den zweiten Endpunkt der Hauptachse an:
     .ellipse-arc-specify-center = ELLIPSE ARC Mittelpunkt angeben:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Endwinkelpunkt oder Typgrad angeben [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Endwinkelpunkt oder Winkel angeben [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Endpunkt der Hauptachse angeben:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Kleinachsenpunkt oder Typhalblänge angeben [Hauptachse r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Startwinkelpunkt oder Typgrad angeben:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Startwinkelpunkt oder Winkel angeben:
     .isocircle = Isokreis
     .ellipse-isocircle-specify-center = ELLIPSE (Isokreis)  Mittelpunkt des Isokreises angeben:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isokreis)  Radius des Isokreises angeben:
@@ -3796,7 +3796,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH Pfadobjekt auswählen [__ocs_fmt_0__ Objekte]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Item Count <__ocs_fmt_0__> eingeben:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Geben Sie den Gesamtwinkel in Grad <__ocs_fmt_0__> [__ocs_fmt_1__ items] ein:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Geben Sie den Gesamtwinkel <__ocs_fmt_0__> [__ocs_fmt_1__ items] ein:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Mittelpunkt angeben [__ocs_fmt_0__-Objekte]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Spaltenabstand <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, row=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Geben Sie Spaltenzahl <__ocs_fmt_0__> [__ocs_fmt_1__ Zeilen] ein:
@@ -4241,7 +4241,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Überschriebene Mittelpunktposition angeben:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Position der Maßlinie angeben [MText/Text/Winkel]:
     .dimjogged-specify-jog-location = DIMJOGGED  Knickposition angeben:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Textwinkel (Grad) angeben:
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Textwinkel angeben:
     .table-cell-enter-text-row-column-current = TABLE CELL  Text für [__ocs_arg_row__,__ocs_arg_column__] eingeben <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Spaltenbreite eingeben [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Anzahl der Datenzeilen eingeben [__ocs_arg_rows__] (__ocs_arg_cols__ Spalten):
@@ -4266,7 +4266,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED Lage der Bemaßungslinie angeben [Mtext/Text/Winkel]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED Ursprung der ersten Maßhilfslinie angeben oder <Objekt wählen>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED Ursprung der zweiten Maßhilfslinie angeben:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED Textwinkel angeben (Grad):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED Textwinkel angeben:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Bemaßungstext eingeben (leer = Messwert):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Formatierten Bemaßungstext eingeben (leer = Messwert):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR Bogen, Kreis oder Linie wählen oder Winkelspitze angeben:
@@ -4289,7 +4289,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER Bogen, Kreis oder Polylinienbogen auswählen:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER Lage der Dimensionslinie angeben [MText/Text/Winkel]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER Punkt auf dem Kreis angeben:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Textwinkel angeben (Grad):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Textwinkel angeben:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT Textüberschreiben eingeben (leer = auf gemessen zurücksetzen):
     .dimedit-select-dimension = DIMEDIT Bemaßung auswählen:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: Radiusbemaßung mit Knick erstellt.
@@ -4301,16 +4301,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR Lage der Dimensionslinie angeben [Text/Winkel]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR Geben Sie den Ursprung der ersten Erweiterungslinie an:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR Geben Sie den Ursprung der zweiten Erweiterungslinie an [Text/Winkel]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Textwinkel angeben (Grad):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Textwinkel angeben:
     .dimordinate-specify-feature-location = DIMORDINATE Bezugspunkt angeben:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE Bemaßungstext eingeben (leer = Messwert):
     .dimordinate-specify-leader-endpoint = DIMORDINATE Endpunkt der Führungslinie angeben [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE Textwinkel angeben (Grad):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE Textwinkel angeben:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS Bemaßungstext eingeben (leer = Messwert):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS Bogen, Kreis oder Polylinienbogen auswählen:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS Lage der Dimensionslinie angeben [MText/Text/Winkel]:
     .dimradius-specify-radius-point = DIMRADIUS Radiuspunkt angeben:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Textwinkel angeben (Grad):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Textwinkel angeben:
     .dimspace-enter-value-0-auto = DIMSPACE Abstand eingeben (0 = automatisch):
     .dimspace-select-base-dimension = DIMSPACE Basisbemaßung auswählen:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4414,7 +4414,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ Textobjekt(e) ab __ocs_fmt_1__ in Schritten von __ocs_fmt_2__ nummeriert (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC Bemaßungstext eingeben (leer = Messwert):
-    .dimarc-specify-text-angle-degrees = DIMARC Textwinkel angeben (Grad):
+    .dimarc-specify-text-angle-degrees = DIMARC Textwinkel angeben:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4427,7 +4427,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER Absetzpunkt angeben:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Formatierten Bemaßungstext eingeben (leer = Messwert):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR Ursprung der ersten Maßhilfslinie angeben oder <Objekt wählen>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR Ursprung der zweiten Maßhilfslinie angeben:

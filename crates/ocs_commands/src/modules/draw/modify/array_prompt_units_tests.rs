@@ -35,7 +35,7 @@ fn arraypolar_fill_angle_follows_aunits() {
     };
     assert_eq!(
         in_drawing_units(|| command.prompt()),
-        "ARRAYPOLAR  Enter total angle in degrees <180d>  [6 items]:"
+        "ARRAYPOLAR  Enter total angle <180d>  [6 items]:"
     );
 }
 

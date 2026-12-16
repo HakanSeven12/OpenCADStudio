@@ -14,7 +14,7 @@ ribbon: Annotate tab › Dimensions panel
 |---|---|
 | **Home** (`H`) | Moves the dimension text back to its default position and resets its rotation. |
 | **New** (`N`) | Replaces the dimension text with what you type. Press Enter or type `<>` to show the measured value again. |
-| **Rotate** (`R`) | Rotates the dimension text to the angle you type, in degrees. |
+| **Rotate** (`R`) | Rotates the dimension text to the angle you type, in the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)). |
 | **Oblique** (`O`) | Select the dimensions first, then type the obliquing angle of the extension lines, between -85 and 85 degrees. Press Enter for no slant. |
 
 ## Notes

@@ -3333,7 +3333,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Oxirgi nuqtani belgilang:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Yoydagi ikkinçi nuqtani belgilang:
     .arc-3p-specify-start-point = ARC 3P  Boşlanğiç nuqtani belgilang:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Oxirgi yönalişni bosing yoki yoy burçagini darajada kiriting  [boşl.=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Oxirgi yönalişni bosing yoki yoy burçagini kiriting  [boşl.=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Markazni belgilang:
     .arc-csa-specify-start-point = ARC CSA  Boşlanğiç nuqtani belgilang:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Vatar oxirini bosing yoki vatar uzunligini kiriting  [r=__ocs_arg_r__]:
@@ -3341,7 +3341,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Boşlanğiç nuqtani belgilang:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Davom  Davom ettiriş uçun oldingi çiziq yoki yoy yöq.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Davom  Oxirgi nuqtani belgilang  [Ctrl = yönalişni teskari qiliş]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Oxirgi yönalişni bosing yoki yoy burçagini darajada kiriting  [boşl.=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Oxirgi yönalişni bosing yoki yoy burçagini kiriting  [boşl.=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Markazni belgilang:
     .arc-sca-specify-start-point = ARC SCA  Boşlanğiç nuqtani belgilang:
     .arc-sce-specify-center = ARC SCE  Markazni belgilang:
@@ -3420,10 +3420,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Öq)  Kiçik öq nuqtasini belgilang yoki yarim uzunlikni kiriting  [katta r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Öq)  Katta öqning ikkinçi oxirgi nuqtasini belgilang:
     .ellipse-arc-specify-center = ELLIPSE ARC  Markazni belgilang:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Tugaş burçagi nuqtasini belgilang yoki daraja kiriting  [boşl.=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Tugaş burçagi nuqtasini belgilang yoki burçak kiriting  [boşl.=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Katta öqning oxirgi nuqtasini belgilang:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Kiçik öq nuqtasini belgilang yoki yarim uzunlikni kiriting  [katta r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Boşlanğiç burçak nuqtasini belgilang yoki daraja kiriting:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Boşlanğiç burçak nuqtasini belgilang yoki burçak kiriting:
     .isocircle = Izoaylana
     .ellipse-isocircle-specify-center = ELLIPSE (Izoaylana)  Izoaylana markazini ko'rsating:
     .ellipse-isocircle-specify-radius = ELLIPSE (Izoaylana)  Izoaylana radiusini ko'rsating:
@@ -3797,7 +3797,7 @@ modify =
     .arraypath-method-measure = Usul: Ölçaş
     .arraypath-select-path-entity-objects = ARRAYPATH  Yöl obyektini tanlang  [__ocs_fmt_0__ ta obyekt]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Elementlar sonini kiriting <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Umumiy burçakni darajada kiriting <__ocs_fmt_0__>  [__ocs_fmt_1__ ta element]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Umumiy burçakni kiriting <__ocs_fmt_0__>  [__ocs_fmt_1__ ta element]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Markaz nuqtasini belgilang  [__ocs_fmt_0__ ta obyekt]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Ustunlar oraliği <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, qator=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Ustunlar sonini kiriting <__ocs_fmt_0__>  [__ocs_fmt_1__ ta qator]:
@@ -4334,7 +4334,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Ölçam çiziği joylaşuvini belgilang  [Mtext/Matn/Burçak]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Birinçi çiqiş çiziği boşlanğiçini belgilang yoki <obyektni tanlang>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  Ikkinçi çiqiş çiziği boşlanğiçini belgilang:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Matn burçagini belgilang (daraja):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Matn burçagini belgilang:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  Ölçam matnini kiriting (böş = ölçangan qiymat):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  Formatlangan ölçam matnini kiriting (böş = ölçangan qiymat):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Yoy, aylana, çiziqni tanlang yoki burçak uçini belgilang:
@@ -4357,7 +4357,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Yoy, aylana, poliçiziq yoyi yoki doiraviy hudud qirrasini tanlang:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Ölçam çiziği joylaşuvini belgilang  [Mtext/Matn/Burçak]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Aylana ustidagi nuqtani belgilang:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Matn burçagini belgilang (daraja):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Matn burçagini belgilang:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Matnni majburiy belgilaşni kiriting (böş = ölçangan qiymatga tiklaş):
     .dimedit-select-dimension = DIMEDIT  Ölçamni tanlang:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: siniq çiziqli radius ölçami yaratildi.
@@ -4368,23 +4368,23 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Markaz joylaşuvini majburiy belgilang:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Ölçam çiziği joylaşuvini belgilang  [Mtext/Matn/Burçak]:
     .dimjogged-specify-jog-location = DIMJOGGED  Siniq çiziq joylaşuvini belgilang:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Matn burçagini belgilang (daraja):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Matn burçagini belgilang:
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  Çiziqli yoki tekislangan ölçamni tanlang:
     .dimjogline-specify-jog-location = DIMJOGLINE  Siniq çiziq joylaşuvini belgilang:
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR  Ölçam matnini kiriting (böş = ölçangan qiymat):
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Ölçam çiziği joylaşuvini belgilang  [Matn/Burçak]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Birinçi çiqiş çiziği boşlanğiçini belgilang:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Ikkinçi çiqiş çiziği boşlanğiçini belgilang  [Matn/Burçak]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Matn burçagini belgilang (daraja):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Matn burçagini belgilang:
     .dimordinate-specify-feature-location = DIMORDINATE  Element joylaşuvini belgilang:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Ölçam matnini kiriting (böş = ölçangan qiymat):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Çiqiş çiziği oxirgi nuqtasini belgilang [Xkoordinata/Ykoordinata/Mtext/Matn/Burçak]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Matn burçagini belgilang (daraja):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Matn burçagini belgilang:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Ölçam matnini kiriting (böş = ölçangan qiymat):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Yoy, aylana, poliçiziq yoyi yoki doiraviy hudud qirrasini tanlang:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Ölçam çiziği joylaşuvini belgilang  [Mtext/Matn/Burçak]:
     .dimradius-specify-radius-point = DIMRADIUS  Radius nuqtasini belgilang:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  Matn burçagini belgilang (daraja):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  Matn burçagini belgilang:
     .dimspace-enter-value-0-auto = DIMSPACE  Qiymatni kiriting (0 = avto):
     .dimspace-select-base-dimension = DIMSPACE  Asosiy ölçamni tanlang:
     .dimspace-select-dimensions-to-space = DIMSPACE  Oraliqni moslaş uçun ölçamlarni tanlang:
@@ -4493,7 +4493,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ ta matn obyekti __ocs_fmt_1__ dan __ocs_fmt_2__ qadam bilan raqamlandi (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Ölçam matnini kiriting (böş = ölçangan qiymat):
-    .dimarc-specify-text-angle-degrees = DIMARC  Matn burçagini belgilang (daraja):
+    .dimarc-specify-text-angle-degrees = DIMARC  Matn burçagini belgilang:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  Yoy, poliçiziq yoy segmenti yoki doiraviy hudud yoy qirrasini tanlang:
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  Yoy uzunligi ölçami joylaşuvini belgilang [Mtext/Matn/Burçak/Qisman__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  Qisman yoyning birinçi nuqtasini belgilang:
@@ -4506,7 +4506,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  Ikkinçi çiqiş çiziği boşlanğiçini belgilang [Tanlaş/Bekor qiliş] <Tanlaş>:
     .leader-specify-landing-point = LEADER  Tokça nuqtasini belgilang:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  Formatlangan ölçam matnini kiriting (böş = ölçangan qiymat):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  Ölçam çiziği burçagini belgilang (daraja):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  Ölçam çiziği burçagini belgilang:
     .dimlinear-select-object-to-dimension = DIMLINEAR  Ölçaş uçun obyektni tanlang:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Birinçi çiqiş çiziği boşlanğiçini belgilang yoki <obyektni tanlang>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  Ikkinçi çiqiş çiziği boşlanğiçini belgilang:

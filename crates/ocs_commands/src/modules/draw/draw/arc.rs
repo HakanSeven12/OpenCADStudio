@@ -2839,9 +2839,9 @@ impl CadCommand for ArcSCACommand {
             0 => t!("ARC SCA  Specify start point:").into_owned(),
             1 => t!("ARC SCA  Specify center:").into_owned(),
             _ => {
-                let sa = format!("{:.1}°", self.sa.to_degrees());
+                let sa = crate::entities::prompt_values::direction(self.sa);
                 t!(
-                    "ARC SCA  Click end direction or type arc span in degrees  [start=%{sa}]:",
+                    "ARC SCA  Click end direction or type arc span  [start=%{sa}]:",
                     sa = sa
                 )
                 .into_owned()
@@ -3539,9 +3539,9 @@ impl CadCommand for ArcCSACommand {
             0 => t!("ARC CSA  Specify center:").into_owned(),
             1 => t!("ARC CSA  Specify start point:").into_owned(),
             _ => {
-                let sa = format!("{:.1}°", self.sa.to_degrees());
+                let sa = crate::entities::prompt_values::direction(self.sa);
                 t!(
-                    "ARC CSA  Click end direction or type arc span in degrees  [start=%{sa}]:",
+                    "ARC CSA  Click end direction or type arc span  [start=%{sa}]:",
                     sa = sa
                 )
                 .into_owned()

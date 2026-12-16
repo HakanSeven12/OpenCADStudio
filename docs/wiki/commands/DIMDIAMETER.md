@@ -14,7 +14,7 @@ ribbon: Annotate tab › Dimensions panel
 |---|---|
 | **MText** (`M`) | Opens the text editor so you can replace or add to the measured text. |
 | **Text** (`T`) | Asks for the dimension text. Leave it blank, or type `<>`, to use the measured value. |
-| **Angle** (`A`) | Asks for the angle of the dimension text in degrees. |
+| **Angle** (`A`) | Asks for the angle of the dimension text, in the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)). |
 
 ## Notes
 - The measured value gets the diameter symbol.

@@ -3338,7 +3338,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P Chỉ định điểm cuối:
     .arc-3p-specify-second-point-on-arc = ARC 3P Xác định điểm thứ hai trên cung:
     .arc-3p-specify-start-point = ARC 3P Chỉ định điểm bắt đầu:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Nhấp hướng kết thúc hoặc nhập góc cung theo độ  [đầu=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Nhấp hướng kết thúc hoặc nhập góc cung  [đầu=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA Chỉ định tâm:
     .arc-csa-specify-start-point = ARC CSA Chỉ định điểm bắt đầu:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL Bấm vào cuối dây cung hoặc nhập độ dài dây cung [r=__ocs_arg_r__]:
@@ -3346,7 +3346,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL Chỉ định điểm bắt đầu:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Continue  Không có đường thẳng hoặc cung trước đó để tiếp tục.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Continue  Chỉ định điểm cuối  [Ctrl = đảo hướng]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Nhấp hướng kết thúc hoặc nhập góc cung theo độ  [đầu=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Nhấp hướng kết thúc hoặc nhập góc cung  [đầu=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA Chỉ định tâm:
     .arc-sca-specify-start-point = ARC SCA Chỉ định điểm bắt đầu:
     .arc-sce-specify-center = ARC SCE Chỉ định tâm:
@@ -3425,10 +3425,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Trục)  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Trục)  Chỉ định điểm cuối thứ hai của trục lớn:
     .ellipse-arc-specify-center = ELLIPSE ARC Chỉ định tâm:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Chỉ định điểm góc cuối hoặc nhập số độ  [đầu=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Chỉ định điểm góc cuối hoặc nhập góc  [đầu=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Chỉ định điểm cuối trục lớn:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Chỉ định điểm góc đầu hoặc nhập số độ:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Chỉ định điểm góc đầu hoặc nhập góc:
     .isocircle = Đường tròn đẳng cự
     .ellipse-isocircle-specify-center = ELLIPSE (Đường tròn đẳng cự)  Chỉ định tâm đường tròn đẳng cự:
     .ellipse-isocircle-specify-radius = ELLIPSE (Đường tròn đẳng cự)  Chỉ định bán kính đường tròn đẳng cự:
@@ -3803,7 +3803,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH Chọn thực thể đường dẫn [__ocs_fmt_0__ đối tượng]:
     .arraypolar-enter-item-count = ARRAYPOLAR Nhập số lượng mục <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Nhập tổng góc theo độ <__ocs_fmt_0__> [__ocs_fmt_1__ mục]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Nhập tổng góc <__ocs_fmt_0__> [__ocs_fmt_1__ mục]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Chỉ định tâm  [__ocs_fmt_0__ đối tượng]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT Giãn cách cột <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, row=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT Nhập số cột <__ocs_fmt_0__> [__ocs_fmt_1__ hàng]:
@@ -4262,7 +4262,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED Chỉ định vị trí đường kích thước [Mtext/Text/Angle]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED Xác định gốc đường gióng đầu tiên hoặc <chọn đối tượng>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED Chỉ định gốc đường gióng thứ hai:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED Chỉ định góc văn bản (độ):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED Chỉ định góc văn bản:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Nhập văn bản kích thước (trống = giá trị đo):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Nhập văn bản kích thước được định dạng (trống = giá trị đo):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR Chọn cung, đường tròn, đường thẳng hoặc chỉ định một đỉnh góc:
@@ -4285,7 +4285,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER Chọn cung, đường tròn hoặc cung polyline:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER Chỉ định vị trí đường kích thước [Mtext/Text/Angle]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER Xác định điểm trên đường tròn:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Chỉ định góc văn bản (độ):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Chỉ định góc văn bản:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Nhập chữ ghi đè (để trống = đặt lại về giá trị đo):
     .dimedit-select-dimension = DIMEDIT Chọn kích thước:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: đã tạo kích thước bán kính gấp khúc.
@@ -4296,23 +4296,23 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Chỉ định vị trí tâm ghi đè:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED Chỉ định vị trí đường kích thước [Mtext/Text/Angle]:
     .dimjogged-specify-jog-location = DIMJOGGED Chỉ định vị trí gấp khúc:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED Chỉ định góc văn bản (độ):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED Chỉ định góc văn bản:
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  Chọn kích thước thẳng hoặc căn thẳng:
     .dimjogline-specify-jog-location = DIMJOGLINE Chỉ định vị trí gấp khúc:
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR Nhập văn bản kích thước (trống = giá trị đo được):
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR Chỉ định vị trí đường kích thước [Văn bản/Góc]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR Xác định điểm gốc đường gióng đầu tiên:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR Chỉ định gốc đường gióng thứ hai [Văn bản/Góc]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Chỉ định góc văn bản (độ):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Chỉ định góc văn bản:
     .dimordinate-specify-feature-location = DIMORDINATE  Chỉ định vị trí điểm cần ghi:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE Nhập văn bản kích thước (trống = giá trị đo):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Chỉ định điểm cuối đường dẫn [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE Chỉ định góc văn bản (độ):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE Chỉ định góc văn bản:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS Nhập văn bản kích thước (trống = giá trị đo được):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Chọn cung, đường tròn hoặc cung polyline:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS Chỉ định vị trí đường kích thước [Mtext/Text/Angle]:
     .dimradius-specify-radius-point = DIMRADIUS Xác định điểm bán kính:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Chỉ định góc văn bản (độ):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Chỉ định góc văn bản:
     .dimspace-enter-value-0-auto = DIMSPACE  Nhập giá trị (0 = tự động):
     .dimspace-select-base-dimension = DIMSPACE Chọn kích thước cơ sở:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4421,7 +4421,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: đã đánh số __ocs_fmt_0__ đối tượng văn bản từ __ocs_fmt_1__ với bước __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC Nhập văn bản kích thước (trống = giá trị đo):
-    .dimarc-specify-text-angle-degrees = DIMARC Chỉ định góc văn bản (độ):
+    .dimarc-specify-text-angle-degrees = DIMARC Chỉ định góc văn bản:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  Chọn cung hoặc đoạn cung polyline:
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC Chỉ định vị trí kích thước chiều dài cung [Mtext/Text/Angle/Partial__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  Chỉ định điểm thứ nhất của cung một phần:
@@ -4434,7 +4434,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE Chỉ định điểm gốc đường gióng thứ hai [Chọn/Hoàn tác] <Chọn>:
     .leader-specify-landing-point = LEADER Xác định điểm đoạn ngang:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Nhập văn bản kích thước được định dạng (trống = giá trị đo được):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR Xác định góc đường kích thước (độ):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR Xác định góc đường kích thước:
     .dimlinear-select-object-to-dimension = DIMLINEAR Chọn đối tượng cần ghi kích thước:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR Xác định gốc đường gióng đầu tiên hoặc <chọn đối tượng>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR Chỉ định gốc đường gióng thứ hai:

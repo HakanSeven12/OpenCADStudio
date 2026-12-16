@@ -3333,7 +3333,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  ກຳນົດຈຸດສິ້ນສຸດ:
     .arc-3p-specify-second-point-on-arc = ARC 3P  ກຳນົດຈຸດທີສອງເທິງສ່ວນໂຄ້ງ:
     .arc-3p-specify-start-point = ARC 3P  ກຳນົດຈຸດເລີ່ມຕົ້ນ:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  ກົດເລືອກທິດທາງສິ້ນສຸດ ຫຼື ພິມຂະໜາດມຸມສ່ວນໂຄ້ງເປັນອົງສາ  [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  ກົດເລືອກທິດທາງສິ້ນສຸດ ຫຼື ພິມຂະໜາດມຸມສ່ວນໂຄ້ງ  [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  ກຳນົດຈຸດໃຈກາງ:
     .arc-csa-specify-start-point = ARC CSA  ກຳນົດຈຸດເລີ່ມຕົ້ນ:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  ກົດຈຸດປາຍສາຍກົ່ງ ຫຼື ພິມຄວາມຍາວສາຍກົ່ງ  [r=__ocs_arg_r__]:
@@ -3341,7 +3341,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  ກຳນົດຈຸດເລີ່ມຕົ້ນ:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Continue  ບໍ່ມີເສັ້ນຊື່ ຫຼື ສ່ວນໂຄ້ງກ່ອນໜ້ານີ້ທີ່ຈະຕໍ່ເນື່ອງ.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Continue  ກຳນົດຈຸດສິ້ນສຸດ  [Ctrl = ປ່ຽນທິດທາງ]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  ກົດເລືອກທິດທາງສິ້ນສຸດ ຫຼື ພິມຂະໜາດມຸມສ່ວນໂຄ້ງເປັນອົງສາ  [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  ກົດເລືອກທິດທາງສິ້ນສຸດ ຫຼື ພິມຂະໜາດມຸມສ່ວນໂຄ້ງ  [start=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  ກຳນົດຈຸດໃຈກາງ:
     .arc-sca-specify-start-point = ARC SCA  ກຳນົດຈຸດເລີ່ມຕົ້ນ:
     .arc-sce-specify-center = ARC SCE  ກຳນົດຈຸດໃຈກາງ:
@@ -3420,10 +3420,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis)  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis)  ກຳນົດຈຸດປາຍທີສອງຂອງແກນເອກ:
     .ellipse-arc-specify-center = ELLIPSE ARC  ກຳນົດຈຸດໃຈກາງ:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  ກຳນົດຈຸດມຸມສິ້ນສຸດ ຫຼື ພິມມຸມເປັນອົງສາ  [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  ກຳນົດຈຸດມຸມສິ້ນສຸດ ຫຼື ພິມມຸມ  [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍແກນເອກ:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  ກຳນົດຈຸດມຸມເລີ່ມຕົ້ນ ຫຼື ພິມມຸມເປັນອົງສາ:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  ກຳນົດຈຸດມຸມເລີ່ມຕົ້ນ ຫຼື ພິມມຸມ:
     .isocircle = ວົງມົນໄອໂຊ
     .ellipse-isocircle-specify-center = ELLIPSE (ວົງມົນໄອໂຊ)  ລະບຸຈຸດສູນກາງຂອງວົງມົນໄອໂຊ:
     .ellipse-isocircle-specify-radius = ELLIPSE (ວົງມົນໄອໂຊ)  ລະບຸລັດສະໝີຂອງວົງມົນໄອໂຊ:
@@ -3797,7 +3797,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH  ເລືອກອົງປະກອບເສັ້ນທາງ  [__ocs_fmt_0__ ວັດຖຸ]:
     .arraypolar-enter-item-count = ARRAYPOLAR  ປ້ອນຈຳນວນຊິ້ນສ່ວນ <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  ປ້ອນມຸມລວມເປັນອົງສາ <__ocs_fmt_0__>  [__ocs_fmt_1__ ຊິ້ນສ່ວນ]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  ປ້ອນມຸມລວມ <__ocs_fmt_0__>  [__ocs_fmt_1__ ຊິ້ນສ່ວນ]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  ກຳນົດຈຸດໃຈກາງ  [__ocs_fmt_0__ ວັດຖຸ]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  ໄລຍະຫ່າງຖັນ <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, ແຖວ=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  ປ້ອນຈຳນວນຖັນ <__ocs_fmt_0__>  [__ocs_fmt_1__ ແຖວ]:
@@ -4256,7 +4256,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  ກຳນົດຕຳແໜ່ງເສັ້ນບອກຂະໜາດ  [Mtext/Text/Angle]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທຳອິດ ຫຼື <ເລືອກວັດຖຸ>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທີສອງ:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດແບບຈັດຮູບແບບ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  ເລືອກສ່ວນໂຄ້ງ, ວົງມົນ, ເສັ້ນຊື່, ຫຼື ກຳນົດຈຸດຍອດມຸມ:
@@ -4279,7 +4279,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  ເລືອກສ່ວນໂຄ້ງ, ວົງມົນ, ຫຼື ສ່ວນໂຄ້ງໂພລີລາຍ:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  ກຳນົດຕຳແໜ່ງເສັ້ນບອກຂະໜາດ  [Mtext/Text/Angle]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  ກຳນົດຈຸດເທິງວົງມົນ:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  ປ້ອນຂໍ້ຄວາມແທນທີ່ (ຫວ່າງເປົ່າ = ຕັ້ງຄືນເປັນຄ່າທີ່ວັດແທກໄດ້):
     .dimedit-select-dimension = DIMEDIT  ເລືອກເສັ້ນບອກຂະໜາດ:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: ສ້າງເສັ້ນບອກລັດສະໝີແບບຫັກພັບແລ້ວ.
@@ -4290,23 +4290,23 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  ກຳນົດຕຳແໜ່ງຈຸດໃຈກາງແທນທີ່:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  ກຳນົດຕຳແໜ່ງເສັ້ນບອກຂະໜາດ  [Mtext/Text/Angle]:
     .dimjogged-specify-jog-location = DIMJOGGED  ກຳນົດຕຳແໜ່ງຮອຍຫັກພັບ:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  ເລືອກເສັ້ນບອກຂະໜາດແບບເສັ້ນຊື່ ຫຼື ແບບຂະໜານ:
     .dimjogline-specify-jog-location = DIMJOGLINE  ກຳນົດຕຳແໜ່ງຮອຍຫັກພັບ:
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  ກຳນົດຕຳແໜ່ງເສັ້ນບອກຂະໜາດ  [Text/Angle]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທຳອິດ:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທີສອງ  [Text/Angle]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimordinate-specify-feature-location = DIMORDINATE  ກຳນົດຕຳແໜ່ງຄຸນລັກສະນະ:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  ກຳນົດຈຸດປາຍເສັ້ນຊີ້ [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  ເລືອກສ່ວນໂຄ້ງ, ວົງມົນ, ຫຼື ສ່ວນໂຄ້ງໂພລີລາຍ:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  ກຳນົດຕຳແໜ່ງເສັ້ນບອກຂະໜາດ  [Mtext/Text/Angle]:
     .dimradius-specify-radius-point = DIMRADIUS  ກຳນົດຈຸດລັດສະໝີ:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimspace-enter-value-0-auto = DIMSPACE  ປ້ອນຄ່າ (0 = ອັດຕະໂນມັດ):
     .dimspace-select-base-dimension = DIMSPACE  ເລືອກເສັ້ນບອກຂະໜາດຫຼັກ:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4415,7 +4415,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: ໃສ່ຕົວເລກໃຫ້ __ocs_fmt_0__ ວັດຖຸຂໍ້ຄວາມ ເລີ່ມຈາກ __ocs_fmt_1__ ເພີ່ມເທື່ອລະ __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
-    .dimarc-specify-text-angle-degrees = DIMARC  ກຳນົດມຸມຂໍ້ຄວາມ (ອົງສາ):
+    .dimarc-specify-text-angle-degrees = DIMARC  ກຳນົດມຸມຂໍ້ຄວາມ:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  ເລືອກສ່ວນໂຄ້ງ ຫຼື ສ່ວນໂຄ້ງຂອງໂພລີລາຍ:
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  ກຳນົດຕຳແໜ່ງເສັ້ນບອກຄວາມຍາວສ່ວນໂຄ້ງ [Mtext/Text/Angle/Partial__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  ກຳນົດຈຸດທຳອິດຂອງສ່ວນໂຄ້ງບາງສ່ວນ:
@@ -4428,7 +4428,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທີສອງ [Select/Undo] <Select>:
     .leader-specify-landing-point = LEADER  ກຳນົດຈຸດພັກເສັ້ນຊີ້:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  ປ້ອນຂໍ້ຄວາມບອກຂະໜາດແບບຈັດຮູບແບບ (ຫວ່າງເປົ່າ = ຄ່າທີ່ວັດແທກໄດ້):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  ກຳນົດມຸມເສັ້ນບອກຂະໜາດ (ອົງສາ):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  ກຳນົດມຸມເສັ້ນບອກຂະໜາດ:
     .dimlinear-select-object-to-dimension = DIMLINEAR  ເລືອກວັດຖຸທີ່ຈະບອກຂະໜາດ:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທຳອິດ ຫຼື <ເລືອກວັດຖຸ>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  ກຳນົດຈຸດເລີ່ມຕົ້ນຂອງເສັ້ນຊ່ວຍທີສອງ:

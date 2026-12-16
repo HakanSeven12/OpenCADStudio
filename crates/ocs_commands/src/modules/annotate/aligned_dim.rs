@@ -104,7 +104,7 @@ impl CadCommand for AlignedDimensionCommand {
             };
         }
         if self.awaiting_angle {
-            return t!("DIMALIGNED  Specify text angle (degrees):").into_owned();
+            return t!("DIMALIGNED  Specify text angle:").into_owned();
         }
         if self.selecting_object {
             return t!("DIMALIGNED  Select object to dimension:").into_owned();

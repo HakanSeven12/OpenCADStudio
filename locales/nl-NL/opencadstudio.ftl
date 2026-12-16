@@ -3335,7 +3335,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P Eindpunt specificeren:
     .arc-3p-specify-second-point-on-arc = ARC 3P Specificeer het tweede punt op de boog:
     .arc-3p-specify-start-point = ARC 3P Startpunt opgeven:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Klik op eindrichting of boogspanwijdte in graden [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Klik op eindrichting of typ de booghoek [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA Centrum opgeven:
     .arc-csa-specify-start-point = ARC CSA Beginpunt opgeven:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL Klik op akkoordeinde of type akkoordlengte [r=__ocs_arg_r__]:
@@ -3343,7 +3343,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL Beginpunt opgeven:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Ga verder Geen vorige regel of boog om door te gaan.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Ga verder Eindpunt [Ctrl = ommezwaairichting] specificeren:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Klik op eindrichting of boogspanwijdte in graden [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Klik op eindrichting of typ de booghoek [start=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA Centrum opgeven:
     .arc-sca-specify-start-point = ARC SCA Beginpunt opgeven:
     .arc-sce-specify-center = ARC SCE Centrum opgeven:
@@ -3420,10 +3420,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) Vermeld het punt van de kleine as of de halve lengte van het type [major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) Geef het tweede eindpunt van de hoofdas aan:
     .ellipse-arc-specify-center = ELLIPSE ARC Centrum opgeven:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Geef eindhoekpunt of typegraden op [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Geef eindhoekpunt op of typ een hoek [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Geef eindpunt van de hoofdas op:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Geef een punt van de kleine as of een halve lengte van het type [major r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Beginhoek- of typegraden specificeren:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Geef beginhoekpunt op of typ een hoek:
     .isocircle = Isocirkel
     .ellipse-isocircle-specify-center = ELLIPSE (Isocirkel)  Geef het middelpunt van de isocirkel op:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isocirkel)  Geef de straal van de isocirkel op:
@@ -3796,7 +3796,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH Selecteer het padobject [__ocs_fmt_0__ objecten]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Aantal items <__ocs_fmt_0__> invoeren:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Voer de totale hoek in graden <__ocs_fmt_0__> [__ocs_fmt_1__ items] in:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Voer de totale hoek <__ocs_fmt_0__> [__ocs_fmt_1__ items] in:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Middenpunt opgeven [__ocs_fmt_0__ objecten]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Kolomafstand <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, rij=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Aantal kolommen <__ocs_fmt_0__> [__ocs_fmt_1__ rijen] invoeren:
@@ -4241,7 +4241,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Geef alternatieve middelpuntlocatie op:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Geef locatie van maatlijn op [Mtekst/Tekst/Hoek]:
     .dimjogged-specify-jog-location = DIMJOGGED  Geef kniklocatie op:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Geef teksthoek op (graden):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Geef teksthoek op:
     .table-cell-enter-text-row-column-current = TABLE CELL  Voer tekst in voor [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Voer kolombreedte in [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Voer aantal gegevensrijen in [__ocs_arg_rows__] (__ocs_arg_cols__ kolommen):
@@ -4264,7 +4264,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED Geef de positie van de maatlijn op [Tekst/Hoek]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED Geef de oorsprong van de eerste maathulplijn op of <object selecteren>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED Vermeld de oorsprong van de tweede extensieregel [Tekst/hoek]:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED Teksthoek (graden) specificeren:
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED Teksthoek specificeren:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Voer maattekst in (leeg = gemeten waarde):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Voer opgemaakte maattekst in (leeg = gemeten waarde):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR Selecteer een boog, cirkel of lijn, of geef een hoekpunt op:
@@ -4285,7 +4285,7 @@ annotate =
     .dimcontinue-specify-a-second-extension-line-or = DIMCONTINUE Vermeld een tweede extensielijn (tot afsluiten overgaan):
     .dimdiameter-enter-dimension-text-blank-measure = DIMDIAMETER Voer maattekst in (leeg = gemeten waarde):
     .dimdiameter-specify-point-on-circle = DIMDIAMETER Punt op cirkel specificeren:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Teksthoek (graden) specificeren:
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Teksthoek specificeren:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT Tekstoverride invoeren (blanc = reset op gemeten):
     .dimedit-select-dimension = DIMEDIT Selecteer een maat:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: geknikte straalmaat gemaakt.
@@ -4297,13 +4297,13 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR Geef de positie van de maatlijn op [Tekst/Hoek]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR Vermeld de oorsprong van de eerste extensieregel:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR Vermeld de oorsprong van de tweede extensieregel [Tekst/hoek]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Teksthoek (graden) specificeren:
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Teksthoek specificeren:
     .dimordinate-specify-feature-location = DIMORDINATE Geef functielocatie op:
     .dimordinate-specify-leader-endpoint = DIMORDINATE Geef het eindpunt van de verwijslijn op:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS Voer maattekst in (leeg = gemeten waarde):
     .dimradius-specify-dimension-line-location-text = DIMRADIUS Geef de positie van de maatlijn op [Tekst/Hoek]:
     .dimradius-specify-radius-point = DIMRADIUS radiuspunt specificeren:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Teksthoek (graden) specificeren:
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Teksthoek specificeren:
     .dimspace-enter-value-0-auto = DIMSPACE Waarde invoeren (0 = auto):
     .dimspace-select-base-dimension = DIMSPACE Selecteer de basismaat:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4405,7 +4405,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ tekstobject(en) genummerd vanaf __ocs_fmt_1__ met stappen van __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC Voer maattekst in (leeg = gemeten waarde):
-    .dimarc-specify-text-angle-degrees = DIMARC Teksthoek (graden) specificeren:
+    .dimarc-specify-text-angle-degrees = DIMARC Teksthoek specificeren:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4418,7 +4418,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER Landingspunt opgeven:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Voer opgemaakte maattekst in (leeg = gemeten waarde):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR Geef de oorsprong van de eerste maathulplijn op of <object selecteren>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR Vermeld de oorsprong van de tweede extensieregel [Tekst/hoek]:
@@ -4470,7 +4470,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Selecteer een boog, cirkel of polylijnboog:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Geef de locatie van de maatlijn op [Mtext/Tekst/Hoek]:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Voer maattekst in (leeg = gemeten waarde):
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Geef de teksthoek op (graden):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Geef de teksthoek op:
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Selecteer een boog, cirkel of polylijnboog:
     .tcell-row-above =
         Rij invoegen

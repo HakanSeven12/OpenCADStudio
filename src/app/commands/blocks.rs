@@ -171,6 +171,7 @@ impl OpenCADStudio {
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
         self.copied.system_clipboard_hash = None;
+        self.copied.table_cells = None;
         count
     }
 
@@ -1116,6 +1117,10 @@ fn start_copyclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             None => Some(Task::none()),
         };
     }
+    // Picked table cells are copied, not the table they are in.
+    if let Some(task) = app.copy_table_cells(i) {
+        return Some(task);
+    }
     let handles: Vec<_> = app.tabs[i]
         .scene
         .selected_entities()
@@ -1174,6 +1179,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_cutclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if let Some(task) = app.cut_table_cells(i) {
+        return Some(task);
+    }
     let handles = app.clipboard_selection(i, true);
     if handles.is_empty() {
         use crate::modules::draw::select::SelectObjectsCommand;
@@ -2296,6 +2304,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if app.copied.clipboard.is_empty() {
+        // Paste from a menu or the ribbon goes into the picked cells too.
+        if app.tabs[i].scene.session.selection_set.table_cells.is_some() {
+            return Some(Task::done(Message::Clipboard(
+                crate::ui::messages::ClipboardMsg::PasteShortcutResolved(
+                    crate::ui::messages::PasteFocus::None,
+                ),
+            )));
+        }
         return Some(app.read_system_clipboard_for_paste());
     } else {
         let wires = app.tabs[i].scene.wires_for_entities(&app.copied.clipboard);

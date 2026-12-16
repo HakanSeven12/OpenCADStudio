@@ -111,6 +111,12 @@ fn mtext_value(text: &str) -> String {
 /// quotes doubled; it stays one cell. Rows shorter than the widest are
 /// filled with empty cells, and empty rows at the end are left out.
 pub fn grid_cells(text: &str) -> Option<Vec<Vec<String>>> {
+    Some(text_cells(text)).filter(|rows| rows.first().is_some_and(|row| row.len() > 1))
+}
+
+/// The cells of `text` as `grid_cells` reads them, also when there is one
+/// cell a row or one in all. Empty for blank text.
+pub fn text_cells(text: &str) -> Vec<Vec<String>> {
     let text: Vec<char> = text.chars().collect();
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
@@ -147,13 +153,10 @@ pub fn grid_cells(text: &str) -> Option<Vec<Vec<String>>> {
         rows.pop();
     }
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    if columns < 2 {
-        return None;
-    }
     for row in &mut rows {
         row.resize(columns, String::new());
     }
-    Some(rows)
+    rows
 }
 
 /// The cell in quotes that starts at `at`, without its quotes, and the place

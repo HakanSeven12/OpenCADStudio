@@ -383,6 +383,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
     fix_viewport_status_flags(&mut doc);
     fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
+    crate::entities::table::restore_table_text_heights(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
 }
@@ -482,6 +483,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_viewport_status_flags(&mut doc);
             fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
+            crate::entities::table::restore_table_text_heights(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -495,6 +497,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_dxf_attribute_insertion(&mut doc);
             fix_viewport_status_flags(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
+            crate::entities::table::restore_table_text_heights(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -832,6 +835,7 @@ pub fn finalize_loaded_outcome(
     fix_viewport_status_flags(doc);
     fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
+    crate::entities::table::restore_table_text_heights(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());

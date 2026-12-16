@@ -7,8 +7,9 @@
 //   1. Select objects (Enter: all points of the drawing)
 //   2. Specify the table's insertion point
 //
-// ADDPARCELTABLE takes the same two steps over parcels: one row per parcel
-// with its name, area, perimeter and the COGO point numbers at its corners.
+// ADDPARCELTABLE's window takes its parcels picked here (handed back as
+// `_PARCELTABLEPICKED h1,h2,…`) and its table's upper left corner
+// (`_PARCELTABLEPLACE x,y,z`).
 
 use document::Handle;
 use glam::DVec3;
@@ -27,9 +28,19 @@ impl PointTableCommand {
         Self { handles, gathering, parcels: false }
     }
 
-    /// ADDPARCELTABLE: the selection is parcels.
+    /// ADDPARCELTABLE's pick: the selection is parcels.
     pub fn parcels(handles: Vec<Handle>) -> Self {
         Self { parcels: true, ..Self::with_selection(handles) }
+    }
+
+    /// ADDPARCELTABLE's table corner.
+    pub fn parcel_corner() -> Self {
+        Self { handles: Vec::new(), gathering: false, parcels: true }
+    }
+
+    fn picked(&self) -> CmdResult {
+        let handles: Vec<String> = self.handles.iter().map(|h| format!("{:X}", h.value())).collect();
+        CmdResult::Dispatch(format!("_PARCELTABLEPICKED {}", handles.join(",")))
     }
 }
 
@@ -45,8 +56,9 @@ impl CadCommand for PointTableCommand {
     fn prompt(&self) -> String {
         match (self.gathering, self.parcels) {
             (true, false) => "ADDPOINTTABLE  Select points or polylines <all points>:".into(),
-            (true, true) => "ADDPARCELTABLE  Select parcels <all parcels>:".into(),
-            (false, _) => format!("{}  Specify insertion point for the table:", self.name()),
+            (true, true) => "ADDPARCELTABLE  Select parcels:".into(),
+            (false, true) => "ADDPARCELTABLE  Select upper left corner:".into(),
+            (false, false) => "ADDPOINTTABLE  Specify insertion point for the table:".into(),
         }
     }
 
@@ -54,19 +66,18 @@ impl CadCommand for PointTableCommand {
         if self.gathering || !pt.is_finite() {
             return CmdResult::NeedPoint;
         }
+        if self.parcels {
+            return CmdResult::Dispatch(format!("_PARCELTABLEPLACE {:?},{:?},{:?}", pt.x, pt.y, pt.z));
+        }
         let handles: Vec<String> = self.handles.iter().map(|h| format!("{:X}", h.value())).collect();
-        CmdResult::Dispatch(format!(
-            "{} {:?},{:?},{:?} {}",
-            if self.parcels { "_PARCELTABLEPLACE" } else { "_POINTTABLEPLACE" },
-            pt.x,
-            pt.y,
-            pt.z,
-            handles.join(",")
-        ))
+        CmdResult::Dispatch(format!("_POINTTABLEPLACE {:?},{:?},{:?} {}", pt.x, pt.y, pt.z, handles.join(",")))
     }
 
     fn on_enter(&mut self) -> CmdResult {
         if self.gathering {
+            if self.parcels {
+                return self.picked();
+            }
             self.gathering = false;
             return CmdResult::NeedPoint;
         }
@@ -88,6 +99,9 @@ impl crate::command::SelectionGathering for PointTableCommand {
     }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         self.handles = handles;
+        if self.parcels {
+            return self.picked();
+        }
         CmdResult::NeedPoint
     }
 }

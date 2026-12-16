@@ -596,6 +596,7 @@ impl OpenCADStudio {
             Some(FeatureLineCorridor) => self.dialogs.feature_line_dialogs.corridor = None,
             Some(ParcelMisc) => {
                 self.dialogs.parcel_dialogs.site_edit = None;
+                self.dialogs.parcel_dialogs.table = None;
                 // Cancel in the Renumber tool's Site window: back to its path.
                 if self.dialogs.parcel_dialogs.renumber.take().is_some_and(|w| w.site_only) {
                     self.parcel_renumber_resume(false);

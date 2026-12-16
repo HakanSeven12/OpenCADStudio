@@ -2130,7 +2130,9 @@ impl Scene {
         let mut hasher = rustc_hash::FxHasher::default();
         (
             target_block,
-            self.session.current_layout.as_str(),
+            // The layer walk is the one input the active layout changes: a
+            // sheet showing the same model reuses the walk of another.
+            Self::layer_walk_sig(self.render_space_layer_walk(target_block, viewport)),
             hatch_bg.map(f32::to_bits),
             tint_selected,
             frozen.map(Self::frozen_layers_sig),
@@ -2223,9 +2225,13 @@ impl Scene {
         let fills = std::sync::Arc::new(fills);
         let mut memo = self.memos.instanced_fills.borrow_mut();
         // One per source drawn (the sheet's own fills and its viewports');
-        // a bound keeps abandoned ones from piling up.
+        // a bound keeps abandoned ones from piling up. The model's own walk
+        // serves every sheet: it goes last.
         if memo.len() >= 8 && !memo.contains_key(&inputs) {
-            memo.clear();
+            memo.retain(|_, walk| walk.model);
+            if memo.len() >= 8 {
+                memo.clear();
+            }
         }
         memo.insert(
             inputs,
@@ -2233,6 +2239,8 @@ impl Scene {
                 epoch: self.epochs.geometry_epoch,
                 scale: annotation_scale_handle,
                 fills: std::sync::Arc::clone(&fills),
+                model: frozen.is_none_or(|frozen| frozen.is_empty())
+                    && target_block == self.model_space_block_handle(),
             },
         );
         fills

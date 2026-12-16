@@ -77,3 +77,48 @@ fn a_second_sheet_draws_the_model_fills_the_first_one_walked() {
         "sheet B draws the same model, with nothing frozen: it reuses that walk"
     );
 }
+
+/// The model's sets drawn whole, by key, with the wires each holds.
+fn model_bases(scene: &Scene) -> Vec<(u64, usize)> {
+    let model = scene.model_space_block_handle();
+    let mut bases: Vec<(u64, usize)> = scene
+        .tessellation
+        .resident_wire_sets
+        .borrow()
+        .iter()
+        .filter(|(_, set)| set.unfiltered && set.block == model)
+        .map(|(key, set)| (*key, std::sync::Arc::as_ptr(&set.wires) as usize))
+        .collect();
+    bases.sort_unstable();
+    bases
+}
+
+#[test]
+fn a_layout_switch_over_the_budget_keeps_the_model_every_sheet_draws() {
+    let (mut scene, trees) = two_sheets();
+    scene.set_current_layout("A".to_string());
+    let _ = frame(&scene);
+    let bases = model_bases(&scene);
+    assert!(!bases.is_empty(), "the viewport draws the model from its base");
+    assert!(
+        scene.tessellation.resident_wire_sets.borrow().len() > bases.len(),
+        "the sheet's own set beside it"
+    );
+    assert!(
+        scene.idle_view_bytes_beside_model() < scene.retained_view_bytes_shared_once(),
+        "the model is not counted as idle"
+    );
+    // What a switch past the budget does.
+    scene.discard_views_beside_model();
+    assert_eq!(model_bases(&scene), bases, "the model's sets stay as they were");
+    assert_eq!(
+        scene.tessellation.resident_wire_sets.borrow().len(),
+        bases.len(),
+        "the sheet's own set goes"
+    );
+    assert_eq!(walks_holding(&scene, &trees), 1, "the model's fills stay");
+    scene.set_current_layout("B".to_string());
+    let _ = frame(&scene);
+    assert_eq!(model_bases(&scene), bases, "sheet B draws the model from them");
+    assert_eq!(walks_holding(&scene, &trees), 1);
+}

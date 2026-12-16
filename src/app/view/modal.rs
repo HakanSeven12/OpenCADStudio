@@ -266,6 +266,7 @@ impl OpenCADStudio {
             Some(K::Recovery) => crate::tr!("modal", "recovery-report"),
             Some(K::MissingFonts) => crate::t!("Missing fonts").into_owned(),
             Some(K::RecoveryPrompt) => crate::tr!("modal", "recovery-prompt"),
+            Some(K::DrawingRecovery) => crate::tr!("modal", "recovery-prompt"),
             #[cfg(target_arch = "wasm32")]
             Some(K::AutosaveRestore) => crate::t!("Recover Drawing").into_owned(),
             Some(K::GpuWarning) => crate::tr!("gpu", "title"),
@@ -2271,6 +2272,13 @@ impl OpenCADStudio {
                         self.pending.pending_opens.is_empty(),
                         flow,
                     )
+                })
+            }
+            super::super::ModalKind::DrawingRecovery => {
+                let copies = &self.file_jobs.recovery_copies;
+                let drawings = &self.file_jobs.recovery_drawings;
+                sized_flow(ex, 640, 420, |flow| {
+                    crate::ui::window::recovery::view_copies(copies, drawings, flow)
                 })
             }
             super::super::ModalKind::RecoveryPrompt => {

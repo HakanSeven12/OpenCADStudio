@@ -330,6 +330,9 @@ pub enum ModalKind {
     /// Fonts referenced by the drawing are missing on this machine.
     MissingFonts,
     RecoveryPrompt,
+    /// The recovery copies (`.sv$`) of drawings a session that ended left
+    /// unsaved: open or delete each (DRAWINGRECOVERY, #5064).
+    DrawingRecovery,
     Options,
     FindReplace,
     /// OVERKILL settings for the selected objects.
@@ -871,6 +874,7 @@ impl ModalKind {
             | K::SaveDialog
             | K::Recovery
             | K::RecoveryPrompt
+            | K::DrawingRecovery
             | K::ConversionLoss
             | K::AecDropWarning
             | K::ImportFile
@@ -1324,6 +1328,10 @@ pub enum RecoveryMsg {
     Decline,
     SaveAs,
     ShowLog,
+    /// Drawing Recovery: open this recovery copy in a tab of its own.
+    CopyOpen(std::path::PathBuf),
+    /// Drawing Recovery: delete this recovery copy.
+    CopyDelete(std::path::PathBuf),
 }
 
 /// The point style dialog: the messages it sends the application.

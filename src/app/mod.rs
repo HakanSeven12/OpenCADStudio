@@ -1345,6 +1345,11 @@ pub(crate) struct FileJobs {
     open_job_serial: u64,
     /// Last repair or failed-open report shown in the recovery modal.
     recovery_report: Option<crate::io::recovery::RecoveryReport>,
+    /// The recovery copies the Drawing Recovery window lists, newest first.
+    recovery_copies: Vec<std::path::PathBuf>,
+    /// The drawings a session that ended without exiting had open, which the
+    /// Drawing Recovery window offers to open again.
+    recovery_drawings: Vec<std::path::PathBuf>,
     /// Latest save job per stable tab id. Older completions may finish, but
     /// cannot mark a newer document state clean or redirect its path.
     #[cfg(not(target_arch = "wasm32"))]
@@ -3119,6 +3124,8 @@ impl OpenCADStudio {
                 opening: None,
                 open_job_serial: 0,
                 recovery_report: None,
+                recovery_copies: Vec::new(),
+                recovery_drawings: Vec::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 active_save_jobs: std::collections::HashMap::new(),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -4358,9 +4365,15 @@ impl OpenCADStudio {
         let script = s.startup_script(cfg.script_lines, has_files);
         // Unsaved drawings a crashed session left behind.
         #[cfg(not(target_arch = "wasm32"))]
-        s.recover_ended_session_autosaves();
+        let recovered = s.recover_ended_session_autosaves();
         // An unattended script must not stop at a startup dialog.
         if !has_script {
+            // Drawing Recovery first, so the copies are seen (#5064).
+            #[cfg(not(target_arch = "wasm32"))]
+            if recovered && !crate::config::managed() {
+                s.file_jobs.recovery_copies = s.recovered_copies();
+                s.pending.pending_startup_modals.push_back(ModalKind::DrawingRecovery);
+            }
             s.queue_startup_prompts();
         }
         // A plugin that failed to load (often one built for an older OCS)

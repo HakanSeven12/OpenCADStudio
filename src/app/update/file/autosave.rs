@@ -56,26 +56,62 @@ impl OpenCADStudio {
         }
     }
 
-    /// At startup: the recovery copies of unsaved drawings whose session has
-    /// ended (a crash, a forced quit) are moved aside, so this session's
-    /// autosaves never replace them, and the command line says where each one
-    /// is. A copy of an editor still running is left alone: each session holds
-    /// a lock for as long as it runs, which the system drops however it ends.
+    /// At startup: the recovery copies of drawings whose session has ended
+    /// (a crash, a forced quit) are moved aside, so this session's autosaves
+    /// never replace them, and the command line says where each one is. A
+    /// copy of an editor still running is left alone: each session holds a
+    /// lock for as long as it runs, which the system drops however it ends.
+    /// Returns whether a copy was moved aside.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(in crate::app) fn recover_ended_session_autosaves(&mut self) {
+    pub(in crate::app) fn recover_ended_session_autosaves(&mut self) -> bool {
+        let mut moved = false;
         // Locks of sessions that ended with no copy left are removed here.
+        let mut other_running = false;
         let locks = autosave_session_dir().and_then(|dir| std::fs::read_dir(dir).ok());
         for entry in locks.into_iter().flatten().flatten() {
             if let Some(id) = entry.file_name().to_string_lossy().strip_suffix(".lock") {
-                session_running(id);
+                other_running |= session_running(id) && id != autosave_session();
             }
         }
+        // The drawings each session that ended had open (#5064).
+        let lists = autosave_session_dir().and_then(|dir| std::fs::read_dir(dir).ok());
+        for entry in lists.into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".tabs") else {
+                continue;
+            };
+            if session_running(id) {
+                continue;
+            }
+            for line in std::fs::read_to_string(entry.path()).unwrap_or_default().lines() {
+                let path = std::path::PathBuf::from(line);
+                if path.is_file() && !self.file_jobs.recovery_drawings.contains(&path) {
+                    self.file_jobs.recovery_drawings.push(path);
+                    moved = true;
+                }
+            }
+            let _ = std::fs::remove_file(entry.path());
+        }
         let Ok(entries) = std::fs::read_dir(self.save_file_folder()) else {
-            return;
+            return moved;
         };
         for entry in entries.flatten() {
             let copy = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
+            // A saved drawing's copy names no session: with no other editor
+            // running, the session that wrote it has ended (#5064).
+            if !other_running && name.ends_with(".ocs-autosave.sv$") {
+                let kept = copy.with_file_name(name.replace(".ocs-autosave.sv$", ".ocs-recovered.sv$"));
+                if std::fs::rename(&copy, &kept).is_ok() {
+                    moved = true;
+                    self.command_line.push_warning(&crate::tr!(
+                        "recovery",
+                        "newer-autosave",
+                        file = kept.display().to_string()
+                    ));
+                }
+                continue;
+            }
             let Some(stem) = name
                 .strip_prefix("OpenCADStudio_")
                 .and_then(|rest| rest.strip_suffix(".sv$"))
@@ -93,6 +129,7 @@ impl OpenCADStudio {
             }
             let kept = copy.with_file_name(format!("OpenCADStudio_{stem}.ocs-recovered.sv$"));
             if std::fs::rename(&copy, &kept).is_ok() {
+                moved = true;
                 self.command_line.push_warning(&crate::tr!(
                     "recovery",
                     "unsaved-autosave",
@@ -100,6 +137,77 @@ impl OpenCADStudio {
                 ));
             }
         }
+        moved
+    }
+
+    /// Remember the drawings this session has open, in the sessions folder:
+    /// a session that ends without exiting (a crash, a forced quit) offers
+    /// them again at the next start (#5064). A clean exit removes the list.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn persist_session_drawings(&self) {
+        // Headless runs (`--batch`, tests) have no session to restore.
+        if self.windows.main_window.is_none() {
+            return;
+        }
+        let Some(file) =
+            autosave_session_dir().map(|dir| dir.join(format!("{}.tabs", autosave_session())))
+        else {
+            return;
+        };
+        let paths: Vec<String> = self
+            .tabs
+            .iter()
+            .filter(|tab| !tab.is_start && tab.block_test.is_none())
+            .filter_map(|tab| tab.current_path.as_ref())
+            .map(|path| path.display().to_string())
+            .collect();
+        if paths.is_empty() {
+            let _ = std::fs::remove_file(file);
+        } else {
+            let _ = std::fs::write(file, paths.join("\n"));
+        }
+    }
+
+    /// The recovery copies kept from sessions that ended, in the
+    /// SAVEFILEPATH folder: newest first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn recovered_copies(&self) -> Vec<std::path::PathBuf> {
+        let mut copies: Vec<(std::time::SystemTime, std::path::PathBuf)> =
+            std::fs::read_dir(self.save_file_folder())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(".ocs-recovered.sv$")
+                })
+                .map(|entry| {
+                    let time = entry
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(std::time::UNIX_EPOCH);
+                    (time, entry.path())
+                })
+                .collect();
+        copies.sort_by(|a, b| b.0.cmp(&a.0));
+        copies.into_iter().map(|(_, path)| path).collect()
+    }
+
+    /// DRAWINGRECOVERY: list the recovery copies, to open or delete each.
+    pub(in crate::app) fn open_drawing_recovery(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.file_jobs.recovery_copies = self.recovered_copies();
+        }
+        if self.file_jobs.recovery_copies.is_empty() && self.file_jobs.recovery_drawings.is_empty() {
+            self.command_line
+                .push_info(&crate::tr!("recovery", "manager-empty"));
+            return;
+        }
+        self.active_modal = Some(crate::app::ModalKind::DrawingRecovery);
+        self.reset_modal_geometry();
     }
 
     /// The OPFS autosave snapshot key for `tab`: the drawing's display name
@@ -521,6 +629,11 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         for i in 0..self.tabs.len() {
             let _ = std::fs::remove_file(self.autosave_target(i));
+        }
+        // A clean exit: nothing to offer again at the next start.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(dir) = autosave_session_dir() {
+            let _ = std::fs::remove_file(dir.join(format!("{}.tabs", autosave_session())));
         }
         #[cfg(not(target_arch = "wasm32"))]
         for path in &self.sheet_sets.sheet_set.locks {

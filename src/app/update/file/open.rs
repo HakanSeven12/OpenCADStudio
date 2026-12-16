@@ -1041,6 +1041,8 @@ impl OpenCADStudio {
         // it for the next boot's restore flow (web session memory).
         #[cfg(target_arch = "wasm32")]
         self.persist_web_session();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.persist_session_drawings();
         // A running script or an automation open does not stop at the
         // recovery dialog; the report is already written and the repairs
         // were on the command line.

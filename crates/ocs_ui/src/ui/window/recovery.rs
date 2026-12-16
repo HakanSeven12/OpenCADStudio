@@ -216,3 +216,88 @@ pub fn view_prompt<'a>(
     .padding([12, 16])
     .into()
 }
+
+/// One row of the Drawing Recovery window: a file name, Open, and Delete
+/// for a recovery copy.
+fn recovery_row<'a>(path: &'a std::path::Path, copy: bool) -> Element<'a, Message> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut row = row![
+        column![
+            text(name).size(12),
+            text(
+                path.parent()
+                    .map(|dir| dir.display().to_string())
+                    .unwrap_or_default()
+            )
+            .size(10)
+            .style(muted_style),
+        ]
+        .spacing(2)
+        .width(Fill),
+        button(text(crate::tr!("recovery", "open")).size(12))
+            .on_press(Message::Recovery(RecoveryMsg::CopyOpen(path.to_path_buf())))
+            .style(button::primary)
+            .padding([4, 12]),
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center);
+    if copy {
+        row = row.push(
+            button(text(crate::tr!("recovery", "delete")).size(12))
+                .on_press(Message::Recovery(RecoveryMsg::CopyDelete(path.to_path_buf())))
+                .style(button::danger)
+                .padding([4, 12]),
+        );
+    }
+    container(row)
+        .padding([6, 10])
+        .width(Fill)
+        .style(container::bordered_box)
+        .into()
+}
+
+/// Drawing Recovery (#5064): the recovery copies sessions that ended left
+/// behind, newest first, each with Open and Delete, then the drawings such
+/// a session had open, each with Open.
+pub fn view_copies<'a>(
+    copies: &'a [std::path::PathBuf],
+    drawings: &'a [std::path::PathBuf],
+    sizing: crate::ui::modal::ModalSizing,
+) -> Element<'a, Message> {
+    let mut list = column![].spacing(6);
+    if !copies.is_empty() {
+        list = list.push(text(crate::tr!("recovery", "manager-copies")).size(13));
+        for path in copies {
+            list = list.push(recovery_row(path, true));
+        }
+    }
+    if !drawings.is_empty() {
+        list = list.push(text(crate::tr!("recovery", "manager-drawings")).size(13));
+        for path in drawings {
+            list = list.push(recovery_row(path, false));
+        }
+    }
+    container(
+        column![
+            text(crate::tr!("recovery", "manager-description")).size(12),
+            container(scrollable(list).height(Fill)).height(Fill),
+            row![
+                Space::new().width(Fill),
+                button(text(crate::tr!("action", "close")).size(12))
+                    .on_press(Message::Recovery(RecoveryMsg::Close))
+                    .style(button::secondary)
+                    .padding([6, 14]),
+            ],
+        ]
+        .spacing(10)
+        .width(sizing.width)
+        .height(sizing.height),
+    )
+    .padding([12, 16])
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
+}

@@ -1711,6 +1711,19 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_qnew
 ));
 
+/// DRAWINGRECOVERY: the recovery copies sessions that ended left behind,
+/// to open or delete each (#5064).
+fn start_drawing_recovery(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_drawing_recovery();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DRAWINGRECOVERY"],
+    start_drawing_recovery
+));
+inventory::submit!(crate::command::CommandRegistration { names: &["DRAWINGRECOVERY"] });
+
 fn start_save(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::Save(SaveMsg::File)))
 }

@@ -147,6 +147,8 @@ impl OpenCADStudio {
         self.sync_ribbon_from_selection();
         #[cfg(not(target_arch = "wasm32"))]
         v4_support::on_tab_closed(closing_id);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.persist_session_drawings();
         #[cfg(target_arch = "wasm32")]
         self.persist_web_session();
         #[cfg(windows)]

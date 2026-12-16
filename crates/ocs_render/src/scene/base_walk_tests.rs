@@ -241,3 +241,43 @@ fn a_moved_reference_keeps_its_fence_out_of_the_base() {
         assert_eq!(shown_on(&base.overlay, "PLAIN", reference), 0, "viewport {index}");
     }
 }
+
+#[test]
+fn the_viewports_share_the_reference_plain_lines_with_the_base() {
+    // Each viewport's set tessellates the reference again for its own scale,
+    // walks and plain lines alike. The plain lines come out the same as the
+    // base's: held twice, they made a sheet look heavier than the idle
+    // budget, and every layout switch then dropped all the views.
+    let Site {
+        scene,
+        reference,
+        viewports,
+    } = site();
+    let primitive = frame(&scene);
+    let base = arena_bases(&primitive, viewports.len())[0].wires.upgrade().expect("the base is alive");
+    let plain = |wire: &&WireModel| {
+        !wire.follows_scale()
+            && layer_of(wire) == "PLAIN"
+            && Scene::handle_from_wire_name(&wire.name) == Some(reference)
+    };
+    let base_plain: Vec<&WireModel> = base.iter().filter(plain).collect();
+    assert!(!base_plain.is_empty());
+    let sets = scene.tessellation.resident_wire_sets.borrow();
+    let mut holders = 0;
+    for (key, set) in sets.iter() {
+        let set_plain: Vec<&WireModel> = set.wires.iter().filter(plain).collect();
+        if set_plain.is_empty() {
+            // The sheet's own set: it draws the viewports, not the model.
+            continue;
+        }
+        holders += 1;
+        assert_eq!(set_plain.len(), base_plain.len(), "set {key:x}");
+        for (index, (ours, theirs)) in set_plain.iter().zip(&base_plain).enumerate() {
+            assert!(
+                std::sync::Arc::ptr_eq(&ours.geom, &theirs.geom),
+                "set {key:x}: plain wire {index} holds a geometry of its own"
+            );
+        }
+    }
+    assert!(holders > 1, "the base and the viewports' sets draw the reference");
+}

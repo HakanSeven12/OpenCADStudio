@@ -239,6 +239,10 @@ impl OpenCADStudio {
                 self.set_layer_viewport_style(&name, vp, LayerVpStyle::Transparency(value));
                 Task::none()
             }
+            LayerMsg::TableScrolled(view) => {
+                self.tabs[self.active_tab].layers.table_view = Some(view);
+                Task::none()
+            }
             LayerMsg::New => self.on_layer_new(),
             LayerMsg::NewVpFrozen => self.on_layer_new_with(true),
             LayerMsg::Menu(name, action) => self.on_layer_menu(name, action),

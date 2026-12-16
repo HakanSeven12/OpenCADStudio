@@ -1392,8 +1392,8 @@ impl OpenCADStudio {
         } = &msg
         {
             let down = matches!(direction, crate::app::ArrowKey::Down);
-            if self.layer_manager_arrow(down, *extend_selection) {
-                return Task::none();
+            if let Some(task) = self.layer_manager_arrow(down, *extend_selection) {
+                return task;
             }
             // After a click in the Files palette's or the External
             // References list.

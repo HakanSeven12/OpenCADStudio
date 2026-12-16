@@ -262,7 +262,13 @@ impl OpenCADStudio {
                 return;
             }
         };
-        if data.points.is_empty() && data.surfaces.is_empty() {
+        for (what, n) in &data.alignments.skipped {
+            self.command_line.push_info(&crate::tf!("LANDXMLIMPORT: left out: {} x {}", n, what));
+        }
+        for note in &data.alignments.notes {
+            self.command_line.push_info(&format!("LANDXMLIMPORT: {note}"));
+        }
+        if data.points.is_empty() && data.surfaces.is_empty() && data.alignments.alignments.is_empty() {
             self.command_line.push_info(
                 crate::t!("LANDXMLIMPORT: no survey points or TIN surfaces found.").as_ref(),
             );
@@ -317,11 +323,28 @@ impl OpenCADStudio {
                 }
             }
         }
+        let surface_count = changes.len();
+        let mut errors = Vec::new();
+        let doc = &mut self.tabs[i].scene.session.document;
+        let made = super::alignment_import::add_all(doc, &data.alignments.alignments, |_| layer.clone(), &mut errors);
+        changes.extend(made.handles.iter().map(|h| (*h, crate::scene::ChangeKind::Added)));
+        // One alignment that could not be made is a warning on an import
+        // that worked; the command fails only when nothing came in.
+        for e in &errors {
+            if changes.is_empty() {
+                self.command_line.push_error(&format!("LANDXMLIMPORT: {e}"));
+            } else {
+                self.command_line.push_info(&format!("LANDXMLIMPORT: warning: {e}"));
+            }
+        }
+        if made.alignments > 0 {
+            self.command_line.push_output(crate::tf!("LANDXMLIMPORT: {} alignment(s), {} profile(s).", made.alignments, made.profiles).as_ref());
+        }
         if !changes.is_empty() {
             self.tabs[i].scene.bump_entities(&changes);
         }
         self.tabs[i].dirty = true;
-        let message = match changes.len() {
+        let message = match surface_count {
             0 => crate::tf!(
                 "LANDXMLIMPORT: imported {} survey point(s). Use ZOOM EXTENTS to view.",
                 data.points.len()
@@ -343,6 +366,19 @@ fn read_landxml_file(path: &str) -> Result<LandXmlData, String> {
     Ok(LandXmlData {
         points: parse_landxml_cgpoints(&xml),
         surfaces: parse_landxml_surfaces(&xml)?,
+        alignments: landxml_alignments(&xml),
+    })
+}
+
+/// The file's alignments. A file that is not well-formed XML still gives
+/// its points and surfaces, with a note about the alignments.
+fn landxml_alignments(xml: &str) -> ocs_survey::landxml_read::Alignments {
+    if !xml.contains("<Alignment") {
+        return Default::default();
+    }
+    ocs_survey::landxml_read::read(xml).unwrap_or_else(|e| ocs_survey::landxml_read::Alignments {
+        notes: vec![format!("the alignments could not be read: {e}")],
+        ..Default::default()
     })
 }
 
@@ -2066,7 +2102,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    let path = cmd.trim_start_matches("LANDXMLIMPORT").trim();
+    let path = cmd.trim_start_matches("LANDXMLIMPORT").trim().trim_matches('"');
     if path.is_empty() {
         app.command_line.push_info(
             crate::t!(

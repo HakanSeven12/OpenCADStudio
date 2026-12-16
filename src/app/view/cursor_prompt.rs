@@ -1,0 +1,47 @@
+//! The prompt shown at the crosshairs.
+
+use super::*;
+
+impl OpenCADStudio {
+    /// The running command's prompt without its "[A/B/…]" listing: the command
+    /// line has the options as buttons, and a long listing covers the drawing.
+    /// With the command line hidden the listing stays, as nothing else shows
+    /// the options.
+    pub(super) fn prompt_at_cursor(
+        &self,
+        tab: &crate::app::tab_document::DocumentTab,
+        prompt: String,
+    ) -> String {
+        let options = tab
+            .active_cmd
+            .as_ref()
+            .map(|command| command.options())
+            .unwrap_or_default();
+        if self.prefs.command_line_hidden || options.is_empty() {
+            return prompt;
+        }
+        crate::ui::command_line::strip_option_listing(&prompt, &options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_option_listing_stays_off_the_crosshairs() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.dispatch_command("HATCH");
+        let long = "EDIT  Scale:1  [Style/Origin/Properties] <Properties>:".to_string();
+        let tab = &app.tabs[app.active_tab];
+        assert!(tab.active_cmd.as_ref().is_some_and(|c| !c.options().is_empty()));
+        assert_eq!(
+            app.prompt_at_cursor(tab, long.clone()),
+            "EDIT Scale:1 <Properties>:"
+        );
+        app.prefs.command_line_hidden = true;
+        let tab = &app.tabs[app.active_tab];
+        assert_eq!(app.prompt_at_cursor(tab, long.clone()), long);
+    }
+}

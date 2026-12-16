@@ -171,6 +171,12 @@ impl HatcheditCommand {
         command.association_sources = Some((plane, sources));
         command
     }
+    /// Ask for boundary objects before internal points.
+    pub fn selecting_objects(mut self) -> Self {
+        self.input = Some("associate-select");
+        self
+    }
+
     fn add_association_rings(
         &mut self,
         rings: Vec<Vec<[f64; 2]>>,

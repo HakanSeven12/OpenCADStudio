@@ -66,6 +66,8 @@ mod command_driver;
 #[cfg(test)]
 mod hatch_imperial_tests;
 #[cfg(test)]
+mod hatch_tab_tests;
+#[cfg(test)]
 mod measurement_setvar_tests;
 pub(crate) use crate::modules::annotate::extraction_catalog;
 mod attr_editor;
@@ -1821,6 +1823,8 @@ pub(crate) struct PanelsShown {
     show_file_tabs: bool,
     /// Whether the layout/paper-space tabs are shown at the bottom (LAYOUTTAB).
     show_layout_tabs: bool,
+    /// Whether the floating Table Cell panel comes up with picked cells.
+    show_table_cell_panel: bool,
 }
 
 
@@ -3304,6 +3308,7 @@ impl OpenCADStudio {
                 show_browser: false,
                 show_file_tabs: true,
                 show_layout_tabs: true,
+                show_table_cell_panel: false,
             },
             pending: Box::new(PendingWork {
                 pending_setvar: None,

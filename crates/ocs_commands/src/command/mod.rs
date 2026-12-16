@@ -49,6 +49,11 @@ pub enum HatchEditOperation {
         region: bool,
     },
     BeginAssociate,
+    /// New boundary for the hatch, associative or not: by internal points, or
+    /// by selecting objects first.
+    PickBoundary {
+        select: bool,
+    },
     AssociatePaths(Vec<document::entities::BoundaryPath>),
     DrawOrderBoundary {
         above: bool,

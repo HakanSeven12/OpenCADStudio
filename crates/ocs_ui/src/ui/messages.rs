@@ -2024,6 +2024,10 @@ pub enum PanelsMsg {
     ToggleFileTabs,
     /// Toggle the layout tabs at the bottom (LAYOUTTAB).
     ToggleLayoutTabs,
+    /// Toggle the floating Table Cell panel.
+    ToggleTableCellPanel,
+    /// Toggle the floating Hatch panel (HPDLGMODE).
+    ToggleHatchPanel,
     /// Toggle clean-screen mode (hide ribbon + side panels).
     ToggleCleanScreen,
     /// Toggle a ribbon dropdown open/closed.

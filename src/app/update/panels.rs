@@ -101,6 +101,21 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
+            PanelsMsg::ToggleTableCellPanel => {
+                self.panels_shown.show_table_cell_panel ^= true;
+                self.ribbon
+                    .set_table_cell_panel(self.panels_shown.show_table_cell_panel);
+                self.save_config();
+                Task::none()
+            }
+            PanelsMsg::ToggleHatchPanel => {
+                let shown = self.hatch_panel_visible();
+                self.theme.model_space.hatch_dialog_mode = if shown { 0 } else { 2 };
+                self.hatch_ui.hatch_panel_shown = false;
+                self.hatch_ui.hatch_drafts.pattern_picker = None;
+                self.save_config();
+                Task::none()
+            }
             PanelsMsg::ToggleCleanScreen => {
                 self.clean_screen_saved.clean_screen ^= true;
                 self.clean_screen_saved.clean_screen_properties = false;

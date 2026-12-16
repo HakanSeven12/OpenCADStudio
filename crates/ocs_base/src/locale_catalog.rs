@@ -184,6 +184,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Delete Point" => Some(("civil-cmd", "delete-point-tool")),
         "Swap Edge" => Some(("civil-cmd", "swap-edge-tool")),
         "Raise/Lower Surface" => Some(("civil-cmd", "raise-tool")),
+        "Bounded Volume" => Some(("civil-cmd", "bounded-volume-tool")),
         "Slope Arrows" => Some(("civil-cmd", "slope-arrows-tool")),
         "Drape Objects" => Some(("civil-cmd", "drape-tool")),
         "Surface intersection: {} string(s), {} closed, {} long." => Some(("civil-cmd", "surface-intersection-created")),

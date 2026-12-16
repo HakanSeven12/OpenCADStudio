@@ -214,6 +214,11 @@ mod tab_document;
 mod table_cell_edit;
 #[cfg(test)]
 mod table_inplace_tests;
+#[cfg(test)]
+mod table_fit_tests;
+mod table_cells_clipboard;
+#[cfg(test)]
+mod table_cells_clipboard_tests;
 mod text_inline;
 #[cfg(test)]
 mod text_style_data_tests;
@@ -1459,6 +1464,8 @@ pub(crate) struct ClipboardState {
     /// there that differs was copied in another program since, so Ctrl+V
     /// pastes that text rather than the drawing's own copy (#4687).
     system_clipboard_hash: Option<u64>,
+    /// Table cells copied since: the clipboard then holds their text.
+    table_cells: Option<table_cells_clipboard::CopiedTableCells>,
 }
 
 
@@ -3156,6 +3163,7 @@ impl OpenCADStudio {
                 clipboard_deps: ClipboardDeps::default(),
                 clipboard_source_tab: None,
                 system_clipboard_hash: None,
+                table_cells: None,
             },
             plugin_ui: PluginUi {
                 suppress_plugin_dispatch: false,

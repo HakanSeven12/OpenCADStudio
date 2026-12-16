@@ -1451,9 +1451,17 @@ impl OpenCADStudio {
             TableMsg::InsertField(field) => self.on_table_insert_field(field),
             TableMsg::InsertApply => self.on_table_insert_apply(),
             TableMsg::CellsPaste(text) => {
-                if let Some(text) = text {
-                    self.paste_into_table_cells(&text);
+                let Some(text) = text else {
+                    return Task::none();
+                };
+                // Copied objects leave their picture's markup on the
+                // clipboard: they come in as objects, not as cell text.
+                if !self.copied.clipboard.is_empty()
+                    && self.copied.system_clipboard_hash == Some(Self::clipboard_text_hash(&text))
+                {
+                    return Task::done(Message::Command("PASTECLIP".to_string()));
                 }
+                self.paste_into_table_cells(&text);
                 Task::none()
             }
             TableMsg::RowPick(idx) => {

@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use iced::widget::{Space, column, container, row, text};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Element, Fill, Length, Theme};
 
 use crate::ui::style::panel_look as pl;
@@ -272,12 +272,17 @@ pub fn view_window<'a>(
     .spacing(8)
     .align_y(iced::Center);
 
+    // The settings scroll and the buttons stay at the bottom, so a resized
+    // dialog neither clips its fields nor leaves OK and Cancel mid-frame.
+    let body = scrollable(
+        column![row![length, angle].spacing(12), insertion, sample].spacing(14),
+    )
+    .height(Fill);
+
     container(
         column![
             pl::page_header(t!("Drawing Units"), t!("How lengths and angles are written, and what one unit measures.")),
-            row![length, angle].spacing(12),
-            insertion,
-            sample,
+            body,
             actions,
         ]
         .spacing(14)

@@ -60,6 +60,25 @@ fn named_complex_linetype(doc: &Document, name: &str) -> Option<Arc<NamedComplex
     })
 }
 
+/// Whether a complex linetype is walked along this kind of block child at
+/// expand time, into wires of their own ([`WireStyle::follows_scale`]).
+///
+/// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
+pub(crate) fn linetype_follows_path(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Line(_)
+            | EntityType::Arc(_)
+            | EntityType::Circle(_)
+            | EntityType::Ellipse(_)
+            | EntityType::LwPolyline(_)
+            | EntityType::Polyline(_)
+            | EntityType::Polyline2D(_)
+            | EntityType::Polyline3D(_)
+            | EntityType::Spline(_)
+    )
+}
+
 /// How a block child walks a complex linetype. The walk runs at expand time on
 /// the drawing-space path: it needs the linetype the child inherits there, and
 /// a block's scale must not reach the pattern.
@@ -174,6 +193,10 @@ pub struct LocalWire {
     /// between them or level with either. Strokes that then also look alike
     /// at expand time share that depth, and with it a batch (`emit_wire`).
     pub follows_previous_stroke: bool,
+    /// Drawn by walking a complex linetype: see [`WireStyle::follows_scale`].
+    ///
+    /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
+    pub follows_scale: bool,
 }
 
 // Most block members only carry strokes. Keep the optional lists out of
@@ -2075,18 +2098,7 @@ fn tessellate_sub_local(
 
     // A complex linetype follows the same entities it follows at the top level.
     // A child walks when it has one of its own, or when it can inherit one.
-    let linetype_follows_path = matches!(
-        sub,
-        EntityType::Line(_)
-            | EntityType::Arc(_)
-            | EntityType::Circle(_)
-            | EntityType::Ellipse(_)
-            | EntityType::LwPolyline(_)
-            | EntityType::Polyline(_)
-            | EntityType::Polyline2D(_)
-            | EntityType::Polyline3D(_)
-            | EntityType::Spline(_)
-    );
+    let linetype_follows_path = linetype_follows_path(sub);
     let own_complex = linetype_follows_path
         .then(|| {
             named_complex_linetype(
@@ -2336,6 +2348,7 @@ fn tessellate_sub_local(
                 }
             }),
             follows_previous_stroke: false,
+            follows_scale: false,
         });
     }
     result
@@ -2812,6 +2825,11 @@ fn aabb_pixel_size(local_aabb: [f32; 4], world_per_pixel: f32) -> f32 {
 }
 
 fn stubbable(wire: &WireModel) -> bool {
+    // A shared prototype is one wire to whoever filters by wire: a walked
+    // complex linetype stays a wire of its own, so a view can draw it alone.
+    if wire.follows_scale() {
+        return false;
+    }
     let analytical = wire.render_instance.is_none()
         && wire.pick_tris.is_empty()
         && (crate::scene::pipeline::circle_gpu::can_extract_circle_instances(wire)
@@ -3120,6 +3138,7 @@ struct BatchEntry {
     region_boundary_click: bool,
     plot_visible: bool,
     hide_unselected: bool,
+    follows_scale: bool,
     /// Accumulated thickness-wall pick geometry, paired high/low like
     /// `fill_tris`. Pick-only — no GPU batch reads this.
     pick_tris: Vec<[f32; 3]>,
@@ -3167,6 +3186,12 @@ struct Batches {
     by_style: HashMap<StyleKey, BatchEntry>,
     /// Batches that overflowed `MAX_POINTS_PER_BATCH` and have been closed.
     closed: Vec<BatchEntry>,
+    /// The walked complex linetypes ([`LocalWire::follows_scale`]), open and
+    /// closed: a walk never shares a batch with what holds still. Apart from
+    /// `by_style`, so the batches of a block that walks nothing come out in
+    /// the order they always did.
+    walks: HashMap<StyleKey, BatchEntry>,
+    walks_closed: Vec<BatchEntry>,
     /// Already-finalized wires that bypass the point batcher — currently the
     /// clipped output of an XCLIP'd nested insert, which is produced as whole
     /// WireModels by `clip_wires`. Appended verbatim at `finalize` (only their
@@ -3250,6 +3275,8 @@ impl Batches {
             .closed
             .into_iter()
             .chain(self.by_style.into_values())
+            .chain(self.walks_closed)
+            .chain(self.walks.into_values())
             .map(|mut b| {
                 if b.hide_unselected && !selected {
                     b.points.clear();
@@ -3338,6 +3365,7 @@ impl Batches {
                         pattern_length: b.pattern_length,
                         pattern: b.pattern,
                         depth_override: b.local_depth,
+                        follows_scale: b.follows_scale,
                         ..Default::default()
                     }
                     .into_optional(),
@@ -4052,6 +4080,7 @@ fn emit_complex_walk(
         return;
     };
     let identity = Transform::identity();
+    plain.follows_scale = true;
 
     // Glyphs carry this wire's colour, which `emit_wire` reads as "the base
     // colour": they follow a ByBlock or layer-0 colour like the strokes do.
@@ -4676,6 +4705,7 @@ fn emit_wire(
                         pattern_length: final_pat_len,
                         pattern: final_pat,
                         depth_override: local_depth,
+                        follows_scale: lw.follows_scale,
                         ..Default::default()
                     }
                     .into_optional(),
@@ -4847,22 +4877,27 @@ fn emit_wire(
 
     // Keep snap-only edges separate: concatenating key_vertices across
     // disconnected boundaries would invent midpoint references between them.
+    let (by_style, closed_batches) = if lw.follows_scale {
+        (&mut out.walks, &mut out.walks_closed)
+    } else {
+        (&mut out.by_style, &mut out.closed)
+    };
     if lw.snap_only || transformed_stations.is_some() || dash_closure != DashClosure::Open {
-        if let Some(closed) = out.by_style.remove(&key) {
-            out.closed.push(closed);
+        if let Some(closed) = by_style.remove(&key) {
+            closed_batches.push(closed);
         }
     }
 
     // If the open batch for this style would exceed wgpu's per-buffer limit
     // after appending this wire, finalize it now and start a fresh batch.
-    if let Some(existing) = out.by_style.get(&key) {
+    if let Some(existing) = by_style.get(&key) {
         if existing.points.len() + lw.points.len() + 1 > MAX_POINTS_PER_BATCH {
-            if let Some(closed) = out.by_style.remove(&key) {
-                out.closed.push(closed);
+            if let Some(closed) = by_style.remove(&key) {
+                closed_batches.push(closed);
             }
         }
     }
-    let entry = out.by_style.entry(key).or_insert_with(|| {
+    let entry = by_style.entry(key).or_insert_with(|| {
         BatchEntry::new(
             Arc::clone(&effective_layer),
             final_color,
@@ -4890,6 +4925,7 @@ fn emit_wire(
     entry.snap_only = lw.snap_only;
     entry.dash_closure = dash_closure;
     entry.region_boundary_click = lw.region_boundary_click;
+    entry.follows_scale = lw.follows_scale;
     if let Some(data) = &transformed_stations {
         entry.pattern_station_pieces.clone_from(&data.pieces);
     }
@@ -5372,6 +5408,8 @@ mod bg_resolution_tests {
             extra_wires: Vec::new(),
             nested_prototypes: HashMap::default(),
             stroke_run: None,
+            walks: HashMap::default(),
+            walks_closed: Vec::new(),
         }
     }
 

@@ -2130,7 +2130,9 @@ impl Scene {
         let mut hasher = rustc_hash::FxHasher::default();
         (
             target_block,
-            self.session.current_layout.as_str(),
+            // The layer walk is the one input the active layout changes: a
+            // sheet showing the same model reuses the walk of another.
+            Self::layer_walk_sig(self.render_space_layer_walk(target_block, viewport)),
             hatch_bg.map(f32::to_bits),
             tint_selected,
             frozen.map(Self::frozen_layers_sig),
@@ -2204,24 +2206,32 @@ impl Scene {
                 }
                 derived
             }
-            None => {
-                if crate::perf::enabled() {
-                    crate::perf_record!(
-                        "[perf] fills-walk full inputs={inputs:x} known={}",
-                        self.memos.instanced_fills.borrow().len()
-                    );
+            None => match self.fills_from_unfrozen(spec, tint_selected, &walk) {
+                // Not kept: the unfrozen fills are, and this costs a filter.
+                Some(fills) => return std::sync::Arc::new(fills),
+                None => {
+                    if crate::perf::enabled() {
+                        crate::perf_record!(
+                            "[perf] fills-walk full inputs={inputs:x} known={}",
+                            self.memos.instanced_fills.borrow().len()
+                        );
+                    }
+                    let targets =
+                        self.content_walk_targets(self.render_scene_root(target_block).content_block());
+                    walk(Some(&targets))
                 }
-                let targets =
-                    self.content_walk_targets(self.render_scene_root(target_block).content_block());
-                walk(Some(&targets))
-            }
+            },
         };
         let fills = std::sync::Arc::new(fills);
         let mut memo = self.memos.instanced_fills.borrow_mut();
         // One per source drawn (the sheet's own fills and its viewports');
-        // a bound keeps abandoned ones from piling up.
+        // a bound keeps abandoned ones from piling up. The model's own walk
+        // serves every sheet: it goes last.
         if memo.len() >= 8 && !memo.contains_key(&inputs) {
-            memo.clear();
+            memo.retain(|_, walk| walk.model);
+            if memo.len() >= 8 {
+                memo.clear();
+            }
         }
         memo.insert(
             inputs,
@@ -2229,9 +2239,48 @@ impl Scene {
                 epoch: self.epochs.geometry_epoch,
                 scale: annotation_scale_handle,
                 fills: std::sync::Arc::clone(&fills),
+                model: frozen.is_none_or(|frozen| frozen.is_empty())
+                    && target_block == self.model_space_block_handle(),
             },
         );
         fills
+    }
+
+    /// A view freezing layers draws the fills of the same view with nothing
+    /// frozen, less the references the frozen layers reach, which are walked
+    /// again with the layers frozen: the walk of every reference is the
+    /// bulk of the time a sheet takes to show its viewports.
+    ///
+    /// `None` when the view freezes nothing, overrides a layer's style, or
+    /// the layer index is not built: the full walk answers it then.
+    fn fills_from_unfrozen(
+        &self,
+        spec: &ViewSpec,
+        tint_selected: bool,
+        walk: &dyn Fn(Option<&rustc_hash::FxHashSet<Handle>>) -> Vec<(Handle, HatchModel)>,
+    ) -> Option<Vec<(Handle, HatchModel)>> {
+        let frozen = spec.frozen.filter(|frozen| !frozen.is_empty())?;
+        if self.viewport_style_key(spec.style_viewport) != 0 {
+            return None;
+        }
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let (hidden, changed, _) = self.frozen_view_hidden(frozen, &[])?;
+        let unfrozen = self.instanced_fills_for_scale(&ViewSpec { frozen: None, ..*spec }, tint_selected);
+        let mut affected: rustc_hash::FxHashSet<Handle> = (*hidden).clone();
+        affected.extend(changed.iter().copied());
+        let mut fills: Vec<(Handle, HatchModel)> =
+            unfrozen.iter().filter(|(host, _)| !affected.contains(host)).cloned().collect();
+        let kept = fills.len();
+        fills.extend(walk(Some(&affected)));
+        if let Some(started) = started {
+            crate::perf_record!(
+                "[perf] fills-unfrozen {:.1}ms affected={} kept={kept} total={}",
+                crate::perf::elapsed_ms(Some(started)),
+                affected.len(),
+                fills.len()
+            );
+        }
+        Some(fills)
     }
 
     /// Fresh fills for just the given INSERTs (as `synced_hatch_models`

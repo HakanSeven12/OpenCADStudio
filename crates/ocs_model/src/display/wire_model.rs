@@ -43,7 +43,7 @@ pub enum SnapHint {
 }
 
 /// Geometric primitive used by the tangent-snap engine.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TangentGeom {
     /// Infinite line through these two world-space points.
     Line { p1: [f32; 3], p2: [f32; 3] },
@@ -1259,6 +1259,10 @@ pub struct WireStyle {
     /// Block-local composed draw-order offset in (-1, 1) for a wire that must
     /// order against its *siblings inside the block*.
     pub depth_override: Option<f32>,
+    /// A block member's complex linetype walked at the annotation scale and
+    /// viewport scale it was expanded for. The rest of the reference holds
+    /// still at another scale; only these wires are drawn again.
+    pub follows_scale: bool,
 }
 
 impl WireStyle {
@@ -1269,6 +1273,7 @@ impl WireStyle {
             && self.pattern_length == 0.0
             && self.pattern == [0.0; 8]
             && self.depth_override.is_none()
+            && !self.follows_scale
     }
 
     pub fn into_optional(self) -> Option<std::sync::Arc<Self>> {
@@ -1381,6 +1386,12 @@ impl WireModel {
         }
         self.style_mut().effective_layer = layer;
         self.compact_style();
+    }
+
+    /// See [`WireStyle::follows_scale`].
+    #[inline]
+    pub fn follows_scale(&self) -> bool {
+        self.style.as_deref().is_some_and(|s| s.follows_scale)
     }
 
     #[inline]
@@ -2521,7 +2532,70 @@ pub fn map_text_verts(
         .collect()
 }
 
+impl WireExtras {
+    /// Whether `other` carries the same aids, bit for bit ([`WireGeom::same_geometry`]).
+    fn same_as(&self, other: &WireExtras) -> bool {
+        fn same_bytes<T: bytemuck::Pod>(a: &[T], b: &[T]) -> bool {
+            bytemuck::cast_slice::<T, u8>(a) == bytemuck::cast_slice::<T, u8>(b)
+        }
+        // An MLINE element's colour is rare: its debug form is exact.
+        fn same_debug<T: std::fmt::Debug>(a: &T, b: &T) -> bool {
+            format!("{a:?}") == format!("{b:?}")
+        }
+        self.snap_pts.len() == other.snap_pts.len()
+            && self.snap_pts.iter().zip(&other.snap_pts).all(|((a, hint_a), (b, hint_b))| {
+                a.to_array().map(f64::to_bits) == b.to_array().map(f64::to_bits)
+                    && std::mem::discriminant(hint_a) == std::mem::discriminant(hint_b)
+            })
+            && same_bytes(&self.fill_tris, &other.fill_tris)
+            && same_bytes(&self.fill_tris_low, &other.fill_tris_low)
+            && same_bytes(&self.pick_tris, &other.pick_tris)
+            && same_bytes(&self.pick_tris_low, &other.pick_tris_low)
+            && same_bytes(&self.taper_widths, &other.taper_widths)
+            && same_bytes(&self.pattern_stations, &other.pattern_stations)
+            && same_bytes(&self.text_verts, &other.text_verts)
+            && match (&self.plot_clip, &other.plot_clip) {
+                (None, None) => true,
+                (Some(a), Some(b)) => same_bytes(a, b),
+                _ => false,
+            }
+            && self.text_by_layer == other.text_by_layer
+            && self.strokes_by_layer == other.strokes_by_layer
+            && self.element_linetype == other.element_linetype
+            && self.tangent_geoms == other.tangent_geoms
+            && self.searchable_text == other.searchable_text
+            && match (&self.element_color, &other.element_color) {
+                (None, None) => true,
+                (Some(ours), Some(theirs)) => same_debug(ours, theirs),
+                _ => false,
+            }
+            && self.solid_normal.map(|n| n.map(f32::to_bits)) == other.solid_normal.map(|n| n.map(f32::to_bits))
+    }
+}
+
 impl WireGeom {
+    /// Whether `other` holds the same geometry, bit for bit: two tessellations
+    /// of one object that may then share a single copy.
+    pub fn same_geometry(&self, other: &WireGeom) -> bool {
+        fn same_points(a: &[[f32; 3]], b: &[[f32; 3]]) -> bool {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits))
+        }
+        let same_extras = match (self.extras.as_deref(), other.extras.as_deref()) {
+            (None, None) => true,
+            (Some(ours), Some(theirs)) => ours.same_as(theirs),
+            _ => false,
+        };
+        same_extras
+            && same_points(&self.points, &other.points)
+            && self.points_low.same_bits(&other.points_low, self.points.len())
+            && self.key_vertices.len() == other.key_vertices.len()
+            && self
+                .key_vertices
+                .iter()
+                .zip(&other.key_vertices)
+                .all(|(a, b)| a.map(f64::to_bits) == b.map(f64::to_bits))
+    }
+
     pub fn estimated_bytes(&self) -> usize {
         fn bytes<T>(values: &Vec<T>) -> usize {
             values.capacity() * std::mem::size_of::<T>()

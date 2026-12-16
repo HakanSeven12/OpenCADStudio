@@ -167,6 +167,14 @@ mod viewport_color;
 pub use selection::TableCellSelection;
 pub use selection::SELECT_SIMILAR_DEFAULT;
 #[cfg(test)]
+mod base_walk_tests;
+#[cfg(test)]
+mod shared_overlay_tests;
+#[cfg(test)]
+mod frozen_fill_tests;
+#[cfg(test)]
+mod layout_switch_reuse_tests;
+#[cfg(test)]
 mod layout_frame_wires_tests;
 #[cfg(test)]
 mod layout_saved_without_sheet_tests;
@@ -1184,6 +1192,14 @@ struct SceneDependencyIndex {
     /// scale re-tessellating every hatch and every reference holding one
     /// was most of a 1.5 s MVIEW on a hatch-heavy sheet.
     annotation_wires: DependencyTargets,
+    /// The part of `annotation_wires` whose every wire follows the scale.
+    /// Left out: a reference reached only through members whose complex
+    /// linetype is walked at expand time. Those walks are wires of their own
+    /// ([`WireStyle::follows_scale`]), and the rest of the reference holds
+    /// still at every scale.
+    ///
+    /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
+    annotation_whole_wires: DependencyTargets,
     signatures: HashMap<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
@@ -1536,6 +1552,10 @@ pub(crate) struct InstancedFills {
     pub(crate) epoch: u64,
     pub(crate) scale: Option<Handle>,
     pub(crate) fills: Arc<Vec<(Handle, HatchModel)>>,
+    /// The model's fills with nothing frozen: what the Model tab and every
+    /// viewport freezing nothing draw, and what one freezing layers derives
+    /// its fills from. Kept over a layout switch and over the memo's bound.
+    pub(crate) model: bool,
 }
 
 /// A memoized run resolved to its wires.
@@ -1852,6 +1872,38 @@ impl WireGpuPatch {
             new_handles_are_suffix: self.new_handles_are_suffix,
             face_pass_changed: self.face_pass_changed,
             text_pass_changed: self.text_pass_changed,
+            rebuild_handle_index: true,
+        })
+    }
+
+    /// This patch for the shared base cut of its walked complex linetypes
+    /// ([`WireModel::follows_scale`]): each view draws those from its overlay,
+    /// so a changed reference must not bring them back into the base.
+    pub fn for_base_without_walks(self: Arc<Self>) -> Arc<Self> {
+        let derived = self.for_derived_set();
+        if !derived.runs.values().any(|run| run.iter().any(WireModel::follows_scale)) {
+            return derived;
+        }
+        let runs = derived
+            .runs
+            .iter()
+            .map(|(handle, run)| {
+                let run = if run.iter().any(WireModel::follows_scale) {
+                    Arc::new(run.iter().filter(|wire| !wire.follows_scale()).cloned().collect())
+                } else {
+                    Arc::clone(run)
+                };
+                (*handle, run)
+            })
+            .collect();
+        Arc::new(WireGpuPatch {
+            preserve_hidden: derived.preserve_hidden,
+            changes: Arc::clone(&derived.changes),
+            runs: Arc::new(runs),
+            index_edits: Arc::clone(&derived.index_edits),
+            new_handles_are_suffix: derived.new_handles_are_suffix,
+            face_pass_changed: derived.face_pass_changed,
+            text_pass_changed: derived.text_pass_changed,
             rebuild_handle_index: true,
         })
     }
@@ -3625,6 +3677,13 @@ pub struct Tessellation {
     /// `geometry_epoch` changes; stale entries evicted on insert.
     #[allow(clippy::type_complexity)]
     resident_wire_sets: RefCell<HashMap<u64, ResidentWireSet>>,
+    /// The plain wires' geometry of each object whose walked complex linetypes
+    /// follow the scale ([`WireModel::follows_scale`]), from its last
+    /// tessellation. Every viewport's set tessellates such an object again,
+    /// and the shared base holds it too: the wires that come out the same
+    /// share this geometry instead of a copy per set. Weak, so a geometry no
+    /// set holds any more is not kept for this.
+    walk_plain_geoms: RefCell<HashMap<Handle, Vec<std::sync::Weak<WireGeom>>>>,
     model_view_wires: RefCell<Option<resident_wires::ModelViewWires>>,
     /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
     /// `selection_generation`. Rebuilt only when the selection changes so
@@ -3750,6 +3809,7 @@ impl Tessellation {
             transient_prune_floor: std::cell::Cell::new(0),
             last_atlas_generation: std::cell::Cell::new(crate::scene::text::sdf_atlas::generation()),
             resident_wire_sets: RefCell::new(HashMap::default()),
+            walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
             tess_memo: RefCell::new(HashMap::default()),
             tess_memo_guard: std::cell::Cell::new(0),
@@ -4600,9 +4660,14 @@ pub struct RenderCaches {
     /// this cache would silently force a full rebuild on every edit (#358).
     #[allow(clippy::type_complexity)]
     split_cache: RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>>,
+    /// The shared base without its walked complex linetypes, which each view
+    /// draws at its own scale: `(base content, faces split off, the cut set)`,
+    /// the set `None` when the base walks none.
+    base_walk_cut: RefCell<Option<(u64, bool, Option<Arc<Vec<WireModel>>>)>>,
     /// Each view's overlay over the shared base (`ViewArenaBase`), by
     /// overlay id: the same Arc frame to frame, so it uploads once.
-    pub(in crate::scene) overlay_cache: RefCell<HashMap<u64, Arc<Vec<WireModel>>>>,
+    pub(in crate::scene) overlay_cache:
+        RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Arc<Vec<view::render::OverlayPart>>)>>,
     /// [`Scene::frozen_view_hidden`], by frozen-set signature and the
     /// dependency index it was read from.
     #[allow(clippy::type_complexity)]
@@ -4731,6 +4796,7 @@ impl RenderCaches {
             block_defn_cache: RefCell::new(HashMap::default()),
             entity_index_cache: RefCell::new(None),
             split_cache: RefCell::new(HashMap::default()),
+            base_walk_cut: RefCell::new(None),
             overlay_cache: RefCell::new(HashMap::default()),
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
@@ -6213,10 +6279,14 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
+            // The plain sum first: counting shared geometry once walks every
+            // retained wire, which only a sheet past the budget pays. The
+            // model every view draws is not idle: the next layout shows it.
             if self.tessellation.transient_prune_floor.get() == 0
                 && self.retained_view_bytes() > resident_wires::IDLE_CPU_VIEW_BUDGET
+                && self.idle_view_bytes_beside_model() > resident_wires::IDLE_CPU_VIEW_BUDGET
             {
-                self.discard_idle_view_caches();
+                self.discard_views_beside_model();
             }
             self.session.persist_current_layout_state();
             self.session.current_layout = name;
@@ -15238,16 +15308,25 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     _ => false,
                 };
             let hatch = matches!(entity, EntityType::Hatch(_));
-            let wires_follow_scale = complex_linetype
-                || complex_mline
-                || (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
+            let annotative = (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
                 || matches!(entity, EntityType::Insert(insert)
                     if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
+            let wires_follow_scale = complex_linetype || complex_mline || annotative;
             if wires_follow_scale || hatch {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);
             }
             if wires_follow_scale {
                 render_handles.extend_into(&mut index.annotation_wires, common.handle);
+                // A block member whose complex linetype is walked when its
+                // reference is expanded reaches only the walked wires.
+                let walked_only = complex_linetype
+                    && !complex_mline
+                    && !annotative
+                    && matches!(render_handles, RenderHandles::Block(_))
+                    && cache::block_cache::linetype_follows_path(entity);
+                if !walked_only {
+                    render_handles.extend_into(&mut index.annotation_whole_wires, common.handle);
+                }
             }
             // The raw-name probe avoids a normalized-name allocation per
             // entity; a miss still inserts under the normalized key, so

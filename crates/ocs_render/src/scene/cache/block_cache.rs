@@ -2977,6 +2977,24 @@ impl Default for DisplayOptions {
     }
 }
 
+/// The profile's options, for a scene made where the application cannot
+/// hand it its copy: the loader prepares a drawing's first sets in one of its
+/// own, and those must carry the same fades (#4793).
+static PROFILE_DISPLAY_OPTIONS: std::sync::Mutex<Option<DisplayOptions>> = std::sync::Mutex::new(None);
+
+/// The application sets the profile's options here whenever they change.
+pub fn set_profile_display_options(options: DisplayOptions) {
+    if let Ok(mut profile) = PROFILE_DISPLAY_OPTIONS.lock() {
+        *profile = Some(options);
+    }
+}
+
+/// What a new scene starts with: the profile's options, once the application
+/// has set them.
+pub fn profile_display_options() -> DisplayOptions {
+    PROFILE_DISPLAY_OPTIONS.lock().ok().and_then(|profile| *profile).unwrap_or_default()
+}
+
 fn fade(color: [f32; 4], bg: [f32; 4], percent: i32) -> [f32; 4] {
     let t = percent.clamp(0, 90) as f32 / 100.0;
     [

@@ -222,6 +222,7 @@ pub fn tessellate_entity(
     world_per_pixel: Option<f32>,
     viewport_lt: Option<f32>,
     reference_only: &HashSet<Handle>,
+    display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut wires = convert::tess::tessellate_entity(
         document,
@@ -236,7 +237,7 @@ pub fn tessellate_entity(
         world_per_pixel,
         viewport_lt,
         reference_only,
-        Default::default(),
+        display_options,
     );
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
         let handle = entity.common().handle;
@@ -3972,7 +3973,7 @@ impl DisplaySettings {
             selection_anno_display: 1,
             anno_monitor: -2,
             pick_locked: true,
-            display_options: Default::default(),
+            display_options: cache::block_cache::profile_display_options(),
             edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
         }
     }
@@ -14131,6 +14132,7 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let reference_only_set = self.session.visibility.reference_only.handles();
+        let fades = self.display_settings.display_options;
         let bg = self.current_bg();
         let anno = self.effective_anno(anno_scale_override);
         // Content shown inside a paper-space viewport carries a scale override
@@ -14323,6 +14325,7 @@ impl Scene {
                                 wpp,
                                 paper,
                                 reference_only_set,
+                                fades,
                             );
                             if Self::is_solid_shell_entity(e) {
                                 let start = wires.len();
@@ -14386,6 +14389,7 @@ impl Scene {
                             wpp,
                             paper,
                             reference_only_set,
+                            fades,
                         );
                         (e.common().handle, Self::is_solid_shell_entity(e), w)
                     })
@@ -14429,6 +14433,7 @@ impl Scene {
                         wpp,
                         paper,
                         reference_only_set,
+                        fades,
                     )
                 })
                 .collect();
@@ -14469,6 +14474,7 @@ impl Scene {
                         wpp,
                         paper,
                         reference_only_set,
+                        fades,
                     )),
                     Ok(None) => Some(Vec::new()),
                     Err(()) => None,
@@ -16115,6 +16121,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             paper.then_some(1.0),
             self.session.visibility.reference_only.handles(),
+            self.display_settings.display_options,
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.

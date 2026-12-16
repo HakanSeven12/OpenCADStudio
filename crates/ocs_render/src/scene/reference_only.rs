@@ -80,7 +80,7 @@ mod tests {
                 None,
                 None,
                 None,
-                designated,
+                designated, Default::default(),
             );
             assert!(!wires.is_empty());
             assert!(

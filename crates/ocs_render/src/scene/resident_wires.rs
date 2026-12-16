@@ -1416,6 +1416,7 @@ impl Scene {
             let selection = &empty_sel;
             let viewport_lt = self.viewport_lt_for(anno_scale_override);
             let reference_only = self.session.visibility.reference_only.handles();
+            let fades = self.display_settings.display_options;
             move |e: &EntityType, block_cache: Option<&cache::block_cache::BlockCache>| {
                 tessellate_entity(
                     document,
@@ -1430,6 +1431,7 @@ impl Scene {
                     None,
                     viewport_lt,
                     reference_only,
+                    fades,
                 )
             }
         };

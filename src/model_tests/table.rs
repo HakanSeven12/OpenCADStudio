@@ -57,6 +57,7 @@ fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
             None,
             None,
             &Default::default(),
+            Default::default(),
         );
         let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
         for vertex in wires.iter().flat_map(|wire| &wire.text_verts) {
@@ -132,6 +133,7 @@ fn a_table_cell_naming_a_missing_text_style_draws_in_the_standard_font() {
         None,
         None,
         &Default::default(),
+        Default::default(),
     );
     let fonts: Vec<&str> = wires
         .iter()

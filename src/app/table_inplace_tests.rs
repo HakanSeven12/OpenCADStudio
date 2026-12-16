@@ -630,6 +630,7 @@ fn drawn_glyphs(document: &document::Document, table: &Table) -> Vec<[f64; 4]> {
         None,
         None,
         &none,
+        Default::default(),
     )
     .iter()
     .flat_map(|wire| wire.text_verts.iter())

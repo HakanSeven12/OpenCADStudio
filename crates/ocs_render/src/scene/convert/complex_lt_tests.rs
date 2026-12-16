@@ -64,7 +64,7 @@ fn wires_at(document: &Document, handle: Handle, anno: f32, paper_space: bool) -
         None,
         None,
         paper_space.then_some(1.0),
-        &HashSet::default(),
+        &HashSet::default(), Default::default(),
     )
 }
 
@@ -576,7 +576,7 @@ fn insert_wires(document: &Document, insert: Insert, anno: f32) -> Vec<WireModel
         None,
         None,
         None,
-        &HashSet::default(),
+        &HashSet::default(), Default::default(),
     )
 }
 
@@ -823,7 +823,7 @@ fn cached_stations(document: &Document, inserts: &[Insert], start: [f64; 2]) -> 
                 None,
                 None,
                 None,
-                &HashSet::default(),
+                &HashSet::default(), Default::default(),
             );
             let origin = [
                 insert.insert_point.x + start[0],
@@ -894,7 +894,7 @@ fn copies_inheriting_different_complex_linetypes_keep_them_apart() {
             None,
             None,
             None,
-            &HashSet::default(),
+            &HashSet::default(), Default::default(),
         )
         .iter()
         .map(|wire| wire.text_verts.len())

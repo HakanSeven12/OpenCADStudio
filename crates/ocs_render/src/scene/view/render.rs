@@ -5896,6 +5896,7 @@ impl Scene {
                     None,
                     content_viewport.then_some(1.0),
                     self.session.visibility.reference_only.handles(),
+                    self.display_settings.display_options,
                 );
                 // Dimmed: the selection colour faded toward the background
                 // by XFADECTL, without a highlight or halo of its own.

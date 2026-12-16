@@ -262,6 +262,7 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
     "OTRACK",
     "DYNINPUT",
     "TOGGLESELECTIONCYCLING",
+    "QPTOGGLE",
     "TOGGLEGROUPS",
     "NEXTVIEWPORT",
     "SELECTALL",
@@ -521,6 +522,7 @@ impl OpenCADStudio {
             "OTRACK" => Message::StatusBar(StatusBarMsg::ToggleOTrack),
             "DYNINPUT" => Message::StatusBar(StatusBarMsg::ToggleDynInput),
             "TOGGLESELECTIONCYCLING" => Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
+            "QPTOGGLE" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
             "TOGGLEGROUPS" => {
                 let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;

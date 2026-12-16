@@ -623,9 +623,9 @@ pub(super) fn layer_combo_face<'a>(
     // list's buttons, so the closed combo's columns line up with the list's
     // (#5080).
     let cell = |icon: Element<'a, Message>| container(icon).padding([0, 4]);
-    let vis_icon = cell(icons::tool(icons::layer_visible(lv), SMALL_ICON).into());
-    let freeze_icon = cell(icons::tool(icons::layer_freeze(lf), SMALL_ICON).into());
-    let lock_icon = cell(icons::tool(icons::layer_lock(ll), SMALL_ICON).into());
+    let vis_icon = cell(icons::tool(icons::layer_visible(lv), SMALL_ICON));
+    let freeze_icon = cell(icons::tool(icons::layer_freeze(lf), SMALL_ICON));
+    let lock_icon = cell(icons::tool(icons::layer_lock(ll), SMALL_ICON));
     let swatch = button(
         container(container(text(""))
             .style(move |theme: &Theme| container::Style {

@@ -173,6 +173,8 @@ mod shared_overlay_tests;
 #[cfg(test)]
 mod frozen_fill_tests;
 #[cfg(test)]
+mod layout_switch_reuse_tests;
+#[cfg(test)]
 mod layout_frame_wires_tests;
 #[cfg(test)]
 mod layout_saved_without_sheet_tests;

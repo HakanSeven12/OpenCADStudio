@@ -57,12 +57,17 @@ impl Catalog {
         if let Some(cached) = self.merged.read().unwrap().clone() {
             return cached;
         }
-        let merged = {
-            let mut tools = self.tools.as_array().cloned().unwrap_or_default();
-            tools.extend(self.dynamic.read().unwrap().iter().cloned());
-            Value::Array(tools)
-        };
-        *self.merged.write().unwrap() = Some(merged.clone());
+        // Built under the cache's write lock, which `replace_dynamic` also
+        // holds while it swaps the layer: a list built from the old layer
+        // can never be cached after the swap.
+        let mut cache = self.merged.write().unwrap();
+        if let Some(cached) = cache.clone() {
+            return cached;
+        }
+        let mut tools = self.tools.as_array().cloned().unwrap_or_default();
+        tools.extend(self.dynamic.read().unwrap().iter().cloned());
+        let merged = Value::Array(tools);
+        *cache = Some(merged.clone());
         merged
     }
 
@@ -79,6 +84,7 @@ impl Catalog {
                 .filter_map(|tool| tool["name"].as_str().map(str::to_string))
                 .collect()
         }
+        let mut cache = self.merged.write().unwrap();
         let changed = {
             let mut dynamic = self.dynamic.write().unwrap();
             let changed = names(&dynamic) != names(&tools);
@@ -86,7 +92,7 @@ impl Catalog {
             changed
         };
         *self.routes.write().unwrap() = routes;
-        *self.merged.write().unwrap() = None;
+        *cache = None;
         changed
     }
 

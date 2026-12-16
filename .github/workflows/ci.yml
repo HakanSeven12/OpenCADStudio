@@ -125,8 +125,8 @@ jobs:
         continue-on-error: true
         run: cargo audit
       # Checks advisories, licences, duplicate crates and git sources against
-      # deny.toml. Informational until deny.toml lists, with a reason, each
-      # advisory that cannot be fixed yet.
+      # deny.toml, which lists, with a reason, each advisory that cannot be
+      # fixed yet. Informational for now: a failure does not block.
       - name: cargo deny
         continue-on-error: true
         run: cargo deny --locked check

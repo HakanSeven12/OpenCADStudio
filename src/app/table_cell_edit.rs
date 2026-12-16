@@ -196,6 +196,7 @@ impl OpenCADStudio {
                 None,
                 None,
                 &Default::default(),
+                scene.display_settings.display_options,
             )
         } else if let EntityType::Table(table) = entity {
             let mut table = (**table).clone();

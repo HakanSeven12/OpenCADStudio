@@ -886,17 +886,20 @@ fn proxy_preview_wires(
         w
     };
 
-    // Per-style run lists; the separators between runs are inserted on the
-    // join below, so a style with a single run — a civil surface's whole edge
-    // set arrives as one cache-shared buffer — joins without a copy.
-    let mut lines: BTreeMap<ProxyStyle, Vec<Arc<Vec<[f64; 3]>>>> = BTreeMap::new();
-    let mut push_run = |style: ProxyStyle, run: Arc<Vec<[f64; 3]>>| {
-        lines.entry(style).or_default().push(run);
+    // Runs in the order they were emitted, each joining the one before it
+    // when it has the same style. The separators between runs are inserted
+    // on the join below, so a style with a single run — a civil surface's
+    // whole edge set arrives as one cache-shared buffer — joins without a
+    // copy.
+    let mut lines: Vec<(ProxyStyle, Vec<Arc<Vec<[f64; 3]>>>)> = Vec::new();
+    let mut push_run = |style: ProxyStyle, run: Arc<Vec<[f64; 3]>>| match lines.last_mut() {
+        Some((last, runs)) if *last == style => runs.push(run),
+        _ => lines.push((style, vec![run])),
     };
     for poly in &dec.polylines {
         push_run(poly.style, Arc::clone(&poly.points));
     }
-    // Text labels: the glyph strokes, grouped with the lines of their style.
+    // Text labels: the glyph strokes, after the lines.
     for t in &dec.texts {
         let font = t.font.trim();
         let font = font.rsplit_once('.').map_or(font, |(stem, _)| stem);
@@ -949,7 +952,9 @@ fn proxy_preview_wires(
             .or_default()
             .extend_from_slice(&fill.tris);
     }
-    let mut wires: Vec<WireModel> = lines
+    // The fills under the lines.
+    let mut wires: Vec<WireModel> = fills.into_iter().map(|(style, tris)| wire(&style, &[], tris)).collect();
+    wires.extend(lines
         .into_iter()
         .filter_map(|(style, runs)| match runs.as_slice() {
             // One run draws in place: no grouping copy of the shared buffer.
@@ -965,13 +970,16 @@ fn proxy_preview_wires(
                 }
                 (buf.len() >= 2).then(|| wire(&style, &buf, Vec::new()))
             }
-        })
-        .collect();
-    wires.extend(
-        fills
-            .into_iter()
-            .map(|(style, tris)| wire(&style, &[], tris)),
-    );
+        }));
+    // Each wire a rank in the object's draw order slot, in that order, so a
+    // later primitive lies over an earlier one where they cross (as the
+    // underlay wires do).
+    let count = wires.len();
+    if count > 1 {
+        for (index, w) in wires.iter_mut().enumerate() {
+            w.set_depth_override(Some(-0.9 + 1.8 * index as f32 / (count - 1) as f32));
+        }
+    }
     wires
 }
 

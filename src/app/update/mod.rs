@@ -596,6 +596,7 @@ impl OpenCADStudio {
             Some(FeatureLineCorridor) => self.dialogs.feature_line_dialogs.corridor = None,
             Some(ParcelMisc) => {
                 self.dialogs.parcel_dialogs.site_edit = None;
+                self.dialogs.parcel_dialogs.table = None;
                 // Cancel in the Renumber tool's Site window: back to its path.
                 if self.dialogs.parcel_dialogs.renumber.take().is_some_and(|w| w.site_only) {
                     self.parcel_renumber_resume(false);
@@ -1096,9 +1097,8 @@ impl OpenCADStudio {
         // Annotate > Text: TEXTSIZE (unless it is being typed in) and
         // TEXTLAYER.
         if !self.ribbon.text_height_editing {
-            self.ribbon.text_height = crate::modules::annotate::text_height_label(
-                tab.scene.session.document.header.text_height,
-            );
+            self.ribbon.text_height =
+                crate::modules::annotate::text_height_label(&tab.scene.session.document.header);
         }
         self.ribbon.text_layer =
             crate::io::drawing_variable(&tab.scene.session.document, "TEXTLAYER")
@@ -1392,8 +1392,8 @@ impl OpenCADStudio {
         } = &msg
         {
             let down = matches!(direction, crate::app::ArrowKey::Down);
-            if self.layer_manager_arrow(down, *extend_selection) {
-                return Task::none();
+            if let Some(task) = self.layer_manager_arrow(down, *extend_selection) {
+                return task;
             }
             // After a click in the Files palette's or the External
             // References list.

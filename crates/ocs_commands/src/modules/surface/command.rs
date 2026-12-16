@@ -55,6 +55,10 @@ pub enum Filter {
     Parcels,
     /// Lines, 2D and 3D polylines; a step of them may be passed with none selected.
     OptionalPaths,
+    /// 3D polylines, feature lines and survey figures (a batter's base string).
+    BaseStrings,
+    /// Civil 3D alignments; a step of them may be passed with none selected.
+    OptionalAlignments,
     /// Subdivision meshes.
     Meshes,
     /// Subdivision meshes, polygon meshes and polyface meshes.
@@ -89,7 +93,8 @@ impl Filter {
             },
             Filter::CogoPoints => |e| civil_class(e) == Some("AECC_COGO_POINT"),
             Filter::SurfacePoints => |e| matches!(e, EntityType::Point(_)) || civil_class(e) == Some("AECC_COGO_POINT"),
-            Filter::Alignments => |e| civil_class(e) == Some("AECC_ALIGNMENT"),
+            Filter::Alignments | Filter::OptionalAlignments => |e| civil_class(e) == Some("AECC_ALIGNMENT"),
+            Filter::BaseStrings => |e| matches!(e, EntityType::Polyline3D(_)) || matches!(civil_class(e), Some("AECC_FEATURE_LINE" | "AECC_SVFIGURE")),
             Filter::Assemblies => |e| civil_class(e) == Some("AECC_ASSEMBLY"),
             Filter::SampleLineGroups => |e| civil_class(e) == Some("AECC_SAMPLE_LINE_GROUP"),
             Filter::TinSurfaces => |e| civil_class(e) == Some("AECC_TIN_SURFACE"),
@@ -140,6 +145,8 @@ pub enum OptKind {
     Text,
     /// One of a list (typed in part; `?` lists it), kept in `texts`.
     Choice(fn() -> Vec<&'static str>),
+    /// Text, kept in `texts`, offered at this until one is given.
+    TextOr(&'static str),
 }
 
 /// Create Parcel from Objects' prompt for objects inside references.
@@ -332,6 +339,7 @@ impl SurfaceCommand {
                 .cloned()
         }).or_else(|| match opt.kind {
             OptKind::Choice(choices) => choices().first().map(|c| c.to_string()),
+            OptKind::TextOr(default) => Some(default.to_string()),
             _ => None,
         }).unwrap_or_default()
     }
@@ -345,8 +353,21 @@ impl SurfaceCommand {
     }
 }
 
-fn number(text: &str) -> Option<f64> {
-    crate::entities::common::parse_typed_length(text.trim()).filter(|v| v.is_finite())
+/// The number typed for `key`: a mesh setting reads as its class says, any
+/// other value as a length.
+fn number(key: &str, text: &str) -> Option<f64> {
+    match crate::modules::mesh::setting(key) {
+        Some(var) => var.read(text.trim()),
+        None => crate::entities::common::parse_typed_length(text.trim()).filter(|v| v.is_finite()),
+    }
+}
+
+/// How a prompt shows the value `key` holds, by the same rule as [`number`].
+fn number_text(key: &str, value: f64) -> String {
+    match crate::modules::mesh::setting(key) {
+        Some(var) => var.text(value),
+        None => crate::entities::common::format_length(value),
+    }
 }
 
 impl CadCommand for SurfaceCommand {
@@ -357,8 +378,8 @@ impl CadCommand for SurfaceCommand {
     fn prompt(&self) -> String {
         if let Some(opt) = self.asking {
             let current = match opt.kind {
-                OptKind::Number => crate::entities::common::format_length(self.current(opt.key, 0.0)),
-                OptKind::Text | OptKind::Choice(_) => self.current_text(&opt),
+                OptKind::Number => number_text(opt.key, self.current(opt.key, 0.0)),
+                OptKind::Text | OptKind::TextOr(_) | OptKind::Choice(_) => self.current_text(&opt),
             };
             return format!("{} <{}>:", crate::t!(opt.prompt), current);
         }
@@ -376,11 +397,11 @@ impl CadCommand for SurfaceCommand {
                 let current = self.current(key, default);
                 let shown = if key == "crease" && current < 0.0 {
                     crate::t!("Always").into_owned()
-                } else if matches!(key, "start" | "angle" | "level" | "crease") || key.starts_with("DIVMESH") {
+                } else if matches!(key, "start" | "angle" | "level" | "crease") {
                     // Counts and angles, not lengths.
                     format!("{current}")
                 } else {
-                    crate::entities::common::format_length(current)
+                    number_text(key, current)
                 };
                 format!("{} <{}>:", crate::t!(prompt), shown)
             }
@@ -409,10 +430,10 @@ impl CadCommand for SurfaceCommand {
         if let Some(opt) = self.asking {
             match opt.kind {
                 OptKind::Number => {
-                    let value = number(text)?;
+                    let value = number(opt.key, text)?;
                     self.set(opt.key, value);
                 }
-                OptKind::Text => self.set_text(opt.key, text.to_string()),
+                OptKind::Text | OptKind::TextOr(_) => self.set_text(opt.key, text.to_string()),
                 OptKind::Choice(choices) => {
                     let choices = choices();
                     if text == "?" {
@@ -433,7 +454,7 @@ impl CadCommand for SurfaceCommand {
                 self.set("crease", -1.0);
                 Some(self.advance())
             }
-            Step::Value { key, .. } => match number(text) {
+            Step::Value { key, .. } => match number(key, text) {
                 Some(value) => {
                     self.set(key, value);
                     Some(self.advance())
@@ -482,7 +503,7 @@ impl CadCommand for SurfaceCommand {
                     let value = self.current(opt.key, 0.0);
                     self.set(opt.key, value);
                 }
-                OptKind::Text | OptKind::Choice(_) => {
+                OptKind::Text | OptKind::TextOr(_) | OptKind::Choice(_) => {
                     let text = self.current_text(&opt);
                     self.set_text(opt.key, text);
                 }
@@ -498,7 +519,7 @@ impl CadCommand for SurfaceCommand {
             // Enter with nothing selected ends the command.
             Some(Step::Objects { slot, filter, .. })
                 if self.request.objects[slot].is_empty()
-                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::OptionalPaths | Filter::Gradings) =>
+                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments) =>
             {
                 CmdResult::Done
             }

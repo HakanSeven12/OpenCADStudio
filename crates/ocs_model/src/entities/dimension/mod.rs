@@ -102,6 +102,10 @@ mod scientific_format_tests;
 mod text_width_factor_tests;
 #[cfg(test)]
 mod ucs_text_tests;
+#[cfg(test)]
+mod ordinate_leader_tests;
+#[cfg(test)]
+mod ordinate_leader_shape_tests;
 
 /// The dimension an entity is, if it is one. The variant holds it boxed, so
 /// a pattern cannot reach into it; match on this instead.

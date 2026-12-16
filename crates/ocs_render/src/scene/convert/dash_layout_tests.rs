@@ -71,7 +71,7 @@ fn tessellated(document: &Document, entity: EntityType) -> Vec<WireModel> {
         None,
         None,
         None,
-        &HashSet::default(),
+        &HashSet::default(), Default::default(),
     )
 }
 

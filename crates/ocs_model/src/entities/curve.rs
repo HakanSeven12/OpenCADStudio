@@ -493,6 +493,34 @@ pub fn entity_with_lwpolyline_world_xy_owned(entity: EntityType) -> EntityType {
     }
 }
 
+thread_local! {
+    static FINE_CURVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `convert` with curves sampled close to their radius. The
+/// zoom-independent wire set leaves circles and arcs coarse because the GPU
+/// draws them exactly, but a dashed one is drawn from its points: at 48 per
+/// circle a dashed circle of radius 250.5 cut a circle half a unit inside it
+/// (#5008).
+pub fn with_fine_curves<R>(convert: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FINE_CURVES.with(|fine| fine.set(self.0));
+        }
+    }
+    let _restore = Restore(FINE_CURVES.with(|fine| fine.replace(true)));
+    convert()
+}
+
+/// The angle step inside [`with_fine_curves`]: a chord stays within 1e-5
+/// of its arc's radius (about 700 points round a circle), else `None`.
+pub fn fine_curve_angle() -> Option<f64> {
+    FINE_CURVES
+        .with(|fine| fine.get())
+        .then(|| 2.0 * (1.0 - 1e-5f64).acos())
+}
+
 /// World-space wire points sampled by the kernel's angular policy.
 pub fn curve_points(curve: &PlanarCurve) -> Vec<[f64; 3]> {
     // An arc wider than the analytical cap is drawn from these points at every
@@ -511,6 +539,7 @@ pub fn curve_points(curve: &PlanarCurve) -> Vec<[f64; 3]> {
     } else {
         ocs_geom::tessellation::DEFAULT_ANGLE
     };
+    let angle = fine_curve_angle().map_or(angle, |fine| angle.min(fine));
     curve.tessellate_angle(angle)
 }
 

@@ -507,8 +507,65 @@ const NAMED_VARS: &[(&str, i16, VarKind)] = named_vars! {
     Text: DIMPOST, DIMAPOST, DIMALTMZS, DIMMZS;
 };
 
-/// How DIMOVERRIDE shows a variable's current value (`<2.5000>`): reals to
-/// four places, colours by name for ByBlock and ByLayer.
+/// The number that `style` holds for the real variable stored under `code`.
+/// `None` for a variable that is not a real number.
+pub fn style_real(style: &document::tables::DimStyle, code: i16) -> Option<f64> {
+    Some(match code {
+        DIMSCALE => style.dimscale,
+        DIMASZ => style.dimasz,
+        DIMEXO => style.dimexo,
+        DIMDLI => style.dimdli,
+        DIMEXE => style.dimexe,
+        DIMRND => style.dimrnd,
+        DIMDLE => style.dimdle,
+        DIMTP => style.dimtp,
+        DIMTM => style.dimtm,
+        DIMFXL => style.dimfxl,
+        DIMJOGANG => style.dimjogang,
+        DIMTXT => style.dimtxt,
+        DIMCEN => style.dimcen,
+        DIMTSZ => style.dimtsz,
+        DIMALTF => style.dimaltf,
+        DIMLFAC => style.dimlfac,
+        DIMTVP => style.dimtvp,
+        DIMTFAC => style.dimtfac,
+        DIMGAP => style.dimgap,
+        DIMALTRND => style.dimaltrnd,
+        DIMALTMZF => style.dimaltmzf,
+        DIMMZF => style.dimmzf,
+        _ => return None,
+    })
+}
+
+/// The kind of the real variable stored under `code`.
+fn real_code_kind(code: i16) -> Option<super::entry::EntryKind> {
+    variable_for_code(code).and_then(|(name, _)| real_var_kind(name))
+}
+
+/// How a prompt shows `value` of the real variable stored under `code`: a
+/// size as a length in the drawing's units (`<1'-6">`), a factor with every
+/// place of LUPREC (`<1.0000>`), the jog angle as plain degrees. The text is
+/// rounded, so it never goes back in as the value: see [`exact_text`].
+pub fn real_text(code: i16, value: f64) -> String {
+    use super::entry::{EntryKind, LENGTH};
+    match real_code_kind(code) {
+        Some(LENGTH) => super::prompt_values::length(value),
+        Some(EntryKind::Angle) => super::prompt_values::decimal(value.to_degrees()),
+        _ => super::prompt_values::decimal(value),
+    }
+}
+
+/// `value` of the real variable stored under `code` in full, as
+/// [`read_real`] reads it back.
+pub fn exact_text(code: i16, value: f64) -> String {
+    match real_code_kind(code) {
+        Some(super::entry::EntryKind::Angle) => value.to_degrees().to_string(),
+        _ => value.to_string(),
+    }
+}
+
+/// How SETVAR and DIMOVERRIDE show a variable's current value: reals as
+/// [`real_text`] does, colours by name for ByBlock and ByLayer.
 pub fn style_value_text(style: &document::tables::DimStyle, code: i16) -> Option<String> {
     fn color_name(index: i16) -> String {
         match index {
@@ -517,29 +574,10 @@ pub fn style_value_text(style: &document::tables::DimStyle, code: i16) -> Option
             other => other.to_string(),
         }
     }
+    if let Some(value) = style_real(style, code) {
+        return Some(real_text(code, value));
+    }
     Some(match code {
-        DIMSCALE => format!("{:.4}", style.dimscale),
-        DIMASZ => format!("{:.4}", style.dimasz),
-        DIMEXO => format!("{:.4}", style.dimexo),
-        DIMDLI => format!("{:.4}", style.dimdli),
-        DIMEXE => format!("{:.4}", style.dimexe),
-        DIMRND => format!("{:.4}", style.dimrnd),
-        DIMDLE => format!("{:.4}", style.dimdle),
-        DIMTP => format!("{:.4}", style.dimtp),
-        DIMTM => format!("{:.4}", style.dimtm),
-        DIMFXL => format!("{:.4}", style.dimfxl),
-        DIMJOGANG => format!("{:.4}", style.dimjogang),
-        DIMTXT => format!("{:.4}", style.dimtxt),
-        DIMCEN => format!("{:.4}", style.dimcen),
-        DIMTSZ => format!("{:.4}", style.dimtsz),
-        DIMALTF => format!("{:.4}", style.dimaltf),
-        DIMLFAC => format!("{:.4}", style.dimlfac),
-        DIMTVP => format!("{:.4}", style.dimtvp),
-        DIMTFAC => format!("{:.4}", style.dimtfac),
-        DIMGAP => format!("{:.4}", style.dimgap),
-        DIMALTRND => format!("{:.4}", style.dimaltrnd),
-        DIMALTMZF => format!("{:.4}", style.dimaltmzf),
-        DIMMZF => format!("{:.4}", style.dimmzf),
         DIMTOL => i16::from(style.dimtol).to_string(),
         DIMLIM => i16::from(style.dimlim).to_string(),
         DIMTIH => i16::from(style.dimtih).to_string(),
@@ -617,32 +655,52 @@ pub fn named_var(name: &str) -> Option<(i16, VarKind)> {
 }
 
 /// How a typed value of the real dimension variable `name` reads: a size
-/// in the drawing's unit (unit names convert), or a factor (arithmetic, no
-/// unit name). DIMJOGANG is held in radians, so a plain number stays radians.
-/// `None` for a variable that is not a real number.
+/// in the drawing's unit (unit names convert), a factor (arithmetic, no unit
+/// name), or the jog angle, which [`read_real`] reads in degrees. `None` for
+/// a variable that is not a real number.
 pub fn real_var_kind(name: &str) -> Option<super::entry::EntryKind> {
     use super::entry::{EntryKind, LENGTH};
     match name.trim().to_ascii_uppercase().as_str() {
         "DIMASZ" | "DIMCEN" | "DIMDLE" | "DIMDLI" | "DIMEXE" | "DIMEXO" | "DIMFXL" | "DIMGAP"
         | "DIMRND" | "DIMTM" | "DIMTP" | "DIMTSZ" | "DIMTXT" => Some(LENGTH),
-        "DIMALTF" | "DIMALTMZF" | "DIMALTRND" | "DIMJOGANG" | "DIMLFAC" | "DIMMZF" | "DIMSCALE"
-        | "DIMTFAC" | "DIMTVP" => Some(EntryKind::Scalar),
+        "DIMJOGANG" => Some(EntryKind::Angle),
+        "DIMALTF" | "DIMALTMZF" | "DIMALTRND" | "DIMLFAC" | "DIMMZF" | "DIMSCALE" | "DIMTFAC"
+        | "DIMTVP" => Some(EntryKind::Scalar),
         _ => None,
     }
 }
 
+/// The jog angles that a style can have, in degrees: what the Dimension Style
+/// Manager takes, and what a saved drawing can hold.
+pub const JOG_DEGREES: std::ops::RangeInclusive<f64> = 5.0..=90.0;
+
+/// A typed value of the real variable `name`, as the style holds it. The kind
+/// is the one of [`real_var_kind`]. A style holds the jog angle in radians,
+/// but it is typed in degrees whatever the drawing's angle unit; an angle
+/// unit name converts (`50g`).
+pub fn read_real(name: &str, text: &str) -> Option<f64> {
+    use super::entry::{parse_entry, EntryKind};
+    match real_var_kind(name) {
+        Some(EntryKind::Angle) => super::common::parse_typed_degrees(text).and_then(|degrees| {
+            // A converted unit can end just past the range: `100g` is
+            // 90.00000000000001.
+            let inside = degrees.clamp(*JOG_DEGREES.start(), *JOG_DEGREES.end());
+            ((degrees - inside).abs() < 1e-9).then(|| inside.to_radians())
+        }),
+        kind => parse_entry(text, kind.unwrap_or(EntryKind::Scalar)).ok(),
+    }
+    .filter(|value| value.is_finite())
+}
+
 /// Parse a typed value for the variable `name` of `kind` into its record
-/// value. A real value reads as [`real_var_kind`] says (a size takes unit
+/// value. A real value reads as [`read_real`] says (a size takes unit
 /// names, a factor arithmetic); a whole number takes arithmetic (`=2*4`).
 /// ON/OFF are read as 1/0 so switch variables can be typed either way.
 pub fn parse_var_value(name: &str, kind: VarKind, text: &str) -> Option<XDataValue> {
     use super::entry::{parse_entry, EntryKind};
     let text = text.trim();
     match kind {
-        VarKind::Real => parse_entry(text, real_var_kind(name).unwrap_or(EntryKind::Scalar))
-            .ok()
-            .filter(|v| v.is_finite())
-            .map(XDataValue::Real),
+        VarKind::Real => read_real(name, text).map(XDataValue::Real),
         VarKind::Int => parse_entry(text, EntryKind::Count)
             .ok()
             .filter(|v| (f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(v))

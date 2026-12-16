@@ -276,8 +276,13 @@ impl OpenCADStudio {
     /// SAVEAS answered on the command line: `[format, path]` from the
     /// prompts, or `[format] path` typed on one line.
     fn save_as_from_command_line(&mut self, i: usize, rest: &str) -> Task<Message> {
-        let (format, path) = match serde_json::from_str::<Vec<String>>(rest) {
-            Ok(answers) if answers.len() == 2 => (answers[0].clone(), answers[1].clone()),
+        // A DXF save's options come third: `[format, path, {…}]`.
+        let mut dxf_options = serde_json::Value::Null;
+        let (format, path) = match serde_json::from_str::<Vec<serde_json::Value>>(rest) {
+            Ok(answers) if (2..=3).contains(&answers.len()) && answers[..2].iter().all(|a| a.is_string()) => {
+                dxf_options = answers.get(2).cloned().unwrap_or_default();
+                (answers[0].as_str().unwrap_or_default().to_string(), answers[1].as_str().unwrap_or_default().to_string())
+            }
             _ => match rest.split_once(char::is_whitespace) {
                 Some((first, path))
                     if first.eq_ignore_ascii_case("DXF")
@@ -298,14 +303,32 @@ impl OpenCADStudio {
         {
             let mut path = std::path::PathBuf::from(path.trim().trim_matches('"'));
             let dxf = format.eq_ignore_ascii_case("DXF");
-            let version = crate::io::parse_target_version(&format)
+            let mut version = crate::io::parse_target_version(&format)
                 .unwrap_or(self.tabs[i].scene.session.document.version);
+            let options = crate::io::DxfSaveOptions::from_json(&dxf_options);
+            if dxf {
+                if let Some(chosen) = options.version {
+                    version = chosen;
+                }
+            }
             let extension = path
                 .extension()
                 .map(|ext| ext.to_string_lossy().to_ascii_lowercase());
             if dxf || extension.is_none() {
                 let dxf = dxf || crate::io::source_is_dxf(None, &self.tabs[i].scene.session.document);
                 path.set_extension(if dxf { "dxf" } else { "dwg" });
+            }
+            if dxf && dxf_options["objects"] == true {
+                // Only the objects selected next are written, as a drawing
+                // of their own; the open drawing keeps its name and file.
+                let apply = format!("_DXFOUTOBJECTS {}", serde_json::json!({ "path": path }));
+                let command = crate::modules::draw::select::SelectObjectsCommand::routed("DXFOUT", &apply);
+                self.command_line.push_info(&crate::command::CadCommand::prompt(&command));
+                self.tabs[i].active_cmd = Some(Box::new(command));
+                return Task::none();
+            }
+            if dxf {
+                crate::io::set_dxf_save_options(&path, options);
             }
             if self.windows.main_window.is_none() {
                 match self.save_tab_synchronously_protected_as(i, path.clone(), version, true, false) {
@@ -334,6 +357,68 @@ impl OpenCADStudio {
             let _ = (i, format, path);
             Task::done(Message::Save(SaveMsg::As))
         }
+    }
+
+    /// DXFOUT's Objects, once they are selected: the rest of the DXF
+    /// prompts, then `_DXFOUTWRITE` with the objects.
+    fn dxfout_objects(&mut self, i: usize, rest: &str) -> Task<Message> {
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(rest) else {
+            return Task::none();
+        };
+        let path = request["path"].as_str().unwrap_or_default().to_string();
+        let handles: Vec<u64> =
+            self.tabs[i].scene.session.selection_set.selected.iter().map(|h| h.value()).collect();
+        if handles.is_empty() || path.is_empty() {
+            return Task::none();
+        }
+        let flow: crate::command::PromptFlow = Box::new(move |answers| {
+            let mut q = crate::command::PromptAnswers::new(answers);
+            match dxf_options(&mut q, false) {
+                Ok(options) => crate::command::PromptStep::Run(format!(
+                    "_DXFOUTWRITE {}",
+                    serde_json::json!({ "path": path, "handles": handles, "options": options })
+                )),
+                Err(step) => step,
+            }
+        });
+        let c = crate::command::ScriptPromptCommand::new("DXFOUT", flow);
+        self.command_line.push_info(&c.prompt());
+        self.command_line.set_step_options(c.options());
+        self.tabs[i].active_cmd = Some(Box::new(c));
+        Task::none()
+    }
+
+    /// The objects of DXFOUT's Objects written as a DXF of their own, with
+    /// the save's options.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn dxfout_write(&mut self, i: usize, rest: &str) -> Task<Message> {
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(rest) else {
+            return Task::none();
+        };
+        let path = std::path::PathBuf::from(request["path"].as_str().unwrap_or_default());
+        let handles: Vec<document::Handle> = request["handles"]
+            .as_array()
+            .map(|list| list.iter().filter_map(|h| h.as_u64()).map(document::Handle::new).collect())
+            .unwrap_or_default();
+        let options = crate::io::DxfSaveOptions::from_json(&request["options"]);
+        let document = self.tabs[i].document_for_save();
+        self.tabs[i].scene.session.deselect_all();
+        // ponytail: written on this thread, as a selection is usually small;
+        // a background job like WBLOCK's if large selections stall the UI.
+        let written = crate::modules::insert::wblock::extract_entities_to_doc(&document, &handles)
+            .map_err(|e| e.to_string())
+            .and_then(|mut extracted| {
+                extracted.header.insertion_units = document.header.insertion_units;
+                let version = options.version.unwrap_or(document.version);
+                crate::io::set_dxf_save_options(&path, options);
+                crate::io::save_as_version(&extracted, &path, version)
+            });
+        let filename = path.display().to_string();
+        match written {
+            Ok(()) => self.command_line.push_output(crate::tf!("Saved: {filename}").as_ref()),
+            Err(error) => self.command_line.push_error(&error),
+        }
+        Task::none()
     }
 
     /// CLOSE or EXIT answered Yes: save to the drawing's file, then close
@@ -426,13 +511,122 @@ fn saveas_flow(format: String, path: String) -> crate::command::PromptFlow {
                 crate::t!("SAVEAS  Save drawing as <%{name}>:", name = path).into_owned(),
                 Some(path.clone()),
             )?;
+            if format != "DXF" {
+                return Ok(PromptStep::Run(format!(
+                    "SAVEAS {}",
+                    serde_json::json!([format, path])
+                )));
+            }
+            let options = dxf_options(q, true)?;
             Ok(PromptStep::Run(format!(
                 "SAVEAS {}",
-                serde_json::json!([format, path])
+                serde_json::json!([format, path, options])
             )))
         };
         run(&mut q).unwrap_or_else(|step| step)
     })
+}
+
+/// DXFOUT on the command line: the file name, then the DXF's own prompts
+/// (no file format: it is DXF).
+fn dxfout_flow(path: String) -> crate::command::PromptFlow {
+    use crate::command::{PromptAnswers, PromptStep};
+    Box::new(move |answers| {
+        let mut q = PromptAnswers::new(answers);
+        let run = |q: &mut PromptAnswers| -> Result<PromptStep, PromptStep> {
+            let path = q.text(
+                crate::t!("SAVEAS  Save drawing as <%{name}>:", name = path).into_owned(),
+                Some(path.clone()),
+            )?;
+            let options = dxf_options(q, true)?;
+            Ok(PromptStep::Run(format!(
+                "SAVEAS {}",
+                serde_json::json!(["DXF", path, options])
+            )))
+        };
+        run(&mut q).unwrap_or_else(|step| step)
+    })
+}
+
+/// A DXF save's own prompts: the decimal places of its real values, or
+/// first binary output, the DXF version and whether the preview image is
+/// kept. A number or Binary ends them, and so does Objects (offered when
+/// `objects`): the objects to write, only those and not the drawing, are
+/// selected next, and these prompts follow without it.
+pub(crate) fn dxf_options(
+    q: &mut crate::command::PromptAnswers,
+    objects: bool,
+) -> Result<serde_json::Value, crate::command::PromptStep> {
+    use crate::command::PromptStep;
+    const OPTIONS: [(&str, &str); 4] =
+        [("Objects", "O"), ("Binary", "B"), ("Version", "V"), ("Preview", "P")];
+    let offered = if objects { &OPTIONS[..] } else { &OPTIONS[1..] };
+    const VERSIONS: [(&str, &str); 7] = [
+        ("R12", "R12"),
+        ("2000", "2000"),
+        ("2004", "2004"),
+        ("2007", "2007"),
+        ("2010", "2010"),
+        ("2013", "2013"),
+        ("2018", "2018"),
+    ];
+    let mut options = serde_json::json!({});
+    loop {
+        let prompt = if objects {
+            crate::t!(
+                "Enter decimal places of accuracy (0 to 16) or [Objects/Binary/Version/Preview] <%{name}>:",
+                name = "16"
+            )
+        } else {
+            crate::t!(
+                "Enter decimal places of accuracy (0 to 16) or [Binary/Version/Preview] <%{name}>:",
+                name = "16"
+            )
+        };
+        let answer = q.answer(prompt.into_owned(), Some("16".to_string()), offered)?;
+        if let Ok(places) = answer.trim().parse::<u8>() {
+            if places > 16 {
+                return Err(PromptStep::Retry("Requires an integer between 0 and 16."));
+            }
+            options["precision"] = places.into();
+            return Ok(options);
+        }
+        let keyword = offered
+            .iter()
+            .find(|(label, keyword)| crate::command::keyword_matches(label, keyword, &answer))
+            .map(|(_, keyword)| *keyword)
+            .ok_or(PromptStep::Retry("Requires an integer between 0 and 16."))?;
+        match keyword {
+            "O" => {
+                options["objects"] = true.into();
+                return Ok(options);
+            }
+            "B" => {
+                options["binary"] = true.into();
+                return Ok(options);
+            }
+            "V" => {
+                let version = q.keyword(
+                    crate::t!(
+                        "Enter DXF version [R12/2000/2004/2007/2010/2013/2018] <%{name}>:",
+                        name = "2018"
+                    )
+                    .into_owned(),
+                    Some("2018"),
+                    &VERSIONS,
+                )?;
+                options["version"] = version.into();
+            }
+            _ => {
+                let preview = q.yes_no(
+                    crate::t!("Save thumbnail preview image? [Yes/No] <%{name}>:", name = "Yes")
+                        .into_owned(),
+                    true,
+                )?;
+                options["preview"] = preview.into();
+            }
+        }
+    }
 }
 
 /// One runnable row of a `.scr` script: trimmed, comment rows (`#`, `;`)
@@ -809,10 +1003,7 @@ fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
             .as_ref()
             .map(|path| path.with_extension("dxf").to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.dxf", app.tabs[i].tab_title));
-        let c = crate::command::ScriptPromptCommand::new(
-            "SAVEAS",
-            saveas_flow("DXF".to_string(), path),
-        );
+        let c = crate::command::ScriptPromptCommand::new("SAVEAS", dxfout_flow(path));
         app.command_line.push_info(&c.prompt());
         app.command_line.set_step_options(c.options());
         app.tabs[i].active_cmd = Some(Box::new(c));
@@ -907,6 +1098,32 @@ fn start_saveas_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "SAVEAS ",
     start: start_saveas_args,
+});
+
+fn start_dxfout_objects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    Some(app.dxfout_objects(i, command_text["_DXFOUTOBJECTS ".len()..].trim()))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_DXFOUTOBJECTS ",
+    start: start_dxfout_objects,
+});
+
+fn start_dxfout_write(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Some(app.dxfout_write(i, command_text["_DXFOUTWRITE ".len()..].trim()))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (command_text, i);
+        Some(Task::none())
+    }
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_DXFOUTWRITE ",
+    start: start_dxfout_write,
 });
 
 /// UNDO <n> — step back n operations at once; bare UNDO / U is one step.

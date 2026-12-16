@@ -21,14 +21,13 @@ impl OpenCADStudio {
             "REVCLOUDCREATEMODE" => revcloud::create_mode().to_string(),
             "REVCLOUDARCVARIANCE" => on_off(revcloud::arc_variance()).to_string(),
             "REVCLOUDGRIPS" => on_off(revcloud::grips_on()).to_string(),
-            "REVCLOUDAPPROXARCLEN" => format!(
-                "{:.4}",
+            "REVCLOUDAPPROXARCLEN" => crate::entities::prompt_values::length(
                 crate::io::drawing_variable(
                     &self.tabs[i].scene.session.document,
-                    revcloud::ARC_LENGTH_VARIABLE
+                    revcloud::ARC_LENGTH_VARIABLE,
                 )
                 .and_then(|value| value.trim().parse::<f64>().ok())
-                .unwrap_or(0.0)
+                .unwrap_or(0.0),
             ),
             _ => return false,
         };
@@ -78,9 +77,11 @@ impl OpenCADStudio {
                     Some(first) => {
                         typed_point(value, Some(first)).map(|second| first.distance(second))
                     }
-                    None => value
-                        .parse::<f64>()
-                        .ok()
+                    // A comma starts a point (`1,2`), read below, so it is
+                    // not taken as a decimal comma here.
+                    None if value.contains(',') => None,
+                    // A length typed with units (`1'`, `2cm`) or arithmetic.
+                    None => crate::entities::common::parse_typed_length(value)
                         .filter(|length| length.is_finite()),
                 };
                 if let (None, None, Some(first)) = (first_point, length, typed_point(value, None)) {

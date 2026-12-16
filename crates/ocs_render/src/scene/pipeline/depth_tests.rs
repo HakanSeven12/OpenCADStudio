@@ -931,7 +931,7 @@ fn the_3d_wireframe_keeps_draw_order_only_within_a_plane() {
             "with the whole draw order the later hatch covers the edge, packed={packed}"
         );
 
-        pipeline.set_draw_order_share(&queue, WIREFRAME_3D_DRAW_ORDER_SHARE);
+        pipeline.set_draw_order_share(&queue, [WIREFRAME_3D_DRAW_ORDER_SHARE, 0.0]);
         let wireframe_3d = pixels(&device, &queue, &mut pipeline, &uniforms, &wires, &depths);
         assert!(
             red_at(&wireframe_3d, -0.3) > 0,

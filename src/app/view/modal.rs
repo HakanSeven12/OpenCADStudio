@@ -143,6 +143,7 @@ impl OpenCADStudio {
             Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.site_edit.is_some() => {
                 format!("{} - {}", crate::t!("Site Properties"), self.dialogs.parcel_dialogs.site_edit.as_ref().map_or("", |(_, p, _)| p.name.as_str()))
             }
+            Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.table.is_some() => crate::t!("Table Creation").into_owned(),
             Some(K::ParcelMisc) if self.dialogs.parcel_dialogs.renumber.as_ref().is_some_and(|w| w.site_only) => crate::t!("Site").into_owned(),
             Some(K::ParcelMisc) => crate::t!("Renumber/Rename Parcels").into_owned(),
             Some(K::PointBlocks) => crate::t!("Create Blocks from COGO Points").into_owned(),
@@ -957,6 +958,8 @@ impl OpenCADStudio {
                 let d = &self.dialogs.parcel_dialogs;
                 if let Some((_, state, layers)) = d.site_edit.as_ref() {
                     sized_flow(ex, 460, 520, |flow| crate::ui::window::parcel_dialogs::view_site_edit(state, layers, flow))
+                } else if let Some(state) = d.table.as_ref() {
+                    sized_flow(ex, 440, 700, |flow| crate::ui::window::parcel_dialogs::view_parcel_table(state, flow))
                 } else {
                     let state = d.renumber.as_ref()?;
                     sized_flow(ex, 420, if state.site_only { 260 } else { 380 }, |flow| crate::ui::window::parcel_dialogs::view_renumber(state, flow))

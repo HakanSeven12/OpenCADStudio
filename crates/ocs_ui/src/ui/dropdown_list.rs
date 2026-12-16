@@ -759,6 +759,9 @@ pub mod menu {
                         }
                     }
                 }
+                // Only the browser sends a tap as the finger alone; elsewhere
+                // its mouse press above already picked the option.
+                #[cfg(target_arch = "wasm32")]
                 Event::Touch(touch::Event::FingerPressed { .. }) => {
                     if let Some(cursor_position) = cursor.position_in(layout.bounds()) {
                         let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
@@ -1384,9 +1387,16 @@ where
             .state
             .downcast_mut::<PickListState<Renderer::Paragraph>>();
 
+        // Android and Windows turn a tap into a mouse press too, so a finger
+        // there would open the list and close it again at once (#4643); the
+        // browser sends the finger alone.
+        let pressed = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => true,
+            Event::Touch(touch::Event::FingerPressed { .. }) => cfg!(target_arch = "wasm32"),
+            _ => false,
+        };
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerPressed { .. }) => {
+            _ if pressed => {
                 if state.is_open {
                     state.is_open = false;
                     state.menu.type_ahead.clear();

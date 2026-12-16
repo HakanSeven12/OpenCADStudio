@@ -35,7 +35,7 @@ impl OpenCADStudio {
             .and_then(|(_, values)| values.iter().find(|(c, _)| *c == code))
             .map(|(_, value)| value.clone());
         let current = match overridden {
-            Some(document::xdata::XDataValue::Real(v)) => format!("{v:.4}"),
+            Some(document::xdata::XDataValue::Real(v)) => ov::real_text(code, v),
             Some(document::xdata::XDataValue::Integer16(v)) => v.to_string(),
             Some(document::xdata::XDataValue::String(v)) => v,
             _ => style
@@ -61,10 +61,15 @@ impl OpenCADStudio {
             .annotation_edits.dim_overrides
             .get_or_insert_with(|| (style_name, Vec::new()));
         values.retain(|(c, _)| *c != code);
-        let style_value = style
-            .as_ref()
-            .and_then(|style| ov::style_value_text(style, code))
-            .and_then(|text| ov::parse_var_value(&name, kind, &text));
+        // A real compares with the number itself: its text is rounded.
+        let style_value = style.as_ref().and_then(|style| {
+            ov::style_real(style, code)
+                .map(document::xdata::XDataValue::Real)
+                .or_else(|| {
+                    ov::style_value_text(style, code)
+                        .and_then(|text| ov::parse_var_value(&name, kind, &text))
+                })
+        });
         if style_value.as_ref() != Some(&new) {
             values.push((code, new));
         }
@@ -275,6 +280,7 @@ impl OpenCADStudio {
                                 &self.tabs[i].scene.session.document.header,
                             ),
                         );
+                        self.tabs[i].scene.unit_format_changed();
                     }
                     // ORTHOMODE / OSMODE set the header directly; mirror them into
                     // the live Ortho / running OSNAP so the constraint + status
@@ -3234,7 +3240,7 @@ impl OpenCADStudio {
         let h = &mut tab.scene.session.document.header;
         let current = match kind {
             'I' => int(h, slot).to_string(),
-            'R' => real(h, slot).to_string(),
+            'R' => crate::entities::prompt_values::decimal(*real(h, slot)),
             _ => tab.user_strings[slot].clone(),
         };
         let accepted = match value.map(str::trim).filter(|v| !v.is_empty()) {

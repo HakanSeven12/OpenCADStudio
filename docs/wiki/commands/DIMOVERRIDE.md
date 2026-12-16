@@ -20,4 +20,5 @@ ribbon: Annotate tab › Dimensions panel
 - For arrowhead variables such as `DIMBLK`, type a block name; for `DIMTXSTY`, type a text style name.
 - Values are checked: an unknown variable name, a text style or block that does not exist, or a value that does not fit the variable is rejected.
 - A size (`DIMASZ`, `DIMTXT`, `DIMGAP` and the like) is a length in the drawing's unit: a unit name converts (`2cm`), and arithmetic works. A factor (`DIMSCALE`, `DIMLFAC`) takes arithmetic (`=3/2`), but not a unit name. A whole-number variable takes arithmetic too (`=1+1`).
+- The prompt shows the current value of a size in the drawing's units (`<1'-6">`), and of a factor with the decimal places that LUPREC sets (`<1.0000>`). That text can be rounded; Enter keeps the exact value.
 - Dimensions on locked layers are not changed.

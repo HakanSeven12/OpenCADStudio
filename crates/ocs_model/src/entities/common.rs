@@ -154,8 +154,31 @@ pub fn set_unit_context(ctx: UnitContext) {
 /// always written, no zero feet and the inches always (`6"`, `1'-0"`):
 /// DIMZIN 3, where 0 would drop the zero inches too.
 pub fn with_all_places<T>(f: impl FnOnce() -> T) -> T {
+    with_unit_context(
+        UnitContext {
+            dimzin: 3,
+            ..unit_context()
+        },
+        f,
+    )
+}
+
+/// Runs `f` with the trailing zeros of each number dropped (`100`, `1'`),
+/// whatever DIMZIN says: the form of a dimensional constraint's text.
+pub fn without_trailing_zeros<T>(f: impl FnOnce() -> T) -> T {
+    with_unit_context(
+        UnitContext {
+            dimzin: 8,
+            ..unit_context()
+        },
+        f,
+    )
+}
+
+/// Runs `f` with the unit settings `ctx`, then puts the thread's own back.
+pub fn with_unit_context<T>(ctx: UnitContext, f: impl FnOnce() -> T) -> T {
     let saved = unit_context();
-    set_unit_context(UnitContext { dimzin: 3, ..saved });
+    set_unit_context(ctx);
     let out = f();
     set_unit_context(saved);
     out
@@ -218,10 +241,20 @@ fn trailing_zeros(text: String, dimzin: i16) -> String {
 }
 
 /// A dimensionless decimal (a linetype scale) at the drawing's linear
-/// precision, whatever its linear unit format.
+/// precision, whatever its linear unit format. A scale is a factor, not a
+/// length, so it takes more places when LUPREC would round it away: 0.05 at
+/// LUPREC 0 reads `0.05`, not `0`.
 pub fn format_decimal(value: f64) -> String {
     let ctx = unit_context();
-    let precision = ctx.luprec.max(0).min(15) as usize;
+    let mut precision = ctx.luprec.max(0).min(15) as usize;
+    let tolerance = 1e-9 * value.abs().max(1.0);
+    while precision < 10 && value.is_finite() {
+        let scale = 10f64.powi(precision as i32);
+        if ((value * scale).round() / scale - value).abs() <= tolerance {
+            break;
+        }
+        precision += 1;
+    }
     without_negative_zero(trailing_zeros(fixed(value, precision), ctx.dimzin))
 }
 

@@ -308,6 +308,21 @@ thread_local! {
         Default::default();
 }
 
+/// Let go of every tile texture this thread keeps, and say how many there
+/// were. A texture some slot still draws stays alive through that slot.
+pub fn release_tile_cache() -> usize {
+    TILES.with_borrow_mut(|tiles| {
+        let count = tiles.len();
+        tiles.clear();
+        count
+    })
+}
+
+/// How many tile textures this thread keeps.
+pub fn tile_cache_len() -> usize {
+    TILES.with_borrow(|tiles| tiles.len())
+}
+
 /// The texture for one tile (`[x, y, width, height]` in pixels) of `model`.
 fn tile_texture(
     device: &wgpu::Device,

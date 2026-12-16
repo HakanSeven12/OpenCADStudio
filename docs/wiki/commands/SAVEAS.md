@@ -13,6 +13,11 @@ web: In the web app the dialog saves through the browser; the command-line form 
 When file dialogs are turned off ([`FILEDIA`](FILEDIA-System-Variable) is 0) or a script is running, `SAVEAS` asks at the command line instead:
 1. `Enter file format [R14/2000/2004/2007/2010/2013/2018/DXF]`: press Enter to keep the current format.
 2. `Save drawing as`: type the path, or press Enter to keep the name shown.
+3. For DXF, `Enter decimal places of accuracy (0 to 16) or [Objects/Binary/Version/Preview]`: type the number of decimal places of the file's real values (16, the default, keeps every value exactly; some CNC machines need 4), or first choose:
+   - **Objects**: select objects, then answer the same prompt without Objects; only those objects are written, as a drawing of their own, and the open drawing keeps its name and file.
+   - **Binary**: write a binary DXF (smaller and faster to read; values are always exact). This ends the prompts.
+   - **Version**: the DXF version, R12 to 2018.
+   - **Preview**: whether the preview image goes into the file.
 
 You can also type it in one line, for example `SAVEAS 2013 C:\drawings\plan.dwg` or `SAVEAS DXF plan`. This suits scripts.
 

@@ -89,6 +89,7 @@ impl OpenCADStudio {
                 let units_before = header.insertion_units;
                 header.insertion_units = state.insertion_units;
                 self.tabs[i].scene.insertion_units_changed(units_before);
+                self.tabs[i].scene.unit_format_changed();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 self.refresh_properties();

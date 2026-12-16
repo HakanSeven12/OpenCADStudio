@@ -224,7 +224,7 @@ mod tests {
             None,
             None,
             None,
-            &HashSet::default(),
+            &HashSet::default(), Default::default(),
         )
     }
 
@@ -447,7 +447,7 @@ mod angular_arc_tests {
                         let e = document.get_entity(h).unwrap().clone();
                         let wires = crate::scene::tessellate_entity(
                             &document, &HashSet::default(), None, [0.0, 0.0, 0.0, 1.0], 1.0,
-                            None, &e, None, None, None, None, &HashSet::default(),
+                            None, &e, None, None, None, None, &HashSet::default(), Default::default(),
                         );
                         let arrows = arrows(&wires);
                         assert_eq!(arrows.len(), 2, "stored {stored} 2-line {two_lines} r {r} sweep {sweep}");

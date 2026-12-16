@@ -45,15 +45,40 @@ use lisp_core::{create_default_env, Env};
 
 /// Creates an OpenCAD LISP environment bound to a live CAD bridge.
 pub fn create_cad_env(bridge: Arc<Mutex<dyn CadBridge>>) -> Rc<RefCell<Env>> {
-    let env = create_default_env();
+    let mut env = create_default_env();
     register_cad_builtins(&mut env.borrow_mut(), bridge);
+    // A helper failing to define would be a bug in the text below, caught by its test.
+    let _ = lisp_core::eval_str_unspanned(AI_HELPERS, &mut env);
     env
 }
+
+/// The `ai_*` helpers that older command files call. Undo is always on here, so the
+/// undo pair does nothing; `ai_abort` shows its message and lets the caller go on.
+const AI_HELPERS: &str = r#"
+(defun ai_abort (app msg) (if msg (princ (strcat "\n" app ": " msg))) nil)
+(defun ai_acadapp () T)
+(defun ai_undo_on () nil)
+(defun ai_undo_off () nil)
+(defun ai_aselect () (cond ((ssget "_I")) ((ssget))))
+"#;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lisp_core::{eval_str, Value};
+
+    #[test]
+    fn ai_helpers_let_an_older_command_file_load() {
+        let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+        let mut env = create_cad_env(mock);
+        let code = r#"
+            (cond ((not (findfile "ai_utils.lsp")) (ai_abort "CHT" nil)))
+            (if (not (ai_acadapp)) (ai_abort "CHT" nil))
+            (defun c:cht () (ai_undo_on) (ai_undo_off) (ai_aselect))
+            (list (ai_acadapp) (ai_abort "CHT" "no file") (c:cht))
+        "#;
+        assert_eq!(eval_str(code, &mut env).unwrap().to_string(), "(T nil nil)");
+    }
 
     #[test]
     fn test_cad_command_dispatch() {

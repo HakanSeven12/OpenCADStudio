@@ -861,7 +861,7 @@ impl OpenCADStudio {
 
     /// The layer `name` (made when missing, as the application makes the
     /// object layer); `false` when it cannot be made.
-    fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
+    pub(super) fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
         let doc = &mut self.tabs[i].scene.session.document;
         if doc.layers.get(name).is_some() {
             return true;
@@ -1492,3 +1492,173 @@ fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>,
         })
         .collect()
 }
+
+fn start_surface_tool(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let kind = crate::modules::civil::surface_tools::Kind::of(command_text)?;
+    let c = crate::modules::civil::surface_tools::SurfaceToolCommand::new(kind, &app.tabs[i].scene.session.document);
+    if !c.has_surfaces() {
+        app.command_line.push_error(&crate::tr!("surface-tools", "no-surfaces"));
+        return Some(Task::none());
+    }
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::surface_tools::Kind::of(cmd).is_some(),
+    start: start_surface_tool,
+});
+
+fn start_surface_derive(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.surface_derive(i, &command_text[crate::modules::civil::surface_tools::DERIVE.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::DERIVE,
+    start: start_surface_derive,
+});
+
+impl OpenCADStudio {
+    /// Adds the smoothed (`S`) or simplified (`P`) copy of a surface as a
+    /// new surface: `rest` is `<S|P> <handle> <value>`.
+    fn surface_derive(&mut self, i: usize, rest: &str) {
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let [kind, handle, value] = words[..] else { return };
+        let (Ok(handle), Ok(value)) = (u64::from_str_radix(handle, 16), value.parse::<f64>()) else { return };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(tin) = crate::entities::civil::engine_tin(doc, Handle::new(handle)) else {
+            self.command_line.push_error(&crate::tr!("surface-tools", "off-surface"));
+            return;
+        };
+        let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
+        let base = surfaces(doc).into_iter().find(|s| s.1 == handle).map_or_else(|| "Surface".to_string(), |s| s.0);
+        let (out, base, label) = match kind {
+            "S" => (tin.smoothed(value as usize, 0.5), format!("{base} {}", crate::tr!("surface-tools", "smoothed")), "SURFACESMOOTH"),
+            _ => (tin.simplified(value), format!("{base} {}", crate::tr!("surface-tools", "simplified")), "SURFACESIMPLIFY"),
+        };
+        let name = if taken.contains(&base) { numbered(&base, &taken) } else { base };
+        // The drawn triangles only, on the points they use: the writer
+        // fills the rest.
+        let mut index = std::collections::HashMap::new();
+        let mut vertices = Vec::new();
+        let mut triangles = Vec::new();
+        for (t, _) in out.triangles.iter().zip(&out.drawn).filter(|(_, d)| **d) {
+            triangles.push(t.map(|v| {
+                *index.entry(v).or_insert_with(|| {
+                    vertices.push(crate::entities::civil::drawing_point(out.vertices[v]));
+                    vertices.len() - 1
+                })
+            }));
+        }
+        if triangles.is_empty() {
+            self.command_line.push_error(&crate::tr!("surface-tools", "off-surface"));
+            return;
+        }
+        self.push_undo_snapshot(i, label);
+        let layer = self.tabs[i].active_layer.clone();
+        let hidden = vec![false; triangles.len()];
+        match c3d::add_tin_surface_from_triangles(&mut self.tabs[i].scene.session.document, &name, &vertices, &triangles, &hidden, Some(layer.as_str())) {
+            Ok(h) => {
+                self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
+                self.tabs[i].dirty = true;
+                self.command_line.push_output(&crate::tr!("surface-tools", "added", name = name));
+            }
+            Err(e) => self.command_line.push_error(&e.to_string()),
+        }
+    }
+}
+
+fn start_surface_drape(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.surface_drape(i, &command_text[crate::modules::civil::surface_tools::DRAPE.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::DRAPE,
+    start: start_surface_drape,
+});
+
+impl OpenCADStudio {
+    /// Drapes the object `rest` (its handle) on the first surface it
+    /// crosses: one 3D polyline per stretch over the surface.
+    fn surface_drape(&mut self, i: usize, rest: &str) {
+        let Ok(handle) = u64::from_str_radix(rest.trim(), 16) else { return };
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(polylines) = crate::modules::civil::surface_tools::drape(doc, Handle::new(handle)) else {
+            self.command_line.push_error(&crate::tr!("surface-tools", "no-path"));
+            return;
+        };
+        if polylines.is_empty() {
+            self.command_line.push_error(&crate::tr!("surface-tools", "nothing"));
+            return;
+        }
+        self.push_undo_snapshot(i, "SURFACEDRAPE");
+        for p in polylines {
+            self.tabs[i].scene.add_entity_clone(p);
+        }
+        self.tabs[i].dirty = true;
+    }
+}
+
+fn start_surface_edit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.surface_edit(i, &command_text[crate::modules::civil::surface_tools::EDIT.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::EDIT,
+    start: start_surface_edit,
+});
+
+impl OpenCADStudio {
+    /// Records an edit in a surface's definition and rebuilds it: `rest`
+    /// is `<handle> A x y z`, `D x y`, `W x y` or `R d`.
+    fn surface_edit(&mut self, i: usize, rest: &str) {
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let Some((handle, args)) = words.split_first().and_then(|(h, a)| Some((u64::from_str_radix(h, 16).ok()?, a))) else { return };
+        let n: Vec<f64> = args.iter().skip(1).filter_map(|w| w.parse().ok()).collect();
+        let v2 = |x: f64, y: f64| document::types::Vector2::new(x, y);
+        let (operation, label) = match (args.first().copied(), n.as_slice()) {
+            (Some("A"), &[x, y, z]) => (c3d::TinOperation::AddVertex(document::types::Vector3::new(x, y, z)), "SURFACEADDPOINT"),
+            (Some("D"), &[x, y]) => (c3d::TinOperation::DeleteVertex(v2(x, y)), "SURFACEDELETEPOINT"),
+            (Some("W"), &[x, y]) => (c3d::TinOperation::SwapEdge(v2(x, y)), "SURFACESWAPEDGE"),
+            (Some("R"), &[d]) => (c3d::TinOperation::Raise(d), "SURFACERAISE"),
+            _ => return,
+        };
+        self.push_undo_snapshot(i, label);
+        match c3d::add_tin_surface_edit(&mut self.tabs[i].scene.session.document, Handle::new(handle), operation) {
+            Ok(()) => {
+                self.tabs[i].scene.bump_entities(&[(Handle::new(handle), ChangeKind::Modified)]);
+                self.tabs[i].dirty = true;
+            }
+            Err(e) => {
+                // A refused edit changes nothing.
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&crate::tr!("surface-tools", "edit-refused", reason = e.to_string()));
+            }
+        }
+    }
+}
+
+fn start_surface_volume(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = &command_text[crate::modules::civil::surface_tools::VOLUME.len()..];
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    if let [x, y, h] = words[..] {
+        if let (Ok(x), Ok(y), Ok(h)) = (x.parse::<f64>(), y.parse::<f64>(), u64::from_str_radix(h, 16)) {
+            let doc = &app.tabs[i].scene.session.document;
+            match crate::modules::civil::surface_tools::bounded_volume_report(doc, [x, y], Handle::new(h)) {
+                Ok(line) => app.command_line.push_output(&line),
+                Err(e) => app.command_line.push_error(&e),
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::VOLUME,
+    start: start_surface_volume,
+});

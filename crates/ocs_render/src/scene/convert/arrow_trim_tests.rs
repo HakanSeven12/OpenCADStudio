@@ -92,6 +92,7 @@ fn a_dimension_line_does_not_run_under_its_closed_arrowheads() {
         None,
         None,
         &HashSet::default(),
+        Default::default(),
     );
     // The arrowheads: the fill triangles' tips sit on the extension lines.
     let fill: Vec<Vec3> = wires

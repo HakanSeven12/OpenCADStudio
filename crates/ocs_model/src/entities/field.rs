@@ -377,10 +377,9 @@ fn epoch_secs() -> i64 {
     }
 }
 
-/// The one field a text is made of, as FIELD inserts it: the field's code
-/// and the objects it reads. `None` when the text has no field, or text
-/// around or between its fields.
-pub fn whole_text_field(document: &Document, host: Handle) -> Option<(String, Vec<Handle>)> {
+/// The `_text` container field of `host` (its handle and template code),
+/// a few dictionaries below the host.
+fn text_container(document: &Document, host: Handle) -> Option<(Handle, &str)> {
     let owner = |handle: Handle| -> Option<Handle> {
         if let Some(field) = document.fields.get(&handle) {
             return Some(field.owner);
@@ -401,17 +400,25 @@ pub fn whole_text_field(document: &Document, host: Handle) -> Option<(String, Ve
         }
         false
     };
-    let container = document
+    document
         .fields
         .values()
-        .find(|field| field.evaluator == "_text" && hosted_by(field.handle))?;
-    if container.code.trim() != "%<\\_FldIdx 0>%" {
+        .find(|field| field.evaluator == "_text" && hosted_by(field.handle))
+        .map(|field| (field.handle, field.code.as_str()))
+}
+
+/// The one field a text is made of, as FIELD inserts it: the field's code
+/// and the objects it reads. `None` when the text has no field, or text
+/// around or between its fields.
+pub fn whole_text_field(document: &Document, host: Handle) -> Option<(String, Vec<Handle>)> {
+    let (container, code) = text_container(document, host)?;
+    if code.trim() != "%<\\_FldIdx 0>%" {
         return None;
     }
     let mut children = document
         .fields
         .values()
-        .filter(|field| field.owner == container.handle);
+        .filter(|field| field.owner == container);
     let child = children.next()?;
     if children.next().is_some() {
         return None;
@@ -420,6 +427,64 @@ pub fn whole_text_field(document: &Document, host: Handle) -> Option<(String, Ve
     // its code.
     document::fields::inline_code(document, child.handle)
         .or_else(|| Some((child.code.clone(), child.objects.clone())))
+}
+
+/// One field of a text: its code, the objects it reads and what it shows.
+pub type TextField = (String, Vec<Handle>, String);
+
+/// The fields a text is made of: its template, with `%<\_FldIdx n>%` where
+/// field `n` goes, and the fields in `n` order. `None` when it has none.
+pub fn text_fields(document: &Document, host: Handle) -> Option<(String, Vec<TextField>)> {
+    let (container, template) = text_container(document, host)?;
+    let mut children: Vec<_> = document
+        .fields
+        .values()
+        .filter(|field| field.owner == container)
+        .collect();
+    children.sort_by_key(|field| field.handle.value());
+    let fields = children
+        .into_iter()
+        .map(|child| {
+            let (code, objects) = document::fields::inline_code(document, child.handle)
+                .unwrap_or_else(|| (child.code.clone(), child.objects.clone()));
+            let shown = match document.objects.get(&child.handle) {
+                Some(document::objects::ObjectType::Field(field)) if field.value.display().is_empty() => {
+                    field.value_string.clone()
+                }
+                Some(document::objects::ObjectType::Field(field)) => field.value.display().to_string(),
+                _ => String::new(),
+            };
+            (code, objects, shown)
+        })
+        .collect();
+    Some((template.to_string(), fields))
+}
+
+/// A short name for the field `code`, for where its value cannot show yet
+/// (#5025): `\AcVar Filename` gives `Filename`, a sheet set or object
+/// property its last name (`CurrentSheetTitle`, `Area`), a custom drawing
+/// property its own name.
+pub fn field_name(code: &str) -> String {
+    let code = code.trim();
+    let body = code.split(" \\f ").next().unwrap_or(code).trim();
+    let (evaluator, rest) = body.split_once(' ').unwrap_or((body, ""));
+    let evaluator = evaluator.trim_start_matches('\\');
+    let rest = rest.trim();
+    if evaluator.starts_with("AcExpr") {
+        return "Formula".to_string();
+    }
+    if evaluator.starts_with("AcDiesel") {
+        return "DieselExpression".to_string();
+    }
+    if let Some(name) = custom_property_name(rest) {
+        return name.to_string();
+    }
+    let tail = rest.rsplit_once(").").map_or(rest, |(_, tail)| tail);
+    let word = tail.split_whitespace().next().unwrap_or(tail);
+    match word.rsplit('.').next().filter(|name| !name.is_empty()) {
+        Some(name) => name.to_string(),
+        None => evaluator.split('.').next().unwrap_or(evaluator).to_string(),
+    }
 }
 
 /// Attach `field` (its code and referenced objects) to `host`, showing

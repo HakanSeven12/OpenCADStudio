@@ -291,13 +291,13 @@ pub fn surfaces(doc: &document::Document) -> Vec<(Handle, String, document::clas
 /// The section of the drawing along `path`. `skip` is the picked object,
 /// which lies along the path and is not a crossing.
 pub fn section(doc: &document::Document, path: &[[f64; 2]], skip: Option<Handle>) -> Section {
-    let line: Vec<document::types::Vector2> = path.iter().map(|p| document::types::Vector2::new(p[0], p[1])).collect();
+    let line: Vec<ocs_tin::Vector2> = path.iter().map(|p| ocs_tin::Vector2::new(p[0], p[1])).collect();
     let length = path.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
     let surfaces = surfaces(doc)
         .into_iter()
         .map(|(handle, name, tin)| {
             // A surface too far away for the exact cut has nothing to show.
-            let runs = tin.cut(&line).unwrap_or_default();
+            let runs = ocs_model::entities::civil::engine_tin_of(&tin).cut(&line).unwrap_or_default();
             SurfaceCut { handle, name, runs: runs.iter().map(|r| r.iter().map(|p| [p.chainage, p.position.z]).collect()).collect() }
         })
         .collect();

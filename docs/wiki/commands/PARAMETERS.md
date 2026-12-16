@@ -21,6 +21,9 @@ ribbon: Parametric tab › Manage panel; Block Editor tab › Action Parameters 
 
 ## Notes
 - Closing the dialog discards edits that were not applied. Formula errors, circular references and duplicate names are flagged.
+- A formula takes units, as every number entry does: `2m`, `3/4in`, `5'-9 1/2"`, `45d30'`. When you enter the formula, each number with a unit becomes a plain number in the drawing's unit, and an angle becomes degrees: in a millimetre drawing `2m + gap` is saved as `2000 + gap`. So other programs can read the formula, and a later change of [`INSUNITS`](INSUNITS-System-Variable) does not change its value.
+- A unit name counts only directly after a number. `2*m` uses the parameter `m`; `2m` is two metres.
+- A parameter that sets a distance, a radius, a diameter or a text size, directly or through another formula, shows its value in the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), and refuses an angle. A parameter that sets an angle uses the angle format ([`AUNITS`](AUNITS-System-Variable)), and refuses a length. Any other parameter shows a plain number.
 - In the Block Editor, PARAMETERS opens or closes the docked Parameters Manager for the block's parameters instead of the dialog.
 
 A drawing parameter can drive the arrow size or text height of selected dimensions and the height of non-annotative multiline text. Enter the parameter name in the corresponding PROPERTIES row. To delete an in-use parameter, first replace its linked properties with numbers, or clear the linked dimension overrides.

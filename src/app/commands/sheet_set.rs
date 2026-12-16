@@ -1549,6 +1549,7 @@ impl OpenCADStudio {
         };
         let path = PathBuf::from(&reference.file_name);
         if let Some(k) = self.tab_showing(&path) {
+            self.refresh_open_sheet_fields(k);
             return Task::batch([
                 self.update(Message::Tab(TabMsg::Switch(k))),
                 Task::done(Message::Layout(LayoutMsg::Switch(reference.name))),
@@ -1563,14 +1564,19 @@ impl OpenCADStudio {
         self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
     }
 
+    /// A sheet's fields show the open sets' current values: every way a
+    /// drawing is opened or brought forward runs this (#5026).
+    pub(in crate::app) fn refresh_open_sheet_fields(&mut self, i: usize) {
+        if !self.sheet_sets.sheet_set.sets.is_empty() && refresh_sheet_fields(&mut self.tabs[i].scene) {
+            self.tabs[i].dirty = true;
+        }
+    }
+
     /// After a drawing opened: switch to the sheet layout that was asked for,
     /// and locate the sheet set the drawing names (SSLOCATE / SSMAUTOOPEN).
     pub(in crate::app) fn sheet_set_after_open(&mut self, i: usize) -> Task<Message> {
         let mut task = Task::none();
-        // A sheet's fields show its current values once it is open.
-        if !self.sheet_sets.sheet_set.sets.is_empty() && refresh_sheet_fields(&mut self.tabs[i].scene) {
-            self.tabs[i].dirty = true;
-        }
+        self.refresh_open_sheet_fields(i);
         let path = self.tabs[i]
             .current_path
             .as_ref()

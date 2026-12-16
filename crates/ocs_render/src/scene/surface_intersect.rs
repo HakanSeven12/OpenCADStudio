@@ -5,11 +5,12 @@
 //! shortest string kept (XDATA [`SURFACE_INTERSECT_APP`]); when either
 //! surface changes, the block's polylines are worked out again. EXPLODE
 //! leaves the plain 3D polylines, for export. The strings are exact
-//! (`surface_intersection`, the volume surface's overlay): every point is on
+//! (`ocs_tin::intersect_triangles`, the volume surface's overlay): every point is on
 //! both surfaces. Where the surfaces coincide over an area, the edge of that
 //! area is a polyline too, in grey.
 
-use document::classes::civil as c3d;
+use ocs_model::entities::civil::{drawing_point, engine_source, metres_per_unit};
+use ocs_tin::SurfaceIntersection;
 use document::entities::{Block, BlockEnd, Insert, Polyline3D};
 use document::tables::BlockRecord;
 use document::types::{Color, Vector3};
@@ -81,7 +82,7 @@ pub struct IntersectionReport {
 }
 
 impl IntersectionReport {
-    fn of(result: &c3d::SurfaceIntersection) -> IntersectionReport {
+    fn of(result: &SurfaceIntersection) -> IntersectionReport {
         IntersectionReport {
             strings: result.crossings().count(),
             closed: result.crossings().filter(|s| s.closed).count(),
@@ -92,11 +93,14 @@ impl IntersectionReport {
     }
 }
 
-fn refused(error: document::error::DxfError) -> String {
-    match error {
-        document::error::DxfError::Parse(message) => message,
-        error => error.to_string(),
+/// Where surfaces `a` and `b` cross, by the surface engine. Refused when
+/// either is not a surface with triangles, or they are the same one.
+fn intersection(document: &Document, a: Handle, b: Handle, min_length: f64) -> Result<SurfaceIntersection, String> {
+    if a == b {
+        return Err("a surface cannot be intersected with itself".into());
     }
+    let (ta, tb) = (engine_source(document, a)?, engine_source(document, b)?);
+    ocs_tin::intersect_triangles(&ta, &tb, metres_per_unit(document), min_length).map_err(|e| e.0)
 }
 
 /// Where surfaces `a` and `b` cross, without changing the drawing. Refused
@@ -106,8 +110,8 @@ pub fn compute(
     a: Handle,
     b: Handle,
     min_length: f64,
-) -> Result<c3d::SurfaceIntersection, String> {
-    c3d::surface_intersection(document, a, b, min_length).map_err(refused)
+) -> Result<SurfaceIntersection, String> {
+    intersection(document, a, b, min_length)
 }
 
 /// Adds the live intersection of surfaces `a` and `b` on `layer`: the
@@ -133,7 +137,7 @@ pub fn add(
     b: Handle,
     layer: &str,
     min_length: f64,
-    result: &c3d::SurfaceIntersection,
+    result: &SurfaceIntersection,
 ) -> Result<(Handle, IntersectionReport), String> {
     let name = crate::scene::assoc_array::next_anonymous_name(document);
     let record = document.allocate_handle();
@@ -193,10 +197,10 @@ fn fill(
     document: &mut Document,
     record: Handle,
     layer: &str,
-    result: &c3d::SurfaceIntersection,
+    result: &SurfaceIntersection,
 ) -> Result<(), String> {
     for string in &result.strings {
-        let mut polyline = Polyline3D::from_points(string.points.clone());
+        let mut polyline = Polyline3D::from_points(string.points.iter().copied().map(drawing_point).collect());
         if string.closed {
             polyline.close();
         }
@@ -236,7 +240,7 @@ pub fn update(document: &mut Document, insert: Handle) -> Result<IntersectionRep
     let layer = entity.common().layer.clone();
     let record = record_of(document, insert).ok_or("the intersection's block is gone")?;
     let result =
-        c3d::surface_intersection(document, link.a, link.b, link.min_length).map_err(refused)?;
+        intersection(document, link.a, link.b, link.min_length)?;
     let old: Vec<Handle> = document
         .block_records
         .iter()

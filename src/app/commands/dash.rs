@@ -2479,21 +2479,12 @@ impl OpenCADStudio {
                     );
                     return;
                 };
-                let fields: Vec<(&str, String, String)> = crate::app::dim_variables::DIM_VARIABLES
-                    .iter()
-                    .map(|variable| {
-                        (
-                            variable.name,
-                            crate::app::dim_variables::get(&first, variable.name)
-                                .unwrap_or_default(),
-                            crate::app::dim_variables::get(&second, variable.name)
-                                .unwrap_or_default(),
-                        )
-                    })
-                    .collect();
                 let mut differences = 0;
-                for (var, first, second) in fields {
-                    if first != second {
+                for variable in crate::app::dim_variables::DIM_VARIABLES {
+                    let var = variable.name;
+                    if let Some((first, second)) =
+                        crate::app::dim_variables::difference(&first, &second, var)
+                    {
                         differences += 1;
                         self.command_line.push_output(
                             crate::tf!(

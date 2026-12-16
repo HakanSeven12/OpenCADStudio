@@ -135,7 +135,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=e4af17fa11b6bb43c6e798874a3aeddf8e6b2d57#e4af17fa11b6bb43c6e798874a3aeddf8e6b2d57"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=1b80f9769f5b5045d7c5c29337ebea76053aff15#1b80f9769f5b5045d7c5c29337ebea76053aff15"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -4919,6 +4919,7 @@ dependencies = [
  "ocs_save",
  "ocs_session",
  "ocs_solid",
+ "ocs_tin",
  "open",
  "opencaddocument",
  "opencadgraph",
@@ -5078,6 +5079,7 @@ dependencies = [
  "ocs_geom",
  "ocs_plugin_api",
  "ocs_solid",
+ "ocs_tin",
  "opencaddocument",
  "proj4rs",
  "proj4wkt",
@@ -5166,6 +5168,7 @@ dependencies = [
  "ocs_model",
  "ocs_session",
  "ocs_solid",
+ "ocs_tin",
  "opencaddocument",
  "opencadgraph",
  "parry2d-f64",
@@ -5230,6 +5233,13 @@ version = "0.1.0"
 dependencies = [
  "nalgebra",
  "roxmltree 0.21.2",
+]
+
+[[package]]
+name = "ocs_tin"
+version = "0.1.0"
+dependencies = [
+ "foldhash 0.2.0",
 ]
 
 [[package]]
@@ -5325,7 +5335,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=b37b224117996b03e52bc32cb57c5b134f35bf8d#b37b224117996b03e52bc32cb57c5b134f35bf8d"
+source = "git+https://github.com/BjornFidder/opencaddocument.git?rev=e0f0d999e5be83eac260c1e65315cb80d79f6c1f#e0f0d999e5be83eac260c1e65315cb80d79f6c1f"
 dependencies = [
  "acadrust",
  "ifccad",

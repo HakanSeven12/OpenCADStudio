@@ -18,4 +18,5 @@ ribbon: Parametric tab › Dimensional panel
 ## Notes
 - The geometry changes to match the angle you enter.
 - The value can be a number, an expression, or the name of an existing parameter.
+- The value takes angle units, for example `45d30'`, `50g` or `0.5r`, and is saved in degrees. A plain number counts the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)). The default in angle brackets and the value on the constraint are shown in that unit. A length is refused.
 - The new constraint uses the current constraint form. Change it with [`DCFORM`](DCFORM-Command) or [`CCONSTRAINTFORM`](CCONSTRAINTFORM-System-Variable).

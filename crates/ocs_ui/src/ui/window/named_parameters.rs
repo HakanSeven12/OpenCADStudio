@@ -14,8 +14,8 @@
 //! undefined-reference problems across rows immediately, before Apply.
 
 use crate::ui::message::Message;
+use crate::scene::named_parameters::{ParameterKinds, ParameterTable, UnitTable};
 use crate::scene::Scene;
-use crate::scene::named_parameters::ParameterTable;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use document::EntityType;
@@ -156,7 +156,8 @@ pub fn duplicate_name_rows(rows: &[ParamEditorRow]) -> std::collections::HashSet
 }
 
 /// The same proposed table, row errors and renames drive the dialog preview
-/// and Apply.
+/// and Apply. `kinds` says which of `previous` are lengths and which are
+/// angles: a row refuses a unit of the other kind.
 pub struct BufferedParameters {
     pub table: ParameterTable,
     pub duplicates: std::collections::HashSet<usize>,
@@ -168,6 +169,7 @@ pub struct BufferedParameters {
 pub fn buffered_parameters(
     rows: &[ParamEditorRow],
     previous: &ParameterTable,
+    kinds: &ParameterKinds,
 ) -> BufferedParameters {
     let duplicates = duplicate_name_rows(rows);
     let mut accepted: Vec<bool> = (0..rows.len()).map(|idx| !duplicates.contains(&idx)).collect();
@@ -180,7 +182,7 @@ pub fn buffered_parameters(
             .filter(|(_, accepted)| **accepted)
             .filter_map(|(row, _)| row.rename())
             .collect();
-        let (table, errors) = build_table(rows, previous, &duplicates, &renames);
+        let (table, errors) = build_table(rows, previous, kinds, &duplicates, &renames);
         let still: Vec<bool> = accepted
             .iter()
             .zip(&errors)
@@ -209,6 +211,7 @@ pub fn buffered_parameters(
 fn build_table(
     rows: &[ParamEditorRow],
     previous: &ParameterTable,
+    kinds: &ParameterKinds,
     duplicates: &std::collections::HashSet<usize>,
     renames: &[(&str, &str)],
 ) -> (ParameterTable, Vec<Option<String>>) {
@@ -224,11 +227,18 @@ fn build_table(
             .original_name
             .as_deref()
             .and_then(|name| previous.get(name));
-        let result = if !renames.is_empty() && original.is_some_and(|p| p.source == formula) {
-            crate::scene::named_parameters::rename_references(formula, renames)
-                .and_then(|source| table.set(name, &source))
+        let result = if original.is_some_and(|p| p.source == formula) {
+            // Not typed again, so it is worth what it was: no unit reading.
+            let renamed = if renames.is_empty() {
+                Ok(formula.to_string())
+            } else {
+                crate::scene::named_parameters::rename_references(formula, renames)
+            };
+            renamed.and_then(|source| table.set(name, &source))
         } else {
-            table.set(name, formula)
+            let kind = kinds.get(row.original_name.as_deref().unwrap_or(name));
+            crate::scene::named_parameters::typed_formula(formula, kind.copied())
+                .and_then(|source| table.set(name, &source))
         };
         if let Err(error) = result {
             errors[idx] = Some(error.to_string());
@@ -247,14 +257,27 @@ impl ParamEditorRow {
     }
 }
 
-fn preview(rows: &[ParamEditorRow], previous: &ParameterTable) -> Vec<Option<Result<f64, String>>> {
+/// The value or the error of each row, and the kinds its values have once the
+/// rows are applied. `driven` is what reads the parameters now
+/// ([`Scene::driven_parameter_kinds`]).
+fn preview(
+    rows: &[ParamEditorRow],
+    previous: &ParameterTable,
+    driven: Vec<(String, UnitTable)>,
+) -> (Vec<Option<Result<f64, String>>>, ParameterKinds) {
     let BufferedParameters {
         table,
         duplicates,
         errors: set_errors,
-        ..
-    } = buffered_parameters(rows, previous);
-    rows.iter()
+        renames,
+    } = buffered_parameters(rows, previous, &previous.kinds(driven.iter().cloned()));
+    // A renamed parameter keeps its readers.
+    let kinds = table.kinds(driven.into_iter().map(|(name, kind)| {
+        let new = renames.iter().find(|(old, _)| *old == name);
+        (new.map_or(name, |(_, new)| new.clone()), kind)
+    }));
+    let results = rows
+        .iter()
         .enumerate()
         .map(|(idx, row)| {
             let name = row.name.trim();
@@ -269,7 +292,8 @@ fn preview(rows: &[ParamEditorRow], previous: &ParameterTable) -> Vec<Option<Res
             }
             Some(table.resolve(name).map_err(|e| e.to_string()))
         })
-        .collect()
+        .collect();
+    (results, kinds)
 }
 
 /// Build the named-parameter editor content. `rows` is the live working
@@ -317,7 +341,11 @@ pub fn view_window<'a>(
     )
     .padding(gutter);
 
-    let results = preview(rows, scene.named_parameters());
+    let (results, kinds) = preview(
+        rows,
+        scene.named_parameters(),
+        scene.driven_parameter_kinds(),
+    );
     let mut list = column![].spacing(3);
     for (idx, row) in rows.iter().enumerate() {
         let name_box = text_input(t!("name").as_ref(), &row.name)
@@ -340,7 +368,9 @@ pub fn view_window<'a>(
             .width(sizing.width);
         let value_cell: Element<'_, Message> = match results.get(idx).cloned().flatten() {
             Some(Ok(value)) => {
-                container(text(format!("= {value:.4}")).size(12).style(muted_style)).into()
+                let kind = kinds.get(row.name.trim()).copied();
+                let shown = scene.parameter_value_display(value, kind);
+                container(text(format!("= {shown}")).size(12).style(muted_style)).into()
             }
             Some(Err(msg)) => container(text(msg).size(11).style(danger_style)).into(),
             None => Space::new().into(),
@@ -432,6 +462,14 @@ pub enum NamedParametersMsg {
 mod tests {
     use super::*;
 
+    /// The rows' values, in a drawing where nothing reads a parameter.
+    fn preview(
+        rows: &[ParamEditorRow],
+        previous: &ParameterTable,
+    ) -> Vec<Option<Result<f64, String>>> {
+        super::preview(rows, previous, Vec::new()).0
+    }
+
     fn row(name: &str, formula: &str) -> ParamEditorRow {
         ParamEditorRow {
             original_name: None,
@@ -500,6 +538,31 @@ mod tests {
             Some(Ok(3.0)),
             "an unrelated row's name must not be affected"
         );
+    }
+
+    #[test]
+    fn a_typed_row_reads_units_and_an_untouched_row_keeps_its_value() {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+        let saved = unit_context();
+        // An architectural inch drawing.
+        set_unit_context(UnitContext {
+            lunits: 4,
+            insunits: 1,
+            ..saved
+        });
+        let mut previous = ParameterTable::new();
+        previous.set("old", "9-1/2").unwrap();
+        let mut old = row("renamed", "9-1/2");
+        old.original_name = Some("old".to_string());
+        let rows = [old, row("typed", "9-1/2"), row("wide", "5'-9\" + renamed")];
+        let driven = vec![("old".to_string(), UnitTable::Length)];
+        let (results, kinds) = super::preview(&rows, &previous, driven);
+        set_unit_context(saved);
+        assert_eq!(results[0], Some(Ok(8.5)), "not typed again");
+        assert_eq!(results[1], Some(Ok(9.5)));
+        assert_eq!(results[2], Some(Ok(77.5)));
+        assert_eq!(kinds.get("renamed"), Some(&UnitTable::Length));
+        assert_eq!(kinds.get("typed"), None);
     }
 
     #[test]

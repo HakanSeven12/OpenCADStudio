@@ -800,6 +800,19 @@ impl<'a> PromptAnswers<'a> {
             .ok_or(PromptStep::Retry("Invalid option keyword."))
     }
 
+    /// The answer as typed, at a prompt that also shows `options` as
+    /// buttons (a value or a keyword, the caller tells them apart).
+    pub fn answer(
+        &mut self,
+        prompt: String,
+        default: Option<String>,
+        options: &[(&'static str, &'static str)],
+    ) -> Result<String, PromptStep> {
+        let answer = self.answers.get(self.pos).cloned();
+        self.pos += 1;
+        answer.ok_or(PromptStep::Ask(prompt, default, options.to_vec()))
+    }
+
     pub fn yes_no(&mut self, prompt: String, default: bool) -> Result<bool, PromptStep> {
         let default = if default { "Y" } else { "N" };
         Ok(self.keyword(prompt, Some(default), &[("Yes", "Y"), ("No", "N")])? == "Y")

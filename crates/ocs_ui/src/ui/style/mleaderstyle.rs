@@ -579,15 +579,24 @@ fn label<'a>(value: String) -> Element<'a, Message> {
 
 // ── Manager ─────────────────────────────────────────────────────────────────
 
-/// The style list, annotative styles marked, and the list filter below.
-fn style_list_pane<'a>(v: &View<'a>) -> Element<'a, Message> {
-    let listed: Vec<&(String, bool)> = v
-        .styles
+/// The styles that the list shows, in its order: all of them, or only the
+/// ones in use.
+pub fn listed<'v>(
+    styles: &'v [(String, bool)],
+    in_use: &[String],
+    in_use_only: bool,
+) -> Vec<&'v (String, bool)> {
+    styles
         .iter()
         .filter(|(name, _)| {
-            !v.dialog.in_use_only || v.in_use.iter().any(|used| used.eq_ignore_ascii_case(name))
+            !in_use_only || in_use.iter().any(|used| used.eq_ignore_ascii_case(name))
         })
-        .collect();
+        .collect()
+}
+
+/// The style list, annotative styles marked, and the list filter below.
+fn style_list_pane<'a>(v: &View<'a>) -> Element<'a, Message> {
+    let listed = listed(&v.styles, &v.in_use, v.dialog.in_use_only);
     let rows: Vec<Element<'a, Message>> = listed
         .iter()
         .map(|(name, annotative)| {
@@ -621,7 +630,11 @@ fn style_list_pane<'a>(v: &View<'a>) -> Element<'a, Message> {
                 .into()
         })
         .collect();
-    let list = container(scrollable(column(rows).spacing(1)).height(Fill))
+    let list = crate::ui::style::style_manager::keyed_list(
+        scrollable(column(rows).spacing(1)).height(Fill),
+        crate::ui::messages::ModalKind::MLeaderStyle,
+    );
+    let list = container(list)
         .style(|theme: &Theme| {
             let palette = theme.palette();
             container::Style {

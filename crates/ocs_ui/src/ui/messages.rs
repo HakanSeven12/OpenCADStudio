@@ -190,7 +190,7 @@ pub enum ContextMenuNav {
 /// Which in-canvas modal dialog is currently open (Plan B). At most one shows
 /// at a time; dialog-specific data lives in its own fields. Closed via the
 /// modal's ✕ (`Message::CloseModal`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModalKind {
     /// FILTER (and the Layer Manager's Layer Filter): a floating window.
     Filter,

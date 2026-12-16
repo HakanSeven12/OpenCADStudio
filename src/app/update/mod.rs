@@ -249,6 +249,7 @@ mod plugin_grips_tests;
 pub(crate) mod qselect;
 mod style;
 pub(crate) mod style_import;
+mod style_list_keys;
 pub(in crate::app) mod table_style_cells;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::app) mod undo_record_guard;
@@ -302,6 +303,9 @@ impl OpenCADStudio {
     /// changes, and the ribbon tool that launched the dialog is de-highlighted.
     pub(in crate::app) fn close_active_modal(&mut self) {
         self.mark_startup_modal_shown();
+        if let Some(kind) = self.active_modal {
+            self.style_manager.list_keys.remove(&kind);
+        }
         use super::ModalKind::*;
         let mut back_to_surface = false;
         let mut back_to_traverse = false;
@@ -1122,6 +1126,9 @@ impl OpenCADStudio {
     fn modal_list_arrow(&mut self, msg: &Message) -> Option<Task<Message>> {
         let (direction, shift) = list_arrow(msg)?;
         match (self.active_modal?, direction, shift) {
+            (kind, ArrowKey::Up | ArrowKey::Down, false) if self.has_style_list_keys(kind) => {
+                Some(self.style_list_arrow(kind, direction))
+            }
             (super::ModalKind::LinetypeManager, ArrowKey::Up, false) => {
                 Some(self.linetype_list_step(false))
             }
@@ -1204,6 +1211,7 @@ impl OpenCADStudio {
         // closes it and every other keystroke-derived message is swallowed;
         // the modal's own text fields keep working because they emit their own
         // (non-blocked) messages. (#126)
+        self.note_style_list_keys(&msg);
         if let Some(task) = self.modal_list_arrow(&msg) {
             return task;
         }

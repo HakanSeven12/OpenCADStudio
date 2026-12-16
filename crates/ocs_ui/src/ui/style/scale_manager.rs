@@ -187,28 +187,29 @@ pub fn view_window<'a, 'b>(
             text(t!("Scales")).size(10).style(muted_text_style),
             // The rows leave room on the right for the scrollbar, so it never
             // covers a ratio.
-            container(
+            container(crate::ui::style::style_manager::keyed_list(
                 scrollable(column(rows).spacing(1).padding(iced::Padding {
                     right: 12.0,
                     ..iced::Padding::ZERO
                 }))
-                .height(sizing.height)
-            )
-                .style(|theme: &Theme| {
-                    let palette = theme.palette();
-                    container::Style {
-                        background: Some(Background::Color(palette.background.weak.color)),
-                        border: Border {
-                            color: palette.background.neutral.color,
-                            width: 1.0,
-                            radius: 3.0.into(),
-                        },
-                        ..Default::default()
-                    }
-                })
-                .width(sizing.width)
-                .height(sizing.height)
-                .padding(2),
+                .height(sizing.height),
+                crate::ui::messages::ModalKind::ScaleManager,
+            ))
+            .style(|theme: &Theme| {
+                let palette = theme.palette();
+                container::Style {
+                    background: Some(Background::Color(palette.background.weak.color)),
+                    border: Border {
+                        color: palette.background.neutral.color,
+                        width: 1.0,
+                        radius: 3.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .width(sizing.width)
+            .height(sizing.height)
+            .padding(2),
         ]
         .spacing(4)
         .height(sizing.height),

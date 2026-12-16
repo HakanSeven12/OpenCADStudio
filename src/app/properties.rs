@@ -1481,7 +1481,7 @@ impl OpenCADStudio {
                 set_row(
                     &mut sections,
                     "linetype_scale",
-                    crate::entities::common::format_length(table.common.linetype_scale),
+                    crate::entities::common::format_decimal(table.common.linetype_scale),
                 );
 
                 let mut names: Vec<String> = doc
@@ -2690,6 +2690,7 @@ impl OpenCADStudio {
                     let view_height = camera.ortho_size() as f64 * 2.0;
                     let view_width = view_height * aspect;
                     let format_length = crate::entities::common::format_length;
+                    let format_decimal = crate::entities::common::format_decimal;
                     let read_only = |label: &str, value: String| Property {
                         label: label.to_string(),
                         field: "drawing_property",
@@ -2847,7 +2848,7 @@ impl OpenCADStudio {
                                 },
                                 read_only(
                                     t!("Linetype scale").as_ref(),
-                                    format_length(header.current_entity_linetype_scale),
+                                    format_decimal(header.current_entity_linetype_scale),
                                 ),
                                 Property {
                                     label: t!("Lineweight").into_owned(),

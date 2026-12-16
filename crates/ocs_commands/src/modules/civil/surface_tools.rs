@@ -5,7 +5,9 @@
 //! SURFACEEXTRACT, SURFACESLOPEBANDS, SURFACEELEVATIONBANDS,
 //! SURFACEASPECTS and SURFACESLOPEARROWS draw their
 //! result as plain entities. SURFACEDRAPE takes an object and hands it
-//! back for the application to drape on the surfaces.
+//! back for the application to drape on the surfaces. SURFACEADDPOINT,
+//! SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE hand an edit back
+//! for the application to record in the surface's definition.
 
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdResult, CommitPreferences, InputKind};
@@ -18,6 +20,10 @@ use glam::DVec3;
 pub const DERIVE: &str = "_SURFACEDERIVE";
 /// What a drape answers: `_SURFACEDRAPE <handle>` (the object picked).
 pub const DRAPE: &str = "_SURFACEDRAPE";
+/// What an edit answers: `_SURFACEEDIT <handle> A x y z` (add a point),
+/// `D x y` (delete the point there), `W x y` (swap the edge nearest) or
+/// `R d` (raise by `d`).
+pub const EDIT: &str = "_SURFACEEDIT";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -31,9 +37,13 @@ pub enum Kind {
     ElevationBands,
     Aspects,
     Drape,
+    AddPoint,
+    DeletePoint,
+    SwapEdge,
+    Raise,
 }
 
-const NAMES: [(&str, Kind); 10] = [
+const NAMES: [(&str, Kind); 14] = [
     ("SURFACESMOOTH", Kind::Smooth),
     ("SURFACESIMPLIFY", Kind::Simplify),
     ("SURFACEWATERSHEDS", Kind::Watersheds),
@@ -44,6 +54,10 @@ const NAMES: [(&str, Kind); 10] = [
     ("SURFACEELEVATIONBANDS", Kind::ElevationBands),
     ("SURFACEASPECTS", Kind::Aspects),
     ("SURFACEDRAPE", Kind::Drape),
+    ("SURFACEADDPOINT", Kind::AddPoint),
+    ("SURFACEDELETEPOINT", Kind::DeletePoint),
+    ("SURFACESWAPEDGE", Kind::SwapEdge),
+    ("SURFACERAISE", Kind::Raise),
 ];
 
 /// The slope band breaks Enter takes, in percent.
@@ -56,7 +70,7 @@ impl Kind {
 
     /// Whether the command asks a value after the surface.
     fn asks_value(self) -> bool {
-        !matches!(self, Kind::Watersheds | Kind::Catchment | Kind::Drape)
+        !matches!(self, Kind::Watersheds | Kind::Catchment | Kind::Drape | Kind::DeletePoint | Kind::SwapEdge)
     }
 
     /// The value Enter takes.
@@ -65,6 +79,8 @@ impl Kind {
             Kind::Smooth => "3",
             Kind::Simplify => "0.1",
             Kind::SlopeBands => SLOPE_BREAKS,
+            // The surface's own elevation there.
+            Kind::AddPoint => "",
             Kind::ElevationBands => "5",
             Kind::Aspects => "8",
             _ => "1",
@@ -76,6 +92,8 @@ pub struct SurfaceToolCommand {
     kind: Kind,
     surfaces: Vec<(Handle, ocs_tin::Tin)>,
     picked: Option<usize>,
+    /// Where the surface was picked (SURFACEADDPOINT adds the point there).
+    at: DVec3,
 }
 
 fn polyline(points: Vec<ocs_tin::Vector3>, closed: bool, color: Option<Color>) -> Option<EntityType> {
@@ -113,7 +131,24 @@ pub fn drape(document: &document::Document, handle: Handle) -> Option<Vec<Entity
 impl SurfaceToolCommand {
     pub fn new(kind: Kind, document: &document::Document) -> Self {
         let surfaces = super::quick_profile::surfaces(document).into_iter().map(|(h, _, tin)| (h, crate::entities::civil::engine_tin_of(&tin))).collect();
-        SurfaceToolCommand { kind, surfaces, picked: None }
+        SurfaceToolCommand { kind, surfaces, picked: None, at: DVec3::ZERO }
+    }
+
+    /// The edit a pick at `pt` on surface `k` answers, for the edits that
+    /// need no value; `None` when nothing is near.
+    fn edit_at(&self, k: usize, pt: DVec3) -> Option<String> {
+        let (handle, tin) = &self.surfaces[k];
+        let h = handle.value();
+        match self.kind {
+            Kind::DeletePoint => {
+                // The drawn vertex nearest the pick (the definition names
+                // a vertex by its exact plan position).
+                let used: std::collections::HashSet<usize> = tin.triangles.iter().zip(&tin.drawn).filter(|(_, d)| **d).flat_map(|(t, _)| *t).collect();
+                let v = used.into_iter().map(|i| crate::entities::civil::drawing_point(tin.vertices[i])).min_by(|a, b| (a.x - pt.x).hypot(a.y - pt.y).total_cmp(&(b.x - pt.x).hypot(b.y - pt.y)))?;
+                Some(format!("{EDIT} {h:X} D {} {}", v.x, v.y))
+            }
+            _ => Some(format!("{EDIT} {h:X} W {} {}", pt.x, pt.y)),
+        }
     }
 
     /// `false` when the drawing has no surface to work on.
@@ -179,6 +214,20 @@ impl SurfaceToolCommand {
         let Some(k) = self.picked else { return CmdResult::NeedPoint };
         let bad = || CmdResult::ReportError(crate::tr!("surface-tools", "bad-value"));
         match self.kind {
+            Kind::AddPoint | Kind::Raise => {
+                let text = text.trim();
+                let value = if text.is_empty() && self.kind == Kind::AddPoint {
+                    self.surfaces[k].1.elevations().at(self.at.x, self.at.y)
+                } else {
+                    text.parse::<f64>().ok().filter(|v| v.is_finite())
+                };
+                let Some(value) = value else { return bad() };
+                let h = self.surfaces[k].0.value();
+                CmdResult::Dispatch(match self.kind {
+                    Kind::AddPoint => format!("{EDIT} {h:X} A {} {} {value}", self.at.x, self.at.y),
+                    _ => format!("{EDIT} {h:X} R {value}"),
+                })
+            }
             Kind::Smooth | Kind::Simplify => {
                 let Some(value) = text.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0) else { return bad() };
                 let (letter, value) = match self.kind {
@@ -224,6 +273,8 @@ impl CadCommand for SurfaceToolCommand {
             (Some(_), Kind::SlopeBands) => crate::tr!("surface-tools", "breaks"),
             (Some(_), Kind::ElevationBands) => crate::tr!("surface-tools", "band-count"),
             (Some(_), Kind::Aspects) => crate::tr!("surface-tools", "sector-count"),
+            (Some(_), Kind::AddPoint) => crate::tr!("surface-tools", "point-elevation"),
+            (Some(_), Kind::Raise) => crate::tr!("surface-tools", "raise-by"),
             (Some(_), _) => crate::tr!("surface-tools", "arrow-length"),
         }
     }
@@ -255,7 +306,11 @@ impl CadCommand for SurfaceToolCommand {
         };
         if self.kind.asks_value() {
             self.picked = Some(k);
+            self.at = pt;
             return CmdResult::NeedPoint;
+        }
+        if matches!(self.kind, Kind::DeletePoint | Kind::SwapEdge) {
+            return self.edit_at(k, pt).map_or(CmdResult::ReportError(crate::tr!("surface-tools", "nothing")), CmdResult::Dispatch);
         }
         match self.draw_at_once(k, pt) {
             drawn if drawn.is_empty() => CmdResult::ReportError(crate::tr!("surface-tools", "nothing")),
@@ -281,7 +336,7 @@ impl CadCommand for SurfaceToolCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEELEVATIONBANDS", "SURFACEASPECTS", "SURFACEDRAPE"]
+    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEELEVATIONBANDS", "SURFACEASPECTS", "SURFACEDRAPE", "SURFACEADDPOINT", "SURFACEDELETEPOINT", "SURFACESWAPEDGE", "SURFACERAISE"]
 });
 
 #[cfg(test)]
@@ -309,7 +364,7 @@ mod tests {
     }
 
     fn command(kind: Kind) -> SurfaceToolCommand {
-        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], picked: None }
+        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], picked: None, at: DVec3::ZERO }
     }
 
     fn drawn(r: CmdResult) -> Vec<EntityType> {
@@ -354,6 +409,23 @@ mod tests {
         let mut c = command(Kind::SlopeArrows);
         c.on_point(DVec3::new(3.0, 3.0, 0.0));
         assert!(drawn(c.on_text_input("0.5").unwrap()).iter().all(|e| matches!(e, EntityType::Line(_))));
+    }
+
+    #[test]
+    fn edits_hand_back_what_to_record() {
+        let dispatch = |r: CmdResult| match r {
+            CmdResult::Dispatch(line) => line,
+            _ => panic!("a dispatch"),
+        };
+        let mut c = command(Kind::AddPoint);
+        c.on_point(DVec3::new(2.0, 4.0, 0.0));
+        // Enter takes the surface's elevation there (a bowl's bottom).
+        assert_eq!(dispatch(c.on_enter()), format!("{EDIT} 2A A 2 4 0"));
+        let mut c = command(Kind::Raise);
+        c.on_point(DVec3::new(3.0, 3.0, 0.0));
+        assert_eq!(dispatch(c.on_text_input("-1.5").unwrap()), format!("{EDIT} 2A R -1.5"));
+        assert_eq!(dispatch(command(Kind::DeletePoint).on_point(DVec3::new(3.2, 2.9, 0.0))), format!("{EDIT} 2A D 3 3"));
+        assert_eq!(dispatch(command(Kind::SwapEdge).on_point(DVec3::new(3.5, 3.5, 0.0))), format!("{EDIT} 2A W 3.5 3.5"));
     }
 
     #[test]

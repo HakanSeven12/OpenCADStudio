@@ -1602,3 +1602,43 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
     }
 }
+
+fn start_surface_edit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.surface_edit(i, &command_text[crate::modules::civil::surface_tools::EDIT.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::EDIT,
+    start: start_surface_edit,
+});
+
+impl OpenCADStudio {
+    /// Records an edit in a surface's definition and rebuilds it: `rest`
+    /// is `<handle> A x y z`, `D x y`, `W x y` or `R d`.
+    fn surface_edit(&mut self, i: usize, rest: &str) {
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let Some((handle, args)) = words.split_first().and_then(|(h, a)| Some((u64::from_str_radix(h, 16).ok()?, a))) else { return };
+        let n: Vec<f64> = args.iter().skip(1).filter_map(|w| w.parse().ok()).collect();
+        let v2 = |x: f64, y: f64| document::types::Vector2::new(x, y);
+        let (operation, label) = match (args.first().copied(), n.as_slice()) {
+            (Some("A"), &[x, y, z]) => (c3d::TinOperation::AddVertex(document::types::Vector3::new(x, y, z)), "SURFACEADDPOINT"),
+            (Some("D"), &[x, y]) => (c3d::TinOperation::DeleteVertex(v2(x, y)), "SURFACEDELETEPOINT"),
+            (Some("W"), &[x, y]) => (c3d::TinOperation::SwapEdge(v2(x, y)), "SURFACESWAPEDGE"),
+            (Some("R"), &[d]) => (c3d::TinOperation::Raise(d), "SURFACERAISE"),
+            _ => return,
+        };
+        self.push_undo_snapshot(i, label);
+        match c3d::add_tin_surface_edit(&mut self.tabs[i].scene.session.document, Handle::new(handle), operation) {
+            Ok(()) => {
+                self.tabs[i].scene.bump_entities(&[(Handle::new(handle), ChangeKind::Modified)]);
+                self.tabs[i].dirty = true;
+            }
+            Err(e) => {
+                // A refused edit changes nothing.
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&crate::tr!("surface-tools", "edit-refused", reason = e.to_string()));
+            }
+        }
+    }
+}

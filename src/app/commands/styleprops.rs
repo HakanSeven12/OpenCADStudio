@@ -280,6 +280,7 @@ impl OpenCADStudio {
                                 &self.tabs[i].scene.session.document.header,
                             ),
                         );
+                        self.tabs[i].scene.unit_format_changed();
                     }
                     // ORTHOMODE / OSMODE set the header directly; mirror them into
                     // the live Ortho / running OSNAP so the constraint + status

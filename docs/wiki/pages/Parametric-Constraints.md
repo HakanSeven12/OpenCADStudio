@@ -42,7 +42,7 @@ Constraint bars next to the geometry show its constraints. <img src="images/icon
 | | Diameter | `DCDIAMETER` | The diameter of a circle or arc. |
 | <img src="images/icons/constrain/convert.svg" width="20" alt=""> | Convert | `DCCONVERT` | Turns an existing dimension into a constraint. |
 
-Double-click a dimensional constraint to change its value. A value can be a number, a name (`width = 120`) or an expression that uses other names (`height = width / 2`).
+Double-click a dimensional constraint to change its value. A value can be a number with or without a unit (`2m`), a name (`width = 120`) or an expression that uses other names (`height = width / 2`).
 
 **Dynamic or annotational.** Dynamic constraints are for editing: they keep their size on screen and do not plot. Annotational constraints look and plot like dimensions. Switch with `DCFORM` or in Properties.
 

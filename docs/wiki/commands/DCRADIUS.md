@@ -14,4 +14,5 @@ The arc or circle changes to match the value you enter.
 ## Notes
 - The value can be a number, an expression, or the name of an existing parameter.
 - The new constraint uses the current constraint form, dynamic or annotational. Change it with [`DCFORM`](DCFORM-Command) or [`CCONSTRAINTFORM`](CCONSTRAINTFORM-System-Variable).
-- The default distance in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).
+- The value takes units, for example `2m` or `5'-9 1/2"`, and is saved as a number in the drawing's unit, as [`PARAMETERS`](PARAMETERS-Command) describes. An angle is refused.
+- The default in angle brackets and the value on the constraint use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

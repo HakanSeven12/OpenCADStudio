@@ -154,8 +154,31 @@ pub fn set_unit_context(ctx: UnitContext) {
 /// always written, no zero feet and the inches always (`6"`, `1'-0"`):
 /// DIMZIN 3, where 0 would drop the zero inches too.
 pub fn with_all_places<T>(f: impl FnOnce() -> T) -> T {
+    with_unit_context(
+        UnitContext {
+            dimzin: 3,
+            ..unit_context()
+        },
+        f,
+    )
+}
+
+/// Runs `f` with the trailing zeros of each number dropped (`100`, `1'`),
+/// whatever DIMZIN says: the form of a dimensional constraint's text.
+pub fn without_trailing_zeros<T>(f: impl FnOnce() -> T) -> T {
+    with_unit_context(
+        UnitContext {
+            dimzin: 8,
+            ..unit_context()
+        },
+        f,
+    )
+}
+
+/// Runs `f` with the unit settings `ctx`, then puts the thread's own back.
+pub fn with_unit_context<T>(ctx: UnitContext, f: impl FnOnce() -> T) -> T {
     let saved = unit_context();
-    set_unit_context(UnitContext { dimzin: 3, ..saved });
+    set_unit_context(ctx);
     let out = f();
     set_unit_context(saved);
     out

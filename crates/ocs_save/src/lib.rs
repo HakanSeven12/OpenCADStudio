@@ -21,6 +21,11 @@ use document::{
 mod dwg_read_limits;
 mod dxf_reference_integrity;
 mod ifccad;
+mod save_warning_groups;
+#[cfg(test)]
+mod save_warning_tests;
+
+pub use save_warning_groups::grouped_save_warnings;
 
 pub use dwg_read_limits::{
     dwg_decompressed_budget, dwg_decompression_budget_message, dwg_read_error_message,
@@ -191,19 +196,31 @@ pub fn external_losses_for_edit(
     session: Option<&IfccadSession>,
 ) -> Result<Vec<String>, String> {
     let Some(session) = session else {
-        return external_losses(doc, format);
+        return external_save_warnings(doc, format);
     };
     let extension = format.extensions().first().copied().unwrap_or_default();
     session.check_destination(doc, extension)?;
     if !is_ifccad_extension(extension) {
-        return external_losses(doc, format);
+        return external_save_warnings(doc, format);
     }
     let outcome = session.export(doc, true)?;
-    Ok(outcome
-        .losses
-        .into_iter()
-        .map(|loss| loss.message)
-        .collect())
+    Ok(save_warning_messages(&outcome.losses))
+}
+
+fn save_warning_messages(losses: &[document::Loss]) -> Vec<String> {
+    grouped_save_warnings(losses.iter().map(|loss| {
+        (
+            loss.handle.map(|handle| handle.value()),
+            loss.message.as_str(),
+        )
+    }))
+}
+
+fn external_save_warnings(doc: &Document, format: &dyn Format) -> Result<Vec<String>, String> {
+    let (_, losses) = format
+        .write(doc)
+        .map_err(|error| format!("{}: {error}", format.name()))?;
+    Ok(save_warning_messages(&losses))
 }
 
 /// Diagnostic code for something a converter could not carry over on read.
@@ -247,7 +264,7 @@ fn external_read_outcome(document: Document, losses: Vec<document::Loss>) -> Rea
     ReadOutcome::new(document, stats)
 }
 
-pub use ifccad::{read_ifccad_for_edit, read_ifccad_source, IfccadSession};
+pub use ifccad::{read_ifccad_for_edit, read_ifccad_source, ExternalSourceBytes, IfccadSession};
 
 // ── Runtime-field sidecar ──────────────────────────────────────────────────
 

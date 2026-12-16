@@ -174,6 +174,11 @@ impl IfccadSession {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
         for (handle, marker, path, source) in sources.into_iter().flatten() {
+            // IFC definitions use their own recipe/continuity CAD mapping, not
+            // the DWG source-basis and FileDepList preparation below.
+            if source.source.format() == document::ifccad::IfccadExternalSourceFormat::Ifc {
+                continue;
+            }
             if source.source.format() != document::ifccad::IfccadExternalSourceFormat::Dwg {
                 return Err(format!(
                     "XREF {}: convert the external source to DWG before CAD export",

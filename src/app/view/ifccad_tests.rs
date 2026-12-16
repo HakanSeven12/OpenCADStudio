@@ -163,7 +163,7 @@ fn ifccad_alpha_buttons_are_visible_and_emit_separate_actions() {
                 let mut app = OpenCADStudio::new_for_test();
                 app.active_modal = Some(crate::app::ModalKind::IfccadAlphaWarning);
                 if with_losses {
-                    app.save_warnings.conversion_losses = vec!["One unsupported entity".into()];
+                    app.save_warnings.conversion_losses = vec!["One unsupported entity".into(); 4];
                 }
                 let title = app.modal_title();
                 let mut ui = iced_test::Simulator::with_size(
@@ -180,7 +180,7 @@ fn ifccad_alpha_buttons_are_visible_and_emit_separate_actions() {
                 );
                 if with_losses {
                     assert!(ui
-                        .find("• One unsupported entity")
+                        .find("• One unsupported entity (×4)")
                         .unwrap()
                         .visible_bounds()
                         .is_some());

@@ -3016,9 +3016,11 @@ fn ifccad_alpha_dialog<'a>(
     });
     if !losses.is_empty() {
         body = body.push(text(crate::tr!("ifccad-ui", "conversion-title")).size(13));
-        for loss in losses {
+        for line in
+            ocs_save::grouped_save_warnings(losses.iter().map(|message| (None, message.as_str())))
+        {
             body = body.push(
-                text(format!("• {loss}"))
+                text(format!("• {line}"))
                     .size(12)
                     .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
             );
@@ -3063,9 +3065,11 @@ fn conversion_loss_dialog_window<'a>(
         bottom: 1.0,
         ..iced::Padding::ZERO
     });
-    for loss in losses {
+    for line in
+        ocs_save::grouped_save_warnings(losses.iter().map(|message| (None, message.as_str())))
+    {
         lines = lines.push(
-            text(format!("• {loss}"))
+            text(format!("• {line}"))
                 .size(12)
                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
         );

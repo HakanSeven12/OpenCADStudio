@@ -1994,6 +1994,8 @@ pub(crate) struct LayoutUi {
     // ── Layout Manager Panel ──────────────────────────────────────────────
     layout_manager_selected: String,
     layout_manager_rename_buf: String,
+    /// Up and Down in the Layout Manager's list.
+    layout_manager_keys: crate::ui::list_keys::ListKeys,
     /// Show a lightweight notice until the next layout redraw.
     pub(super) layout_settling: bool,
     /// Pane-move drag in progress: the source pane's tile index, armed by the
@@ -3402,6 +3404,7 @@ impl OpenCADStudio {
                 // Layout Manager
                 layout_manager_selected: "Model".to_string(),
                 layout_manager_rename_buf: String::new(),
+                layout_manager_keys: Default::default(),
                 pane_move_from: None,
             },
             anno_scale: AnnotationScaleUi {

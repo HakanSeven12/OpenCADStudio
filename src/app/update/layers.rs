@@ -693,11 +693,20 @@ impl OpenCADStudio {
                     .collect();
                 names.sort_by_key(|name| name.to_lowercase());
                 self.load_layer_state_editor(names.into_iter().next());
+                self.layer_manager.layer_state.list_keys.active = false;
                 self.active_modal = Some(super::super::ModalKind::LayerStateManager);
                 Task::none()
             }
             LayerStateMsg::ManagerSelect(name) => {
+                self.layer_manager.layer_state.list_keys.active = true;
                 self.load_layer_state_editor(Some(name));
+                Task::none()
+            }
+            LayerStateMsg::ManagerListScrolled(view) => {
+                let rows = self.layer_state_rows().len();
+                let manager = &mut self.layer_manager.layer_state;
+                manager.list_keys.view = Some(view);
+                manager.list_view_rows = rows;
                 Task::none()
             }
             LayerStateMsg::ManagerNew => {

@@ -1,6 +1,7 @@
 //! RENAME dialog: pick a kind of named object, pick one of its items, type
 //! the new name.
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use crate::ui::style::form::hdivider;
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
@@ -15,6 +16,10 @@ pub const KINDS: &[&str] = &[
 pub enum RenameMsg {
     Kind(usize),
     Item(String),
+    /// The list of kinds scrolled.
+    KindListScrolled(ListView),
+    /// The list of items scrolled.
+    ItemListScrolled(ListView),
     NewName(String),
     Rename,
     Ok,
@@ -25,6 +30,24 @@ pub struct State {
     pub items: Vec<String>,
     pub item: Option<String>,
     pub new_name: String,
+    /// Up and Down in the list of kinds. The keys belong to the list clicked
+    /// last, so one of the two at most is active.
+    pub kind_keys: ListKeys,
+    /// Up and Down in the list of items.
+    pub item_keys: ListKeys,
+    /// The rows the list of items had when it last reported its scroll. A
+    /// list that fits reports nothing, so with another count the view is that
+    /// of another kind.
+    pub item_view_rows: usize,
+}
+
+/// The ids of the two lists, to scroll them to the row an arrow key reaches.
+pub fn kind_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("rename-kinds")
+}
+
+pub fn item_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("rename-items")
 }
 
 fn kind_label(kind: &str) -> String {
@@ -49,12 +72,21 @@ fn list_item_style(selected: bool) -> impl Fn(&Theme, button::Status) -> button:
     }
 }
 
-fn list<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    container(scrollable(column(rows).spacing(2)).height(Fill))
-        .style(container::bordered_box)
-        .padding(2)
-        .height(Fill)
-        .into()
+fn list<'a>(
+    rows: Vec<Element<'a, Message>>,
+    id: iced::widget::Id,
+    scrolled: fn(ListView) -> RenameMsg,
+) -> Element<'a, Message> {
+    container(
+        scrollable(column(rows).spacing(2))
+            .id(id)
+            .on_scroll(move |viewport| Message::Rename(scrolled(ListView::from_viewport(viewport))))
+            .height(Fill),
+    )
+    .style(container::bordered_box)
+    .padding(2)
+    .height(Fill)
+    .into()
 }
 
 pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
@@ -91,13 +123,13 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     let lists = row![
         column![
             text(crate::tr!("rename-dialog", "named-objects")).size(12),
-            list(kinds),
+            list(kinds, kind_list_id(), RenameMsg::KindListScrolled),
         ]
         .spacing(4)
         .width(Length::FillPortion(2)),
         column![
             text(crate::tr!("rename-dialog", "items")).size(12),
-            list(items)
+            list(items, item_list_id(), RenameMsg::ItemListScrolled)
         ]
         .spacing(4)
         .width(Length::FillPortion(3)),

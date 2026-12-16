@@ -229,6 +229,7 @@ mod layout_list_keys;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 mod panel_list_keys;
+mod panel_tab;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1488,6 +1489,10 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        // After a press in a panel, Tab steps through its fields.
+        if let Some(task) = self.panel_tab(&msg) {
+            return task;
+        }
         // An open property list owns Escape, Enter and the arrows: without
         // this they reach the command line or the viewport and dismiss the
         // selection the list was opened for. A list whose panel is hidden or
@@ -2278,5 +2283,7 @@ mod typed_row_reads_tests;
 mod dialog_tab_tests;
 #[cfg(test)]
 mod files_palette_keys_tests;
+#[cfg(test)]
+mod panel_tab_tests;
 #[cfg(test)]
 mod xref_manager_keys_tests;

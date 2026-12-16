@@ -247,6 +247,11 @@ pub fn dialog_focus_step<T: Send + 'static>(
     kind: crate::ui::messages::ModalKind,
     forward: bool,
 ) -> iced::Task<T> {
+    focus_step(dialog_focus_id(kind), forward)
+}
+
+/// The step of [`dialog_focus_step`] in the container with widget id `within`.
+pub fn focus_step<T: Send + 'static>(within: iced::widget::Id, forward: bool) -> iced::Task<T> {
     use iced::advanced::widget::operation::scope;
     let step = TabStep {
         forward,
@@ -255,10 +260,7 @@ pub fn dialog_focus_step<T: Send + 'static>(
         total: 0,
         focused: None,
     };
-    iced_runtime::task::effect(iced_runtime::Action::widget(scope(
-        dialog_focus_id(kind),
-        step,
-    )))
+    iced_runtime::task::effect(iced_runtime::Action::widget(scope(within, step)))
 }
 
 /// What dialog `kind` shows, for automation: its texts (labels, button and

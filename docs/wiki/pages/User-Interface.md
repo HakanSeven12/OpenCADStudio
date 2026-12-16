@@ -83,6 +83,8 @@ The bar also shows Model/Paper Space, the annotation scale and its options, the 
 
 Palettes are panels that stay open beside the drawing. Dock them on any side or stack them as tabs. **Detach palette** on a docked palette's title bar (or a double-click on it) makes it float over the drawing. Drag a palette past the edge of the main window and it becomes a window of its own (on a second monitor, say); drag that window back over a dock edge to dock it again, with the usual preview. On Windows such a window snaps to the screen's edges like any other. Hold Ctrl while dragging to keep a palette from docking. A palette opens where it was last.
 
+After a click in a palette, **Tab** moves to its next text field and **Shift+Tab** to the previous one. While a command runs, Tab does this only when the cursor is in a field of the palette; otherwise it goes to the next dynamic input field.
+
 | Palette | Command |
 |---|---|
 | <img src="images/icons/properties.svg" width="20" alt=""> Properties | `PROPERTIES` (Ctrl+1) |

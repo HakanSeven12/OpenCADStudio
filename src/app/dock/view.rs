@@ -638,6 +638,16 @@ impl OpenCADStudio {
         floating: bool,
         tab: &'a DocumentTab,
     ) -> Element<'a, Message> {
+        crate::ui::panel_focus::panel_scope(id, self.panel_content(id, width, floating, tab))
+    }
+
+    fn panel_content<'a>(
+        &'a self,
+        id: crate::ui::dock::PanelId,
+        width: f32,
+        floating: bool,
+        tab: &'a DocumentTab,
+    ) -> Element<'a, Message> {
         let chrome = crate::ui::dock::Chrome {
             auto_collapse: self.dock_ui.dock.auto_hides(id),
             floating,

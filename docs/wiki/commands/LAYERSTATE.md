@@ -26,6 +26,7 @@ The property list for **Restore** can name `ON`, `FROZEN`, `LOCKED`, `PLOT`, `NE
 
 ## Notes
 - Layer states are stored in the drawing, so they are still there after you save and reopen it.
+- After a click in the dialog's list, Up and Down select the state above or below, among the states shown. They stop at the first and the last state. After you type in a field, click in the list again to use them.
 - In the dialog, **Edit** shows the saved values of each layer. Choose which properties the state restores: on/off, freeze, lock, plot, new viewport freeze, color, linetype, lineweight, plot style, transparency and the current layer.
 - **Update from Drawing** replaces a state's saved values with the current layer settings.
 - Saving, restoring, renaming and deleting a state can be undone.

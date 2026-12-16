@@ -1712,6 +1712,7 @@ impl OpenCADStudio {
                 } else {
                     current
                 };
+                self.layout_ui.layout_manager_keys.active = false;
                 self.active_modal = Some(super::super::ModalKind::LayoutManager);
                 Task::none()
             }
@@ -1720,6 +1721,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             LayoutManagerMsg::Select(name) => {
+                self.layout_ui.layout_manager_keys.active = true;
                 self.layout_ui.layout_manager_rename_buf = if name == "Model" {
                     String::new()
                 } else {
@@ -1728,7 +1730,12 @@ impl OpenCADStudio {
                 self.layout_ui.layout_manager_selected = name;
                 Task::none()
             }
+            LayoutManagerMsg::ListScrolled(view) => {
+                self.layout_ui.layout_manager_keys.view = Some(view);
+                Task::none()
+            }
             LayoutManagerMsg::RenameBuf(s) => {
+                self.layout_ui.layout_manager_keys.active = false;
                 self.layout_ui.layout_manager_rename_buf = s;
                 Task::none()
             }

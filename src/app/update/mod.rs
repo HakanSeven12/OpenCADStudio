@@ -225,6 +225,7 @@ pub(in crate::app) mod file;
 pub(super) mod files_palette;
 mod graphic_attributes;
 mod interface_settings;
+mod layout_list_keys;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 pub(super) mod tool_palettes;
@@ -1152,6 +1153,15 @@ impl OpenCADStudio {
             ) => Some(self.block_list_step(direction)),
             (super::ModalKind::PointStyle, direction, false) => {
                 Some(self.point_style_arrow(direction))
+            }
+            (super::ModalKind::LayerStateManager, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.layer_state_list_step(direction))
+            }
+            (super::ModalKind::LayoutManager, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.layout_manager_list_step(direction))
+            }
+            (super::ModalKind::Rename, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.rename_list_step(direction))
             }
             (super::ModalKind::Plotstyle, ArrowKey::Up | ArrowKey::Down, false) => {
                 Some(self.plotstyle_list_step(direction))
@@ -2191,6 +2201,8 @@ fn web_autosave_due(savetime_min: i32) -> bool {
     })
 }
 
+#[cfg(test)]
+mod layout_list_keys_tests;
 #[cfg(test)]
 mod point_style_dialog_tests;
 

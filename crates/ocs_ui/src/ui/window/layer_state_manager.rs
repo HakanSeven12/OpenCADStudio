@@ -1,5 +1,6 @@
 //! Layer State Manager — native DWG/DXF named layer-state UI.
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 
 use crate::ui::messages::LayerStateLayerFlag;
@@ -78,6 +79,26 @@ fn mask_summary(mask: LayerStateMask) -> String {
         .join(", ")
 }
 
+/// The id of the list of states, to scroll it to the row an arrow key
+/// reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("layer-states-list")
+}
+
+/// The states the manager lists, in its order: those whose name or
+/// description contains the search text.
+pub fn shown_states<'s>(states: &'s [LayerState], filter: &str) -> Vec<&'s LayerState> {
+    let query = filter.trim().to_lowercase();
+    states
+        .iter()
+        .filter(|state| {
+            query.is_empty()
+                || state.name.to_lowercase().contains(&query)
+                || state.description.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
 pub fn view_window<'a>(
     states: Vec<LayerState>,
     selected: Option<&'a str>,
@@ -91,18 +112,8 @@ pub fn view_window<'a>(
             .iter()
             .find(|state| state.name.eq_ignore_ascii_case(selected))
     });
-    let query: Cow<str> = if filter.trim().is_empty() {
-        Cow::Borrowed("")
-    } else {
-        Cow::Owned(filter.trim().to_lowercase())
-    };
-    let rows: Vec<Element<'_, Message>> = states
-        .iter()
-        .filter(|state| {
-            query.is_empty()
-                || state.name.to_lowercase().contains(query.as_ref())
-                || state.description.to_lowercase().contains(query.as_ref())
-        })
+    let rows: Vec<Element<'_, Message>> = shown_states(&states, filter)
+        .into_iter()
         .map(|state| {
             let is_selected =
                 selected.is_some_and(|selected| state.name.eq_ignore_ascii_case(selected));
@@ -148,6 +159,12 @@ pub fn view_window<'a>(
         empty
     } else {
         scrollable(column(rows).spacing(2))
+            .id(list_id())
+            .on_scroll(|viewport| {
+                Message::LayerState(LayerStateMsg::ManagerListScrolled(ListView::from_viewport(
+                    viewport,
+                )))
+            })
             .height(sizing.height)
             .into()
     };
@@ -642,6 +659,8 @@ pub enum LayerStateMsg {
     // ── Layer State Manager ─────────────────────────────────────────────
     ManagerOpen,
     ManagerSelect(String),
+    /// The list of states scrolled.
+    ManagerListScrolled(ListView),
     ManagerNew,
     ManagerFilter(String),
     ManagerName(String),
@@ -674,6 +693,11 @@ pub struct LayerStateEditor {
     pub name_buf: String,
     pub description_buf: String,
     pub filter: String,
+    /// Up and Down in the manager's list.
+    pub list_keys: ListKeys,
+    /// The rows the list had when it last reported its scroll. A list that
+    /// fits reports nothing, so with another count the view is out of date.
+    pub list_view_rows: usize,
     /// The state the editor is changing; `None` while the editor is shut.
     pub edit_draft: Option<LayerState>,
     pub edit_filter: String,
@@ -699,9 +723,18 @@ impl LayerStateEditor {
             draft.as_mut().and_then(|state| state.layers.get_mut(index))
         }
         match msg {
-            LayerStateMsg::ManagerFilter(value) => self.filter = value,
-            LayerStateMsg::ManagerName(value) => self.name_buf = value,
-            LayerStateMsg::ManagerDescription(value) => self.description_buf = value,
+            LayerStateMsg::ManagerFilter(value) => {
+                self.list_keys.active = false;
+                self.filter = value;
+            }
+            LayerStateMsg::ManagerName(value) => {
+                self.list_keys.active = false;
+                self.name_buf = value;
+            }
+            LayerStateMsg::ManagerDescription(value) => {
+                self.list_keys.active = false;
+                self.description_buf = value;
+            }
             LayerStateMsg::EditorMaskToggle(property) => {
                 let flag = match property {
                     LayerStateProperty::On => LayerStateMask::ON,

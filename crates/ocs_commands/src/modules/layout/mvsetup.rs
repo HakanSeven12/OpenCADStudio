@@ -419,4 +419,18 @@ mod typed_unit_tests {
         command.step = Step::Rows;
         assert!(command.on_text_input("2.5").is_none(), "not a whole number");
     }
+
+    /// The gap between viewports is a length: its default follows LUNITS.
+    #[test]
+    fn mvsetup_gap_defaults_follow_lunits() {
+        use crate::modules::prompt_units_test_support::in_drawing_units;
+        let mut command = MvsetupCommand::new(None, ((0.0, 0.0), (100.0, 100.0)));
+        for (step, axis) in [(Step::GapX, "X"), (Step::GapY, "Y")] {
+            command.step = step;
+            assert_eq!(
+                in_drawing_units(|| command.prompt()),
+                format!("MVSETUP  Specify distance between viewports in {axis} direction <0\">:")
+            );
+        }
+    }
 }

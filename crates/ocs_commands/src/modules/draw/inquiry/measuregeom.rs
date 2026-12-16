@@ -2331,6 +2331,22 @@ mod measurement_tests {
         ))
         .contains("3.0000"));
     }
+
+    /// The typed chord is read from the X axis, not from ANGBASE, so the
+    /// default is too.
+    #[test]
+    fn chord_direction_default_follows_aunits() {
+        use crate::modules::prompt_units_test_support::{in_drawing_units, plain, with_angbase_90};
+        let mut command = MeasureGeomCommand::new();
+        command.arc_sub = Sub::ArcRadiusAngleDir { r: 1.0, angle: 1.0 };
+        command.tangent = Some(Vec2::Y);
+        for text in [
+            in_drawing_units(|| command.arc_prompt()),
+            with_angbase_90(|| command.arc_prompt()),
+        ] {
+            assert!(plain(&text).ends_with("<90d>:"), "{text}");
+        }
+    }
 }
 
 /// Command-line results keep every LUPREC place.

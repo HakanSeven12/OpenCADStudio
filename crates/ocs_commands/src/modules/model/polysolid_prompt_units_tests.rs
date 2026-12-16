@@ -40,3 +40,16 @@ fn polysolid_defaults_follow_lunits() {
         "Specify width <6\">:"
     );
 }
+
+#[test]
+fn polysolid_settings_line_follows_lunits() {
+    let mut command = PolysolidCommand::new(None);
+    command.height = 80.0;
+    command.width = 6.0;
+    command.step = Step::Start;
+    let text = in_drawing_units(|| command.prompt());
+    assert!(
+        text.starts_with("POLYSOLID  Height = 6'-8\", Width = 6\", Justification = "),
+        "{text}"
+    );
+}

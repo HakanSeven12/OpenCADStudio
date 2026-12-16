@@ -36,3 +36,10 @@ fn attdef_rotation_counts_from_angbase() {
         "Specify rotation angle of text <0d>:"
     );
 }
+
+#[test]
+fn attdef_status_height_follows_lunits() {
+    let command = AttdefCommand::new("ATTDEF", 0, "Standard".into(), 4.5, 1.0, 0.0, vec![]);
+    let text = in_drawing_units(|| command.status());
+    assert!(text.contains("Text height:  4 1/2\"  Justify"), "{text}");
+}

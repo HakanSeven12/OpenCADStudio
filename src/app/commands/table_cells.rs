@@ -119,6 +119,11 @@ impl OpenCADStudio {
         if !cmd.starts_with("_TCELL") {
             return None;
         }
+        if cmd == "_TCELLPANEL" {
+            return Some(Task::done(Message::Panels(
+                crate::ui::messages::PanelsMsg::ToggleTableCellPanel,
+            )));
+        }
         let cells = self.tabs[i].scene.session.selection_set.table_cells?;
         let (r0, c0, r1, c1) = {
             let Some(document::EntityType::Table(table)) =

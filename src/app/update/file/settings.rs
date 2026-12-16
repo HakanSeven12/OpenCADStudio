@@ -860,6 +860,7 @@ impl OpenCADStudio {
             show_file_tabs: self.panels_shown.show_file_tabs,
             file_tabs_above_docks: self.doc_tabs_ui.file_tabs_above_docks,
             show_layout_tabs: self.panels_shown.show_layout_tabs,
+            show_table_cell_panel: self.panels_shown.show_table_cell_panel,
             graphic_fills_on_current_layer: self.palettes.graphic_attributes.fill_on_current_layer,
             annotation_auto_scale: self.anno_scale.annotation_auto_scale,
             ribbon: crate::app::config::RibbonConfig {
@@ -961,6 +962,9 @@ impl OpenCADStudio {
         self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
         self.panels_shown.show_layout_tabs = cfg.show_layout_tabs;
         self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
+        self.panels_shown.show_table_cell_panel = cfg.show_table_cell_panel;
+        self.ribbon
+            .set_table_cell_panel(self.panels_shown.show_table_cell_panel);
         self.palettes.graphic_attributes.fill_on_current_layer = cfg.graphic_fills_on_current_layer;
         if self.panels_shown.show_graphic_attributes {
             self.dock_ui.dock

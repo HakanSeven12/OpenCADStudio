@@ -287,6 +287,7 @@ fn tab_code(module: &str) -> Option<&'static str> {
         "manage" => "MA",
         "block_editor" => "BE",
         "text_editor" => "TE",
+        "hatch_editor" => "HE",
         // The reference keeps these panels on its Home tab; here they have
         // a tab of their own, reached with C.
         "civil" => "C",
@@ -663,6 +664,18 @@ const CODES: &[(&str, &str, &str)] = &[
     ("manage", "PURGE", "PU"),
     ("manage", "OVERKILL", "OK"),
     ("manage", "AUDIT", "AU"),
+    // Hatch (contextual, while a hatch is made or edited).
+    ("hatch_editor", "_HATCHTAB METHOD 0", "PP"),
+    ("hatch_editor", "_HATCHTAB METHOD 1", "SE"),
+    ("hatch_editor", "_HATCHTAB METHOD 2", "RB"),
+    ("hatch_editor", "_HATCHTAB DOUBLE", "DB"),
+    ("hatch_editor", "_HATCHTAB ANNOTATIVE", "AN"),
+    ("hatch_editor", "_HATCHTAB ASSOCIATIVE", "AS"),
+    ("hatch_editor", "_HATCHTAB SEPARATE", "SH"),
+    ("hatch_editor", "_HATCHTAB KEEP", "KB"),
+    ("hatch_editor", "_HATCHTAB PANEL", "HP"),
+    ("hatch_editor", "_HATCHTAB OK", "OK"),
+    ("hatch_editor", "_HATCHTAB CANCEL", "CX"),
     // Block editor.
     // Text Editor (contextual, while a multiline text is edited).
     ("text_editor", "_MTED ANNOTATIVE", "AN"),

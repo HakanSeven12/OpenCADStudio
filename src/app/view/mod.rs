@@ -311,6 +311,7 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
 use std::sync::Arc;
 
 mod controls;
+mod cursor_prompt;
 mod modal;
 pub(in crate::app) mod overlay;
 mod viewcube;
@@ -2844,6 +2845,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // informational lines that also belong in command-line history.
             prompt = prompt.lines().rev().find(|line| !line.trim().is_empty())
                 .unwrap_or("").trim().to_owned();
+            prompt = self.prompt_at_cursor(tab, prompt);
             // DYNPROMPT 0 keeps prompts on the command line, unless it is
             // hidden and the crosshairs are the only place left for them.
             let prompt_here = self.prefs.dyn_prompt || self.prefs.command_line_hidden;
@@ -2888,7 +2890,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // the command line does.
             let box_step = self.box_corner_step();
             let prompt = match &tab.active_cmd {
-                _ if box_step.is_some() => box_step.map(|(text, _)| text).unwrap_or_default(),
+                _ if box_step.is_some() => box_step.as_ref().map(|(text, _)| text.clone()).unwrap_or_default(),
                 Some(command) => command.prompt(),
                 None if self.pending.pending_setvar.is_some() => {
                     self.command_line.history.last().map(|entry| entry.text.clone()).unwrap_or_default()
@@ -2900,7 +2902,12 @@ bg={bg_ms:.1}ms n={view_count}"
                 .rev()
                 .find(|line| !line.trim().is_empty())
                 .unwrap_or("")
-                .trim();
+                .trim()
+                .to_owned();
+            let prompt = match box_step {
+                Some(_) => prompt,
+                None => self.prompt_at_cursor(tab, prompt),
+            };
             let prompt = format!("{prompt} {}", self.command_line.input).trim().to_owned();
             let inline_suffix = self
                 .autocomplete_allowed()
@@ -3225,20 +3232,9 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // HATCH's settings float at the drawing's top left (HPDLGMODE,
             // or seTtings).
-            if self.theme.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown {
-                if let Some(settings) = tab
-                    .active_cmd
-                    .as_ref()
-                    .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
-                {
-                    let mut layers: Vec<String> = tab
-                        .scene
-                        .session.document
-                        .layers
-                        .iter()
-                        .map(|layer| layer.name.clone())
-                        .collect();
-                    layers.sort_by_cached_key(|name| name.to_lowercase());
+            if self.hatch_panel_visible() {
+                if let Some(settings) = self.running_hatch_settings() {
+                    let layers = self.hatch_layer_names();
                     // It fits between its top and the command line.
                     let top = 40.0;
                     let max_height = tab.scene.selection.borrow().view.vp_size.1
@@ -3462,7 +3458,9 @@ bg={bg_ms:.1}ms n={view_count}"
             let selection_tools = if tab.is_start {
                 None
             } else if tab.scene.session.table_cells_handle().is_some() {
-                {
+                if !self.panels_shown.show_table_cell_panel {
+                    None
+                } else {
                     let tools = crate::ui::ribbon::table_cell_tools();
                     let align = crate::ui::ribbon::table_cell_alignments();
                     // Rows and columns side by side: above | left,

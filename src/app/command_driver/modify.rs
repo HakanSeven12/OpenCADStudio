@@ -398,8 +398,12 @@ impl OpenCADStudio {
                 .push_error(crate::t!("HATCHEDIT: hatch entity not found.").as_ref());
         } else {
             use crate::command::{CadCommand, HatchEditOperation};
-            if matches!(&operation, HatchEditOperation::BeginAssociate) {
-                let associative = matches!(self.tabs[i].scene.session.document.get_entity(handle),Some(document::EntityType::Hatch(h)) if h.is_associative);
+            let pick = match &operation {
+                HatchEditOperation::PickBoundary { select } => Some(*select),
+                _ => None,
+            };
+            if pick.is_some() || matches!(&operation, HatchEditOperation::BeginAssociate) {
+                let associative = pick.is_none() && matches!(self.tabs[i].scene.session.document.get_entity(handle),Some(document::EntityType::Hatch(h)) if h.is_associative);
                 if associative {
                     self.command_line
                         .push_info("HATCHEDIT: hatch is already associative.");
@@ -422,6 +426,11 @@ impl OpenCADStudio {
                         crate::modules::draw::draw::hatchedit::HatcheditCommand::for_association(
                             handle, name, scale, angle, plane, sources,
                         );
+                    let command = if pick == Some(true) {
+                        command.selecting_objects()
+                    } else {
+                        command
+                    };
                     self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
@@ -787,6 +796,7 @@ impl OpenCADStudio {
                 HatchEditOperation::DrawOrderFront
                 | HatchEditOperation::DrawOrderBack
                 | HatchEditOperation::DrawOrderBoundary { .. }
+                | HatchEditOperation::PickBoundary { .. }
                 | HatchEditOperation::BeginAssociate => unreachable!(),
             }
             self.tabs[i].dirty = true;

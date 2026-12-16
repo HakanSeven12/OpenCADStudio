@@ -1,0 +1,522 @@
+//! The "Hatch" tab's live parts: the settings of the hatch being made or
+//! edited, set by the app after every update, and the lists and boxes the
+//! Pattern, Properties and Options panels draw from them. The panels' plain
+//! buttons come from `modules::hatch_editor`; the edits are those of the
+//! floating Hatch panel (`ui::window::hatch_panel`).
+
+use std::cell::RefCell;
+
+use iced::widget::{column, container, row, text, text_input, tooltip::Position};
+use iced::{Element, Fill, Length, Theme};
+
+use crate::entities::entry::{EntryKind, LENGTH};
+use crate::modules::draw::draw::hatch::{HatchFill, HatchSettings};
+use crate::modules::hatch_editor::VERB;
+use crate::scene::model::hatch_model::GradientKind;
+use crate::ui::message::Message;
+use crate::ui::style::text as ui_text;
+use crate::ui::window::attman_dialog::{color_label, COLORS};
+use crate::ui::window::hatch_panel::{
+    current_label, island_code, kind_code, none_label, number, Drafts, HatchPanelMsg,
+};
+
+/// What the tab shows of the running command.
+#[derive(Clone, Debug)]
+pub struct HatchTab {
+    pub settings: HatchSettings,
+    /// Numbers as typed, shared with the floating panel.
+    pub drafts: Drafts,
+    pub layers: Vec<String>,
+    /// Whether the floating Hatch panel shows.
+    pub panel: bool,
+    /// An existing hatch is edited: its boundary buttons start a new pick
+    /// and none shows as on.
+    pub editing: bool,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<HatchTab>> = const { RefCell::new(None) };
+}
+
+/// Hand the tab the running command's settings (None once it ends).
+pub fn set(state: Option<HatchTab>) {
+    STATE.with(|cell| *cell.borrow_mut() = state);
+}
+
+fn with<R>(f: impl FnOnce(&HatchTab) -> R) -> Option<R> {
+    STATE.with(|cell| cell.borrow().as_ref().map(f))
+}
+
+/// The tool's action and its code (`METHOD 1`), for a tool of this tab.
+fn action(id: &str) -> Option<(&str, Option<u8>)> {
+    let rest = id.strip_prefix(VERB)?.strip_prefix(' ')?;
+    Some(match rest.split_once(' ') {
+        Some((name, code)) => (name, code.parse().ok()),
+        None => (rest, None),
+    })
+}
+
+/// Whether the tool `id` shows as on.
+pub fn lit(id: &str) -> bool {
+    let Some((name, code)) = action(id) else {
+        return false;
+    };
+    with(|state| {
+        let settings = &state.settings;
+        match name {
+            "METHOD" => !state.editing && code == Some(settings.method),
+            "KIND" => code == Some(kind_code(&settings.fill)),
+            "DOUBLE" => matches!(settings.fill, HatchFill::User { double: true, .. }),
+            "ANNOTATIVE" => settings.annotative,
+            "ASSOCIATIVE" => settings.associative,
+            "SEPARATE" => settings.separate,
+            "KEEP" => settings.keep_boundaries,
+            "PANEL" => state.panel,
+            _ => false,
+        }
+    })
+    .unwrap_or(false)
+}
+
+/// What the panel `key` shows after its own buttons.
+pub(super) fn trail<'a>(key: &str) -> Option<Element<'a, Message>> {
+    match key {
+        "hatch_editor/Pattern" => with(pattern_controls),
+        "hatch_editor/Properties" => with(property_controls),
+        "hatch_editor/Options" => with(option_controls),
+        _ => None,
+    }
+}
+
+const LIST_W: f32 = 150.0;
+const BOX_W: f32 = 64.0;
+const CAPTION_W: f32 = 78.0;
+
+fn tr(key: &str) -> String {
+    crate::i18n::loader().get_attr("hatch-panel", key)
+}
+
+/// A list named by its tooltip.
+fn list<'a>(
+    key: &str,
+    options: Vec<String>,
+    selected: String,
+    on: impl Fn(String) -> HatchPanelMsg + 'a,
+) -> Element<'a, Message> {
+    let list = crate::ui::dropdown_list::pick_list(Some(selected), options, |value| {
+        value.to_string()
+    })
+    .on_select(move |value| Message::HatchPanel(on(value)))
+    .text_size(ui_text::UI)
+    .padding([2, 8])
+    .width(LIST_W);
+    crate::ui::kit::tooltip(list, tr(key), Position::Bottom)
+}
+
+/// A list of fixed choices, picked by their place in it.
+fn choice<'a>(
+    key: &str,
+    keys: &[&str],
+    selected: u8,
+    on: fn(u8) -> HatchPanelMsg,
+) -> Element<'a, Message> {
+    let names: Vec<String> = keys.iter().map(|key| tr(key)).collect();
+    let current = names.get(selected as usize).cloned().unwrap_or_default();
+    let options = names.clone();
+    list(key, options, current, move |value| {
+        on(names.iter().position(|name| *name == value).unwrap_or(0) as u8)
+    })
+}
+
+/// A number box with its caption; text that does not read as `kind` shows
+/// the red edge and the reason.
+fn number_box<'a>(
+    key: &str,
+    draft: &Option<String>,
+    value: String,
+    kind: EntryKind,
+    on: fn(String) -> HatchPanelMsg,
+) -> Element<'a, Message> {
+    let value = draft.clone().unwrap_or(value);
+    let input = text_input("", &value)
+        .on_input(move |typed| Message::HatchPanel(on(typed)))
+        .size(ui_text::UI)
+        .padding([2, 6])
+        .width(BOX_W);
+    let input =
+        crate::ui::style::panel_look::number_checked(input, &value, kind, text_input::default);
+    let caption = text(tr(key))
+        .size(ui_text::UI)
+        .wrapping(iced::advanced::text::Wrapping::None)
+        .width(CAPTION_W)
+        .style(|theme: &Theme| text::Style {
+            color: Some(crate::ui::style::chrome::muted(theme)),
+        });
+    row![caption, input]
+        .spacing(4)
+        .align_y(iced::Center)
+        .into()
+}
+
+fn frame<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content).padding([0, 4]).height(Fill).into()
+}
+
+fn colors(first: String) -> Vec<String> {
+    std::iter::once(first)
+        .chain(COLORS.iter().map(|color| color.to_string()))
+        .collect()
+}
+
+/// The height the panel leaves between the frame's edges.
+const BODY_H: f32 = crate::ui::style::ribbon_metrics::LARGE_H;
+const TILE_W: f32 = 62.0;
+const TILE_GAP: f32 = 4.0;
+const TILES: usize = 4;
+const NAME_H: f32 = 14.0;
+const SCROLL_W: f32 = 8.0;
+const GALLERY_W: f32 = TILES as f32 * (TILE_W + TILE_GAP) + SCROLL_W;
+const MORE_W: f32 = 16.0;
+
+/// A picture over its name, lit while it is the current choice.
+fn tile<'a>(
+    picture: Element<'a, Message>,
+    name: &str,
+    on: bool,
+    message: HatchPanelMsg,
+) -> Element<'a, Message> {
+    let label = text(crate::ui::text_util::elide(name, 9))
+        .size(ui_text::UI_SMALL)
+        .wrapping(iced::advanced::text::Wrapping::None);
+    let face = iced::widget::button(column![
+        container(picture).height(Length::Fixed(BODY_H - NAME_H - 4.0)),
+        container(label)
+            .center_x(Fill)
+            .height(Length::Fixed(NAME_H)),
+    ])
+    .on_press(Message::HatchPanel(message))
+    .style(move |theme: &Theme, status| {
+        let mut style = crate::ui::kit::dropdown_row_style(theme, status);
+        if on {
+            style.background = Some(crate::ui::style::chrome::lit(theme).into());
+            style.border = iced::Border {
+                color: crate::ui::style::chrome::accent(theme),
+                width: 1.0,
+                radius: 4.0.into(),
+            };
+        }
+        style
+    })
+    .padding(2)
+    .width(TILE_W)
+    .height(BODY_H);
+    crate::ui::kit::tooltip(face, name.to_string(), Position::Bottom)
+}
+
+/// Tiles in rows; the wheel goes through them.
+fn gallery<'a>(tiles: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let mut rows = column![].spacing(TILE_GAP);
+    let mut tiles = tiles.into_iter().peekable();
+    while tiles.peek().is_some() {
+        rows = rows.push(
+            iced::widget::Row::with_children(tiles.by_ref().take(TILES)).spacing(TILE_GAP),
+        );
+    }
+    iced::widget::scrollable(rows)
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(4)
+                .scroller_width(4),
+        ))
+        .width(Length::Fixed(GALLERY_W))
+        .height(Length::Fixed(BODY_H))
+        .into()
+}
+
+/// The patterns, the current one first so it is always in sight.
+fn pattern_tiles<'a>(current: &str) -> Vec<Element<'a, Message>> {
+    let is_current = |name: &str| name.eq_ignore_ascii_case(current);
+    let mut entries = crate::ui::properties::filtered_hatch_patterns("");
+    entries.sort_by_key(|entry| !is_current(&entry.name));
+    entries
+        .into_iter()
+        .map(|entry| {
+            tile(
+                crate::ui::properties::hatch_pattern_swatch(
+                    entry.gpu.clone(),
+                    0.0,
+                    BODY_H - NAME_H - 4.0,
+                ),
+                &entry.name,
+                is_current(&entry.name),
+                HatchPanelMsg::Pattern(entry.name.clone()),
+            )
+        })
+        .collect()
+}
+
+fn gradient_tiles<'a>(
+    settings: &HatchSettings,
+    current: (GradientKind, bool),
+) -> Vec<Element<'a, Message>> {
+    GradientKind::CHOICES
+        .iter()
+        .map(|&(kind, inverted)| {
+            let name = kind.choice_label(inverted).to_string();
+            let picture = crate::ui::window::gradient_editor::preview_image(
+                crate::ui::window::gradient_editor::fill_preview(
+                    kind,
+                    inverted,
+                    settings.gradient_colors[0],
+                    settings.gradient_colors[1],
+                    settings.angle_deg,
+                ),
+            );
+            tile(
+                picture,
+                &name,
+                (kind, inverted) == current,
+                HatchPanelMsg::Gradient(name.clone()),
+            )
+        })
+        .collect()
+}
+
+/// The gallery of patterns or gradients; the arrow beside the patterns opens
+/// the picker with its search. User-defined lines show as they are set.
+fn pattern_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
+    let settings = &state.settings;
+    let patterns = |name: &str| -> Element<'a, Message> {
+        let more = iced::widget::button(
+            container(crate::ui::icons::themed_arrow_down(9.0))
+                .center_x(Fill)
+                .center_y(Fill),
+        )
+        .on_press(Message::HatchPanel(HatchPanelMsg::TabPatternPicker))
+        .style(|theme: &Theme, status| crate::ui::kit::dropdown_row_style(theme, status))
+        .padding(0)
+        .width(MORE_W)
+        .height(BODY_H);
+        let more = crate::ui::kit::tooltip(more, tr("pattern"), Position::Bottom);
+        row![
+            gallery(pattern_tiles(name)),
+            crate::ui::window::hatch_panel::with_picker(
+                more,
+                &state.drafts,
+                true,
+                HatchPanelMsg::TabPatternPicker,
+            ),
+        ]
+        .spacing(2)
+        .into()
+    };
+    frame(match &settings.fill {
+        HatchFill::Pattern(name) => patterns(name),
+        HatchFill::Solid => patterns("SOLID"),
+        HatchFill::Gradient(kind, inverted) => {
+            gallery(gradient_tiles(settings, (*kind, *inverted)))
+        }
+        fill @ HatchFill::User { .. } => {
+            let (_, pattern) = crate::modules::draw::draw::hatch::fill_pattern(
+                fill,
+                0.0,
+                &settings.gradient_colors,
+            );
+            container(crate::ui::properties::hatch_pattern_swatch(
+                pattern,
+                settings.angle_deg as f32,
+                BODY_H,
+            ))
+            .width(Length::Fixed(GALLERY_W))
+            .into()
+        }
+    })
+}
+
+/// A colour list led by a square of the colour it is set to; an outline alone
+/// stands for "current" and "none".
+fn color_list<'a>(
+    key: &str,
+    options: Vec<String>,
+    selected: String,
+    color: Option<document::types::Color>,
+    on: impl Fn(String) -> HatchPanelMsg + 'a,
+) -> Element<'a, Message> {
+    let fill = color
+        .and_then(|color| color.rgb())
+        .map(|(r, g, b)| iced::Color::from_rgb8(r, g, b));
+    let square = container(iced::widget::Space::new())
+        .width(14)
+        .height(14)
+        .style(move |theme: &Theme| container::Style {
+            background: fill.map(iced::Background::Color),
+            border: iced::Border {
+                color: crate::ui::style::chrome::muted(theme),
+                width: 1.0,
+                radius: 2.0.into(),
+            },
+            ..Default::default()
+        });
+    row![square, list(key, options, selected, on)]
+        .spacing(4)
+        .align_y(iced::Center)
+        .into()
+}
+
+fn property_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
+    let settings = &state.settings;
+    let drafts = &state.drafts;
+    let lined = matches!(
+        settings.fill,
+        HatchFill::Pattern(_) | HatchFill::User { .. }
+    );
+    let kind = row![
+        iced::widget::Space::new().width(14),
+        choice(
+            "type",
+            &["solid", "gradient", "pattern", "user-defined"],
+            kind_code(&settings.fill),
+            HatchPanelMsg::Kind,
+        )
+    ]
+    .spacing(4);
+    let mut lists = column![kind].spacing(2);
+    if matches!(settings.fill, HatchFill::Gradient(..)) {
+        let stops: Vec<String> = COLORS[2..].iter().map(|color| color.to_string()).collect();
+        let [first, second] = settings.gradient_colors;
+        lists = lists
+            .push(color_list(
+                "color-1",
+                stops.clone(),
+                color_label(first),
+                Some(first),
+                HatchPanelMsg::GradientColor1,
+            ))
+            .push(color_list(
+                "color-2",
+                stops,
+                color_label(second),
+                Some(second),
+                HatchPanelMsg::GradientColor2,
+            ));
+    } else {
+        lists = lists
+            .push(color_list(
+                "color",
+                colors(current_label()),
+                settings.color.map_or_else(current_label, color_label),
+                settings.color,
+                HatchPanelMsg::Color,
+            ))
+            .push(color_list(
+                "background",
+                colors(none_label()),
+                settings.background.map_or_else(none_label, color_label),
+                settings.background,
+                HatchPanelMsg::Background,
+            ));
+    }
+    let mut numbers = column![
+        number_box(
+            "transparency",
+            &drafts.transparency,
+            settings
+                .transparency
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            EntryKind::Count,
+            HatchPanelMsg::Transparency,
+        ),
+        number_box(
+            "angle",
+            &drafts.angle,
+            number(settings.angle_deg),
+            EntryKind::Angle,
+            HatchPanelMsg::Angle,
+        ),
+    ]
+    .spacing(2);
+    match &settings.fill {
+        HatchFill::Pattern(_) => {
+            numbers = numbers.push(number_box(
+                "scale",
+                &drafts.scale,
+                number(settings.scale),
+                EntryKind::Scalar,
+                HatchPanelMsg::Scale,
+            ));
+        }
+        HatchFill::User { spacing, .. } => {
+            numbers = numbers.push(number_box(
+                "spacing",
+                &drafts.spacing,
+                number(*spacing),
+                LENGTH,
+                HatchPanelMsg::Spacing,
+            ));
+        }
+        _ => {}
+    }
+    let layers = std::iter::once(current_label())
+        .chain(state.layers.iter().cloned())
+        .collect();
+    let mut place = column![list(
+        "layer",
+        layers,
+        settings.layer.clone().unwrap_or_else(current_label),
+        HatchPanelMsg::Layer,
+    )]
+    .spacing(2);
+    if lined {
+        place = place
+            .push(number_box(
+                "origin-x",
+                &drafts.origin_x,
+                number(settings.origin[0]),
+                LENGTH,
+                HatchPanelMsg::OriginX,
+            ))
+            .push(number_box(
+                "origin-y",
+                &drafts.origin_y,
+                number(settings.origin[1]),
+                LENGTH,
+                HatchPanelMsg::OriginY,
+            ));
+    }
+    frame(row![lists, numbers, place].spacing(10))
+}
+
+fn option_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
+    let settings = &state.settings;
+    frame(
+        column![
+            choice(
+                "islands",
+                &["normal", "outer", "ignore"],
+                island_code(settings.islands),
+                HatchPanelMsg::Islands,
+            ),
+            choice(
+                "draw-order",
+                &[
+                    "order-none",
+                    "order-back",
+                    "order-front",
+                    "order-behind",
+                    "order-in-front",
+                ],
+                settings.draw_order.min(4),
+                HatchPanelMsg::DrawOrder,
+            ),
+            number_box(
+                "gap-tolerance",
+                &state.drafts.gap,
+                number(settings.gap_tolerance),
+                LENGTH,
+                HatchPanelMsg::Gap,
+            ),
+        ]
+        .spacing(2),
+    )
+}

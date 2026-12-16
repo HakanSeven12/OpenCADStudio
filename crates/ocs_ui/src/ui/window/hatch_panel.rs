@@ -20,6 +20,8 @@ pub enum HatchPanelMsg {
     Pattern(String),
     /// Opens or closes the pattern picker (previews with a search box).
     PatternPicker,
+    /// The same picker, opened from the ribbon's Hatch tab.
+    TabPatternPicker,
     PatternSearch(String),
     PatternFocus(usize),
     /// Enter in the picker's search box: the focused pattern.
@@ -71,6 +73,8 @@ pub struct Drafts {
     /// The open pattern picker: its search text, focused card and the
     /// pattern current when it opened.
     pub pattern_picker: Option<(String, usize, String)>,
+    /// The open picker hangs from the ribbon's Hatch tab, not the panel.
+    pub picker_on_tab: bool,
 }
 
 pub const WIDTH: f32 = 290.0;
@@ -132,7 +136,7 @@ fn choices(keys: &[&str]) -> Vec<Choice> {
         .collect()
 }
 
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     let text = format!("{value:.4}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -176,15 +180,37 @@ fn list<'a>(
 
 /// The pattern's name as a field that opens the preview picker the
 /// Properties panel uses.
-fn pattern_field<'a>(label: String, name: &str, drafts: &'a Drafts) -> Element<'a, Message> {
+fn pattern_field<'a>(label: String, name: &str, drafts: &Drafts) -> Element<'a, Message> {
     let head = iced::widget::button(text(name.to_string()).size(12))
         .on_press(Message::HatchPanel(HatchPanelMsg::PatternPicker))
         .style(form::button_style(false))
         .padding([3, 6])
         .width(Length::Fill);
     let head: Element<'a, Message> = head.into();
-    let field: Element<'a, Message> = match &drafts.pattern_picker {
-        Some((search, focus, current)) => crate::ui::color_select::drop_down_below(
+    let field = with_picker(head, drafts, false, HatchPanelMsg::PatternPicker);
+    row![
+        text(label)
+            .size(11)
+            .style(crate::ui::style::common::muted_style)
+            .width(LABEL_WIDTH),
+        field,
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// `head` with the pattern picker under it while that is open there: on the
+/// ribbon's Hatch tab or in the panel.
+pub(crate) fn with_picker<'a>(
+    head: Element<'a, Message>,
+    drafts: &Drafts,
+    on_tab: bool,
+    toggle: HatchPanelMsg,
+) -> Element<'a, Message> {
+    match &drafts.pattern_picker {
+        Some((search, focus, current)) if drafts.picker_on_tab == on_tab => {
+            crate::ui::color_select::drop_down_below(
             head,
             container(crate::ui::properties::hatch_pattern_picker_content(
                 search,
@@ -203,24 +229,15 @@ fn pattern_field<'a>(label: String, name: &str, drafts: &'a Drafts) -> Element<'
             .into(),
             Some(Length::Fixed(crate::ui::properties::PATTERN_PICKER_W)),
             Length::Fixed(crate::ui::properties::PATTERN_PICKER_H),
-            Message::HatchPanel(HatchPanelMsg::PatternPicker),
-        ),
-        None => head,
-    };
-    row![
-        text(label)
-            .size(11)
-            .style(crate::ui::style::common::muted_style)
-            .width(LABEL_WIDTH),
-        field,
-    ]
-    .spacing(8)
-    .align_y(iced::Center)
-    .into()
+            Message::HatchPanel(toggle),
+            )
+        }
+        _ => head,
+    }
 }
 
 /// A swatch of the fill as it is set.
-fn preview<'a>(settings: &HatchSettings) -> Element<'a, Message> {
+pub(crate) fn preview<'a>(settings: &HatchSettings) -> Element<'a, Message> {
     let swatch = match &settings.fill {
         HatchFill::Gradient(kind, invert) => crate::ui::window::gradient_editor::preview_image(
             crate::ui::window::gradient_editor::fill_preview(

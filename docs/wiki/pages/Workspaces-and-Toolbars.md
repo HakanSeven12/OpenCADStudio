@@ -39,6 +39,8 @@ Drag a toolbar by its handle to move it.
 | Drawing tabs | `FILETAB` |
 | Layout tabs | `LAYOUTTAB` |
 | Status bar buttons | The menu at the right end of the status bar |
+| Floating Table Cell panel | **Table Cell Panel** on the Table Cell tab |
+| Floating Hatch panel | **Hatch Panel** on the Hatch tab, or `HPDLGMODE` |
 | Palettes | Their commands, or the title bar menu of each palette |
 
 ## The Quick Access Toolbar

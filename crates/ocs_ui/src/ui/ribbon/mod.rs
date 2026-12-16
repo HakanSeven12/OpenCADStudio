@@ -48,6 +48,7 @@ pub mod qat;
 mod ribbon_menu;
 mod search;
 mod stretch_column;
+pub mod hatch_tab;
 pub mod text_editor;
 mod wheel;
 use crate::t;
@@ -409,6 +410,8 @@ pub struct Ribbon {
     pub status_bar_hidden: bool,
     /// Layout tabs (LAYOUTTAB) visibility — drives the Layout Tabs button highlight.
     pub show_layout_tabs: bool,
+    /// The floating Table Cell panel — drives the Cell Panel button highlight.
+    pub show_table_cell_panel: bool,
     /// PICKSTYLE group selection of the drawing — drives the Group Selection
     /// button highlight.
     pub group_selection: bool,
@@ -521,6 +524,9 @@ pub struct Ribbon {
     /// The tab shown before the Text Editor tab opened, while a multiline
     /// text is edited.
     text_editor_open: Option<usize>,
+    /// The tab shown before the Hatch tab opened, while a hatch is made or
+    /// edited.
+    hatch_open: Option<usize>,
     /// Plugin tabs (API v27) shown only while the selection matches them.
     plugin_contextual: rustc_hash::FxHashSet<&'static str>,
     /// The plugin contextual tabs the selection matches now, and the tab
@@ -658,6 +664,7 @@ impl Ribbon {
             command_line_hidden: false,
             status_bar_hidden: false,
             show_layout_tabs: true,
+            show_table_cell_panel: false,
             group_selection: true,
             surface_associativity: true,
             open_dropdown: None,
@@ -716,6 +723,7 @@ impl Ribbon {
             block_editing: None,
             table_cell_open: None,
             text_editor_open: None,
+            hatch_open: None,
             plugin_contextual: Default::default(),
             plugin_context_on: Default::default(),
             plugin_context_prev: None,
@@ -1095,6 +1103,31 @@ impl Ribbon {
         }
     }
 
+    /// Show the Hatch tab while a hatch is made or edited, and return to the
+    /// previous tab when the command ends.
+    pub fn set_hatch_context(&mut self, hatching: bool) {
+        let Some(index) = self
+            .modules
+            .iter()
+            .position(|module| module.id() == crate::modules::hatch_editor::ID)
+        else {
+            return;
+        };
+        match (hatching, self.hatch_open) {
+            (true, None) => {
+                self.hatch_open = Some(self.active);
+                self.active = index;
+            }
+            (false, Some(previous)) => {
+                self.hatch_open = None;
+                if self.active == index {
+                    self.active = previous.min(self.modules.len().saturating_sub(1));
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether the Text Editor tab is on show (the in-place editor then
     /// leaves out its own toolbar, MTEXTTOOLBAR 2).
     pub fn text_editor_tab_shown(&self) -> bool {
@@ -1114,13 +1147,14 @@ impl Ribbon {
         (id == "block_editor" && self.block_editing.is_none())
             || (id == "table_cell" && self.table_cell_open.is_none())
             || (id == "text_editor" && self.text_editor_open.is_none())
+            || (id == "hatch_editor" && self.hatch_open.is_none())
             || (self.plugin_contextual.contains(id) && !self.plugin_context_on.contains(id))
     }
 
     /// Whether module `id`'s tab is contextual: shown only while its context
     /// lasts (a block being edited, a plugin object selected).
     fn is_contextual(&self, id: &str) -> bool {
-        matches!(id, "block_editor" | "table_cell" | "text_editor")
+        matches!(id, "block_editor" | "table_cell" | "text_editor" | "hatch_editor")
             || self.plugin_contextual.contains(id)
     }
 
@@ -1336,6 +1370,9 @@ impl Ribbon {
     pub fn set_layout_tabs(&mut self, on: bool) {
         self.show_layout_tabs = on;
     }
+    pub fn set_table_cell_panel(&mut self, on: bool) {
+        self.show_table_cell_panel = on;
+    }
     /// Snapshot of every ribbon toggle's live state, for the render path.
     /// The Block Palette highlight is threaded in from the app's authoritative
     /// `show_block_palette` rather than a ribbon copy, so it can't drift from
@@ -1357,6 +1394,7 @@ impl Ribbon {
             show_sheet_set: self.show_sheet_set,
             show_file_tabs: self.show_file_tabs,
             show_layout_tabs: self.show_layout_tabs,
+            show_table_cell_panel: self.show_table_cell_panel,
             group_selection: self.group_selection,
             surface_associativity: self.surface_associativity,
         }
@@ -3004,7 +3042,7 @@ fn dropdown_list<'a>(
         let is_current = *cmd == last_cmd;
         let disabled = widgets::is_disabled_item(cmd);
         // A setting the item switches shows a check mark while it is on.
-        let item_icon = if text_editor::lit(cmd) {
+        let item_icon = if text_editor::lit(cmd) || hatch_tab::lit(cmd) {
             IconKind::Glyph("✓")
         } else {
             *item_icon
@@ -3193,9 +3231,9 @@ fn render_group<'a>(
         }
     }
     flush_small_col(&mut small_buf, &mut items_row);
-    // The Text Editor's Style and Formatting panels end with lists and boxes
-    // drawn from the open editor.
-    if let Some(trail) = text_editor::trail(key) {
+    // The Text Editor's Style and Formatting panels, and the Hatch tab's,
+    // end with lists and boxes drawn from the open editor or command.
+    if let Some(trail) = text_editor::trail(key).or_else(|| hatch_tab::trail(key)) {
         items_row.push(trail);
     }
 

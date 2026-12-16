@@ -1,6 +1,7 @@
 //! Contextual "Table Cell" ribbon tab, shown only while table cells are
 //! picked: rows, columns, merging, cell styles and formats, inserts and
-//! linked data. The same tools sit on the right-edge cell palette.
+//! linked data. The same tools sit on the floating Table Cell panel, which
+//! the tab's Cell Panel button shows or hides.
 
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
@@ -172,6 +173,14 @@ impl CadModule for TableCellModule {
                             include_bytes!("../../../../../assets/icons/sync.svg"),
                         ),
                     ],
+                },
+                RibbonGroup {
+                    title: "View",
+                    tools: vec![large(
+                        "_TCELLPANEL",
+                        "Cell\nPanel",
+                        include_bytes!("../../../../../assets/icons/table_cell_panel.svg"),
+                    )],
                 },
             ]
         })

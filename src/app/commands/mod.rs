@@ -101,6 +101,7 @@ mod field;
 mod fileops;
 mod group_display;
 mod hatch_dialogs;
+mod hatch_tab;
 mod hatch_vars;
 mod modemacro;
 pub(in crate::app) use modemacro::diesel;
@@ -423,6 +424,9 @@ impl OpenCADStudio {
         if let Some(task) = self.dispatch_text_editor_tool(cmd) {
             return task;
         }
+        if let Some(task) = self.dispatch_hatch_tool(cmd) {
+            return task;
+        }
         // Another command ends the in-place text editor, keeping what was
         // typed (#4160); a transparent command leaves it open.
         if self.text_inline.is_some() && !cmd.trim_start().starts_with('\'') {
@@ -463,6 +467,9 @@ impl OpenCADStudio {
     /// none runs (`PDFIMPORT;FILE`).
     pub(super) fn dispatch_ribbon_command(&mut self, cmd: &str) -> Task<Message> {
         if let Some(task) = self.dispatch_text_editor_tool(cmd) {
+            return task;
+        }
+        if let Some(task) = self.dispatch_hatch_tool(cmd) {
             return task;
         }
         if self.mtext_editor.is_some() {

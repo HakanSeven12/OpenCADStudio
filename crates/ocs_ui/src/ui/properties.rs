@@ -105,6 +105,8 @@ impl fmt::Display for SelectionGroup {
 struct HatchPatternPreview {
     pattern: crate::scene::model::hatch_model::HatchPattern,
     padding: f32,
+    /// Turns the sample, in radians.
+    angle: f32,
 }
 
 impl canvas::Program<Message> for HatchPatternPreview {
@@ -166,7 +168,7 @@ impl canvas::Program<Message> for HatchPatternPreview {
                     color: [1.0; 4],
                     aci: 0,
                     line_weight_px: 1.0,
-                    angle_offset: 0.0,
+                    angle_offset: self.angle,
                     scale: hatch_preview_scale(&self.pattern),
                     draw_depth: 0.0,
                 };
@@ -222,6 +224,23 @@ pub fn hatch_pattern_preview(
     canvas(HatchPatternPreview {
         pattern,
         padding: 4.0,
+        angle: 0.0,
+    })
+    .width(Length::Fill)
+    .height(height)
+    .into()
+}
+
+/// A sample that fills its place to the edge, turned by `angle_deg`.
+pub fn hatch_pattern_swatch(
+    pattern: crate::scene::model::hatch_model::HatchPattern,
+    angle_deg: f32,
+    height: f32,
+) -> Element<'static, Message> {
+    canvas(HatchPatternPreview {
+        pattern,
+        padding: 0.5,
+        angle: angle_deg.to_radians(),
     })
     .width(Length::Fill)
     .height(height)
@@ -234,6 +253,7 @@ pub fn compact_hatch_pattern_preview(
     canvas(HatchPatternPreview {
         pattern,
         padding: 0.5,
+        angle: 0.0,
     })
     .width(Length::Fill)
     .height(ROW_H)
@@ -273,9 +293,9 @@ pub struct PatternPickerMessages {
 }
 
 pub fn hatch_pattern_picker_content<'a>(
-    search_value: &'a str,
+    search_value: &str,
     focus: usize,
-    current: &'a str,
+    current: &str,
     messages: PatternPickerMessages,
 ) -> Element<'a, Message> {
     let PatternPickerMessages {

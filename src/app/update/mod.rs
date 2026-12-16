@@ -1017,9 +1017,11 @@ impl OpenCADStudio {
                 .get(self.active_tab)
                 .is_some_and(|tab| tab.scene.session.selection_set.table_cells.is_some());
         self.ribbon.set_table_cell_context(cells_picked);
-        // The Text Editor tab follows the in-place text editor.
+        // The Text Editor tab follows the in-place text editor, the Hatch
+        // tab the running hatch command.
         if !pointer_motion {
             self.sync_text_editor_ribbon();
+            self.sync_hatch_ribbon();
         }
         // The ribbon light follows the pane that is actually rendered, so a
         // session ending, a clean screen or another tab closes the light with it.

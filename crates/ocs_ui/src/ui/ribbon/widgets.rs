@@ -53,6 +53,7 @@ pub(super) struct ToggleState {
     pub show_sheet_set: bool,
     pub show_file_tabs: bool,
     pub show_layout_tabs: bool,
+    pub show_table_cell_panel: bool,
     pub group_selection: bool,
     pub surface_associativity: bool,
 }
@@ -519,11 +520,16 @@ pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &Tog
         "SHEETSET" => state.show_sheet_set,
         "FILETAB" => state.show_file_tabs,
         "LAYOUTTAB" => state.show_layout_tabs,
+        "_TCELLPANEL" => state.show_table_cell_panel,
         "TOGGLEGROUPS" => state.group_selection,
         "SURFACEASSOCIATIVITY" => state.surface_associativity,
         "SURFACEMODELINGMODE" => crate::modules::surface::modeling_mode() == 1,
         "SURFACEAUTOTRIM" => crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0,
-        id => active_tool.as_deref() == Some(id) || super::text_editor::lit(id),
+        id => {
+            active_tool.as_deref() == Some(id)
+                || super::text_editor::lit(id)
+                || super::hatch_tab::lit(id)
+        }
     }
 }
 
@@ -1308,7 +1314,9 @@ fn tool_row<'a>(tools: &[ToolDef], active_tool: &Option<String>) -> Element<'a, 
         .iter()
         .map(|t| {
             let is_active =
-                active_tool.as_deref() == Some(t.id) || super::text_editor::lit(t.id);
+                active_tool.as_deref() == Some(t.id)
+                    || super::text_editor::lit(t.id)
+                    || super::hatch_tab::lit(t.id);
             let tip = t!(t.label);
             let event = t.event.clone();
             let icon_el: Element<Message> = make_icon(t.icon, SMALL_ICON);

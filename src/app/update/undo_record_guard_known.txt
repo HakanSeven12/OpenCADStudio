@@ -83,6 +83,7 @@ StyleRename(Commit)
 StyleRename(Start)
 TableStyle(CellEdit)
 TableStyle(DialogOpen)
+TableStyle(DialogSelect)
 TextStyleCard(NewOk)
 TextStyle(DialogCopy)
 

@@ -2211,6 +2211,8 @@ fn mcp_client_setup() -> (String, String) {
 
 #[cfg(test)]
 mod doc_tab_layouts_tests;
+#[cfg(test)]
+mod style_list_keys_tests;
 
 #[cfg(test)]
 mod shortcut_suggestion_tests;

@@ -3795,6 +3795,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "LANDXMLIMPORT: imported {} survey point(s). Use ZOOM EXTENTS to view." => Some(("view", "landxmlimport-imported-survey-point-s-use-zoom")),
         "LANDXMLIMPORT: no survey points or TIN surfaces found." => Some(("view", "landxmlimport-no-survey-points-or-tin-surfaces")),
         "LANDXMLIMPORT: imported {} survey point(s) and {} surface(s). Use ZOOM EXTENTS to view." => Some(("view", "landxmlimport-imported-points-and-surfaces")),
+        "LANDXMLIMPORT: left out: {} x {}" => Some(("view", "landxmlimport-left-out")),
+        "LANDXMLIMPORT: {} alignment(s), {} profile(s)." => Some(("view", "landxmlimport-alignments-profiles")),
         "LANDXMLIMPORT: surface \"{}\" was not imported: {}" => Some(("view", "landxmlimport-surface-not-imported")),
         "LAYDEL  layer to delete:" => Some(("layers", "laydel-layer-to-delete")),
         "LAYDEL: deleted layer \"{layer}\" and {n} object(s)." => Some(("layers", "laydel-deleted-layer-layer-and-n-object-s")),

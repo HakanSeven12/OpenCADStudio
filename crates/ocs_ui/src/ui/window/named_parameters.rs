@@ -652,4 +652,70 @@ mod tests {
         let label = entity_label(&scene, document::types::Handle::new(999));
         assert!(label.starts_with("(erased "), "got {label}");
     }
+
+    #[test]
+    fn every_error_row_stops_apply_but_not_one_that_had_no_value() {
+        let mut previous = ParameterTable::new();
+        previous.set("open", "missing").unwrap();
+        previous.set("width", "10").unwrap();
+        let existing = |original: &str, name: &str, formula: &str| ParamEditorRow {
+            original_name: Some(original.to_string()),
+            ..row(name, formula)
+        };
+        let stopped_by = |rows: &[ParamEditorRow]| -> Vec<String> {
+            buffered_parameters(rows, &previous, &ParameterKinds::default())
+                .blocking_errors(rows, &previous)
+                .into_iter()
+                .map(|(name, _)| name.to_string())
+                .collect()
+        };
+        let open = || existing("open", "open", "missing");
+        let width = || existing("width", "width", "10");
+        let none: [&str; 0] = [];
+        assert_eq!(stopped_by(&[open(), width(), row("", " ")]), none);
+        // A new row and a row that had a value, now without one.
+        assert_eq!(
+            stopped_by(&[open(), width(), row("new", "missing")]),
+            ["new"]
+        );
+        assert_eq!(
+            stopped_by(&[open(), existing("width", "width", "missing")]),
+            ["width"]
+        );
+        // Refused rows stop it also when the parameter had no value.
+        assert_eq!(
+            stopped_by(&[existing("open", "open", "1 +"), width()]),
+            ["open"]
+        );
+        assert_eq!(
+            stopped_by(&[existing("open", "width", "missing"), width()]),
+            ["width", "width"]
+        );
+        assert_eq!(stopped_by(&[open(), existing("width", "", "10")]), [""]);
+        // A duplicated name has no value, so a row that reads it has none.
+        let twice = [row("x", "1"), row("x", "2"), row("y", "x")];
+        assert_eq!(stopped_by(&twice), ["x", "x", "y"]);
+    }
+
+    #[test]
+    fn the_footer_sends_apply_cancel_and_save() {
+        use iced_test::Simulator;
+        let scene = Scene::new();
+        let rows = [row("width", "10")];
+        let sent = |label: std::borrow::Cow<'static, str>| {
+            let view = view_window(&rows, None, &scene, crate::ui::modal::ModalSizing::FILL);
+            let mut ui = Simulator::with_size(iced::Settings::default(), (820., 520.), view);
+            ui.click(label.as_ref()).expect("the button");
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        assert!(matches!(
+            sent(t!("Apply"))[..],
+            [Message::NamedParameters(NamedParametersMsg::Apply)]
+        ));
+        assert!(matches!(sent(t!("Cancel"))[..], [Message::CloseModal]));
+        assert!(matches!(
+            sent(t!("Save"))[..],
+            [Message::NamedParameters(NamedParametersMsg::Save)]
+        ));
+    }
 }

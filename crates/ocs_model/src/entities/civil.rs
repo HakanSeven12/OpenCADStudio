@@ -1943,7 +1943,7 @@ fn label_font(document: &document::Document) -> String {
 /// drawing's unit (0.0025 = 2.5 mm in a metre drawing), so the drawing scale
 /// is the ratio the current annotation scale is named after; a metre
 /// drawing's "1:1000" is often stored converted as 1 = 1.
-fn drawing_scale(document: &document::Document) -> f64 {
+pub fn drawing_scale(document: &document::Document) -> f64 {
     let header = &document.header;
     header
         .current_annotation_scale

@@ -1516,6 +1516,69 @@ mod tests {
         );
     }
 
+    /// The Document tab with ten colours, by number: in the grid a row of
+    /// eight and a row of two.
+    fn ten_document_colours() -> ColorPicker {
+        // Layer 0 is white; nine more layers have a colour of their own.
+        let mut drawing = document::Document::new();
+        for i in 1..=9 {
+            let mut layer = document::tables::Layer::new(format!("L{i}"));
+            layer.color = AcadColor::Index(i * 10);
+            drawing.layers.add(layer).unwrap();
+        }
+        let doc = drawing_colors::collect(&drawing);
+        assert_eq!(doc.len(), 10);
+        let mut p = picker(AcadColor::Index(10)).with_drawing(doc, &[], Arc::default(), None, None);
+        p.update(ColorPickerMsg::Tab(ColorPickerTab::Document));
+        p.update(ColorPickerMsg::DocSort(DocSort::Number));
+        p
+    }
+
+    /// The place in the shown order after `direction` from the place `at`.
+    fn document_arrow(p: &mut ColorPicker, at: usize, direction: ArrowKey) -> usize {
+        let visible = p.doc_visible();
+        p.update(ColorPickerMsg::PickDocument(visible[at]));
+        p.update(ColorPickerMsg::Arrow(direction));
+        visible
+            .iter()
+            .position(|&i| p.doc[i].color == p.pending())
+            .unwrap()
+    }
+
+    #[test]
+    fn the_document_grid_stops_at_the_row_ends() {
+        let mut p = ten_document_colours();
+        assert_eq!(document_arrow(&mut p, 6, ArrowKey::Right), 7);
+        assert_eq!(
+            document_arrow(&mut p, 7, ArrowKey::Right),
+            7,
+            "the end of the first row"
+        );
+        assert_eq!(
+            document_arrow(&mut p, 8, ArrowKey::Left),
+            8,
+            "the start of the second row"
+        );
+        assert_eq!(document_arrow(&mut p, 1, ArrowKey::Down), 9);
+        assert_eq!(document_arrow(&mut p, 9, ArrowKey::Up), 1);
+        assert_eq!(
+            document_arrow(&mut p, 2, ArrowKey::Down),
+            2,
+            "nothing under it"
+        );
+    }
+
+    #[test]
+    fn the_document_list_steps_one_row() {
+        let mut p = ten_document_colours();
+        p.update(ColorPickerMsg::DocView(DocView::List));
+        assert_eq!(document_arrow(&mut p, 0, ArrowKey::Down), 1);
+        assert_eq!(document_arrow(&mut p, 9, ArrowKey::Up), 8);
+        assert_eq!(document_arrow(&mut p, 9, ArrowKey::Down), 9, "the last row");
+        assert_eq!(document_arrow(&mut p, 4, ArrowKey::Right), 4);
+        assert_eq!(document_arrow(&mut p, 4, ArrowKey::Left), 4);
+    }
+
     #[test]
     fn loading_a_book_is_left_to_the_app() {
         let mut p = picker(AcadColor::Index(30));

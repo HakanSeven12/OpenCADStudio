@@ -627,19 +627,22 @@ fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::D
         let mut out = Vec::new();
         for section in data.corridor_sections() {
             let Some(Some((start, run, profile))) = runs.get(section.baseline) else { continue };
-            for link in section.links {
-                // Offsets are positive to the right of the alignment.
-                let points: Option<Vec<[f64; 3]>> = link
-                    .points
-                    .iter()
-                    .map(|[station, offset, elevation]| {
-                        let (p, d) = point_at(run, station - start)?;
-                        let base = elevation_at(profile, *station).unwrap_or(0.0);
-                        Some([p.x + d.y * offset, p.y - d.x * offset, base + elevation])
-                    })
-                    .collect();
-                if let Some(points) = points.filter(|p| p.len() >= 2) {
-                    out.push((link.codes, points));
+            for applied in section.subassemblies {
+                for link in applied.links {
+                    // Offsets are positive to the right of the alignment.
+                    let points: Option<Vec<[f64; 3]>> = link
+                        .points
+                        .iter()
+                        .map(|&i| {
+                            let at = applied.points.get(i)?;
+                            let (p, d) = point_at(run, at.station - start)?;
+                            let base = elevation_at(profile, at.station).unwrap_or(0.0);
+                            Some([p.x + d.y * at.offset, p.y - d.x * at.offset, base + at.elevation])
+                        })
+                        .collect();
+                    if let Some(points) = points.filter(|p| p.len() >= 2) {
+                        out.push((link.codes, points));
+                    }
                 }
             }
         }

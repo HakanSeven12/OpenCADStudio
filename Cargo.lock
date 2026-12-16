@@ -135,7 +135,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=fd4c12fa3b8563b2e12d5c1b41a16d9c4ea16242#fd4c12fa3b8563b2e12d5c1b41a16d9c4ea16242"
+source = "git+https://github.com/ramox81/cadcodec.git?rev=a3a2c51b2f5258b3aad048998fcd2a9501815684#a3a2c51b2f5258b3aad048998fcd2a9501815684"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",

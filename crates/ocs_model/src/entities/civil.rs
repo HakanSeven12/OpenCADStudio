@@ -581,6 +581,7 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
     // Body handles: a null, the corridor style, the code set style, then
     // one feature line style per code, in code order.
     let handles = data.decode().handles;
+    corridor_links(data, &handles, document, out);
     let styles: Vec<&ArchObject> = handles
         .iter()
         .skip(3)
@@ -601,6 +602,59 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
                 Some(ProxyStyle::default())
             };
             styled(out, style, points);
+        }
+    }
+}
+
+/// The links of the corridor's applied subassemblies at each built station,
+/// placed by station and offset on their baseline's alignment, at their
+/// elevation above its profile, and styled by their codes through the
+/// corridor's code set style (measured: the links at a station and their
+/// codes as the application lists them).
+fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::Document, out: &mut Decoded) {
+    // ponytail: cached on the corridor record alone; an alignment edited
+    // without the corridor rebuilt keeps the links where they were.
+    let links: Vec<(Vec<String>, Vec<[f64; 3]>)> = cached(data, 1, |data| {
+        let baselines = data.corridor_definition()?.baselines;
+        let runs: Vec<Option<(f64, Vec<Vector2>, Vec<Vec<Vector2>>)>> = baselines
+            .iter()
+            .map(|b| {
+                let alignment = arch_of(document, b.alignment, CivilKind::Alignment)?;
+                let profile = arch_of(document, b.profile, CivilKind::Profile).map(|p| p.profile_polylines()).unwrap_or_default();
+                Some((alignment.alignment_start_station().unwrap_or(0.0), alignment.alignment_polylines().into_iter().next()?, profile))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for section in data.corridor_sections() {
+            let Some(Some((start, run, profile))) = runs.get(section.baseline) else { continue };
+            for link in section.links {
+                // Offsets are positive to the right of the alignment.
+                let points: Option<Vec<[f64; 3]>> = link
+                    .points
+                    .iter()
+                    .map(|[station, offset, elevation]| {
+                        let (p, d) = point_at(run, station - start)?;
+                        let base = elevation_at(profile, *station).unwrap_or(0.0);
+                        Some([p.x + d.y * offset, p.y - d.x * offset, base + elevation])
+                    })
+                    .collect();
+                if let Some(points) = points.filter(|p| p.len() >= 2) {
+                    out.push((link.codes, points));
+                }
+            }
+        }
+        Some(out)
+    });
+    let code_set = handles.get(2).and_then(|h| object_arch(document, *h)).filter(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
+    let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
+    let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
+    // A link with several codes draws once, in the style of its last code
+    // the code set lists (measured: a "Top, Datum, Median" link in the
+    // median's style, a "SubBase, Datum" one in the datum's), and the links
+    // in their record order, so a later one covers an earlier one in plan.
+    for (codes, points) in links {
+        if let Some(style) = code_set_styles(document, &entries, &defaults, &codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
+            styled(out, style_component(document, *style, 0), points);
         }
     }
 }
@@ -758,33 +812,8 @@ fn subassembly(data: &ArchEntityData, handle: u64, document: &document::Document
         .find(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
-    // Every code the set lists draws with its own style; codes it does not
-    // list, or no codes, take a default (uncoded marker, link, shape, then
-    // the same for unlisted codes).
-    let pick = |codes: &[String], class: &str, uncoded: usize, unlisted: usize| -> Vec<u64> {
-        if codes.is_empty() {
-            return defaults.get(uncoded).copied().into_iter().collect();
-        }
-        let listed: Vec<u64> = codes
-            .iter()
-            .filter_map(|code| {
-                entries
-                    .iter()
-                    .find(|(c, style)| c == code && object_arch(document, *style).is_some_and(|o| o.dxf_name == class))
-                    .map(|(_, style)| *style)
-            })
-            .collect();
-        if listed.is_empty() {
-            defaults.get(unlisted).copied().into_iter().collect()
-        } else {
-            listed
-        }
-    };
-    let first_component = |style: u64, index: usize| {
-        let object = object_arch(document, style)?;
-        let components = object.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
-        component(document, Some(&components), index)
-    };
+    let pick = |codes: &[String], class: &str, uncoded: usize, unlisted: usize| code_set_styles(document, &entries, &defaults, codes, class, uncoded, unlisted);
+    let first_component = |style: u64, index: usize| style_component(document, style, index);
     let point = |i: u32| {
         let p = origin + shape.points[i as usize];
         [p.x, p.y, 0.0]
@@ -818,6 +847,37 @@ fn subassembly(data: &ArchEntityData, handle: u64, document: &document::Document
         }
     }
     Some(())
+}
+
+/// The styles a code set gives an item with `codes`: every code the set
+/// lists draws with its own style; codes it does not list, or no codes,
+/// take a default (uncoded marker, link, shape, then the same for unlisted
+/// codes).
+fn code_set_styles(document: &document::Document, entries: &[(String, u64)], defaults: &[u64], codes: &[String], class: &str, uncoded: usize, unlisted: usize) -> Vec<u64> {
+    if codes.is_empty() {
+        return defaults.get(uncoded).copied().into_iter().collect();
+    }
+    let listed: Vec<u64> = codes
+        .iter()
+        .filter_map(|code| {
+            entries
+                .iter()
+                .find(|(c, style)| c == code && object_arch(document, *style).is_some_and(|o| o.dxf_name == class))
+                .map(|(_, style)| *style)
+        })
+        .collect();
+    if listed.is_empty() {
+        defaults.get(unlisted).copied().into_iter().collect()
+    } else {
+        listed
+    }
+}
+
+/// Display component `index` of style `style`.
+fn style_component(document: &document::Document, style: u64, index: usize) -> Option<ProxyStyle> {
+    let object = object_arch(document, style)?;
+    let components = object.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
+    component(document, Some(&components), index)
 }
 
 /// Point indices around an area, chaining its links end to end.

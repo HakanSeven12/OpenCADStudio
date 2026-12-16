@@ -1980,6 +1980,8 @@ pub enum StatusBarMsg {
     ToggleWorkspaceLabel,
     /// Toggle selection cycling for overlapping objects.
     ToggleSelectionCycling,
+    /// Toggle press-and-drag lasso selection (PICKAUTO bit 4).
+    ToggleLasso,
     /// Toggle the selection-filter type picker open/closed.
     ToggleSelectionFilterPopup,
     /// Close the selection-filter type picker.

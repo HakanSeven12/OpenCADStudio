@@ -4385,6 +4385,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            lasso: self.prefs.pick_auto & 4 != 0,
                             render_mode: status_render_mode,
                             render_style_name: named_visual_style(&tab.scene, status_render_mode),
                             view_direction: (tab.scene.session.current_layout == "Model"

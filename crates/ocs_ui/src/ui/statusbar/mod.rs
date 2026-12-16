@@ -170,6 +170,8 @@ pub struct StatusBarModes {
     pub quick_properties: bool,
     pub selection_filter_active: bool,
     pub selection_cycling: bool,
+    /// Press and drag selects with a lasso (PICKAUTO bit 4).
+    pub lasso: bool,
     /// The visual style of the view the viewport controls bar would show,
     /// and the named style it is drawn as, if any (Realistic, ...).
     pub render_mode: document::entities::ViewportRenderMode,
@@ -286,6 +288,7 @@ impl StatusBar {
             quick_properties,
             selection_filter_active,
             selection_cycling,
+            lasso,
             render_mode,
             render_style_name,
             view_direction,
@@ -763,6 +766,16 @@ impl StatusBar {
                 ),
                 t!("Selection Cycling Settings..."),
                 DraftingSettingsTab::SelectionCycling,
+            ));
+        }
+        if vis(StatusPill::Lasso) {
+            pills.push(tip(
+                toggle_pill(
+                    crate::ui::icons::ST_LASSO,
+                    lasso,
+                    Message::StatusBar(StatusBarMsg::ToggleLasso),
+                ),
+                format!("{}\nPICKAUTO", t!("Allow Press and Drag for Lasso")).into(),
             ));
         }
         if vis(StatusPill::Vp) && !vp_label.is_empty() {

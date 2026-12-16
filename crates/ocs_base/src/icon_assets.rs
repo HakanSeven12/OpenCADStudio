@@ -218,6 +218,8 @@ pub static ST_FILTER: &[u8] = include_bytes!("../../../assets/icons/status/filte
 
 pub static ST_SELCYCLE: &[u8] = include_bytes!("../../../assets/icons/status/selcycle.svg");
 
+pub static ST_LASSO: &[u8] = include_bytes!("../../../assets/icons/status/lasso.svg");
+
 pub static ST_CLEANSCREEN: &[u8] = include_bytes!("../../../assets/icons/status/cleanscreen.svg");
 
 /// The application logo, as the window icon and the About dialog show it.

@@ -606,6 +606,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            // Options › Selection › Allow Press and Drag for Lasso (#5061).
+            StatusBarMsg::ToggleLasso => {
+                self.prefs.pick_auto ^= 4;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             StatusBarMsg::ToggleSelectionFilterPopup => {
                 self.selection_ui.selection_filter_popup_open ^= true;
                 Task::none()

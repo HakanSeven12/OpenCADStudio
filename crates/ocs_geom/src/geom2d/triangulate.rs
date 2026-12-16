@@ -635,23 +635,42 @@ fn signed_area_arrays(ring: &[[f64; 2]]) -> f64 {
     signed_area(&points)
 }
 
+/// Whether `ring` has no two points within `tolerance` of each other, no
+/// vertex where it turns straight back, and no two edges that meet but at
+/// the vertex they share.
+///
+/// Points and edges are taken in order of their least x, and each is set
+/// only against those whose x range starts within its own (and the
+/// tolerance): a pair further apart in x can neither be one point nor meet.
+/// A ring traced finely, thousands of vertices along a curve, is checked
+/// against the few edges beside each instead of every other.
 fn simple(ring: &[[f64; 2]], tolerance: f64) -> bool {
-    if ring.len() < 3 {
+    let count = ring.len();
+    if count < 3 {
         return false;
     }
-    for first in 0..ring.len() {
-        #[cfg(test)]
-        count_edge_pairs(ring.len() - first - 1);
-        if (first + 1..ring.len())
-            .any(|second| Vec2::from(ring[first]).distance(Vec2::from(ring[second])) <= tolerance)
-        {
-            return false;
+    // Points closer than this in x may be one point at a zero tolerance:
+    // their distance squares to nothing.
+    let reach = tolerance + 1.0e-150;
+    let mut by_x: Vec<usize> = (0..count).collect();
+    by_x.sort_unstable_by(|a, b| ring[*a][0].total_cmp(&ring[*b][0]));
+    for (at, &first) in by_x.iter().enumerate() {
+        for &second in &by_x[at + 1..] {
+            let gap = ring[second][0] - ring[first][0];
+            if gap.is_nan() || gap > reach {
+                break;
+            }
+            #[cfg(test)]
+            count_edge_pairs(1);
+            if Vec2::from(ring[first]).distance(Vec2::from(ring[second])) <= tolerance {
+                return false;
+            }
         }
     }
-    for index in 0..ring.len() {
-        let before = Vec2::from(ring[(index + ring.len() - 1) % ring.len()]);
+    for index in 0..count {
+        let before = Vec2::from(ring[(index + count - 1) % count]);
         let here = Vec2::from(ring[index]);
-        let after = Vec2::from(ring[(index + 1) % ring.len()]);
+        let after = Vec2::from(ring[(index + 1) % count]);
         let incoming = before - here;
         let outgoing = after - here;
         let length = incoming.length().max(outgoing.length()).max(1.0);
@@ -660,22 +679,29 @@ fn simple(ring: &[[f64; 2]], tolerance: f64) -> bool {
             return false;
         }
     }
-    for first in 0..ring.len() {
-        let first_next = (first + 1) % ring.len();
-        for second in first + 1..ring.len() {
-            let second_next = (second + 1) % ring.len();
+    let edge = |index: usize| (ring[index], ring[(index + 1) % count]);
+    let least_x = |index: usize| {
+        let (start, end) = edge(index);
+        start[0].min(end[0])
+    };
+    let mut edges: Vec<usize> = (0..count).collect();
+    edges.sort_unstable_by(|a, b| least_x(*a).total_cmp(&least_x(*b)));
+    for (at, &first) in edges.iter().enumerate() {
+        let (start, end) = edge(first);
+        let first_next = (first + 1) % count;
+        for &second in &edges[at + 1..] {
+            // The bounding test `segments_intersect_with_tolerance` opens with.
+            if start[0].max(end[0]) + tolerance < least_x(second) {
+                break;
+            }
+            let second_next = (second + 1) % count;
             if first_next == second || second_next == first {
                 continue;
             }
             #[cfg(test)]
             count_edge_pairs(1);
-            if segments_intersect_with_tolerance(
-                ring[first],
-                ring[first_next],
-                ring[second],
-                ring[second_next],
-                tolerance,
-            ) {
+            let (other_start, other_end) = edge(second);
+            if segments_intersect_with_tolerance(start, end, other_start, other_end, tolerance) {
                 return false;
             }
         }
@@ -959,26 +985,48 @@ fn uncross(input: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
-fn ring_boundaries_intersect(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
-    let Some(sb) = RingBounds::of(second) else {
+/// Whether an edge of `first` and an edge of `second` pass `meet`, a test
+/// that fails for any two edges apart in x. Edges are taken in order of
+/// their least x, and each is set only against the other ring's edges whose
+/// x range starts within its own: two rings traced finely are compared
+/// edge by neighbouring edge instead of every edge of one against every
+/// edge of the other.
+fn ring_edges_meet(
+    first: &[[f64; 2]],
+    second: &[[f64; 2]],
+    meet: impl Fn([f64; 2], [f64; 2], [f64; 2], [f64; 2]) -> bool,
+) -> bool {
+    if first.is_empty() || second.is_empty() {
         return false;
+    }
+    let edge = |of_second: bool, index: usize| {
+        let ring = if of_second { second } else { first };
+        (ring[index], ring[(index + 1) % ring.len()])
     };
-    let n1 = first.len();
-    let n2 = second.len();
-    for a in 0..n1 {
-        let p0 = first[a];
-        let p1 = first[(a + 1) % n1];
-        if p0[0].max(p1[0]) < sb.min.x
-            || p0[0].min(p1[0]) > sb.max.x
-            || p0[1].max(p1[1]) < sb.min.y
-            || p0[1].min(p1[1]) > sb.max.y
-        {
-            continue;
-        }
-        for b in 0..n2 {
+    // (of second, edge, least x, greatest x)
+    let mut edges: Vec<(bool, usize, f64, f64)> = (0..first.len())
+        .map(|index| (false, index))
+        .chain((0..second.len()).map(|index| (true, index)))
+        .map(|(of_second, index)| {
+            let (start, end) = edge(of_second, index);
+            (of_second, index, start[0].min(end[0]), start[0].max(end[0]))
+        })
+        .collect();
+    edges.sort_unstable_by(|a, b| a.2.total_cmp(&b.2));
+    for (at, &(of_second, index, _, greatest)) in edges.iter().enumerate() {
+        for &(other_of_second, other, least, _) in &edges[at + 1..] {
+            // The bounding test both edge tests open with.
+            if greatest < least {
+                break;
+            }
+            if other_of_second == of_second {
+                continue;
+            }
             #[cfg(test)]
             count_edge_pairs(1);
-            if segments_intersect(p0, p1, second[b], second[(b + 1) % n2]) {
+            let (mine, theirs) = (edge(of_second, index), edge(other_of_second, other));
+            let ((a, b), (c, d)) = if of_second { (theirs, mine) } else { (mine, theirs) };
+            if meet(a, b, c, d) {
                 return true;
             }
         }
@@ -986,31 +1034,12 @@ fn ring_boundaries_intersect(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
     false
 }
 
+fn ring_boundaries_intersect(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
+    ring_edges_meet(first, second, segments_intersect)
+}
+
 fn ring_boundaries_properly_cross(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
-    let Some(sb) = RingBounds::of(second) else {
-        return false;
-    };
-    let n1 = first.len();
-    let n2 = second.len();
-    for a in 0..n1 {
-        let p0 = first[a];
-        let p1 = first[(a + 1) % n1];
-        if p0[0].max(p1[0]) < sb.min.x
-            || p0[0].min(p1[0]) > sb.max.x
-            || p0[1].max(p1[1]) < sb.min.y
-            || p0[1].min(p1[1]) > sb.max.y
-        {
-            continue;
-        }
-        for b in 0..n2 {
-            #[cfg(test)]
-            count_edge_pairs(1);
-            if segments_properly_cross(p0, p1, second[b], second[(b + 1) % n2]) {
-                return true;
-            }
-        }
-    }
-    false
+    ring_edges_meet(first, second, segments_properly_cross)
 }
 
 fn segments_properly_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {

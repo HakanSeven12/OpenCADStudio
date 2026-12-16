@@ -18,3 +18,4 @@ related: ARRAY, ARRAYRECT, ARRAYPOLAR, COPY
 - Counts below 1 are treated as 1. A text that is not a number falls back to the default value.
 - If the total number of copies is too large, the command reports that the array size exceeds the limit.
 - Only the rectangular form is available; there is no polar option.
+- The spacings in the prompt brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

@@ -5,6 +5,7 @@
 //! sides edit the user's own commands ([`super::user_command_editor`]).
 //! Every change shows on the ribbon at once.
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use crate::ui::ribbon::CustomPanel;
 use crate::ui::user_commands::{self, UserCommand, valid_name};
@@ -43,6 +44,86 @@ pub struct State {
     pub aliases: bool,
     /// The alias editor's rows were taken from the aliases in use.
     pub aliases_loaded: bool,
+    /// Up and Down in each of the window's lists, by [`List`].
+    pub list_keys: [ListKeys; 4],
+}
+
+/// The lists of the window a click picks a row in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum List {
+    Panels,
+    /// The commands of the selected panel.
+    PanelCommands,
+    MyCommands,
+    Shortcuts,
+}
+
+impl List {
+    /// The id of the list, to scroll it to the row an arrow key reaches.
+    pub fn id(self) -> &'static str {
+        match self {
+            List::Panels | List::MyCommands => LIST_ID,
+            List::PanelCommands => "ribbon-customize-panel-commands",
+            List::Shortcuts => super::shortcuts::PAGE_LIST_ID,
+        }
+    }
+}
+
+impl State {
+    pub fn keys_mut(&mut self, list: List) -> &mut ListKeys {
+        &mut self.list_keys[list as usize]
+    }
+
+    /// The list of the page shown that has Up and Down. None while a popup is
+    /// over the window.
+    pub fn keys_list(&self) -> Option<List> {
+        if self.transfer.is_some() || self.review.is_some() || self.ask_delete.is_some() {
+            return None;
+        }
+        let on_page: &[List] = match Page::of(self) {
+            Page::Panels => &[List::Panels, List::PanelCommands],
+            Page::Commands => &[List::MyCommands],
+            Page::Shortcuts => &[List::Shortcuts],
+            Page::Aliases => &[],
+        };
+        on_page
+            .iter()
+            .copied()
+            .find(|list| self.list_keys[*list as usize].active)
+    }
+
+    pub fn keys_off(&mut self) {
+        self.list_keys
+            .iter_mut()
+            .for_each(|keys| keys.active = false);
+    }
+
+    /// A click on a row gives its list Up and Down; typing in a field, or
+    /// going to another page, takes them back.
+    pub fn follow_keys(&mut self, msg: &Msg) {
+        let list = match msg {
+            Msg::Select(_) => List::Panels,
+            Msg::SelectCommand(_) => List::PanelCommands,
+            Msg::Own(own::Msg::Select(_)) => List::MyCommands,
+            Msg::SelectKey(_) => List::Shortcuts,
+            Msg::Title(_)
+            | Msg::Draft(_)
+            | Msg::Own(
+                own::Msg::Filter(_)
+                | own::Msg::Name(_)
+                | own::Msg::Label(_)
+                | own::Msg::Tooltip(_)
+                | own::Msg::Sequence(_)
+                | own::Msg::Show(_),
+            )
+            | Msg::EditCommand(_)
+            | Msg::Shortcuts
+            | Msg::Aliases => return self.keys_off(),
+            _ => return,
+        };
+        self.keys_off();
+        self.keys_mut(list).active = true;
+    }
 }
 
 /// What a delete popup asks about.
@@ -75,6 +156,8 @@ pub enum Msg {
     /// A suggestion row was clicked: its command goes through `AddCommand`.
     PickSuggestion(String),
     SelectCommand(usize),
+    /// A list of the window scrolled.
+    ListScrolled(List, ListView),
     /// Remove the picked command.
     RemoveCommand,
     /// Move the picked command up (`true`) or down.
@@ -227,6 +310,10 @@ const SUGGESTION_ROWS: usize = 6;
 pub const DIALOG_WIDTH: f32 = 1100.0;
 pub const DIALOG_HEIGHT: f32 = 760.0;
 
+fn on_list_scroll(list: List) -> impl Fn(iced::widget::scrollable::Viewport) -> Message {
+    move |viewport| msg(Msg::ListScrolled(list, ListView::from_viewport(viewport)))
+}
+
 /// The framed list on the left.
 pub const LIST_ID: &str = "ribbon-customize-list";
 
@@ -272,7 +359,7 @@ pub(super) fn side_list<'a>(
     title: String,
     new: (String, Message),
     search: Option<Element<'a, Message>>,
-    list: Element<'a, Message>,
+    (rows, list): (Element<'a, Message>, List),
     tools: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let mut col = column![
@@ -288,7 +375,7 @@ pub(super) fn side_list<'a>(
     if let Some(s) = search {
         col = col.push(s);
     }
-    col.push(t::list_well_id(list, LIST_ID))
+    col.push(t::list_well_id(rows, list.id(), on_list_scroll(list)))
         .push(row![].extend(tools).spacing(4))
         .into()
 }
@@ -339,7 +426,7 @@ fn panels_page<'a>(
         crate::tr!("ribbon-customize", "panels"),
         (crate::tr!("ribbon-customize", "new"), msg(Msg::NewPanel)),
         None,
-        list.into(),
+        (list.into(), List::Panels),
         vec![
             t::icon_button(
                 t::art::UP,
@@ -449,7 +536,11 @@ fn panels_page<'a>(
             let commands: Element<'a, Message> = if count == 0 {
                 t::empty(crate::tr!("ribbon-customize", "no-commands"))
             } else {
-                t::list_well(rows)
+                t::list_well_id(
+                    rows,
+                    List::PanelCommands.id(),
+                    on_list_scroll(List::PanelCommands),
+                )
             };
             column![
                 t::field(
@@ -609,7 +700,12 @@ pub fn view_window<'a>(
             .into()
         }
         Page::Shortcuts => match keys {
-            Some(keys) => super::shortcuts::page(keys, does, |n| msg(Msg::SelectKey(n))),
+            Some(keys) => super::shortcuts::page(
+                keys,
+                does,
+                |n| msg(Msg::SelectKey(n)),
+                on_list_scroll(List::Shortcuts),
+            ),
             None => t::empty(""),
         },
         Page::Aliases => match aliases {

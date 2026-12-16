@@ -634,34 +634,7 @@ impl OpenCADStudio {
                             &self.plugin_ui.external_plugins,
                             &self.plugin_ui.loaded_plugin_ids,
                             &self.plugins.plugin_load_errors,
-                            crate::ui::window::plugin_manager::MarketView {
-                                registry: &self.plugins.plugin_registry,
-                                registry_loading: self.plugins.plugin_registry_loading,
-                                registry_error: self.plugins.plugin_registry_error.as_deref(),
-                                registry_error_details_open: self
-                                    .plugins.plugin_registry_error_details_open,
-                                input: &self.plugins.plugin_repo_input,
-                                search: &self.plugins.plugin_search_input,
-                                repos: &self.prefs.plugin_repos,
-                                release_tags: &self.plugin_ui.repo_release_tags,
-                                selected_tag: &self.plugin_ui.repo_selected_tag,
-                                selected_repo: self.plugin_ui.selected_plugin_repo.as_deref(),
-                                readmes: &self.plugins.plugin_readmes,
-                                readme_loading: &self.plugins.plugin_readme_loading,
-                                releases_loading: &self.plugins.plugin_releases_loading,
-                                installing: &self.plugins.plugin_installing,
-                                installed_now: &self.plugins.plugin_installed_now,
-                                ai_tools: self
-                                    .plugins.plugin_tools
-                                    .iter()
-                                    .map(|(id, tools)| {
-                                        (id.clone(), tools.iter().map(|t| t.name.clone()).collect())
-                                    })
-                                    .collect(),
-                                status: &self.plugin_ui.marketplace_status,
-                                pending_approvals: &self.pending.pending_plugin_approvals,
-                                lockfile_error: self.plugins.plugin_lockfile_error.as_deref(),
-                            },
+                            self.plugin_market(),
                             &self.theme.active_theme,
                             flow,
                         )

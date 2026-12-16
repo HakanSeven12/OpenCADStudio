@@ -51,6 +51,7 @@ impl OpenCADStudio {
         state.results.clear();
         state.highlighted.clear();
         state.anchor = None;
+        state.list_keys.active = false;
         state.changed.clear();
         state.pending_entities.clear();
         state.pending_blocks.clear();
@@ -66,7 +67,14 @@ impl OpenCADStudio {
                 self.dialogs.find_replace.search = value;
                 self.reset_find_search();
             }
-            FindMsg::Replacement(value) => self.dialogs.find_replace.replacement = value,
+            FindMsg::Replacement(value) => {
+                let state = &mut self.dialogs.find_replace;
+                state.replacement = value;
+                state.list_keys.active = false;
+            }
+            FindMsg::ListScrolled(view) => {
+                self.dialogs.find_replace.list_keys.view = Some(view);
+            }
             FindMsg::Scope(scope) => {
                 self.dialogs.find_replace.scope = scope;
                 self.reset_find_search();
@@ -107,6 +115,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let state = &mut self.dialogs.find_replace;
+                state.list_keys.active = true;
                 if shift {
                     let from = state.anchor.unwrap_or(index);
                     let (a, b) = (from.min(index), from.max(index));

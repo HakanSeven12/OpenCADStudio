@@ -2668,6 +2668,8 @@ pub(crate) struct PluginHost {
     plugin_repo_input: String,
     /// Live filter for installed and available plugin cards.
     plugin_search_input: String,
+    /// Up and Down in the Plugin Manager's catalog.
+    plugin_list_keys: crate::ui::list_keys::ListKeys,
     /// Parsed GitHub README content or the last fetch error, cached per repo.
     plugin_readmes: rustc_hash::FxHashMap<String, Result<iced::widget::markdown::Content, String>>,
     /// README requests in flight, used to render a deterministic loading state.
@@ -3695,6 +3697,7 @@ impl OpenCADStudio {
                 plugin_registry_error_details_open: false,
                 plugin_repo_input: String::new(),
                 plugin_search_input: String::new(),
+                plugin_list_keys: Default::default(),
                 plugin_readmes: rustc_hash::FxHashMap::default(),
                 plugin_readme_loading: rustc_hash::FxHashSet::default(),
                 plugin_releases_loading: rustc_hash::FxHashSet::default(),

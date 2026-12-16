@@ -4,6 +4,7 @@
 //! about locked layers, blocks and external references, show as a card
 //! above the footer and hold the other buttons until they are answered.
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, dialog_button_styled_opt, field_style};
@@ -12,6 +13,11 @@ use iced::widget::{Space, button, column, container, row, scrollable, text, text
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
 pub const FIND_INPUT_ID: &str = "find-replace-search";
+
+/// The id of the result list, to scroll it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("find-replace-results")
+}
 
 /// Where to look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -276,6 +282,8 @@ pub enum FindMsg {
     /// A click on a list row; `Some((ctrl, shift))` stands for held keys
     /// (automation), `None` reads the keyboard.
     Row(usize, Option<(bool, bool)>),
+    /// The result list scrolled.
+    ListScrolled(ListView),
     ZoomToResult,
     SelectHighlighted,
     SelectAll,
@@ -519,7 +527,12 @@ fn results_card<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Mess
             container(
                 column![
                     container(header).padding([0, 6]),
-                    scrollable(rows).height(Length::Fixed(220.0)),
+                    scrollable(rows)
+                        .id(list_id())
+                        .on_scroll(|viewport| {
+                            msg(FindMsg::ListScrolled(ListView::from_viewport(viewport)))
+                        })
+                        .height(Length::Fixed(220.0)),
                 ]
                 .spacing(4),
             )
@@ -717,7 +730,7 @@ pub fn view_window<'a>(
     state: &'a FindReplaceState,
     _sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let busy = state.notice.is_some() || state.run.as_ref().is_some_and(|r| r.prompt.is_some());
+    let busy = state.busy();
     let has_search = !state.search.trim().is_empty() && !busy;
     let search_row = row![
         history_input(
@@ -878,6 +891,8 @@ pub struct FindReplaceState {
     /// or removes one, Shift+click a run from `anchor`.
     pub highlighted: Vec<FindMatchKey>,
     pub anchor: Option<usize>,
+    /// Up and Down in the result list.
+    pub list_keys: ListKeys,
     /// Objects changed since the search started, counted once each.
     pub changed: Vec<(document::Handle, Option<usize>)>,
     /// One undo step for the whole window.
@@ -894,6 +909,14 @@ pub struct FindReplaceState {
     pub pending_unlocked_layers: Vec<String>,
     /// True if any external reference file was rewritten and reloaded.
     pub pending_xref_reload: bool,
+}
+
+impl FindReplaceState {
+    /// A card above the footer waits for an answer: the results take no
+    /// click.
+    pub fn busy(&self) -> bool {
+        self.notice.is_some() || self.run.as_ref().is_some_and(|r| r.prompt.is_some())
+    }
 }
 
 /// One match: where it shows, what kind of text it is and the text.

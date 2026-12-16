@@ -392,6 +392,9 @@ impl OpenCADStudio {
         msg: crate::ui::window::ribbon_customize::Msg,
     ) -> Task<Message> {
         use crate::ui::window::ribbon_customize::Msg as M;
+        if let Some(state) = self.menus.ribbon_customize.as_mut() {
+            state.follow_keys(&msg);
+        }
         // Going to the Panels or My commands page leaves Keyboard shortcuts.
         if matches!(
             msg,
@@ -427,6 +430,12 @@ impl OpenCADStudio {
             }
             M::Aliases => {
                 self.open_cui_aliases();
+                return Task::none();
+            }
+            M::ListScrolled(list, view) => {
+                if let Some(state) = self.menus.ribbon_customize.as_mut() {
+                    state.keys_mut(list).view = Some(view);
+                }
                 return Task::none();
             }
             M::SelectKey(row) => {
@@ -579,6 +588,7 @@ impl OpenCADStudio {
             | M::Shortcuts
             | M::Aliases
             | M::SelectKey(_)
+            | M::ListScrolled(..)
             | M::AskDelete(_)
             | M::KeepIt => return Task::none(),
             // Handled above.

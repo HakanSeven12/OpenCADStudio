@@ -108,17 +108,6 @@ pub struct RevCloudCommand {
     world_per_pixel: f64,
 }
 
-/// A length as the prompts show it: four places, trailing zeros dropped.
-fn length_text(value: f64) -> String {
-    let text = format!("{value:.4}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
-}
-
 impl RevCloudCommand {
     /// `arc_length` is REVCLOUDAPPROXARCLEN, or the view's default when the
     /// drawing holds none.
@@ -157,8 +146,8 @@ impl RevCloudCommand {
         crate::tr!(
             "revcloud-cmd",
             "header",
-            min = length_text(min),
-            max = length_text(max),
+            min = crate::entities::prompt_values::length(min),
+            max = crate::entities::prompt_values::length(max),
             style = style,
             kind = kind
         )

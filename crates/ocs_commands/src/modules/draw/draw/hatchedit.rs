@@ -352,8 +352,8 @@ impl CadCommand for HatcheditCommand {
             HatcheditStep::EditOptions {
                 name, scale, angle, ..
             } => {
-                let scale = format!("{scale:.4}");
-                let angle = format!("{angle:.1}");
+                let scale = crate::entities::prompt_values::decimal(f64::from(*scale));
+                let angle = crate::entities::prompt_values::angle(f64::from(*angle).to_radians());
                 t!(
                     "HATCHEDIT  Pattern:%{name}  Scale:%{scale}  Angle:%{angle}  [Style/Origin/Properties/COlor/LAyer/Transparency/DRaw order/ASsociate/DIsassociate/ANnotative/recreate Boundary/separate Hatches] <Properties>:",
                     name = name,

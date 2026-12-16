@@ -30,3 +30,11 @@ fn lengthen_defaults_follow_the_drawing_units() {
         assert_eq!(in_drawing_units(|| command.prompt()), expected);
     }
 }
+
+#[test]
+fn lengthen_measured_length_follows_lunits() {
+    let mut command = LengthenCommand::new();
+    command.measurement = Some(18.0);
+    let text = in_drawing_units(|| command.prompt());
+    assert!(text.starts_with("Length: 1'-6\"  LENGTHEN  "), "{text}");
+}

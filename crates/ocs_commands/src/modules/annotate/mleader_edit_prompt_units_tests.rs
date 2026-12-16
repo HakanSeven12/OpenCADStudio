@@ -21,3 +21,12 @@ fn mleadercollect_wrap_width_follows_lunits() {
     let text = plain(&in_drawing_units(|| command.prompt()));
     assert!(text.contains("2'-6\""), "{text}");
 }
+
+#[test]
+fn mleaderalign_mode_line_spacing_follows_lunits() {
+    let mut command = MLeaderAlignCommand::new();
+    command.mode = MLeaderAlignMode::Spacing;
+    command.spacing = 18.0;
+    let text = plain(&in_drawing_units(|| command.mode_line()));
+    assert!(text.contains("1'-6\""), "{text}");
+}

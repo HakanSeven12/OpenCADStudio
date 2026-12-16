@@ -19,3 +19,10 @@ fn hatchedit_scale_and_angle_follow_the_drawing_units() {
         "Specify an angle for the pattern <30d>:"
     );
 }
+
+#[test]
+fn hatchedit_readouts_follow_the_drawing_units() {
+    let command = HatcheditCommand::with_handle(Handle::new(7), "ANSI31".into(), 2.5, 30.0, false);
+    let text = in_drawing_units(|| command.prompt());
+    assert!(text.contains("Scale:2.50  Angle:30d  ["), "{text}");
+}

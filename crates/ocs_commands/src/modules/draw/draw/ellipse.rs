@@ -372,8 +372,8 @@ impl CadCommand for EllipseCommand {
             CtrStep::Center => t!("ELLIPSE  Specify center:").into_owned(),
             CtrStep::MajorAxis { .. } => t!("ELLIPSE  Specify major axis endpoint:").into_owned(),
             CtrStep::MinorRatio { major, .. } => crate::tf!(
-                "ELLIPSE  Specify minor axis point or type half-length  [major r={:.3}]:",
-                major.length()
+                "ELLIPSE  Specify minor axis point or type half-length  [major r={}]:",
+                crate::entities::prompt_values::length(major.length())
             )
             .into_owned(),
         }
@@ -546,8 +546,8 @@ impl CadCommand for EllipseAxisCommand {
                 t!("ELLIPSE (Axis)  Specify second endpoint of major axis:").into_owned()
             }
             AxisStep::MinorRatio { major, .. } => crate::tf!(
-                "ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r={:.3}]:",
-                major.length()
+                "ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r={}]:",
+                crate::entities::prompt_values::length(major.length())
             )
             .into_owned(),
         }
@@ -704,7 +704,7 @@ impl CadCommand for EllipseArcCommand {
                 t!("ELLIPSE ARC  Specify major axis endpoint:").into_owned()
             }
             ArcStep::MinorRatio { major, .. } => {
-                let r = format!("{:.3}", major.length());
+                let r = crate::entities::prompt_values::length(major.length());
                 t!(
                     "ELLIPSE ARC  Specify minor axis point or type half-length  [major r=%{r}]:",
                     r = r

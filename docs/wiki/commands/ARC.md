@@ -32,6 +32,7 @@ Press Enter at the first prompt to continue an arc tangent from the end of the l
 
 ## Notes
 - Arcs run counterclockwise. Hold Ctrl to flip the direction while you pick.
+- The center and the radius in the prompt brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).
 - In the three-point method you can pick a point with the Tangent object snap to make the arc tangent to that object.
 - The Arc drop-down on the ribbon starts the other arc methods directly: 3-Point, Start Center End, Start Center Angle, Start Center Length, Start End Angle, Start End Direction, Start End Radius, Center Start End, Center Start Angle, Center Start Length, and Continue.
 - The arc is drawn in the current working plane (UCS).

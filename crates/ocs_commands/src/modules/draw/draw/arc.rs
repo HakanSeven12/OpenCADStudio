@@ -1747,9 +1747,9 @@ impl CadCommand for ArcCSECommand {
             0 => t!("ARC  Specify center:").into_owned(),
             1 => t!("ARC  Specify start point:").into_owned(),
             _ => {
-                let cx = format!("{:.2}", self.c.x);
-                let cy = format!("{:.2}", self.c.y);
-                let r = format!("{:.3}", self.r);
+                let cx = crate::entities::prompt_values::length(self.c.x);
+                let cy = crate::entities::prompt_values::length(self.c.y);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!(
                     "ARC  Specify end point  [c=(%{cx},%{cy}) r=%{r}]:",
                     cx = cx,
@@ -2729,7 +2729,7 @@ impl CadCommand for ArcSCECommand {
             0 => t!("ARC SCE  Specify start point:").into_owned(),
             1 => t!("ARC SCE  Specify center:").into_owned(),
             _ => {
-                let r = format!("{:.3}", self.r);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!("ARC SCE  Specify end point  [r=%{r}]:", r = r).into_owned()
             }
         }
@@ -2997,7 +2997,7 @@ impl CadCommand for ArcSCLCommand {
             0 => t!("ARC SCL  Specify start point:").into_owned(),
             1 => t!("ARC SCL  Specify center:").into_owned(),
             _ => {
-                let r = format!("{:.3}", self.r);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!(
                     "ARC SCL  Click chord end or type chord length  [r=%{r}]:",
                     r = r
@@ -3693,7 +3693,7 @@ impl CadCommand for ArcCSLCommand {
             0 => t!("ARC CSL  Specify center:").into_owned(),
             1 => t!("ARC CSL  Specify start point:").into_owned(),
             _ => {
-                let r = format!("{:.3}", self.r);
+                let r = crate::entities::prompt_values::length(self.r);
                 t!(
                     "ARC CSL  Click chord end or type chord length  [r=%{r}]:",
                     r = r

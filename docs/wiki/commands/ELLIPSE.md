@@ -22,3 +22,4 @@ The ellipse is created and the command ends.
 - The ellipse lies in the current working plane (UCS).
 - When `PELLIPSE` is 1, the command creates a polyline made of arcs that follows the ellipse instead of a true ellipse.
 - The ribbon drop-down offers **Center, Axes**, **Axis, End** and **Ellipse Arc**.
+- The major radius in the prompt brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

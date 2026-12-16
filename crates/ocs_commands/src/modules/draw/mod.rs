@@ -16,6 +16,8 @@ pub mod select;
 pub mod units;
 
 #[cfg(test)]
+mod length_readout_tests;
+#[cfg(test)]
 mod prompt_units_tests;
 
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};

@@ -20,3 +20,4 @@ ribbon: Draw tab › Layers panel
 ## Notes
 - Objects on locked layers are not copied.
 - Copying and moving count as one step for undo.
+- The default displacement in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

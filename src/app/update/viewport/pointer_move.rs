@@ -1870,7 +1870,29 @@ impl OpenCADStudio {
                         );
                     }
                 }
-                snap
+                // An Apparent Intersection, PER or TAN marker, and the hovered
+                // object's offer (#1914), come only from the settled pass: keep
+                // them while they still hold instead of blinking off on every
+                // moved pixel. The cached hit is in canvas pixels; this pass
+                // works in pane pixels.
+                let previous = self.tabs[i].snap_result.map(|mut hit| {
+                    hit.screen.x -= tile_b.x;
+                    hit.screen.y -= tile_b.y;
+                    hit
+                });
+                let radius = self.snapper.osnap_radius_px;
+                crate::snap::keep_settled_only(snap, previous, p, radius, |hit| {
+                    crate::snap::hovers_source(
+                        hit,
+                        &snap_candidates,
+                        cursor_world,
+                        p,
+                        view_rot,
+                        eye,
+                        bounds,
+                        radius,
+                    )
+                })
             } else if live_preview_enabled {
                 // Keep the last sample's marker until the next sample decides.
                 // The object under the cursor offers its nearest point from

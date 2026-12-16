@@ -15,6 +15,7 @@ use crate::display::wire_model::{SnapHint, TangentGeom, WireModel};
 use crate::snap::wire_source::WireSource;
 
 pub mod deferred;
+mod requested;
 pub mod wire_source;
 pub use deferred::{
     DeferredCurve, DeferredMode, DeferredPick, LineEnd as DeferredLineEnd,
@@ -2419,6 +2420,22 @@ impl Snapper {
         previous: Option<SnapResult>,
         intersection_only: bool,
     ) -> Option<SnapResult> {
+        // A Perpendicular asked for by name (`PER` typed or picked from the
+        // snap menu) answers for the object under the cursor; see
+        // `requested`. Every other case evaluates exactly as before.
+        if !intersection_only {
+            if let Some(hit) = self.requested_perpendicular(
+                cursor_world,
+                cursor_screen,
+                wires,
+                view_rot,
+                eye,
+                bounds,
+                previous,
+            ) {
+                return Some(hit);
+            }
+        }
         // Object-snap selection is priority-then-distance, NOT nearest-wins.
         // "Continuous" snaps (Nearest, Perpendicular, …) sit on the geometry
         // and are therefore almost always closer to the cursor than a discrete

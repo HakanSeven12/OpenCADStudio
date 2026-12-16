@@ -27,12 +27,12 @@ fn grid() -> Surface {
             faces.push([a, a + 5, a + 4]);
         }
     }
-    let breakline = Line { name: "TOE".into(), layer: "DESIGN".into(), points: vec![[E, N, 100.0], [E + 30.0, N, 100.3]], closed: false };
+    let breakline = Line { name: "TOE".into(), layer: "DESIGN".into(), points: vec![[E, N, 100.0], [E + 30.0, N, 100.3]], ..Line::default() };
     Surface { name: "FSL".into(), layer: "SURFACES".into(), points, faces, breaklines: vec![breakline] }
 }
 
 fn line(name: &str, layer: &str, points: &[[f64; 2]]) -> Line {
-    Line { name: name.into(), layer: layer.into(), points: points.iter().map(|p| [E + p[0], N + p[1], 50.0 + p[0] / 10.0]).collect(), closed: false }
+    Line { name: name.into(), layer: layer.into(), points: points.iter().map(|p| [E + p[0], N + p[1], 50.0 + p[0] / 10.0]).collect(), ..Line::default() }
 }
 
 fn design() -> Design {
@@ -317,7 +317,7 @@ fn with_string_names_each_line_carries_its_name() {
 #[test]
 fn a_breakline_that_is_also_a_line_is_drawn_once() {
     let mut d = design();
-    d.lines.push(Line { name: "TOE".into(), layer: "DESIGN".into(), points: d.surfaces[0].breaklines[0].points.clone(), closed: false });
+    d.lines.push(Line { name: "TOE".into(), layer: "DESIGN".into(), points: d.surfaces[0].breaklines[0].points.clone(), ..Line::default() });
     let text = dxf_of(&d, &dxf::Options::default());
     assert_eq!(entities(&text).iter().filter(|x| x.0 == "POLYLINE").count(), 3);
 }
@@ -478,4 +478,13 @@ fn the_12da_holds_surface_and_lines_together() {
         let head = lines.find("\nmodel ").unwrap();
         format!("{}{}", tin, &lines[head..])
     }, "the same parts as the separate archives");
+}
+
+#[test]
+fn a_lines_own_string_name_is_written_as_it_is_even_when_repeated() {
+    let own = |name: &str, x: f64| Line { own_name: true, ..line(name, "FSL", &[[x, 0.0], [x, 10.0]]) };
+    let design = Design { lines: vec![own("ES10", 0.0), own("ES10", 5.0), line("FSL", "FSL", &[[9.0, 0.0], [9.0, 9.0]]), line("FSL", "FSL", &[[12.0, 0.0], [12.0, 9.0]])], ..Design::default() };
+    let (prepared, _) = prepare(&design);
+    let names: Vec<&str> = prepared.lines.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["ES10", "ES10", "FSL", "FSL_2"]);
 }

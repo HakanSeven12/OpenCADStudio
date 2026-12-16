@@ -121,7 +121,14 @@ mod conform_string;
 mod mc_export;
 mod conform_point;
 mod import_jobxml;
+/// Millimetres in a drawing unit; a unitless drawing is taken as metres.
+pub(in crate::app) fn units_mm(insertion_units: i16) -> f64 {
+    conform_surface::units(insertion_units).0
+}
+
+mod import_12da;
 mod import_points;
+pub(in crate::app) mod string_name;
 mod process_linework;
 pub(super) mod point_tools;
 mod point_table;

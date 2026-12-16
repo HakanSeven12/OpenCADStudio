@@ -2,6 +2,8 @@
 //! settings (LUNITS/LUPREC, AUNITS/AUPREC), not a fixed four decimals.
 
 use super::defaults;
+use super::draw::arc::{ArcCSACommand, ArcSCACommand};
+use super::draw::ellipse::EllipseArcCommand;
 use super::draw::polyline::Sub;
 use super::modify::fillet::{ChamferCommand, FilletCommand};
 use super::modify::offset::OffsetCommand;
@@ -162,5 +164,56 @@ fn pline_chord_direction_default_follows_aunits() {
     assert_eq!(
         under(north, || chord.arc_prompt(tangent)).as_deref(),
         Some("Specify direction of chord for arc (hold Ctrl to switch direction) <90d0'>:")
+    );
+}
+
+/// The typed span is in the drawing's angle unit, so the prompt names no
+/// unit. The start is a direction: it counts from ANGBASE.
+#[test]
+fn arc_span_prompts_name_no_unit_and_show_the_start_in_aunits() {
+    let north = UnitContext {
+        angbase: std::f64::consts::FRAC_PI_2,
+        ..architectural()
+    };
+    let start = DVec3::new(0.0, 5.0, 0.0);
+    let mut center_first = ArcCSACommand::new();
+    center_first.on_point(DVec3::ZERO);
+    center_first.on_point(start);
+    let mut start_first = ArcSCACommand::new();
+    start_first.on_point(start);
+    start_first.on_point(DVec3::ZERO);
+    for (name, command) in [
+        ("ARC CSA", &center_first as &dyn CadCommand),
+        ("ARC SCA", &start_first),
+    ] {
+        for (units, shown) in [(architectural(), "90d0'"), (north, "0d0'")] {
+            assert_eq!(
+                under(units, || command.prompt()),
+                format!("{name}  Click end direction or type arc span  [start={shown}]:")
+            );
+        }
+    }
+}
+
+/// An elliptical arc's angles count from its major axis, not from ANGBASE.
+#[test]
+fn ellipse_arc_prompts_name_no_unit_and_show_the_start_in_aunits() {
+    let gradians = UnitContext {
+        aunits: 2,
+        angbase: std::f64::consts::FRAC_PI_2,
+        ..architectural()
+    };
+    let mut command = EllipseArcCommand::new();
+    command.on_point(DVec3::ZERO);
+    command.on_point(DVec3::new(10.0, 0.0, 0.0));
+    command.on_text_input("5");
+    assert_eq!(
+        under(gradians, || command.prompt()),
+        "ELLIPSE ARC  Specify start angle point or type an angle:"
+    );
+    under(gradians, || command.on_text_input("50"));
+    assert_eq!(
+        under(gradians, || command.prompt()),
+        "ELLIPSE ARC  Specify end angle point or type an angle  [start=50.00g]:"
     );
 }

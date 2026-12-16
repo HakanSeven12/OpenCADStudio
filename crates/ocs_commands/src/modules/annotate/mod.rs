@@ -40,6 +40,9 @@ pub mod textedit;
 pub mod tolerance_cmd;
 pub mod txt2mtxt;
 
+#[cfg(test)]
+mod dim_angle_prompt_tests;
+
 use crate::modules::{CadModule, IconKind, RibbonGroup, RibbonItem, StyleKey};
 
 /// The dimension tools one ribbon dropdown offers — shared by the Annotate

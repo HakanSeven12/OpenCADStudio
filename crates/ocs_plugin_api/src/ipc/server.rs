@@ -522,6 +522,11 @@ pub fn handle_plugin_request(
         SetPluginGripsRef { grips } => {
             PluginResponse::SetPluginGripsResult(host.set_plugin_grips_ref(plugin_id, grips))
         }
+        // API v70: the grip batch with drafting bases, answered like the v11
+        // declaration.
+        SetPluginGripsBased { grips } => {
+            PluginResponse::SetPluginGripsResult(host.set_plugin_grips_based(plugin_id, grips))
+        }
         RefreshPanelTable { panel_id } => PluginResponse::Bool(if plugin_id.is_empty() {
             host.refresh_table(&panel_id)
         } else {

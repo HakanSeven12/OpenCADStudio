@@ -560,13 +560,13 @@ pub(crate) fn apply_link_rows(
     while table.row_count() > rows.len() {
         table.remove_row(table.row_count() - 1);
     }
-    while table.column_count() < columns {
-        let width = table
-            .columns
-            .last()
-            .map(|column| column.width)
-            .unwrap_or(2.0);
-        table.add_column(width);
+    let shown = table.column_count();
+    if shown == 0 {
+        while table.column_count() < columns {
+            table.add_column(2.0);
+        }
+    } else if shown < columns {
+        crate::entities::table::insert_columns_like(table, shown - 1, shown, columns - shown);
     }
     while table.column_count() > columns {
         table.remove_column(table.column_count() - 1);
@@ -840,6 +840,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     // A regen is a field evaluation event (FIELDEVAL bit 16).
     app.tabs[i].scene.update_fields(16, None);
+    app.tabs[i].scene.populate_hatches_from_document();
     app.tabs[i].scene.populate_meshes_from_document();
     // Temporary graphics do not survive it; an open Traverse Editor draws
     // its labels again (measured).
@@ -2757,13 +2758,13 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 }
             }
             TableAction::InsertRow(row) if *row <= table.row_count() => {
-                let height = table
-                    .rows
-                    .get((*row).min(table.row_count().saturating_sub(1)))
-                    .map(|row| row.height)
-                    .unwrap_or(0.5);
-                table.insert_row(*row);
-                table.set_row_height(*row, height);
+                if table.row_count() == 0 {
+                    table.insert_row(*row);
+                    table.set_row_height(*row, 0.5);
+                } else {
+                    let source = (*row).min(table.row_count() - 1);
+                    crate::entities::table::insert_rows_like(table, source, *row, 1);
+                }
                 changed = true;
             }
             TableAction::DeleteRow(row)
@@ -2773,12 +2774,12 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 changed = true;
             }
             TableAction::InsertColumn(column) if *column <= table.column_count() => {
-                let width = table
-                    .columns
-                    .get((*column).min(table.column_count().saturating_sub(1)))
-                    .map(|column| column.width)
-                    .unwrap_or(2.0);
-                table.insert_column(*column, width);
+                if table.column_count() == 0 {
+                    table.insert_column(*column, 2.0);
+                } else {
+                    let source = (*column).min(table.column_count() - 1);
+                    crate::entities::table::insert_columns_like(table, source, *column, 1);
+                }
                 changed = true;
             }
             TableAction::DeleteColumn(column)

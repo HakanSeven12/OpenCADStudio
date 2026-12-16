@@ -370,26 +370,30 @@ impl OpenCADStudio {
 
     /// Ctrl+V over selected cells: one value goes into every selected cell;
     /// a tab- and line-separated block fills from the top-left one.
+    ///
+    /// Cells copied in the program come back as they were copied, as long
+    /// as the clipboard still holds their text.
     pub(in crate::app) fn paste_into_table_cells(&mut self, text: &str) {
         let i = self.active_tab;
         let Some(sel) = self.tabs[i].scene.session.selection_set.table_cells else {
             return;
         };
+        let hash = Self::clipboard_text_hash(text);
+        if self.copied.table_cells.as_ref().is_some_and(|copied| copied.hash == hash) {
+            self.paste_copied_table_cells();
+            return;
+        }
         let handle = sel.table;
         if self.tabs[i].scene.is_layer_locked(handle) {
             return;
         }
-        let rows: Vec<Vec<&str>> = text
-            .trim_end_matches(['\r', '\n'])
-            .lines()
-            .map(|line| line.trim_end_matches('\r').split('\t').collect())
-            .collect();
+        let rows = crate::modules::draw::clipboard::pastespec::text_cells(text);
         let (top, left) = (sel.anchor.0.min(sel.end.0), sel.anchor.1.min(sel.end.1));
         let (bottom, right) = (sel.anchor.0.max(sel.end.0), sel.anchor.1.max(sel.end.1));
         let targets: Vec<(usize, usize, &str)> = match rows.as_slice() {
             [] => return,
             [only] if only.len() == 1 => (top..=bottom)
-                .flat_map(|row| (left..=right).map(move |column| (row, column, only[0])))
+                .flat_map(|row| (left..=right).map(move |column| (row, column, only[0].as_str())))
                 .collect(),
             _ => rows
                 .iter()
@@ -398,7 +402,7 @@ impl OpenCADStudio {
                     values
                         .iter()
                         .enumerate()
-                        .map(move |(c, value)| (top + r, left + c, *value))
+                        .map(move |(c, value)| (top + r, left + c, value.as_str()))
                 })
                 .collect(),
         };

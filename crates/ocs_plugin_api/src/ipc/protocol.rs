@@ -607,6 +607,16 @@ pub enum PluginRequest {
     PlotMediaNames {
         device: String,
     },
+    /// v70 (additive; appended at the tail): the custom-grip batch whose
+    /// grips each name the point the drag's drafting aids measure from
+    /// ([`crate::host::PluginGripBased`]; answered with the existing
+    /// [`PluginResponse::SetPluginGripsResult`]). The v11
+    /// [`PluginRequest::SetPluginGrips`] keeps its exact payload. A peer that
+    /// predates the tag never decodes it, so a plugin that sends it declares
+    /// v70.
+    SetPluginGripsBased {
+        grips: Vec<crate::host::PluginGripBased>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

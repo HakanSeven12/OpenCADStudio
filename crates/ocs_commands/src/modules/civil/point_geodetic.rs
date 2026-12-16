@@ -115,11 +115,13 @@ impl Formats {
         let p = document::classes::civil::ambient_precision(document);
         let d = Formats::default();
         let places = |v: Option<u32>, default: usize| v.map_or(default, |v| v as usize);
+        let feet = matches!(document.header.insertion_units, 2 | 21);
         Formats {
-            unit: if document.header.insertion_units == 2 { "'" } else { d.unit },
-            // ponytail: feet and metres only (an international foot; the
-            // zone taken as metric).
-            unit_metres: if document.header.insertion_units == 2 { 0.3048 } else { 1.0 },
+            unit: if feet { "'" } else { d.unit },
+            // ponytail: feet and metres only; a survey foot drawing too
+            // converts with the international foot, as measured. The zone
+            // is taken as metric.
+            unit_metres: if feet { 0.3048 } else { 1.0 },
             direction: p.direction_format,
             direction_places: places(p.direction, d.direction_places),
             coordinate: places(p.coordinate, d.coordinate),
@@ -185,6 +187,36 @@ pub fn dms(value: f64, places: usize) -> String {
     format!("{sign}{d}° {m:02}' {s:0width$.places$}\"")
 }
 
+/// The central meridian of a transverse Mercator PROJ definition (`utm`
+/// by its zone, `tmerc`/`etmerc` by `lon_0`).
+fn tm_central_meridian(proj4: &str) -> Option<f64> {
+    let value = |key: &str| proj4.split_whitespace().find_map(|p| p.strip_prefix(key));
+    match value("+proj=")? {
+        "utm" => value("+zone=")?.parse::<f64>().ok().map(|z| z * 6.0 - 183.0),
+        "tmerc" | "etmerc" => Some(value("+lon_0=").and_then(|v| v.parse().ok()).unwrap_or(0.0)),
+        _ => None,
+    }
+}
+
+/// Grid convergence (degrees, grid north's direction from true north
+/// negated, as the report gives it) at `lat`, `dlon` degrees from the
+/// central meridian, on an ellipsoid of flattening `f` (Kruger's series).
+fn tm_convergence(lat: f64, dlon: f64, f: f64) -> f64 {
+    let (e, n) = ((f * (2.0 - f)).sqrt(), f / (2.0 - f));
+    let alpha = [n / 2.0 - 2.0 * n * n / 3.0 + 5.0 * n.powi(3) / 16.0, 13.0 * n * n / 48.0 - 3.0 * n.powi(3) / 5.0, 61.0 * n.powi(3) / 240.0];
+    let (tau, w) = (lat.to_radians().tan(), dlon.to_radians());
+    let sigma = (e * (e * tau / (1.0 + tau * tau).sqrt()).atanh()).sinh();
+    let tp = tau * (1.0 + sigma * sigma).sqrt() - sigma * (1.0 + tau * tau).sqrt();
+    let (xi, eta) = (tp.atan2(w.cos()), (w.sin() / (tp * tp + w.cos().powi(2)).sqrt()).asinh());
+    let (mut p, mut q) = (1.0, 0.0);
+    for (k, a) in alpha.iter().enumerate() {
+        let j = 2.0 * (k as f64 + 1.0);
+        p += j * a * (j * xi).cos() * (j * eta).cosh();
+        q += j * a * (j * xi).sin() * (j * eta).sinh();
+    }
+    ((tp * w.tan() / (1.0 + tp * tp).sqrt()).atan() + q.atan2(p)).to_degrees()
+}
+
 impl GeodeticDirectCommand {
     pub fn new(crs: CrsDefinition, transform: Option<LocalGrid>, formats: Formats) -> Self {
         let (a, b) = crs.ellipsoid();
@@ -238,9 +270,22 @@ impl GeodeticDirectCommand {
         let (lat, lon) = self.geographic(at)?;
         // Scale: grid over ellipsoid length of a short east step.
         let grid = |la: f64, lo: f64| self.crs.from_base_geographic(lo, la).unwrap_or((at.x, at.y));
-        let (lat2, lon2, _) = self.geodesic.direct(lat, lon, 0.0, 1.0);
-        let (n_x, n_y) = grid(lat2, lon2);
-        let convergence = -(n_x - at.x).atan2(n_y - at.y).to_degrees();
+        // A transverse Mercator zone's convergence in closed form (the
+        // projection's series is off by 0.001": -3.2553" for -3.2542" at
+        // 4700', 4200' in UTM 35N, which the report rounds the other way);
+        // another projection's from a 1 m step north.
+        let convergence = match tm_central_meridian(self.crs.proj4()) {
+            Some(cm) => {
+                let (a, b) = self.crs.ellipsoid();
+                tm_convergence(lat, lon - cm, (a - b) / a)
+            }
+            None => {
+                let (x, y) = grid(lat, lon);
+                let (lat2, lon2, _) = self.geodesic.direct(lat, lon, 0.0, 1.0);
+                let (n_x, n_y) = grid(lat2, lon2);
+                -(n_x - x).atan2(n_y - y).to_degrees()
+            }
+        };
         let scale = self.point_scale(at).unwrap_or(1.0);
         Some((at, lat, lon, scale, convergence))
     }
@@ -257,11 +302,12 @@ impl GeodeticDirectCommand {
         .join("\n")
     }
 
-    /// The local point `distance` along the geodesic leaving `from` at
-    /// `azimuth`.
+    /// The local point `distance` (drawing units, measured: 1 in a foot
+    /// drawing is 0.3048 m) along the geodesic leaving `from` at `azimuth`.
     fn travel(&self, from: DVec3, azimuth: f64, distance: f64) -> Option<DVec3> {
         let (lat, lon) = self.geographic(self.grid(from))?;
-        let (lat2, lon2, _) = self.geodesic.direct(lat, lon, azimuth, distance * self.crs.to_meter());
+        let metres = if self.transform.is_some() { self.crs.to_meter() } else { self.formats.unit_metres };
+        let (lat2, lon2, _) = self.geodesic.direct(lat, lon, azimuth, distance * metres);
         let (x, y) = self.crs.from_base_geographic(lon2, lat2).ok()?;
         Some(self.local(DVec3::new(x, y, 0.0)))
     }

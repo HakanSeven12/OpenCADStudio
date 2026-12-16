@@ -991,7 +991,7 @@ impl super::OpenCADStudio {
         // background it keeps its light grey.
         let bg = self.tabs[i].scene.current_bg();
         let ink = preview_ink(bg);
-        let mut wires: Vec<WireModel> = tessellate::tessellate(
+        let mut wires: Vec<WireModel> = crate::entities::mtext::laid_out_for_editor(|| tessellate::tessellate(
             &self.tabs[i].scene.session.document,
             ed.editing.unwrap_or(Handle::new(1)),
             &entity,
@@ -1008,7 +1008,7 @@ impl super::OpenCADStudio {
             // glyph outline strokes so the text is visible (#308).
             true,
             self.tabs[i].scene.display_settings.display_options,
-        );
+        ));
         // Inline colour 7 (pure white or black) swaps like it does on the
         // drawing; other colours stay as authored.
         for wire in &mut wires {

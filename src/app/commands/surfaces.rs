@@ -861,7 +861,7 @@ impl OpenCADStudio {
 
     /// The layer `name` (made when missing, as the application makes the
     /// object layer); `false` when it cannot be made.
-    fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
+    pub(super) fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
         let doc = &mut self.tabs[i].scene.session.document;
         if doc.layers.get(name).is_some() {
             return true;
@@ -1642,3 +1642,23 @@ impl OpenCADStudio {
         }
     }
 }
+
+fn start_surface_volume(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = &command_text[crate::modules::civil::surface_tools::VOLUME.len()..];
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    if let [x, y, h] = words[..] {
+        if let (Ok(x), Ok(y), Ok(h)) = (x.parse::<f64>(), y.parse::<f64>(), u64::from_str_radix(h, 16)) {
+            let doc = &app.tabs[i].scene.session.document;
+            match crate::modules::civil::surface_tools::bounded_volume_report(doc, [x, y], Handle::new(h)) {
+                Ok(line) => app.command_line.push_output(&line),
+                Err(e) => app.command_line.push_error(&e),
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_tools::VOLUME,
+    start: start_surface_volume,
+});

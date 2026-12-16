@@ -466,6 +466,8 @@ pub struct LayerPanel {
     /// The last click was in the table, so ↑/↓, Ctrl+A, Del, F2 and Esc act
     /// on its rows. A click in the drawing or typing a command ends it.
     pub keys_active: bool,
+    /// Where the table is scrolled, so ↑/↓ can keep the row in view.
+    pub table_view: Option<crate::ui::list_keys::ListView>,
     pub current_layer: String,
     pub linetype_items: Vec<LinetypeItem>,
     /// Row whose color swatch is open. Name-keyed for the same reason (#44).
@@ -538,6 +540,7 @@ impl Default for LayerPanel {
             counts_key: None,
             tree_key: None,
             keys_active: false,
+            table_view: None,
             current_layer: "0".to_string(),
             linetype_items: vec![LinetypeItem {
                 name: "Continuous".into(),
@@ -1592,6 +1595,11 @@ impl LayerPanel {
 
         let table = scrollable(rows_col)
             .id(iced::advanced::widget::Id::new(LAYER_TABLE_SCROLL_ID))
+            .on_scroll(|viewport| {
+                Message::Layer(LayerMsg::TableScrolled(
+                    crate::ui::list_keys::ListView::from_viewport(viewport),
+                ))
+            })
             .width(Length::Fill)
             .height(Length::Fill);
 
@@ -3038,6 +3046,8 @@ mod table_scroll_tests {
 /// The Layer Properties Manager and the layer controls: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum LayerMsg {
+    /// The table was scrolled or resized.
+    TableScrolled(crate::ui::list_keys::ListView),
     /// The end of a read of LAYERSTATE IMPORT's or LAYTRANS's files.
     FileRead(Box<LayerFileRead>),
     /// Start dragging the Layer Manager's Name-column divider.

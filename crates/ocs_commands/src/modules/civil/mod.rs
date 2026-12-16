@@ -566,6 +566,7 @@ impl CadModule for CivilModule {
                                 ("SURFACEDELETEPOINT", "Delete Point", icon!("surfaces/deletepoint")),
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),
                                 ("SURFACERAISE", "Raise/Lower Surface", icon!("surfaces/raise")),
+                                ("SURFACEBOUNDEDVOLUME", "Bounded Volume", icon!("surfaces/boundedvolume")),
                                 ("SURFACESMOOTH", "Smooth Surface", icon!("surfaces/smooth")),
                                 ("SURFACESIMPLIFY", "Simplify Surface", icon!("surfaces/simplify")),
                             ],

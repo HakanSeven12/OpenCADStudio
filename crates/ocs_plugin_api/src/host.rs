@@ -2017,6 +2017,26 @@ pub struct PluginGripDecl {
     pub reference: Option<PluginGripRef>,
 }
 
+/// One grip declaration of the v70 batch (API v70, additive; the payload of
+/// [`HostApi::set_plugin_grips_based`]): today's [`PluginGrip`] untouched,
+/// beside the point the drag's drafting aids measure from.
+///
+/// Ortho, polar tracking and the Shift axis lock measure a grip drag from
+/// the grip's own point. A grip that moves one end of a straight element
+/// names the element's other end here, so ortho keeps the element straight
+/// and polar tracking turns it to the tracked angle, whatever the grip's
+/// starting point. `None` keeps today's behaviour. The axis constraint, the
+/// snaps and every event rule are unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginGripBased {
+    /// The grip as it declares today.
+    pub grip: PluginGrip,
+    /// The absolute world point ortho, polar tracking and the axis lock
+    /// measure the drag from.
+    #[serde(default)]
+    pub drafting_base: Option<[f64; 3]>,
+}
+
 /// A plugin-declared custom grip point (API v11).
 ///
 /// The whole batch passed to
@@ -3426,6 +3446,22 @@ pub trait HostApi {
     /// catalogue.
     fn plot_media_names(&mut self, _device: &str) -> Result<Vec<String>, String> {
         Err("this host does not list plot media".to_owned())
+    }
+
+    /// Declare the calling plugin's custom grips, each with the point the
+    /// drag's drafting aids measure from (API v70, additive). The batch
+    /// follows the v11 law of [`Self::set_plugin_grips`]: it replaces the
+    /// plugin's grips in this drawing, with the same checks and caps.
+    ///
+    /// The v11 batch keeps its exact payload, so an older plugin's bytes
+    /// decode unchanged; this batch is its tail twin. The default refuses
+    /// with a reason, so a host that does not implement it keeps compiling.
+    fn set_plugin_grips_based(
+        &mut self,
+        _plugin_id: &str,
+        _grips: Vec<PluginGripBased>,
+    ) -> Result<(), String> {
+        Err("Grips with a drafting base are not supported by this host".to_owned())
     }
 }
 

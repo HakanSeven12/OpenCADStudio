@@ -191,6 +191,42 @@ fn alt_enter_breaks_the_line_in_the_cell_and_enter_still_moves_down() {
     assert_eq!((cell.row, cell.column), (1, 0), "plain Enter still moves down");
 }
 
+/// A new line opened under a middle aligned text moves the text up; the caret
+/// stands below it, not through it.
+#[test]
+fn the_caret_of_a_new_line_stands_clear_of_the_text_above() {
+    let (mut app, handle) = fixture("PUMP");
+    let i = app.active_tab;
+    if let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
+        let style = table.cell_mut(0, 0).unwrap().style.get_or_insert_with(Default::default);
+        style.alignment = 5;
+        style.property_flags.insert(document::entities::table::CellStylePropertyFlags::ALIGNMENT);
+    }
+    start(&mut app, handle);
+    let ink = |app: &OpenCADStudio| {
+        app.mtext_editor
+            .as_ref()
+            .unwrap()
+            .preview_wires
+            .iter()
+            .flat_map(|wire| wire.points.iter())
+            .filter(|p| p[1].is_finite())
+            .fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])))
+    };
+    let before = ink(&app);
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ALT+ENTER".into())));
+    let after = ink(&app);
+    let editor = app.mtext_editor.as_ref().unwrap();
+    let caret = editor.glyph_boxes.iter().find(|b| b.vis == editor.caret).expect("a caret place");
+    assert!(after.0 > before.0, "the text makes room: {before:?} -> {after:?}");
+    assert!(
+        caret.ymax <= after.0 + 1e-4,
+        "caret {}..{} runs into the text {after:?}",
+        caret.ymin,
+        caret.ymax
+    );
+}
+
 #[test]
 fn tab_enter_and_arrows_move_the_editor_and_highlight() {
     let (mut app, handle) = fixture("first");

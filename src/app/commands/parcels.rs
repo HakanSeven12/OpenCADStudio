@@ -15,7 +15,7 @@ use ocs_geom::geom2d::right_of_way::{right_of_way_lines, RightOfWay, RowCleanup}
 use ocs_geom::geom2d::Vec2;
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, MarkerDesign, StyleDesign, StyleField, HatchField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, MarkerDesign, StyleDesign, StyleField, HatchField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, ParcelTableWindow, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -62,6 +62,8 @@ pub struct ParcelDialogs {
     renaming: Option<Option<(String, usize, i32, i32)>>,
     /// Renumbering, the names go back to the style's template.
     renumber_template: bool,
+    /// Add Parcel Table.
+    pub table: Option<ParcelTableWindow>,
 }
 
 /// What the layout tools' lot lines and parcels take.
@@ -470,6 +472,26 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
+        if let Some(w) = self.dialogs.parcel_dialogs.table.as_mut() {
+            w.error = None;
+            match &message {
+                M::TableLayer(v) => w.layer = v.clone(),
+                M::TableApply(k, b) => {
+                    if let Some(s) = w.label_styles.get_mut(*k) {
+                        s.2 = *b;
+                    }
+                }
+                M::TableSplit(b) => w.split = *b,
+                M::TableRows(v) => w.max_rows = v.clone(),
+                M::TableStack(v) => w.max_stack = v.clone(),
+                M::TableOffset(v) => w.offset = v.clone(),
+                M::TableAcross(b) => w.across = *b,
+                _ => {}
+            }
+        }
+        if matches!(message, M::TableApply(..)) {
+            self.recount_parcel_table();
+        }
         match message {
             M::StyleMenu(StyleList::Marker) => {
                 if let Some(d) = self.parcel_style_design() {
@@ -688,6 +710,15 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
             M::RenumberOk => self.parcel_renumber_ok(),
+            M::TablePick => {
+                use crate::command::CadCommand;
+                let i = self.active_tab;
+                self.active_modal = None;
+                let c = crate::modules::annotate::point_table_cmd::PointTableCommand::parcels(Vec::new());
+                self.command_line.push_info(&c.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(c));
+            }
+            M::TableOk => self.parcel_table_ok(),
             M::PickSite | M::PickStyle => {
                 use crate::command::CadCommand;
                 let i = self.active_tab;
@@ -705,6 +736,7 @@ impl OpenCADStudio {
                     "style" => "A parcel style: its information, the fill distance and name template, the section marker style and how its segments and area fill show in each view direction.",
                     "site" => "The site's name and description, how its members show in 3D, the layers of its construction geometry and the counters its parcels are numbered from.",
                     "renumber" => "The site's parcels take numbers from the starting number, by the increment, in the order a path drawn through them crosses them.",
+                    "table" => "A table of the ticked label styles' parcels and the picked ones: number, area, perimeter and each segment's length and bearing; a long table splits into tables of the maximum rows, tiled across or down.",
                     _ => "Lot lines are drawn at the offset to both sides of the site's alignments through the selected parcels, with their ends cleaned up at the parcel boundaries.",
                 })
                 .as_ref(),

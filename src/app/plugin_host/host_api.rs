@@ -300,6 +300,13 @@ impl HostApi for HostSession<'_> {
     ) -> Result<(), String> {
         self.set_plugin_grips_ref(plugin_id, grips)
     }
+    fn set_plugin_grips_based(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripBased>,
+    ) -> Result<(), String> {
+        self.set_plugin_grips_based(plugin_id, grips)
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],

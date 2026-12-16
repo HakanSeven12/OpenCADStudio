@@ -111,17 +111,33 @@ impl DraftingSettingsState {
     }
 }
 
+impl DraftingSettingsState {
+    /// Show `spacing` in the spacing boxes, in the units of the drawing.
+    pub fn show_spacing(&mut self, spacing: &crate::scene::ViewSpacing) {
+        let [snap_x, snap_y] = spacing.snap;
+        self.snap_x_input = format_snap_spacing(snap_x);
+        self.snap_y_input = format_snap_spacing(snap_y);
+        // The dialog has no stored "equal" flag, so infer it: equal when
+        // X and Y match. This keeps the checkbox checked for the common
+        // case (including fresh defaults of 10/10).
+        self.snap_equal = (snap_x - snap_y).abs() < 1e-6;
+        self.grid_x_input = format_snap_spacing(spacing.grid[0]);
+        self.grid_y_input = format_snap_spacing(spacing.grid[1]);
+        self.grid_major_input = spacing.major_every.to_string();
+    }
+}
+
 /// Format a snap or grid spacing for the dialog's text inputs, in the
 /// drawing's units (LUNITS, LUPREC): `1'-6"` in an architectural drawing.
-pub fn format_snap_spacing(v: f32) -> String {
-    crate::entities::common::format_length(f64::from(v))
+pub fn format_snap_spacing(v: f64) -> String {
+    crate::entities::common::format_length(v)
 }
 
 /// Parse a snap or grid spacing input, as any length the command line reads
 /// (`10`, `2.5`, `1/2"`, `1'-6"`, `2m+45cm`). Spacings must be positive and
 /// finite.
-pub fn parse_snap_spacing(s: &str) -> Option<f32> {
-    let v = crate::entities::common::parse_typed_length(s)? as f32;
+pub fn parse_snap_spacing(s: &str) -> Option<f64> {
+    let v = crate::entities::common::parse_typed_length(s)?;
     if v.is_finite() && v > 0.0 && v <= 1e9 {
         Some(v)
     } else {
@@ -132,7 +148,7 @@ pub fn parse_snap_spacing(s: &str) -> Option<f32> {
 /// The spacing that an input gives on OK or Apply: `current` while the input
 /// still shows the text it opened with, so an untouched field does not round
 /// the spacing to LUPREC.
-pub fn applied_spacing(input: &str, current: f32) -> Option<f32> {
+pub fn applied_spacing(input: &str, current: f64) -> Option<f64> {
     if input == format_snap_spacing(current) {
         Some(current)
     } else {

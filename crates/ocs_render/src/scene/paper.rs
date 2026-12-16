@@ -92,7 +92,11 @@ impl Scene {
         grid_on(sheet) || content.iter().copied().any(grid_on)
     }
 
-    pub fn grid_views(&self, vw: f32, vh: f32) -> Vec<(iced::Rectangle, Camera, Handle)> {
+    pub fn grid_views(
+        &self,
+        vw: f32,
+        vh: f32,
+    ) -> Vec<(iced::Rectangle, Camera, Handle, ViewSpacing)> {
         // `active_viewports` resolves a camera for every viewport, and
         // `camera_for_viewport` reaches `model_space_extents`, which outside the
         // Model layout tessellates the whole drawing. Filtering on `grid_on`
@@ -104,7 +108,7 @@ impl Scene {
         self.active_viewports(vw, vh, document::entities::ViewportRenderMode::Wireframe2D)
             .into_iter()
             .filter(|inst| inst.grid_on)
-            .map(|inst| (inst.screen_rect, inst.camera, inst.handle))
+            .map(|inst| (inst.screen_rect, inst.camera, inst.handle, inst.spacing))
             .collect()
     }
     /// The viewports to render this frame, one entry per scissor pass.
@@ -160,6 +164,7 @@ impl Scene {
                         },
                         active: i == active,
                         grid_on: tile.grid_on,
+                        spacing: tile.spacing,
                         paper_sheet: false,
                         sheet_over: false,
                     }
@@ -178,9 +183,12 @@ impl Scene {
         sheet_cam.pitch = std::f32::consts::FRAC_PI_2;
         sheet_cam.rotation = view::camera::yaw_pitch_to_quat(0.0, std::f32::consts::FRAC_PI_2, 0.0);
         sheet_cam.projection = view::camera::Projection::Orthographic;
-        let sheet_grid_on = match self.session.document.get_entity(sheet_handle) {
-            Some(EntityType::Viewport(vp)) => vp.status.grid_on,
-            _ => false,
+        let metric = self.drawing_is_metric();
+        let (sheet_grid_on, sheet_spacing) = match self.session.document.get_entity(sheet_handle) {
+            Some(EntityType::Viewport(vp)) => {
+                (vp.status.grid_on, ViewSpacing::of_viewport(vp, metric))
+            }
+            _ => (false, ViewSpacing::of_units(metric)),
         };
         out.push(ViewportInstance {
             handle: Handle::NULL,
@@ -195,6 +203,7 @@ impl Scene {
             render_mode: document::entities::ViewportRenderMode::Wireframe2D,
             active: false,
             grid_on: sheet_grid_on,
+            spacing: sheet_spacing,
             paper_sheet: true,
             sheet_over: false,
         });
@@ -230,6 +239,7 @@ impl Scene {
                 },
                 active: self.session.active_viewport == Some(h),
                 grid_on: vp.status.grid_on,
+                spacing: ViewSpacing::of_viewport(vp, metric),
                 paper_sheet: false,
                 sheet_over: false,
             });

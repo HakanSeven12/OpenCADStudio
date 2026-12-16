@@ -1341,6 +1341,7 @@ pub use pipeline::viewcube::{
 };
 pub use view::camera::Camera;
 pub use view::camera::Projection;
+pub use view_spacing::ViewSpacing;
 
 use crate::entities::transform::EntityTransform;
 use document::entities::{Block, BlockEnd, Insert as DxfInsert};
@@ -2949,6 +2950,8 @@ pub struct ViewportInstance {
     /// grid overlay enumerates the exact same sub-views (tile or floating
     /// viewport) the renderer does, instead of a parallel copy.
     pub grid_on: bool,
+    /// This view's own snap and grid spacing, so each view draws its grid.
+    pub spacing: ViewSpacing,
     /// `true` for the full-canvas paper "sheet" viewport — the layout's own
     /// view (paper-space entities, top-locked), the paper equivalent of the
     /// Model view. Floating content viewports overlay it.
@@ -2975,6 +2978,8 @@ pub struct ModelTile {
     /// grid/snap toggles. (#121)
     pub grid_on: bool,
     pub snap_on: bool,
+    /// Snap and grid spacing for this viewport alone, in the same VPort entry.
+    pub spacing: ViewSpacing,
 }
 
 #[derive(Clone)]
@@ -4266,6 +4271,7 @@ impl ViewState {
                 render_mode: document::entities::ViewportRenderMode::Wireframe2D,
                 grid_on: false,
                 snap_on: false,
+                spacing: ViewSpacing::default(),
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.
@@ -6371,6 +6377,7 @@ impl Scene {
 }
 
 mod scale_list;
+mod view_spacing;
 
 impl Scene {
     /// True when a top-level entity must be omitted for a session-only object

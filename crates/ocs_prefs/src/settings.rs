@@ -819,21 +819,6 @@ pub struct UserSettings {
     pub command_line_font: String,
     /// Command line text size in pixels (8–24).
     pub command_line_font_size: u16,
-    /// SNAPUNIT X/Y spacing used by grid snap. 10 matches the Drafting
-    /// Settings dialog defaults; older configs without these keys fall
-    /// back via `default_snap_spacing`.
-    #[serde(default = "default_snap_spacing")]
-    pub snap_spacing_x: f32,
-    #[serde(default = "default_snap_spacing")]
-    pub snap_spacing_y: f32,
-    /// GRIDUNIT X/Y display spacing (grid resizing). Falls back to 10.
-    #[serde(default = "default_snap_spacing")]
-    pub grid_spacing_x: f32,
-    #[serde(default = "default_snap_spacing")]
-    pub grid_spacing_y: f32,
-    /// GRIDMAJOR: every Nth grid line is a brighter major line.
-    #[serde(default = "default_grid_major")]
-    pub grid_major_every: u32,
     /// Adaptive grid scaling (default on).
     #[serde(default = "default_true")]
     pub grid_adaptive: bool,
@@ -986,31 +971,8 @@ fn default_commandline_fade_ms() -> i32 {
     3000
 }
 
-/// Default SNAPUNIT spacing shown in the Drafting Settings dialog.
-fn default_snap_spacing() -> f32 {
-    10.0
-}
-
-fn default_grid_major() -> u32 {
-    5
-}
-
 fn default_true() -> bool {
     true
-}
-
-/// Clamp a major-line interval to the range the dialog accepts.
-pub fn sanitize_grid_major(v: u32) -> u32 {
-    v.clamp(2, 100)
-}
-
-/// Clamp a snap spacing to the positive range the dialog accepts.
-pub fn sanitize_snap_spacing(v: f32) -> f32 {
-    if v.is_finite() && v > 0.0 && v <= 1e9 {
-        v
-    } else {
-        10.0
-    }
 }
 
 fn deserialize_commandline_fade_ms<'de, D>(de: D) -> Result<i32, D::Error>
@@ -1291,11 +1253,6 @@ impl Default for UserSettings {
             command_line_opacity: 80,
             command_line_font: String::new(),
             command_line_font_size: 11,
-            snap_spacing_x: 10.0,
-            snap_spacing_y: 10.0,
-            grid_spacing_x: 10.0,
-            grid_spacing_y: 10.0,
-            grid_major_every: 5,
             grid_adaptive: true,
             grid_beyond_limits: true,
             grid_axes: true,
@@ -1587,6 +1544,16 @@ mod tests {
         let minimal: UserSettings = serde_json::from_str(r#"{"pick_add": true}"#).unwrap();
         assert_eq!(minimal.quad_width, 6);
         assert_eq!(minimal.quad_hover_delay_ms, 300);
+    }
+
+    /// The spacings were app settings before each drawing kept its own.
+    #[test]
+    fn a_settings_file_with_the_old_grid_spacing_loads() {
+        let old = r#"{"snap_spacing_x": 2.5, "grid_spacing_y": 5.0, "grid_major_every": 4, "grid_axes": false}"#;
+        let settings: UserSettings = serde_json::from_str(old).unwrap();
+        assert!(!settings.grid_axes, "the other values are read");
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("grid_spacing"), "{saved}");
     }
 
     #[test]

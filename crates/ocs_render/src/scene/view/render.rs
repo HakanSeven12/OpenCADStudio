@@ -6194,6 +6194,7 @@ impl Scene {
                 render_mode: model_render_mode,
                 active: true,
                 grid_on: false,
+                spacing: crate::scene::ViewSpacing::default(),
                 paper_sheet: false,
                 sheet_over: false,
             }]
@@ -6459,6 +6460,7 @@ impl Scene {
             },
             active: is_active,
             grid_on: tile.grid_on,
+            spacing: tile.spacing,
             paper_sheet: false,
             sheet_over: false,
         };

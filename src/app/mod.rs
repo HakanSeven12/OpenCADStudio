@@ -247,6 +247,8 @@ mod update;
 mod table_content_tests;
 mod view;
 #[cfg(test)]
+mod view_spacing_tests;
+#[cfg(test)]
 mod viewport_dimension_tests;
 mod visibility;
 
@@ -1613,6 +1615,9 @@ pub(crate) struct DraftingSettingsUi {
     rect_suppressed_ortho: bool,
     /// Orthogonal drawing constraint (F8): constrains picks to 0°/90°/180°/270°.
     ortho_mode: bool,
+    /// The active view's snap and grid spacing. The drawing keeps it, for each
+    /// viewport: change it with `set_view_spacing`.
+    spacing: crate::scene::ViewSpacing,
     /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
     /// command ends.
     dynamic_ucs_restore: Option<(u64, Option<document::tables::Ucs>)>,
@@ -3239,6 +3244,7 @@ impl OpenCADStudio {
                 drafting_settings_close_confirm: false,
                 rect_suppressed_ortho: false,
                 ortho_mode: false,
+                spacing: crate::scene::ViewSpacing::default(),
                 dynamic_ucs_restore: None,
             },
             status_ui: StatusUi {

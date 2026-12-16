@@ -2412,6 +2412,10 @@ impl Scene {
             .then(|| self.dimension_text_drag_origin(handle))
             .flatten();
         self.give_automatic_dimension_text_its_point(handle, grip_id, &apply);
+        let table_before = match self.session.document.get_entity(handle) {
+            Some(EntityType::Table(table)) => Some(table.clone()),
+            _ => None,
+        };
         if let Some(entity) = self.session.document.get_entity_mut(handle) {
             crate::entities::dispatch::apply_grip(entity, grip_id, apply);
             if let (Some(old_text), EntityType::Dimension(dim)) = (dim_line_follow, entity) {
@@ -2421,6 +2425,23 @@ impl Scene {
                     old_text,
                     glam::DVec3::new(new_text.x, new_text.y, new_text.z),
                 );
+            }
+        }
+        // A table's grips stop at its text.
+        if let Some(before) = table_before {
+            if let Some(EntityType::Table(dragged)) = self.session.document.get_entity(handle) {
+                let mut held = dragged.clone();
+                crate::entities::table::keep_grip_off_text(
+                    &before,
+                    &mut held,
+                    grip_id,
+                    crate::entities::table::prop_cell_range(),
+                    &self.session.document,
+                );
+                if let Some(EntityType::Table(table)) = self.session.document.get_entity_mut(handle)
+                {
+                    *table = held;
+                }
             }
         }
         if let Some((attribute, delta)) = context_move {

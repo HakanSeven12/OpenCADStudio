@@ -136,7 +136,7 @@ pub fn cell_picture(
                 // text height only when that is zero. Raising a small table
                 // margin to half the text height put the editor's text (and
                 // caret) away from where the table draws it.
-                .filter(|m| *m > 1e-6)
+                .filter(|m| *m > 1e-6 && margin_in_scale(*m, height))
                 .unwrap_or_else(|| side_margin(default, height))
         };
         let alignment = cell_content_alignment(

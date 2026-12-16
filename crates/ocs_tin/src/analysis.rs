@@ -80,21 +80,44 @@ impl Tin {
         Ok(self.cut(line)?.into_iter().map(|run| run.into_iter().map(|p| p.position).collect()).collect())
     }
 
-    /// The drawn triangles (indices into [`Tin::triangles`]) by slope
-    /// band: band `k` holds those whose slope (rise over run) lies in
-    /// `breaks[k]..breaks[k + 1]`; slopes outside every band are left out.
-    pub fn slope_bands(&self, breaks: &[f64]) -> Vec<Vec<usize>> {
+    /// The drawn triangles (indices into [`Tin::triangles`]) by band of
+    /// `value`: band `k` holds those whose value lies in
+    /// `breaks[k]..breaks[k + 1]`; a triangle without a value, or with one
+    /// outside every band, is left out.
+    pub fn triangle_bands(&self, breaks: &[f64], value: impl Fn(&[Vector3; 3]) -> Option<f64>) -> Vec<Vec<usize>> {
         let mut bands = vec![Vec::new(); breaks.len().saturating_sub(1)];
         for (k, t) in self.triangles.iter().enumerate() {
             if !self.drawn.get(k).copied().unwrap_or(false) {
                 continue;
             }
-            let s = slope(&t.map(|i| self.vertices[i]));
-            if let Some(b) = breaks.windows(2).position(|w| s >= w[0] && s < w[1]) {
+            let Some(v) = value(&t.map(|i| self.vertices[i])) else { continue };
+            if let Some(b) = breaks.windows(2).position(|w| v >= w[0] && v < w[1]) {
                 bands[b].push(k);
             }
         }
         bands
+    }
+
+    /// [`Tin::triangle_bands`] by slope (rise over run).
+    pub fn slope_bands(&self, breaks: &[f64]) -> Vec<Vec<usize>> {
+        self.triangle_bands(breaks, |t| Some(slope(t)))
+    }
+
+    /// [`Tin::triangle_bands`] by mean elevation.
+    pub fn mean_elevation_bands(&self, breaks: &[f64]) -> Vec<Vec<usize>> {
+        self.triangle_bands(breaks, |t| Some((t[0].z + t[1].z + t[2].z) / 3.0))
+    }
+
+    /// The drawn triangles that are not flat by the compass sector they
+    /// face (the way water runs): `sectors` equal sectors, the first
+    /// centred on north (+y), the next ones clockwise.
+    pub fn aspect_bands(&self, sectors: usize) -> Vec<Vec<usize>> {
+        let width = 360.0 / sectors.max(1) as f64;
+        let breaks: Vec<f64> = (0..=sectors.max(1)).map(|k| k as f64 * width).collect();
+        self.triangle_bands(&breaks, |t| {
+            let (d, _) = descent(t)?;
+            Some((d.x.atan2(d.y).to_degrees() + width / 2.0).rem_euclid(360.0))
+        })
     }
 
     /// One arrow per drawn triangle that is not flat: from its centroid,
@@ -608,6 +631,14 @@ mod tests {
         let arrows = tin.slope_arrows(0.5);
         assert_eq!(arrows.len(), 200);
         assert!(arrows.iter().all(|(a, b)| (b.x - a.x + 0.5).abs() < 1e-9 && (b.y - a.y).abs() < 1e-9 && (a.z - b.z - 0.25).abs() < 1e-9));
+        // A plane falling toward -x faces west; the sectors run north,
+        // east, south, west.
+        for (fall, sector) in [((0.0, 1.0), 0), ((1.0, 0.0), 1), ((0.0, -1.0), 2), ((-1.0, 0.0), 3)] {
+            let plane = grid(10, |x, y| -0.5 * (fall.0 * x + fall.1 * y));
+            let counts: Vec<usize> = plane.aspect_bands(4).iter().map(Vec::len).collect();
+            assert_eq!(counts[sector], 200, "{fall:?} {counts:?}");
+        }
+        assert_eq!(tin.mean_elevation_bands(&[f64::NEG_INFINITY, f64::INFINITY])[0].len(), 200);
         let all: Vec<usize> = (0..200).collect();
         assert_eq!(tin.outline_of(&all).len(), 1);
         let bands = tin.elevation_bands(&[0.0, 2.5, 5.0]);

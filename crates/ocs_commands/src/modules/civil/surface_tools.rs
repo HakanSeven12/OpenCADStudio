@@ -2,7 +2,8 @@
 //! first surface under the point). SURFACESMOOTH and SURFACESIMPLIFY ask
 //! their value and hand the surface back for the application to add the
 //! result as a new surface; SURFACEWATERSHEDS, SURFACECATCHMENT,
-//! SURFACEEXTRACT, SURFACESLOPEBANDS and SURFACESLOPEARROWS draw their
+//! SURFACEEXTRACT, SURFACESLOPEBANDS, SURFACEELEVATIONBANDS,
+//! SURFACEASPECTS and SURFACESLOPEARROWS draw their
 //! result as plain entities. SURFACEDRAPE takes an object and hands it
 //! back for the application to drape on the surfaces.
 
@@ -27,10 +28,12 @@ pub enum Kind {
     Extract,
     SlopeBands,
     SlopeArrows,
+    ElevationBands,
+    Aspects,
     Drape,
 }
 
-const NAMES: [(&str, Kind); 8] = [
+const NAMES: [(&str, Kind); 10] = [
     ("SURFACESMOOTH", Kind::Smooth),
     ("SURFACESIMPLIFY", Kind::Simplify),
     ("SURFACEWATERSHEDS", Kind::Watersheds),
@@ -38,6 +41,8 @@ const NAMES: [(&str, Kind); 8] = [
     ("SURFACEEXTRACT", Kind::Extract),
     ("SURFACESLOPEBANDS", Kind::SlopeBands),
     ("SURFACESLOPEARROWS", Kind::SlopeArrows),
+    ("SURFACEELEVATIONBANDS", Kind::ElevationBands),
+    ("SURFACEASPECTS", Kind::Aspects),
     ("SURFACEDRAPE", Kind::Drape),
 ];
 
@@ -51,7 +56,7 @@ impl Kind {
 
     /// Whether the command asks a value after the surface.
     fn asks_value(self) -> bool {
-        matches!(self, Kind::Smooth | Kind::Simplify | Kind::Extract | Kind::SlopeBands | Kind::SlopeArrows)
+        !matches!(self, Kind::Watersheds | Kind::Catchment | Kind::Drape)
     }
 
     /// The value Enter takes.
@@ -60,6 +65,8 @@ impl Kind {
             Kind::Smooth => "3",
             Kind::Simplify => "0.1",
             Kind::SlopeBands => SLOPE_BREAKS,
+            Kind::ElevationBands => "5",
+            Kind::Aspects => "8",
             _ => "1",
         }
     }
@@ -132,6 +139,8 @@ impl SurfaceToolCommand {
     /// does not take.
     fn draw_with(&self, k: usize, text: &str) -> Option<Vec<EntityType>> {
         let tin = &self.surfaces[k].1;
+        // Each band in its own colour index, from 1 (red) up.
+        let banded = |bands: Vec<Vec<usize>>| bands.iter().enumerate().flat_map(|(b, members)| Self::outlines(tin, members, Some(Color::Index((b % 255 + 1) as u8)))).collect::<Vec<_>>();
         if self.kind == Kind::SlopeBands {
             let mut breaks = vec![0.0];
             for part in text.split(',') {
@@ -139,11 +148,20 @@ impl SurfaceToolCommand {
                 breaks.push(v);
             }
             breaks.push(f64::INFINITY);
-            // Each band in its own colour index, from 1 (red) up.
-            return Some(tin.slope_bands(&breaks).iter().enumerate().flat_map(|(b, members)| Self::outlines(tin, members, Some(Color::Index((b % 255 + 1) as u8)))).collect());
+            return Some(banded(tin.slope_bands(&breaks)));
         }
         let value = text.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
         Some(match self.kind {
+            Kind::ElevationBands | Kind::Aspects if value.fract() != 0.0 || value > 255.0 => return None,
+            Kind::ElevationBands => {
+                let z = tin.drawn_triangles().iter().flat_map(|t| t.map(|p| p.z)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+                let n = value as usize;
+                let mut breaks: Vec<f64> = (0..=n).map(|k| z.0 + (z.1 - z.0) * k as f64 / n as f64).collect();
+                // The top break takes the highest triangle in.
+                breaks[n] = f64::INFINITY;
+                banded(tin.mean_elevation_bands(&breaks))
+            }
+            Kind::Aspects => banded(tin.aspect_bands(value as usize)),
             Kind::Extract => {
                 let mut out: Vec<EntityType> = tin.boundary().into_iter().filter_map(|ring| polyline(ring, true, None)).collect();
                 out.extend(tin.contours(value).into_iter().filter_map(|(_, run)| polyline(run, false, None)));
@@ -178,11 +196,11 @@ impl SurfaceToolCommand {
     }
 }
 
-/// Slope bands keep the colour of their band; everything else takes the
+/// Bands keep the colour of their band; everything else takes the
 /// current style.
 impl CommitPreferences for SurfaceToolCommand {
     fn preserve_commit_appearance(&self) -> bool {
-        self.kind == Kind::SlopeBands
+        matches!(self.kind, Kind::SlopeBands | Kind::ElevationBands | Kind::Aspects)
     }
 }
 
@@ -204,6 +222,8 @@ impl CadCommand for SurfaceToolCommand {
             (Some(_), Kind::Simplify) => crate::tr!("surface-tools", "tolerance"),
             (Some(_), Kind::Extract) => crate::tr!("surface-tools", "interval"),
             (Some(_), Kind::SlopeBands) => crate::tr!("surface-tools", "breaks"),
+            (Some(_), Kind::ElevationBands) => crate::tr!("surface-tools", "band-count"),
+            (Some(_), Kind::Aspects) => crate::tr!("surface-tools", "sector-count"),
             (Some(_), _) => crate::tr!("surface-tools", "arrow-length"),
         }
     }
@@ -261,7 +281,7 @@ impl CadCommand for SurfaceToolCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEDRAPE"]
+    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEELEVATIONBANDS", "SURFACEASPECTS", "SURFACEDRAPE"]
 });
 
 #[cfg(test)]
@@ -323,6 +343,14 @@ mod tests {
         assert!(matches!(c.on_text_input("5,2"), Some(CmdResult::ReportError(_))));
         let e = drawn(c.on_enter());
         assert!(e.iter().all(|e| matches!(e.common().color, Color::Index(1..=6))));
+        for kind in [Kind::ElevationBands, Kind::Aspects] {
+            let mut c = command(kind);
+            c.on_point(DVec3::new(3.0, 3.0, 0.0));
+            assert!(matches!(c.on_text_input("2.5"), Some(CmdResult::ReportError(_))));
+            let e = drawn(c.on_enter());
+            assert!(!e.is_empty() && e.iter().all(|e| matches!(e.common().color, Color::Index(1..=8))));
+            assert!(c.preserve_commit_appearance());
+        }
         let mut c = command(Kind::SlopeArrows);
         c.on_point(DVec3::new(3.0, 3.0, 0.0));
         assert!(drawn(c.on_text_input("0.5").unwrap()).iter().all(|e| matches!(e, EntityType::Line(_))));

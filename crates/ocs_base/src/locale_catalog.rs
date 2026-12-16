@@ -178,6 +178,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Catchment" => Some(("civil-cmd", "catchment-tool")),
         "Extract Contours" => Some(("civil-cmd", "extract-tool")),
         "Slope Bands" => Some(("civil-cmd", "slope-bands-tool")),
+        "Elevation Bands" => Some(("civil-cmd", "elevation-bands-tool")),
+        "Aspects" => Some(("civil-cmd", "aspects-tool")),
         "Slope Arrows" => Some(("civil-cmd", "slope-arrows-tool")),
         "Drape Objects" => Some(("civil-cmd", "drape-tool")),
         "Surface intersection: {} string(s), {} closed, {} long." => Some(("civil-cmd", "surface-intersection-created")),

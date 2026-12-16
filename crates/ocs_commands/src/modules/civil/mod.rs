@@ -557,6 +557,8 @@ impl CadModule for CivilModule {
                                 ("SURFACEWATERSHEDS", "Watersheds", icon!("surfaces/watersheds")),
                                 ("SURFACECATCHMENT", "Catchment", icon!("surfaces/catchment")),
                                 ("SURFACESLOPEBANDS", "Slope Bands", icon!("surfaces/slopebands")),
+                                ("SURFACEELEVATIONBANDS", "Elevation Bands", icon!("surfaces/elevationbands")),
+                                ("SURFACEASPECTS", "Aspects", icon!("surfaces/aspects")),
                                 ("SURFACESLOPEARROWS", "Slope Arrows", icon!("surfaces/slopearrows")),
                                 ("SURFACEEXTRACT", "Extract Contours", icon!("surfaces/extract")),
                                 ("SURFACEDRAPE", "Drape Objects", icon!("surfaces/drape")),

@@ -843,6 +843,11 @@ pub(crate) fn window_event_with_context(
                 keyboard::Key::Character(value) if !value.is_ascii() => {
                     physical().or_else(|| shortcut_key_name(&key, modifiers))
                 }
+                // A keypad digit names its digit whatever the key reports
+                // with Ctrl held (#5046).
+                _ if matches!(&physical_key, keyboard::key::Physical::Code(code) if format!("{code:?}").starts_with("Numpad")) => {
+                    physical().or_else(|| shortcut_key_name(&key, modifiers))
+                }
                 _ => shortcut_key_name(&key, modifiers).or_else(physical),
             }?;
             if shortcut == "ESCAPE"
@@ -935,6 +940,8 @@ fn physical_glyph(physical: &keyboard::key::Physical) -> Option<keyboard::Key> {
     let glyph = name
         .strip_prefix("Digit")
         .or_else(|| name.strip_prefix("Key"))
+        // Ctrl+1 on the numeric keypad is Ctrl+1 too (#5046).
+        .or_else(|| name.strip_prefix("Numpad"))
         .filter(|glyph| glyph.len() == 1)?;
     Some(keyboard::Key::Character(glyph.to_lowercase().as_str().into()))
 }

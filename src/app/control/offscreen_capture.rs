@@ -495,6 +495,7 @@ fn build_offscreen_page(
             text_as_outlines: true,
             non_scaling_stroke: false,
             layer_attributes: false,
+            pdf_layers: true,
         },
     };
     (page, vis_bounds)

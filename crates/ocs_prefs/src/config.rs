@@ -577,6 +577,8 @@ mod tests {
         assert!(!old.plot.non_scaling_stroke);
         assert!(!old.plot.layer_attributes);
         assert!(!old.plot.geopdf);
+        // PDF layers stay on for configs saved before the setting existed.
+        assert!(old.plot.pdf_layers);
 
         fn round_trip(set: impl FnOnce(&mut AppConfig), get: impl FnOnce(&AppConfig) -> bool) {
             let mut original = AppConfig::default();

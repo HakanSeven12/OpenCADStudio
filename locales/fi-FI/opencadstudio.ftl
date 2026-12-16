@@ -6863,6 +6863,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = Paikkatieto-PDF (GeoPDF)
     .layer-attributes = Piirrostasoattribuutit
+    .pdf-layers = Sisällytä tasotiedot
     .open-when-done = Open in viewer when done
     .no-page-setups = (ei sivuasetuksia)
     .none = <ei mitään>

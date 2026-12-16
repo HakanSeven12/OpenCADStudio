@@ -6863,6 +6863,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = 지리공간 PDF(GeoPDF)
     .layer-attributes = 레이어 데이터 속성
+    .pdf-layers = 도면층 정보 포함
     .open-when-done = Open in viewer when done
     .no-page-setups = (페이지 설정 없음)
     .none = <없음>

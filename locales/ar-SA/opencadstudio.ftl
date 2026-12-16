@@ -6880,6 +6880,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = PDF جغرافي مكاني (GeoPDF)
     .layer-attributes = سمات طبقة الرسم
+    .pdf-layers = تضمين معلومات الطبقات
     .open-when-done = Open in viewer when done
     .no-page-setups = (لا توجد إعدادات صفحة)
     .none = <لا شيء>

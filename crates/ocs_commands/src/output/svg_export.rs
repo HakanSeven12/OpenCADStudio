@@ -1615,6 +1615,7 @@ mod tests {
         // Opt-in: every drawn item sits in its drawing-layer group.
         page.options = PlotOptions {
             layer_attributes: true,
+            pdf_layers: true,
             ..Default::default()
         };
         let svg = build_svg(&page, None).expect("builds");
@@ -1646,6 +1647,7 @@ mod tests {
         page.content = content;
         page.options = PlotOptions {
             layer_attributes: true,
+            pdf_layers: true,
             ..Default::default()
         };
         let svg = build_svg(&page, None).expect("builds");
@@ -1681,6 +1683,7 @@ mod tests {
         let mut page = page_with(content, 210.0, 297.0);
         page.options = PlotOptions {
             layer_attributes: true,
+            pdf_layers: true,
             ..Default::default()
         };
         let svg = build_svg(&page, None).expect("builds");
@@ -1728,6 +1731,7 @@ mod tests {
         let mut page = page_with(Default::default(), 210.0, 297.0);
         page.options = PlotOptions {
             layer_attributes: true,
+            pdf_layers: true,
             ..Default::default()
         };
 

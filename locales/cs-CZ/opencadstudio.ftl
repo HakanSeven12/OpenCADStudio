@@ -6867,6 +6867,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = Geoprostorové PDF (GeoPDF)
     .layer-attributes = Atributy kreslicích vrstev
+    .pdf-layers = Zahrnout informace o hladinách
     .open-when-done = Po dokončení otevřít v prohlížeči
     .no-page-setups = (žádná nastavení stránky)
     .none = <žádné>

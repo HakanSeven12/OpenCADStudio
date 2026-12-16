@@ -6865,6 +6865,7 @@ plot =
     .non-scaling-strokes = Masştablanmaydigan ştrixlar
     .geopdf = Geofazoviy PDF (GeoPDF)
     .layer-attributes = Qatlam ma’lumotlari atributlari
+    .pdf-layers = Qatlam ma'lumotlarini qo'shish
     .open-when-done = Tayyor bölganda köruvçida oçiş
     .no-page-setups = (sahifa sozlamalari yöq)
     .none = <yöq>

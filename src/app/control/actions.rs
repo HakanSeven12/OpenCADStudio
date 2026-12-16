@@ -776,6 +776,9 @@ impl OpenCADStudio {
         if let Some(layer_attrs) = req["layer_attributes"].as_bool() {
             request.layer_attributes = layer_attrs;
         }
+        if let Some(pdf_layers) = req["pdf_layers"].as_bool() {
+            request.pdf_layers = pdf_layers;
+        }
         if req.get("upside_down").is_some() {
             request.upside_down = req["upside_down"].as_bool().unwrap_or(false);
         }
@@ -944,6 +947,9 @@ impl OpenCADStudio {
                     }
                     if req["layer_attributes"].is_boolean() {
                         page_dialog.layer_attributes = request.layer_attributes;
+                    }
+                    if req["pdf_layers"].is_boolean() {
+                        page_dialog.pdf_layers = request.pdf_layers;
                     }
                     if req["scale_lineweights"].is_boolean() {
                         page_dialog.scale_lw = request.scale_lw;

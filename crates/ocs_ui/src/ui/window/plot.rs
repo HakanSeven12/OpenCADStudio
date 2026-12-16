@@ -278,6 +278,7 @@ pub enum PlotFlag {
     /// SVG only: tag each drawn item with its drawing layer (`data-layer`),
     /// letting SVG consumers toggle layers dynamically.
     LayerAttributes,
+    PdfLayers,
     /// PDF file only: register an orthographic model-space plot frame in ISO
     /// GeoPDF metadata. Never affects preview or ordinary printing.
     GeoPdf,
@@ -641,6 +642,8 @@ pub struct PlotDialogState {
     #[serde(default)]
     pub text_as_outlines: bool,
     pub layer_attributes: bool,
+    /// PDF-only: each drawing layer becomes a PDF layer; off plots a flat PDF.
+    pub pdf_layers: bool,
     /// PDF-only ISO geospatial metadata for an eligible model plot frame.
     #[serde(default)]
     pub geopdf: bool,
@@ -769,6 +772,7 @@ impl Default for PlotDialogState {
             text_as_outlines: false,
             non_scaling_stroke: false,
             layer_attributes: false,
+            pdf_layers: true,
             geopdf: false,
             paper: paper_catalog::default_paper().canonical.to_string(),
             paper_width_mm: 297.0,
@@ -832,6 +836,7 @@ impl PlotDialogState {
         self.text_as_outlines = o.text_as_outlines;
         self.non_scaling_stroke = o.non_scaling_stroke;
         self.layer_attributes = o.layer_attributes;
+        self.pdf_layers = o.pdf_layers;
         self.geopdf = o.geopdf;
         self.paper = o.paper.clone();
         self.paper_width_mm = o.paper_width_mm;
@@ -2010,6 +2015,17 @@ pub fn view_window(
         } else {
             Space::new().height(0).into()
         };
+    let pdf_layers_option: Element<'_, Message> = if to_file
+        && (!(s.file_svg || s.file_dwf || s.file_image) || cfg!(target_arch = "wasm32"))
+    {
+        check(
+            crate::tr!("plot", "pdf-layers").into(),
+            s.pdf_layers,
+            PlotFlag::PdfLayers,
+        )
+    } else {
+        Space::new().height(0).into()
+    };
     let pdf_geopdf_option: Element<'_, Message> = if to_file
         && (!(s.file_svg || s.file_dwf || s.file_image) || cfg!(target_arch = "wasm32"))
         && !s.paper_space
@@ -2058,6 +2074,7 @@ pub fn view_window(
                         s.merge_lines,
                         PlotFlag::MergeLines
                     ),
+                    pdf_layers_option,
                     pdf_geopdf_option,
                     svg_layer_option,
                     svg_text_option,

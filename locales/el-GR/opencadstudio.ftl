@@ -6864,6 +6864,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = Γεωχωρικό PDF (GeoPDF)
     .layer-attributes = Χαρακτηριστικά σχεδιαστικών στρωμάτων
+    .pdf-layers = Συμπερίληψη πληροφοριών επιπέδων
     .open-when-done = Open in viewer when done
     .no-page-setups = (δεν υπάρχουν διαμορφώσεις σελίδας)
     .none = <καμία>

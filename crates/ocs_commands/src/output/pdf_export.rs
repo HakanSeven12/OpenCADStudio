@@ -1926,7 +1926,9 @@ fn append_pdf_page(
                 ops.push(Op::EndMarkedContent);
                 item_tag_open = false;
             }
+            // A flat PDF (no layer information) has no layer runs at all.
             let layer = match &item {
+                _ if !options.pdf_layers => None,
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
                     crate::output::plot::wire_layer(&wire.wire, entity_layers)
                 }
@@ -4903,6 +4905,26 @@ mod tests {
         assert!(text.contains("FIRST_LAYER"), "{text}");
         assert!(text.contains("SECOND_LAYER"), "{text}");
         assert!(!text.contains("OUTER_INSERT"), "{text}");
+    }
+
+    #[test]
+    fn a_flat_pdf_has_no_optional_content() {
+        let mut wire = WireModel::solid(
+            "126".into(),
+            vec![[10.0, 20.0, 0.0], [30.0, 40.0, 0.0]],
+            WireModel::WHITE,
+            false,
+        );
+        wire.set_effective_layer(Some(std::sync::Arc::from("FIRST_LAYER")));
+        let mut page = test_page(vec![PlotWire {
+            wire,
+            draw_depth: 0.0,
+        }]);
+        page.options.pdf_layers = false;
+        let bytes = render_pdf_bytes(&[page], None).unwrap();
+        let text = pdf_stream_text(&bytes);
+        assert!(!text.contains("FIRST_LAYER"), "{text}");
+        assert!(!String::from_utf8_lossy(&bytes).contains("OCProperties"));
     }
 
     #[test]

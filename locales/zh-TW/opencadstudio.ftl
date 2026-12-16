@@ -6859,6 +6859,7 @@ plot =
     .non-scaling-strokes = 非縮放筆畫
     .geopdf = 地理空間 PDF (GeoPDF)
     .layer-attributes = 圖層資料屬性
+    .pdf-layers = 包含圖層資訊
     .open-when-done = 完成後在檢視器中開啟
     .no-page-setups = （無頁面設定）
     .none = <none>

@@ -6800,6 +6800,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = Jeouzamsal PDF (GeoPDF)
     .layer-attributes = Katman veri öznitelikleri
+    .pdf-layers = Katman bilgilerini dahil et
     .open-when-done = PDF bitince görüntüleyicide aç
     .no-page-setups = (sayfa ayarı yok)
     .none = <yok>

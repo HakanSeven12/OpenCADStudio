@@ -6847,6 +6847,7 @@ plot =
     .non-scaling-strokes = Nem skálázódó vonalak
     .geopdf = Térbeli PDF (GeoPDF)
     .layer-attributes = Rétegadat-attribútumok
+    .pdf-layers = Fóliaadatok belefoglalása
     .open-when-done = Megnyitás megjelenítőben, ha kész
     .no-page-setups = (nincs oldalbeállítás)
     .none = <nincs>

@@ -6866,6 +6866,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = Геопространственный PDF (GeoPDF)
     .layer-attributes = Атрибуты данных слоёв
+    .pdf-layers = Включить сведения о слоях
     .open-when-done = Open in viewer when done
     .no-page-setups = (без настройки страниц)
     .none = <нет>

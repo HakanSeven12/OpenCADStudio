@@ -6848,6 +6848,7 @@ plot =
     .non-scaling-strokes = Non-scaling strokes
     .geopdf = भू-स्थानिक PDF (GeoPDF)
     .layer-attributes = लेयर डेटा विशेषताएँ
+    .pdf-layers = लेयर जानकारी शामिल करें
     .open-when-done = Open in viewer when done
     .no-page-setups = (कोई पृष्ठ सेटअप नहीं)
     .none = <कोई नहीं>

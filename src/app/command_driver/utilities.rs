@@ -335,8 +335,10 @@ impl OpenCADStudio {
         if !had_grip {
             return false;
         }
-        // A typed `<angle` does not outlive the grip it was typed at.
+        // A typed `<angle` does not outlive the grip it was typed at, nor
+        // does a one-shot snap override.
         self.keys.angle_override = None;
+        self.snapper.clear_override();
 
         // An Add-Leader arrow being placed is still provisional.
         if let Some((handle, grip_id)) = self.grip_edit.grip_add_provisional.take() {

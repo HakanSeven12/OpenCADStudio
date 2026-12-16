@@ -592,6 +592,8 @@ impl OpenCADStudio {
         self.flush_rigid_grip_drag();
         // A typed `<angle` holds for this placement only.
         self.keys.angle_override = None;
+        // So does a one-shot snap override (`END`, `MID`, ...).
+        self.snapper.clear_override();
         if self.tabs[i].grip_copy {
             return self.commit_active_grip_edit_as_copy(grip);
         }

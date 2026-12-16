@@ -15,10 +15,10 @@ ribbon: Annotate tab › Dimensions panel
 |---|---|
 | **MText** (`M`) | Asks for formatted dimension text on the command line. Leave it blank to use the measured value. |
 | **Text** (`T`) | Asks for the dimension text. Leave it blank, or type `<>`, to use the measured value. |
-| **Angle** (`A`) | Asks for the angle of the dimension text in degrees. Leave it blank to use the default angle. |
+| **Angle** (`A`) | Asks for the angle of the dimension text, in the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)). Leave it blank to use the default angle. |
 | **Horizontal** (`H`) | Measures the horizontal distance only. |
 | **Vertical** (`V`) | Measures the vertical distance only. |
-| **Rotated** (`R`) | Measures along an angle you type, or that you show with two points. |
+| **Rotated** (`R`) | Measures along an angle you type, in the drawing's angle unit, or that you show with two points. |
 
 ## Notes
 - Without Horizontal, Vertical or Rotated, the cursor position decides whether the dimension is horizontal or vertical.

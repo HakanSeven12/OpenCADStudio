@@ -8,7 +8,7 @@ ribbon: Draw tab › Modify panel (Array drop-down)
 1. Select objects and press Enter, or select them before you start the command.
 2. Specify center point.
 3. Enter item count. Press Enter to keep the value shown in angle brackets.
-4. Enter the total angle in degrees.
+4. Enter the total angle, in the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)).
 
 A preview of the copies follows the cursor and each value you enter. The array is created after the angle.
 

@@ -16,7 +16,7 @@ ribbon: Annotate tab › Dimensions panel
 | **Ydatum** (`Y`) | Always shows the Y value. |
 | **MText** (`M`) | Opens the text editor so you can replace or add to the measured text. |
 | **Text** (`T`) | Asks for the dimension text. Leave it blank, or type `<>`, to use the measured value. |
-| **Angle** (`A`) | Asks for the angle of the dimension text in degrees. |
+| **Angle** (`A`) | Asks for the angle of the dimension text, in the drawing's angle unit ([`AUNITS`](AUNITS-System-Variable)). |
 
 ## Notes
 - Without Xdatum or Ydatum, the leader direction decides: a mostly vertical leader shows the X value, a mostly horizontal one shows the Y value.

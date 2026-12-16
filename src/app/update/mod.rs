@@ -2128,6 +2128,8 @@ mod autosnap_magnet_tests;
 
 #[cfg(test)]
 mod dock_visibility_tests;
+#[cfg(test)]
+mod panel_list_keys_tests;
 
 #[cfg(test)]
 mod free_text_entry_tests;

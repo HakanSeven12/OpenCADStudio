@@ -203,6 +203,8 @@ mod saved_filters;
 pub(crate) use ocs_prefs::settings;
 #[cfg(test)]
 mod config_tests;
+#[cfg(test)]
+mod constraint_units_tests;
 mod shortcuts;
 mod startup;
 pub(crate) mod style_ops;

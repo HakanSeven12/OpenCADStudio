@@ -6,7 +6,7 @@ ribbon: Annotate tab › Text panel
 
 ## Usage
 1. Type `STYLE`, or pick **Text Style...** from the menu, or use the Text panel's dialog launcher on the ribbon.
-2. Pick a style in the list. **Used in drawing** filters the list to styles that are in use.
+2. Pick a style in the list. **Used in drawing** filters the list to styles that are in use. After a click in the list, the Up and Down arrow keys select the style above or below; they stop at the first and the last style. With a change that is not applied, the window asks first, as after a click.
 3. Use the list buttons to make a new style, copy, delete, import styles from another drawing, or set the selected style current.
 4. Edit the selected style:
    - **Font**: font file and **Font style**; **TrueType fonts only** narrows the list; **Use SHX Big Font** with a **Big Font file**.

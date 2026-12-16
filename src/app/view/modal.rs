@@ -1714,16 +1714,7 @@ impl OpenCADStudio {
             super::super::ModalKind::MlStyle => {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
-                let styles: Vec<String> = tab
-                    .scene
-                    .session.document
-                    .objects
-                    .values()
-                    .filter_map(|o| match o {
-                        ObjectType::MLineStyle(s) => Some(s.name.clone()),
-                        _ => None,
-                    })
-                    .collect();
+                let styles = self.mline_style_list();
                 let selected_style = tab.scene.session.document.objects.values().find_map(|o| match o {
                     ObjectType::MLineStyle(s) if s.name == self.style_dialogs.mlstyle_selected => Some(s),
                     _ => None,
@@ -1801,20 +1792,7 @@ impl OpenCADStudio {
             super::super::ModalKind::TableStyle => {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
-                let styles: Vec<String> = tab
-                    .scene
-                    .session.document
-                    .objects
-                    .values()
-                    .filter_map(|o| match o {
-                        ObjectType::TableStyle(s) => Some(s.name.clone()),
-                        _ => None,
-                    })
-                    .filter(|name| {
-                        !self.table_style_manager.tablestyle_in_use_only
-                            || self.style_in_use(crate::app::StyleKind::Table, name)
-                    })
-                    .collect();
+                let styles = self.table_style_list();
                 let selected_style = tab.scene.session.document.objects.values().find_map(|o| match o {
                     ObjectType::TableStyle(s) if s.name == self.table_style_manager.tablestyle_selected => Some(s),
                     _ => None,
@@ -2006,33 +1984,7 @@ impl OpenCADStudio {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
                 let doc = &tab.scene.session.document;
-                let mut styles: Vec<(String, bool)> = doc
-                    .objects
-                    .values()
-                    .filter_map(|o| match o {
-                        ObjectType::MultiLeaderStyle(s) => Some((s.name.clone(), s.is_annotative)),
-                        _ => None,
-                    })
-                    .collect();
-                styles.sort_by_key(|(name, _)| name.to_lowercase());
-                // A set: the lookup below runs once per object of the drawing.
-                let used: std::collections::HashSet<document::Handle> = doc
-                    .entities()
-                    .filter_map(|entity| match entity {
-                        document::EntityType::MultiLeader(leader) => leader.style_handle,
-                        _ => None,
-                    })
-                    .collect();
-                let in_use: Vec<String> = doc
-                    .objects
-                    .iter()
-                    .filter_map(|(handle, o)| match o {
-                        ObjectType::MultiLeaderStyle(s) if used.contains(handle) => {
-                            Some(s.name.clone())
-                        }
-                        _ => None,
-                    })
-                    .collect();
+                let (styles, in_use) = self.mleader_style_list();
                 let style = doc.objects.values().find_map(|o| match o {
                     ObjectType::MultiLeaderStyle(s) if s.name == self.style_dialogs.mleaderstyle_selected => {
                         Some(s)

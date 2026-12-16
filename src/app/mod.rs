@@ -2231,6 +2231,8 @@ pub(crate) struct StyleManager {
     /// when the child closes.
     style_parent_stage: Option<style_ops::StyleStage>,
     style_import: Option<update::style_import::StyleImportDraft>,
+    /// Up and Down in the list of each open manager, the Scale List too.
+    list_keys: rustc_hash::FxHashMap<ModalKind, crate::ui::list_keys::ListKeys>,
 }
 
 
@@ -3507,6 +3509,7 @@ impl OpenCADStudio {
                 style_stage: None,
                 style_parent_stage: None,
                 style_import: None,
+                list_keys: Default::default(),
             }),
             options_dialog: Box::new(OptionsDialog {
                 options_parent: None,

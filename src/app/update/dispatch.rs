@@ -954,6 +954,10 @@ impl OpenCADStudio {
             Message::StyleImport(msg) => self.update_style_imports(msg),
             Message::TextStyleCard(message) => self.on_text_style_card(message),
             Message::StyleRename(msg) => self.update_style_rename(msg),
+            Message::StyleListScrolled(kind, view) => {
+                self.style_manager.list_keys.entry(kind).or_default().view = Some(view);
+                Task::none()
+            }
             // ── TableStyle Dialog ─────────────────────────────────────────────
             Message::TableStyle(msg) => self.update_table_style(msg),
 

@@ -6,7 +6,7 @@ ribbon: Annotate tab › Tables panel
 
 ## Usage
 1. Type `TABLESTYLE`, or use the Table Style button on the ribbon.
-2. Pick a style in the list. **Used in drawing** filters the list to styles that tables use.
+2. Pick a style in the list. **Used in drawing** filters the list to styles that tables use. After a click in the list, the Up and Down arrow keys select the style above or below; they stop at the first and the last style.
 3. Use **New from this**, **Rename** or **Delete** to manage styles.
 4. Edit the selected style on four pages:
    - **General**: **Description**, **Annotative**, the **Starting table** (**Select table…** picks a table in the drawing that new tables start from; **Remove** clears it), **Table direction**, and whether to suppress the title or header row.

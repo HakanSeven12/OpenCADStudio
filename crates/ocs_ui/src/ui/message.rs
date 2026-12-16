@@ -171,6 +171,11 @@ pub enum Message {
     LayerImport(crate::ui::messages::LayerImportMsg),
     /// Renaming a style in a style manager.
     StyleRename(crate::ui::messages::StyleRenameMsg),
+    /// The list of a style manager or of the Scale List scrolled.
+    StyleListScrolled(
+        crate::ui::messages::ModalKind,
+        crate::ui::list_keys::ListView,
+    ),
     /// The Layer States Manager.
     LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
     /// The drawing viewport's pointer events and highlight options.

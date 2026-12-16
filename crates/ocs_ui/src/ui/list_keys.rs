@@ -63,6 +63,42 @@ impl ListView {
     }
 }
 
+/// Up and Down in one list of a dialog or a panel, and where that list is
+/// scrolled.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ListKeys {
+    /// A click in the list turns the keys on; typing in a field turns them
+    /// off, so an arrow there does not move the selection.
+    pub active: bool,
+    /// `None` until the list reports a scroll position; a list that fits
+    /// never does.
+    pub view: Option<ListView>,
+}
+
+impl ListKeys {
+    /// Scrolls the list `id` as little as possible to show row `index` of
+    /// `count`, the row a key reached. No task when the row is in view.
+    pub fn show_row<T: Send + 'static>(
+        &mut self,
+        id: iced::widget::Id,
+        index: usize,
+        count: usize,
+    ) -> iced::Task<T> {
+        let Some(view) = self.view.as_mut() else {
+            return iced::Task::none();
+        };
+        let Some(offset) = view.offset_for_row(index, count) else {
+            return iced::Task::none();
+        };
+        // Known at once, for the next key before the list reports back.
+        view.offset = offset;
+        iced::widget::operation::scroll_to(
+            id,
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +176,27 @@ mod tests {
         };
         assert_eq!(scrolled.offset_for_row(1, 10), Some(23.0));
         assert_eq!(view.offset_for_row(0, 0), None);
+    }
+
+    #[test]
+    fn the_row_a_key_reaches_is_shown_and_the_next_key_knows_the_new_offset() {
+        let id = || iced::widget::Id::new("list");
+        let mut keys = ListKeys::default();
+        let task: iced::Task<()> = keys.show_row(id(), 9, 10);
+        assert_eq!(task.units(), 0, "a list that never scrolled fits");
+
+        // Ten rows 22 tall, 1 apart; the view shows 100.
+        keys.view = Some(ListView {
+            offset: 0.0,
+            height: 100.0,
+            content: 10.0 * 23.0 - 1.0,
+        });
+        let task: iced::Task<()> = keys.show_row(id(), 3, 10);
+        assert_eq!(task.units(), 0, "in view: the list stays");
+        let task: iced::Task<()> = keys.show_row(id(), 4, 10);
+        assert_eq!(task.units(), 1, "below the view: the list scrolls");
+        assert_eq!(keys.view.unwrap().offset, 14.0);
+        let task: iced::Task<()> = keys.show_row(id(), 4, 10);
+        assert_eq!(task.units(), 0, "the first step already counted");
     }
 }

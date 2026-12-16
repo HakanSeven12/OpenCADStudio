@@ -239,20 +239,10 @@ pub fn dialog_focus_id(kind: crate::ui::messages::ModalKind) -> iced::widget::Id
     iced::widget::Id::from(format!("dialog-focus-{kind:?}"))
 }
 
-/// The widget id of a container whose text fields Tab passes over: a field
-/// that cannot be edited (a disabled field) is no place for the focus.
-pub(crate) const TAB_SKIP_ID: &str = "tab-skips";
-
-/// `content` in a container that Tab passes over (see [`dialog_focus_step`]).
-/// Use it for a text field that is disabled: iced still lets such a field
-/// take the focus, but shows no mark on it.
-pub fn skipped_by_tab<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    container(content).id(TAB_SKIP_ID).into()
-}
-
 /// Move the keyboard focus to the next (or previous) text field of dialog
-/// `kind`, in the order of its layout. The step wraps at the ends and passes
-/// over the fields in [`skipped_by_tab`].
+/// `kind`, in the order of its layout. The step wraps at the ends. A disabled
+/// field (no `on_input`) is no stop: the iced fork reports it as focusable only
+/// while a click has given it the focus.
 pub fn dialog_focus_step<T: Send + 'static>(
     kind: crate::ui::messages::ModalKind,
     forward: bool,
@@ -261,8 +251,6 @@ pub fn dialog_focus_step<T: Send + 'static>(
     let step = TabStep {
         forward,
         counting: true,
-        skip_next: false,
-        skip_depth: 0,
         current: 0,
         total: 0,
         focused: None,
@@ -314,19 +302,28 @@ impl iced::advanced::widget::Operation<serde_json::Value> for Inspect {
         bounds: iced::Rectangle,
         state: &mut dyn iced::advanced::widget::operation::TextInput,
     ) {
-        self.items.push(
-            serde_json::json!({"kind":"text_input","text":state.text(),"bounds":bounds_json(bounds)}),
-        );
+        // A disabled field does not report its focus (see `focusable`).
+        self.items.push(serde_json::json!({
+            "kind": "text_input",
+            "text": state.text(),
+            "bounds": bounds_json(bounds),
+            "focused": false,
+        }));
     }
 
     fn focusable(
         &mut self,
         _id: Option<&iced::widget::Id>,
-        _bounds: iced::Rectangle,
+        bounds: iced::Rectangle,
         state: &mut dyn iced::advanced::widget::operation::Focusable,
     ) {
-        // A text field reports its focus right after itself.
-        if let Some(last) = self.items.last_mut().filter(|i| i["kind"] == "text_input") {
+        // A text field that can be edited reports its focus right after
+        // itself, with the same bounds. Other bounds are another widget.
+        if let Some(last) = self
+            .items
+            .last_mut()
+            .filter(|i| i["kind"] == "text_input" && i["bounds"] == bounds_json(bounds))
+        {
             last["focused"] = serde_json::json!(state.is_focused());
         }
     }
@@ -340,33 +337,20 @@ impl iced::advanced::widget::Operation<serde_json::Value> for Inspect {
 
 /// A focus step in two passes: the first counts the fields and finds the
 /// focused one, the second moves the focus. iced's own `focus_next` does not
-/// wrap (after the last field no field has the focus) and does not know
-/// which fields to pass over.
+/// wrap (after the last field no field has the focus).
 #[derive(Clone, Copy)]
 struct TabStep {
     forward: bool,
     /// The first pass (count) or the second (move).
     counting: bool,
-    /// The container just announced is a skip container; its `traverse`
-    /// follows. Containers announce themselves this way, as `scope` uses.
-    skip_next: bool,
-    /// How many skip containers the walk is inside.
-    skip_depth: usize,
     current: usize,
     total: usize,
     focused: Option<usize>,
 }
 
 impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
-    fn container(&mut self, id: Option<&iced::widget::Id>, _bounds: iced::Rectangle) {
-        self.skip_next = id.is_some_and(|id| *id == iced::widget::Id::new(TAB_SKIP_ID));
-    }
-
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
-        let skip = std::mem::take(&mut self.skip_next);
-        self.skip_depth += usize::from(skip);
         operate(self);
-        self.skip_depth -= usize::from(skip);
     }
 
     fn focusable(
@@ -375,12 +359,6 @@ impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
         _bounds: iced::Rectangle,
         state: &mut dyn iced::advanced::widget::operation::Focusable,
     ) {
-        if self.skip_depth > 0 {
-            // A skipped field never keeps the focus (a click can put it
-            // there); the field the step moves to takes it.
-            state.unfocus();
-            return;
-        }
         if self.counting {
             if state.is_focused() {
                 self.focused = Some(self.total);
@@ -406,9 +384,8 @@ impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
     fn finish(&self) -> iced::advanced::widget::operation::Outcome<T> {
         use iced::advanced::widget::operation::Outcome;
         if self.counting {
-            // The first pass leaves the skip state balanced and `current`
-            // at 0. With no field to count, the second pass meets none, so
-            // it never works out a target.
+            // The first pass leaves `current` at 0. With no field to count,
+            // the second pass meets none, so it never works out a target.
             Outcome::Chain(Box::new(TabStep {
                 counting: false,
                 ..*self

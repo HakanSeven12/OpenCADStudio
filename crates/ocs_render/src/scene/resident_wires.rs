@@ -75,6 +75,76 @@ impl Scene {
         self.wire_cache_bytes() + self.interaction_cache_bytes() + self.gathered_text_bytes() + memo_bytes
     }
 
+    /// [`Self::retained_view_bytes`] with each wire geometry counted once.
+    /// Sets that draw the same object alike hold one geometry: the plain
+    /// lines of a reference beside its walked linetypes, in the shared base
+    /// and in every viewport's set (`share_plain_geometry`). It walks every
+    /// retained wire, so it is asked only once the plain sum is over budget.
+    pub fn retained_view_bytes_shared_once(&self) -> usize {
+        let t = &self.tessellation;
+        let mut seen: HashSet<usize> = HashSet::default();
+        let mut charge = |wires: &[WireModel]| -> usize {
+            wires
+                .iter()
+                .map(|wire| {
+                    let geom = wire.geom.estimated_bytes();
+                    let own = wire.estimated_resident_bytes().saturating_sub(geom);
+                    own + if seen.insert(Arc::as_ptr(&wire.geom) as usize) { geom } else { 0 }
+                })
+                .sum()
+        };
+        let mut bytes = 0;
+        for set in t.resident_wire_sets.borrow().values() {
+            bytes += charge(&set.wires)
+                + set.layout.as_ref().map_or(0, |layout| {
+                    layout.order.capacity() * std::mem::size_of::<Handle>()
+                        + (layout.ranges.capacity() + layout.vacant.capacity())
+                            * std::mem::size_of::<(Handle, (u32, u32))>()
+                });
+        }
+        bytes += t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes);
+        let resident = t.resident_tess_memo.borrow();
+        let culled = t.tess_memo.borrow();
+        let parked = t.parked_resident_memo.borrow();
+        for table in [&*resident, &*culled].into_iter().chain(parked.iter().map(|memo| &memo.memo)) {
+            bytes += table.capacity() * std::mem::size_of::<(Handle, MemoRun)>();
+            for run in table.values() {
+                if let MemoRun::Owned(wires) = run {
+                    bytes += charge(wires);
+                }
+            }
+        }
+        bytes + self.interaction_cache_bytes() + self.gathered_text_bytes()
+    }
+
+    /// Give the plain wires of `wires`, a fresh tessellation of `handle`, the
+    /// geometry its last tessellation holds where they come out the same. Only
+    /// an object with walked complex linetypes ([`WireModel::follows_scale`]):
+    /// each viewport's set tessellates it again for its own scale, and its
+    /// plain wires are the same at every scale.
+    pub(super) fn share_plain_geometry(&self, handle: Handle, wires: &mut [WireModel]) {
+        if !wires.iter().any(WireModel::follows_scale) {
+            return;
+        }
+        let mut held = self.tessellation.walk_plain_geoms.borrow_mut();
+        let previous = held.get(&handle);
+        let mut geoms = Vec::new();
+        for (index, wire) in wires.iter_mut().filter(|wire| !wire.follows_scale()).enumerate() {
+            if let Some(old) = previous.and_then(|previous| previous.get(index)?.upgrade()) {
+                if !Arc::ptr_eq(&old, &wire.geom) && old.same_geometry(&wire.geom) {
+                    wire.geom = old;
+                }
+            }
+            geoms.push(Arc::downgrade(&wire.geom));
+        }
+        // A viewport that freezes one of the object's layers draws fewer of
+        // its wires, out of step with the others: it keeps what it made, and
+        // the geometry held stays the one the other sets line up with.
+        if previous.is_none_or(|previous| previous.len() == geoms.len()) {
+            held.insert(handle, geoms);
+        }
+    }
+
     /// Discard disposable view copies without changing geometry and layout
     /// epochs, selection, the active operation, or the document.
     pub fn discard_idle_view_caches(&mut self) {
@@ -82,6 +152,7 @@ impl Scene {
         for (_, set) in std::mem::take(t.resident_wire_sets.get_mut()) {
             reaper::retire_wires(set);
         }
+        t.walk_plain_geoms.get_mut().clear();
         *t.resident_tess_memo.get_mut() = HashMap::default();
         *t.resident_memo_backing.get_mut() = MemoBacking::default();
         t.parked_resident_memo.get_mut().take();
@@ -461,10 +532,20 @@ impl Scene {
         let t_fade = perf.then(iced::time::Instant::now);
         self.apply_refedit_fade(&mut wires, bg);
         wires.iter_mut().for_each(WireModel::compact_resident_geometry);
-        WireModel::pack_resident_points(&mut wires);
         let fade_ms = crate::perf::elapsed_ms(t_fade);
         let t_layout = perf.then(iced::time::Instant::now);
+        // Before packing: a geometry another set already holds is shared as it
+        // is, and packing leaves a shared geometry alone.
         let layout = Self::resident_wire_layout(&wires);
+        if let Some(layout) = &layout {
+            for (&handle, &(start, len)) in &layout.ranges {
+                let run = &mut wires[start as usize..(start + len) as usize];
+                if run.iter().any(WireModel::follows_scale) {
+                    self.share_plain_geometry(handle, run);
+                }
+            }
+        }
+        WireModel::pack_resident_points(&mut wires);
         if perf {
             crate::perf_record!(
                 "[perf] resident-post markers={:.1}ms fade={:.1}ms layout={:.1}ms wires={}",
@@ -1635,6 +1716,7 @@ impl Scene {
             // so both share the same snap-bearing wires.
             self.attach_solid_snaps(h, &mut raw);
             raw.iter_mut().for_each(WireModel::compact_resident_geometry);
+            self.share_plain_geometry(h, &mut raw);
             // A set the memo shares its runs with holds these wires as they
             // are: the memo is bound to it below and needs no copy of its
             // own. Should the patch decline first, a pending entry counts as

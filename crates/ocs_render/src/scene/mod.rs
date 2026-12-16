@@ -3671,6 +3671,13 @@ pub struct Tessellation {
     /// `geometry_epoch` changes; stale entries evicted on insert.
     #[allow(clippy::type_complexity)]
     resident_wire_sets: RefCell<HashMap<u64, ResidentWireSet>>,
+    /// The plain wires' geometry of each object whose walked complex linetypes
+    /// follow the scale ([`WireModel::follows_scale`]), from its last
+    /// tessellation. Every viewport's set tessellates such an object again,
+    /// and the shared base holds it too: the wires that come out the same
+    /// share this geometry instead of a copy per set. Weak, so a geometry no
+    /// set holds any more is not kept for this.
+    walk_plain_geoms: RefCell<HashMap<Handle, Vec<std::sync::Weak<WireGeom>>>>,
     model_view_wires: RefCell<Option<resident_wires::ModelViewWires>>,
     /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
     /// `selection_generation`. Rebuilt only when the selection changes so
@@ -3796,6 +3803,7 @@ impl Tessellation {
             transient_prune_floor: std::cell::Cell::new(0),
             last_atlas_generation: std::cell::Cell::new(crate::scene::text::sdf_atlas::generation()),
             resident_wire_sets: RefCell::new(HashMap::default()),
+            walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
             tess_memo: RefCell::new(HashMap::default()),
             tess_memo_guard: std::cell::Cell::new(0),
@@ -6265,8 +6273,11 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
+            // The plain sum first: counting shared geometry once walks every
+            // retained wire, which only a sheet past the budget pays.
             if self.tessellation.transient_prune_floor.get() == 0
                 && self.retained_view_bytes() > resident_wires::IDLE_CPU_VIEW_BUDGET
+                && self.retained_view_bytes_shared_once() > resident_wires::IDLE_CPU_VIEW_BUDGET
             {
                 self.discard_idle_view_caches();
             }

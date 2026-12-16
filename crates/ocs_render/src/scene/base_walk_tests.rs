@@ -281,3 +281,43 @@ fn the_viewports_share_the_reference_plain_lines_with_the_base() {
     }
     assert!(holders > 1, "the base and the viewports' sets draw the reference");
 }
+
+#[test]
+fn the_shared_plain_lines_count_once_against_the_idle_budget() {
+    let Site {
+        scene,
+        reference,
+        viewports,
+    } = site();
+    let primitive = frame(&scene);
+    let base = arena_bases(&primitive, viewports.len())[0].wires.upgrade().expect("the base is alive");
+    let plain: usize = base
+        .iter()
+        .filter(|wire| {
+            !wire.follows_scale()
+                && layer_of(wire) == "PLAIN"
+                && Scene::handle_from_wire_name(&wire.name) == Some(reference)
+        })
+        .map(|wire| wire.geom.estimated_bytes())
+        .sum();
+    // The sets that draw the reference: the base and the viewports', not the
+    // sheet's own.
+    let holders = scene
+        .tessellation
+        .resident_wire_sets
+        .borrow()
+        .values()
+        .filter(|set| {
+            set.wires
+                .iter()
+                .any(|wire| Scene::handle_from_wire_name(&wire.name) == Some(reference))
+        })
+        .count();
+    let per_set = scene.retained_view_bytes();
+    let once = scene.retained_view_bytes_shared_once();
+    assert!(plain > 0 && holders > 1);
+    assert!(
+        per_set - once >= plain * (holders - 1),
+        "{holders} sets hold the plain lines once: {per_set} per set, {once} once, plain {plain}"
+    );
+}

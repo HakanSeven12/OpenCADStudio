@@ -370,3 +370,7 @@ impl OpenCADStudio {
     }
 
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "clipboard_focus_tests.rs"]
+mod clipboard_focus_tests;

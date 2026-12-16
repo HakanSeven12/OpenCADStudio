@@ -132,3 +132,42 @@ fn a_dialog_of_disabled_fields_gets_no_focus() {
     fields.step(true);
     assert!(fields.focused().is_empty());
 }
+
+/// The `focused` value of each text field that `dialog_inspect` reports.
+fn inspected_focus(inspect: &Inspect) -> Vec<bool> {
+    let Outcome::Some(items) = inspect.finish() else {
+        panic!("the walk gives the items");
+    };
+    items
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|item| item["focused"].as_bool().expect("a `focused` value"))
+        .collect()
+}
+
+#[test]
+fn dialog_inspect_gives_the_focus_of_disabled_fields_too() {
+    let mut fields = Fields::new(&["disabled", "a", "disabled", "b"]);
+    fields.state(3).focus();
+    let mut inspect = Inspect::default();
+    fields.operate(&mut iced::advanced::widget::operation::black_box(
+        &mut inspect,
+    ));
+    assert_eq!(inspected_focus(&inspect), [false, false, false, true]);
+}
+
+#[test]
+fn dialog_inspect_keeps_the_focus_of_the_next_widget_off_a_disabled_field() {
+    let mut fields = Fields::new(&["disabled"]);
+    let mut inspect = Inspect::default();
+    fields.operate(&mut iced::advanced::widget::operation::black_box(
+        &mut inspect,
+    ));
+    // A focused widget that is no text field (a text editor), below the field.
+    let mut editor = text_input::State::<()>::new();
+    editor.focus();
+    let below = iced::Rectangle::new(iced::Point::new(0.0, 100.0), Size::new(300.0, 80.0));
+    inspect.focusable(None, below, &mut editor);
+    assert_eq!(inspected_focus(&inspect), [false]);
+}

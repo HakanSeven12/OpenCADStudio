@@ -17,6 +17,7 @@ ribbon: Manage tab › Customization panel
 | **Panels** list | Your own panels. They show on the My Tools tab of the ribbon. |
 | ↑ / ↓ / × next to the panels | Move the selected panel up or down, or delete it. |
 | **Commands** list | The commands of the selected panel. Use ↑, ↓ and × on a row to reorder or remove it. |
+| Up and Down arrow keys | After a click on a panel, a command or a keyboard shortcut, select the row above or below, among the rows shown. They stop at the first and the last row. Typing in a field gives the keys back. |
 | **Keyboard Shortcuts…** | Opens the keyboard shortcut editor. |
 
 ## Notes

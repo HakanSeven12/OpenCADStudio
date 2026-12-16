@@ -16,6 +16,9 @@
 /// units, its colour as drawn on paper, and the text it draws.
 pub struct Stroke {
     pub runs: Vec<Vec<[f64; 2]>>,
+    /// Curves kept as curves (#5027): each run is cubic Bézier spans,
+    /// `[start, control, control, end, control, control, end, …]`.
+    pub curves: Vec<Vec<[f64; 2]>>,
     pub rgb: [u8; 3],
     pub labels: Vec<Label>,
 }
@@ -44,6 +47,7 @@ pub fn strokes_extent(strokes: &[Stroke]) -> Option<([f64; 2], [f64; 2])> {
     };
     for stroke in strokes {
         stroke.runs.iter().flatten().copied().for_each(&mut grow);
+        stroke.curves.iter().flatten().copied().for_each(&mut grow);
         for label in &stroke.labels {
             let [x, y] = label.origin;
             let (sin, cos) = label.rotation.sin_cos();
@@ -175,7 +179,7 @@ mod windows {
     use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
         CloseEnhMetaFile, CreateEnhMetaFileW, CreateFontW, CreatePen, DeleteEnhMetaFile,
-        DeleteObject, Polyline, SelectObject, SetBkMode, SetMapMode, SetTextAlign, SetTextColor,
+        DeleteObject, PolyBezier, Polyline, SelectObject, SetBkMode, SetMapMode, SetTextAlign, SetTextColor,
         TextOutW, FW_BOLD, FW_NORMAL, HENHMETAFILE, MM_HIMETRIC, PS_SOLID, TA_BASELINE, TA_LEFT,
         TRANSPARENT,
     };
@@ -229,6 +233,10 @@ mod windows {
                 for run in stroke.runs.iter().filter(|run| run.len() > 1) {
                     let points: Vec<POINT> = run.iter().copied().map(to_device).collect();
                     Polyline(dc, points.as_ptr(), points.len() as i32);
+                }
+                for curve in stroke.curves.iter().filter(|c| c.len() >= 4 && c.len() % 3 == 1) {
+                    let points: Vec<POINT> = curve.iter().copied().map(to_device).collect();
+                    PolyBezier(dc, points.as_ptr(), points.len() as u32);
                 }
                 SelectObject(dc, old);
                 DeleteObject(pen);

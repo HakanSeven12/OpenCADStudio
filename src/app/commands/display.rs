@@ -4031,6 +4031,22 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_surface,
 });
 
+fn start_water_drop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::modules::civil::water_drop::WaterDropCommand::new(&app.tabs[i].scene.session.document);
+    if !c.has_surfaces() {
+        app.command_line.push_error(&crate::tr!("water-drop", "no-surfaces"));
+        return Some(Task::none());
+    }
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd == "WATERDROP",
+    start: start_water_drop,
+});
+
 fn start_point_alignment(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_alignment::Kind::of(cmd).unwrap();
@@ -4220,13 +4236,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     match crate::io::crs::document_crs(&app.tabs[i].scene.session.document) {
     Ok(Some(crs)) if !crs.is_geographic() => {
-        use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
+        use crate::modules::civil::point_geodetic::{Formats, GeodeticDirectCommand, LocalGrid};
         // A transformation the drawing settings switch off leaves
         // the drawing coordinates as grid coordinates.
         let document = &app.tabs[i].scene.session.document;
         let applied = document::classes::civil::transformation_applied(document) != Some(false);
         let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
-        let c = GeodeticDirectCommand::new(crs, transform);
+        let c = GeodeticDirectCommand::new(crs, transform, Formats::of(document));
         app.command_line.push_info(&c.prompt());
         app.tabs[i].active_cmd = Some(Box::new(c));
     }

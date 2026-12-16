@@ -2623,23 +2623,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // between boxes; typing locks a box to a fixed value while the
         // rest keep tracking the cursor. The field set is maintained in
         // `tab.dyn_fields` by `sync_dyn_fields`.
-        // A pick step (object selection) has no input box, but still shows
-        // its prompt ("Select first object …") near the cursor as a hint.
-        let dyn_picks_object = tab
-            .active_cmd
-            .as_ref()
-            .map(|c| c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()))
-            .unwrap_or(false);
-        #[cfg(not(target_arch = "wasm32"))]
-        let plugin_grip_active = tab.active_plugin_grip.is_some();
-        #[cfg(target_arch = "wasm32")]
-        let plugin_grip_active = false;
-        let dyn_input_overlay: Option<Element<'_, Message>> = if self.prefs.dyn_input
-            && tab.scene.drawing_feedback_shown()
-            && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
-            && (!tab.dyn_fields.is_empty() || dyn_picks_object)
-            && !self.dyn_pointer_tooltip_hidden(i)
-        {
+        let dyn_input_overlay: Option<Element<'_, Message>> = if self.dyn_boxes_shown() {
             let w = tab.last_cursor_world;
             let base = tab.dyn_anchor.or(self.point_input.last_point);
             // A single distance field on an acquired tracking ray is measured
@@ -2893,13 +2877,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 prompt,
                 tracking_hint,
             ))
-        } else if self.prefs.dyn_input
-            && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
-            && tab.scene.drawing_feedback_shown()
-            && (tab.active_cmd.is_some()
-                || self.pending.pending_setvar.is_some()
-                || !self.command_line.input.is_empty())
-        {
+        } else if self.cursor_prompt_shown() {
             // Dynamic prompts (DYNPROMPT), or the command line hidden
             // (Ctrl+9): a step without value boxes (a keyword, a selection, a
             // name) shows its prompt at the cursor, and what is typed, a
@@ -2928,18 +2906,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .autocomplete_allowed()
                 .then(|| self.command_line.inline_completion())
                 .flatten();
-            // The first matches for what is typed, as the command line lists them.
-            // Five rows, scrolled so the highlighted match stays in them.
-            // Text typed at a clicked box answers it (Fence / WPolygon /
-            // CPolygon): no command names are offered, as on the command line.
-            let (suggestions, highlighted) = if self.command_line.input.trim().is_empty()
-                || self.input_search_pending()
-                || !self.autocomplete_allowed()
-            {
-                (Vec::new(), 0)
-            } else {
-                self.command_line.dynamic_prompt_rows()
-            };
+            let (suggestions, highlighted) = self.cursor_list_rows();
             (!prompt.is_empty()).then(|| {
                 crate::ui::overlay::dynamic_prompt_overlay(
                     tab.last_cursor_screen,
@@ -2947,6 +2914,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     inline_suffix,
                     suggestions,
                     highlighted,
+                    command_line_inset(self),
                 )
             })
         } else {
@@ -5226,6 +5194,67 @@ impl OpenCADStudio {
         self.grip_edit.grip_pending.is_none()
             && !self.box_corner_prompt_pending()
             && (tab.active_cmd.is_none() || self.command_line.has_contextual_suggestions())
+    }
+
+    /// Whether the value boxes of Dynamic Input show at the cursor.
+    fn dyn_boxes_shown(&self) -> bool {
+        let i = self.active_tab;
+        let tab = &self.tabs[i];
+        // A pick step (object selection) has no input box, but still shows
+        // its prompt ("Select first object …") near the cursor as a hint.
+        let dyn_picks_object = tab
+            .active_cmd
+            .as_ref()
+            .map(|c| {
+                c.needs_entity_pick()
+                    || c.object_point_pick()
+                        .is_some_and(|c| c.needs_structure_point_pick())
+            })
+            .unwrap_or(false);
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugin_grip_active = tab.active_plugin_grip.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let plugin_grip_active = false;
+        self.prefs.dyn_input
+            && tab.scene.drawing_feedback_shown()
+            && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
+            && (!tab.dyn_fields.is_empty() || dyn_picks_object)
+            && !self.dyn_pointer_tooltip_hidden(i)
+    }
+
+    /// Whether the prompt and what is typed show at the cursor, with no
+    /// value boxes.
+    fn cursor_prompt_shown(&self) -> bool {
+        let tab = &self.tabs[self.active_tab];
+        !self.dyn_boxes_shown()
+            && self.prefs.dyn_input
+            && (self.prefs.command_line_hidden || self.prefs.dyn_prompt)
+            && tab.scene.drawing_feedback_shown()
+            && (tab.active_cmd.is_some()
+                || self.pending.pending_setvar.is_some()
+                || !self.command_line.input.is_empty())
+    }
+
+    /// The first matches for what is typed, as the command line lists them,
+    /// and the highlighted one. Five rows, scrolled so the highlighted match
+    /// stays in them. Text typed at a clicked box answers it (Fence /
+    /// WPolygon / CPolygon): no command names are offered, as on the command
+    /// line.
+    fn cursor_list_rows(&self) -> (Vec<crate::ui::command_line::CursorRow>, usize) {
+        if self.command_line.input.trim().is_empty()
+            || self.input_search_pending()
+            || !self.autocomplete_allowed()
+            || self.command_line.cursor_list_closed()
+        {
+            (Vec::new(), 0)
+        } else {
+            self.command_line.dynamic_prompt_rows()
+        }
+    }
+
+    /// Whether the list of matches is open at the cursor.
+    pub(in crate::app) fn cursor_list_open(&self) -> bool {
+        self.cursor_prompt_shown() && !self.cursor_list_rows().0.is_empty()
     }
 
     pub(super) fn focus_cmd_input(&self) -> Task<Message> {

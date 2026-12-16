@@ -61,8 +61,21 @@ pub fn wires_svg(wires: &[&WireModel]) -> Option<String> {
 
 fn stroke(wire: &WireModel) -> Option<Stroke> {
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+    // A circle, arc, ellipse or spline goes on as its curve, as a plot
+    // draws it, not as the screen's chords (#5027).
+    let curves: Vec<Vec<[f64; 2]>> = crate::output::plot::wire_arc_beziers(wire, 1.0)
+        .filter(|spans| !spans.is_empty())
+        .map(|spans| {
+            let mut curve = vec![[spans[0][0].x, spans[0][0].y]];
+            for [_, c1, c2, end] in &spans {
+                curve.extend([[c1.x, c1.y], [c2.x, c2.y], [end.x, end.y]]);
+            }
+            vec![curve]
+        })
+        .unwrap_or_default();
+    let chords = if curves.is_empty() { wire.points.len() } else { 0 };
     let mut pen_down = false;
-    for index in 0..wire.points.len() {
+    for index in 0..chords {
         let [x, y] = point(wire, index);
         if !x.is_finite() || !y.is_finite() {
             pen_down = false;
@@ -101,11 +114,12 @@ fn stroke(wire: &WireModel) -> Option<Stroke> {
             rgb: paper_rgb(run.color),
         })
         .collect();
-    if runs.is_empty() && labels.is_empty() {
+    if runs.is_empty() && curves.is_empty() && labels.is_empty() {
         return None;
     }
     Some(Stroke {
         runs,
+        curves,
         rgb: paper_rgb(wire.color),
         labels,
     })
@@ -128,6 +142,16 @@ pub fn strokes_svg(strokes: &[Stroke]) -> Option<String> {
     let mut body = String::new();
     for stroke in strokes {
         let mut path = String::new();
+        for curve in &stroke.curves {
+            for (k, [x, y]) in curve.iter().enumerate() {
+                let command = match k {
+                    0 => "M",
+                    k if k % 3 == 1 => "C",
+                    _ => "",
+                };
+                let _ = write!(path, "{command}{} {} ", x * PX_PER_MM, -y * PX_PER_MM);
+            }
+        }
         for run in &stroke.runs {
             for (k, [x, y]) in run.iter().enumerate() {
                 let _ = write!(

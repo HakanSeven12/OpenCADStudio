@@ -603,9 +603,14 @@ fn is_one_number(expr: &Expr) -> bool {
 }
 
 fn any_node(expr: &Expr, pred: &impl Fn(&ExprKind) -> bool) -> bool {
-    if pred(&expr.kind) {
-        return true;
-    }
+    let mut found = false;
+    each_node(expr, &mut |node| found |= pred(&node.kind));
+    found
+}
+
+/// Calls `visit` on `expr` and every node below it, left to right.
+fn each_node<'a>(expr: &'a Expr, visit: &mut impl FnMut(&'a Expr)) {
+    visit(expr);
     match &expr.kind {
         ExprKind::Add(a, b)
         | ExprKind::Sub(a, b)
@@ -613,9 +618,14 @@ fn any_node(expr: &Expr, pred: &impl Fn(&ExprKind) -> bool) -> bool {
         | ExprKind::Div(a, b)
         | ExprKind::Rem(a, b)
         | ExprKind::Mod(a, b)
-        | ExprKind::Pow(a, b) => any_node(a, pred) || any_node(b, pred),
-        ExprKind::Neg(a) => any_node(a, pred),
-        ExprKind::Call(_, args) | ExprKind::Point(args) => args.iter().any(|c| any_node(c, pred)),
+        | ExprKind::Pow(a, b) => {
+            each_node(a, visit);
+            each_node(b, visit);
+        }
+        ExprKind::Neg(a) => each_node(a, visit),
+        ExprKind::Call(_, args) | ExprKind::Point(args) => {
+            args.iter().for_each(|c| each_node(c, visit));
+        }
         // Leaves, each named, so a new kind with children does not compile
         // until the walk handles it.
         ExprKind::Number(_)
@@ -624,7 +634,7 @@ fn any_node(expr: &Expr, pred: &impl Fn(&ExprKind) -> bool) -> bool {
         | ExprKind::QuotedIdent(_)
         | ExprKind::Var(_)
         | ExprKind::Ans
-        | ExprKind::Range(..) => false,
+        | ExprKind::Range(..) => {}
     }
 }
 
@@ -887,6 +897,174 @@ impl DimEnv for EntryEnv {
             }
         }
     }
+}
+
+// ── Formulas ───────────────────────────────────────────────────────────────
+
+/// `source`, a typed formula that may hold names, with each number in an
+/// entry's notation written as a plain number: a length in the drawing's unit,
+/// an angle in degrees (`2m + gap` in a millimetre drawing is `2000 + gap`).
+/// The notation is the one [`parse_entry`] reads, with the same conventions.
+///
+/// The formula is stored in the drawing, where another program must be able
+/// to read it, and where a later change of INSUNITS must not change what it
+/// is worth. So a unit is used once, when the formula is typed.
+///
+/// `expected` is what the formula gives, when the caller knows: units of the
+/// other kind are refused, `30'` is minutes in an angle, and a plain number in
+/// an angle counts the drawing's angle unit. With `None` the units decide,
+/// lengths first, and a plain number is only a number.
+///
+/// Text that is no formula comes back as typed: its reader says what is wrong.
+pub fn formula_in_drawing_units(
+    source: &str,
+    expected: Option<UnitTable>,
+) -> Result<String, EntryError> {
+    let body = source.trim();
+    let body = body.strip_prefix('=').unwrap_or(body).trim_start();
+    match expected {
+        Some(table) => formula_as(body, table, true),
+        None => formula_as(body, UnitTable::Length, false)
+            .or_else(|first| formula_as(body, UnitTable::Angle, false).map_err(|_| first)),
+    }
+    .or_else(|error| match error {
+        EntryError::Syntax(..) | EntryError::Empty => Ok(body.to_string()),
+        error => Err(error),
+    })
+}
+
+/// [`formula_in_drawing_units`] with the units of `table`; `known` when the
+/// formula must give that kind.
+fn formula_as(body: &str, table: UnitTable, known: bool) -> Result<String, EntryError> {
+    let conv = entry_conventions();
+    let body = top_level_commas(body, conv.decimal_comma)?;
+    let mut options = ParseOptions::entry(table, dash_joins_fraction(conv));
+    options.lex.backtick_idents = true;
+    let expr = parse_expr(&body, options).map_err(parse_error)?;
+
+    let has_unit = |unit: fn(&Unit) -> bool| {
+        any_node(&expr, &|k| matches!(k, ExprKind::Quantity(_, u) if unit(u)))
+    };
+    let lengths = has_unit(|u| matches!(u, Unit::Length(_) | Unit::InchMark(_)));
+    let angles = has_unit(|u| matches!(u, Unit::Angle(_)));
+    // No function of a formula takes an angle, so a length and an angle
+    // together are always a mistake. The names carry no unit to check.
+    if lengths && angles {
+        return Err(EntryError::UnitMismatch);
+    }
+    if known && angles && table == UnitTable::Length {
+        return Err(EntryError::WrongKind {
+            expected: LENGTH,
+            found: Found::Angle,
+        });
+    }
+    let kind = match table {
+        UnitTable::Length => LENGTH,
+        UnitTable::Angle => EntryKind::Angle,
+    };
+    let mut env = EntryEnv::new(kind, common::unit_context(), conv);
+    if env.refuses_names && has_unit(|u| matches!(u, Unit::Length(_))) {
+        return Err(EntryError::UnitlessDrawing);
+    }
+    // With no names the whole formula has a kind to check (`2m * 3m` is an
+    // area). A function that only the formula's own reader knows is its call.
+    if known && !has_names(&expr) {
+        let whole = eval_dimensioned(&expr, &mut env, conv.check_units)
+            .and_then(|value| convert(value, kind, env.angle_rad));
+        if let Err(error) = whole {
+            if !matches!(error, EntryError::Syntax(..)) {
+                return Err(error);
+            }
+        }
+    }
+
+    // What to write over, left to right: each constant that is an angle as a
+    // whole, then each number in a notation the formula's reader cannot read.
+    let mut constants = Vec::new();
+    if known && table == UnitTable::Angle {
+        angle_constants(&expr, &mut constants);
+    }
+    let mut numbers: Vec<&Expr> = constants.clone();
+    each_node(&expr, &mut |node| {
+        let inside =
+            |outer: &&Expr| outer.span.start <= node.span.start && node.span.end <= outer.span.end;
+        let notation = match node.kind {
+            ExprKind::Quantity(..) => true,
+            ExprKind::Number(_) => body[node.span.clone()].parse::<f64>().is_err(),
+            _ => false,
+        };
+        if notation && !constants.iter().any(inside) {
+            numbers.push(node);
+        }
+    });
+    numbers.sort_by_key(|number| number.span.start);
+
+    let mut out = String::with_capacity(body.len());
+    let mut copied = 0;
+    for number in numbers {
+        let constant = constants.iter().any(|c| std::ptr::eq(*c, number));
+        let read = eval_dimensioned(number, &mut env, true)?;
+        let value = match read.dim {
+            Dim::Angle => read.value.to_degrees(),
+            Dim::Plain if constant => (read.value * env.angle_rad).to_degrees(),
+            _ => read.value,
+        };
+        out.push_str(&body[copied..number.span.start]);
+        out.push_str(&formula_number(in_range(value)?));
+        copied = number.span.end;
+    }
+    out.push_str(&body[copied..]);
+    Ok(out)
+}
+
+fn has_names(expr: &Expr) -> bool {
+    any_node(expr, &|k| {
+        matches!(k, ExprKind::Ident(_) | ExprKind::QuotedIdent(_))
+    })
+}
+
+/// The parts of an angle formula that are angles themselves and hold plain
+/// numbers only, so the drawing's angle unit applies to them: the `50` of
+/// `ang1 + 50`, not the `2` of `2 * ang1`. Nothing in a drawing that counts
+/// degrees, where the text can stay as typed.
+fn angle_constants<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if matches!(common::unit_context().aunits, 2 | 3) {
+        collect_angle_constants(expr, out);
+    }
+}
+
+fn collect_angle_constants<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if !has_names(expr) {
+        let computable = !any_node(expr, &|k| {
+            matches!(
+                k,
+                ExprKind::Quantity(..) | ExprKind::Call(..) | ExprKind::Var(_) | ExprKind::Ans
+            )
+        });
+        if computable {
+            out.push(expr);
+            return;
+        }
+    }
+    match &expr.kind {
+        ExprKind::Neg(a) => collect_angle_constants(a, out),
+        ExprKind::Add(a, b) | ExprKind::Sub(a, b) => {
+            collect_angle_constants(a, out);
+            collect_angle_constants(b, out);
+        }
+        // A number times or over an angle only scales it.
+        ExprKind::Call(name, args) if matches!(name.as_str(), "abs" | "min" | "max") => {
+            args.iter().for_each(|a| collect_angle_constants(a, out));
+        }
+        _ => {}
+    }
+}
+
+/// `value` to 15 significant digits, with no exponent: `3.3ft` is `1005.84`,
+/// not the `1005.8399999999999` that the conversion leaves.
+fn formula_number(value: f64) -> String {
+    let rounded: f64 = format!("{value:.14e}").parse().unwrap_or(value);
+    rounded.to_string()
 }
 
 // ── Coordinates ────────────────────────────────────────────────────────────

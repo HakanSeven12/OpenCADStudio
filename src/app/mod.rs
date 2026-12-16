@@ -135,6 +135,8 @@ mod model_ops;
 mod civil;
 #[cfg(test)]
 mod civil_tests;
+#[cfg(test)]
+mod surface_tie_tests;
 mod civil_packages;
 mod civil_query;
 mod objects_query;
@@ -173,6 +175,8 @@ pub mod plugin_host;
 /// the web runtime has no plugin host, so the store stays empty there and
 /// panels render exactly their legacy bodies.
 pub mod panel_surfaces;
+#[cfg(test)]
+mod parameter_units_tests;
 mod ifc_inspection;
 mod presspull_ops;
 pub(crate) mod properties;
@@ -199,6 +203,8 @@ mod saved_filters;
 pub(crate) use ocs_prefs::settings;
 #[cfg(test)]
 mod config_tests;
+#[cfg(test)]
+mod constraint_units_tests;
 mod shortcuts;
 mod startup;
 pub(crate) mod style_ops;
@@ -2419,6 +2425,9 @@ pub(crate) struct AttributeEditor {
     attr_editor_tab: crate::ui::window::attribute_editor::AttrTab,
     /// Highlighted attribute row driving the Text Options / Properties tabs.
     attr_editor_selected: usize,
+    /// Where the next field goes in the selected value's template; its end
+    /// when unknown.
+    attr_editor_caret: Option<usize>,
     /// The editing session: what was last applied, for Cancel and Apply.
     attr_editor_session: Option<attr_editor::AttrEditorSession>,
     /// A refused value, shown in the window.
@@ -2847,6 +2856,8 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn new() -> Self {
+        // Surface records are built by the surface engine, not the codec.
+        crate::entities::civil::use_surface_engine();
         crate::sys::startup_times::mark("App::new: begin");
         let (config, config_notice) = config::AppConfig::load();
         crate::sys::startup_times::mark("App::new: config loaded");
@@ -3564,6 +3575,7 @@ impl OpenCADStudio {
                 attr_editor_rows: Vec::new(),
                 attr_editor_tab: crate::ui::window::attribute_editor::AttrTab::Attribute,
                 attr_editor_selected: 0,
+                attr_editor_caret: None,
                 attr_editor_session: None,
                 attr_editor_error: None,
                 attr_editor_asking: false,

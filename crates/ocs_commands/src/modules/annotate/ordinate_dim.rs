@@ -246,7 +246,7 @@ impl CadCommand for OrdinateDimCommand {
             DatumMode::Y => false,
         };
         let dim = DimensionOrdinate::new(v3(feature), v3(pt), is_x);
-        let points = dim.leader_polyline(0.44, 0.0, None);
+        let points = crate::entities::dimension::ordinate_leader_points(&dim, 0.44, 0.0, None);
         Some(preview_wire(
             points
                 .into_iter()

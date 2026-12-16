@@ -990,6 +990,8 @@ impl<'a> HostSession<'a> {
             self.app.drive_headless_task(task)?;
         }
         self.tab = tab;
+        // Its sheet-set fields as the Sheet Set Manager's open leaves them.
+        self.app.refresh_open_sheet_fields(tab);
         match layout {
             Some(name) => self.table_operation(ocs_plugin_api::host::TableOperation::LayoutSetCurrent {
                 name: name.to_owned(),

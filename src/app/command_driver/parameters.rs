@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::entities::property_link::{self, Target};
-use crate::scene::named_parameters::ParameterTable;
+use crate::scene::named_parameters::{typed_formula, ParamError, ParameterTable};
 
 struct PropertyUpdate {
     handle: Handle,
@@ -129,6 +129,9 @@ impl OpenCADStudio {
         handle: Handle,
     ) -> Option<crate::modules::parametric::DimensionValueCommand> {
         use crate::scene::named_parameters::DrivingValue;
+        use crate::scene::parametric_constraints::{
+            angle_decimals, constraint_angle_text, constraint_length_text, ConstraintKind,
+        };
         let scene = &self.tabs[i].scene;
         for set in &scene.session.parametric_constraints {
             let Some((id, _)) = set
@@ -147,10 +150,20 @@ impl OpenCADStudio {
             } else {
                 &set.local_parameters
             };
-            let current = table
-                .get(name)
-                .map(|parameter| parameter.source.trim().to_string())
-                .unwrap_or_default();
+            let source = table.get(name).map(|parameter| parameter.source.trim());
+            // A formula as it is; a plain number as the drawing shows it.
+            let angular = matches!(
+                constraint.kind,
+                ConstraintKind::Angle | ConstraintKind::Angle3Point
+            );
+            let current = match source.map(|source| (source, source.parse::<f64>())) {
+                Some((_, Ok(degrees))) if angular => {
+                    constraint_angle_text(degrees, angle_decimals(&scene.session.document, None))
+                }
+                Some((_, Ok(length))) => constraint_length_text(length),
+                Some((formula, Err(_))) => formula.to_string(),
+                None => String::new(),
+            };
             return Some(crate::modules::parametric::DimensionValueCommand::new(
                 name.clone(),
                 current,
@@ -164,6 +177,10 @@ impl OpenCADStudio {
     pub(crate) fn apply_parameter_input(&mut self, i: usize, name: &str, input: &str) {
         let input = input.trim();
         let (target, expression) = match input.split_once('=') {
+            // `=2m + 5`: a leading `=` starts arithmetic, as in any entry.
+            Some((new_name, expression)) if new_name.trim().is_empty() => {
+                (name.to_string(), expression.trim().to_string())
+            }
             Some((new_name, expression)) => {
                 (new_name.trim().to_string(), expression.trim().to_string())
             }
@@ -185,11 +202,25 @@ impl OpenCADStudio {
         }
     }
 
+    /// `expression` as typed for parameter `name`, with its units turned into
+    /// the drawing's (see [`typed_formula`]).
+    fn typed_expression(
+        &self,
+        i: usize,
+        name: &str,
+        expression: &str,
+    ) -> Result<String, ParamError> {
+        let kinds = self.tabs[i].scene.parameter_kinds();
+        typed_formula(expression, kinds.get(name).copied())
+    }
+
     fn redefine_parameter(
         &mut self, i: usize, name: &str, expression: &str, require_resolved: bool,
     ) -> Result<(), String> {
         let mut table = self.tabs[i].scene.named_parameters().clone();
-        table.set(name, expression).map_err(|error| error.to_string())?;
+        self.typed_expression(i, name, expression)
+            .and_then(|expression| table.set(name, &expression))
+            .map_err(|error| error.to_string())?;
         if require_resolved && !table.resolve(name).is_ok_and(f64::is_finite) {
             return Err("Invalid expression.".into());
         }
@@ -216,7 +247,10 @@ impl OpenCADStudio {
             return;
         }
         let mut table = self.tabs[i].scene.named_parameters().clone();
-        if let Err(error) = table.set(name, expression) {
+        let defined = self
+            .typed_expression(i, name, expression)
+            .and_then(|expression| table.set(name, &expression));
+        if let Err(error) = defined {
             self.command_line.push_error(&error.to_string());
             return;
         }
@@ -265,9 +299,15 @@ impl OpenCADStudio {
         if !is_valid_name(new) || is_reserved_name(new) || table.contains(new) {
             return Err(format!("Invalid parameter name {new}."));
         }
+        let formula = match expression {
+            Some(expression) => self
+                .typed_expression(i, old, expression)
+                .map_err(|error| error.to_string())?,
+            None => source,
+        };
         let mut renamed = table.clone();
         renamed
-            .set(new, expression.unwrap_or(&source))
+            .set(new, &formula)
             .map_err(|error| error.to_string())?;
         renamed.set_description(new, table.description(old));
         for parameter in table.iter() {
@@ -467,6 +507,7 @@ impl OpenCADStudio {
         } = buffered_parameters(
             &self.named_parameter_editor_rows,
             self.tabs[i].scene.named_parameters(),
+            &self.tabs[i].scene.parameter_kinds(),
         );
         let mut failed = 0usize;
         for (row, error) in self.named_parameter_editor_rows.iter().zip(errors) {

@@ -19,6 +19,8 @@ pub mod curve;
 pub mod dictionary_owners;
 pub mod dim_inspect;
 pub mod dim_override;
+#[cfg(test)]
+mod dim_override_units_tests;
 pub mod dimension;
 #[cfg(test)]
 mod dimzin_feet_inch_tests;

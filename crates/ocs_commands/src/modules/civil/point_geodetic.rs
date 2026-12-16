@@ -81,6 +81,86 @@ pub struct GeodeticDirectCommand {
     azimuth: f64,
     distance: f64,
     description: Option<String>,
+    formats: Formats,
+}
+
+/// How the drawing's settings write the values the command shows
+/// (measured: the azimuth takes the direction format and precision, the
+/// distance and scale factor the unitless precision, the coordinates the
+/// coordinate and grid coordinate precisions; the drawing coordinates
+/// show the drawing's unit, a foot as `'`, the grid ones metres).
+#[derive(Clone, Copy)]
+pub struct Formats {
+    unit: &'static str,
+    /// Metres in one drawing unit: without a local transformation the
+    /// drawing coordinates are the zone's grid coordinates in the drawing's
+    /// unit (measured: a foot drawing at (4700', 4200') reports grid
+    /// (1432.56m, 1280.16m)).
+    unit_metres: f64,
+    direction: Option<u32>,
+    direction_places: usize,
+    coordinate: usize,
+    grid_coordinate: usize,
+    unitless: usize,
+}
+
+impl Default for Formats {
+    fn default() -> Self {
+        Formats { unit: "m", unit_metres: 1.0, direction: None, direction_places: 4, coordinate: 4, grid_coordinate: 4, unitless: 3 }
+    }
+}
+
+impl Formats {
+    pub fn of(document: &document::CadDocument) -> Formats {
+        let p = document::classes::civil::ambient_precision(document);
+        let d = Formats::default();
+        let places = |v: Option<u32>, default: usize| v.map_or(default, |v| v as usize);
+        Formats {
+            unit: if document.header.insertion_units == 2 { "'" } else { d.unit },
+            // ponytail: feet and metres only (an international foot; the
+            // zone taken as metric).
+            unit_metres: if document.header.insertion_units == 2 { 0.3048 } else { 1.0 },
+            direction: p.direction_format,
+            direction_places: places(p.direction, d.direction_places),
+            coordinate: places(p.coordinate, d.coordinate),
+            grid_coordinate: places(p.grid_coordinate, d.grid_coordinate),
+            unitless: places(p.unitless, d.unitless),
+        }
+    }
+
+    /// An azimuth (degrees) in the drawing's direction format: 2468
+    /// `30.000000 (d)`, 2469 `30°00'00"`, 2470 `30° 00' 00"`, 2471 `30.0000
+    /// (dms)`; the places count minutes from 2 and seconds from 4.
+    fn direction(&self, deg: f64) -> String {
+        let places = self.direction_places;
+        match self.direction {
+            Some(2468) => format!("{deg:.places$} (d)"),
+            Some(2471) => {
+                let total = deg.abs() * 3600.0;
+                let (d, m) = ((total / 3600.0).floor(), ((total % 3600.0) / 60.0).floor());
+                let packed = d + m / 100.0 + (total - d * 3600.0 - m * 60.0) / 10000.0;
+                format!("{}{packed:.places$} (dms)", if deg < 0.0 { "-" } else { "" })
+            }
+            format => {
+                // ponytail: odd places round down to the even ones (only
+                // 0, 2, 4 and 6 measured).
+                let text = if places >= 4 {
+                    dms(deg, places - 4)
+                } else {
+                    let unit = if places >= 2 { 60.0 } else { 3600.0 };
+                    let total = (deg.abs() * 3600.0 / unit).round() * unit;
+                    let (d, m) = ((total / 3600.0).floor(), ((total % 3600.0) / 60.0).round());
+                    let sign = if deg < 0.0 && total > 0.0 { "-" } else { "" };
+                    if places >= 2 { format!("{sign}{d}° {m:02}'") } else { format!("{sign}{d}°") }
+                };
+                if format == Some(2469) { text.replace(' ', "") } else { text }
+            }
+        }
+    }
+}
+
+fn fixed(v: f64, places: usize) -> String {
+    format!("{v:.places$}")
 }
 
 fn t(s: &'static str) -> String {
@@ -106,9 +186,9 @@ pub fn dms(value: f64, places: usize) -> String {
 }
 
 impl GeodeticDirectCommand {
-    pub fn new(crs: CrsDefinition, transform: Option<LocalGrid>) -> Self {
+    pub fn new(crs: CrsDefinition, transform: Option<LocalGrid>, formats: Formats) -> Self {
         let (a, b) = crs.ellipsoid();
-        let mut c = Self { geodesic: Geodesic::new(a, (a - b) / a), crs, transform: None, step: Step::Start, azimuth: 0.0, distance: 1.0, description: None };
+        let mut c = Self { geodesic: Geodesic::new(a, (a - b) / a), crs, transform: None, step: Step::Start, azimuth: 0.0, distance: 1.0, description: None, formats };
         c.transform = transform.map(|t| {
             let k = match t.scale {
                 Scale::Unity => 1.0,
@@ -124,7 +204,7 @@ impl GeodeticDirectCommand {
     pub fn grid(&self, at: DVec3) -> DVec3 {
         match self.transform {
             Some((t, k)) => (t.grid + DVec2::from_angle(t.rotation).rotate(at.truncate() - t.local) * k).extend(0.0),
-            None => DVec3::new(at.x, at.y, 0.0),
+            None => DVec3::new(at.x * self.formats.unit_metres, at.y * self.formats.unit_metres, 0.0),
         }
     }
 
@@ -132,7 +212,7 @@ impl GeodeticDirectCommand {
     fn local(&self, at: DVec3) -> DVec3 {
         match self.transform {
             Some((t, k)) => (t.local + DVec2::from_angle(-t.rotation).rotate(at.truncate() - t.grid) / k).extend(0.0),
-            None => at,
+            None => DVec3::new(at.x / self.formats.unit_metres, at.y / self.formats.unit_metres, at.z),
         }
     }
 
@@ -169,9 +249,9 @@ impl GeodeticDirectCommand {
     fn describe(&self, local: DVec3) -> String {
         let Some((at, lat, lon, scale, convergence)) = self.geodetic(local) else { return String::new() };
         [
-            crate::tf!("Northing: {:.4}m   Easting: {:.4}m", local.y, local.x).into_owned(),
-            crate::tf!("Grid Northing: {:.4}m   Grid Easting: {:.4}m", at.y, at.x).into_owned(),
-            crate::tf!("Convergence: {}  Scale Factor: {:.3}", dms(convergence, 2), scale).into_owned(),
+            crate::tf!("Northing: {}   Easting: {}", fixed(local.y, self.formats.coordinate) + self.formats.unit, fixed(local.x, self.formats.coordinate) + self.formats.unit).into_owned(),
+            crate::tf!("Grid Northing: {}m   Grid Easting: {}m", fixed(at.y, self.formats.grid_coordinate), fixed(at.x, self.formats.grid_coordinate)).into_owned(),
+            crate::tf!("Convergence: {}  Scale Factor: {}", dms(convergence, 2), fixed(scale, self.formats.unitless)).into_owned(),
             crate::tf!("Latitude: {}   Longitude: {}", hemisphere(lat, 'N', 'S'), hemisphere(lon, 'E', 'W')).into_owned(),
         ]
         .join("\n")
@@ -228,8 +308,8 @@ impl CadCommand for GeodeticDirectCommand {
     fn prompt(&self) -> String {
         match &self.step {
             Step::Start => t("Please specify a location for the start point:"),
-            Step::Azimuth(_) => crate::tf!("Geodetic azimuth <{}>:", dms(self.azimuth, 0)).into_owned(),
-            Step::Distance(..) => crate::tf!("Geodesic distance <{:.3}>:", self.distance).into_owned(),
+            Step::Azimuth(_) => crate::tf!("Geodetic azimuth <{}>:", self.formats.direction(self.azimuth)).into_owned(),
+            Step::Distance(..) => crate::tf!("Geodesic distance <{}>:", fixed(self.distance, self.formats.unitless)).into_owned(),
             Step::SecondPoint(..) => t("Specify second point:"),
             Step::Description(_) => crate::tf!("Enter a point description <{}>:", self.description.as_deref().unwrap_or(".")).into_owned(),
             Step::Elevation(..) => t("Specify a point elevation <.>:"),
@@ -346,7 +426,7 @@ mod tests {
     #[test]
     fn lands_where_measured() {
         // UTM zone 35N (EPSG:32635): 1000 m at 45° from (500000, 4500000).
-        let mut c = GeodeticDirectCommand::new(CrsDefinition::from_epsg(32635).unwrap(), None);
+        let mut c = GeodeticDirectCommand::new(CrsDefinition::from_epsg(32635).unwrap(), None, Formats::default());
         c.on_point(DVec3::new(500000.0, 4500000.0, 0.0));
         c.on_text_input("45");
         c.on_text_input("1000");
@@ -357,7 +437,7 @@ mod tests {
         // Local (123.5, 456.25) at grid (501234.5, 4501234.25), turned -25.5°,
         // user scale 0.9998: local (300, 200) is grid (501283.4780, 4500927.0388).
         let t = LocalGrid { local: DVec2::new(123.5, 456.25), grid: DVec2::new(501234.5, 4501234.25), rotation: (-25.5f64).to_radians(), scale: Scale::User(0.9998) };
-        let c = GeodeticDirectCommand::new(CrsDefinition::from_epsg(32635).unwrap(), Some(t));
+        let c = GeodeticDirectCommand::new(CrsDefinition::from_epsg(32635).unwrap(), Some(t), Formats::default());
         let g = c.grid(DVec3::new(300.0, 200.0, 0.0));
         assert!((g.x - 501283.4780).abs() < 1e-3 && (g.y - 4500927.0388).abs() < 1e-3);
         let l = c.local(g);

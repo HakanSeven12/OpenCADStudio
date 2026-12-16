@@ -53,6 +53,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod surface_intersect;
+pub mod surface_tie;
 pub mod text;
 pub mod view;
 
@@ -222,6 +223,7 @@ pub fn tessellate_entity(
     world_per_pixel: Option<f32>,
     viewport_lt: Option<f32>,
     reference_only: &HashSet<Handle>,
+    display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut wires = convert::tess::tessellate_entity(
         document,
@@ -236,7 +238,7 @@ pub fn tessellate_entity(
         world_per_pixel,
         viewport_lt,
         reference_only,
-        Default::default(),
+        display_options,
     );
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
         let handle = entity.common().handle;
@@ -3972,7 +3974,7 @@ impl DisplaySettings {
             selection_anno_display: 1,
             anno_monitor: -2,
             pick_locked: true,
-            display_options: Default::default(),
+            display_options: cache::block_cache::profile_display_options(),
             edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
         }
     }
@@ -5592,8 +5594,12 @@ impl Scene {
             let depth_generation = self.draw_depth_side_generation(false);
             for (gen, wires) in prewarm {
                 pipeline::request_arena_prewarm(pipeline::ArenaPrewarmRequest {
-                    // A 2D-wireframe viewport's `wire_content_id` for it.
-                    content_id: gen.wrapping_mul(2),
+                    // The `wire_content_id` of a viewport showing it: the
+                    // set's own id. A slot takes a pooled arena by id alone,
+                    // so one filed under any other id was taken by whatever
+                    // content came to have it, another sheet's model at
+                    // another viewport scale.
+                    content_id: gen,
                     depth_generation,
                     wires,
                     depths: Arc::clone(&depths),
@@ -14127,6 +14133,7 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let reference_only_set = self.session.visibility.reference_only.handles();
+        let fades = self.display_settings.display_options;
         let bg = self.current_bg();
         let anno = self.effective_anno(anno_scale_override);
         // Content shown inside a paper-space viewport carries a scale override
@@ -14319,6 +14326,7 @@ impl Scene {
                                 wpp,
                                 paper,
                                 reference_only_set,
+                                fades,
                             );
                             if Self::is_solid_shell_entity(e) {
                                 let start = wires.len();
@@ -14382,6 +14390,7 @@ impl Scene {
                             wpp,
                             paper,
                             reference_only_set,
+                            fades,
                         );
                         (e.common().handle, Self::is_solid_shell_entity(e), w)
                     })
@@ -14425,6 +14434,7 @@ impl Scene {
                         wpp,
                         paper,
                         reference_only_set,
+                        fades,
                     )
                 })
                 .collect();
@@ -14465,6 +14475,7 @@ impl Scene {
                         wpp,
                         paper,
                         reference_only_set,
+                        fades,
                     )),
                     Ok(None) => Some(Vec::new()),
                     Err(()) => None,
@@ -16111,6 +16122,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             paper.then_some(1.0),
             self.session.visibility.reference_only.handles(),
+            self.display_settings.display_options,
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.

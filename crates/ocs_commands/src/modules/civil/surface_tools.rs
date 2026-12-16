@@ -1,0 +1,338 @@
+//! Surface analysis commands. A point picked on a surface names it (the
+//! first surface under the point). SURFACESMOOTH and SURFACESIMPLIFY ask
+//! their value and hand the surface back for the application to add the
+//! result as a new surface; SURFACEWATERSHEDS, SURFACECATCHMENT,
+//! SURFACEEXTRACT, SURFACESLOPEBANDS and SURFACESLOPEARROWS draw their
+//! result as plain entities. SURFACEDRAPE takes an object and hands it
+//! back for the application to drape on the surfaces.
+
+use crate::command::result::DocumentEdit;
+use crate::command::{CadCommand, CmdResult, CommitPreferences, InputKind};
+use document::entities::{Line, Polyline3D};
+use document::types::Color;
+use document::{EntityType, Handle};
+use glam::DVec3;
+
+/// What a smooth or simplify answers: `_SURFACEDERIVE <S|P> <handle> <value>`.
+pub const DERIVE: &str = "_SURFACEDERIVE";
+/// What a drape answers: `_SURFACEDRAPE <handle>` (the object picked).
+pub const DRAPE: &str = "_SURFACEDRAPE";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Smooth,
+    Simplify,
+    Watersheds,
+    Catchment,
+    Extract,
+    SlopeBands,
+    SlopeArrows,
+    Drape,
+}
+
+const NAMES: [(&str, Kind); 8] = [
+    ("SURFACESMOOTH", Kind::Smooth),
+    ("SURFACESIMPLIFY", Kind::Simplify),
+    ("SURFACEWATERSHEDS", Kind::Watersheds),
+    ("SURFACECATCHMENT", Kind::Catchment),
+    ("SURFACEEXTRACT", Kind::Extract),
+    ("SURFACESLOPEBANDS", Kind::SlopeBands),
+    ("SURFACESLOPEARROWS", Kind::SlopeArrows),
+    ("SURFACEDRAPE", Kind::Drape),
+];
+
+/// The slope band breaks Enter takes, in percent.
+const SLOPE_BREAKS: &str = "2,5,10,20,50";
+
+impl Kind {
+    pub fn of(command: &str) -> Option<Kind> {
+        NAMES.iter().find(|(n, _)| *n == command).map(|(_, k)| *k)
+    }
+
+    /// Whether the command asks a value after the surface.
+    fn asks_value(self) -> bool {
+        matches!(self, Kind::Smooth | Kind::Simplify | Kind::Extract | Kind::SlopeBands | Kind::SlopeArrows)
+    }
+
+    /// The value Enter takes.
+    fn default_value(self) -> &'static str {
+        match self {
+            Kind::Smooth => "3",
+            Kind::Simplify => "0.1",
+            Kind::SlopeBands => SLOPE_BREAKS,
+            _ => "1",
+        }
+    }
+}
+
+pub struct SurfaceToolCommand {
+    kind: Kind,
+    surfaces: Vec<(Handle, ocs_tin::Tin)>,
+    picked: Option<usize>,
+}
+
+fn polyline(points: Vec<ocs_tin::Vector3>, closed: bool, color: Option<Color>) -> Option<EntityType> {
+    let mut points: Vec<_> = points.into_iter().map(crate::entities::civil::drawing_point).collect();
+    if closed && points.len() > 2 && points.first() == points.last() {
+        points.pop();
+    }
+    if points.len() < if closed { 3 } else { 2 } {
+        return None;
+    }
+    let mut p = Polyline3D::from_points(points);
+    if closed {
+        p.close();
+    }
+    if let Some(c) = color {
+        p.common.color = c;
+    }
+    Some(EntityType::Polyline3D(p))
+}
+
+/// The object `handle` draped on the first surface it crosses: one 3D
+/// polyline per stretch over the surface. `None` when the object has no
+/// line to drape.
+pub fn drape(document: &document::Document, handle: Handle) -> Option<Vec<EntityType>> {
+    let path = super::quick_profile::object_path(document, document.get_entity(handle)?)?;
+    let line: Vec<ocs_tin::Vector2> = path.iter().map(|p| ocs_tin::Vector2::new(p[0], p[1])).collect();
+    let runs = super::quick_profile::surfaces(document)
+        .into_iter()
+        .map(|(_, _, tin)| crate::entities::civil::engine_tin_of(&tin).drape(&line).unwrap_or_default())
+        .find(|runs| runs.iter().any(|r| r.len() >= 2))
+        .unwrap_or_default();
+    Some(runs.into_iter().filter_map(|run| polyline(run, false, None)).collect())
+}
+
+impl SurfaceToolCommand {
+    pub fn new(kind: Kind, document: &document::Document) -> Self {
+        let surfaces = super::quick_profile::surfaces(document).into_iter().map(|(h, _, tin)| (h, crate::entities::civil::engine_tin_of(&tin))).collect();
+        SurfaceToolCommand { kind, surfaces, picked: None }
+    }
+
+    /// `false` when the drawing has no surface to work on.
+    pub fn has_surfaces(&self) -> bool {
+        !self.surfaces.is_empty()
+    }
+
+    fn outlines(tin: &ocs_tin::Tin, members: &[usize], color: Option<Color>) -> Vec<EntityType> {
+        tin.outline_of(members).into_iter().filter_map(|ring| polyline(ring, true, color)).collect()
+    }
+
+    /// What a command that needs no value draws for surface `k` picked at
+    /// `pt`.
+    fn draw_at_once(&self, k: usize, pt: DVec3) -> Vec<EntityType> {
+        let tin = &self.surfaces[k].1;
+        match self.kind {
+            Kind::Watersheds => tin.watersheds().iter().flat_map(|w| Self::outlines(tin, &w.triangles, None)).collect(),
+            _ => tin.catchment(ocs_tin::Vector2::new(pt.x, pt.y)).map(|w| Self::outlines(tin, &w.triangles, None)).unwrap_or_default(),
+        }
+    }
+
+    /// What the command draws for the value `text`; `None` for a value it
+    /// does not take.
+    fn draw_with(&self, k: usize, text: &str) -> Option<Vec<EntityType>> {
+        let tin = &self.surfaces[k].1;
+        if self.kind == Kind::SlopeBands {
+            let mut breaks = vec![0.0];
+            for part in text.split(',') {
+                let v = part.trim().parse::<f64>().ok().map(|v| v / 100.0).filter(|v| v.is_finite() && *v > *breaks.last().unwrap_or(&0.0))?;
+                breaks.push(v);
+            }
+            breaks.push(f64::INFINITY);
+            // Each band in its own colour index, from 1 (red) up.
+            return Some(tin.slope_bands(&breaks).iter().enumerate().flat_map(|(b, members)| Self::outlines(tin, members, Some(Color::Index((b % 255 + 1) as u8)))).collect());
+        }
+        let value = text.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
+        Some(match self.kind {
+            Kind::Extract => {
+                let mut out: Vec<EntityType> = tin.boundary().into_iter().filter_map(|ring| polyline(ring, true, None)).collect();
+                out.extend(tin.contours(value).into_iter().filter_map(|(_, run)| polyline(run, false, None)));
+                out
+            }
+            _ => tin
+                .slope_arrows(value)
+                .into_iter()
+                .map(|(a, b)| EntityType::Line(Line::from_points(crate::entities::civil::drawing_point(a), crate::entities::civil::drawing_point(b))))
+                .collect(),
+        })
+    }
+
+    fn take(&mut self, text: &str) -> CmdResult {
+        let Some(k) = self.picked else { return CmdResult::NeedPoint };
+        let bad = || CmdResult::ReportError(crate::tr!("surface-tools", "bad-value"));
+        match self.kind {
+            Kind::Smooth | Kind::Simplify => {
+                let Some(value) = text.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0) else { return bad() };
+                let (letter, value) = match self.kind {
+                    Kind::Smooth => ("S", value.round().clamp(1.0, 100.0)),
+                    _ => ("P", value),
+                };
+                CmdResult::Dispatch(format!("{DERIVE} {letter} {:X} {value}", self.surfaces[k].0.value()))
+            }
+            _ => match self.draw_with(k, text) {
+                None => bad(),
+                Some(drawn) if drawn.is_empty() => CmdResult::ReportError(crate::tr!("surface-tools", "nothing")),
+                Some(drawn) => CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(drawn)),
+            },
+        }
+    }
+}
+
+/// Slope bands keep the colour of their band; everything else takes the
+/// current style.
+impl CommitPreferences for SurfaceToolCommand {
+    fn preserve_commit_appearance(&self) -> bool {
+        self.kind == Kind::SlopeBands
+    }
+}
+
+impl CadCommand for SurfaceToolCommand {
+    fn commit_preferences(&self) -> Option<&dyn CommitPreferences> {
+        Some(self)
+    }
+
+    fn name(&self) -> &'static str {
+        NAMES.iter().find(|(_, k)| *k == self.kind).map_or("SURFACESMOOTH", |(n, _)| *n)
+    }
+
+    fn prompt(&self) -> String {
+        match (self.picked, self.kind) {
+            (None, Kind::Drape) => crate::tr!("surface-tools", "pick-object"),
+            (None, Kind::Catchment) => crate::tr!("surface-tools", "pick-catchment"),
+            (None, _) => crate::tr!("surface-tools", "pick"),
+            (Some(_), Kind::Smooth) => crate::tr!("surface-tools", "passes"),
+            (Some(_), Kind::Simplify) => crate::tr!("surface-tools", "tolerance"),
+            (Some(_), Kind::Extract) => crate::tr!("surface-tools", "interval"),
+            (Some(_), Kind::SlopeBands) => crate::tr!("surface-tools", "breaks"),
+            (Some(_), _) => crate::tr!("surface-tools", "arrow-length"),
+        }
+    }
+
+    fn input_kind(&self) -> InputKind {
+        match self.picked {
+            None => InputKind::Point,
+            Some(_) => InputKind::SingleToken,
+        }
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.kind == Kind::Drape
+    }
+
+    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        if handle == Handle::NULL {
+            return CmdResult::ReportError(crate::tr!("surface-tools", "pick-object"));
+        }
+        CmdResult::Dispatch(format!("{DRAPE} {:X}", handle.value()))
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if self.picked.is_some() || self.kind == Kind::Drape {
+            return CmdResult::NeedPoint;
+        }
+        let Some(k) = self.surfaces.iter().position(|(_, s)| s.elevations().at(pt.x, pt.y).is_some()) else {
+            return CmdResult::ReportError(crate::tr!("surface-tools", "off-surface"));
+        };
+        if self.kind.asks_value() {
+            self.picked = Some(k);
+            return CmdResult::NeedPoint;
+        }
+        match self.draw_at_once(k, pt) {
+            drawn if drawn.is_empty() => CmdResult::ReportError(crate::tr!("surface-tools", "nothing")),
+            drawn => CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(drawn)),
+        }
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        self.picked?;
+        Some(self.take(text))
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        match self.picked {
+            Some(_) => self.take(self.kind.default_value()),
+            None => CmdResult::Cancel,
+        }
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+}
+
+inventory::submit!(crate::command::CommandRegistration {
+    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEDRAPE"]
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bowls() -> ocs_tin::Tin {
+        let n = 8;
+        let mut tin = ocs_tin::Tin::default();
+        for i in 0..=n {
+            for j in 0..=n {
+                let (x, y) = (i as f64, j as f64);
+                tin.vertices.push(ocs_tin::Vector3::new(x, y, ((x - 2.0).powi(2) + (y - 4.0).powi(2)).min((x - 6.0).powi(2) + (y - 4.0).powi(2))));
+            }
+        }
+        let id = |i: usize, j: usize| i * (n + 1) + j;
+        for i in 0..n {
+            for j in 0..n {
+                tin.triangles.push([id(i, j), id(i + 1, j), id(i + 1, j + 1)]);
+                tin.triangles.push([id(i, j), id(i + 1, j + 1), id(i, j + 1)]);
+            }
+        }
+        tin.drawn = vec![true; tin.triangles.len()];
+        tin
+    }
+
+    fn command(kind: Kind) -> SurfaceToolCommand {
+        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], picked: None }
+    }
+
+    fn drawn(r: CmdResult) -> Vec<EntityType> {
+        let CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(e)) = r else { panic!("entities") };
+        e
+    }
+
+    #[test]
+    fn watersheds_and_a_catchment_are_drawn_as_closed_outlines() {
+        let all = drawn(command(Kind::Watersheds).on_point(DVec3::new(3.0, 3.0, 0.0)));
+        assert!(all.len() >= 2, "{}", all.len());
+        assert!(all.iter().all(|e| matches!(e, EntityType::Polyline3D(p) if p.is_closed())));
+        let one = drawn(command(Kind::Catchment).on_point(DVec3::new(1.2, 3.3, 0.0)));
+        assert!(!one.is_empty() && one.len() < all.len());
+    }
+
+    #[test]
+    fn values_are_asked_and_enter_takes_the_default() {
+        let mut c = command(Kind::Smooth);
+        assert!(matches!(c.on_point(DVec3::new(30.0, 3.0, 0.0)), CmdResult::ReportError(_)));
+        assert!(matches!(c.on_point(DVec3::new(3.0, 3.0, 0.0)), CmdResult::NeedPoint));
+        assert!(matches!(c.on_text_input("x"), Some(CmdResult::ReportError(_))));
+        let Some(CmdResult::Dispatch(line)) = c.on_text_input("4") else { panic!("a dispatch") };
+        assert_eq!(line, format!("{DERIVE} S 2A 4"));
+        let mut c = command(Kind::Extract);
+        c.on_point(DVec3::new(3.0, 3.0, 0.0));
+        let e = drawn(c.on_enter());
+        assert!(e.iter().filter(|e| matches!(e, EntityType::Polyline3D(p) if p.is_closed())).count() == 1 && e.len() > 5);
+        let mut c = command(Kind::SlopeBands);
+        c.on_point(DVec3::new(3.0, 3.0, 0.0));
+        assert!(matches!(c.on_text_input("5,2"), Some(CmdResult::ReportError(_))));
+        let e = drawn(c.on_enter());
+        assert!(e.iter().all(|e| matches!(e.common().color, Color::Index(1..=6))));
+        let mut c = command(Kind::SlopeArrows);
+        c.on_point(DVec3::new(3.0, 3.0, 0.0));
+        assert!(drawn(c.on_text_input("0.5").unwrap()).iter().all(|e| matches!(e, EntityType::Line(_))));
+    }
+
+    #[test]
+    fn a_drape_hands_back_the_object() {
+        let mut c = command(Kind::Drape);
+        assert!(c.needs_entity_pick());
+        let CmdResult::Dispatch(line) = c.on_entity_pick(Handle::new(0x1F), DVec3::ZERO) else { panic!("a dispatch") };
+        assert_eq!(line, format!("{DRAPE} 1F"));
+    }
+}

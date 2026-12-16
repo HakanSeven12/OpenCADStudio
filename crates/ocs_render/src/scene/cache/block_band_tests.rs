@@ -53,7 +53,7 @@ fn wires(document: &Document, insert: Insert) -> Vec<WireModel> {
         None,
         None,
         None,
-        &HashSet::default(),
+        &HashSet::default(), Default::default(),
     )
 }
 

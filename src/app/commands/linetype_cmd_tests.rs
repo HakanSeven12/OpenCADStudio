@@ -228,6 +228,7 @@ fn tessellate(
         None,
         None,
         &HashSet::default(),
+        Default::default(),
     )
     .into_iter()
     .filter(|wire| !wire.snap_only && wire.pattern_length() > 0.0)

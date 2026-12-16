@@ -508,6 +508,9 @@ mod rapid_drawing_tests;
 mod snap_cycle_tests;
 
 #[cfg(test)]
+mod cursor_list_tests;
+
+#[cfg(test)]
 mod zoom_dynamic_cursor_tests;
 
 #[cfg(test)]

@@ -289,7 +289,7 @@ impl CadModule for InsertModule {
                 RibbonGroup {
                     title: "Content",
                     tools: vec![
-                        RibbonItem::LargeTool(content_browser::tool()),
+                        // CONTENTBROWSER opens the same window, so one button (#5009).
                         RibbonItem::LargeTool(design_center::tool()),
                     ],
                 },

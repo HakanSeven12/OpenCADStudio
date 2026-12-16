@@ -35,6 +35,19 @@ impl OpenCADStudio {
                 Task::none()
             }
 
+            // With the list of matches open at the cursor, a click in the
+            // drawing closes the list and picks nothing. Its release finds no
+            // press to end.
+            Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LeftPress)
+            | Message::Pane(PaneMsg::Press(_))
+            | Message::Pane(PaneMsg::PressAt(..))
+                if !self.nav_input.nav_replay && self.cursor_list_open() =>
+            {
+                self.command_line.close_cursor_list();
+                Task::none()
+            }
+
             // The navigation style may take a left or right press (and its
             // release) for a view drag; otherwise it runs its normal path.
             message @ (Message::Viewport(ViewportMsg::LeftPressAt(_))

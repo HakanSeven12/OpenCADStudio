@@ -6,8 +6,33 @@
 # the direct dependencies of the workspace.
 unmaintained = "all"
 unsound = "all"
+# Advisories that cannot be fixed in this repository yet. Each reason says why
+# the advisory does not apply, or what must change first. Remove an entry when
+# its crate is updated: the check warns about an entry that matches nothing.
 ignore = [
     { id = "RUSTSEC-2026-0235", reason = "ocs_plugin_api uses rkyv 0.7 with only the validation and std features: the rc feature is off and no Rc or Arc pointers are archived. rkyv 0.8 needs a coordinated breaking plugin API bump." },
+
+    # Unsound
+    { id = "RUSTSEC-2026-0253", reason = "lru 0.16 comes from cryoglyph through iced. Its only cache key is cosmic_text::CacheKey, a Copy type with no Drop, so the panicking-Drop path cannot run. The cryoglyph revision with lru 0.18.2 also moves to another cosmic-text, so it waits for iced." },
+    { id = "RUSTSEC-2026-0574", reason = "heapless 0.8 comes from rstar 0.13 through parry3d-f64 0.31, the newest release. rstar uses only heapless::BinaryHeap (new, push, pop, extend) of a reference and a float, which have no Drop; FindMutView is not used." },
+    { id = "RUSTSEC-2026-0575", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not Spsc." },
+    { id = "RUSTSEC-2026-0576", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not IndexMap." },
+    { id = "RUSTSEC-2026-0577", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar's BinaryHeap holds a reference and a float, which have no Drop, so no Drop can panic." },
+    { id = "RUSTSEC-2026-0578", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not SortedLinkedList." },
+    { id = "RUSTSEC-2026-0579", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not Deque." },
+    { id = "RUSTSEC-2026-0580", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not the treiber stack (pool)." },
+    { id = "RUSTSEC-2026-0581", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not Deque." },
+    { id = "RUSTSEC-2026-0582", reason = "heapless 0.8 through rstar 0.13 and parry3d-f64 0.31: rstar uses only BinaryHeap, not IndexMap." },
+
+    # Unmaintained
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1.3.3 encodes the messages of the plugin IPC (ocs_plugin_api) and of the web worker (ocs_save, ocs_io, ocs_web_worker). Its authors call 1.3.3 complete. A replacement changes the plugin protocol and needs a coordinated plugin API bump." },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: read directly by the main crate and four workspace crates, and by fontdb and rustybuzz through iced. A move to skrifa is a larger change and iced would still bring ttf-parser in." },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz comes from usvg 0.45 through resvg, which the iced fork also uses at 0.45. It waits for iced to move resvg." },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5 comes from zbus 5 through mundy (system theme) in iced_winit. zbus 6 merges it; it waits for mundy and iced." },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4 comes from zbus 5 through mundy in iced_winit; it waits for mundy and iced." },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5 comes from zbus 5 through mundy in iced_winit; it waits for mundy and iced." },
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml comes from i18n-config through i18n-embed 0.16, the newest release. It reads i18n.toml at build time only." },
+    { id = "RUSTSEC-2024-0436", reason = "paste is a proc macro (build time only) from rav1e, the AVIF encoder that image's default features enable; iced's image feature turns them on. Dropping it changes which raster formats iced can show." },
 ]
 
 [licenses]

@@ -85,3 +85,74 @@ fn the_factors_kept_outside_the_header_show_every_place() {
     let changed = output_of(&mut app, "SETVAR SKTOLERANCE 0.25");
     assert!(changed.contains("SKTOLERANCE = 0.2500"), "{changed}");
 }
+
+/// The current dimension style of the drawing, to change in a test.
+fn current_dim_style(app: &mut OpenCADStudio, i: usize) -> &mut document::tables::DimStyle {
+    let document = &mut app.tabs[i].scene.session.document;
+    let name = document.header.current_dimstyle_name.clone();
+    document.dim_styles.get_mut(&name).expect("a current style")
+}
+
+/// The values set with SETVAR for the dimensions drawn next.
+fn dim_overrides(app: &OpenCADStudio, i: usize) -> Vec<(i16, document::xdata::XDataValue)> {
+    app.tabs[i]
+        .scene
+        .annotation_edits
+        .dim_overrides
+        .as_ref()
+        .map(|(_, values)| values.clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_dimension_size_shows_in_the_drawing_units_and_a_factor_as_a_decimal() {
+    let (mut app, i) = architectural();
+    let style = current_dim_style(&mut app, i);
+    style.dimasz = 18.0;
+    style.dimscale = 2.0;
+    let prompt = output_of(&mut app, "SETVAR DIMASZ");
+    assert!(prompt.contains("DIMASZ <1'-6\">:"), "{prompt}");
+    let prompt = output_of(&mut app, "SETVAR DIMSCALE");
+    assert!(prompt.contains("DIMSCALE <2.0000>:"), "{prompt}");
+    // A value set for the dimensions drawn next shows the same way.
+    let _ = output_of(&mut app, "DIMASZ 2'");
+    let prompt = output_of(&mut app, "DIMASZ");
+    assert!(prompt.contains("DIMASZ <2'-0\">:"), "{prompt}");
+}
+
+#[test]
+fn a_dimension_size_that_shows_like_the_style_value_is_still_set() {
+    use crate::entities::dim_override::DIMASZ;
+    use document::xdata::XDataValue;
+    let (mut app, i) = architectural();
+    // Each of them shows as 0 3/16", and the first two are 0.1800 to four
+    // places.
+    current_dim_style(&mut app, i).dimasz = 0.18004;
+    for typed in [0.18, 0.1875] {
+        let _ = output_of(&mut app, &format!("SETVAR DIMASZ {typed}"));
+        assert_eq!(dim_overrides(&app, i), [(DIMASZ, XDataValue::Real(typed))]);
+    }
+    // The value of the style itself clears it.
+    let _ = output_of(&mut app, "SETVAR DIMASZ 0.18004");
+    assert_eq!(dim_overrides(&app, i), []);
+}
+
+#[test]
+fn the_jog_angle_is_in_degrees() {
+    use crate::entities::dim_override::DIMJOGANG;
+    use document::xdata::XDataValue;
+    let (mut app, i) = architectural();
+    current_dim_style(&mut app, i).dimjogang = 45f64.to_radians();
+    let prompt = output_of(&mut app, "SETVAR DIMJOGANG");
+    assert!(prompt.contains("DIMJOGANG <45.0000>:"), "{prompt}");
+    let _ = output_of(&mut app, "DIMJOGANG 30");
+    // The style and its overrides hold radians.
+    assert_eq!(
+        dim_overrides(&app, i),
+        [(DIMJOGANG, XDataValue::Real(30f64.to_radians()))]
+    );
+    let prompt = output_of(&mut app, "DIMJOGANG");
+    assert!(prompt.contains("DIMJOGANG <30.0000>:"), "{prompt}");
+    let _ = output_of(&mut app, "DIMJOGANG 45");
+    assert_eq!(dim_overrides(&app, i), []);
+}

@@ -55,7 +55,7 @@ fn period(document: &Document, insert: Insert) -> f32 {
         None,
         None,
         None,
-        &HashSet::default(),
+        &HashSet::default(), Default::default(),
     );
     let dashed: Vec<f32> = wires
         .iter()

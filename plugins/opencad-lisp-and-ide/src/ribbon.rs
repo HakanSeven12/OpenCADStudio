@@ -28,7 +28,7 @@ impl CadModule for OpenCadLispRibbonModule {
                     RibbonItem::LargeTool(ToolDef {
                         id: "APPLOAD",
                         label: crate::i18n::tr_static("ribbon-tool-appload"),
-                        icon: IconKind::Glyph("📥"),
+                        icon: IconKind::Svg(include_bytes!("../assets/icons/appload.svg")),
                         event: ModuleEvent::Command("APPLOAD".to_string()),
                     }),
                     RibbonItem::LargeTool(ToolDef {
@@ -46,7 +46,7 @@ impl CadModule for OpenCadLispRibbonModule {
                     RibbonItem::LargeTool(ToolDef {
                         id: "LSPDIR",
                         label: crate::i18n::tr_static("ribbon-tool-folder"),
-                        icon: IconKind::Glyph("📁"),
+                        icon: IconKind::Svg(include_bytes!("../assets/icons/folder.svg")),
                         event: ModuleEvent::Command("LSPDIR".to_string()),
                     }),
                 ],

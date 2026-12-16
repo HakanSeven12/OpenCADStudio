@@ -3015,6 +3015,7 @@ impl OpenCADStudio {
                                         self.prefs.show_constraint_values,
                                     ),
                                 }];
+                                let kinds = scene.parameter_kinds();
                                 props.extend(scene.named_parameters().iter().enumerate().map(
                                     |(index, parameter)| {
                                         Property {
@@ -3027,6 +3028,13 @@ impl OpenCADStudio {
                                                 resolved: scene
                                                     .named_parameters()
                                                     .resolve(&parameter.name)
+                                                    .map(|value| {
+                                                        let kind = kinds.get(&parameter.name);
+                                                        scene.parameter_value_display(
+                                                            value,
+                                                            kind.copied(),
+                                                        )
+                                                    })
                                                     .map_err(|error| error.to_string()),
                                             },
                                         }
@@ -5527,6 +5535,22 @@ pub(super) fn aggregate_sections(
         insert_total(&mut result, "area", t!("Total area").into_owned(), "total_area", crate::entities::common::format_area(area));
         insert_total(&mut result, "length", t!("Total length").into_owned(), "total_length", crate::entities::common::format_length(length));
     }
+    // The same for 2D polylines, spline-fit ones included (#5004).
+    if selected.len() > 1
+        && selected
+            .iter()
+            .all(|(_, entity)| matches!(entity, document::EntityType::Polyline2D(_)))
+    {
+        let (area, length) = selected
+            .iter()
+            .filter_map(|(_, entity)| match entity {
+                document::EntityType::Polyline2D(pline) => Some(crate::entities::polyline::polyline2d_area_length(pline)),
+                _ => None,
+            })
+            .fold((0.0, 0.0), |(a, l), (area, length)| (a + area, l + length));
+        insert_total(&mut result, "pl2_area", t!("Total area").into_owned(), "total_area", crate::entities::common::format_area(area));
+        insert_total(&mut result, "pl2_length", t!("Total length").into_owned(), "total_length", crate::entities::common::format_length(length));
+    }
     result
 }
 
@@ -5987,9 +6011,15 @@ fn dynamic_dimension_sections(
                 "dyn_constraint_value",
                 // An angle's value reads at the angular precision, as on the
                 // dimension and in -PARAMETERS.
-                PropValue::ReadOnly(match &constraint.driving_param {
-                    Some(DrivingValue::Named(name)) if set.local_parameters.is_empty() => {
-                        scene.parameter_value_text(name)
+                PropValue::ReadOnly(match (&constraint.driving_param, value) {
+                    (Some(DrivingValue::Named(name)), Some(value))
+                        if set.local_parameters.is_empty() =>
+                    {
+                        let kinds = scene.parameter_kinds();
+                        scene.parameter_value_display(value, kinds.get(name).copied())
+                    }
+                    (Some(DrivingValue::Named(_)), None) if set.local_parameters.is_empty() => {
+                        "**".to_string()
                     }
                     _ => value.map(|v| format!("{v:.4}")).unwrap_or_default(),
                 }),
@@ -7551,5 +7581,26 @@ mod polyline_total_tests {
         assert_eq!(row(&sections, "total_length"), Some(crate::entities::common::format_length(20.0)));
         // One polyline has no totals.
         assert_eq!(row(&aggregate_sections(&selected[..1], &[]), "total_area"), None);
+    }
+
+    /// #5004: several 2D polylines (spline-fit ones are 2D polylines) show
+    /// their summed area and length too.
+    #[test]
+    fn several_2d_polylines_show_their_total_area_and_length() {
+        use document::entities::{Polyline2D, Vertex2D};
+        use document::types::Vector3;
+        let square2d = |x: f64, side: f64| {
+            let mut pline = Polyline2D::new();
+            for (vx, vy) in [(x, 0.0), (x + side, 0.0), (x + side, side), (x, side)] {
+                pline.add_vertex(Vertex2D::new(Vector3::new(vx, vy, 0.0)));
+            }
+            pline.close();
+            EntityType::Polyline2D(pline)
+        };
+        let (a, b) = (square2d(0.0, 2.0), square2d(10.0, 3.0));
+        let selected = [(Handle::new(1), &a), (Handle::new(2), &b)];
+        let sections = aggregate_sections(&selected, &[]);
+        assert_eq!(row(&sections, "total_area"), Some(crate::entities::common::format_area(13.0)));
+        assert_eq!(row(&sections, "total_length"), Some(crate::entities::common::format_length(20.0)));
     }
 }

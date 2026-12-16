@@ -7,7 +7,9 @@
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::entities::dim_override::{named_var, parse_var_value, VarKind};
+use crate::entities::dim_override::{
+    exact_text, named_var, parse_var_value, style_real, style_value_text, VarKind,
+};
 use crate::t;
 
 /// The variables whose values are names: arrowhead blocks and the text style.
@@ -22,10 +24,20 @@ pub struct NamedValues {
     pub text_styles: Vec<String>,
 }
 
+/// The variable whose value is asked.
+struct Pending {
+    name: String,
+    kind: VarKind,
+    /// The current value as the prompt shows it.
+    shown: String,
+    /// The current value as Enter keeps it: a real in full, because the text
+    /// shown is rounded.
+    kept: String,
+}
+
 pub struct DimOverrideCommand {
     vars: Vec<(String, String)>,
-    /// The variable whose value is asked, and the value Enter keeps.
-    pending: Option<(String, VarKind, String)>,
+    pending: Option<Pending>,
     /// The current dimension style, whose values are the defaults.
     style: Option<document::tables::DimStyle>,
     named: NamedValues,
@@ -63,18 +75,19 @@ impl DimOverrideCommand {
 
     /// Record `value` for the variable being asked, or say why it is refused.
     fn accept(&mut self, value: &str) -> CmdResult {
-        let Some((name, kind, current)) = self.pending.take() else {
+        let Some(pending) = self.pending.take() else {
             return CmdResult::NeedPoint;
         };
-        let refused = if NAMED_VALUE_VARS.contains(&name.as_str()) {
-            self.named_refusal(&name, value)
+        let refused = if NAMED_VALUE_VARS.contains(&pending.name.as_str()) {
+            self.named_refusal(&pending.name, value)
         } else {
-            self.value_refusal(&name, kind, value)
+            self.value_refusal(&pending.name, pending.kind, value)
         };
         if let Some(message) = refused {
-            self.pending = Some((name, kind, current));
+            self.pending = Some(pending);
             return CmdResult::ReportError(message);
         }
+        let name = pending.name;
         self.vars.retain(|(known, _)| *known != name);
         self.vars.push((name, value.to_string()));
         CmdResult::NeedPoint
@@ -82,7 +95,8 @@ impl DimOverrideCommand {
 
     fn value_refusal(&self, name: &str, kind: VarKind, value: &str) -> Option<String> {
         match (kind, parse_var_value(name, kind, value)) {
-            (_, None) if kind == VarKind::Real => {
+            // The jog angle is not a distance.
+            (_, None) if kind == VarKind::Real && name != "DIMJOGANG" => {
                 Some(t!("Requires numeric distance or two points.").into_owned())
             }
             (_, None) => Some(t!("DIMOVERRIDE: invalid value for this variable.").into_owned()),
@@ -109,9 +123,12 @@ impl CadCommand for DimOverrideCommand {
             }
             None => t!("DIMOVERRIDE  Enter dimension variable name to override:").into_owned(),
             // The reference names no variable here: "dimension variable".
-            Some((_, _, current)) => format!(
+            Some(pending) => format!(
                 "DIMOVERRIDE  {}",
-                crate::command::prompt::value_prompt(t!("dimension variable").as_ref(), current)
+                crate::command::prompt::value_prompt(
+                    t!("dimension variable").as_ref(),
+                    &pending.shown
+                )
             ),
         }
     }
@@ -124,7 +141,7 @@ impl CadCommand for DimOverrideCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        if matches!(self.pending, Some((_, VarKind::Text, _))) {
+        if matches!(&self.pending, Some(pending) if pending.kind == VarKind::Text) {
             InputKind::FreeText
         } else {
             InputKind::SingleToken
@@ -158,17 +175,29 @@ impl CadCommand for DimOverrideCommand {
                 .find(|(name, _)| name == var)
                 .map(|(_, value)| value.clone())
                 .unwrap_or_default();
-            self.pending = Some((upper, VarKind::Text, current));
+            self.pending = Some(Pending {
+                name: upper,
+                kind: VarKind::Text,
+                kept: current.clone(),
+                shown: current,
+            });
             return Some(CmdResult::NeedPoint);
         }
         Some(match named_var(&upper) {
             Some((code, kind)) => {
-                let current = self
-                    .style
-                    .as_ref()
-                    .and_then(|style| crate::entities::dim_override::style_value_text(style, code))
+                let style = self.style.as_ref();
+                let shown = style
+                    .and_then(|style| style_value_text(style, code))
                     .unwrap_or_default();
-                self.pending = Some((upper, kind, current));
+                let kept = style
+                    .and_then(|style| style_real(style, code))
+                    .map_or_else(|| shown.clone(), |value| exact_text(code, value));
+                self.pending = Some(Pending {
+                    name: upper,
+                    kind,
+                    shown,
+                    kept,
+                });
                 CmdResult::NeedPoint
             }
             None => {
@@ -183,9 +212,9 @@ impl CadCommand for DimOverrideCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         // Enter at the value keeps the current one.
-        if let Some((_, _, current)) = &self.pending {
-            let current = current.clone();
-            return self.accept(&current);
+        if let Some(pending) = &self.pending {
+            let kept = pending.kept.clone();
+            return self.accept(&kept);
         }
         if self.vars.is_empty() {
             return CmdResult::Cancel;
@@ -223,6 +252,7 @@ inventory::submit!(crate::command::CommandRegistration {
 #[cfg(test)]
 mod typed_unit_tests {
     use super::parse_spec;
+    use crate::command::{CadCommand, CmdResult};
     use crate::entities::common::{set_unit_context, unit_context, UnitContext};
     use crate::entities::dim_override as ov;
     use document::xdata::XDataValue;
@@ -245,5 +275,100 @@ mod typed_unit_tests {
             ])
         );
         assert_eq!(refused, Err("DIMSCALE=2m".to_string()));
+    }
+
+    /// DIMOVERRIDE asking for `variable` in a drawing with a 0.18004 arrow and
+    /// architectural units to 1/4".
+    fn asking(variable: &str) -> super::DimOverrideCommand {
+        let mut style = document::tables::DimStyle::new("Test");
+        style.dimasz = 0.18004;
+        style.dimtxt = 18.0;
+        style.dimlfac = 2.0;
+        let mut command = super::DimOverrideCommand::new(Some(style), Default::default());
+        let _ = command.on_text_input(variable);
+        command
+    }
+
+    /// The prompt for the value of `variable`.
+    fn value_prompt(variable: &str) -> String {
+        use crate::modules::prompt_units_test_support::{in_drawing_units, plain};
+        plain(&in_drawing_units(|| asking(variable).prompt()))
+    }
+
+    #[test]
+    fn the_current_value_shows_a_size_in_the_drawing_units_and_a_factor_as_a_decimal() {
+        let size = value_prompt("DIMTXT");
+        assert!(size.ends_with("<1'-6\">:"), "{size}");
+        let factor = value_prompt("DIMLFAC");
+        assert!(factor.ends_with("<2.00>:"), "{factor}");
+    }
+
+    #[test]
+    fn enter_keeps_the_current_value_in_full_not_the_rounded_text() {
+        use crate::modules::prompt_units_test_support::in_drawing_units;
+        // The prompt rounds it to the 1/4" of LUPREC.
+        assert!(value_prompt("DIMASZ").ends_with("<0 1/4\">:"));
+        let line = in_drawing_units(|| {
+            let mut command = asking("DIMASZ");
+            let _ = command.on_enter();
+            match command.on_enter() {
+                CmdResult::Dispatch(line) => line,
+                _ => panic!("the overrides go to DIMOVERRIDE_APPLY"),
+            }
+        });
+        assert_eq!(line, "DIMOVERRIDE_APPLY DIMASZ=0.18004");
+    }
+
+    #[test]
+    fn a_text_value_can_hold_a_space_and_a_number_cannot() {
+        use crate::command::InputKind;
+        assert!(matches!(
+            asking("DIMPOST").input_kind(),
+            InputKind::FreeText
+        ));
+        assert!(matches!(
+            asking("DIMASZ").input_kind(),
+            InputKind::SingleToken
+        ));
+    }
+
+    #[test]
+    fn the_jog_angle_shows_and_keeps_degrees() {
+        let prompt = value_prompt("DIMJOGANG");
+        assert!(prompt.ends_with("<45.00>:"), "{prompt}");
+        let mut command = asking("DIMJOGANG");
+        // Radians are out of the range of degrees.
+        let Some(CmdResult::ReportError(refusal)) = command.on_text_input("0.7854") else {
+            panic!("refused");
+        };
+        assert!(refusal.contains("invalid value"), "{refusal}");
+        let _ = command.on_enter();
+        let CmdResult::Dispatch(line) = command.on_enter() else {
+            panic!("the overrides go to DIMOVERRIDE_APPLY");
+        };
+        assert_eq!(line, "DIMOVERRIDE_APPLY DIMJOGANG=45");
+        assert_eq!(
+            parse_spec("DIMJOGANG=45"),
+            Ok(vec![(
+                ov::DIMJOGANG,
+                XDataValue::Real(std::f64::consts::FRAC_PI_4)
+            )])
+        );
+    }
+
+    #[test]
+    fn only_a_refused_size_or_factor_asks_for_a_distance() {
+        let refusal = |variable: &str| match asking(variable).on_text_input("abc") {
+            Some(CmdResult::ReportError(message)) => message,
+            _ => panic!("{variable} takes no text"),
+        };
+        for variable in ["DIMASZ", "DIMLFAC"] {
+            let message = refusal(variable);
+            assert!(message.contains("numeric distance"), "{message}");
+        }
+        for variable in ["DIMJOGANG", "DIMTAD"] {
+            let message = refusal(variable);
+            assert!(message.contains("invalid value"), "{message}");
+        }
     }
 }

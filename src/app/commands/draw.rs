@@ -187,6 +187,7 @@ impl OpenCADStudio {
                 return self.feed_command(StepInput::Enter);
             }
             M::Cancel => return self.feed_command(StepInput::Escape),
+            M::RemoveBoundaries => return self.feed_command(StepInput::Text("REMOVE".into())),
             M::Inherit => {
                 let started = self.tabs[i]
                     .active_cmd

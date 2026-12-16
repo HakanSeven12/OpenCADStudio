@@ -269,6 +269,9 @@ enum HatchStep {
     UserAngle,
     UserSpacing,
     UserDouble,
+    /// remove Boundaries: each pick takes away the boundary nearest it, an
+    /// island alone or a whole area when it is the outer one (#5071).
+    RemoveBoundary,
 }
 
 /// A draw-mode boundary made by a drawing command's own steps.
@@ -769,6 +772,48 @@ impl HatchCommand {
 
     fn region_count(&self) -> usize {
         self.point_regions.len() + self.object_regions.len()
+    }
+
+    /// Takes away the boundary nearest `p`: an island ring alone, or the
+    /// whole area when the nearest ring is its outer one.
+    fn remove_boundary_at(&mut self, p: [f64; 2]) -> bool {
+        let p = glam::DVec2::from(p);
+        let ring_distance = |ring: &Vec<[f64; 2]>| {
+            (0..ring.len())
+                .map(|i| {
+                    let a = glam::DVec2::from(ring[i]);
+                    let b = glam::DVec2::from(ring[(i + 1) % ring.len()]);
+                    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-300))
+                        .clamp(0.0, 1.0);
+                    p.distance(a + (b - a) * t)
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut best: Option<(f64, bool, usize, usize)> = None;
+        for (objects, regions) in [(false, &self.point_regions), (true, &self.object_regions)] {
+            for (r, region) in regions.iter().enumerate() {
+                for (k, ring) in region.iter().enumerate() {
+                    let d = ring_distance(ring);
+                    if best.is_none_or(|(bd, ..)| d < bd) {
+                        best = Some((d, objects, r, k));
+                    }
+                }
+            }
+        }
+        let Some((_, objects, r, k)) = best else {
+            return false;
+        };
+        let regions = if objects {
+            &mut self.object_regions
+        } else {
+            &mut self.point_regions
+        };
+        if k == 0 {
+            regions.remove(r);
+        } else {
+            regions[r].remove(k);
+        }
+        true
     }
 
     /// Switch to a boundary method typed at a prompt.
@@ -1575,8 +1620,15 @@ impl CadCommand for HatchCommand {
                     "user-double",
                     value = if self.user_double() { "Y" } else { "N" }
                 ),
+                HatchStep::RemoveBoundary => crate::tr!("hatch-cmd", "remove"),
                 HatchStep::Main => match self.mode {
+                    HatchMode::PickInside if self.region_count() > 0 => {
+                        crate::tr!("hatch-cmd", "pick-more")
+                    }
                     HatchMode::PickInside => crate::tr!("hatch-cmd", "pick"),
+                    HatchMode::SelectObjects if self.region_count() > 0 => {
+                        crate::tr!("hatch-cmd", "select-more")
+                    }
                     HatchMode::SelectObjects => crate::tr!("hatch-cmd", "select"),
                     HatchMode::Manual if self.manual_pts.is_empty() => {
                         if self.prefs.path {
@@ -1642,9 +1694,12 @@ impl CadCommand for HatchCommand {
                         CmdOption::new("Properties", "P"),
                         CmdOption::new("Select objects", "S"),
                         CmdOption::new("Draw", "D"),
-                        CmdOption::new("Undo", "U"),
-                        CmdOption::new("seTtings", "T"),
                     ];
+                    if self.region_count() > 0 {
+                        options.push(CmdOption::new("remove Boundaries", "B"));
+                    }
+                    options.push(CmdOption::new("Undo", "U"));
+                    options.push(CmdOption::new("seTtings", "T"));
                     accept(&mut options);
                     options
                 }
@@ -1652,9 +1707,12 @@ impl CadCommand for HatchCommand {
                     let mut options = vec![
                         CmdOption::new("picK internal point", "K"),
                         CmdOption::new("Draw", "D"),
-                        CmdOption::new("Undo", "U"),
-                        CmdOption::new("seTtings", "T"),
                     ];
+                    if self.region_count() > 0 {
+                        options.push(CmdOption::new("remove Boundaries", "B"));
+                    }
+                    options.push(CmdOption::new("Undo", "U"));
+                    options.push(CmdOption::new("seTtings", "T"));
                     accept(&mut options);
                     options
                 }
@@ -1736,6 +1794,13 @@ impl CadCommand for HatchCommand {
             HatchStep::Length => {
                 let last = self.manual_pts.last().copied().unwrap_or(pt);
                 return self.add_length(last.distance(pt));
+            }
+            HatchStep::RemoveBoundary => {
+                self.remove_boundary_at([pt.x, pt.y]);
+                if self.region_count() == 0 {
+                    self.step = HatchStep::Main;
+                }
+                return CmdResult::NeedPoint;
             }
             HatchStep::Main => {}
         }
@@ -1823,7 +1888,10 @@ impl CadCommand for HatchCommand {
             return self.finish_shape(result);
         }
         match self.step {
-            HatchStep::Alignment | HatchStep::Width | HatchStep::Length => {
+            HatchStep::Alignment
+            | HatchStep::Width
+            | HatchStep::Length
+            | HatchStep::RemoveBoundary => {
                 self.step = HatchStep::Main;
                 return CmdResult::NeedPoint;
             }
@@ -2045,6 +2113,13 @@ impl CadCommand for HatchCommand {
             | HatchStep::UserAngle
             | HatchStep::UserSpacing
             | HatchStep::UserDouble => return Some(self.on_properties(input)),
+            HatchStep::RemoveBoundary => {
+                return if typed_point {
+                    None
+                } else {
+                    Some(point_or_keyword())
+                };
+            }
             HatchStep::Main => {}
         }
         let path_option = |keyword: &str| -> Option<HatchStep> {
@@ -2144,6 +2219,10 @@ impl CadCommand for HatchCommand {
                         Some(CmdResult::NeedPoint)
                     }
                     "D" | "DRAW" => Some(self.choose(HatchMode::Manual)),
+                    "B" | "REMOVE" if self.region_count() > 0 => {
+                        self.step = HatchStep::RemoveBoundary;
+                        Some(CmdResult::NeedPoint)
+                    }
                     "T" | "SETTINGS" => Some(CmdResult::Request(HostRequest::ShowHatchPanel)),
                     "U" | "UNDO" if picking => {
                         self.point_regions.pop();
@@ -2222,8 +2301,8 @@ impl crate::command::PointStepDetails for HatchCommand {
     fn wants_raw_point(&self) -> bool {
         !self.inherit_pick
             && self.shape.is_none()
-            && self.mode == HatchMode::PickInside
-            && self.step == HatchStep::Main
+            && (self.step == HatchStep::RemoveBoundary
+                || self.mode == HatchMode::PickInside && self.step == HatchStep::Main)
     }
 }
 

@@ -61,6 +61,8 @@ pub enum HatchEditOperation {
     Separate,
     AddBoundaries(Vec<Handle>),
     RemoveBoundaries(Vec<Handle>),
+    /// Remove the boundary loops nearest these WCS points (#5071).
+    RemovePathsAt(Vec<[f64; 3]>),
     DrawOrderFront,
     DrawOrderBack,
 }

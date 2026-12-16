@@ -55,6 +55,8 @@ pub enum HatchPanelMsg {
     Annotative(bool),
     /// Inherit Properties: pick a hatch and take its settings.
     Inherit,
+    /// remove Boundaries: picks take boundaries away from the hatch (#5071).
+    RemoveBoundaries,
     Accept,
     Cancel,
 }
@@ -408,6 +410,11 @@ pub fn view<'a>(
         form_radio(tr("draw-boundary"), 2u8, Some(method), |m| {
             Message::HatchPanel(HatchPanelMsg::Method(m))
         }),
+        dialog_button(
+            tr("remove-boundaries"),
+            Message::HatchPanel(HatchPanelMsg::RemoveBoundaries),
+            false
+        ),
     ]
     .spacing(4);
     let islands = island_code(settings.islands);

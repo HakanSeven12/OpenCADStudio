@@ -17,6 +17,7 @@ The Hatch settings panel opens at the top left of the drawing area while the com
 | **Select objects** (`S`) | Pick closed objects to fill instead of clicking inside areas. |
 | **picK internal point** (`K`) | Go back to clicking inside areas. |
 | **Draw** (`D`) | Draw the boundary yourself, point by point (see below). |
+| **remove Boundaries** (`B`) | Once an area is picked: click near a boundary to take it away. An island goes alone, so the area under it is filled; the outer boundary takes its whole area with it. Enter goes back to picking. |
 | **Undo** (`U`) | Removes the last area you added. |
 | **seTtings** (`T`) | Shows the Hatch settings panel. |
 | **Accept** (Enter) | Creates the hatch from the areas picked so far. |
@@ -41,7 +42,7 @@ After **Draw**, the prompt is "Specify start point or [picK internal point/Selec
 - **Type**: pattern, solid, gradient or user defined, with **Pattern**, **Angle**, **Scale**, **Spacing** and **Double** where they apply.
 - **Color**, **Background**, **Color 1** and **Color 2** for gradients, **Layer** and **Transparency**.
 - **Origin X** and **Origin Y** for the pattern origin.
-- **Boundaries**: pick internal points, select objects or draw a boundary; **Keep boundaries**.
+- **Boundaries**: pick internal points, select objects or draw a boundary; **Remove boundaries** (as the option above); **Keep boundaries**.
 - **Islands**: Normal, Outer or Ignore.
 - **Associative**, **Annotative**, **Create separate hatches**, **Gap tolerance** and **Draw order**.
 

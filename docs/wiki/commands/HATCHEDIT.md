@@ -23,6 +23,7 @@ ribbon: Draw tab › Modify panel
 | **Disassociate** (`DI`) | Removes the link between the hatch and its boundary. |
 | **Annotative** (`AN`) | Makes the hatch annotative or not (**Yes**/**No**). |
 | **Recreate boundary** (`B`) | Draws a new boundary around the hatch as a **Region** or **Polyline**, and asks whether to link the hatch to it. |
+| **REmove boundaries** (`RE`) | Click near each boundary of the hatch to take away, then press Enter. The hatch keeps at least one boundary. The Hatch settings panel's **Remove boundaries** button starts it too. |
 | **Separate hatches** (`H`) | Splits a hatch with several separate areas into one hatch per area. |
 
 ## Notes

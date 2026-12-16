@@ -45,6 +45,18 @@ fn count_ring_pairs(pairs: usize) {
 
 #[cfg(test)]
 thread_local! {
+    /// How many pairs of its own edges or points [`simple`] has set against
+    /// each other on this thread.
+    static EDGE_PAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_edge_pairs(pairs: usize) {
+    EDGE_PAIRS.with(|count| count.set(count.get() + pairs));
+}
+
+#[cfg(test)]
+thread_local! {
     /// Makes [`RingGrid::overlapping`] go through every ring, as the pair
     /// loops did before the grid: the parity reference for it.
     static EVERY_RING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -623,21 +635,42 @@ fn signed_area_arrays(ring: &[[f64; 2]]) -> f64 {
     signed_area(&points)
 }
 
+/// Whether `ring` has no two points within `tolerance` of each other, no
+/// vertex where it turns straight back, and no two edges that meet but at
+/// the vertex they share.
+///
+/// Points and edges are taken in order of their least x, and each is set
+/// only against those whose x range starts within its own (and the
+/// tolerance): a pair further apart in x can neither be one point nor meet.
+/// A ring traced finely, thousands of vertices along a curve, is checked
+/// against the few edges beside each instead of every other.
 fn simple(ring: &[[f64; 2]], tolerance: f64) -> bool {
-    if ring.len() < 3 {
+    let count = ring.len();
+    if count < 3 {
         return false;
     }
-    for first in 0..ring.len() {
-        if (first + 1..ring.len())
-            .any(|second| Vec2::from(ring[first]).distance(Vec2::from(ring[second])) <= tolerance)
-        {
-            return false;
+    // Points closer than this in x may be one point at a zero tolerance:
+    // their distance squares to nothing.
+    let reach = tolerance + 1.0e-150;
+    let mut by_x: Vec<usize> = (0..count).collect();
+    by_x.sort_unstable_by(|a, b| ring[*a][0].total_cmp(&ring[*b][0]));
+    for (at, &first) in by_x.iter().enumerate() {
+        for &second in &by_x[at + 1..] {
+            let gap = ring[second][0] - ring[first][0];
+            if gap.is_nan() || gap > reach {
+                break;
+            }
+            #[cfg(test)]
+            count_edge_pairs(1);
+            if Vec2::from(ring[first]).distance(Vec2::from(ring[second])) <= tolerance {
+                return false;
+            }
         }
     }
-    for index in 0..ring.len() {
-        let before = Vec2::from(ring[(index + ring.len() - 1) % ring.len()]);
+    for index in 0..count {
+        let before = Vec2::from(ring[(index + count - 1) % count]);
         let here = Vec2::from(ring[index]);
-        let after = Vec2::from(ring[(index + 1) % ring.len()]);
+        let after = Vec2::from(ring[(index + 1) % count]);
         let incoming = before - here;
         let outgoing = after - here;
         let length = incoming.length().max(outgoing.length()).max(1.0);
@@ -646,20 +679,29 @@ fn simple(ring: &[[f64; 2]], tolerance: f64) -> bool {
             return false;
         }
     }
-    for first in 0..ring.len() {
-        let first_next = (first + 1) % ring.len();
-        for second in first + 1..ring.len() {
-            let second_next = (second + 1) % ring.len();
+    let edge = |index: usize| (ring[index], ring[(index + 1) % count]);
+    let least_x = |index: usize| {
+        let (start, end) = edge(index);
+        start[0].min(end[0])
+    };
+    let mut edges: Vec<usize> = (0..count).collect();
+    edges.sort_unstable_by(|a, b| least_x(*a).total_cmp(&least_x(*b)));
+    for (at, &first) in edges.iter().enumerate() {
+        let (start, end) = edge(first);
+        let first_next = (first + 1) % count;
+        for &second in &edges[at + 1..] {
+            // The bounding test `segments_intersect_with_tolerance` opens with.
+            if start[0].max(end[0]) + tolerance < least_x(second) {
+                break;
+            }
+            let second_next = (second + 1) % count;
             if first_next == second || second_next == first {
                 continue;
             }
-            if segments_intersect_with_tolerance(
-                ring[first],
-                ring[first_next],
-                ring[second],
-                ring[second_next],
-                tolerance,
-            ) {
+            #[cfg(test)]
+            count_edge_pairs(1);
+            let (other_start, other_end) = edge(second);
+            if segments_intersect_with_tolerance(start, end, other_start, other_end, tolerance) {
                 return false;
             }
         }
@@ -943,24 +985,48 @@ fn uncross(input: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
-fn ring_boundaries_intersect(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
-    let Some(sb) = RingBounds::of(second) else {
+/// Whether an edge of `first` and an edge of `second` pass `meet`, a test
+/// that fails for any two edges apart in x. Edges are taken in order of
+/// their least x, and each is set only against the other ring's edges whose
+/// x range starts within its own: two rings traced finely are compared
+/// edge by neighbouring edge instead of every edge of one against every
+/// edge of the other.
+fn ring_edges_meet(
+    first: &[[f64; 2]],
+    second: &[[f64; 2]],
+    meet: impl Fn([f64; 2], [f64; 2], [f64; 2], [f64; 2]) -> bool,
+) -> bool {
+    if first.is_empty() || second.is_empty() {
         return false;
+    }
+    let edge = |of_second: bool, index: usize| {
+        let ring = if of_second { second } else { first };
+        (ring[index], ring[(index + 1) % ring.len()])
     };
-    let n1 = first.len();
-    let n2 = second.len();
-    for a in 0..n1 {
-        let p0 = first[a];
-        let p1 = first[(a + 1) % n1];
-        if p0[0].max(p1[0]) < sb.min.x
-            || p0[0].min(p1[0]) > sb.max.x
-            || p0[1].max(p1[1]) < sb.min.y
-            || p0[1].min(p1[1]) > sb.max.y
-        {
-            continue;
-        }
-        for b in 0..n2 {
-            if segments_intersect(p0, p1, second[b], second[(b + 1) % n2]) {
+    // (of second, edge, least x, greatest x)
+    let mut edges: Vec<(bool, usize, f64, f64)> = (0..first.len())
+        .map(|index| (false, index))
+        .chain((0..second.len()).map(|index| (true, index)))
+        .map(|(of_second, index)| {
+            let (start, end) = edge(of_second, index);
+            (of_second, index, start[0].min(end[0]), start[0].max(end[0]))
+        })
+        .collect();
+    edges.sort_unstable_by(|a, b| a.2.total_cmp(&b.2));
+    for (at, &(of_second, index, _, greatest)) in edges.iter().enumerate() {
+        for &(other_of_second, other, least, _) in &edges[at + 1..] {
+            // The bounding test both edge tests open with.
+            if greatest < least {
+                break;
+            }
+            if other_of_second == of_second {
+                continue;
+            }
+            #[cfg(test)]
+            count_edge_pairs(1);
+            let (mine, theirs) = (edge(of_second, index), edge(other_of_second, other));
+            let ((a, b), (c, d)) = if of_second { (theirs, mine) } else { (mine, theirs) };
+            if meet(a, b, c, d) {
                 return true;
             }
         }
@@ -968,29 +1034,12 @@ fn ring_boundaries_intersect(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
     false
 }
 
+fn ring_boundaries_intersect(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
+    ring_edges_meet(first, second, segments_intersect)
+}
+
 fn ring_boundaries_properly_cross(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
-    let Some(sb) = RingBounds::of(second) else {
-        return false;
-    };
-    let n1 = first.len();
-    let n2 = second.len();
-    for a in 0..n1 {
-        let p0 = first[a];
-        let p1 = first[(a + 1) % n1];
-        if p0[0].max(p1[0]) < sb.min.x
-            || p0[0].min(p1[0]) > sb.max.x
-            || p0[1].max(p1[1]) < sb.min.y
-            || p0[1].min(p1[1]) > sb.max.y
-        {
-            continue;
-        }
-        for b in 0..n2 {
-            if segments_properly_cross(p0, p1, second[b], second[(b + 1) % n2]) {
-                return true;
-            }
-        }
-    }
-    false
+    ring_edges_meet(first, second, segments_properly_cross)
 }
 
 fn segments_properly_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
@@ -2417,5 +2466,260 @@ mod tests {
         let elapsed = started.elapsed();
         println!("touching_grid_holes: {} tris in {:?}", tris.len(), elapsed);
         assert!(area(&pts, &tris) > 150_000.0);
+    }
+}
+
+#[cfg(test)]
+mod simple_ring_tests {
+    use super::*;
+
+    /// [`simple`] as it set every edge against every other: the parity
+    /// reference for it.
+    fn simple_reference(ring: &[[f64; 2]], tolerance: f64) -> bool {
+        if ring.len() < 3 {
+            return false;
+        }
+        for first in 0..ring.len() {
+            if (first + 1..ring.len())
+                .any(|second| Vec2::from(ring[first]).distance(Vec2::from(ring[second])) <= tolerance)
+            {
+                return false;
+            }
+        }
+        for index in 0..ring.len() {
+            let before = Vec2::from(ring[(index + ring.len() - 1) % ring.len()]);
+            let here = Vec2::from(ring[index]);
+            let after = Vec2::from(ring[(index + 1) % ring.len()]);
+            let incoming = before - here;
+            let outgoing = after - here;
+            let length = incoming.length().max(outgoing.length()).max(1.0);
+            let epsilon = (64.0 * f64::EPSILON * length * length).max(tolerance * length);
+            if incoming.cross(outgoing).abs() <= epsilon && incoming.dot(outgoing) > 0.0 {
+                return false;
+            }
+        }
+        for first in 0..ring.len() {
+            let first_next = (first + 1) % ring.len();
+            for second in first + 1..ring.len() {
+                let second_next = (second + 1) % ring.len();
+                if first_next == second || second_next == first {
+                    continue;
+                }
+                if segments_intersect_with_tolerance(
+                    ring[first],
+                    ring[first_next],
+                    ring[second],
+                    ring[second_next],
+                    tolerance,
+                ) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// A closed wavy outline of `points` vertices that never crosses itself:
+    /// the shape of a lettering or logo fill traced finely.
+    fn flower(points: usize) -> Vec<[f64; 2]> {
+        (0..points)
+            .map(|index| {
+                let angle = index as f64 / points as f64 * std::f64::consts::TAU;
+                let radius = 10.0 + 2.0 * (7.0 * angle).sin();
+                [radius * angle.cos(), radius * angle.sin()]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_large_simple_ring_is_checked_against_its_neighbouring_edges_only() {
+        const POINTS: usize = 8000;
+        let ring = flower(POINTS);
+        let pairs = || EDGE_PAIRS.with(std::cell::Cell::get);
+        let before = pairs();
+        assert!(simple(&ring, 0.0));
+        let compared = pairs() - before;
+        assert!(
+            compared <= 64 * POINTS,
+            "{compared} pairs of edges and points were compared to check a ring of {POINTS}"
+        );
+        // One vertex pulled across the outline makes it cross itself.
+        let mut crossed = ring.clone();
+        crossed[POINTS / 2] = [15.0, 0.0];
+        assert!(!simple(&crossed, 0.0));
+    }
+
+    #[test]
+    fn simple_agrees_with_every_pair_checked() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |range: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % range
+        };
+        let (mut simple_rings, mut other_rings) = (0, 0);
+        for case in 0..6000 {
+            let points = 3 + next(14) as usize;
+            // A small grid, so that points repeat, edges touch, run along
+            // each other and turn back.
+            let mut ring: Vec<[f64; 2]> = (0..points)
+                .map(|_| [next(7) as f64 * 0.5, next(7) as f64 * 0.5])
+                .collect();
+            if case % 3 == 0 {
+                // A star around the centre: simple far more often.
+                ring = (0..points)
+                    .map(|index| {
+                        let angle = index as f64 / points as f64 * std::f64::consts::TAU;
+                        let radius = 1.0 + next(5) as f64;
+                        [(radius * angle.cos() * 4.0).round() / 4.0, (radius * angle.sin() * 4.0).round() / 4.0]
+                    })
+                    .collect();
+            }
+            for tolerance in [0.0, 0.1, 0.5] {
+                let expected = simple_reference(&ring, tolerance);
+                assert_eq!(simple(&ring, tolerance), expected, "{ring:?} at {tolerance}");
+                if expected {
+                    simple_rings += 1;
+                } else {
+                    other_rings += 1;
+                }
+            }
+        }
+        for ring in [flower(500), flower(501)] {
+            for tolerance in [0.0, 0.01, 0.2, 1.0] {
+                assert_eq!(simple(&ring, tolerance), simple_reference(&ring, tolerance));
+            }
+        }
+        assert!(simple_rings > 1000 && other_rings > 1000, "{simple_rings} simple, {other_rings} not");
+    }
+
+    /// The ring-against-ring checks as they set every edge of one ring against
+    /// every edge of the other: the parity references for them.
+    fn ring_boundaries_intersect_reference(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
+        let Some(sb) = RingBounds::of(second) else {
+            return false;
+        };
+        let n1 = first.len();
+        let n2 = second.len();
+        for a in 0..n1 {
+            let p0 = first[a];
+            let p1 = first[(a + 1) % n1];
+            if p0[0].max(p1[0]) < sb.min.x
+                || p0[0].min(p1[0]) > sb.max.x
+                || p0[1].max(p1[1]) < sb.min.y
+                || p0[1].min(p1[1]) > sb.max.y
+            {
+                continue;
+            }
+            for b in 0..n2 {
+                if segments_intersect(p0, p1, second[b], second[(b + 1) % n2]) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn ring_boundaries_properly_cross_reference(first: &[[f64; 2]], second: &[[f64; 2]]) -> bool {
+        let Some(sb) = RingBounds::of(second) else {
+            return false;
+        };
+        let n1 = first.len();
+        let n2 = second.len();
+        for a in 0..n1 {
+            let p0 = first[a];
+            let p1 = first[(a + 1) % n1];
+            if p0[0].max(p1[0]) < sb.min.x
+                || p0[0].min(p1[0]) > sb.max.x
+                || p0[1].max(p1[1]) < sb.min.y
+                || p0[1].min(p1[1]) > sb.max.y
+            {
+                continue;
+            }
+            for b in 0..n2 {
+                if segments_properly_cross(p0, p1, second[b], second[(b + 1) % n2]) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// `ring` scaled about the origin and moved.
+    fn placed(ring: &[[f64; 2]], scale: f64, offset: [f64; 2]) -> Vec<[f64; 2]> {
+        ring.iter().map(|&[x, y]| [x * scale + offset[0], y * scale + offset[1]]).collect()
+    }
+
+    #[test]
+    fn large_rings_are_set_against_each_other_edge_by_neighbouring_edge() {
+        const POINTS: usize = 8000;
+        let outer = flower(POINTS);
+        let hole = placed(&flower(POINTS), 0.5, [0.0, 0.0]);
+        let crossing = placed(&flower(POINTS), 1.0, [3.0, 0.0]);
+        let pairs = || EDGE_PAIRS.with(std::cell::Cell::get);
+        let before = pairs();
+        assert!(!ring_boundaries_intersect(&outer, &hole));
+        assert!(!ring_boundaries_properly_cross(&outer, &hole));
+        assert!(ring_boundaries_properly_cross(&outer, &crossing));
+        let (points, triangles) = rings(&[outer.clone(), hole.clone()]);
+        let compared = pairs() - before;
+        let expected = signed_area_arrays(&outer).abs() - signed_area_arrays(&hole).abs();
+        let filled: f64 = triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|index| Vec2::from(points[index]));
+                (b - a).cross(c - a).abs() * 0.5
+            })
+            .sum();
+        assert!((filled - expected).abs() < 1.0e-6 * expected, "{filled} of {expected}");
+        assert!(
+            compared <= 256 * POINTS,
+            "{compared} pairs of edges and points were compared to fill a ring of {POINTS} with a hole"
+        );
+    }
+
+    #[test]
+    fn ring_boundaries_meet_as_with_every_edge_pair_checked() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |range: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % range
+        };
+        let (mut met, mut apart) = (0, 0);
+        for _ in 0..8000 {
+            let ring = |next: &mut dyn FnMut(u64) -> u64| -> Vec<[f64; 2]> {
+                let points = 1 + next(9) as usize;
+                let (x, y) = (next(6) as f64 * 0.5, next(6) as f64 * 0.5);
+                (0..points)
+                    .map(|_| [x + next(5) as f64 * 0.5, y + next(5) as f64 * 0.5])
+                    .collect()
+            };
+            let first = ring(&mut next);
+            let second = ring(&mut next);
+            let intersect = ring_boundaries_intersect_reference(&first, &second);
+            assert_eq!(ring_boundaries_intersect(&first, &second), intersect, "{first:?} {second:?}");
+            assert_eq!(
+                ring_boundaries_properly_cross(&first, &second),
+                ring_boundaries_properly_cross_reference(&first, &second),
+                "{first:?} {second:?}"
+            );
+            if intersect {
+                met += 1;
+            } else {
+                apart += 1;
+            }
+        }
+        let (outer, inner) = (flower(700), placed(&flower(650), 0.9, [0.4, -0.3]));
+        for (first, second) in [(&outer, &inner), (&inner, &outer)] {
+            assert_eq!(ring_boundaries_intersect(first, second), ring_boundaries_intersect_reference(first, second));
+            assert_eq!(
+                ring_boundaries_properly_cross(first, second),
+                ring_boundaries_properly_cross_reference(first, second)
+            );
+        }
+        assert!(met > 1000 && apart > 1000, "{met} meeting, {apart} apart");
     }
 }

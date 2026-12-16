@@ -2284,4 +2284,6 @@ mod dialog_tab_tests;
 #[cfg(test)]
 mod files_palette_keys_tests;
 #[cfg(test)]
+mod panel_tab_tests;
+#[cfg(test)]
 mod xref_manager_keys_tests;

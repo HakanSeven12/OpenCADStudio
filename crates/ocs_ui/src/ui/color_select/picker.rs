@@ -313,7 +313,13 @@ impl ColorPicker {
                     let at = visible.iter().position(|&i| {
                         self.doc[i].color == self.pending && self.doc[i].name == self.pending_name
                     });
-                    if let Some(next) = step_list(at, visible.len(), DOC_COLUMNS, direction) {
+                    let columns = match self.doc_view {
+                        DocView::Grid => DOC_COLUMNS,
+                        DocView::List => 1,
+                    };
+                    if let Some(next) =
+                        crate::ui::list_keys::step(at, visible.len(), columns, direction)
+                    {
                         self.update(ColorPickerMsg::PickDocument(visible[next]));
                     }
                 }
@@ -331,7 +337,8 @@ impl ColorPicker {
                     };
                     let selected = self.book_selection();
                     let at = visible.iter().position(|&i| Some(i) == selected);
-                    if let Some(next) = step_list(at, visible.len(), 1, direction) {
+                    if let Some(next) = crate::ui::list_keys::step(at, visible.len(), 1, direction)
+                    {
                         self.pick_book(visible[next]);
                     }
                 }
@@ -1035,21 +1042,6 @@ fn step_index(index: u8, direction: ArrowKey) -> Option<u8> {
     }
 }
 
-/// Arrow keys over a list laid out `columns` wide. Nothing selected yet
-/// starts at the first entry.
-fn step_list(at: Option<usize>, len: usize, columns: usize, direction: ArrowKey) -> Option<usize> {
-    let Some(at) = at else {
-        return (len > 0).then_some(0);
-    };
-    let next = match direction {
-        ArrowKey::Left => at.checked_sub(1),
-        ArrowKey::Right => Some(at + 1),
-        ArrowKey::Up => at.checked_sub(columns),
-        ArrowKey::Down => Some(at + columns),
-    };
-    next.filter(|&next| next < len)
-}
-
 /// Move keyboard focus to the next (or previous) field inside the panel.
 pub fn focus_step<T>(forward: bool) -> iced::Task<T> {
     use iced::advanced::widget::operation::{focusable, scope};
@@ -1522,11 +1514,6 @@ mod tests {
             p.doc[0].color,
             "the first key press starts at the top"
         );
-
-        assert_eq!(step_list(None, 3, 8, ArrowKey::Down), Some(0));
-        assert_eq!(step_list(Some(1), 20, 8, ArrowKey::Down), Some(9));
-        assert_eq!(step_list(Some(1), 5, 8, ArrowKey::Down), None);
-        assert_eq!(step_list(Some(0), 5, 8, ArrowKey::Left), None);
     }
 
     #[test]

@@ -5,9 +5,7 @@
 //! lines as 3D polylines and the triangles as 3D faces, each on the layer
 //! it has in the drawing. "With string
 //! names" also writes each line's name into the DXF the way field
-//! controllers read it. The 12da archives beside them carry the lines (one
-//! model per layer) and, in a file of their own, the surfaces. Nothing in
-//! the drawing changes.
+//! controllers read it. Nothing in the drawing changes.
 //!
 //! The design is checked before it is written (`ocs_survey::mc_export`):
 //! names given and made unique, flat or broken triangles dropped, short
@@ -19,11 +17,11 @@
 use document::classes::civil as c3d;
 use document::{EntityType, Handle};
 use iced::Task;
-use ocs_survey::mc_export::{self as mc, da12, dxf, landxml};
+use ocs_survey::mc_export::{self as mc, dxf, landxml};
 
 use super::conform_surface::{civil, safe, today};
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::civil::mc_export::{parse, Archives, Layers, Request, NAME};
+use crate::modules::civil::mc_export::{parse, Layers, Request, NAME};
 
 /// Arcs become chords no farther than 1 mm from them: they end up as
 /// breaklines of machine and QA surfaces, where a coarser chord shows.
@@ -41,8 +39,8 @@ fn unit(insertion_units: i16) -> Option<(mc::Units, f64)> {
 }
 
 /// A feature line's or 3D polyline's name, layer and points (arcs as
-/// chords). A 3D polyline is named by the string name it carries (a 12da
-/// or DXF import), else by its layer.
+/// chords). A 3D polyline is named by the string name it carries (a DXF
+/// import), else by its layer.
 fn line_of(doc: &document::Document, e: &EntityType, mid_ordinate: f64) -> Option<mc::Line> {
     match e {
         EntityType::Polyline3D(p) => Some(mc::Line {
@@ -190,7 +188,6 @@ fn start_mcexport(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         names: prefs.mc_string_names,
         tag: prefs.mc_name_tag.clone(),
         faces: prefs.mc_faces,
-        archives: Archives::from_word(&prefs.mc_12da),
         file: default_file(app.tabs[i].current_path.as_deref()).unwrap_or_default(),
     });
     app.active_modal = Some(crate::app::ModalKind::McExport);
@@ -234,7 +231,6 @@ impl OpenCADStudio {
             return fail(self, crate::t!("\"with string names\" needs the name tag your field controllers read the names under (TAG \"<name tag>\").").into_owned());
         }
         let faces = request.faces.unwrap_or(prefs.mc_faces);
-        let archives = request.archives.unwrap_or_else(|| Archives::from_word(&prefs.mc_12da));
 
         let current = self.tabs[i].current_path.clone();
         let Some(file) = request.file.clone().or_else(|| default_file(current.as_deref())) else {
@@ -257,22 +253,7 @@ impl OpenCADStudio {
             decimals,
         };
         let drawing = dxf::write(&prepared, &options);
-        // The 12da archives: separate, the lines as `<name>.12da` and the
-        // surfaces as `<name> TIN.12da`; in one, both as `<name>.12da`.
-        let mut files = vec![(xml_path.clone(), xml), (dxf_path.clone(), drawing)];
-        let options = da12::Options { decimals };
-        match archives {
-            Archives::Off => {}
-            Archives::Separate => {
-                if da12::has_lines(&prepared) {
-                    files.push((xml_path.with_extension("12da"), da12::write(&prepared, &options)));
-                }
-                if let Some(tins) = da12::write_tins(&prepared, &options) {
-                    files.push((xml_path.with_file_name(format!("{} TIN.12da", safe(&design_name_of(&xml_path)))), tins));
-                }
-            }
-            Archives::One => files.push((xml_path.with_extension("12da"), da12::write_one(&prepared, &options))),
-        }
+        let files = [(xml_path.clone(), xml), (dxf_path.clone(), drawing)];
         for (path, text) in &files {
             if let Err(e) = std::fs::write(path, text) {
                 return fail(self, crate::tf!("unable to save {}: {}", path.display(), e).into_owned());
@@ -282,7 +263,6 @@ impl OpenCADStudio {
         self.prefs.mc_string_names = names_on;
         self.prefs.mc_name_tag = tag;
         self.prefs.mc_faces = faces;
-        self.prefs.mc_12da = archives.word().to_string();
         self.save_config();
 
         let faces_written: usize = prepared.surfaces.iter().map(|s| s.surface.faces.len()).sum();

@@ -544,12 +544,10 @@ pub struct UserSettings {
     pub conform_pit_level_mm: f64,
     /// MCEXPORT: the DXF "with string names", the name tag the names go
     /// under (as the field controllers expect it) and the surfaces'
-    /// triangles in the DXF, and the 12da archives, as last chosen.
+    /// triangles in the DXF, as last chosen.
     pub mc_string_names: bool,
     pub mc_name_tag: String,
     pub mc_faces: bool,
-    /// `OFF`, `SEPARATE` or `ONE`.
-    pub mc_12da: String,
     /// CONFORMPOINT: the last pairing (`NEAREST`, `DESC`, `DESCNEAREST`),
     /// search distance (drawing units, 0 for no limit), whether nearest is
     /// measured in 3D, plan check (`RADIAL`, `EN`,
@@ -1162,7 +1160,6 @@ impl Default for UserSettings {
             mc_string_names: false,
             mc_name_tag: String::new(),
             mc_faces: true,
-            mc_12da: "SEPARATE".into(),
             conform_point_pair: "NEAREST".into(),
             conform_point_search: 0.5,
             conform_point_3d: false,

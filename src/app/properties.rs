@@ -526,7 +526,7 @@ impl OpenCADStudio {
                     sections.push(section.clone());
                 }
                 let mut xd_props = Vec::new();
-                // A string's name (12da, or a DXF's name tag) is a row of its
+                // A string's name (a DXF's name tag) is a row of its
                 // own; the raw record it came from is not repeated below.
                 let string_name = crate::app::commands::string_name::record(xd);
                 if let Some((_, name)) = string_name {

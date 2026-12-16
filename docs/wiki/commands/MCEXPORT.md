@@ -13,19 +13,17 @@ related: LANDXMLIMPORT, DXFOUT, CREATEFEATURELINE, CONFORMSURFACE
 | **DXF with string names** | Each line's string name (KB, KL, CB ...) also goes into the DXF the way field controllers read line names: extended data on the 3D polyline under the name tag. Layers are not changed. |
 | **Name tag** | The name your field controllers read the line names under; needed with string names (nothing is guessed). It is remembered. |
 | **Surface triangles in the DXF** | The surface's triangles as 3D faces, on the surface's layer. |
-| **12da files** | None; the lines and the surface in separate files (the lines as `<name>.12da`, one model per drawing layer, each line a named string; the surface as `<name> TIN.12da`); or both in one file, `<name>.12da`, the surface first. Beside the LandXML file. |
 | **LandXML file** | The `.xml` file; the DXF goes beside it with the same name. Beside the drawing by default (`<drawing> MC.xml`). |
 
-The string names choice, the name tag, the triangles choice and the 12da choice are remembered for the next run.
+The string names choice, the name tag and the triangles choice are remembered for the next run.
 
 For scripts, the same as one line:
-`MCEXPORT [SURFACE "<name>"|NONE]... [LAYERS "<layer>,<layer>"|ALL|NONE] [NAMES ON|OFF] [TAG "<name tag>"] [FACES ON|OFF] [12DA OFF|SEPARATE|ONE] [FILE "<design.xml>"]`
+`MCEXPORT [SURFACE "<name>"|NONE]... [LAYERS "<layer>,<layer>"|ALL|NONE] [NAMES ON|OFF] [TAG "<name tag>"] [FACES ON|OFF] [FILE "<design.xml>"]`
 SURFACE may be given more than once. Without it the drawing's only surface is written (with several, name them). Without LAYERS every feature line and 3D polyline is written.
 
 ## The files
 - LandXML 1.2: the units (metres, feet or US survey feet, from the drawing's units; other units are refused), then each surface with its outer edge (and any hole) as closed boundaries, its breaklines by name (named after the lines they were made from), its points (northing, easting, level) and its triangles; then the lines as named plan features.
 - DXF (release 12 text): each line as a 3D polyline, the surface's breaklines that are not one of those lines as well, and the triangles as 3D faces. Every line and surface keeps the layer it has in the drawing, name for name (`DRAIN PIT` stays `DRAIN PIT`); only characters no DXF takes in a name (`< > / \ " : ; ? * | = '`) become `_`.
-- 12da (text archives): the lines' file has a `model "<layer>"` section per drawing layer, each line a `string super` with its name, closed or not, and its points (easting, northing, level); the surface's file has a `model` block (the surface's layer) and a `tin` block with its points and triangles (numbered from 1). In one file, the surface's blocks come first, then the lines' models.
 - Coordinates are written to 4 decimal places.
 
 ## The checks

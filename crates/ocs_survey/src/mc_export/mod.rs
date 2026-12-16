@@ -1,7 +1,6 @@
 //! Machine-control export: one design (TIN surfaces and named lines) as a
 //! LandXML 1.2 file ([`landxml`]) and a matching DXF ([`dxf`]), the two
-//! formats machine-control upload pages accept and convert, and the lines
-//! as a 12da text archive ([`da12`]) for the controller's design folder.
+//! formats machine-control upload pages accept and convert.
 //!
 //! [`prepare`] checks the design first and reports what it changed,
 //! instead of handing an importer something it refuses: every name set and
@@ -12,7 +11,6 @@
 //! Coordinates are `[east, north, level]` in drawing units throughout;
 //! LandXML writes them northing first, as its schema says.
 
-pub mod da12;
 pub mod dxf;
 pub mod landxml;
 
@@ -27,7 +25,7 @@ pub struct Line {
     pub points: Vec<[f64; 3]>,
     /// The last point joins back to the first.
     pub closed: bool,
-    /// The line carries a string name of its own (from a 12da or a DXF):
+    /// The line carries a string name of its own (from a DXF):
     /// it is written as it is, also when other lines have the same name.
     pub own_name: bool,
 }

@@ -1704,8 +1704,6 @@ impl OpenCADStudio {
         // verb alone would open it (and refresh every entry) before the
         // argument form `XREF Reload A` runs.
         if tokens[0].eq_ignore_ascii_case("BACKGROUND")
-            // `IMPORT12DA <file>`: bare, it opens the file dialog.
-            || tokens[0].eq_ignore_ascii_case("IMPORT12DA")
             || tokens[0].eq_ignore_ascii_case("COLORSCHEME")
             || tokens[0].eq_ignore_ascii_case("XREF")
             // `VIEW WINDOW <name> <x1,y1> <x2,y2>` takes its arguments in one line.

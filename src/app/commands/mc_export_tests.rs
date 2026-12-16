@@ -79,7 +79,7 @@ fn list(doc: &roxmltree::Document, tag: &str, name: &str) -> Vec<f64> {
 fn the_design_is_written_and_reads_back() {
     let (mut app, i) = app();
     let file = folder("both").join("Design 1.xml");
-    run(&mut app, i, &format!(r#"MCEXPORT SURFACE "FSL" NAMES ON TAG "LineName" 12DA ON FILE "{}""#, file.display()));
+    run(&mut app, i, &format!(r#"MCEXPORT SURFACE "FSL" NAMES ON TAG "LineName" FILE "{}""#, file.display()));
     let out = log(&app);
     assert!(app.command_line.last_error.is_none(), "{out}");
     assert!(out.contains("1 surface(s) (18 triangles, 1 breaklines) and 3 line(s) written."), "{out}");
@@ -139,31 +139,7 @@ fn the_design_is_written_and_reads_back() {
     assert_eq!(faces.len(), 18);
     assert!(faces.iter().all(|l| l == "0"), "the surface's own layer");
 
-    // The lines' 12da: one model per layer, each line a named string.
-    let lines = std::fs::read_to_string(file.with_extension("12da")).expect("the lines' 12da");
-    assert!(lines.starts_with("null -999\n"));
-    assert_eq!(lines.matches("string super {").count(), 3);
-    for model in ["model \"KERB\"", "model \"0\""] {
-        assert_eq!(lines.matches(model).count(), 1, "{model} once");
-    }
-    for name in ["\"KERB\"", "\"KB02\"", "\"TOE\""] {
-        assert!(lines.contains(&format!("name      {name}")), "{name} in the 12da");
-    }
-    assert!(lines.contains(&format!("    {:.4} {:.4} 100.0000\n", E + 10.0, N)), "easting, northing, level");
-
-    // The surface's 12da, in its own file: 16 points, 18 triangles from 1.
-    let tin = std::fs::read_to_string(file.with_file_name("Design 1 TIN.12da")).expect("the surface's 12da");
-    let block = |name: &str| -> Vec<Vec<f64>> {
-        let start = tin.find(&format!("  {name} {{\n")).unwrap() + name.len() + 5;
-        let end = start + tin[start..].find("  }").unwrap();
-        tin[start..end].lines().map(|l| l.split_whitespace().map(|v| v.parse().unwrap()).collect()).collect()
-    };
-    assert!(tin.contains("tin {\n  name                     \"FSL\""));
-    let (points, triangles) = (block("points"), block("triangles"));
-    assert_eq!((points.len(), triangles.len()), (16, 18));
-    assert!(triangles.iter().flatten().all(|&v| (1.0..=16.0).contains(&v)));
-    assert!(points.iter().any(|p| p[..] == [E, N, 100.0]));
-    for name in ["Design 1.xml", "Design 1.dxf", "Design 1.12da", "Design 1 TIN.12da"] {
+    for name in ["Design 1.xml", "Design 1.dxf"] {
         assert!(out.contains(name) || log(&app).contains(name), "{name} reported saved");
     }
 }
@@ -253,19 +229,4 @@ fn the_dialog_runs_the_command() {
     let _ = app.update(Message::McExport(McExportMsg::Ok));
     assert!(app.dialogs.mc_export_dialog.is_none());
     assert!(file.exists() && file.with_extension("dxf").exists(), "{}", log(&app));
-}
-
-#[test]
-fn one_12da_holds_the_surface_and_the_lines() {
-    let (mut app, i) = app();
-    let file = folder("one").join("Design 2.xml");
-    run(&mut app, i, &format!(r#"MCEXPORT SURFACE "FSL" NAMES OFF 12DA ONE FILE "{}""#, file.display()));
-    assert!(app.command_line.last_error.is_none(), "{}", log(&app));
-    let one = std::fs::read_to_string(file.with_extension("12da")).expect("the one 12da");
-    assert!(!file.with_file_name("Design 2 TIN.12da").exists(), "no separate surface file");
-    assert_eq!(one.matches("null -999").count(), 1);
-    assert_eq!(one.matches("tin {").count(), 1);
-    assert_eq!(one.matches("string super {").count(), 3);
-    assert!(one.find("tin {").unwrap() < one.find("string super {").unwrap(), "the surface first");
-    assert_eq!(app.prefs.mc_12da, "ONE", "remembered");
 }

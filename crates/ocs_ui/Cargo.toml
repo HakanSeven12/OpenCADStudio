@@ -39,6 +39,7 @@ graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/openc
 dwg-thumbnailer = { path = "../dwg-thumbnailer" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
 roxmltree = "0.21"
+ocs_survey = { path = "../ocs_survey" }
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
 inventory = "0.3"
 rustc-hash = "2"

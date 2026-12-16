@@ -3,11 +3,12 @@ name = "ocs_survey"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Survey reports and the machine-control export for Open CAD Studio, with no knowledge of the drawing."
+description = "Survey reports, the machine-control export and LandXML alignments for Open CAD Studio, with no knowledge of the drawing."
 publish = false
 
 [lints]
 workspace = true
 
-[dev-dependencies]
+[dependencies]
 roxmltree = "0.21"
+

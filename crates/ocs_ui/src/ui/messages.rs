@@ -2320,12 +2320,14 @@ pub enum AttachFileMsg {
     AttachPicked(std::path::PathBuf, u32),
 }
 
-/// A LANDXMLIMPORT read: the `<CgPoint>` survey points and the TIN surfaces,
+/// A LANDXMLIMPORT read: the `<CgPoint>` survey points, the TIN surfaces and
+/// the alignments,
 /// in drawing coordinates (x = easting, y = northing).
 #[derive(Debug, Clone, Default)]
 pub struct LandXmlData {
     pub points: Vec<[f64; 3]>,
     pub surfaces: Vec<LandXmlSurface>,
+    pub alignments: ocs_survey::landxml_read::Alignments,
 }
 
 /// A LandXML `<Surface>` TIN definition: its points and faces as given,

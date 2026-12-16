@@ -421,7 +421,13 @@
 /// `key=value` strings of its XDATA records that the Properties window shows
 /// as rows (`BuiltinPlugin::declarations`). An older host ignores the key,
 /// so a plugin that declares it declares v69.
-pub const API_VERSION: u32 = 69;
+///
+/// v70 appends `PluginRequest::SetPluginGripsBased` (request tag 79) with
+/// the `HostApi` default `set_plugin_grips_based` and the struct
+/// `PluginGripBased`: a custom grip names the point ortho, polar tracking
+/// and the Shift axis lock measure its drag from, such as the other end of
+/// the element it stretches. A plugin that sends it declares v70.
+pub const API_VERSION: u32 = 70;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

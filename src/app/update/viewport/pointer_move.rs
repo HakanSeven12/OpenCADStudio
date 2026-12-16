@@ -437,7 +437,8 @@ impl OpenCADStudio {
                     crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(anchor)
                 });
             }
-            let base = active.origin_world;
+            // API v70: the drafting aids measure from the declared base.
+            let base = active.drafting_base.unwrap_or(active.origin_world);
             self.snapper.from_point = Some(base);
             let (go, gr) = self.drafting_grid_basis(i);
             let construction_ray =
@@ -519,10 +520,11 @@ impl OpenCADStudio {
                     || snap_hit.is_some_and(|hit| hit.snap_type != crate::snap::SnapType::Grid);
                 if acquired_point {
                     if let Some(axis) = axis.try_normalize() {
-                        point = base + axis * (point - base).dot(axis);
+                        let origin = active.origin_world;
+                        point = origin + axis * (point - origin).dot(axis);
                     }
                 } else {
-                    point = cursor_on_projected_axis(p, bounds, view_rot, eye, base, axis)
+                    point = cursor_on_projected_axis(p, bounds, view_rot, eye, active.origin_world, axis)
                         .unwrap_or(point);
                 }
             }

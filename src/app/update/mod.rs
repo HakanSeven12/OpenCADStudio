@@ -246,6 +246,8 @@ mod document_delta_tests;
 mod image_attach_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod plugin_grips_base_tests;
 pub(crate) mod qselect;
 mod style;
 pub(crate) mod style_import;

@@ -2486,6 +2486,7 @@ fn descriptor_begin_engages_and_moves_restage_in_place() {
         axis: None,
         xy_plane: false,
         shape: crate::scene::model::object::GripShape::Square,
+        drafting_base: None,
     };
     assert_eq!(candidate.grip_id, 7);
     let _ = app.begin_plugin_grip_drag(i, &candidate);
@@ -2697,6 +2698,7 @@ fn descriptor_refusals_keep_the_streaming_path() {
         axis: None,
         xy_plane: false,
         shape: crate::scene::model::object::GripShape::Square,
+        drafting_base: None,
     };
     let _ = app.begin_plugin_grip_drag(i, &candidate);
     assert!(
@@ -2818,6 +2820,7 @@ fn descriptor_moves_refused_by_the_model_keep_the_last_good_design() {
         axis: None,
         xy_plane: false,
         shape: crate::scene::model::object::GripShape::Square,
+        drafting_base: None,
     };
     let _ = app.begin_plugin_grip_drag(i, &candidate);
     assert!(app.plugins.plugin_grip_descriptor_drag.is_some());

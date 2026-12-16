@@ -99,3 +99,7 @@ impl ViewSpacing {
         viewport.grid_major = self.major_every as i16;
     }
 }
+
+#[cfg(test)]
+#[path = "view_spacing_tests.rs"]
+mod tests;

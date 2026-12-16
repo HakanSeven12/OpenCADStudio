@@ -1546,6 +1546,16 @@ mod tests {
         assert_eq!(minimal.quad_hover_delay_ms, 300);
     }
 
+    /// The spacings were app settings before each drawing kept its own.
+    #[test]
+    fn a_settings_file_with_the_old_grid_spacing_loads() {
+        let old = r#"{"snap_spacing_x": 2.5, "grid_spacing_y": 5.0, "grid_major_every": 4, "grid_axes": false}"#;
+        let settings: UserSettings = serde_json::from_str(old).unwrap();
+        assert!(!settings.grid_axes, "the other values are read");
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("grid_spacing"), "{saved}");
+    }
+
     #[test]
     fn node_graph_links_default_to_wires_and_round_trip() {
         use crate::ui::node_graph::LinkDisplay;

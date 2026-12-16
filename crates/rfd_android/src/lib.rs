@@ -1,9 +1,11 @@
 //! Stands in for `rfd` on Android, which it has no backend for: the crates
 //! that pick files name it `rfd` there. Opening a file goes through the
 //! system picker (`OcsActivity.pickFile`), which hands back a copy in the
-//! app's cache; the other dialogs come back cancelled.
-// ponytail: save, folders and multi-pick cancel; ACTION_CREATE_DOCUMENT
-// plus a copy back once written would give Save As a real target.
+//! app's cache; saving goes through the system's "save as" picker
+//! (`OcsActivity.createFile`), which hands back a path in the cache. The
+//! activity writes each copy back to its document once the app writes it
+//! (#5031).
+// ponytail: folders and multi-pick cancel.
 
 use std::path::{Path, PathBuf};
 
@@ -24,12 +26,27 @@ pub fn view_url(url: &str) {
     let _ = url;
 }
 
-/// The file the user picked, copied where the app can read it by path.
-fn pick() -> Option<PathBuf> {
+/// The file the user picked, copied where the app can read it by path; with
+/// `create`, the file the user named (`create` filled in) to save, as a path
+/// the app writes.
+fn pick(create: Option<String>) -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     {
         java::with_activity(|env, activity| {
-            env.call_method(activity, jni::jni_str!("pickFile"), jni::jni_sig!(() -> void), &[])?;
+            match &create {
+                Some(name) => {
+                    let name = env.new_string(name)?;
+                    env.call_method(
+                        activity,
+                        jni::jni_str!("createFile"),
+                        jni::jni_sig!((JString) -> void),
+                        &[jni::objects::JValue::Object(&name)],
+                    )?;
+                }
+                None => {
+                    env.call_method(activity, jni::jni_str!("pickFile"), jni::jni_sig!(() -> void), &[])?;
+                }
+            }
             Ok(())
         })?;
         // The picker answers on the Java main thread; this one waits for it
@@ -55,7 +72,10 @@ fn pick() -> Option<PathBuf> {
         }
     }
     #[cfg(not(target_os = "android"))]
-    None
+    {
+        let _ = create;
+        None
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -91,11 +111,14 @@ mod java {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct FileDialog;
+pub struct FileDialog {
+    /// The name a save starts with.
+    name: Option<String>,
+}
 
 impl FileDialog {
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
     pub fn add_filter(self, _name: impl Into<String>, _extensions: &[impl ToString]) -> Self {
         self
@@ -103,8 +126,8 @@ impl FileDialog {
     pub fn set_directory<P: AsRef<Path>>(self, _path: P) -> Self {
         self
     }
-    pub fn set_file_name(self, _name: impl Into<String>) -> Self {
-        self
+    pub fn set_file_name(self, name: impl Into<String>) -> Self {
+        Self { name: Some(name.into()) }
     }
     pub fn set_title(self, _title: impl Into<String>) -> Self {
         self
@@ -116,7 +139,7 @@ impl FileDialog {
         self
     }
     pub fn pick_file(self) -> Option<PathBuf> {
-        pick()
+        pick(None)
     }
     pub fn pick_files(self) -> Option<Vec<PathBuf>> {
         None
@@ -128,7 +151,7 @@ impl FileDialog {
         None
     }
     pub fn save_file(self) -> Option<PathBuf> {
-        None
+        pick(Some(self.name.unwrap_or_else(|| "Drawing1.dwg".into())))
     }
 }
 
@@ -137,7 +160,7 @@ pub struct AsyncFileDialog(FileDialog);
 
 impl AsyncFileDialog {
     pub fn new() -> Self {
-        Self(FileDialog)
+        Self(FileDialog::new())
     }
     pub fn add_filter(self, _name: impl Into<String>, _extensions: &[impl ToString]) -> Self {
         self
@@ -145,8 +168,8 @@ impl AsyncFileDialog {
     pub fn set_directory<P: AsRef<Path>>(self, _path: P) -> Self {
         self
     }
-    pub fn set_file_name(self, _name: impl Into<String>) -> Self {
-        self
+    pub fn set_file_name(self, name: impl Into<String>) -> Self {
+        Self(self.0.set_file_name(name))
     }
     pub fn set_title(self, _title: impl Into<String>) -> Self {
         self
@@ -160,7 +183,7 @@ impl AsyncFileDialog {
     pub async fn pick_file(self) -> Option<FileHandle> {
         // The future may be polled on the app's main thread, which must keep
         // answering the system while the picker is up: wait on another one.
-        Answer::spawn(pick).await.map(FileHandle)
+        Answer::spawn(|| pick(None)).await.map(FileHandle)
     }
     pub async fn pick_files(self) -> Option<Vec<FileHandle>> {
         None
@@ -172,7 +195,9 @@ impl AsyncFileDialog {
         None
     }
     pub async fn save_file(self) -> Option<FileHandle> {
-        None
+        // As pick_file: wait on another thread.
+        let dialog = self.0;
+        Answer::spawn(move || dialog.save_file()).await.map(FileHandle)
     }
 }
 

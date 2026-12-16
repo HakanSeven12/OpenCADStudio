@@ -4222,7 +4222,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  中心位置の変更先を指定:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  寸法線の位置を指定 [マルチテキスト/テキスト/角度]:
     .dimjogged-specify-jog-location = DIMJOGGED  折れ曲がり位置を指定:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  文字角度 (度) を指定:
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  文字角度を指定:
     .table-cell-enter-text-row-column-current = TABLE CELL  セル [__ocs_arg_row__,__ocs_arg_column__] の文字列を入力 <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  列幅を入力 [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  データ行数を入力 [__ocs_arg_rows__] (__ocs_arg_cols__ 列):
@@ -4247,7 +4247,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  寸法線の位置を指定 [Mtext/文字/角度]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  1 本目の寸法補助線の起点を指定 または <オブジェクトを選択>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  2 本目の寸法補助線の起点を指定:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  文字角度を指定（度）:
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  文字角度を指定:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  寸法値を入力（空白 = 計測値）:
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  書式付き寸法文字を入力（空白 = 計測値）:
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  円弧、円、線分を選択、または角度の頂点を指定:
@@ -4270,7 +4270,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  円弧、円、またはポリライン円弧を選択:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  寸法線の位置を指定 [マルチテキスト/文字/角度]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  円上の点を指定:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  文字角度を指定（度）:
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  文字角度を指定:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  寸法値の上書きを入力（空白 = 計測値に戻す）:
     .dimedit-select-dimension = DIMEDIT  寸法を選択:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: 折り曲げ半径寸法を作成しました。
@@ -4282,16 +4282,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  寸法線の位置を指定 [文字/角度]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  1 本目の寸法補助線の起点を指定:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  2 本目の寸法補助線の起点を指定 [文字/角度]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  文字角度を指定（度）:
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  文字角度を指定:
     .dimordinate-specify-feature-location = DIMORDINATE  フィーチャ位置を指定:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  寸法値を入力（空白 = 計測値）:
     .dimordinate-specify-leader-endpoint = DIMORDINATE  引出線の終点を指定 [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  文字角度を指定（度）:
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  文字角度を指定:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  寸法値を入力（空白 = 計測値）:
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  円弧、円、またはポリライン円弧を選択:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  寸法線の位置を指定 [マルチテキスト/文字/角度]:
     .dimradius-specify-radius-point = DIMRADIUS  半径点を指定:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  文字角度を指定（度）:
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  文字角度を指定:
     .dimspace-enter-value-0-auto = DIMSPACE  値を入力（0 = 自動）:
     .dimspace-select-base-dimension = DIMSPACE  基準寸法を選択:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4395,7 +4395,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ 個のテキストオブジェクトを __ocs_fmt_1__ から __ocs_fmt_2__ ずつ番号付けしました（__ocs_fmt_3__）。
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  寸法値を入力（空白 = 計測値）:
-    .dimarc-specify-text-angle-degrees = DIMARC  文字角度を指定（度）:
+    .dimarc-specify-text-angle-degrees = DIMARC  文字角度を指定:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4408,7 +4408,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  ランディング点を指定:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  書式付き寸法文字を入力（空白 = 計測値）:
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  1 本目の寸法補助線の起点を指定 または <オブジェクトを選択>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  2 本目の寸法補助線の起点を指定:

@@ -288,7 +288,7 @@ impl CadCommand for ArcLengthDimensionCommand {
                 .into_owned();
         }
         if self.awaiting_angle {
-            return crate::t!("DIMARC  Specify text angle (degrees):").into_owned();
+            return crate::t!("DIMARC  Specify text angle:").into_owned();
         }
         match self.step {
             Step::SelectObject => {

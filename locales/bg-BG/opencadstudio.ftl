@@ -3328,7 +3328,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Посочи крайна точка:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Посочи втора точка на дъгата:
     .arc-3p-specify-start-point = ARC 3P  Посочи начална точка:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Кликни крайна посока или въведи обхват на дъгата в градуси  [начало=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Кликни крайна посока или въведи обхват на дъгата  [начало=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Посочи център:
     .arc-csa-specify-start-point = ARC CSA  Посочи начална точка:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Кликни край на хорда или въведи дължина на хорда  [r=__ocs_arg_r__]:
@@ -3336,7 +3336,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Посочи начална точка:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Continue  Няма предишна линия или дъга за продължаване.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Continue  Посочи крайна точка  [Ctrl = обърни посока]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Кликни крайна посока или въведи обхват на дъгата в градуси  [начало=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Кликни крайна посока или въведи обхват на дъгата  [начало=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Посочи център:
     .arc-sca-specify-start-point = ARC SCA  Посочи начална точка:
     .arc-sce-specify-center = ARC SCE  Посочи център:
@@ -3413,10 +3413,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Ос)  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Ос)  Посочи втора крайна точка на голямата ос:
     .ellipse-arc-specify-center = ELLIPSE ARC  Посочи център:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Посочи точка на краен ъгъл или въведи градуси  [начало=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Посочи точка на краен ъгъл или въведи ъгъл  [начало=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Посочи крайна точка на голямата ос:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Посочи точка на начален ъгъл или въведи градуси:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Посочи точка на начален ъгъл или въведи ъгъл:
     .isocircle = Изокръг
     .ellipse-isocircle-specify-center = ELLIPSE (Изокръг)  Посочете център на изокръга:
     .ellipse-isocircle-specify-radius = ELLIPSE (Изокръг)  Посочете радиус на изокръга:
@@ -3789,7 +3789,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH  Избери обект-път  [__ocs_fmt_0__ обекта]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Въведи брой елементи <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Въведи общ ъгъл в градуси <__ocs_fmt_0__>  [__ocs_fmt_1__ елемента]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Въведи общ ъгъл <__ocs_fmt_0__>  [__ocs_fmt_1__ елемента]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Посочи централна точка  [__ocs_fmt_0__ обекта]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Разстояние между колони <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, ред=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Въведи брой колони <__ocs_fmt_0__>  [__ocs_fmt_1__ реда]:
@@ -4234,7 +4234,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Посочете заместващо положение на центъра:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Посочете положение на размерната линия [Мтекст/Текст/Ъгъл]:
     .dimjogged-specify-jog-location = DIMJOGGED  Посочете положение на чупката:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Посочете ъгъл на текста (градуси):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Посочете ъгъл на текста:
     .table-cell-enter-text-row-column-current = TABLE CELL  Въведете текст за [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Въведете ширина на колоната [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Въведете брой редове с данни [__ocs_arg_rows__] (__ocs_arg_cols__ колони):
@@ -4259,7 +4259,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Посочи местоположение на линията за оразмеряване [Mtext/Текст/Ъгъл]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Посочи начало на първата удължителна линия или <избор на обект>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  Посочи начало на втората удължителна линия:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Посочи ъгъл на текста (градуси):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Посочи ъгъл на текста:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  Въведи текст на оразмеряване (празно = измерена стойност):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  Въведи форматиран текст на оразмеряване (празно = измерена стойност):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Избери дъга, окръжност, линия или посочи връх на ъгъла:
@@ -4282,7 +4282,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Избери дъга, окръжност или дъгов сегмент на полилиния:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Посочи местоположение на линията за оразмеряване  [Мтекст/Текст/Ъгъл]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Посочи точка на окръжност:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Посочи ъгъл на текста (градуси):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Посочи ъгъл на текста:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Въведи заместващ текст (празно = върни към измерена стойност):
     .dimedit-select-dimension = DIMEDIT  Избери оразмеряване:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: създадено прекъснато радиално оразмеряване.
@@ -4294,16 +4294,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Посочи местоположение на линията за оразмеряване  [Текст/Ъгъл]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Посочи начало на първата удължителна линия:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Посочи начало на втората удължителна линия  [Текст/Ъгъл]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Посочи ъгъл на текста (градуси):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Посочи ъгъл на текста:
     .dimordinate-specify-feature-location = DIMORDINATE  Посочи местоположение на елемента:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Въведи текст на оразмеряване (празно = измерена стойност):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Посочи крайна точка на водача [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Посочи ъгъл на текста (градуси):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Посочи ъгъл на текста:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Въведи текст на оразмеряване (празно = измерена стойност):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Избери дъга, окръжност или дъгов сегмент на полилиния:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Посочи местоположение на линията за оразмеряване  [Мтекст/Текст/Ъгъл]:
     .dimradius-specify-radius-point = DIMRADIUS  Посочи точка на радиус:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  Посочи ъгъл на текста (градуси):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  Посочи ъгъл на текста:
     .dimspace-enter-value-0-auto = DIMSPACE  Въведи стойност (0 = авто):
     .dimspace-select-base-dimension = DIMSPACE  Избери базово оразмеряване:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4407,7 +4407,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: номерирани __ocs_fmt_0__ текстов(и) обект(и) от __ocs_fmt_1__ със стъпка __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Въведи текст на оразмеряване (празно = измерена стойност):
-    .dimarc-specify-text-angle-degrees = DIMARC  Посочи ъгъл на текста (градуси):
+    .dimarc-specify-text-angle-degrees = DIMARC  Посочи ъгъл на текста:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4420,7 +4420,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  Посочи точката на хоризонталния участък:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  Въведи форматиран текст на оразмеряване (празно = измерена стойност):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Посочи начало на първата удължителна линия или <избор на обект>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  Посочи начало на втората удължителна линия:

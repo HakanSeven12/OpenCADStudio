@@ -3326,7 +3326,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Ορίστε τελικό σημείο:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Ορίστε δεύτερο σημείο στο τόξο:
     .arc-3p-specify-start-point = ARC 3P  Ορίστε σημείο έναρξης:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Κάντε κλικ στην τελική κατεύθυνση ή πληκτρολογήστε το άνοιγμα του τόξου σε μοίρες  [αρχή=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Κάντε κλικ στην τελική κατεύθυνση ή πληκτρολογήστε το άνοιγμα του τόξου  [αρχή=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Ορίστε κέντρο:
     .arc-csa-specify-start-point = ARC CSA  Ορίστε σημείο έναρξης:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Κάντε κλικ στο άκρο της χορδής ή πληκτρολογήστε το μήκος χορδής  [r=__ocs_arg_r__]:
@@ -3334,7 +3334,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Ορίστε σημείο έναρξης:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Continue  Δεν υπάρχει προηγούμενη γραμμή ή τόξο για συνέχεια.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Continue  Ορίστε τελικό σημείο  [Ctrl = αντιστροφή κατεύθυνσης]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Κάντε κλικ στην τελική κατεύθυνση ή πληκτρολογήστε το άνοιγμα του τόξου σε μοίρες  [αρχή=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Κάντε κλικ στην τελική κατεύθυνση ή πληκτρολογήστε το άνοιγμα του τόξου  [αρχή=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Ορίστε κέντρο:
     .arc-sca-specify-start-point = ARC SCA  Ορίστε σημείο έναρξης:
     .arc-sce-specify-center = ARC SCE  Ορίστε κέντρο:
@@ -3413,10 +3413,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Άξονας)  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Άξονας)  Ορίστε δεύτερο άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-center = ELLIPSE ARC  Ορίστε κέντρο:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Ορίστε σημείο τελικής γωνίας ή πληκτρολογήστε μοίρες  [αρχή=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Ορίστε σημείο τελικής γωνίας ή πληκτρολογήστε γωνία  [αρχή=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Ορίστε άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Ορίστε σημείο αρχικής γωνίας ή πληκτρολογήστε μοίρες:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Ορίστε σημείο αρχικής γωνίας ή πληκτρολογήστε γωνία:
     .isocircle = Ισοκύκλος
     .ellipse-isocircle-specify-center = ELLIPSE (Ισοκύκλος)  Καθορίστε το κέντρο του ισοκύκλου:
     .ellipse-isocircle-specify-radius = ELLIPSE (Ισοκύκλος)  Καθορίστε την ακτίνα του ισοκύκλου:
@@ -3790,7 +3790,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH  Επιλέξτε οντότητα διαδρομής  [__ocs_fmt_0__ αντικείμενα]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Δώστε πλήθος στοιχείων <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Δώστε συνολική γωνία σε μοίρες <__ocs_fmt_0__>  [__ocs_fmt_1__ στοιχεία]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Δώστε συνολική γωνία <__ocs_fmt_0__>  [__ocs_fmt_1__ στοιχεία]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Ορίστε σημείο κέντρου  [__ocs_fmt_0__ αντικείμενα]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Απόσταση στηλών <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, γρ=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Δώστε πλήθος στηλών <__ocs_fmt_0__>  [__ocs_fmt_1__ γραμμές]:
@@ -4249,7 +4249,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Ορίστε θέση γραμμής διάστασης  [Mtext/Κείμενο/Γωνία]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Ορίστε αρχή της πρώτης γραμμής προέκτασης ή <επιλογή αντικειμένου>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  Ορίστε αρχή της δεύτερης γραμμής προέκτασης:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Ορίστε γωνία κειμένου (μοίρες):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Ορίστε γωνία κειμένου:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  Δώστε κείμενο διάστασης (κενό = μετρημένη τιμή):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  Δώστε μορφοποιημένο κείμενο διάστασης (κενό = μετρημένη τιμή):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Επιλέξτε τόξο, κύκλο, γραμμή ή ορίστε κορυφή γωνίας:
@@ -4272,7 +4272,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Επιλέξτε τόξο, κύκλο ή τόξο πολυγραμμής:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Ορίστε θέση γραμμής διάστασης  [Mtext/Κείμενο/Γωνία]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Ορίστε σημείο στον κύκλο:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Ορίστε γωνία κειμένου (μοίρες):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Ορίστε γωνία κειμένου:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Δώστε παράκαμψη κειμένου (κενό = επαναφορά στη μετρημένη τιμή):
     .dimedit-select-dimension = DIMEDIT  Επιλέξτε διάσταση:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: δημιουργήθηκε διάσταση τεθλασμένης ακτίνας.
@@ -4283,23 +4283,23 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Ορίστε παράκαμψη θέσης κέντρου:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Ορίστε θέση γραμμής διάστασης  [Mtext/Κείμενο/Γωνία]:
     .dimjogged-specify-jog-location = DIMJOGGED  Ορίστε θέση τεθλασμένης:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Ορίστε γωνία κειμένου (μοίρες):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Ορίστε γωνία κειμένου:
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  Επιλέξτε γραμμική ή στοιχισμένη διάσταση:
     .dimjogline-specify-jog-location = DIMJOGLINE  Ορίστε θέση τεθλασμένης:
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR  Δώστε κείμενο διάστασης (κενό = μετρημένη τιμή):
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Ορίστε θέση γραμμής διάστασης  [Κείμενο/Γωνία]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Ορίστε αρχή της πρώτης γραμμής προέκτασης:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Ορίστε αρχή της δεύτερης γραμμής προέκτασης  [Κείμενο/Γωνία]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Ορίστε γωνία κειμένου (μοίρες):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Ορίστε γωνία κειμένου:
     .dimordinate-specify-feature-location = DIMORDINATE  Ορίστε θέση χαρακτηριστικού:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Δώστε κείμενο διάστασης (κενό = μετρημένη τιμή):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Ορίστε άκρο επεξήγησης [Xdatum/Ydatum/Mtext/Κείμενο/Γωνία]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Ορίστε γωνία κειμένου (μοίρες):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Ορίστε γωνία κειμένου:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Δώστε κείμενο διάστασης (κενό = μετρημένη τιμή):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Επιλέξτε τόξο, κύκλο ή τόξο πολυγραμμής:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Ορίστε θέση γραμμής διάστασης  [Mtext/Κείμενο/Γωνία]:
     .dimradius-specify-radius-point = DIMRADIUS  Ορίστε σημείο ακτίνας:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  Ορίστε γωνία κειμένου (μοίρες):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  Ορίστε γωνία κειμένου:
     .dimspace-enter-value-0-auto = DIMSPACE  Δώστε τιμή (0 = αυτόματο):
     .dimspace-select-base-dimension = DIMSPACE  Επιλέξτε βασική διάσταση:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4408,7 +4408,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: αριθμήθηκαν __ocs_fmt_0__ αντικείμενο(α) κειμένου από __ocs_fmt_1__ με βήμα __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Δώστε κείμενο διάστασης (κενό = μετρημένη τιμή):
-    .dimarc-specify-text-angle-degrees = DIMARC  Ορίστε γωνία κειμένου (μοίρες):
+    .dimarc-specify-text-angle-degrees = DIMARC  Ορίστε γωνία κειμένου:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4421,7 +4421,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  Ορίστε σημείο προσγείωσης:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  Δώστε μορφοποιημένο κείμενο διάστασης (κενό = μετρημένη τιμή):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Ορίστε αρχή της πρώτης γραμμής προέκτασης ή <επιλογή αντικειμένου>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  Ορίστε αρχή της δεύτερης γραμμής προέκτασης:

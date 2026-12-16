@@ -3328,7 +3328,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P 끝점 지정:
     .arc-3p-specify-second-point-on-arc = ARC 3P 호의 두 번째 점 지정:
     .arc-3p-specify-start-point = ARC 3P 시작점 지정:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA 끝 방향을 클릭하거나 호 범위(도)를 입력합니다. [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA 끝 방향을 클릭하거나 호 범위를 입력합니다. [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA 중심 지정:
     .arc-csa-specify-start-point = ARC CSA 시작점 지정:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL 코드 끝을 클릭하거나 코드 길이 [r=__ocs_arg_r__]를 입력하세요.
@@ -3336,7 +3336,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL 시작점 지정:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC 계속 계속하려면 이전 선이나 호가 없습니다.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC 계속 끝점 지정 [Ctrl = 반전 방향]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA 끝 방향을 클릭하거나 호 범위(도)를 입력합니다. [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA 끝 방향을 클릭하거나 호 범위를 입력합니다. [start=__ocs_arg_sa__]:
     .arc-sca-specify-center =ARC SCA 중심 지정:
     .arc-sca-specify-start-point = ARC SCA 시작점 지정:
     .arc-sce-specify-center = ARC SCE 중심 지정:
@@ -3413,10 +3413,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE(축) 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE(축) 주요 축의 두 번째 끝점을 지정합니다.
     .ellipse-arc-specify-center = ELLIPSE ARC 중심 지정:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC 끝 각도 점 지정 또는 도 입력 [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC 끝 각도 점 지정 또는 각도 입력 [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC 장축 끝점을 지정합니다.
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC 시작 각도 점을 지정하거나 도를 입력합니다.
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC 시작 각도 점을 지정하거나 각도를 입력합니다.
     .isocircle = 등각원
     .ellipse-isocircle-specify-center = ELLIPSE (등각원)  등각원의 중심 지정:
     .ellipse-isocircle-specify-radius = ELLIPSE (등각원)  등각원의 반지름 지정:
@@ -3789,7 +3789,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH 경로 도면요소 선택 [__ocs_fmt_0__ 객체]:
     .arraypolar-enter-item-count = ARRAYPOLAR Enter 아이템 수 <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Enter 총 각도(도) <__ocs_fmt_0__> [__ocs_fmt_1__ 항목]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Enter 총 각도 <__ocs_fmt_0__> [__ocs_fmt_1__ 항목]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR 중심점 지정 [__ocs_fmt_0__ 객체]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT 열 간격 <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, 행=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT Enter 열 수 <__ocs_fmt_0__> [__ocs_fmt_1__ 행]:
@@ -4234,7 +4234,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  중심 위치 재지정:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  치수선 위치 지정 [여러 줄 문자/문자/각도]:
     .dimjogged-specify-jog-location = DIMJOGGED  꺾임 위치 지정:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  문자 각도 (도) 지정:
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  문자 각도 지정:
     .table-cell-enter-text-row-column-current = TABLE CELL  셀 [__ocs_arg_row__,__ocs_arg_column__]의 문자 입력 <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  열 너비 입력 [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  데이터 행 수 입력 [__ocs_arg_rows__] (__ocs_arg_cols__열):
@@ -4259,7 +4259,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED 치수선 위치 지정 [Mtext/문자/각도]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED 첫 번째 치수 보조선 원점 지정 또는 <객체 선택>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED 두 번째 치수 보조선 원점 지정:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED 텍스트 각도(도) 지정:
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED 텍스트 각도 지정:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR 치수 문자를 입력하십시오(비워 두면 측정값):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR 서식 있는 치수 문자를 입력하십시오(비워 두면 측정값):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR 호, 원 또는 선을 선택하거나 각도 꼭지점을 지정하십시오:
@@ -4282,7 +4282,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER 호, 원 또는 폴리선 호 선택:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER 치수선 위치 지정 [여러 줄 문자/문자/각도]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER 원의 점 지정:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER 텍스트 각도(도) 지정:
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER 텍스트 각도 지정:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT Enter 텍스트 재정의(빈 =가 측정으로 재설정됨):
     .dimedit-select-dimension = DIMEDIT 치수 선택:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: 꺾기 반경 치수를 생성했습니다.
@@ -4294,16 +4294,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text =DIMLINEAR 치수선 위치 지정 [문자/각도]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR 첫 번째 연장선 원점 지정:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR 두 번째 연장선 원점 지정 [문자/각도]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR 텍스트 각도(도) 지정:
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR 텍스트 각도 지정:
     .dimordinate-specify-feature-location = DIMORDINATE 기능 위치 지정:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE 치수 문자 입력(빈 값 = 측정 값):
     .dimordinate-specify-leader-endpoint = DIMORDINATE 리더 끝점 지정 [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE 텍스트 각도(도) 지정:
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE 텍스트 각도 지정:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS Enter 치수 문자(빈 = 측정 값):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS 호, 원 또는 폴리선 호 선택:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS 치수선 위치 지정 [여러 줄 문자/문자/각도]:
     .dimradius-specify-radius-point = DIMRADIUS 반경 점 지정:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS 텍스트 각도(도) 지정:
+    .dimradius-specify-text-angle-degrees = DIMRADIUS 텍스트 각도 지정:
     .dimspace-enter-value-0-auto = DIMSPACE Enter 값(0 = 자동):
     .dimspace-select-base-dimension = DIMSPACE 기본 치수 선택:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4407,7 +4407,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_1__에서 __ocs_fmt_2__(__ocs_fmt_3__)로 번호가 지정된 __ocs_fmt_0__ 텍스트 개체입니다.
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC Enter 치수 문자(빈 = 측정 값):
-    .dimarc-specify-text-angle-degrees = DIMARC 텍스트 각도(도) 지정:
+    .dimarc-specify-text-angle-degrees = DIMARC 텍스트 각도 지정:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4420,7 +4420,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER 연결점 지정:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR 서식 있는 치수 문자를 입력하십시오(비워 두면 측정값):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR 첫 번째 치수 보조선 원점 지정 또는 <객체 선택>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR 두 번째 치수 보조선 원점 지정:

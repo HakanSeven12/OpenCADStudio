@@ -3304,7 +3304,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Bitiş noktasını belirtin:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Yay üzerindeki ikinci noktayı belirtin:
     .arc-3p-specify-start-point = ARC 3P  Başlangıç noktasını belirtin:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Bitiş yönüne tıklayın veya yay açısını derece cinsinden girin [başlangıç=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Bitiş yönüne tıklayın veya yay açısını girin [başlangıç=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Merkezi belirtin:
     .arc-csa-specify-start-point = ARC CSA  Başlangıç noktasını belirtin:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Kiriş ucuna tıklayın veya kiriş uzunluğunu girin [r=__ocs_arg_r__]:
@@ -3312,7 +3312,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Başlangıç noktasını belirtin:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Devam  Devam ettirilecek önceki çizgi veya yay yok.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Devam  Bitiş noktasını belirtin [Ctrl = yönü ters çevir]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Bitiş yönüne tıklayın veya yay açısını derece cinsinden girin [başlangıç=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Bitiş yönüne tıklayın veya yay açısını girin [başlangıç=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Merkezi belirtin:
     .arc-sca-specify-start-point = ARC SCA  Başlangıç noktasını belirtin:
     .arc-sce-specify-center = ARC SCE  Merkezi belirtin:
@@ -3391,10 +3391,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Eksen)  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Eksen)  Büyük eksenin ikinci uç noktasını belirtin:
     .ellipse-arc-specify-center = ELLIPSE ARC  Merkezi belirtin:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Bitiş açısı noktasını belirtin veya dereceyi yazın [başlangıç=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Bitiş açısı noktasını belirtin veya açıyı yazın [başlangıç=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Büyük eksen uç noktasını belirtin:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Başlangıç açısı noktasını belirtin veya dereceyi yazın:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Başlangıç açısı noktasını belirtin veya açıyı yazın:
     .isocircle = İzodaire
     .ellipse-isocircle-specify-center = ELLIPSE (İzodaire)  İzodairenin merkezini belirtin:
     .ellipse-isocircle-specify-radius = ELLIPSE (İzodaire)  İzodairenin yarıçapını belirtin:
@@ -3768,7 +3768,7 @@ modify =
     .arraypath-method-measure = Yöntem: Ölç
     .arraypath-select-path-entity-objects = ARRAYPATH  Yol nesnesini seçin [__ocs_fmt_0__ nesne]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Öğe sayısını girin <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Toplam açıyı derece cinsinden girin <__ocs_fmt_0__> [__ocs_fmt_1__ öğe]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Toplam açıyı girin <__ocs_fmt_0__> [__ocs_fmt_1__ öğe]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Merkez noktasını belirtin [__ocs_fmt_0__ nesne]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Sütun aralığı <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, satır=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Sütun sayısını girin <__ocs_fmt_0__> [__ocs_fmt_1__ satır]:
@@ -4303,7 +4303,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Ölçü çizgisinin konumunu belirtin [Mtext/Metin/Açı]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Birinci uzatma çizgisinin başlangıcını belirtin veya <nesne seç>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  İkinci uzatma çizgisinin başlangıcını belirtin:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Metin açısını belirtin (derece):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Metin açısını belirtin:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  Ölçü metnini girin (boş = ölçülen değer):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  Biçimlendirilmiş ölçü metnini girin (boş = ölçülen değer):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Yay, çember veya çizgi seçin ya da açı köşesi belirtin:
@@ -4326,7 +4326,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Yay, daire veya çoklu çizgi yayı seçin:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Ölçü çizgisinin konumunu belirtin [Çok satırlı metin/Metin/Açı]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Daire üzerindeki noktayı belirtin:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Metin açısını belirtin (derece):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Metin açısını belirtin:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Metin geçersiz kılmasını girin (boş = ölçülen değere sıfırla):
     .dimedit-select-dimension = DIMEDIT  Ölçüyü seçin:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: kırıklı yarıçap ölçüsü oluşturuldu.
@@ -4337,23 +4337,23 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Geçersiz kılınmış merkez konumunu belirtin:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Ölçü çizgisinin konumunu belirtin  [Çok satırlı metin/Metin/Açı]:
     .dimjogged-specify-jog-location = DIMJOGGED  Kırılma konumunu belirtin:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Metin açısını belirtin (derece):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Metin açısını belirtin:
     .dimjogline-select-linear-or-aligned-dimension = DIMJOGLINE  Doğrusal veya hizalı ölçüyü seçin:
     .dimjogline-specify-jog-location = DIMJOGLINE  Kırılma konumunu belirtin:
     .dimlinear-enter-dimension-text-blank-measured = DIMLINEAR  Ölçü metnini girin (boş = ölçülen değer):
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Ölçü çizgisinin konumunu belirtin [Metin/Açı]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Birinci uzatma çizgisinin başlangıcını belirtin:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  İkinci uzatma çizgisinin başlangıcını belirtin [Metin/Açı]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Metin açısını belirtin (derece):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Metin açısını belirtin:
     .dimordinate-specify-feature-location = DIMORDINATE  Unsur konumunu belirtin:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Ölçü metnini girin (boş = ölçülen değer):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Kılavuzun uç noktasını belirtin [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Metin açısını belirtin (derece):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Metin açısını belirtin:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Ölçü metnini girin (boş = ölçülen değer):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Yay, daire veya çoklu çizgi yayı seçin:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Ölçü çizgisinin konumunu belirtin [Çok satırlı metin/Metin/Açı]:
     .dimradius-specify-radius-point = DIMRADIUS  Yarıçap noktasını belirtin:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  Metin açısını belirtin (derece):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  Metin açısını belirtin:
     .dimspace-enter-value-0-auto = DIMSPACE  Değeri girin (0 = otomatik):
     .dimspace-select-base-dimension = DIMSPACE  Temel ölçüyü seçin:
     .dimspace-select-dimensions-to-space = DIMSPACE  Aralanacak ölçüleri seçin:
@@ -4456,7 +4456,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ metin nesnesi, __ocs_fmt_1__ değerinden başlayıp __ocs_fmt_2__ artışla numaralandırıldı (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Ölçü metnini girin (boş = ölçülen değer):
-    .dimarc-specify-text-angle-degrees = DIMARC  Metin açısını belirtin (derece):
+    .dimarc-specify-text-angle-degrees = DIMARC  Metin açısını belirtin:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4469,7 +4469,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  Yatay bağlantı noktasını belirtin:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  Biçimlendirilmiş ölçü metnini girin (boş = ölçülen değer):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Birinci uzatma çizgisinin başlangıcını belirtin veya <nesne seç>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  İkinci uzatma çizgisinin başlangıcını belirtin:

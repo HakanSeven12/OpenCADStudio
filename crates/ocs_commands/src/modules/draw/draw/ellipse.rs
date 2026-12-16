@@ -712,12 +712,12 @@ impl CadCommand for EllipseArcCommand {
                 .into_owned()
             }
             ArcStep::StartAngle { .. } => {
-                t!("ELLIPSE ARC  Specify start angle point or type degrees:").into_owned()
+                t!("ELLIPSE ARC  Specify start angle point or type an angle:").into_owned()
             }
             ArcStep::EndAngle { t_start, .. } => {
-                let sa = format!("{:.1}°", t_start.to_degrees());
+                let sa = crate::entities::prompt_values::angle(*t_start);
                 t!(
-                    "ELLIPSE ARC  Specify end angle point or type degrees  [start=%{sa}]:",
+                    "ELLIPSE ARC  Specify end angle point or type an angle  [start=%{sa}]:",
                     sa = sa
                 )
                 .into_owned()

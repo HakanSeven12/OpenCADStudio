@@ -3329,7 +3329,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Especifique el punto final:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Especifique el segundo punto del arco:
     .arc-3p-specify-start-point = ARC 3P  Especifique el punto inicial:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Pulse la dirección final o escriba el ángulo del arco en grados [inicio=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Pulse la dirección final o escriba el ángulo del arco [inicio=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Especifique el centro:
     .arc-csa-specify-start-point = ARC CSA  Especifique el punto inicial:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Pulse el extremo de la cuerda o escriba su longitud [r=__ocs_arg_r__]:
@@ -3337,7 +3337,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Especifique el punto inicial:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Continuar  No hay una línea ni un arco anterior que continuar.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Continuar  Especifique el punto final [Ctrl = invertir dirección]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Pulse la dirección final o escriba el ángulo del arco en grados [inicio=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Pulse la dirección final o escriba el ángulo del arco [inicio=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Especifique el centro:
     .arc-sca-specify-start-point = ARC SCA  Especifique el punto inicial:
     .arc-sce-specify-center = ARC SCE  Especifique el centro:
@@ -3414,10 +3414,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Eje)  Especifique el punto del eje menor o escriba la semilongitud [r mayor=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Eje)  Especifique el segundo extremo del eje mayor:
     .ellipse-arc-specify-center = ELLIPSE ARC  Especifique el centro:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Especifique el punto del ángulo final o escriba los grados [inicio=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Especifique el punto del ángulo final o escriba un ángulo [inicio=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Especifique el extremo del eje mayor:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Especifique el punto del eje menor o escriba la semilongitud [r mayor=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Especifique el punto del ángulo inicial o escriba los grados:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Especifique el punto del ángulo inicial o escriba un ángulo:
     .isocircle = Isocírculo
     .ellipse-isocircle-specify-center = ELLIPSE (Isocírculo)  Precise el centro del isocírculo:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isocírculo)  Precise el radio del isocírculo:
@@ -3790,7 +3790,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH  Seleccione la entidad de trayectoria [__ocs_fmt_0__ objetos]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Introduzca el número de elementos <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Introduzca el ángulo total en grados <__ocs_fmt_0__> [__ocs_fmt_1__ elementos]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Introduzca el ángulo total <__ocs_fmt_0__> [__ocs_fmt_1__ elementos]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Especifique el centro [__ocs_fmt_0__ objetos]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Espaciado entre columnas <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, fila=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Introduzca el número de columnas <__ocs_fmt_0__> [__ocs_fmt_1__ filas]:
@@ -4235,7 +4235,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Especifique la ubicación alternativa del centro:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Especifique la ubicación de la línea de cota [TextoM/Texto/Ángulo]:
     .dimjogged-specify-jog-location = DIMJOGGED  Especifique la ubicación del recodo:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Especifique el ángulo del texto (grados):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Especifique el ángulo del texto:
     .table-cell-enter-text-row-column-current = TABLE CELL  Introduzca el texto para [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Introduzca el ancho de columna [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Introduzca el número de filas de datos [__ocs_arg_rows__] (__ocs_arg_cols__ columnas):
@@ -4260,7 +4260,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  Especifique la ubicación de la línea de cota [Mtext/Texto/Ángulo]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  Especifique el origen de la primera línea de referencia o <seleccionar objeto>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  Especifique el origen de la segunda línea de referencia:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Especifique el ángulo del texto (grados):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  Especifique el ángulo del texto:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  Introduzca el texto de cota (vacío = valor medido):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  Introduzca el texto de cota con formato (vacío = valor medido):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  Seleccione arco, círculo, línea o especifique un vértice de ángulo:
@@ -4283,7 +4283,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Seleccione un arco, círculo o arco de polilínea:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Especifique la ubicación de la línea de cota [Mtexto/Texto/Ángulo]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Especifique un punto del círculo:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Especifique el ángulo del texto (grados):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  Especifique el ángulo del texto:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Introduzca la sustitución de texto (vacío = restablecer al valor medido):
     .dimedit-select-dimension = DIMEDIT  Seleccione una cota:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: se creó una cota de radio con recodo.
@@ -4295,16 +4295,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Especifique la ubicación de la línea de cota [Texto/Ángulo]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Especifique el origen de la primera línea de referencia:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Especifique el origen de la segunda línea de referencia [Texto/Ángulo]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Especifique el ángulo del texto (grados):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  Especifique el ángulo del texto:
     .dimordinate-specify-feature-location = DIMORDINATE  Especifique la ubicación del elemento:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  Introduzca el texto de cota (vacío = valor medido):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Especifique el punto final de la directriz [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Especifique el ángulo del texto (grados):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  Especifique el ángulo del texto:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Introduzca el texto de cota (vacío = valor medido):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Seleccione un arco, círculo o arco de polilínea:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Especifique la ubicación de la línea de cota [Mtexto/Texto/Ángulo]:
     .dimradius-specify-radius-point = DIMRADIUS  Especifique el punto del radio:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  Especifique el ángulo del texto (grados):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  Especifique el ángulo del texto:
     .dimspace-enter-value-0-auto = DIMSPACE  Introduzca el valor (0 = automático):
     .dimspace-select-base-dimension = DIMSPACE  Seleccione la cota base:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4408,7 +4408,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: se numeraron __ocs_fmt_0__ objetos de texto desde __ocs_fmt_1__ en incrementos de __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Introduzca el texto de cota (vacío = valor medido):
-    .dimarc-specify-text-angle-degrees = DIMARC  Especifique el ángulo del texto (grados):
+    .dimarc-specify-text-angle-degrees = DIMARC  Especifique el ángulo del texto:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4421,7 +4421,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  Especifique el punto de conexión:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  Introduzca el texto de cota con formato (vacío = valor medido):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  Especifique el origen de la primera línea de referencia o <seleccionar objeto>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  Especifique el origen de la segunda línea de referencia:

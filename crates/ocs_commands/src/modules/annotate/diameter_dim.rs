@@ -115,7 +115,7 @@ impl CadCommand for DiameterDimensionCommand {
             return t!("DIMDIAMETER  Enter dimension text (blank = measured value):").into_owned();
         }
         if self.awaiting_angle {
-            return t!("DIMDIAMETER  Specify text angle (degrees):").into_owned();
+            return t!("DIMDIAMETER  Specify text angle:").into_owned();
         }
         match self.step {
             Step::SelectObject => t!("DIMDIAMETER  Select arc or circle:").into_owned(),

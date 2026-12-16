@@ -3328,7 +3328,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P Määritä loppupiste:
     .arc-3p-specify-second-point-on-arc = ARC 3P Määritä kaaren toinen piste:
     .arc-3p-specify-start-point = ARC 3P Määritä aloituspiste:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Napsauta päätesuuntaa tai kirjoita kaaren jänne asteina [aloitus=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Napsauta päätesuuntaa tai kirjoita kaaren jänne [aloitus=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA Määritä keskusta:
     .arc-csa-specify-start-point = ARC CSA Määritä aloituspiste:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL Napsauta sointuman päätä tai kirjoita sointuman pituus [r=__ocs_arg_r__]:
@@ -3336,7 +3336,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL Määritä aloituspiste:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Jatka Ei edellistä riviä tai kaaria jatkamista varten.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Jatka Määritä päätepiste [Ctrl = kääntösuunta]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Napsauta päätesuuntaa tai kirjoita kaaren jänne asteina [aloitus=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Napsauta päätesuuntaa tai kirjoita kaaren jänne [aloitus=__ocs_arg_sa__]:
     .arc-sca-specify-center =ARC SCA Määritä keskusta:
     .arc-sca-specify-start-point = ARC SCA Määritä aloituspiste:
     .arc-sce-specify-center = ARC SCE Määritä keskusta:
@@ -3413,10 +3413,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) Määritä sivuakselin piste tai tyyppi puolipituus [päär=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) Määritä pääakselin toinen päätepiste:
     .ellipse-arc-specify-center = ELLIPSE ARC Määritä keskusta:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Määritä päätekulmapiste tai tyyppi asteet [alku=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Määritä päätekulmapiste tai kirjoita kulma [alku=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Määritä pääakselin päätepiste:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Määritä sivuakselin piste tai tyyppi puolipituus [päär=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Määritä aloituskulmapiste tai tyyppi asteet:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Määritä aloituskulmapiste tai kirjoita kulma:
     .isocircle = Isoympyrä
     .ellipse-isocircle-specify-center = ELLIPSE (Isoympyrä)  Määritä isoympyrän keskipiste:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isoympyrä)  Määritä isoympyrän säde:
@@ -3789,7 +3789,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH Valitse polkuentiteetti [__ocs_fmt_0__ objektit]:
     .arraypolar-enter-item-count = ARRAYPOLAR Enter tuotemäärä <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Enter kokonaiskulma asteina <__ocs_fmt_0__> [__ocs_fmt_1__ kohteet]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Enter kokonaiskulma <__ocs_fmt_0__> [__ocs_fmt_1__ kohteet]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR Määritä keskipiste [__ocs_fmt_0__ objektit]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT Sarakeväli <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, rivi=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT Enter sarakkeiden määrä <__ocs_fmt_0__> [__ocs_fmt_1__ riviä]:
@@ -4234,7 +4234,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Määritä korvaava keskipisteen sijainti:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Määritä mittaviivan sijainti [Moniriviteksti/Teksti/Kulma]:
     .dimjogged-specify-jog-location = DIMJOGGED  Määritä katkaisun sijainti:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Määritä tekstin kulma (astetta):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Määritä tekstin kulma:
     .table-cell-enter-text-row-column-current = TABLE CELL  Anna solun [__ocs_arg_row__,__ocs_arg_column__] teksti <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Anna sarakkeen leveys [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Anna tietorivien määrä [__ocs_arg_rows__] (__ocs_arg_cols__ saraketta):
@@ -4259,7 +4259,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED Määritä mittaviivan sijainti [Mtext/Teksti/Kulma]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED Määritä ensimmäisen apuviivan alkupiste tai <valitse objekti>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED Määritä toisen apuviivan alkupiste:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED Määritä tekstin kulma (asteita):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED Määritä tekstin kulma:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Syötä mittateksti (tyhjä = mitattu arvo):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Syötä muotoiltu mittateksti (tyhjä = mitattu arvo):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR Valitse kaari, ympyrä tai viiva tai määritä kulman kärkipiste:
@@ -4282,7 +4282,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER Valitse kaari, ympyrä tai murtoviivan kaari:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER Määritä mittaviivan sijainti [Mteksti/teksti/kulma]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER Määritä piste ympyrässä:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Määritä tekstin kulma (asteita):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Määritä tekstin kulma:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT Enter tekstin ohitus (tyhjä = nollattu mitattuun):
     .dimedit-select-dimension = DIMEDIT Valitse mitta:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: loi jogged sädemitan.
@@ -4294,16 +4294,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text =DIMLINEAR Määritä mittaviivan sijainti [teksti/kulma]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR Määritä ensimmäisen jatkolinjan alkuperä:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR Määritä toisen jatkolinjan alkuperä [teksti/kulma]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Määritä tekstin kulma (asteita):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Määritä tekstin kulma:
     .dimordinate-specify-feature-location = DIMORDINATE Määritä ominaisuuden sijainti:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE Syötä mittateksti (tyhjä = mitattu arvo):
     .dimordinate-specify-leader-endpoint = DIMORDINATE Määritä johtajan päätepiste [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE Määritä tekstin kulma (asteita):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE Määritä tekstin kulma:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS Enter mittateksti (tyhjä = mitattu arvo):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS Valitse kaari, ympyrä tai murtoviivan kaari:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS Määritä mittaviivan sijainti [Mteksti/teksti/kulma]:
     .dimradius-specify-radius-point = DIMRADIUS Määritä sädepiste:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Määritä tekstin kulma (asteita):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Määritä tekstin kulma:
     .dimspace-enter-value-0-auto = DIMSPACE Enter-arvo (0 = automaattinen):
     .dimspace-select-base-dimension = DIMSPACE Valitse perusmitta:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4407,7 +4407,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: numeroidut __ocs_fmt_0__-tekstiobjektit __ocs_fmt_1__:stä __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC Enter mittateksti (tyhjä = mitattu arvo):
-    .dimarc-specify-text-angle-degrees = DIMARC Määritä tekstin kulma (asteita):
+    .dimarc-specify-text-angle-degrees = DIMARC Määritä tekstin kulma:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4420,7 +4420,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER Määritä vaakaviivan piste:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Syötä muotoiltu mittateksti (tyhjä = mitattu arvo):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR Määritä ensimmäisen apuviivan alkupiste tai <valitse objekti>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR Määritä toisen apuviivan alkupiste:

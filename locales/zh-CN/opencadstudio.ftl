@@ -3305,7 +3305,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  指定端点：
     .arc-3p-specify-second-point-on-arc = ARC 3P  指定圆弧上的第二点：
     .arc-3p-specify-start-point = ARC 3P  指定起点：
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  单击端点方向或输入圆弧跨度（度）  [start=__ocs_arg_sa__]：
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  单击端点方向或输入圆弧跨度  [start=__ocs_arg_sa__]：
     .arc-csa-specify-center = ARC CSA  指定圆心：
     .arc-csa-specify-start-point = ARC CSA  指定起点：
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  单击弦端点或输入弦长  [r=__ocs_arg_r__]：
@@ -3313,7 +3313,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  指定起点：
     .arc-continue-no-previous-line-or-arc-to-contin = ARC CONTINUE：没有可继续的上一条直线或圆弧。
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC 继续  指定端点  [Ctrl = 翻转方向]：
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  单击端点方向或输入圆弧跨度（度）  [start=__ocs_arg_sa__]：
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  单击端点方向或输入圆弧跨度  [start=__ocs_arg_sa__]：
     .arc-sca-specify-center = ARC SCA  指定圆心：
     .arc-sca-specify-start-point = ARC SCA  指定起点：
     .arc-sce-specify-center = ARC SCE  指定圆心：
@@ -3390,10 +3390,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE(轴)指定小轴点或类型为半长[major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE(轴)指定主轴的第二个终点:
     .ellipse-arc-specify-center = ELLIPSE ARC  指定中心点：
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  指定端点角度点或输入度数  [start=__ocs_arg_sa__]：
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  指定端点角度点或输入角度  [start=__ocs_arg_sa__]：
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  指定长轴端点：
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  指定短轴点或输入半长  [major r=__ocs_arg_r__]：
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  指定起始角度点或输入度数：
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  指定起始角度点或输入角度：
     .isocircle = 等轴测圆
     .ellipse-isocircle-specify-center = ELLIPSE (等轴测圆)  指定等轴测圆的圆心:
     .ellipse-isocircle-specify-radius = ELLIPSE (等轴测圆)  指定等轴测圆的半径:
@@ -3766,7 +3766,7 @@ modify =
     .arraypath-method-measure = 方法：测量
     .arraypath-select-path-entity-objects = ARRAYPATH 选择路径对象 [__ocs_fmt_0__ 个对象]：
     .arraypolar-enter-item-count = ARRAYPOLAR 输入项目数 <__ocs_fmt_0__>：
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR 输入总角度（度）<__ocs_fmt_0__> [__ocs_fmt_1__ 个项目]：
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR 输入总角度 <__ocs_fmt_0__> [__ocs_fmt_1__ 个项目]：
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  指定中心点 [__ocs_fmt_0__对象] :
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT 列间距 <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__，行距=__ocs_fmt_3__]：
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT 输入列数 <__ocs_fmt_0__> [__ocs_fmt_1__ 行]：
@@ -4211,7 +4211,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  指定替代圆心位置：
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  指定尺寸线位置 [多行文字/文字/角度]：
     .dimjogged-specify-jog-location = DIMJOGGED  指定折弯位置：
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  指定文字角度（度）：
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  指定文字角度：
     .table-cell-enter-text-row-column-current = TABLE CELL  输入单元格 [__ocs_arg_row__,__ocs_arg_column__] 的文字 <__ocs_arg_current__>：
     .table-enter-column-width-width = TABLE  输入列宽 [__ocs_arg_width__]：
     .table-enter-number-of-data-rows-rows-cols = TABLE  输入数据行数 [__ocs_arg_rows__]（__ocs_arg_cols__ 列）：
@@ -4236,7 +4236,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  指定尺寸线位置 [Mtext/文字/角度]：
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  指定第一个尺寸界线原点或 <选择对象>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  指定第二条尺寸界线原点：
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  指定文字角度（度）：
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  指定文字角度：
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  输入标注文字（空白 = 测量值）：
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  输入带格式的标注文字（空白 = 测量值）：
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  选择圆弧、圆或直线，或指定角度顶点：
@@ -4259,7 +4259,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  选择圆弧、圆或多段线圆弧：
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  指定尺寸线位置  [多行文字/文字/角度]：
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  指定圆上的点：
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  指定文字角度（度）：
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  指定文字角度：
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  输入文字替代（空白 = 重置为测量值）：
     .dimedit-select-dimension = DIMEDIT  选择标注：
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED:创建了慢跑半径维度.
@@ -4271,16 +4271,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  指定尺寸线位置  [文字/角度]：
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  指定第一条尺寸界线原点：
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  指定第二条尺寸界线原点  [文字/角度]：
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  指定文字角度（度）：
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  指定文字角度：
     .dimordinate-specify-feature-location = DIMORDINATE  指定特征位置：
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  输入标注文字（空白 = 测量值）：
     .dimordinate-specify-leader-endpoint = DIMORDINATE  指定引线端点 [Xdatum/Ydatum/Mtext/Text/Angle]：
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  指定文字角度（度）：
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  指定文字角度：
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  输入标注文字（空白 = 测量值）：
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  选择圆弧、圆或多段线圆弧：
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  指定尺寸线位置  [多行文字/文字/角度]：
     .dimradius-specify-radius-point = DIMRADIUS  指定半径点：
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  指定文字角度（度）：
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  指定文字角度：
     .dimspace-enter-value-0-auto = DIMSPACE  输入值（0 = 自动）：
     .dimspace-select-base-dimension = DIMSPACE  选择基准标注：
     .dimspace-select-dimensions-to-space = DIMSPACE  选择要调整间距的标注：
@@ -4384,7 +4384,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT：已将 __ocs_fmt_0__ 个文字对象从 __ocs_fmt_1__ 开始按 __ocs_fmt_2__ 的增量编号（__ocs_fmt_3__）。
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  输入标注文字（空白 = 测量值）：
-    .dimarc-specify-text-angle-degrees = DIMARC  指定文字角度（度）：
+    .dimarc-specify-text-angle-degrees = DIMARC  指定文字角度：
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4397,7 +4397,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  指定水平基线点：
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  输入带格式的标注文字（空白 = 测量值）：
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  指定第一个尺寸界线原点或 <选择对象>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  指定第二条尺寸界线原点：

@@ -162,7 +162,7 @@ impl CadCommand for JoggedRadiusDimensionCommand {
             return t!("DIMJOGGED  Enter dimension text (blank = measured value):").into_owned();
         }
         if self.awaiting_angle {
-            return t!("DIMJOGGED  Specify text angle (degrees):").into_owned();
+            return t!("DIMJOGGED  Specify text angle:").into_owned();
         }
         match self.step {
             Step::SelectObject => t!("DIMJOGGED  Select arc or circle:").into_owned(),

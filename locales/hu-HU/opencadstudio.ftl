@@ -3324,7 +3324,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  Adja meg a végpontot:
     .arc-3p-specify-second-point-on-arc = ARC 3P  Adja meg az ív második pontját:
     .arc-3p-specify-start-point = ARC 3P  Adja meg a kezdőpontot:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Jelölje ki a végirányt, vagy adja meg a középponti szöget fokban [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Jelölje ki a végirányt, vagy adja meg a középponti szöget [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Adja meg a középpontot:
     .arc-csa-specify-start-point = ARC CSA  Adja meg a kezdőpontot:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Jelölje ki a húr végét, vagy adja meg a húrhosszt [r=__ocs_arg_r__]:
@@ -3332,7 +3332,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  Adja meg a kezdőpontot:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Folytatás  Nincs előző vonal vagy ív a folytatáshoz.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Folytatás  Adja meg a végpontot  [Ctrl = irányfordítás]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Jelölje ki a végirányt, vagy adja meg a középponti szöget fokban [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Jelölje ki a végirányt, vagy adja meg a középponti szöget [start=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Adja meg a középpontot:
     .arc-sca-specify-start-point = ARC SCA  Adja meg a kezdőpontot:
     .arc-sce-specify-center = ARC SCE  Adja meg a középpontot:
@@ -3409,10 +3409,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (tengely)  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (tengely)  Adja meg a főtengely második végpontját:
     .ellipse-arc-specify-center = ELLIPSE ARC  Adja meg a középpontot:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Jelölje ki a végszöget, vagy adja meg fokban [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Jelölje ki a végszöget, vagy írja be a szöget [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Adja meg a főtengely végpontját:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Jelölje ki a kezdőszöget, vagy adja meg fokban:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Jelölje ki a kezdőszöget, vagy írja be a szöget:
     .isocircle = Izokör
     .ellipse-isocircle-specify-center = ELLIPSE (Izokör)  Adja meg az izokör középpontját:
     .ellipse-isocircle-specify-radius = ELLIPSE (Izokör)  Adja meg az izokör sugarát:
@@ -3786,7 +3786,7 @@ modify =
     .arraypath-method-measure = Módszer: Mérés
     .arraypath-select-path-entity-objects = ARRAYPATH  Jelölje ki a pályát  [__ocs_fmt_0__ objektum]:
     .arraypolar-enter-item-count = ARRAYPOLAR  Adja meg az elemszámot <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Adja meg a teljes kitöltési szöget fokban <__ocs_fmt_0__>  [__ocs_fmt_1__ elem]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  Adja meg a teljes kitöltési szöget <__ocs_fmt_0__>  [__ocs_fmt_1__ elem]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  Adja meg a középpontot  [__ocs_fmt_0__ objektum]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  Oszloptávolság <__ocs_fmt_0__>  [__ocs_fmt_1__×__ocs_fmt_2__, sor=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  Adja meg az oszlopok számát <__ocs_fmt_0__> [__ocs_fmt_1__ sor]:
@@ -4231,7 +4231,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Adja meg a felülírt középpont helyét:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Adja meg a méretvonal helyét [Mtext/Text/Angle]:
     .dimjogged-specify-jog-location = DIMJOGGED  Adja meg a törés helyét:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Adja meg a szöveg szögét (fok):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Adja meg a szöveg szögét:
     .table-cell-enter-text-row-column-current = TABLE CELL  Adja meg a szöveget ehhez: [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Adja meg az oszlopszélességet [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Adja meg az adatsorok számát [__ocs_arg_rows__] (__ocs_arg_cols__ oszlop):
@@ -4256,7 +4256,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED Adja meg a méretvonal helyét [Mtext/Text/Angle]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED Adja meg az első segédvonal kezdőpontját, vagy nyomja meg az Entert egy objektum kiválasztásához:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED Adja meg a második segédvonal kezdőpontját:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED Adja meg a szöveg szögét (fokban):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED Adja meg a szöveg szögét:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Adja meg a méretszöveget (üres = mért érték):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Adja meg a formázott méretszöveget (üres = mért érték):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR Válasszon ívet, kört vagy vonalat, vagy adjon meg egy szögcsúcsot:
@@ -4279,7 +4279,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  Válasszon ívet, kört, vonalláncívet vagy kör alakú régióélt:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  Adja meg a méretvonal helyét [Mtext/Text/Angle]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  Adja meg a kör egy pontját:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Adja meg a szöveg szögét (fokban):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Adja meg a szöveg szögét:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  Adja meg a felülíró szöveget (üres: mért érték visszaállítása):
     .dimedit-select-dimension = DIMEDIT  Jelölje ki a méretet:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: megtört sugárméret létrehozva.
@@ -4291,16 +4291,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  Adja meg a méretvonal helyét [Text/Angle]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  Adja meg az első segédvonal kezdőpontját:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  Adja meg a második segédvonal kezdőpontját [Text/Angle]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Adja meg a szöveg szögét (fokban):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Adja meg a szöveg szögét:
     .dimordinate-specify-feature-location = DIMORDINATE  Adja meg a jellemző helyét:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE Adja meg a méretszöveget (üres = mért érték):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  Adja meg a mutatóvonal végpontját [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE Adja meg a szöveg szögét (fokban):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE Adja meg a szöveg szögét:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  Adja meg a méretszöveget (üresen: mért érték):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  Válasszon ívet, kört, vonalláncívet vagy kör alakú régióélt:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  Adja meg a méretvonal helyét [Mtext/Text/Angle]:
     .dimradius-specify-radius-point = DIMRADIUS Adja meg a sugárpontot:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Adja meg a szöveg szögét (fokban):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Adja meg a szöveg szögét:
     .dimspace-enter-value-0-auto = DIMSPACE  Adja meg az értéket (0: automatikus):
     .dimspace-select-base-dimension = DIMSPACE  Jelölje ki az alapméretet:
     .dimspace-select-dimensions-to-space = DIMSPACE  Jelölje ki a méreteket a térköz beállításához:
@@ -4400,7 +4400,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: __ocs_fmt_0__ szövegobjektum számozva, kezdet: __ocs_fmt_1__, lépés: __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  Adja meg a méretszöveget (üresen: mért érték):
-    .dimarc-specify-text-angle-degrees = DIMARC Adja meg a szöveg szögét (fokban):
+    .dimarc-specify-text-angle-degrees = DIMARC Adja meg a szöveg szögét:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  Jelöljön ki ívet, vonallánc-ívszegmenst vagy körtartomány ívélét:
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  Adja meg az ívhosszméret helyét [Mtext/Text/Angle/Partial__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  Adja meg a részleges ív első pontját:
@@ -4413,7 +4413,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  Adja meg a második segédvonal kezdőpontját [Select/Undo] <Select>:
     .leader-specify-landing-point = LEADER  Adja meg a vállpontot:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Adja meg a formázott méretszöveget (üres = mért érték):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  Adja meg a méretvonal szögét (fok):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  Adja meg a méretvonal szögét:
     .dimlinear-select-object-to-dimension = DIMLINEAR  Jelölje ki a méretezendő objektumot:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR Adja meg az első segédvonal kezdőpontját, vagy nyomja meg az Entert egy objektum kiválasztásához:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR Adja meg a második segédvonal kezdőpontját:

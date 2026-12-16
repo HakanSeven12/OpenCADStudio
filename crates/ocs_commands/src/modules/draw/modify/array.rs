@@ -480,7 +480,7 @@ impl CadCommand for ArrayPolarCommand {
                 crate::tf!("ARRAYPOLAR  Enter item count <{}>:", self.default_count).into_owned()
             }
             PolarStep::Angle { count, .. } => crate::tf!(
-                "ARRAYPOLAR  Enter total angle in degrees <{}>  [{count} items]:",
+                "ARRAYPOLAR  Enter total angle <{}>  [{count} items]:",
                 crate::entities::prompt_values::angle(self.default_angle.to_radians())
             )
             .into_owned(),

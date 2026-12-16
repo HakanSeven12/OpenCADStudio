@@ -3328,7 +3328,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P Określ punkt końcowy:
     .arc-3p-specify-second-point-on-arc = ARC 3P Określ drugi punkt na łuku:
     .arc-3p-specify-start-point = ARC 3P Określ punkt początkowy:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Kliknij kierunek końca lub wpisz rozpiętość łuku w stopniach [start=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA Kliknij kierunek końca lub wpisz rozpiętość łuku [start=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA Określ środek:
     .arc-csa-specify-start-point = ARC CSA Określ punkt początkowy:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL Kliknij koniec cięciwy lub wpisz długość cięciwy [r=__ocs_arg_r__]:
@@ -3336,7 +3336,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL Określ punkt początkowy:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC Kontynuuj Brak poprzedniej linii lub łuku, aby kontynuować.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC Kontynuuj Określ punkt końcowy [Ctrl = kierunek odwrócenia]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Kliknij kierunek końca lub wpisz rozpiętość łuku w stopniach [start=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA Kliknij kierunek końca lub wpisz rozpiętość łuku [start=__ocs_arg_sa__]:
     .arc-sca-specify-center =ARC SCA Określ środek:
     .arc-sca-specify-start-point = ARC SCA Określ punkt początkowy:
     .arc-sce-specify-center = ARC SCE Określ środek:
@@ -3413,10 +3413,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Oś) Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Oś) Określ drugi punkt końcowy osi głównej:
     .ellipse-arc-specify-center = ELLIPSE ARC Określ środek:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Określ punkt kąta końcowego lub wpisz stopnie [start=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Określ punkt kąta końcowego lub wpisz kąt [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Określ punkt końcowy osi głównej:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Określ punkt kąta początkowego lub wpisz stopnie:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC Określ punkt kąta początkowego lub wpisz kąt:
     .isocircle = Izookrąg
     .ellipse-isocircle-specify-center = ELLIPSE (Izookrąg)  Określ środek izookręgu:
     .ellipse-isocircle-specify-radius = ELLIPSE (Izookrąg)  Określ promień izookręgu:
@@ -3789,7 +3789,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH Wybierz element ścieżki [obiekty __ocs_fmt_0__]:
     .arraypolar-enter-item-count = ARRAYPOLAR Enter liczba pozycji <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Enter kąt całkowity w stopniach <__ocs_fmt_0__> [elementy __ocs_fmt_1__]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR Enter kąt całkowity <__ocs_fmt_0__> [elementy __ocs_fmt_1__]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR Określ punkt środkowy [obiekty __ocs_fmt_0__]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT Rozstaw kolumn <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__, row=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT Enter liczba kolumn <__ocs_fmt_0__> [wiersze __ocs_fmt_1__]:
@@ -4234,7 +4234,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  Wskaż zastępcze położenie środka:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  Wskaż położenie linii wymiarowej [Wtekst/Tekst/Kąt]:
     .dimjogged-specify-jog-location = DIMJOGGED  Wskaż położenie załamania:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Wskaż kąt tekstu (stopnie):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  Wskaż kąt tekstu:
     .table-cell-enter-text-row-column-current = TABLE CELL  Wprowadź tekst dla [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  Wprowadź szerokość kolumny [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  Wprowadź liczbę wierszy danych [__ocs_arg_rows__] (kolumn: __ocs_arg_cols__):
@@ -4259,7 +4259,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED Określ położenie linii wymiarowej [Mtext/Tekst/Kąt]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED Określ początek pierwszej linii pomocniczej lub <wybierz obiekt>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED Określ początek drugiej linii pomocniczej:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED Określ kąt tekstu (w stopniach):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED Określ kąt tekstu:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR Wprowadź tekst wymiaru (puste = zmierzona wartość):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR Wprowadź sformatowany tekst wymiaru (puste = zmierzona wartość):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR Wybierz łuk, okrąg lub linię albo określ wierzchołek kąta:
@@ -4282,7 +4282,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER Wybierz łuk, okrąg lub łuk polilinii:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER Określ położenie linii wymiarowej [Mtekst/Tekst/Kąt]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER Określ punkt na okręgu:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Określ kąt tekstu (w stopniach):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER Określ kąt tekstu:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT Enter zastąpienie tekstu (puste = resetowane do zmierzonego):
     .dimedit-select-dimension = DIMEDIT Wybierz wymiar:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: utworzono ucięty wymiar promienia.
@@ -4294,16 +4294,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text =DIMLINEAR Określ położenie linii wymiarowej [Tekst/Kąt]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR Określ początek pierwszej linii pomocniczej:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR Określ początek drugiej linii pomocniczej [Tekst/Kąt]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR Określ kąt tekstu (w stopniach):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR Określ kąt tekstu:
     .dimordinate-specify-feature-location = DIMORDINATE Określ lokalizację elementu:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE Wprowadź tekst wymiarowy (puste = wartość zmierzona):
     .dimordinate-specify-leader-endpoint = DIMORDINATE Określ punkt końcowy linii odniesienia [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE Określ kąt tekstu (w stopniach):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE Określ kąt tekstu:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS Enter tekst wymiarowy (pusta wartość zmierzona =):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS Wybierz łuk, okrąg lub łuk polilinii:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS Określ położenie linii wymiarowej [Mtekst/Tekst/Kąt]:
     .dimradius-specify-radius-point = DIMRADIUS Określ punkt promienia:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS Określ kąt tekstu (w stopniach):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS Określ kąt tekstu:
     .dimspace-enter-value-0-auto = Wartość DIMSPACE Enter (0 = auto):
     .dimspace-select-base-dimension = DIMSPACE Wybierz wymiar bazowy:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4407,7 +4407,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: ponumerowane obiekty tekstowe __ocs_fmt_0__ z __ocs_fmt_1__ przez __ocs_fmt_2__ (__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC Enter tekst wymiarowy (pusta wartość zmierzona =):
-    .dimarc-specify-text-angle-degrees = DIMARC Określ kąt tekstu (w stopniach):
+    .dimarc-specify-text-angle-degrees = DIMARC Określ kąt tekstu:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4420,7 +4420,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER Określ punkt odsadzenia:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR Wprowadź sformatowany tekst wymiaru (puste = zmierzona wartość):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR Określ początek pierwszej linii pomocniczej lub <wybierz obiekt>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR Określ początek drugiej linii pomocniczej:

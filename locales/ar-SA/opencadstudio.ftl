@@ -3345,7 +3345,7 @@ draw =
     .arc-3p-specify-end-point = ARC 3P  حدد نقطة النهاية:
     .arc-3p-specify-second-point-on-arc = ARC 3P  حدد النقطة الثانية على القوس:
     .arc-3p-specify-start-point = ARC 3P  حدد نقطة البداية:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  انقر اتجاه النهاية أو اكتب مدى القوس بالدرجات [البداية=__ocs_arg_sa__]:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  انقر اتجاه النهاية أو اكتب مدى القوس [البداية=__ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  حدد المركز:
     .arc-csa-specify-start-point = ARC CSA  حدد نقطة البداية:
     .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  انقر نهاية الوتر أو اكتب طوله [نصف القطر=__ocs_arg_r__]:
@@ -3353,7 +3353,7 @@ draw =
     .arc-csl-specify-start-point = ARC CSL  حدد نقطة البداية:
     .arc-continue-no-previous-line-or-arc-to-contin = ARC متابعة  لا يوجد خط أو قوس سابق للمتابعة.
     .arc-continue-specify-end-point-ctrl-flip-direc = ARC متابعة  حدد نقطة النهاية [Ctrl = عكس الاتجاه]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  انقر اتجاه النهاية أو اكتب مدى القوس بالدرجات [البداية=__ocs_arg_sa__]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  انقر اتجاه النهاية أو اكتب مدى القوس [البداية=__ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  حدد المركز:
     .arc-sca-specify-start-point = ARC SCA  حدد نقطة البداية:
     .arc-sce-specify-center = ARC SCE  حدد المركز:
@@ -3430,10 +3430,10 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (محور)  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (محور)  حدد نقطة النهاية الثانية للمحور الأكبر:
     .ellipse-arc-specify-center = ELLIPSE ARC  حدد المركز:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  حدد نقطة زاوية النهاية أو اكتب الدرجات [البداية=__ocs_arg_sa__]:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  حدد نقطة زاوية النهاية أو اكتب الزاوية [البداية=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  حدد نقطة نهاية المحور الأكبر:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  حدد نقطة زاوية البداية أو اكتب الدرجات:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  حدد نقطة زاوية البداية أو اكتب الزاوية:
     .isocircle = دائرة متساوية القياس
     .ellipse-isocircle-specify-center = ELLIPSE (Isocircle)  حدد مركز الدائرة متساوية القياس:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isocircle)  حدد نصف قطر الدائرة متساوية القياس:
@@ -3806,7 +3806,7 @@ modify =
     .arraypath-method-measure = Method: Measure
     .arraypath-select-path-entity-objects = ARRAYPATH  حدد كائن المسار [__ocs_fmt_0__ كائنات]:
     .arraypolar-enter-item-count = ARRAYPOLAR  أدخل عدد العناصر <__ocs_fmt_0__>:
-    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  أدخل الزاوية الكلية بالدرجات <__ocs_fmt_0__> [__ocs_fmt_1__ عناصر]:
+    .arraypolar-enter-total-angle-in-degrees-0-coun = ARRAYPOLAR  أدخل الزاوية الكلية <__ocs_fmt_0__> [__ocs_fmt_1__ عناصر]:
     .arraypolar-specify-center-point-objects = ARRAYPOLAR  حدد نقطة المركز [__ocs_fmt_0__ كائنات]:
     .arrayrect-column-spacing-0-rows-cols-row-row-s = ARRAYRECT  تباعد الأعمدة <__ocs_fmt_0__> [__ocs_fmt_1__×__ocs_fmt_2__، الصف=__ocs_fmt_3__]:
     .arrayrect-enter-column-count-rows-rows = ARRAYRECT  أدخل عدد الأعمدة <__ocs_fmt_0__> [__ocs_fmt_1__ صفوف]:
@@ -4251,7 +4251,7 @@ annotate =
     .dimjogged-specify-center-location-override = DIMJOGGED  حدد موقع المركز البديل:
     .dimjogged-specify-dimension-line-location-text = DIMJOGGED  حدد موقع خط البعد [نص متعدد/نص/زاوية]:
     .dimjogged-specify-jog-location = DIMJOGGED  حدد موقع الانكسار:
-    .dimjogged-specify-text-angle-degrees = DIMJOGGED  حدد زاوية النص (بالدرجات):
+    .dimjogged-specify-text-angle-degrees = DIMJOGGED  حدد زاوية النص:
     .table-cell-enter-text-row-column-current = TABLE CELL  أدخل نص الخلية [__ocs_arg_row__,__ocs_arg_column__] <__ocs_arg_current__>:
     .table-enter-column-width-width = TABLE  أدخل عرض العمود [__ocs_arg_width__]:
     .table-enter-number-of-data-rows-rows-cols = TABLE  أدخل عدد صفوف البيانات [__ocs_arg_rows__] (__ocs_arg_cols__ أعمدة):
@@ -4276,7 +4276,7 @@ annotate =
     .dimaligned-specify-dimension-line-location-tex = DIMALIGNED  حدد موقع خط البُعد [Mtext/نص/زاوية]:
     .dimaligned-specify-first-extension-line-origin = DIMALIGNED  حدد أصل خط الامتداد الأول أو <تحديد كائن>:
     .dimaligned-specify-second-extension-line-origi = DIMALIGNED  حدد أصل خط الامتداد الثاني:
-    .dimaligned-specify-text-angle-degrees = DIMALIGNED  حدد زاوية النص (بالدرجات):
+    .dimaligned-specify-text-angle-degrees = DIMALIGNED  حدد زاوية النص:
     .dimangular-enter-dimension-text-blank-measured = DIMANGULAR  أدخل نص البُعد (فارغ = القيمة المقاسة):
     .dimangular-enter-formatted-dimension-text-blank-measured = DIMANGULAR  أدخل نص البُعد المنسق (فارغ = القيمة المقاسة):
     .dimangular-select-arc-circle-line-or-specify-angle-vertex = DIMANGULAR  حدد قوسًا أو دائرة أو خطًا، أو حدد رأس زاوية:
@@ -4299,7 +4299,7 @@ annotate =
     .dimdiameter-select-arc-circle-or-polyline-arc = DIMDIAMETER  حدد قوسًا أو دائرة أو قوسًا متعدد الخطوط:
     .dimdiameter-specify-dimension-line-location-text = DIMDIAMETER  حدد موقع خط البُعد [نص متعدد الأسطر/نص/زاوية]:
     .dimdiameter-specify-point-on-circle = DIMDIAMETER  حدد نقطة على الدائرة:
-    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  حدد زاوية النص (بالدرجات):
+    .dimdiameter-specify-text-angle-degrees = DIMDIAMETER  حدد زاوية النص:
     .dimedit-enter-text-override-blank-reset-to-mea = DIMEDIT  أدخل نص التجاوز (فارغ = إعادة للقيمة المقاسة):
     .dimedit-select-dimension = DIMEDIT  حدد البُعد:
     .dimjogged-created-a-jogged-radius-dimension = DIMJOGGED: أُنشئ بُعد نصف قطر متعرج.
@@ -4311,16 +4311,16 @@ annotate =
     .dimlinear-specify-dimension-line-location-text = DIMLINEAR  حدد موقع خط البُعد [نص/زاوية]:
     .dimlinear-specify-first-extension-line-origin = DIMLINEAR  حدد أصل خط الامتداد الأول:
     .dimlinear-specify-second-extension-line-origin = DIMLINEAR  حدد أصل خط الامتداد الثاني [نص/زاوية]:
-    .dimlinear-specify-text-angle-degrees = DIMLINEAR  حدد زاوية النص (بالدرجات):
+    .dimlinear-specify-text-angle-degrees = DIMLINEAR  حدد زاوية النص:
     .dimordinate-specify-feature-location = DIMORDINATE  حدد موقع المعلم:
     .dimordinate-enter-dimension-text-blank-measured = DIMORDINATE  أدخل نص البُعد (فارغ = القيمة المقاسة):
     .dimordinate-specify-leader-endpoint = DIMORDINATE  حدد نقطة نهاية الخط القائد [Xdatum/Ydatum/Mtext/Text/Angle]:
-    .dimordinate-specify-text-angle-degrees = DIMORDINATE  حدد زاوية النص (بالدرجات):
+    .dimordinate-specify-text-angle-degrees = DIMORDINATE  حدد زاوية النص:
     .dimradius-enter-dimension-text-blank-measured = DIMRADIUS  أدخل نص البُعد (فارغ = القيمة المقاسة):
     .dimradius-select-arc-circle-or-polyline-arc = DIMRADIUS  حدد قوسًا أو دائرة أو قوسًا متعدد الخطوط:
     .dimradius-specify-dimension-line-location-text = DIMRADIUS  حدد موقع خط البُعد [نص متعدد الأسطر/نص/زاوية]:
     .dimradius-specify-radius-point = DIMRADIUS  حدد نقطة نصف القطر:
-    .dimradius-specify-text-angle-degrees = DIMRADIUS  حدد زاوية النص (بالدرجات):
+    .dimradius-specify-text-angle-degrees = DIMRADIUS  حدد زاوية النص:
     .dimspace-enter-value-0-auto = DIMSPACE  أدخل القيمة (0 = تلقائي):
     .dimspace-select-base-dimension = DIMSPACE  حدد البُعد الأساسي:
     .dimspace-select-dimensions-to-space = DIMSPACE  Select dimensions to space:
@@ -4424,7 +4424,7 @@ annotate =
     .tcount-numbered-n-text-object-s-from-start-by = TCOUNT: رُقّم __ocs_fmt_0__ كائن نصي من __ocs_fmt_1__ بزيادة __ocs_fmt_2__ ‏(__ocs_fmt_3__).
 
     .dimarc-enter-dimension-text-blank-measured-value = DIMARC  أدخل نص البُعد (فارغ = القيمة المقاسة):
-    .dimarc-specify-text-angle-degrees = DIMARC  حدد زاوية النص (بالدرجات):
+    .dimarc-specify-text-angle-degrees = DIMARC  حدد زاوية النص:
     .dimarc-select-arc-or-polyline-arc-segment = DIMARC  { draw.select }: { common.arc } / { common.polyline-arc-segment }
     .dimarc-specify-arc-length-dimension-location-mtext-text-angle-partial = DIMARC  { common.specify }: { properties.arc-length } · { common.dimension } · { common.location } [{ common.mtext }/{ options.color-text }/{ common.angle }/{ common.partial-arc }__ocs_fmt_0__]:
     .dimarc-specify-first-point-of-partial-arc = DIMARC  { common.specify }: { common.partial-arc } · { draw.first-point }
@@ -4437,7 +4437,7 @@ annotate =
     .dimcontinue-specify-second-extension-line-origin-select-undo-select = DIMCONTINUE  { common.specify }: { styles.extension-line } 2 · { common.origin } [{ draw.select }/{ common.undo }] <{ draw.select }>:
     .leader-specify-landing-point = LEADER  حدد نقطة خط الإسناد:
     .dimlinear-enter-formatted-dimension-text-blank-measured-value = DIMLINEAR  أدخل نص البُعد المنسق (فارغ = القيمة المقاسة):
-    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle } ({ common.degrees }):
+    .dimlinear-specify-dimension-line-angle-degrees = DIMLINEAR  { common.specify }: { styles.dimension-line } · { common.angle }:
     .dimlinear-select-object-to-dimension = DIMLINEAR  { draw.select }: { common.object-title-case } · { common.dimension }:
     .dimlinear-specify-first-extension-line-origin-or-press-enter-to-select-object = DIMLINEAR  حدد أصل خط الامتداد الأول أو <تحديد كائن>:
     .dimlinear-specify-second-extension-line-origin-ce3c00 = DIMLINEAR  حدد أصل خط الامتداد الثاني:

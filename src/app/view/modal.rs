@@ -635,34 +635,7 @@ impl OpenCADStudio {
                             &self.plugin_ui.external_plugins,
                             &self.plugin_ui.loaded_plugin_ids,
                             &self.plugins.plugin_load_errors,
-                            crate::ui::window::plugin_manager::MarketView {
-                                registry: &self.plugins.plugin_registry,
-                                registry_loading: self.plugins.plugin_registry_loading,
-                                registry_error: self.plugins.plugin_registry_error.as_deref(),
-                                registry_error_details_open: self
-                                    .plugins.plugin_registry_error_details_open,
-                                input: &self.plugins.plugin_repo_input,
-                                search: &self.plugins.plugin_search_input,
-                                repos: &self.prefs.plugin_repos,
-                                release_tags: &self.plugin_ui.repo_release_tags,
-                                selected_tag: &self.plugin_ui.repo_selected_tag,
-                                selected_repo: self.plugin_ui.selected_plugin_repo.as_deref(),
-                                readmes: &self.plugins.plugin_readmes,
-                                readme_loading: &self.plugins.plugin_readme_loading,
-                                releases_loading: &self.plugins.plugin_releases_loading,
-                                installing: &self.plugins.plugin_installing,
-                                installed_now: &self.plugins.plugin_installed_now,
-                                ai_tools: self
-                                    .plugins.plugin_tools
-                                    .iter()
-                                    .map(|(id, tools)| {
-                                        (id.clone(), tools.iter().map(|t| t.name.clone()).collect())
-                                    })
-                                    .collect(),
-                                status: &self.plugin_ui.marketplace_status,
-                                pending_approvals: &self.pending.pending_plugin_approvals,
-                                lockfile_error: self.plugins.plugin_lockfile_error.as_deref(),
-                            },
+                            self.plugin_market(),
                             &self.theme.active_theme,
                             flow,
                         )
@@ -1714,16 +1687,7 @@ impl OpenCADStudio {
             super::super::ModalKind::MlStyle => {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
-                let styles: Vec<String> = tab
-                    .scene
-                    .session.document
-                    .objects
-                    .values()
-                    .filter_map(|o| match o {
-                        ObjectType::MLineStyle(s) => Some(s.name.clone()),
-                        _ => None,
-                    })
-                    .collect();
+                let styles = self.mline_style_list();
                 let selected_style = tab.scene.session.document.objects.values().find_map(|o| match o {
                     ObjectType::MLineStyle(s) if s.name == self.style_dialogs.mlstyle_selected => Some(s),
                     _ => None,
@@ -1801,20 +1765,7 @@ impl OpenCADStudio {
             super::super::ModalKind::TableStyle => {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
-                let styles: Vec<String> = tab
-                    .scene
-                    .session.document
-                    .objects
-                    .values()
-                    .filter_map(|o| match o {
-                        ObjectType::TableStyle(s) => Some(s.name.clone()),
-                        _ => None,
-                    })
-                    .filter(|name| {
-                        !self.table_style_manager.tablestyle_in_use_only
-                            || self.style_in_use(crate::app::StyleKind::Table, name)
-                    })
-                    .collect();
+                let styles = self.table_style_list();
                 let selected_style = tab.scene.session.document.objects.values().find_map(|o| match o {
                     ObjectType::TableStyle(s) if s.name == self.table_style_manager.tablestyle_selected => Some(s),
                     _ => None,
@@ -2006,33 +1957,7 @@ impl OpenCADStudio {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
                 let doc = &tab.scene.session.document;
-                let mut styles: Vec<(String, bool)> = doc
-                    .objects
-                    .values()
-                    .filter_map(|o| match o {
-                        ObjectType::MultiLeaderStyle(s) => Some((s.name.clone(), s.is_annotative)),
-                        _ => None,
-                    })
-                    .collect();
-                styles.sort_by_key(|(name, _)| name.to_lowercase());
-                // A set: the lookup below runs once per object of the drawing.
-                let used: std::collections::HashSet<document::Handle> = doc
-                    .entities()
-                    .filter_map(|entity| match entity {
-                        document::EntityType::MultiLeader(leader) => leader.style_handle,
-                        _ => None,
-                    })
-                    .collect();
-                let in_use: Vec<String> = doc
-                    .objects
-                    .iter()
-                    .filter_map(|(handle, o)| match o {
-                        ObjectType::MultiLeaderStyle(s) if used.contains(handle) => {
-                            Some(s.name.clone())
-                        }
-                        _ => None,
-                    })
-                    .collect();
+                let (styles, in_use) = self.mleader_style_list();
                 let style = doc.objects.values().find_map(|o| match o {
                     ObjectType::MultiLeaderStyle(s) if s.name == self.style_dialogs.mleaderstyle_selected => {
                         Some(s)

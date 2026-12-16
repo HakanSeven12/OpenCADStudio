@@ -49,6 +49,11 @@ pub enum HatchEditOperation {
         region: bool,
     },
     BeginAssociate,
+    /// New boundary for the hatch, associative or not: by internal points, or
+    /// by selecting objects first.
+    PickBoundary {
+        select: bool,
+    },
     AssociatePaths(Vec<document::entities::BoundaryPath>),
     DrawOrderBoundary {
         above: bool,
@@ -3939,6 +3944,11 @@ pub trait PluginCommand {
     }
     /// For out-of-process plugin commands, the interactive command ID in the runner.
     fn plugin_command_id(&self) -> Option<u64> {
+        None
+    }
+    /// The point the plugin named for ortho and polar tracking to measure the
+    /// next point from (API v71); `None` keeps the host's last point.
+    fn drafting_base(&self) -> Option<DVec3> {
         None
     }
     /// Run the step stored when the command returned `CmdResult::PluginStep`,

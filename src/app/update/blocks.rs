@@ -169,6 +169,7 @@ impl OpenCADStudio {
             // description is a text to write.
             BlockEditMsg::PickerName(name) => {
                 if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
+                    state.list_keys.active = false;
                     state.name = name.clone();
                     let trimmed = name.trim();
                     state.error = if trimmed.is_empty() {
@@ -203,6 +204,7 @@ impl OpenCADStudio {
             }
             BlockEditMsg::PickerSelect(name) => {
                 if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
+                    state.list_keys.active = true;
                     state.name = name.clone();
                     state.error = None;
                     if let Some(tab_idx) = self.tabs.iter().position(|t| t.id == state.document_id)
@@ -216,6 +218,12 @@ impl OpenCADStudio {
                             .map(|b| b.description.clone())
                             .unwrap_or_default();
                     }
+                }
+                Task::none()
+            }
+            BlockEditMsg::PickerListScrolled(view) => {
+                if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
+                    state.list_keys.view = Some(view);
                 }
                 Task::none()
             }
@@ -343,14 +351,23 @@ impl OpenCADStudio {
         match msg {
             BlockCycleMsg::Select(index) => {
                 if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
+                    state.list_keys.active = true;
                     if index < state.rows.len() {
                         state.selected = Some(index);
                     }
                 }
                 Task::none()
             }
+            BlockCycleMsg::ListScrolled(view) => {
+                if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
+                    state.list_keys.view = Some(view);
+                }
+                Task::none()
+            }
             BlockCycleMsg::Enable(index, enabled) => {
                 if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
+                    // Its checkbox sits in the row, and a click there selects.
+                    state.list_keys.active = true;
                     if let Some(row) = state.rows.get_mut(index) {
                         row.enabled = enabled;
                         state.selected = Some(index);
@@ -706,6 +723,9 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_attr(&mut self, msg: AttrMsg) -> Task<Message> {
+        if msg.is_typing() {
+            self.attribute_editor.attr_editor_list_keys.active = false;
+        }
         match msg {
             AttrMsg::EditorOpen(handle) => {
                 self.open_attribute_editor(handle);
@@ -715,7 +735,12 @@ impl OpenCADStudio {
                 self.attribute_editor.attr_editor_tab = t;
                 Task::none()
             }
+            AttrMsg::EditorListScrolled(view) => {
+                self.attribute_editor.attr_editor_list_keys.view = Some(view);
+                Task::none()
+            }
             AttrMsg::EditorSelect(idx) => {
+                self.attribute_editor.attr_editor_list_keys.active = true;
                 if idx < self.attribute_editor.attr_editor_rows.len() {
                     if idx != self.attribute_editor.attr_editor_selected {
                         self.attribute_editor.attr_editor_caret = None;

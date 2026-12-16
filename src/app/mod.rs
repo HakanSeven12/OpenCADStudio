@@ -66,6 +66,8 @@ mod command_driver;
 #[cfg(test)]
 mod hatch_imperial_tests;
 #[cfg(test)]
+mod hatch_tab_tests;
+#[cfg(test)]
 mod measurement_setvar_tests;
 pub(crate) use crate::modules::annotate::extraction_catalog;
 mod attr_editor;
@@ -1821,6 +1823,8 @@ pub(crate) struct PanelsShown {
     show_file_tabs: bool,
     /// Whether the layout/paper-space tabs are shown at the bottom (LAYOUTTAB).
     show_layout_tabs: bool,
+    /// Whether the floating Table Cell panel comes up with picked cells.
+    show_table_cell_panel: bool,
 }
 
 
@@ -2003,6 +2007,8 @@ pub(crate) struct LayoutUi {
     // ── Layout Manager Panel ──────────────────────────────────────────────
     layout_manager_selected: String,
     layout_manager_rename_buf: String,
+    /// Up and Down in the Layout Manager's list.
+    layout_manager_keys: crate::ui::list_keys::ListKeys,
     /// Show a lightweight notice until the next layout redraw.
     pub(super) layout_settling: bool,
     /// Pane-move drag in progress: the source pane's tile index, armed by the
@@ -2227,6 +2233,8 @@ pub(crate) struct StyleManager {
     /// when the child closes.
     style_parent_stage: Option<style_ops::StyleStage>,
     style_import: Option<update::style_import::StyleImportDraft>,
+    /// Up and Down in the list of each open manager, the Scale List too.
+    list_keys: rustc_hash::FxHashMap<ModalKind, crate::ui::list_keys::ListKeys>,
 }
 
 
@@ -2443,6 +2451,8 @@ pub(crate) struct AttributeEditor {
     attr_editor_asking: bool,
     /// The field last typed in, checked when the cursor leaves it.
     attr_editor_editing: Option<crate::ui::window::attribute_editor::AttrField>,
+    /// Up and Down in the attribute list.
+    attr_editor_list_keys: crate::ui::list_keys::ListKeys,
 }
 
 
@@ -2677,6 +2687,8 @@ pub(crate) struct PluginHost {
     plugin_repo_input: String,
     /// Live filter for installed and available plugin cards.
     plugin_search_input: String,
+    /// Up and Down in the Plugin Manager's catalog.
+    plugin_list_keys: crate::ui::list_keys::ListKeys,
     /// Parsed GitHub README content or the last fetch error, cached per repo.
     plugin_readmes: rustc_hash::FxHashMap<String, Result<iced::widget::markdown::Content, String>>,
     /// README requests in flight, used to render a deterministic loading state.
@@ -3304,6 +3316,7 @@ impl OpenCADStudio {
                 show_browser: false,
                 show_file_tabs: true,
                 show_layout_tabs: true,
+                show_table_cell_panel: false,
             },
             pending: Box::new(PendingWork {
                 pending_setvar: None,
@@ -3412,6 +3425,7 @@ impl OpenCADStudio {
                 // Layout Manager
                 layout_manager_selected: "Model".to_string(),
                 layout_manager_rename_buf: String::new(),
+                layout_manager_keys: Default::default(),
                 pane_move_from: None,
             },
             anno_scale: AnnotationScaleUi {
@@ -3502,6 +3516,7 @@ impl OpenCADStudio {
                 style_stage: None,
                 style_parent_stage: None,
                 style_import: None,
+                list_keys: Default::default(),
             }),
             options_dialog: Box::new(OptionsDialog {
                 options_parent: None,
@@ -3588,6 +3603,7 @@ impl OpenCADStudio {
                 attr_editor_error: None,
                 attr_editor_asking: false,
                 attr_editor_editing: None,
+                attr_editor_list_keys: Default::default(),
             },
             linetype_manager: LinetypeManager::default(),
             shortcut_editor: ShortcutEditor::default(),
@@ -3705,6 +3721,7 @@ impl OpenCADStudio {
                 plugin_registry_error_details_open: false,
                 plugin_repo_input: String::new(),
                 plugin_search_input: String::new(),
+                plugin_list_keys: Default::default(),
                 plugin_readmes: rustc_hash::FxHashMap::default(),
                 plugin_readme_loading: rustc_hash::FxHashSet::default(),
                 plugin_releases_loading: rustc_hash::FxHashSet::default(),
@@ -4184,6 +4201,8 @@ impl OpenCADStudio {
         if let Some(t) = self.tabs.get_mut(tab) {
             t.active_cmd = Some(cmd);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_plugin_drafting_base(tab);
         if let Some(dialog_def) = dialog {
             self.open_plugin_dialog_on_tab(tab, dialog_def, owner_pid);
         } else if let Some(state) = &mut self.plugins.plugin_dialog_state {

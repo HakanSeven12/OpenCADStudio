@@ -313,7 +313,13 @@ impl ColorPicker {
                     let at = visible.iter().position(|&i| {
                         self.doc[i].color == self.pending && self.doc[i].name == self.pending_name
                     });
-                    if let Some(next) = step_list(at, visible.len(), DOC_COLUMNS, direction) {
+                    let columns = match self.doc_view {
+                        DocView::Grid => DOC_COLUMNS,
+                        DocView::List => 1,
+                    };
+                    if let Some(next) =
+                        crate::ui::list_keys::step(at, visible.len(), columns, direction)
+                    {
                         self.update(ColorPickerMsg::PickDocument(visible[next]));
                     }
                 }
@@ -331,7 +337,8 @@ impl ColorPicker {
                     };
                     let selected = self.book_selection();
                     let at = visible.iter().position(|&i| Some(i) == selected);
-                    if let Some(next) = step_list(at, visible.len(), 1, direction) {
+                    if let Some(next) = crate::ui::list_keys::step(at, visible.len(), 1, direction)
+                    {
                         self.pick_book(visible[next]);
                     }
                 }
@@ -1035,21 +1042,6 @@ fn step_index(index: u8, direction: ArrowKey) -> Option<u8> {
     }
 }
 
-/// Arrow keys over a list laid out `columns` wide. Nothing selected yet
-/// starts at the first entry.
-fn step_list(at: Option<usize>, len: usize, columns: usize, direction: ArrowKey) -> Option<usize> {
-    let Some(at) = at else {
-        return (len > 0).then_some(0);
-    };
-    let next = match direction {
-        ArrowKey::Left => at.checked_sub(1),
-        ArrowKey::Right => Some(at + 1),
-        ArrowKey::Up => at.checked_sub(columns),
-        ArrowKey::Down => Some(at + columns),
-    };
-    next.filter(|&next| next < len)
-}
-
 /// Move keyboard focus to the next (or previous) field inside the panel.
 pub fn focus_step<T>(forward: bool) -> iced::Task<T> {
     use iced::advanced::widget::operation::{focusable, scope};
@@ -1522,11 +1514,69 @@ mod tests {
             p.doc[0].color,
             "the first key press starts at the top"
         );
+    }
 
-        assert_eq!(step_list(None, 3, 8, ArrowKey::Down), Some(0));
-        assert_eq!(step_list(Some(1), 20, 8, ArrowKey::Down), Some(9));
-        assert_eq!(step_list(Some(1), 5, 8, ArrowKey::Down), None);
-        assert_eq!(step_list(Some(0), 5, 8, ArrowKey::Left), None);
+    /// The Document tab with ten colours, by number: in the grid a row of
+    /// eight and a row of two.
+    fn ten_document_colours() -> ColorPicker {
+        // Layer 0 is white; nine more layers have a colour of their own.
+        let mut drawing = document::Document::new();
+        for i in 1..=9 {
+            let mut layer = document::tables::Layer::new(format!("L{i}"));
+            layer.color = AcadColor::Index(i * 10);
+            drawing.layers.add(layer).unwrap();
+        }
+        let doc = drawing_colors::collect(&drawing);
+        assert_eq!(doc.len(), 10);
+        let mut p = picker(AcadColor::Index(10)).with_drawing(doc, &[], Arc::default(), None, None);
+        p.update(ColorPickerMsg::Tab(ColorPickerTab::Document));
+        p.update(ColorPickerMsg::DocSort(DocSort::Number));
+        p
+    }
+
+    /// The place in the shown order after `direction` from the place `at`.
+    fn document_arrow(p: &mut ColorPicker, at: usize, direction: ArrowKey) -> usize {
+        let visible = p.doc_visible();
+        p.update(ColorPickerMsg::PickDocument(visible[at]));
+        p.update(ColorPickerMsg::Arrow(direction));
+        visible
+            .iter()
+            .position(|&i| p.doc[i].color == p.pending())
+            .unwrap()
+    }
+
+    #[test]
+    fn the_document_grid_stops_at_the_row_ends() {
+        let mut p = ten_document_colours();
+        assert_eq!(document_arrow(&mut p, 6, ArrowKey::Right), 7);
+        assert_eq!(
+            document_arrow(&mut p, 7, ArrowKey::Right),
+            7,
+            "the end of the first row"
+        );
+        assert_eq!(
+            document_arrow(&mut p, 8, ArrowKey::Left),
+            8,
+            "the start of the second row"
+        );
+        assert_eq!(document_arrow(&mut p, 1, ArrowKey::Down), 9);
+        assert_eq!(document_arrow(&mut p, 9, ArrowKey::Up), 1);
+        assert_eq!(
+            document_arrow(&mut p, 2, ArrowKey::Down),
+            2,
+            "nothing under it"
+        );
+    }
+
+    #[test]
+    fn the_document_list_steps_one_row() {
+        let mut p = ten_document_colours();
+        p.update(ColorPickerMsg::DocView(DocView::List));
+        assert_eq!(document_arrow(&mut p, 0, ArrowKey::Down), 1);
+        assert_eq!(document_arrow(&mut p, 9, ArrowKey::Up), 8);
+        assert_eq!(document_arrow(&mut p, 9, ArrowKey::Down), 9, "the last row");
+        assert_eq!(document_arrow(&mut p, 4, ArrowKey::Right), 4);
+        assert_eq!(document_arrow(&mut p, 4, ArrowKey::Left), 4);
     }
 
     #[test]

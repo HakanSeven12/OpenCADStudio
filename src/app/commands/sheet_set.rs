@@ -998,7 +998,11 @@ impl OpenCADStudio {
                     self.sheet_sets.sheet_set.collapsed.insert(id);
                 }
             }
-            SheetSetMsg::Select(id) => self.sheet_sets.sheet_set.selected = Some(id),
+            SheetSetMsg::Select(id) => {
+                self.sheet_sets.sheet_set.selected = Some(id);
+                self.sheet_sets.sheet_set.list_keys.active = true;
+            }
+            SheetSetMsg::ListScrolled(view) => self.sheet_sets.sheet_set.list_keys.view = Some(view),
             SheetSetMsg::Activate(id) => {
                 self.sheet_sets.sheet_set.selected = Some(id.clone());
                 if self.component_kind(&id) == Some(ComponentKind::Sheet) {

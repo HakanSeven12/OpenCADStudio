@@ -99,6 +99,7 @@ impl HostApi for HostSession<'_> {
         let dialog = command.modal_dialog();
         self.app.tabs[self.tab].active_cmd =
             Some(Box::new(PluginInteractiveAdapter { inner: command }));
+        self.app.sync_plugin_drafting_base(self.tab);
         if let Some(def) = dialog {
             self.app.open_plugin_dialog_on_tab(self.tab, def, None);
         }
@@ -298,6 +299,13 @@ impl HostApi for HostSession<'_> {
         grips: Vec<ocs_plugin_api::host::PluginGripDecl>,
     ) -> Result<(), String> {
         self.set_plugin_grips_ref(plugin_id, grips)
+    }
+    fn set_plugin_grips_based(
+        &mut self,
+        plugin_id: &str,
+        grips: Vec<ocs_plugin_api::host::PluginGripBased>,
+    ) -> Result<(), String> {
+        self.set_plugin_grips_based(plugin_id, grips)
     }
     fn entities_batch(
         &self,

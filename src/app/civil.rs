@@ -828,10 +828,12 @@ impl OpenCADStudio {
                     texts: texts.iter().map(|t| t.to_string()).collect(),
                     sources: sources.iter().map(|h| h.value()).collect(),
                 };
+                // A feature line's arcs become chords within 1 mm.
+                let mid_ordinate = 0.001 * 1000.0 / super::commands::units_mm(doc.header.insertion_units);
                 let lines = |sources: &[Handle]| c3d::TinLines {
                     objects: sources.len() as u32,
                     polylines: Vec::new(),
-                    mid_ordinate: 1.0,
+                    mid_ordinate,
                     maximum_distance: 0.0,
                     weeding_distance: 0.0,
                     weeding_angle: 0.0,

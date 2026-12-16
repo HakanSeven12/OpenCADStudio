@@ -503,6 +503,11 @@ pub struct Pipeline {
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
     /// The overlay those lists hold (0 for none).
     pub(in crate::scene) overlay_id: u64,
+    /// Whether those lists carry the overlay's blocks, circles and ellipses.
+    pub(in crate::scene) overlay_analytical: bool,
+    /// The parts of that overlay other slots draw alike, whose buffers those
+    /// lists also hold (`MultiPipeline::shared_overlays`).
+    pub(in crate::scene) overlay_shared: Vec<std::sync::Arc<SharedOverlayGpu>>,
     /// What the block, circle and ellipse uploads were built from: the arena's
     /// content, or (`analytic_own`) a frozen-layer view's own set, which a
     /// slot borrowing this one's arena must not take.
@@ -710,84 +715,75 @@ impl Pipeline {
         {
             return None;
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("analytic.duplicate"),
-        });
-        let mut copies: rustc_hash::FxHashMap<wgpu::Buffer, wgpu::Buffer> = rustc_hash::FxHashMap::default();
-        let mut copy = |buf: &wgpu::Buffer| -> Option<wgpu::Buffer> {
-            if let Some(done) = copies.get(buf) {
-                return Some(done.clone());
-            }
-            if !buf.usage().contains(wgpu::BufferUsages::COPY_SRC) {
-                return None;
-            }
-            let new = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("analytic.copy"),
-                size: buf.size(),
-                usage: buf.usage(),
-                mapped_at_creation: false,
-            });
-            encoder.copy_buffer_to_buffer(buf, 0, &new, 0, buf.size());
-            copies.insert(buf.clone(), new.clone());
-            Some(new)
-        };
-        let mut arenas: rustc_hash::FxHashMap<usize, std::sync::Arc<wire_gpu::BlockArena>> =
-            rustc_hash::FxHashMap::default();
-        let mut blocks = Vec::with_capacity(self.gpu_block_wires.len());
-        for gpu in self.gpu_block_wires.iter() {
-            let key = std::sync::Arc::as_ptr(&gpu.arena) as usize;
-            let arena = match arenas.get(&key) {
-                Some(arena) => std::sync::Arc::clone(arena),
-                None => {
-                    let arena = std::sync::Arc::new(wire_gpu::BlockArena {
-                        vertex_buffer: gpu.arena.vertex_buffer.clone(),
-                        instance_buffer: copy(&gpu.arena.instance_buffer)?,
-                        bind_group: std::sync::Arc::clone(&gpu.arena.bind_group),
-                        bytes: gpu.arena.bytes,
-                    });
-                    arenas.insert(key, std::sync::Arc::clone(&arena));
-                    arena
-                }
-            };
-            blocks.push(BlockWireGpu { arena, ..gpu.clone() });
+        duplicate_analytic(
+            device,
+            queue,
+            AnalyticSource {
+                blocks: &self.gpu_block_wires,
+                circles: &self.gpu_circles,
+                ellipses: &self.gpu_ellipses,
+                by_handle: &slots.by_handle,
+                block_buffers: &slots.block_buffers,
+                shapes: &slots.shapes,
+                depth_generation: slots.depth_generation,
+                contributors: &self.partition_contributors,
+                partition_depth_generation: self.partition_depth_generation,
+            },
+        )
+    }
+
+    /// This slot's analytical uploads and their recorded slots, moved out
+    /// whole; the slot is left without any.
+    pub fn take_analytic(&mut self) -> Option<AnalyticCopy> {
+        let slots = self.analytic_slots.take()?;
+        if slots.blocks_id != std::sync::Arc::as_ptr(&self.gpu_block_wires) as usize
+            || slots.circles_id != std::sync::Arc::as_ptr(&self.gpu_circles) as usize
+            || slots.ellipses_id != std::sync::Arc::as_ptr(&self.gpu_ellipses) as usize
+        {
+            return None;
         }
-        let circles = self
-            .gpu_circles
-            .iter()
-            .map(|gpu| {
-                Some(CircleGpu {
-                    instance_buffer: copy(&gpu.instance_buffer)?,
-                    instance_count: gpu.instance_count,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let ellipses = self
-            .gpu_ellipses
-            .iter()
-            .map(|gpu| {
-                Some(EllipseGpu {
-                    instance_buffer: copy(&gpu.instance_buffer)?,
-                    instance_count: gpu.instance_count,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let block_buffers = slots
-            .block_buffers
-            .iter()
-            .map(&mut copy)
-            .collect::<Option<Vec<_>>>()?;
-        queue.submit([encoder.finish()]);
+        self.analytic_key = u64::MAX;
+        self.analytic_own = false;
         Some(AnalyticCopy {
-            blocks: std::sync::Arc::new(blocks),
-            circles: std::sync::Arc::new(circles),
-            ellipses: std::sync::Arc::new(ellipses),
-            by_handle: slots.by_handle.clone(),
-            block_buffers,
-            shapes: slots.shapes.clone(),
+            blocks: std::mem::take(&mut self.gpu_block_wires),
+            circles: std::mem::take(&mut self.gpu_circles),
+            ellipses: std::mem::take(&mut self.gpu_ellipses),
+            by_handle: slots.by_handle,
+            block_buffers: slots.block_buffers,
+            shapes: slots.shapes,
             depth_generation: slots.depth_generation,
-            contributors: self.partition_contributors.clone(),
+            contributors: std::mem::take(&mut self.partition_contributors),
             partition_depth_generation: self.partition_depth_generation,
         })
+    }
+
+    /// Hide `hidden`'s placements in this slot's analytical uploads, written
+    /// in place as a patch hides an erased object. The number of references
+    /// hidden, or why the uploads could not be written.
+    pub fn hide_analytic(
+        &self,
+        queue: &wgpu::Queue,
+        hidden: &rustc_hash::FxHashSet<document::Handle>,
+    ) -> Result<usize, &'static str> {
+        let slots = self.analytic_slots.as_ref().ok_or("no recorded slots")?;
+        let none = analytic_slots::Contribution { blocks: &[], circles: &[], ellipses: &[] };
+        let mut edits = Vec::new();
+        let mut references = 0;
+        for handle in hidden {
+            let Some(old) = slots.by_handle.get(handle) else {
+                continue;
+            };
+            match analytic_slots::plan_reference(Some(old), &none, &slots.shapes) {
+                analytic_slots::Outcome::Edits(mut more) => {
+                    references += 1;
+                    edits.append(&mut more);
+                }
+                analytic_slots::Outcome::Unchanged => {}
+                analytic_slots::Outcome::Rebuild(reason) => return Err(reason),
+            }
+        }
+        slots.apply(queue, &edits)?;
+        Ok(references)
     }
 
     /// Take an [`AnalyticCopy`] as this slot's own uploads.
@@ -1919,6 +1915,47 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_overlay_block_wires = std::mem::replace(&mut self.gpu_preview_block_wires, preview.1);
         self.gpu_overlay_circles = std::mem::replace(&mut self.gpu_preview_circles, preview.2);
         self.gpu_overlay_ellipses = std::mem::replace(&mut self.gpu_preview_ellipses, preview.3);
+    }
+
+    /// Upload a part of an overlay that other views draw alike, on its own
+    /// buffers, for [`Self::attach_shared_overlay`].
+    pub fn upload_shared_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &[WireModel],
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+        upload_analytical: bool,
+    ) -> SharedOverlayGpu {
+        let preview = (
+            std::mem::take(&mut self.gpu_preview_wires),
+            std::mem::take(&mut self.gpu_preview_block_wires),
+            std::mem::take(&mut self.gpu_preview_circles),
+            std::mem::take(&mut self.gpu_preview_ellipses),
+        );
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
+        SharedOverlayGpu {
+            wires: std::mem::replace(&mut self.gpu_preview_wires, preview.0),
+            block_wires: std::mem::replace(&mut self.gpu_preview_block_wires, preview.1),
+            circles: std::mem::replace(&mut self.gpu_preview_circles, preview.2),
+            ellipses: std::mem::replace(&mut self.gpu_preview_ellipses, preview.3),
+            block_text: if wires.is_empty() {
+                Vec::new()
+            } else {
+                text_gpu::upload_block_vertices(device, queue, wires, depth_map)
+            },
+        }
+    }
+
+    /// Draw a shared overlay part beside this view's own overlay, after
+    /// [`Self::upload_overlay_wires`] and [`Self::upload_overlay_text`].
+    pub fn attach_shared_overlay(&mut self, part: std::sync::Arc<SharedOverlayGpu>) {
+        self.gpu_overlay_wires.extend(part.wires.iter().cloned());
+        self.gpu_overlay_block_wires.extend(part.block_wires.iter().cloned());
+        self.gpu_overlay_circles.extend(part.circles.iter().cloned());
+        self.gpu_overlay_ellipses.extend(part.ellipses.iter().cloned());
+        self.overlay_block_text_gpu.extend(part.block_text.iter().cloned());
+        self.overlay_shared.push(part);
     }
 
     /// Upload a view's overlay glyphs (see `gpu_overlay_wires`).
@@ -5023,6 +5060,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_overlay_block_wires.clear();
         self.gpu_overlay_circles.clear();
         self.gpu_overlay_ellipses.clear();
+        self.overlay_shared.clear();
         self.wire_handle_index = std::sync::Arc::new(rustc_hash::FxHashMap::default());
         self.wire_arena = None;
         self.wire_arena_mesh = None;
@@ -5826,11 +5864,25 @@ fn idle_release(
     }
 }
 
+/// A part of a view's overlay uploaded once for every view drawing it alike
+/// (`MultiPipeline::shared_overlays`).
+#[derive(Default)]
+pub struct SharedOverlayGpu {
+    pub(in crate::scene) wires: Vec<WireGpu>,
+    pub(in crate::scene) block_wires: Vec<BlockWireGpu>,
+    pub(in crate::scene) circles: Vec<CircleGpu>,
+    pub(in crate::scene) ellipses: Vec<EllipseGpu>,
+    pub(in crate::scene) block_text: Vec<text_gpu::BlockTextGpu>,
+}
+
 impl MultiPipeline {
     /// After a panic in `prepare` the caches can be half written: forget
     /// them, so that the next draw builds them again.
     pub(in crate::scene) fn forget_after_draw_panic(&mut self) {
         self.wire_buffer_cache.clear();
+        self.shared_overlays.clear();
+        self.text_atlas = None;
+        self.analytic_base = None;
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
         for inner in &mut self.inners {
@@ -5897,6 +5949,49 @@ impl MultiPipeline {
         self.mesh_batch_cache
             .retain(|_, entry| std::sync::Arc::strong_count(&entry.1) > 1);
         self.block_geometry.clear();
+        self.prune_shared_overlays();
+        if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
+            self.analytic_base = None;
+        }
+    }
+
+    /// Hand `slot` the glyph atlas the other slots draw with.
+    ///
+    /// The atlas is the process's one CPU atlas, so every slot uploaded the
+    /// same texture: a sheet of thirty viewports held thirty copies, about
+    /// 450 MB of video memory. The first slot to need a newer revision
+    /// brings the copy up to date, and the rest take it.
+    pub(in crate::scene) fn share_text_atlas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, slot: usize) {
+        let Ok(revision) = crate::text::sdf_atlas::text_atlas().lock().map(|atlas| atlas.revision()) else {
+            return;
+        };
+        let inner = &mut self.inners[slot];
+        match &self.text_atlas {
+            Some((shared, atlas)) if *shared == revision => {
+                if !inner
+                    .text_atlas_gpu
+                    .as_ref()
+                    .is_some_and(|own| std::sync::Arc::ptr_eq(own, atlas))
+                {
+                    inner.text_atlas_gpu = Some(std::sync::Arc::clone(atlas));
+                }
+                inner.text_atlas_revision = revision;
+            }
+            _ => {
+                // Holding the shared copy, it writes the new glyphs into it in
+                // place when they fit, as each slot did into its own.
+                inner.sync_text_atlas(device, queue);
+                self.text_atlas = inner
+                    .text_atlas_gpu
+                    .as_ref()
+                    .map(|atlas| (inner.text_atlas_revision, std::sync::Arc::clone(atlas)));
+            }
+        }
+    }
+
+    /// Forget the overlay parts no slot draws any longer.
+    pub(in crate::scene) fn prune_shared_overlays(&mut self) {
+        self.shared_overlays.retain(|_, part| part.strong_count() > 0);
     }
 
     /// Release cold slots after 64 frames, or two frames under memory pressure.
@@ -6320,6 +6415,18 @@ pub struct MultiPipeline {
     pub block_geometry: wire_gpu::BlockGeometryCache,
     /// Solid-mesh batches shared across slots, keyed by mesh-set identity.
     pub mesh_batch_cache: MeshBatchCache,
+    /// The shared base's block, circle and ellipse uploads with their recorded
+    /// placements, keyed like a slot's `analytic_key`: views freezing layers
+    /// each draw a copy of the placements (`Pipeline::hide_analytic`).
+    pub(in crate::scene) analytic_base: Option<(u64, AnalyticCopy)>,
+    /// The glyph atlas every slot draws text with, and the revision of the
+    /// CPU atlas it holds (`share_text_atlas`).
+    pub(in crate::scene) text_atlas: Option<(u64, std::sync::Arc<text_gpu::TextAtlasGpu>)>,
+    /// Overlay parts several views draw alike, keyed by their content: a
+    /// sheet of viewports at one scale holds one copy of each. Only the slots
+    /// drawing a part keep it: releasing them frees it at once, as it frees
+    /// a view's own overlay.
+    pub(in crate::scene) shared_overlays: rustc_hash::FxHashMap<u64, std::sync::Weak<SharedOverlayGpu>>,
     /// Shared resident batches, keyed by wire content identity.
     pub wire_buffer_cache: rustc_hash::FxHashMap<
         u64,
@@ -6468,6 +6575,147 @@ pub struct AnalyticCopy {
     depth_generation: u64,
     contributors: wire_arena::ContributorSet,
     partition_depth_generation: u64,
+}
+
+impl AnalyticCopy {
+    /// GPU copies of these uploads' placements, drawing the same geometry.
+    pub fn duplicate(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<AnalyticCopy> {
+        duplicate_analytic(
+            device,
+            queue,
+            AnalyticSource {
+                blocks: &self.blocks,
+                circles: &self.circles,
+                ellipses: &self.ellipses,
+                by_handle: &self.by_handle,
+                block_buffers: &self.block_buffers,
+                shapes: &self.shapes,
+                depth_generation: self.depth_generation,
+                contributors: &self.contributors,
+                partition_depth_generation: self.partition_depth_generation,
+            },
+        )
+    }
+
+    /// The uploads themselves, for a slot that draws them unchanged.
+    pub fn lists(
+        &self,
+    ) -> (
+        std::sync::Arc<Vec<BlockWireGpu>>,
+        std::sync::Arc<Vec<CircleGpu>>,
+        std::sync::Arc<Vec<EllipseGpu>>,
+        wire_arena::ContributorSet,
+        u64,
+    ) {
+        (
+            std::sync::Arc::clone(&self.blocks),
+            std::sync::Arc::clone(&self.circles),
+            std::sync::Arc::clone(&self.ellipses),
+            self.contributors.clone(),
+            self.partition_depth_generation,
+        )
+    }
+}
+
+/// What [`duplicate_analytic`] copies: a slot's analytical uploads and where
+/// their placements were recorded.
+struct AnalyticSource<'a> {
+    blocks: &'a [BlockWireGpu],
+    circles: &'a [CircleGpu],
+    ellipses: &'a [EllipseGpu],
+    by_handle: &'a rustc_hash::FxHashMap<document::Handle, analytic_slots::HandleSlots>,
+    block_buffers: &'a [wgpu::Buffer],
+    shapes: &'a [Vec<[f32; 3]>],
+    depth_generation: u64,
+    contributors: &'a wire_arena::ContributorSet,
+    partition_depth_generation: u64,
+}
+
+/// GPU copies of `source`'s instance buffers, with its recorded slots pointed
+/// at the copies. The block geometry and constants stay shared.
+fn duplicate_analytic(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    source: AnalyticSource<'_>,
+) -> Option<AnalyticCopy> {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("analytic.duplicate"),
+    });
+    let mut copies: rustc_hash::FxHashMap<wgpu::Buffer, wgpu::Buffer> = rustc_hash::FxHashMap::default();
+    let mut copy = |buf: &wgpu::Buffer| -> Option<wgpu::Buffer> {
+        if let Some(done) = copies.get(buf) {
+            return Some(done.clone());
+        }
+        if !buf.usage().contains(wgpu::BufferUsages::COPY_SRC) {
+            return None;
+        }
+        let new = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("analytic.copy"),
+            size: buf.size(),
+            usage: buf.usage(),
+            mapped_at_creation: false,
+        });
+        encoder.copy_buffer_to_buffer(buf, 0, &new, 0, buf.size());
+        copies.insert(buf.clone(), new.clone());
+        Some(new)
+    };
+    let mut arenas: rustc_hash::FxHashMap<usize, std::sync::Arc<wire_gpu::BlockArena>> =
+        rustc_hash::FxHashMap::default();
+    let mut blocks = Vec::with_capacity(source.blocks.len());
+    for gpu in source.blocks.iter() {
+        let key = std::sync::Arc::as_ptr(&gpu.arena) as usize;
+        let arena = match arenas.get(&key) {
+            Some(arena) => std::sync::Arc::clone(arena),
+            None => {
+                let arena = std::sync::Arc::new(wire_gpu::BlockArena {
+                    vertex_buffer: gpu.arena.vertex_buffer.clone(),
+                    instance_buffer: copy(&gpu.arena.instance_buffer)?,
+                    bind_group: std::sync::Arc::clone(&gpu.arena.bind_group),
+                    bytes: gpu.arena.bytes,
+                });
+                arenas.insert(key, std::sync::Arc::clone(&arena));
+                arena
+            }
+        };
+        blocks.push(BlockWireGpu { arena, ..gpu.clone() });
+    }
+    let circles = source
+        .circles
+        .iter()
+        .map(|gpu| {
+            Some(CircleGpu {
+                instance_buffer: copy(&gpu.instance_buffer)?,
+                instance_count: gpu.instance_count,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let ellipses = source
+        .ellipses
+        .iter()
+        .map(|gpu| {
+            Some(EllipseGpu {
+                instance_buffer: copy(&gpu.instance_buffer)?,
+                instance_count: gpu.instance_count,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let block_buffers = source
+        .block_buffers
+        .iter()
+        .map(&mut copy)
+        .collect::<Option<Vec<_>>>()?;
+    queue.submit([encoder.finish()]);
+    Some(AnalyticCopy {
+        blocks: std::sync::Arc::new(blocks),
+        circles: std::sync::Arc::new(circles),
+        ellipses: std::sync::Arc::new(ellipses),
+        by_handle: source.by_handle.clone(),
+        block_buffers,
+        shapes: source.shapes.to_vec(),
+        depth_generation: source.depth_generation,
+        contributors: source.contributors.clone(),
+        partition_depth_generation: source.partition_depth_generation,
+    })
 }
 
 /// Another slot's wire arena, drawn by a slot that shows the same content
@@ -6857,6 +7105,9 @@ impl MultiPipeline {
             gpu_clean_frames: 0,
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
+            shared_overlays: rustc_hash::FxHashMap::default(),
+            text_atlas: None,
+            analytic_base: None,
             arena_pool: ArenaPool::default(),
         }
     }
@@ -6884,6 +7135,9 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             gpu_clean_frames: 0,
             mesh_batch_cache: Default::default(),
             wire_buffer_cache: rustc_hash::FxHashMap::default(),
+            shared_overlays: rustc_hash::FxHashMap::default(),
+            text_atlas: None,
+            analytic_base: None,
             arena_pool: ArenaPool::default(),
         }
     }

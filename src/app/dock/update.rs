@@ -968,6 +968,7 @@ impl OpenCADStudio {
         if self.dock_ui.dock_peek == Some(id) {
             self.dock_ui.dock_peek = None;
         }
+        self.panel_list_release_keys(id);
     }
 
     /// Whether `id` is currently rendered (not closed, not on the start screen /

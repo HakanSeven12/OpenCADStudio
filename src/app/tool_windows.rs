@@ -1016,6 +1016,22 @@ impl OpenCADStudio {
                 self.files_palette_arrow(direction)
                     .unwrap_or_else(Task::none)
             }
+            // The other panels with a list: Up and Down in it, as docked.
+            Some(Detached::Panel(
+                panel @ (crate::ui::dock::PanelId::SheetSetManager
+                | crate::ui::dock::PanelId::PointCloudManager
+                | crate::ui::dock::PanelId::GeometryCleanup
+                | crate::ui::dock::PanelId::TraverseEditor
+                | crate::ui::dock::PanelId::DesignCenter),
+            )) => {
+                let direction = match key.as_str() {
+                    "ARROWUP" => crate::ui::messages::ArrowKey::Up,
+                    "ARROWDOWN" => crate::ui::messages::ArrowKey::Down,
+                    _ => return Task::none(),
+                };
+                self.panel_list_arrow(panel, direction)
+                    .unwrap_or_else(Task::none)
+            }
             // The Layer manager in a window of its own: its rows' keys, as
             // when it is docked.
             Some(Detached::Panel(crate::ui::dock::PanelId::Layers)) => match key.as_str() {

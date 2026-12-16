@@ -9,7 +9,8 @@
 
 use crate::ui::message::Message;
 
-use crate::ui::messages::StyleKind;
+use crate::ui::list_keys::ListView;
+use crate::ui::messages::{ModalKind, StyleKind};
 use document::Document;
 use std::collections::VecDeque;
 use crate::t;
@@ -57,8 +58,8 @@ pub struct Scaffold<'a, 'b> {
     /// A locked entry can still be made current and Apply stays on: ByLayer
     /// and the like are read only but are ordinary choices of current.
     pub locked_keeps_actions: bool,
-    /// Told where the list has scrolled, for a manager whose arrow keys
-    /// keep the selection in view.
+    /// Told where the list has scrolled, for a manager that keeps that
+    /// itself (the Linetype Manager). `None` reports `StyleListScrolled`.
     pub on_list_scroll: Option<fn(iced::widget::scrollable::Viewport) -> Message>,
     /// "Styles in use" list filter: whether it is on and the message that
     /// sets it. `None` for managers without one.
@@ -118,6 +119,34 @@ const APPLY: &[u8] = include_bytes!("../../../../../assets/icons/ui/check.svg");
 /// The Linetype Manager's list, scrolled to follow its arrow keys.
 pub fn linetype_list_id() -> iced::widget::Id {
     iced::widget::Id::new("linetype-manager-list")
+}
+
+/// The list of the manager `window`, scrolled to follow its arrow keys.
+pub fn list_id(window: ModalKind) -> iced::widget::Id {
+    iced::widget::Id::from(format!("style-list-{window:?}"))
+}
+
+/// `list` with the id that the arrow keys scroll it by, telling where it is
+/// scrolled.
+pub fn keyed_list<'a>(
+    list: scrollable::Scrollable<'a, Message>,
+    window: ModalKind,
+) -> scrollable::Scrollable<'a, Message> {
+    list.id(list_id(window)).on_scroll(move |viewport| {
+        Message::StyleListScrolled(window, ListView::from_viewport(viewport))
+    })
+}
+
+/// The window of a kind's manager.
+pub fn window_of(kind: StyleKind) -> ModalKind {
+    match kind {
+        StyleKind::Text => ModalKind::TextStyle,
+        StyleKind::Dim => ModalKind::DimStyle,
+        StyleKind::Table => ModalKind::TableStyle,
+        StyleKind::MLeader => ModalKind::MLeaderStyle,
+        StyleKind::MLine => ModalKind::MlStyle,
+        StyleKind::Linetype => ModalKind::LinetypeManager,
+    }
 }
 
 pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
@@ -272,10 +301,10 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
     };
     if let Some(title) = s.list_title {
         return card_frame(
-            width,
-            height,
+            s.sizing,
             title,
             rows,
+            window_of(s.kind),
             s.in_use_filter,
             toolbar.into(),
             s.editor,
@@ -300,7 +329,7 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
                         .height(height);
                     match s.on_list_scroll {
                         Some(on_scroll) => list.id(linetype_list_id()).on_scroll(on_scroll),
-                        None => list,
+                        None => keyed_list(list, window_of(s.kind)),
                     }
                 })
                 .style(|theme: &Theme| {
@@ -352,15 +381,16 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
 /// The card layout: the toolbar on a raised strip, the list as a titled
 /// card with its count, the editor's cards beside it.
 fn card_frame<'a>(
-    width: Length,
-    height: Length,
+    sizing: crate::ui::modal::ModalSizing,
     title: Cow<'static, str>,
     rows: Vec<Element<'a, Message>>,
+    window: ModalKind,
     in_use_filter: Option<(bool, fn(bool) -> Message)>,
     toolbar: Element<'a, Message>,
     editor: Element<'a, Message>,
 ) -> Element<'a, Message> {
     use crate::ui::window::pdf_dialogs::{accent_text, card_style, well_style};
+    let crate::ui::modal::ModalSizing { width, height } = sizing;
     let count = rows.len();
     let mut list = column![row![
         text(title.to_uppercase()).size(10).style(accent_text),
@@ -381,7 +411,12 @@ fn card_frame<'a>(
         );
     }
     let list = list.push(
-        container(scrollable(column(rows).spacing(2)).spacing(2).height(height))
+        container(keyed_list(
+            scrollable(column(rows).spacing(2))
+                .spacing(2)
+                .height(height),
+            window,
+        ))
             .padding(4)
             .width(Length::Fill)
             .height(height)

@@ -6,6 +6,7 @@
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, Length};
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button_styled_opt, field_style};
@@ -26,6 +27,8 @@ pub enum SpellMsg {
     Start,
     Replacement(String),
     Suggestion(String),
+    /// The suggestions list scrolled.
+    ListScrolled(ListView),
     Change,
     ChangeAll,
     Ignore,
@@ -148,6 +151,14 @@ pub struct SpellState {
         (usize, usize),
     )>,
     pub status: String,
+    /// Up and Down in the suggestions list.
+    pub list_keys: ListKeys,
+}
+
+/// The id of the suggestions list, to scroll it to the word an arrow key
+/// reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("spell-suggestions")
 }
 
 fn msg(m: SpellMsg) -> Message {
@@ -262,6 +273,8 @@ fn suggestions_card<'a>(state: &'a SpellState) -> Element<'a, Message> {
     });
     let list = container(
         scrollable(column(list.collect::<Vec<_>>()).spacing(1).width(Fill))
+            .id(list_id())
+            .on_scroll(|viewport| msg(SpellMsg::ListScrolled(ListView::from_viewport(viewport))))
             .height(Length::Fixed(112.0)),
     )
     .padding(3)

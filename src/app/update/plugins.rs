@@ -9,6 +9,39 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 // How the application handles `PluginMsg`, the messages of `crate::ui::messages`.
 
 impl OpenCADStudio {
+    /// What the Plugin Manager shows of the marketplace.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn plugin_market(
+        &self,
+    ) -> crate::ui::window::plugin_manager::MarketView<'_> {
+        crate::ui::window::plugin_manager::MarketView {
+            registry: &self.plugins.plugin_registry,
+            registry_loading: self.plugins.plugin_registry_loading,
+            registry_error: self.plugins.plugin_registry_error.as_deref(),
+            registry_error_details_open: self.plugins.plugin_registry_error_details_open,
+            input: &self.plugins.plugin_repo_input,
+            search: &self.plugins.plugin_search_input,
+            repos: &self.prefs.plugin_repos,
+            release_tags: &self.plugin_ui.repo_release_tags,
+            selected_tag: &self.plugin_ui.repo_selected_tag,
+            selected_repo: self.plugin_ui.selected_plugin_repo.as_deref(),
+            readmes: &self.plugins.plugin_readmes,
+            readme_loading: &self.plugins.plugin_readme_loading,
+            releases_loading: &self.plugins.plugin_releases_loading,
+            installing: &self.plugins.plugin_installing,
+            installed_now: &self.plugins.plugin_installed_now,
+            ai_tools: self
+                .plugins
+                .plugin_tools
+                .iter()
+                .map(|(id, tools)| (id.clone(), tools.iter().map(|t| t.name.clone()).collect()))
+                .collect(),
+            status: &self.plugin_ui.marketplace_status,
+            pending_approvals: &self.pending.pending_plugin_approvals,
+            lockfile_error: self.plugins.plugin_lockfile_error.as_deref(),
+        }
+    }
+
     pub(super) fn update_plugin(&mut self, msg: PluginMsg) -> Task<Message> {
         match msg {
             PluginMsg::FileDialogResult { command, path } => {
@@ -50,6 +83,7 @@ impl OpenCADStudio {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
+                    self.plugins.plugin_list_keys.active = false;
                     // Refresh the on-disk external-plugin list each time the manager
                     // opens so newly dropped-in packages show up.
                     self.plugin_ui.external_plugins = crate::plugin::external::discover();
@@ -116,10 +150,12 @@ impl OpenCADStudio {
             }
             PluginMsg::RepoInput(s) => {
                 self.plugins.plugin_repo_input = s;
+                self.plugins.plugin_list_keys.active = false;
                 Task::none()
             }
             PluginMsg::SearchInput(s) => {
                 self.plugins.plugin_search_input = s;
+                self.plugins.plugin_list_keys.active = false;
                 Task::none()
             }
             PluginMsg::RepoAdd => {
@@ -293,6 +329,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginMsg::ReadmeSelect(repo) => {
+                self.plugins.plugin_list_keys.active = true;
                 self.plugin_ui.selected_plugin_repo = Some(repo.clone());
                 if self.plugins.plugin_readme_loading.contains(&repo) {
                     return Task::none();

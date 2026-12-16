@@ -190,7 +190,7 @@ pub enum ContextMenuNav {
 /// Which in-canvas modal dialog is currently open (Plan B). At most one shows
 /// at a time; dialog-specific data lives in its own fields. Closed via the
 /// modal's ✕ (`Message::CloseModal`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModalKind {
     /// FILTER (and the Layer Manager's Layer Filter): a floating window.
     Filter,
@@ -1567,6 +1567,7 @@ pub enum BlockEditMsg {
     ChangesCancel,
     PickerName(String),
     PickerSelect(String),
+    PickerListScrolled(crate::ui::list_keys::ListView),
     PickerApply,
     /// Switch to an already-open BEDIT block tab.
     Switch(String),
@@ -1797,6 +1798,7 @@ pub enum ToleranceDialogMsg {
 #[derive(Debug, Clone)]
 pub enum BlockCycleMsg {
     Select(usize),
+    ListScrolled(crate::ui::list_keys::ListView),
     Enable(usize, bool),
     Move(usize, bool),
     Apply,
@@ -2024,6 +2026,10 @@ pub enum PanelsMsg {
     ToggleFileTabs,
     /// Toggle the layout tabs at the bottom (LAYOUTTAB).
     ToggleLayoutTabs,
+    /// Toggle the floating Table Cell panel.
+    ToggleTableCellPanel,
+    /// Toggle the floating Hatch panel (HPDLGMODE).
+    ToggleHatchPanel,
     /// Toggle clean-screen mode (hide ribbon + side panels).
     ToggleCleanScreen,
     /// Toggle a ribbon dropdown open/closed.

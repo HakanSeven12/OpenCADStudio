@@ -117,8 +117,15 @@ impl Filter {
                     EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) | EntityType::Solid3D(_) | EntityType::Region(_)
                 )
             },
-            Filter::Paths | Filter::OptionalPaths => |e| {
+            Filter::Paths => |e| {
                 matches!(e, EntityType::Line(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
+            },
+            // A surface's breaklines and boundary: feature lines too, their arcs
+            // chorded when the surface is built.
+            Filter::OptionalPaths => |e| match e {
+                EntityType::Line(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => true,
+                EntityType::Extended(x) => matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_FEATURE_LINE"),
+                _ => false,
             },
         }
     }

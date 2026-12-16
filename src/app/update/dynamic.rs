@@ -1116,6 +1116,21 @@ impl OpenCADStudio {
             preview.wires
         } else if let Some(wires) = self.dimension_preview_wires(i, cur) {
             wires
+        } else if self.tabs[i].scene.session.document.header.drag_mode == 0 {
+            // DRAGMODE 0: nothing is dragged, only the rubber band from the
+            // last point follows the cursor (#5051).
+            self.point_input
+                .last_point
+                .map(|base| {
+                    crate::scene::WireModel::solid_f64(
+                        "__drag_band__".into(),
+                        vec![base.to_array(), cur.to_array()],
+                        [0.8, 0.8, 0.8, 0.8],
+                        false,
+                    )
+                })
+                .into_iter()
+                .collect()
         } else {
             let tab = &mut self.tabs[i];
             tab.active_cmd

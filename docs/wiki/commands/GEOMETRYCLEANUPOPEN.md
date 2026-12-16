@@ -19,6 +19,7 @@ ribbon: Manage tab › Cleanup panel
 | **Undershoot** | An end stops a little short of an object. | **Extend** runs the end on along its line, arc or ellipse. |
 
 ## Notes
+- After a click on an error in the list, Up and Down pick the error above or below, as a click does. They pass over folded types and stop at the first and the last error. A click in the drawing or a typed command gives the keys back.
 - Lines, arcs, elliptical arcs, lightweight polylines and 2D polylines on the world XY plane in model space are scanned. Whole ellipses, curve- or spline-fit 2D polylines and splines are not. Objects on locked or frozen layers are left out.
 - The tolerance is proposed from the drawing: 1% of the mean length of its lines and polyline segments.
 - In the settings, a gap, overshoot or undershoot tolerance is a length in the drawing unit (`5mm`). An angle row's angle and tolerance are in degrees, whatever the angle unit of the drawing; an angle unit name converts (`50g`). A box whose text does not read shows a red edge.

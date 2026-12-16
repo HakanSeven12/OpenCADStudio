@@ -14,6 +14,7 @@ related: CREATEPOINTS, CREATEPOINTSFROMCORRIDOR, CREATESURFACE
 - Name and description rules take comma lists of `*` / `?` patterns, case ignored unless the Query Builder's case-sensitive option is on.
 - Include rules are joined by OR; Exclude rules take points away.
 - **Selection Set in Drawing >>** fills the number rule with the COGO points you pick.
+- After a click on a row, the Up and Down arrow keys move through **Point List** and the Query Builder rows, until you type in a field.
 - **Modify query** turns the rules into Query Builder rows (AND, OR, NOT, parentheses).
 - The group keeps its rule, so points added later that match it belong to it too.
 - The override elevation is a length in the drawing unit (`1.5m`, `=3/2`).

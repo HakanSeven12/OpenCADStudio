@@ -20,6 +20,6 @@ ribbon: Block Editor tab › Visibility panel
 
 ## Notes
 - State names are matched without regard to case. A new or renamed state cannot use a name that already exists.
-- The Visibility States dialog lists the states and lets you make one current, rename, delete, move states up or down, and add a new state with a chosen start visibility. Click **OK** to apply. The **Visibility States** ribbon button opens this dialog directly.
+- The Visibility States dialog lists the states and lets you make one current, rename, delete, move states up or down, and add a new state with a chosen start visibility. Click **OK** to apply. The **Visibility States** ribbon button opens this dialog directly. After a click in the list, Up and Down select the state above or below. Typing a name turns this off until the next click in the list.
 - If the block has no visibility parameter yet, the first change adds one at the block's base point, which makes the block dynamic. The dialog needs an existing visibility parameter.
 - Each change can be undone.

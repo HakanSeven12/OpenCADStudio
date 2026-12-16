@@ -160,6 +160,7 @@ impl OpenCADStudio {
             origin_world: candidate.point,
             axis: candidate.axis,
             xy_plane: candidate.xy_plane,
+            drafting_base: candidate.drafting_base,
             last_world: candidate.point,
             moved: false,
         };

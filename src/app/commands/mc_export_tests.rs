@@ -107,7 +107,7 @@ fn the_design_is_written_and_reads_back() {
     assert_eq!(list(&doc, "PlanFeature", "KERB"), [N, E + 10.0, 100.0, N + 50.0, E + 10.0, 100.5]);
     let kb = list(&doc, "PlanFeature", "KB02");
     let points: Vec<&[f64]> = kb.chunks(3).collect();
-    assert_eq!(points.len(), 2 + 36, "the straight, then the arc as 36 chords");
+    assert_eq!(points.len(), 2 + 79, "the straight, then the arc as 79 chords within 1 mm");
     for p in &points[1..] {
         let r = ((p[1] - (E + 50.0)).powi(2) + (p[0] - (N + 120.0)).powi(2)).sqrt();
         assert!((r - 20.0).abs() < 1e-3, "on the arc to the millimetre: r = {r}");
@@ -135,7 +135,7 @@ fn the_design_is_written_and_reads_back() {
             _ => {}
         }
     }
-    assert_eq!(named, [("KERB".into(), "KERB".into(), 2), ("0".into(), "KB02".into(), 38), ("0".into(), "TOE".into(), 2)]);
+    assert_eq!(named, [("KERB".into(), "KERB".into(), 2), ("0".into(), "KB02".into(), 81), ("0".into(), "TOE".into(), 2)]);
     assert_eq!(faces.len(), 18);
     assert!(faces.iter().all(|l| l == "0"), "the surface's own layer");
 

@@ -151,8 +151,10 @@ impl OpenCADStudio {
         }
         // Dismiss any open dropdown / collapsed-panel flyout on tool use.
         self.ribbon.close_dropdown();
-        // An object snap button leaves the running command's tool lit.
-        if !matches!(&event, ModuleEvent::Command(cmd) if crate::app::commands::is_point_modifier_token(cmd))
+        // An object snap button leaves the running command's tool lit, as
+        // the Hatch tab's tools do: those show the hatch's settings.
+        if !matches!(&event, ModuleEvent::Command(cmd) if crate::app::commands::is_point_modifier_token(cmd)
+            || cmd.starts_with(crate::modules::hatch_editor::VERB))
         {
             self.ribbon.activate_tool(&tool_id);
         }

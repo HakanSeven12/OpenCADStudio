@@ -1,0 +1,91 @@
+//! The ribbon's Hatch tab: shown while a hatch is made or edited, its tools
+//! (`_HATCHTAB <action>`) change the running command's settings as the
+//! floating Hatch panel does.
+
+use iced::Task;
+
+use crate::app::{Message, OpenCADStudio};
+use crate::modules::draw::draw::hatch::{HatchFill, HatchSettings};
+use crate::modules::hatch_editor::VERB;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::ribbon::hatch_tab;
+use crate::ui::window::hatch_panel::HatchPanelMsg;
+
+impl OpenCADStudio {
+    /// The settings of the hatch being made or edited.
+    pub(in crate::app) fn running_hatch_settings(&self) -> Option<HatchSettings> {
+        self.tabs
+            .get(self.active_tab)?
+            .active_cmd
+            .as_ref()?
+            .hatch_panel()?
+            .hatch_settings()
+    }
+
+    /// The drawing's layers as the Hatch panel and tab list them.
+    pub(in crate::app) fn hatch_layer_names(&self) -> Vec<String> {
+        let mut layers: Vec<String> = self.tabs[self.active_tab]
+            .scene
+            .session
+            .document
+            .layers
+            .iter()
+            .map(|layer| layer.name.clone())
+            .collect();
+        layers.sort_by_cached_key(|name| name.to_lowercase());
+        layers
+    }
+
+    /// The Hatch tab follows the running command.
+    pub(in crate::app) fn sync_hatch_ribbon(&mut self) {
+        let state = self
+            .running_hatch_settings()
+            .map(|settings| hatch_tab::HatchTab {
+                settings,
+                drafts: self.hatch_ui.hatch_drafts.clone(),
+                layers: self.hatch_layer_names(),
+                panel: self.hatch_panel_visible(),
+                editing: self.tabs[self.active_tab]
+                    .active_cmd
+                    .as_ref()
+                    .and_then(|command| command.hatch_panel()?.hatch_panel_edit())
+                    .is_some(),
+            });
+        self.ribbon.set_hatch_context(state.is_some());
+        hatch_tab::set(state);
+    }
+
+    /// Run a Hatch tab tool on the running command. None for any other
+    /// command; with no hatch under way the tool does nothing.
+    pub(super) fn dispatch_hatch_tool(&mut self, cmd: &str) -> Option<Task<Message>> {
+        let mut words = cmd.split_whitespace();
+        if words.next()? != VERB {
+            return None;
+        }
+        let Some(settings) = self.running_hatch_settings() else {
+            return Some(Task::none());
+        };
+        let action = words.next().unwrap_or("");
+        let code: u8 = words.next().and_then(|code| code.parse().ok()).unwrap_or(0);
+        let msg = match action {
+            "METHOD" => HatchPanelMsg::Method(code),
+            "KIND" => HatchPanelMsg::Kind(code),
+            // Only a user-defined fill has crossed lines.
+            "DOUBLE" => match settings.fill {
+                HatchFill::User { double, .. } => HatchPanelMsg::Double(!double),
+                _ => return Some(Task::none()),
+            },
+            "ANNOTATIVE" => HatchPanelMsg::Annotative(!settings.annotative),
+            "ASSOCIATIVE" => HatchPanelMsg::Associative(!settings.associative),
+            "SEPARATE" => HatchPanelMsg::Separate(!settings.separate),
+            "KEEP" => HatchPanelMsg::KeepBoundaries(!settings.keep_boundaries),
+            "PANEL" => return Some(self.update(Message::Panels(PanelsMsg::ToggleHatchPanel))),
+            "OK" => HatchPanelMsg::Accept,
+            "CANCEL" => HatchPanelMsg::Cancel,
+            _ => return Some(Task::none()),
+        };
+        Some(self.on_hatch_panel(msg))
+    }
+}
+
+inventory::submit!(crate::command::CommandRegistration { names: &["_HATCHTAB"] });

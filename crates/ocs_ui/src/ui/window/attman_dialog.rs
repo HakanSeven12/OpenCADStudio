@@ -221,6 +221,14 @@ pub struct AttManState {
     pub layers: Vec<String>,
     pub linetypes: Vec<String>,
     pub error: Option<String>,
+    /// Up and Down in the attribute table.
+    pub list_keys: crate::ui::list_keys::ListKeys,
+}
+
+/// The id of the attribute table's rows, to scroll them to the row an arrow
+/// key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("attman-list")
 }
 
 impl AttManState {
@@ -278,6 +286,7 @@ pub enum AttManMsg {
     Block(usize),
     PickBlock,
     Select(usize),
+    ListScrolled(crate::ui::list_keys::ListView),
     MoveUp,
     MoveDown,
     ToggleEdit,
@@ -313,6 +322,23 @@ pub enum AttManMsg {
     Cancel,
     Help,
     DismissError,
+}
+
+impl AttManMsg {
+    /// Typing in one of the edit card's text fields.
+    pub fn is_typing(&self) -> bool {
+        matches!(
+            self,
+            AttManMsg::Tag(_)
+                | AttManMsg::Prompt(_)
+                | AttManMsg::Default(_)
+                | AttManMsg::Height(_)
+                | AttManMsg::Rotation(_)
+                | AttManMsg::Width(_)
+                | AttManMsg::Oblique(_)
+                | AttManMsg::Boundary(_)
+        )
+    }
 }
 
 fn msg(m: AttManMsg) -> Message {
@@ -614,6 +640,10 @@ fn table<'a>(state: &'a AttManState, columns: &[Column], emphasize: bool) -> Ele
                 ..Default::default()
             }),
         scrollable(column(rows.collect::<Vec<Element<'a, Message>>>()).spacing(1))
+            .id(list_id())
+            .on_scroll(|viewport| msg(AttManMsg::ListScrolled(
+                crate::ui::list_keys::ListView::from_viewport(viewport)
+            )))
             .height(Length::Fixed(150.0)),
     ]
     .spacing(2)
@@ -1050,6 +1080,7 @@ mod tests {
             layers: Vec::new(),
             linetypes: Vec::new(),
             error: None,
+            list_keys: crate::ui::list_keys::ListKeys::default(),
         }
     }
 

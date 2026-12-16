@@ -568,3 +568,52 @@ fn a_window_that_touches_no_vertex_changes_neither_dirty_nor_undo() {
     };
     assert_eq!(l.start, Vector3::new(9.0, 5.0, 0.0));
 }
+
+/// STRETCH moves the corners of a hatch that follows no boundary; the drawn
+/// fill goes with them, comes back on undo, and REGEN draws it from the
+/// drawing again.
+#[test]
+fn stretch_undo_and_regen_redraw_a_hatch_without_associativity() {
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let mut hatch = Hatch::new();
+    hatch.is_associative = false;
+    for (low, high) in [(0.0, 100.0), (2.0, 98.0)] {
+        let corners = [(low, low), (high, low), (high, high), (low, high)]
+            .map(|(x, y)| document::types::Vector2::new(x, y));
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners.to_vec(), true)));
+        hatch.paths.push(path);
+    }
+    let handle = app.tabs[i]
+        .scene
+        .add_entity(document::EntityType::Hatch(Box::new(hatch)));
+    app.tabs[i].scene.populate_hatches_from_document();
+    let drawn_to = |app: &OpenCADStudio| {
+        let model = &app.tabs[i].scene.models.hatches[&handle];
+        model
+            .boundary
+            .iter()
+            .map(|p| p[0] as f64 + model.world_origin[0])
+            .filter(|x| !x.is_nan())
+            .fold(f64::MIN, f64::max)
+    };
+    assert!((drawn_to(&app) - 100.0).abs() < 1e-3);
+    let drawn_before = app.tabs[i].scene.models.hatches[&handle].clone();
+
+    let _ = app.run_command_line("STRETCH");
+    for text in ["C", "90,-5", "110,105", "", "0,0", "50,0"] {
+        feed(&mut app, text);
+    }
+    assert!(app.tabs[i].active_cmd.is_none(), "{}", history(&app));
+    assert!((drawn_to(&app) - 150.0).abs() < 1e-3, "stretch: {}", drawn_to(&app));
+
+    app.tabs[i].scene.models.hatches.insert(handle, drawn_before);
+    let _ = app.run_command_line("REGEN");
+    assert!((drawn_to(&app) - 150.0).abs() < 1e-3, "regen: {}", drawn_to(&app));
+
+    app.undo_active_tab();
+    assert!((drawn_to(&app) - 100.0).abs() < 1e-3, "undo: {}", drawn_to(&app));
+}

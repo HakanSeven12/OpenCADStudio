@@ -526,6 +526,15 @@ impl OpenCADStudio {
                     sections.push(section.clone());
                 }
                 let mut xd_props = Vec::new();
+                // A string's name (12da, or a DXF's name tag) is a row of its
+                // own; the raw record it came from is not repeated below.
+                let string_name = crate::app::commands::string_name::record(xd);
+                if let Some((_, name)) = string_name {
+                    sections.push(crate::scene::model::object::PropSection {
+                        title: t!("String").into_owned(),
+                        props: vec![ro_prop(t!("String name").as_ref(), "string_name", name.to_string())],
+                    });
+                }
                 // A hyperlink shows on its own row; inspection data is the
                 // dimension's own; a centre object's association shows as its
                 // own Geometry rows (the stored object carries no such data).
@@ -540,6 +549,7 @@ impl OpenCADStudio {
                         && rec.application_name != crate::entities::revcloud::APP
                         && !(ifc_source.is_some() && rec.application_name == crate::ifc_plan::source::APPLICATION)
                         && !declared.iter().any(|(app, _)| app.eq_ignore_ascii_case(&rec.application_name))
+                        && !string_name.is_some_and(|(app, _)| app == rec.application_name)
                 }) {
                     let value_text = rec
                         .values

@@ -368,6 +368,7 @@ impl OpenCADStudio {
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
             && !self.tabs[i].selected_grips.is_empty()
+            && !self.plugin_grip_under(i, p)
         {
             {
                 let is_paper = self.tabs[i].scene.session.current_layout != "Model";
@@ -825,6 +826,23 @@ impl OpenCADStudio {
             }
         }
         Task::none()
+    }
+
+    /// Whether a plugin-declared grip is under the tile point `p`. Such a
+    /// grip wins the press over an entity grip at the same place: a plugin
+    /// declares it there to give that point its own drag, such as moving one
+    /// end of a block that stands for a straight element, where the entity
+    /// grip would move the whole block.
+    fn plugin_grip_under(&self, i: usize, p: Point) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.tabs[i].active_plugin_grip.is_none() && self.hit_plugin_grip(i, p).is_some()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (i, p);
+            false
+        }
     }
 
     fn arm_click_selection_window(&mut self, i: usize, anchor: Point, world: glam::DVec3) {

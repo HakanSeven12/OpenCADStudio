@@ -1900,12 +1900,76 @@ fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Optio
     if direct.is_file() {
         return Some(direct);
     }
+    if let Some(found) = host_path_variants(&direct).into_iter().find_map(|c| find_ignoring_case(&c)) {
+        return Some(found);
+    }
     let name = p.file_name()?;
     std::iter::once(base_dir.to_path_buf())
         .chain(std::iter::once(base_dir.join("xref")))
         .chain(search_dirs.iter().cloned())
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+}
+
+/// `path` with its `..` steps taken (never above the root), and the same
+/// host file seen from the other side of a Flatpak sandbox: a path saved
+/// inside it reads `/run/host/var/home/...`, outside it `/var/home/...`
+/// (#4709).
+#[cfg(not(target_arch = "wasm32"))]
+fn host_path_variants(path: &Path) -> Vec<PathBuf> {
+    use std::path::Component;
+    let mut clean = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                if !matches!(clean.components().next_back(), None | Some(Component::RootDir | Component::Prefix(_))) {
+                    clean.pop();
+                }
+            }
+            Component::CurDir => {}
+            c => clean.push(c),
+        }
+    }
+    let mut out = vec![clean.clone()];
+    if let Ok(rest) = clean.strip_prefix("/run/host") {
+        out.push(Path::new("/").join(rest));
+    } else if clean.has_root() && !clean.starts_with("/run") {
+        out.push(Path::new("/run/host").join(clean.strip_prefix("/").unwrap_or(&clean)));
+    }
+    out
+}
+
+/// `path` if it is a file, else the file whose every folder and name match
+/// it apart from letter case: a drawing made on Windows names
+/// `PEOPLE/Marco` for a folder that is `People/MARCO` on disk (#4709).
+#[cfg(not(target_arch = "wasm32"))]
+fn find_ignoring_case(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    if path.is_file() {
+        return Some(path.to_path_buf());
+    }
+    if !path.has_root() {
+        return None;
+    }
+    let mut here = PathBuf::new();
+    for c in path.components() {
+        let Component::Normal(name) = c else {
+            here.push(c);
+            continue;
+        };
+        let exact = here.join(name);
+        if exact.exists() {
+            here = exact;
+            continue;
+        }
+        let wanted = name.to_string_lossy().to_lowercase();
+        let entry = std::fs::read_dir(&here)
+            .ok()?
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().to_lowercase() == wanted)?;
+        here = entry.path();
+    }
+    here.is_file().then_some(here)
 }
 
 /// Give a block record its BLOCK / ENDBLK markers, linked through the

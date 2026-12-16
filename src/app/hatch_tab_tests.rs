@@ -1,0 +1,220 @@
+//! The ribbon's Hatch tab, and the switches for the floating Hatch and Table
+//! Cell panels.
+use super::OpenCADStudio;
+use crate::modules::draw::draw::hatch::HatchFill;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::ribbon::hatch_tab::lit;
+use crate::ui::window::hatch_panel::kind_code;
+
+fn hatching() -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.update(super::Message::Command("HATCH".into()));
+    app.sync_hatch_ribbon();
+    app
+}
+
+fn tool(app: &mut OpenCADStudio, action: &str) {
+    let _ = app.dispatch_command(&format!("_HATCHTAB {action}"));
+    app.sync_hatch_ribbon();
+}
+
+fn shown(app: &OpenCADStudio) -> bool {
+    app.ribbon.tab_state("hatch_editor") == ("hatch_editor", true)
+}
+
+#[test]
+fn the_hatch_tab_shows_while_a_hatch_is_made() {
+    let mut app = hatching();
+    assert!(shown(&app));
+    tool(&mut app, "CANCEL");
+    assert!(app.running_hatch_settings().is_none(), "Cancel ends HATCH");
+    assert!(!shown(&app));
+}
+
+#[test]
+fn the_hatch_tab_tools_change_the_running_hatch() {
+    let mut app = hatching();
+    for kind in [0u8, 1, 2, 3] {
+        tool(&mut app, &format!("KIND {kind}"));
+        let settings = app.running_hatch_settings().expect("HATCH still runs");
+        assert_eq!(kind_code(&settings.fill), kind);
+        for other in [0u8, 1, 2, 3] {
+            assert_eq!(lit(&format!("_HATCHTAB KIND {other}")), other == kind);
+        }
+    }
+    assert!(!lit("_HATCHTAB DOUBLE"));
+    tool(&mut app, "DOUBLE");
+    assert!(lit("_HATCHTAB DOUBLE"));
+    assert!(matches!(
+        app.running_hatch_settings().unwrap().fill,
+        HatchFill::User { double: true, .. }
+    ));
+    for action in ["ANNOTATIVE", "ASSOCIATIVE", "SEPARATE", "KEEP"] {
+        let id = format!("_HATCHTAB {action}");
+        let before = lit(&id);
+        tool(&mut app, action);
+        assert_eq!(lit(&id), !before, "{action}");
+    }
+}
+
+/// The picker opens under the ribbon's swatch or in the floating panel, never
+/// in both, and a picked pattern closes it.
+#[test]
+fn the_tab_opens_its_own_pattern_picker() {
+    use crate::ui::window::hatch_panel::HatchPanelMsg as M;
+    let mut app = hatching();
+    tool(&mut app, "KIND 2");
+    let _ = app.update(super::Message::HatchPanel(M::TabPatternPicker));
+    let drafts = &app.hatch_ui.hatch_drafts;
+    assert!(drafts.pattern_picker.is_some() && drafts.picker_on_tab);
+    let _ = app.update(super::Message::HatchPanel(M::Pattern("ANSI37".into())));
+    assert!(app.hatch_ui.hatch_drafts.pattern_picker.is_none());
+    assert!(matches!(
+        app.running_hatch_settings().unwrap().fill,
+        HatchFill::Pattern(name) if name == "ANSI37"
+    ));
+    let _ = app.update(super::Message::HatchPanel(M::PatternPicker));
+    let drafts = &app.hatch_ui.hatch_drafts;
+    assert!(drafts.pattern_picker.is_some() && !drafts.picker_on_tab);
+}
+
+#[test]
+fn the_hatch_panel_button_hides_and_shows_the_floating_panel() {
+    let mut app = hatching();
+    assert!(app.hatch_panel_visible() && lit("_HATCHTAB PANEL"));
+    tool(&mut app, "PANEL");
+    assert!(!app.hatch_panel_visible() && !lit("_HATCHTAB PANEL"));
+    assert!(app.running_hatch_settings().is_some(), "HATCH still runs");
+    assert!(shown(&app), "the tab stays");
+    tool(&mut app, "PANEL");
+    assert!(app.hatch_panel_visible() && lit("_HATCHTAB PANEL"));
+}
+
+#[test]
+fn the_table_cell_panel_is_off_until_switched_on_and_is_remembered() {
+    let mut app = OpenCADStudio::new_for_test();
+    assert!(!app.panels_shown.show_table_cell_panel);
+    let _ = app.update(super::Message::Panels(PanelsMsg::ToggleTableCellPanel));
+    assert!(app.panels_shown.show_table_cell_panel);
+    let config = app.current_config();
+    let mut next = OpenCADStudio::new_for_test();
+    next.apply_config(config);
+    assert!(next.panels_shown.show_table_cell_panel);
+}
+
+/// Two closed squares side by side, seen from above in an 800 x 600 view.
+fn two_squares() -> (OpenCADStudio, Vec<document::Handle>) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    app.snapper.snap_enabled = false;
+    app.snapper.grid_snap_on = false;
+    app.drafting_settings.ortho_mode = false;
+    app.prefs.polar = false;
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    let squares = [0.0, 20.0].map(|x| {
+        let mut square = document::entities::LwPolyline::new();
+        for (dx, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)] {
+            square.add_point(document::types::Vector2::new(x + dx, y));
+        }
+        square.is_closed = true;
+        app.tabs[i]
+            .scene
+            .add_entity(document::EntityType::LwPolyline(square))
+    });
+    let _ = app.dispatch_command("ZOOM");
+    let _ = app.automation_op(r#"{"op":"run","cmd":"ZOOM E"}"#);
+    (app, squares.to_vec())
+}
+
+fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
+    let i = app.active_tab;
+    let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
+    let at = app.tabs[i]
+        .scene
+        .view_state
+        .camera
+        .borrow()
+        .project(glam::DVec3::new(x, y, 0.0), bounds)
+        .expect("in view");
+    let _ = app.on_viewport_move(iced::Point::new(at.x, at.y));
+    let _ = app.on_viewport_left_press();
+    let _ = app.on_viewport_left_release();
+    app.sync_hatch_ribbon();
+}
+
+fn hatches(app: &OpenCADStudio) -> Vec<document::entities::Hatch> {
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Hatch(hatch) => Some((**hatch).clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The handles of the objects that bound `hatch`.
+fn bounded_by(hatch: &document::entities::Hatch) -> Vec<document::Handle> {
+    hatch
+        .paths
+        .iter()
+        .flat_map(|path| path.boundary_handles.iter().copied())
+        .collect()
+}
+
+#[test]
+fn pick_points_hatches_the_area_clicked() {
+    for first in ["METHOD 0", "METHOD 1"] {
+        let (mut app, squares) = two_squares();
+        let _ = app.dispatch_command("HATCH");
+        app.sync_hatch_ribbon();
+        tool(&mut app, first);
+        tool(&mut app, "METHOD 0");
+        click(&mut app, 25.0, 5.0);
+        tool(&mut app, "OK");
+        let made = hatches(&app);
+        assert_eq!(made.len(), 1, "{first}");
+        assert_eq!(bounded_by(&made[0]), vec![squares[1]], "{first}");
+    }
+}
+
+/// Pick Points and Select did nothing while a hatch was edited.
+#[test]
+fn pick_points_and_select_give_an_edited_hatch_a_new_boundary() {
+    for method in ["METHOD 0", "METHOD 1"] {
+        let (mut app, squares) = two_squares();
+        let _ = app.dispatch_command("HATCH");
+        app.sync_hatch_ribbon();
+        tool(&mut app, "METHOD 0");
+        click(&mut app, 5.0, 5.0);
+        tool(&mut app, "OK");
+        let i = app.active_tab;
+        let handle = hatches(&app)[0].common.handle;
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entity(handle, true);
+        let _ = app.dispatch_command("HATCHEDIT");
+        app.sync_hatch_ribbon();
+        assert!(shown(&app) && !lit("_HATCHTAB METHOD 0"));
+        tool(&mut app, method);
+        if method == "METHOD 0" {
+            click(&mut app, 25.0, 5.0);
+        } else {
+            click(&mut app, 20.0, 5.0);
+        }
+        // Enter ends the selection, then takes the boundary; one more would
+        // repeat HATCHEDIT.
+        for _ in 0..2 {
+            if app.tabs[i].active_cmd.is_some() {
+                let _ = app.on_command_submit();
+            }
+        }
+        let made = hatches(&app);
+        assert_eq!(made.len(), 1, "{method}");
+        assert_eq!(bounded_by(&made[0]), vec![squares[1]], "{method}");
+        assert!(app.tabs[i].active_cmd.is_none(), "{method}");
+    }
+}

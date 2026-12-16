@@ -248,12 +248,13 @@ fn mcp_status(enabled: bool, busy: bool, waiting: bool) -> (&'static str, fn(&Th
 }
 
 /// Drop a prompt's "[A / B / …]" option listing — used for the pinned line
+/// and the prompt at the crosshairs
 /// when the same options render as clickable buttons beside it. Only a
 /// bracket group that reads as a listing goes (several choices, or a single
 /// choice that is one of `options`); an informational group such as
 /// "[3 objects]" or "[base 1.0,2.0]" stays. Collapses the leftover double
 /// spaces and the orphaned " :" the removal leaves behind.
-fn strip_option_listing(s: &str, options: &[CmdOption]) -> String {
+pub fn strip_option_listing(s: &str, options: &[CmdOption]) -> String {
     let Some(a) = s.find('[') else {
         return s.to_string();
     };

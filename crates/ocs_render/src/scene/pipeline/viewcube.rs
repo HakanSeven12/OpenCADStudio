@@ -1078,8 +1078,11 @@ pub struct ViewCubePipeline {
     ring_uniform_bind_group: wgpu::BindGroup,
     depth_texture_size: Size<u32>,
     alloc_size: Size<u32>,
-    depth_view: wgpu::TextureView,
-    msaa_view: wgpu::TextureView,
+    /// The multisampled targets the cube is drawn into, made by
+    /// [`Self::ensure_depth_texture`] for a viewport that shows the cube.
+    /// A multisampled texture takes at least 4 MiB of video memory however
+    /// small, and a sheet's viewports never show the cube.
+    targets: Option<(wgpu::TextureView, wgpu::TextureView)>,
     resolve_view: wgpu::TextureView,
     composite_pipeline: wgpu::RenderPipeline,
     composite_bind_group_layout: wgpu::BindGroupLayout,
@@ -1193,10 +1196,6 @@ impl ViewCubePipeline {
             ))),
         });
         let init_size = Size::new(1, 1);
-        let depth_tex = create_depth_texture(device, init_size);
-        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let msaa_tex = create_msaa_texture(device, init_size, format);
-        let msaa_view = msaa_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let resolve_tex = create_resolve_texture(device, init_size, format);
         let resolve_view = resolve_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
@@ -1399,8 +1398,7 @@ impl ViewCubePipeline {
             ring_uniform_bind_group,
             depth_texture_size: Size::new(1, 1),
             alloc_size: Size::new(0, 0),
-            depth_view,
-            msaa_view,
+            targets: None,
             resolve_view,
             composite_pipeline,
             composite_bind_group_layout,
@@ -1478,9 +1476,11 @@ impl ViewCubePipeline {
         );
         if self.alloc_size != alloc {
             let depth_tex = create_depth_texture(device, alloc);
-            self.depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
             let msaa_tex = create_msaa_texture(device, alloc, self.surface_format);
-            self.msaa_view = msaa_tex.create_view(&wgpu::TextureViewDescriptor::default());
+            self.targets = Some((
+                depth_tex.create_view(&wgpu::TextureViewDescriptor::default()),
+                msaa_tex.create_view(&wgpu::TextureViewDescriptor::default()),
+            ));
             let resolve_tex = create_resolve_texture(device, alloc, self.surface_format);
             let resolve_view = resolve_tex.create_view(&wgpu::TextureViewDescriptor::default());
             self.composite_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1504,6 +1504,13 @@ impl ViewCubePipeline {
             self.resolve_view = resolve_view;
             self.alloc_size = alloc;
         }
+    }
+
+    /// Drop the cube's multisampled targets, for a viewport that no longer
+    /// shows it; [`Self::ensure_depth_texture`] makes them again.
+    pub fn release_targets(&mut self) {
+        self.targets = None;
+        self.alloc_size = Size::new(0, 0);
     }
 
     /// Check whether the ViewCube can be cleanly displayed inside `surface_clip`.
@@ -1550,12 +1557,15 @@ impl ViewCubePipeline {
         target: &wgpu::TextureView,
         clip: Rectangle<u32>,
     ) {
+        let Some((depth_view, msaa_view)) = self.targets.as_ref() else {
+            return;
+        };
         let render_width = self.depth_texture_size.width.max(1);
         let render_height = self.depth_texture_size.height.max(1);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vc.pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.msaa_view,
+                view: msaa_view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -1564,7 +1574,7 @@ impl ViewCubePipeline {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth_view,
+                view: depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Store,
@@ -1607,12 +1617,12 @@ impl ViewCubePipeline {
             height: render_height,
         };
         self.text
-            .render(encoder, &self.msaa_view, &self.depth_view, local_clip);
+            .render(encoder, msaa_view, depth_view, local_clip);
         {
             let _resolve = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vc.resolve_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.msaa_view,
+                    view: msaa_view,
                     depth_slice: None,
                     resolve_target: Some(&self.resolve_view),
                     ops: wgpu::Operations {

@@ -75,15 +75,149 @@ impl Scene {
         self.wire_cache_bytes() + self.interaction_cache_bytes() + self.gathered_text_bytes() + memo_bytes
     }
 
+    /// [`Self::retained_view_bytes`] with each wire geometry counted once.
+    /// Sets that draw the same object alike hold one geometry: the plain
+    /// lines of a reference beside its walked linetypes, in the shared base
+    /// and in every viewport's set (`share_plain_geometry`). It walks every
+    /// retained wire, so it is asked only once the plain sum is over budget.
+    pub fn retained_view_bytes_shared_once(&self) -> usize {
+        self.counted_view_bytes(false)
+    }
+
+    /// What a layout switch can give up: [`Self::retained_view_bytes_shared_once`]
+    /// less the model every view of the drawing draws ([`Self::is_model_base`])
+    /// and the memo that reads its runs from it. A set beside the base pays
+    /// only for the geometry it does not share with it.
+    pub fn idle_view_bytes_beside_model(&self) -> usize {
+        self.counted_view_bytes(true)
+    }
+
+    /// A set of the model drawn whole: the Model tab's, and the base every
+    /// viewport draws its model from. Every view of the drawing uses it, so
+    /// it is never idle while the drawing is the one shown.
+    fn is_model_base(set: &ResidentWireSet, model: Handle) -> bool {
+        set.unfiltered && set.block == model
+    }
+
+    /// Whether the resident memo reads its runs from a set of the model base.
+    fn memo_rides_on_model_base(&self, model: Handle) -> bool {
+        let t = &self.tessellation;
+        let backing = t.resident_memo_backing.borrow();
+        let set = backing.set.as_ptr();
+        backing.set.strong_count() > 0
+            && t.resident_wire_sets
+                .borrow()
+                .values()
+                .any(|candidate| Self::is_model_base(candidate, model) && std::ptr::eq(Arc::as_ptr(&candidate.wires), set))
+    }
+
+    fn counted_view_bytes(&self, beside_model: bool) -> usize {
+        let t = &self.tessellation;
+        let model = self.model_space_block_handle();
+        let kept = |set: &ResidentWireSet| beside_model && Self::is_model_base(set, model);
+        let sets = t.resident_wire_sets.borrow();
+        let mut seen: HashSet<usize> = HashSet::default();
+        for set in sets.values().filter(|set| kept(set)) {
+            seen.extend(set.wires.iter().map(|wire| Arc::as_ptr(&wire.geom) as usize));
+        }
+        let mut charge = |wires: &[WireModel]| -> usize {
+            wires
+                .iter()
+                .map(|wire| {
+                    let geom = wire.geom.estimated_bytes();
+                    let own = wire.estimated_resident_bytes().saturating_sub(geom);
+                    own + if seen.insert(Arc::as_ptr(&wire.geom) as usize) { geom } else { 0 }
+                })
+                .sum()
+        };
+        let mut bytes = 0;
+        for set in sets.values().filter(|set| !kept(set)) {
+            bytes += charge(&set.wires)
+                + set.layout.as_ref().map_or(0, |layout| {
+                    layout.order.capacity() * std::mem::size_of::<Handle>()
+                        + (layout.ranges.capacity() + layout.vacant.capacity())
+                            * std::mem::size_of::<(Handle, (u32, u32))>()
+                });
+        }
+        drop(sets);
+        bytes += t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes);
+        let keep_memo = beside_model && self.memo_rides_on_model_base(model);
+        let resident = t.resident_tess_memo.borrow();
+        let culled = t.tess_memo.borrow();
+        let parked = t.parked_resident_memo.borrow();
+        let resident = (!keep_memo).then_some(&*resident);
+        for table in resident.into_iter().chain([&*culled]).chain(parked.iter().map(|memo| &memo.memo)) {
+            bytes += table.capacity() * std::mem::size_of::<(Handle, MemoRun)>();
+            for run in table.values() {
+                if let MemoRun::Owned(wires) = run {
+                    bytes += charge(wires);
+                }
+            }
+        }
+        bytes + self.interaction_cache_bytes() + self.gathered_text_bytes()
+    }
+
+    /// Give the plain wires of `wires`, a fresh tessellation of `handle`, the
+    /// geometry its last tessellation holds where they come out the same. Only
+    /// an object with walked complex linetypes ([`WireModel::follows_scale`]):
+    /// each viewport's set tessellates it again for its own scale, and its
+    /// plain wires are the same at every scale.
+    pub(super) fn share_plain_geometry(&self, handle: Handle, wires: &mut [WireModel]) {
+        if !wires.iter().any(WireModel::follows_scale) {
+            return;
+        }
+        let mut held = self.tessellation.walk_plain_geoms.borrow_mut();
+        let previous = held.get(&handle);
+        let mut geoms = Vec::new();
+        for (index, wire) in wires.iter_mut().filter(|wire| !wire.follows_scale()).enumerate() {
+            if let Some(old) = previous.and_then(|previous| previous.get(index)?.upgrade()) {
+                if !Arc::ptr_eq(&old, &wire.geom) && old.same_geometry(&wire.geom) {
+                    wire.geom = old;
+                }
+            }
+            geoms.push(Arc::downgrade(&wire.geom));
+        }
+        // A viewport that freezes one of the object's layers draws fewer of
+        // its wires, out of step with the others: it keeps what it made, and
+        // the geometry held stays the one the other sets line up with.
+        if previous.is_none_or(|previous| previous.len() == geoms.len()) {
+            held.insert(handle, geoms);
+        }
+    }
+
     /// Discard disposable view copies without changing geometry and layout
     /// epochs, selection, the active operation, or the document.
     pub fn discard_idle_view_caches(&mut self) {
+        self.discard_view_caches(false);
+    }
+
+    /// [`Self::discard_idle_view_caches`] for a layout switch: the model every
+    /// view of the drawing draws stays ([`Self::is_model_base`]), with the
+    /// memo that reads its runs from it and the fills found walking it. The
+    /// next sheet shows that model too; dropping it had every switch on a
+    /// large drawing tessellate the model and walk its fills again.
+    pub fn discard_views_beside_model(&mut self) {
+        self.discard_view_caches(true);
+    }
+
+    fn discard_view_caches(&mut self, keep_model: bool) {
+        let model = self.model_space_block_handle();
+        let keep_memo = keep_model && self.memo_rides_on_model_base(model);
         let t = &mut *self.tessellation;
-        for (_, set) in std::mem::take(t.resident_wire_sets.get_mut()) {
-            reaper::retire_wires(set);
+        for (key, set) in std::mem::take(t.resident_wire_sets.get_mut()) {
+            if keep_model && Self::is_model_base(&set, model) {
+                t.resident_wire_sets.get_mut().insert(key, set);
+            } else {
+                reaper::retire_wires(set);
+            }
         }
-        *t.resident_tess_memo.get_mut() = HashMap::default();
-        *t.resident_memo_backing.get_mut() = MemoBacking::default();
+        if !keep_model {
+            t.walk_plain_geoms.get_mut().clear();
+        }
+        if !keep_memo {
+            *t.resident_tess_memo.get_mut() = HashMap::default();
+            *t.resident_memo_backing.get_mut() = MemoBacking::default();
+        }
         t.parked_resident_memo.get_mut().take();
         *t.tess_memo.get_mut() = HashMap::default();
         t.model_view_wires.get_mut().take();
@@ -109,7 +243,11 @@ impl Scene {
         c.styled_hatch_cache.get_mut().clear();
         c.styled_wire_fill_cache.get_mut().clear();
         self.memos.sdf_text_cache.get_mut().clear();
-        self.memos.instanced_fills.get_mut().clear();
+        if keep_model {
+            self.memos.instanced_fills.get_mut().retain(|_, walk| walk.model);
+        } else {
+            self.memos.instanced_fills.get_mut().clear();
+        }
     }
 
     pub(in crate::scene) fn record_view_memory(&self) {
@@ -461,10 +599,20 @@ impl Scene {
         let t_fade = perf.then(iced::time::Instant::now);
         self.apply_refedit_fade(&mut wires, bg);
         wires.iter_mut().for_each(WireModel::compact_resident_geometry);
-        WireModel::pack_resident_points(&mut wires);
         let fade_ms = crate::perf::elapsed_ms(t_fade);
         let t_layout = perf.then(iced::time::Instant::now);
+        // Before packing: a geometry another set already holds is shared as it
+        // is, and packing leaves a shared geometry alone.
         let layout = Self::resident_wire_layout(&wires);
+        if let Some(layout) = &layout {
+            for (&handle, &(start, len)) in &layout.ranges {
+                let run = &mut wires[start as usize..(start + len) as usize];
+                if run.iter().any(WireModel::follows_scale) {
+                    self.share_plain_geometry(handle, run);
+                }
+            }
+        }
+        WireModel::pack_resident_points(&mut wires);
         if perf {
             crate::perf_record!(
                 "[perf] resident-post markers={:.1}ms fade={:.1}ms layout={:.1}ms wires={}",
@@ -654,7 +802,10 @@ impl Scene {
             .base_reached
             .borrow()
             .as_ref()
-            .is_some_and(|(_, _, reached)| !reached.is_empty());
+            .is_some_and(|(index, _, reached)| {
+                !reached.is_empty()
+                    || index.upgrade().is_some_and(|index| index.annotation_wires.render_count() > 0)
+            });
         let protected = shown + 1 + usize::from(base_in_use);
         // A single active Model set is kept regardless of its estimate.
         // Skip the drawing-wide mesh, hatch and raster accounting on edits
@@ -754,10 +905,12 @@ impl Scene {
                             faded.extend(roots.iter().copied());
                         }
                     }
-                    let mut reached: HashSet<Handle> = index.annotation_wires.renders().collect();
+                    // A reference reached only through walked complex
+                    // linetypes stays: each view draws those walks again.
+                    let mut reached: HashSet<Handle> = index.annotation_whole_wires.renders().collect();
                     reached.extend(faded.iter().copied());
-                    let mut signature = index.annotation_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
-                    for handle in index.annotation_wires.renders() {
+                    let mut signature = index.annotation_whole_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
+                    for handle in index.annotation_whole_wires.renders() {
                         signature ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
                     }
                     self.tessellation.base_family_sig.set(signature);
@@ -773,7 +926,10 @@ impl Scene {
                 }
             }
         };
-        if reached.is_empty() {
+        // Walked complex linetypes are left out of what the base draws as
+        // well (`view_arena_base`): a drawing reaching nothing else still
+        // shares one base among its views.
+        if reached.is_empty() && index.annotation_wires.render_count() == 0 {
             return None;
         }
         let previous = self.tessellation.base_exclude.replace(Some(Arc::clone(&reached)));
@@ -1627,6 +1783,7 @@ impl Scene {
             // so both share the same snap-bearing wires.
             self.attach_solid_snaps(h, &mut raw);
             raw.iter_mut().for_each(WireModel::compact_resident_geometry);
+            self.share_plain_geometry(h, &mut raw);
             // A set the memo shares its runs with holds these wires as they
             // are: the memo is bound to it below and needs no copy of its
             // own. Should the patch decline first, a pending entry counts as

@@ -406,6 +406,8 @@ impl OpenCADStudio {
         // counter left high.
         if outermost {
             self.report_pending_network_moves(i);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.sync_plugin_drafting_base(self.active_tab);
         }
         let i = self.active_tab;
         // A typed `<angle` does not outlive the command it was typed in.

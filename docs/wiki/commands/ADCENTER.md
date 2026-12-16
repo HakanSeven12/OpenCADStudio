@@ -12,6 +12,7 @@ ribbon: Insert tab › Content panel
 5. Click **Add to Drawing**.
 
 ## Notes
+- After a click under **Drawings** or **Named Objects**, Up and Down select the row above or below in that list, as a click does. They stop at the first and the last row. A click in the drawing or a typed command gives the keys back.
 - What an item needs comes with it: a layer's linetype, a dimension style's text style and arrow blocks, the blocks nested in a block.
 - A layout comes with its page setup and its paper-space objects, and what they use, as `LAYOUT` › Template adds it. A layout name the drawing already has gets a ` (2)` suffix, and the first added layout becomes current.
 - Any other item whose name the current drawing already has is skipped; its definition there is kept. The command line reports how many items were added and skipped.

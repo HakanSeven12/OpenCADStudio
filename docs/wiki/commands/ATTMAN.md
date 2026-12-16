@@ -7,7 +7,7 @@ ribbon: Insert tab › Block Definition panel; Draw tab › Block panel (slide-o
 ## Usage
 1. Run `ATTMAN`. The Block Attribute Manager opens on the block of a selected block reference, or on the first block that has attributes.
 2. Choose the block from the list, or pick a block reference in the drawing with the select button. The dialog shows how many references of the block are in the drawing and in model space.
-3. Select an attribute in the list.
+3. Select an attribute in the list. After a click in the list, Up and Down select the attribute above or below. Typing in a field turns this off until the next click in the list.
 4. Move it up or down, remove it, or click **Edit** to change it.
 5. Click **Apply** or **OK** to write the changes to the block definition.
 

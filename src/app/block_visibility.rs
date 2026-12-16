@@ -100,6 +100,7 @@ impl OpenCADStudio {
                     new_visibility: NewVisibility::Keep,
                     error: None,
                     epoch: self.tabs[i].scene.epochs.geometry_epoch,
+                    list_keys: Default::default(),
                 });
                 self.active_modal = Some(ModalKind::BlockVisibility);
                 return cancellation;
@@ -184,14 +185,25 @@ impl OpenCADStudio {
                 );
                 return Task::none();
             }
+            Action::ListScrolled(view) => {
+                if let Some(state) = self.block_dialogs.block_visibility.as_mut() {
+                    state.list_keys.view = Some(view);
+                }
+            }
             action => {
                 let Some(state) = self.block_dialogs.block_visibility.as_mut() else {
                     return Task::none();
                 };
                 state.error = None;
                 match action {
-                    Action::Select(index) => state.select(index),
-                    Action::Name(name) => state.name = name,
+                    Action::Select(index) => {
+                        state.list_keys.active = true;
+                        state.select(index);
+                    }
+                    Action::Name(name) => {
+                        state.list_keys.active = false;
+                        state.name = name;
+                    }
                     Action::NewVisibility(mode) => state.new_visibility = mode,
                     Action::New | Action::Rename => {
                         let rename = matches!(action, Action::Rename);

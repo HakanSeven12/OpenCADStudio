@@ -7,6 +7,7 @@ use crate::ui::message::Message;
 use crate::scene::model::point_cloud::{self, UNASSIGNED_OFF};
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::style::{chrome, kit_metrics as km};
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
@@ -26,6 +27,13 @@ pub struct PcManager {
     pub collapsed: HashSet<String>,
     pub selected: Option<String>,
     pub search: String,
+    /// Up and Down in the tree.
+    pub list_keys: ListKeys,
+}
+
+/// The id of the tree, to scroll it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("point-cloud-manager-list")
 }
 
 /// A row with a switch.
@@ -69,6 +77,8 @@ pub enum PcManagerMsg {
     Search(String),
     CollapseAll,
     ExpandAll,
+    /// The tree scrolled.
+    ListScrolled(ListView),
 }
 
 /// One cloud of the tree.
@@ -234,18 +244,20 @@ fn tree_row<'a>(
     row.view()
 }
 
-pub fn view<'a>(
-    state: &'a PcManager,
-    document: &'a Document,
-    selected: &[Handle],
-    width: f32,
-    chrome: crate::ui::dock::Chrome,
-) -> Element<'a, Message> {
-    let title_bar = crate::ui::dock::title_bar(
-        PanelId::PointCloudManager,
-        crate::t!("Point Cloud Manager").into_owned(),
-        chrome,
-    );
+/// A row of the tree: its key, level, whether it is open when it folds,
+/// icon, label, and its switch when it has one to give.
+pub struct TreeLine {
+    pub key: String,
+    depth: u16,
+    fold: Option<bool>,
+    icon: &'static [u8],
+    label: String,
+    switch: Option<(Switch, Message)>,
+}
+
+/// The rows of the tree, in the order shown: without what is folded away or
+/// the search leaves out.
+pub fn lines(state: &PcManager, document: &Document, selected: &[Handle]) -> Vec<TreeLine> {
     let query = state.search.trim().to_lowercase();
     let matches = |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
     // Searching opens every node so the matches show.
@@ -254,7 +266,7 @@ pub fn view<'a>(
     let unassigned = crate::t!("Unassigned Points").into_owned();
     let scans_label = crate::t!("Scans").into_owned();
 
-    let mut tree = column![];
+    let mut lines = Vec::new();
     for cloud in clouds(document, selected) {
         let root = key(cloud.handle);
         let scans: Vec<&(String, String)> = cloud
@@ -271,68 +283,94 @@ pub fn view<'a>(
             let on = switch_state(&cloud.hidden, &cloud.scans, &row);
             Some((on, msg(PcManagerMsg::Toggle(cloud.handle, row))))
         };
-        let cloud_icon = || crate::ui::icons::semantic(CLOUD_ICON, km::ROW_ICON);
-        tree = tree.push(tree_row(
-            state,
-            root.clone(),
-            0,
-            Some(open(&root)),
-            cloud_icon(),
-            cloud.name.clone(),
-            switch(Row::Cloud),
-        ));
+        lines.push(TreeLine {
+            key: root.clone(),
+            depth: 0,
+            fold: Some(open(&root)),
+            icon: CLOUD_ICON,
+            label: cloud.name.clone(),
+            switch: switch(Row::Cloud),
+        });
         if !open(&root) {
             continue;
         }
         if matches(&regions) {
             // Region data is not read: the row is there, off and disabled.
-            tree = tree.push(tree_row(
-                state,
-                format!("{root}/regions"),
-                1,
-                None,
-                crate::ui::icons::semantic_disabled(REGION_ICON, km::ROW_ICON),
-                regions.clone(),
-                None,
-            ));
+            lines.push(TreeLine {
+                key: format!("{root}/regions"),
+                depth: 1,
+                fold: None,
+                icon: REGION_ICON,
+                label: regions.clone(),
+                switch: None,
+            });
         }
         if matches(&unassigned) {
-            tree = tree.push(tree_row(
-                state,
-                format!("{root}/unassigned"),
-                1,
-                None,
-                crate::ui::icons::semantic(UNASSIGNED_ICON, km::ROW_ICON),
-                unassigned.clone(),
-                switch(Row::Unassigned),
-            ));
+            lines.push(TreeLine {
+                key: format!("{root}/unassigned"),
+                depth: 1,
+                fold: None,
+                icon: UNASSIGNED_ICON,
+                label: unassigned.clone(),
+                switch: switch(Row::Unassigned),
+            });
         }
         if show_scans {
             let scans_key = format!("{root}/scans");
             let scans_open = open(&scans_key);
-            tree = tree.push(tree_row(
-                state,
-                scans_key.clone(),
-                1,
-                Some(scans_open),
-                cloud_icon(),
-                scans_label.clone(),
-                switch(Row::Scans),
-            ));
+            lines.push(TreeLine {
+                key: scans_key.clone(),
+                depth: 1,
+                fold: Some(scans_open),
+                icon: CLOUD_ICON,
+                label: scans_label.clone(),
+                switch: switch(Row::Scans),
+            });
             if scans_open {
                 for (name, id) in scans {
-                    tree = tree.push(tree_row(
-                        state,
-                        format!("{scans_key}/{id}"),
-                        2,
-                        None,
-                        cloud_icon(),
-                        name.clone(),
-                        switch(Row::Scan(id.clone())),
-                    ));
+                    lines.push(TreeLine {
+                        key: format!("{scans_key}/{id}"),
+                        depth: 2,
+                        fold: None,
+                        icon: CLOUD_ICON,
+                        label: name.clone(),
+                        switch: switch(Row::Scan(id.clone())),
+                    });
                 }
             }
         }
+    }
+    lines
+}
+
+pub fn view<'a>(
+    state: &'a PcManager,
+    document: &'a Document,
+    selected: &[Handle],
+    width: f32,
+    chrome: crate::ui::dock::Chrome,
+) -> Element<'a, Message> {
+    let title_bar = crate::ui::dock::title_bar(
+        PanelId::PointCloudManager,
+        crate::t!("Point Cloud Manager").into_owned(),
+        chrome,
+    );
+    let mut tree = column![];
+    for line in lines(state, document, selected) {
+        let icon = if line.switch.is_some() {
+            crate::ui::icons::semantic(line.icon, km::ROW_ICON)
+        } else {
+            crate::ui::icons::semantic_disabled(line.icon, km::ROW_ICON)
+        };
+        tree = tree.push(tree_row(
+            state,
+            line.key,
+            line.depth,
+            line.fold,
+            icon,
+            line.label,
+            line.switch,
+        ));
     }
 
     let header = kit::section_bar(
@@ -357,7 +395,14 @@ pub fn view<'a>(
     ));
     kit::palette(
         title_bar,
-        column![search, kit::scroll_area(column![header, tree]),],
+        column![
+            search,
+            kit::scroll_area_with_id(column![header, tree], list_id(), |viewport| {
+                msg(PcManagerMsg::ListScrolled(ListView::from_viewport(
+                    viewport,
+                )))
+            }),
+        ],
         width,
     )
 }

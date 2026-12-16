@@ -247,8 +247,17 @@ impl OpenCADStudio {
                     self.palettes.pc_manager.collapsed.insert(key);
                 }
             }
-            PcManagerMsg::Select(key) => self.palettes.pc_manager.selected = Some(key),
-            PcManagerMsg::Search(text) => self.palettes.pc_manager.search = text,
+            PcManagerMsg::Select(key) => {
+                self.palettes.pc_manager.selected = Some(key);
+                self.palettes.pc_manager.list_keys.active = true;
+            }
+            PcManagerMsg::Search(text) => {
+                self.palettes.pc_manager.search = text;
+                self.palettes.pc_manager.list_keys.active = false;
+            }
+            PcManagerMsg::ListScrolled(view) => {
+                self.palettes.pc_manager.list_keys.view = Some(view);
+            }
             PcManagerMsg::CollapseAll => {
                 let clouds = pc_manager::clouds(&self.tabs[i].scene.session.document, &[]);
                 self.palettes.pc_manager

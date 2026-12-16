@@ -1532,3 +1532,24 @@ mod standard_spatial_distance_tests {
         }
     }
 }
+#[cfg(test)]
+#[test]
+fn a_swapped_edge_joins_the_other_two_corners() {
+    let point = Vector3::new;
+    let corners = vec![point(0.0, 0.0, 0.0), point(10.0, 0.0, 0.0), point(10.0, 10.0, 10.0), point(0.0, 9.0, 0.0)];
+    let def = |operation| TinDefinition { operation };
+    // Whether a drawn triangle has `p` and `q` both as corners.
+    let joined = |definitions: &[TinDefinition], p: Vector3, q: Vector3| {
+        let (mesh, hidden) = build(definitions).unwrap();
+        mesh.triangles.iter().zip(hidden).filter(|(_, h)| !h).any(|(t, _)| {
+            let c = t.map(|i| mesh.vertices[i]);
+            c.contains(&p) && c.contains(&q)
+        })
+    };
+    let points = def(TinOperation::AddPoints(corners.clone()));
+    let before = joined(std::slice::from_ref(&points), corners[0], corners[2]);
+    let swapped = [points, def(TinOperation::SwapEdge(Vector2::new(5.0, 4.8)))];
+    // The diagonal the build drew is gone and the other one is drawn.
+    assert_eq!(joined(&swapped, corners[0], corners[2]), !before);
+    assert_eq!(joined(&swapped, corners[1], corners[3]), before);
+}

@@ -280,7 +280,6 @@ impl CadCommand for MTextCommand {
     }
 
     fn prompt(&self) -> String {
-        let num = crate::modules::annotate::text::number_text;
         let text = match self.step {
             Step::FirstCorner => format!(
                 "{}\nMTEXT  {}",
@@ -288,7 +287,7 @@ impl CadCommand for MTextCommand {
                     "mtext-cmd",
                     "header",
                     style = self.style.clone(),
-                    height = num(self.height),
+                    height = crate::entities::prompt_values::length(self.height),
                     annotative = if self.annotative { t!("Yes") } else { t!("No") }.into_owned()
                 ),
                 crate::tr!("mtext-cmd", "first-corner")

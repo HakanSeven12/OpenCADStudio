@@ -605,9 +605,9 @@ impl OpenCADStudio {
             .unwrap_or_else(|| "####".into());
         let defaults = crate::scene::creation_style::current_text_defaults(doc);
         self.command_line.push_output(&crate::tf!(
-            "MTEXT Current text style:  \"{}\"  Text height:  {:.4}",
+            "MTEXT Current text style:  \"{}\"  Text height:  {}",
             defaults.style_name,
-            defaults.height
+            crate::entities::prompt_values::length(defaults.height)
         ));
         let command = FieldPlaceCommand::new(
             value,

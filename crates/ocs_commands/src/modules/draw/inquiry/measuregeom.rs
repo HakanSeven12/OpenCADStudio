@@ -585,8 +585,8 @@ impl MeasureGeomCommand {
 
     fn arc_prompt(&self) -> String {
         if self.chord_step() {
-            let default = format!("{:.4}", self.tangent_degrees());
-            let default = default.trim_end_matches('0').trim_end_matches('.');
+            let default =
+                crate::entities::prompt_values::angle(self.tangent_degrees().to_radians());
             return crate::tr!("measurement", "arc-chord-direction", default = default);
         }
         match self.arc_sub {

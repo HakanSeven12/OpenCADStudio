@@ -1034,7 +1034,11 @@ pub fn align_anchor(align: Justify) -> Justify {
 fn spacing_label(spacing: Spacing, value: f64) -> String {
     match spacing {
         Spacing::Distribute => crate::tr!("text-edit", "spacing-distribute"),
-        Spacing::Set => crate::tr!("text-edit", "spacing-set", value = format!("{value:.6}")),
+        Spacing::Set => crate::tr!(
+            "text-edit",
+            "spacing-set",
+            value = crate::entities::prompt_values::length(value)
+        ),
         Spacing::CurrentVertical => crate::tr!("text-edit", "spacing-vertical"),
         Spacing::CurrentHorizontal => crate::tr!("text-edit", "spacing-horizontal"),
     }

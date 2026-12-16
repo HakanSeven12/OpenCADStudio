@@ -183,6 +183,7 @@ impl CadCommand for MvsetupCommand {
     }
 
     fn prompt(&self) -> String {
+        let no_gap = || crate::entities::prompt_values::length(0.0);
         t!(match self.step {
             Step::PaperSpace => "MVSETUP  Enable paper space? [No/Yes] <Y>:",
             Step::Scale => "MVSETUP  Enter the scale factor <1>:",
@@ -198,8 +199,18 @@ impl CadCommand for MvsetupCommand {
             Step::SecondCorner => "MVSETUP  Specify opposite corner:",
             Step::Columns => "MVSETUP  Enter number of viewports in X direction <2>:",
             Step::Rows => "MVSETUP  Enter number of viewports in Y direction <2>:",
-            Step::GapX => "MVSETUP  Specify distance between viewports in X direction <0>:",
-            Step::GapY => "MVSETUP  Specify distance between viewports in Y direction <0>:",
+            Step::GapX =>
+                return crate::tf!(
+                    "MVSETUP  Specify distance between viewports in X direction <{}>:",
+                    no_gap()
+                )
+                .into_owned(),
+            Step::GapY =>
+                return crate::tf!(
+                    "MVSETUP  Specify distance between viewports in Y direction <{}>:",
+                    no_gap()
+                )
+                .into_owned(),
             Step::Delete => "MVSETUP  Select the objects to delete:",
             Step::Viewports => "MVSETUP  Select the viewports to scale:",
             Step::PaperUnits => "MVSETUP  Enter the number of paper space units <1>:",

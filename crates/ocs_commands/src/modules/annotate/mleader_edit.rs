@@ -411,7 +411,7 @@ impl MLeaderAlignCommand {
                 crate::tr!(
                     "mleader-align",
                     "mode-spacing",
-                    value = format!("{:.6}", self.spacing)
+                    value = crate::entities::prompt_values::length(self.spacing)
                 )
             }
         };

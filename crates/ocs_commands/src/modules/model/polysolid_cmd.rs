@@ -383,9 +383,9 @@ impl CadCommand for PolysolidCommand {
     fn prompt(&self) -> String {
         match self.step {
             Step::Start => crate::tf!(
-                "POLYSOLID  Height = {:.4}, Width = {:.4}, Justification = {}\n{}",
-                self.height,
-                self.width,
+                "POLYSOLID  Height = {}, Width = {}, Justification = {}\n{}",
+                crate::entities::prompt_values::length(self.height),
+                crate::entities::prompt_values::length(self.width),
                 match self.justification {
                     PolysolidJustification::Left => crate::t!("Left"),
                     PolysolidJustification::Center => crate::t!("Center"),

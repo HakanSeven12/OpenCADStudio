@@ -96,7 +96,12 @@ impl CadCommand for LengthenCommand {
                     t!("LENGTHEN  Select an object to measure or [Delta/Percent/Total/Dynamic]:");
                 self.measurement.map_or_else(
                     || prompt.to_string(),
-                    |length| format!("Length: {length:.4}  {prompt}"),
+                    |length| {
+                        format!(
+                            "Length: {}  {prompt}",
+                            crate::entities::prompt_values::length(length)
+                        )
+                    },
                 )
             }
             LenState::Value(ValueMode::Delta) => format!(

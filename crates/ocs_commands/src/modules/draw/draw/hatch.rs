@@ -799,7 +799,7 @@ impl HatchCommand {
             crate::tr!(
                 "hatch-cmd",
                 "current-path",
-                width = format!("{:.4}", self.prefs.width),
+                width = crate::entities::prompt_values::length(self.prefs.width),
                 alignment = self.alignment_label()
             )
         } else {

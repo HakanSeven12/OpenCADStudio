@@ -1056,7 +1056,10 @@ fn letter_continues_unit(
     let starts_keyword = options
         .iter()
         .any(|o| o.keyword.to_uppercase().starts_with(&upper));
-    !starts_keyword && crate::entities::entry::ends_in_unit_start(typed, kind)
+    // A unit follows a number: `.y` is a point filter, not the start of `yd`.
+    !starts_keyword
+        && typed.chars().any(|c| c.is_ascii_digit())
+        && crate::entities::entry::ends_in_unit_start(typed, kind)
 }
 
 #[cfg(test)]

@@ -115,7 +115,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Grid and snap
 
-**F7** (`GRID`) shows a grid; **F9** (`SNAP`) turns on snap mode, which makes the cursor jump in fixed steps. Set the spacing on the **Snap and Grid** tab of `DSETTINGS`, or with `GRIDUNIT`. For isometric drawings, set an isometric snap style and press **F5** to switch between the left, top and right isoplanes.
+**F7** (`GRID`) shows a grid; **F9** (`SNAP`) turns on snap mode, which makes the cursor jump in fixed steps. Set the spacing on the **Snap and Grid** tab of `DSETTINGS`, or with `GRIDUNIT`. The drawing stores the spacing, for each viewport. For isometric drawings, set an isometric snap style and press **F5** to switch between the left, top and right isoplanes.
 
 ## The user coordinate system (UCS)
 

@@ -576,6 +576,8 @@ impl<'a> RenderSceneGraph<'a> {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };
+            #[cfg(test)]
+            BLOCK_MEMBER_VISITS.with(|visits| visits.set(visits.get() + 1));
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 self.document,
                 source,
@@ -886,6 +888,12 @@ pub fn any_block_definition_holds(
         })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many block members this thread's walks looked at.
+    pub(crate) static BLOCK_MEMBER_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Whether the block, or a block it nests, holds a WIPEOUT mask.
 pub fn block_contains_wipeout(
     document: &Document,
@@ -904,18 +912,38 @@ pub fn block_contains_mesh(
     block_name: &str,
     memo: &mut std::collections::HashMap<String, bool>,
 ) -> bool {
-    block_contains_kind(document, block_name, memo, &|entity| {
-        matches!(
-            entity,
-            EntityType::Solid3D(_)
-                | EntityType::Region(_)
-                | EntityType::Body(_)
-                | EntityType::Surface(_)
-                | EntityType::Mesh(_)
-                | EntityType::PolygonMesh(_)
-                | EntityType::PolyfaceMesh(_)
-        )
-    })
+    block_contains_kind(document, block_name, memo, &draws_through_mesh_cache)
+}
+
+/// The solid, surface and mesh entities, which draw through the mesh cache.
+pub fn draws_through_mesh_cache(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Solid3D(_)
+            | EntityType::Region(_)
+            | EntityType::Body(_)
+            | EntityType::Surface(_)
+            | EntityType::Mesh(_)
+            | EntityType::PolygonMesh(_)
+            | EntityType::PolyfaceMesh(_)
+    )
+}
+
+/// Whether a block member leads a walk looking for `is_kind` anywhere: it is
+/// of that kind, or places a block holding one. A walk that looks only for
+/// one kind skips the other members of a block, and with them the blocks
+/// they nest, which in a large drawing hold most of its objects.
+pub fn member_leads_to_kind(
+    document: &Document,
+    entity: &EntityType,
+    memo: &mut std::collections::HashMap<String, bool>,
+    is_kind: &dyn Fn(&EntityType) -> bool,
+) -> bool {
+    is_kind(entity)
+        || entity_render_block_uses(document, entity, 1.0)
+            .into_iter()
+            .filter(|block_use| block_use.active)
+            .any(|block_use| block_contains_kind(document, &block_use.insert.block_name, memo, is_kind))
 }
 
 #[cfg(test)]

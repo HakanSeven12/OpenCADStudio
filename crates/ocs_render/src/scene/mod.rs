@@ -175,6 +175,8 @@ mod frozen_fill_tests;
 #[cfg(test)]
 mod layout_switch_reuse_tests;
 #[cfg(test)]
+mod block_walk_tests;
+#[cfg(test)]
 mod layout_frame_wires_tests;
 #[cfg(test)]
 mod layout_saved_without_sheet_tests;
@@ -8930,7 +8932,12 @@ impl Scene {
                     return false;
                 }
                 if context.is_instanced() {
-                    return true;
+                    return render_graph::member_leads_to_kind(
+                        &self.session.document,
+                        entity,
+                        &mut image_block_memo,
+                        &is_image,
+                    );
                 }
                 if self.entity_temporarily_hidden(entity.common().handle)
                     || (plotting
@@ -10664,7 +10671,13 @@ impl Scene {
             self.render_scene_root(layout_block),
             |entity, context| {
                 if context.is_instanced() {
-                    return true;
+                    return self.models.block_meshes.contains_key(&entity.common().handle)
+                        || render_graph::member_leads_to_kind(
+                            &self.session.document,
+                            entity,
+                            &mut mesh_block_memo,
+                            &render_graph::draws_through_mesh_cache,
+                        );
                 }
                 let handle = entity.common().handle;
                 if self.entity_temporarily_hidden(handle) {

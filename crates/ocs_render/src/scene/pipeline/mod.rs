@@ -5760,6 +5760,22 @@ impl Pipeline {
 
 /// Rendered frames a slot nobody draws keeps what it holds.
 const SLOT_IDLE_FRAMES: u64 = 64;
+/// Idle slots of each kind kept whole while the budget holds them
+/// ([`MultiPipeline::idle_slots_within`]).
+const KEPT_IDLE_ARENAS: usize = 4;
+
+/// GPU bytes the views may hold: the slots on screen plus the idle slots that
+/// keep their uploads for a quick way back (other open drawings, other
+/// layouts, viewports off the canvas). Tunable with `OCS_GPU_VIEW_CACHE_MB`;
+/// 512 MiB by default.
+fn gpu_view_budget() -> u64 {
+    const DEFAULT_MIB: u64 = 512;
+    std::env::var("OCS_GPU_VIEW_CACHE_MB")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(DEFAULT_MIB)
+        .saturating_mul(1 << 20)
+}
 /// The same under memory pressure.
 const URGENT_IDLE_FRAMES: u64 = 2;
 
@@ -5887,7 +5903,8 @@ impl MultiPipeline {
     /// Current and previous frame slots remain reserved for sibling widgets.
     /// While the device is healthy, a viewport of the layout on screen that is
     /// off the canvas gives back only its render targets ([`idle_release`]),
-    /// unless it holds one of the kept-arena seats such viewports have.
+    /// and idle slots that own a wire arena keep it as long as the GPU budget
+    /// holds them ([`Self::idle_slots_within`]).
     pub fn release_idle_slots(
         &mut self,
         device: &wgpu::Device,
@@ -5896,21 +5913,13 @@ impl MultiPipeline {
     ) -> usize {
         // Other shader widgets may prepare later in this frame. Keep every
         // slot used in this or the previous frame, even under memory pressure.
-        // Idle slots still owning a wire arena (another layout's, or the
-        // Model's while a layout is shown) are kept up to this many, the most
-        // recently used: going back to them then needs no rebuild of the
-        // drawing on the GPU (~200 ms for a million segments). Viewports
-        // showing the same content share one arena, so few slots own one.
-        // Off-canvas viewports of the layout on screen have as many seats of
-        // their own: ranked with the others, four of them would push out the
-        // slot that lends its arena to the viewports on the canvas.
-        const KEPT_IDLE_ARENAS: usize = 4;
         let now = self.slot_clock;
-        // Check the shared pipeline budget when there are cold slots to
-        // reclaim. Preserve this and the previous frame's sibling widgets.
-        const GPU_VIEW_BUDGET: u64 = 512 << 20;
+        let tick = now.is_multiple_of(16);
+        let budget = gpu_view_budget();
+        // Past the budget, the idle slots that are not kept go after two idle
+        // frames instead of 64.
         let budget_pressure = !urgent
-            && now.is_multiple_of(16)
+            && tick
             && self.inners.iter().enumerate().any(|(index, inner)| {
                 !reserved.contains(&index)
                     && now.saturating_sub(self.slot_last_used[index]) >= URGENT_IDLE_FRAMES
@@ -5919,8 +5928,7 @@ impl MultiPipeline {
                         || inner.alloc_size != Size::new(0, 0)
                         || inner.shadow_full.is_some())
             })
-            && self.gpu_live_bytes().total() > GPU_VIEW_BUDGET;
-        let urgent = urgent || budget_pressure;
+            && self.gpu_live_bytes().total() > budget;
         // Read-only low-memory viewing keeps nothing it does not draw.
         let keep_off_canvas = !crate::scene::Scene::low_memory_viewing();
         let off_canvas: Vec<bool> = self
@@ -5930,36 +5938,43 @@ impl MultiPipeline {
                 keep_off_canvas && last != 0 && now.saturating_sub(last) < SLOT_IDLE_FRAMES
             })
             .collect();
-        let kept_arenas: Vec<usize> = if urgent {
-            Vec::new()
-        } else {
-            let seats = |off: bool| {
-                let mut owners: Vec<usize> = (0..self.inners.len())
-                    .filter(|&index| !reserved.contains(&index) && off_canvas[index] == off)
-                    .filter(|&index| {
-                        let inner = &self.inners[index];
-                        inner.wire_arena.is_some() || inner.wire_arena_mesh.is_some()
-                    })
-                    .collect();
-                owners.sort_unstable_by_key(|&index| std::cmp::Reverse(self.slot_last_used[index]));
-                owners.truncate(KEPT_IDLE_ARENAS);
-                owners
-            };
-            let mut kept = seats(false);
-            kept.extend(seats(true));
-            kept
-        };
+        if urgent {
+            self.kept_idle_slots.clear();
+        } else if tick {
+            self.kept_idle_slots = self.idle_slots_within(budget, reserved, &off_canvas);
+        }
+        let urgent = urgent || budget_pressure;
+        let kept_arenas: Vec<(usize, bool)> = self
+            .kept_idle_slots
+            .iter()
+            .copied()
+            .filter(|&(index, _)| {
+                let inner = &self.inners[index];
+                !reserved.contains(&index)
+                    && (inner.wire_arena.is_some() || inner.wire_arena_mesh.is_some())
+            })
+            .collect();
         let (mut released, mut parked) = (0, 0);
         for index in 0..self.inners.len() {
-            if reserved.contains(&index) || kept_arenas.contains(&index) {
+            if reserved.contains(&index) {
                 continue;
             }
             let inner = &self.inners[index];
             let holds_targets = inner.alloc_size != Size::new(0, 0) || inner.shadow_full.is_some();
+            let idle = now.saturating_sub(self.slot_last_used[index]);
+            if let Some(&(_, whole)) = kept_arenas.iter().find(|&&(kept, _)| kept == index) {
+                // Past the first seats, a kept slot holds on to its uploads;
+                // its render targets, sized to the window, are quick to make
+                // again.
+                if !whole && holds_targets && idle >= SLOT_IDLE_FRAMES {
+                    self.inners[index].release_render_targets(device);
+                    parked += 1;
+                }
+                continue;
+            }
             let holds_uploads = inner.targets_released
                 || inner.wire_arena.is_some()
                 || inner.wire_arena_mesh.is_some();
-            let idle = now.saturating_sub(self.slot_last_used[index]);
             match idle_release(
                 idle,
                 urgent,
@@ -5985,6 +6000,71 @@ impl MultiPipeline {
             self.prune_shared_resources();
         }
         released
+    }
+
+    /// The idle slots that own a wire arena and keep it, while the slots on
+    /// screen and these stay within `budget` bytes, each with whether it keeps
+    /// its render targets too.
+    ///
+    /// Going back to a layout, a viewport or another open drawing whose slot
+    /// kept its arena needs no rebuild of the drawing on the GPU (~200 ms for
+    /// a million segments; up to a second for a tab switch between 20 open
+    /// drawings, #2304). Off-canvas viewports of the layout on screen and the
+    /// other idle slots each have [`KEPT_IDLE_ARENAS`] seats, the most
+    /// recently used, that keep the slot whole: ranked together, four
+    /// off-canvas owners would push out the slot that lends its arena to the
+    /// viewports on the canvas. Past those seats, idle slots keep their arena
+    /// and give back their render targets, the most recently used first, as
+    /// many as the budget holds.
+    fn idle_slots_within(
+        &self,
+        budget: u64,
+        reserved: &[usize],
+        off_canvas: &[bool],
+    ) -> Vec<(usize, bool)> {
+        let owners = |off: bool| {
+            let mut owners: Vec<usize> = (0..self.inners.len())
+                .filter(|&index| !reserved.contains(&index) && off_canvas[index] == off)
+                .filter(|&index| {
+                    let inner = &self.inners[index];
+                    inner.wire_arena.is_some() || inner.wire_arena_mesh.is_some()
+                })
+                .collect();
+            owners.sort_unstable_by_key(|&index| std::cmp::Reverse(self.slot_last_used[index]));
+            owners
+        };
+        let mut off = owners(true);
+        off.truncate(KEPT_IDLE_ARENAS);
+        let others = owners(false);
+        if off.is_empty() && others.is_empty() {
+            return Vec::new();
+        }
+        let ranked = others
+            .iter()
+            .take(KEPT_IDLE_ARENAS)
+            .map(|&index| (index, true))
+            .chain(off.into_iter().map(|index| (index, true)))
+            .chain(others.iter().skip(KEPT_IDLE_ARENAS).map(|&index| (index, false)));
+        let mut counter = gpu_memory::ResourceCounter::default();
+        let mut total: u64 = reserved
+            .iter()
+            .filter_map(|&index| self.inners.get(index))
+            .map(|inner| inner.collect_gpu_live(&mut counter).total())
+            .sum();
+        let mut kept = Vec::new();
+        for (index, whole) in ranked {
+            let bytes = self.inners[index].collect_gpu_live(&mut counter);
+            total += if whole {
+                bytes.total()
+            } else {
+                bytes.total() - bytes.render_targets - bytes.shadow
+            };
+            if total > budget {
+                break;
+            }
+            kept.push((index, whole));
+        }
+        kept
     }
 
     /// Sum across slots, plus the caches held once for all of them.
@@ -6222,6 +6302,10 @@ pub struct MultiPipeline {
     /// The scene's geometry epoch when this slot was last drawn; `u64::MAX` =
     /// never.
     slot_drawn_epoch: Vec<u64>,
+    /// Idle slots that keep their uploads, as many as [`gpu_view_budget`]
+    /// holds, each with whether it keeps its render targets too; weighed every
+    /// 16 frames ([`Self::release_idle_slots`]).
+    kept_idle_slots: Vec<(usize, bool)>,
     slot_clock: u64,
     pub frame_rendered: std::sync::atomic::AtomicBool,
     pub(in crate::scene) pending_frame_memory: std::sync::atomic::AtomicU64,
@@ -6763,6 +6847,7 @@ impl MultiPipeline {
             slot_last_used: vec![0],
             slot_last_off_canvas: vec![0],
             slot_drawn_epoch: vec![u64::MAX],
+            kept_idle_slots: Vec::new(),
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             pending_frame_memory: std::sync::atomic::AtomicU64::new(0),
@@ -6789,6 +6874,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             slot_last_used: vec![0],
             slot_last_off_canvas: vec![0],
             slot_drawn_epoch: vec![u64::MAX],
+            kept_idle_slots: Vec::new(),
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             pending_frame_memory: std::sync::atomic::AtomicU64::new(0),

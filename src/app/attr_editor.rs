@@ -394,6 +394,7 @@ impl OpenCADStudio {
         self.attribute_editor.attr_editor_error = None;
         self.attribute_editor.attr_editor_asking = false;
         self.attribute_editor.attr_editor_editing = None;
+        self.attribute_editor.attr_editor_list_keys = Default::default();
         self.active_modal = Some(ModalKind::AttributeEditor);
         self.modal_frame.modal_offset = iced::Vector::ZERO;
         self.modal_frame.modal_resize = iced::Vector::ZERO;

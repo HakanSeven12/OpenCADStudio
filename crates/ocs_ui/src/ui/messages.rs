@@ -1567,6 +1567,7 @@ pub enum BlockEditMsg {
     ChangesCancel,
     PickerName(String),
     PickerSelect(String),
+    PickerListScrolled(crate::ui::list_keys::ListView),
     PickerApply,
     /// Switch to an already-open BEDIT block tab.
     Switch(String),
@@ -1797,6 +1798,7 @@ pub enum ToleranceDialogMsg {
 #[derive(Debug, Clone)]
 pub enum BlockCycleMsg {
     Select(usize),
+    ListScrolled(crate::ui::list_keys::ListView),
     Enable(usize, bool),
     Move(usize, bool),
     Apply,

@@ -1,3 +1,4 @@
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use document::{Document, Handle};
 use iced::{
@@ -21,6 +22,13 @@ pub struct State {
     pub rows: Vec<Row>,
     pub error: Option<String>,
     pub selected: Option<usize>,
+    /// Up and Down in the grip list.
+    pub list_keys: ListKeys,
+}
+
+/// The id of the grip list, to scroll it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("block-cycle-list")
 }
 
 impl State {
@@ -51,6 +59,7 @@ impl State {
             rows,
             error: None,
             selected: None,
+            list_keys: ListKeys::default(),
         })
     }
 }
@@ -100,6 +109,12 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
         cycling = cycling.on_press(Message::BlockCycle(BlockCycleMsg::Enable(index, !state.rows[index].enabled)));
     }
     let list = scrollable(rows)
+        .id(list_id())
+        .on_scroll(|viewport| {
+            Message::BlockCycle(BlockCycleMsg::ListScrolled(ListView::from_viewport(
+                viewport,
+            )))
+        })
         .direction(scrollable::Direction::Both {
             vertical: scrollable::Scrollbar::default(),
             horizontal: scrollable::Scrollbar::default(),

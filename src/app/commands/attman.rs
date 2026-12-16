@@ -89,6 +89,7 @@ impl OpenCADStudio {
             layers,
             linetypes,
             error: None,
+            list_keys: Default::default(),
         });
         self.attman_load(i);
         self.tabs[i].active_cmd = None;
@@ -134,6 +135,9 @@ impl OpenCADStudio {
         let Some(state) = self.attribute_dialogs.attman.as_mut() else {
             return Task::none();
         };
+        if m.is_typing() {
+            state.list_keys.active = false;
+        }
         // Edits of the selected row.
         let mut edited = true;
         let at = state.selected;
@@ -161,10 +165,15 @@ impl OpenCADStudio {
                 return Task::none();
             }
             AttManMsg::Select(index) => {
+                state.list_keys.active = true;
                 if index < state.rows.len() {
                     state.selected = Some(index);
                     state.load_drafts();
                 }
+                return Task::none();
+            }
+            AttManMsg::ListScrolled(view) => {
+                state.list_keys.view = Some(view);
                 return Task::none();
             }
             AttManMsg::MoveUp | AttManMsg::MoveDown => {

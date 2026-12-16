@@ -6,7 +6,7 @@ ribbon: Insert tab › Block Definition panel; Draw tab › Block panel; Block E
 
 ## Usage
 1. If exactly one block reference is selected, the Block Editor opens on its block right away.
-2. Otherwise the **Edit Block Definition** dialog opens. Pick a block from the list, or type a new name in **Block to create or edit**. The dialog shows a preview and the description of the chosen block.
+2. Otherwise the **Edit Block Definition** dialog opens. Pick a block from the list, or type a new name in **Block to create or edit**. The dialog shows a preview and the description of the chosen block. After a click in the list, Up and Down choose the block above or below. Typing a name turns this off until the next click in the list.
 3. Click **OK**. The block opens in the Block Editor as its own space, and the Block Editor ribbon tab appears.
 4. Edit the block with the normal drawing and editing commands. Add parameters, actions and constraints from the Block Editor tab or the Authoring Palettes.
 5. Save with [`BSAVE`](BSAVE-Command) or [`BSAVEAS`](BSAVEAS-Command), and leave with [`BCLOSE`](BCLOSE-Command).

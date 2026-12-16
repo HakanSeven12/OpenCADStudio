@@ -25,8 +25,9 @@ use super::conform_surface::{civil, safe, today};
 use crate::app::{Message, OpenCADStudio};
 use crate::modules::civil::mc_export::{parse, Archives, Layers, Request, NAME};
 
-/// Arcs become chords no farther than 5 mm from them.
-const MID_ORDINATE_M: f64 = 0.005;
+/// Arcs become chords no farther than 1 mm from them: they end up as
+/// breaklines of machine and QA surfaces, where a coarser chord shows.
+const MID_ORDINATE_M: f64 = 0.001;
 
 /// The drawing's unit as the files state it, and metres in one unit;
 /// none for a unit machine control does not take.
@@ -40,14 +41,16 @@ fn unit(insertion_units: i16) -> Option<(mc::Units, f64)> {
 }
 
 /// A feature line's or 3D polyline's name, layer and points (arcs as
-/// chords). A 3D polyline has no name of its own: its layer names it.
+/// chords). A 3D polyline is named by the string name it carries (a 12da
+/// or DXF import), else by its layer.
 fn line_of(doc: &document::Document, e: &EntityType, mid_ordinate: f64) -> Option<mc::Line> {
     match e {
         EntityType::Polyline3D(p) => Some(mc::Line {
-            name: p.common.layer.clone(),
+            name: super::string_name::of(&p.common.extended_data).map_or_else(|| p.common.layer.clone(), |n| n.to_string()),
             layer: p.common.layer.clone(),
             points: p.vertices.iter().map(|v| [v.position.x, v.position.y, v.position.z]).collect(),
             closed: p.is_closed(),
+            own_name: super::string_name::of(&p.common.extended_data).is_some(),
         }),
         _ => {
             let a = civil(e, "AECC_FEATURE_LINE")?;
@@ -59,7 +62,7 @@ fn line_of(doc: &document::Document, e: &EntityType, mid_ordinate: f64) -> Optio
             let n = vertices.len();
             let vertices: Vec<mc::Vertex> =
                 vertices.into_iter().enumerate().map(|(k, v)| if k + 1 < n { v } else { mc::Vertex { bulge: 0.0, ..v } }).collect();
-            Some(mc::Line { name, layer: e.common().layer.clone(), points: mc::chords(&vertices, mid_ordinate), closed: false })
+            Some(mc::Line { name, layer: e.common().layer.clone(), points: mc::chords(&vertices, mid_ordinate), closed: false, own_name: false })
         }
     }
 }
@@ -103,6 +106,7 @@ fn surface_of(doc: &document::Document, name: &str, handle: Handle, mid_ordinate
                     layer: e.common().layer.clone(),
                     points: p.iter().map(|v| [v.x, v.y, v.z]).collect(),
                     closed: false,
+                    own_name: false,
                 });
             }
         }

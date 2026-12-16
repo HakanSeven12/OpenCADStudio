@@ -2806,6 +2806,9 @@ pub enum PropMsg {
     /// sweep — which resolves as `PropSyncActive` — reveals whether a property
     /// value field was clicked and can select its whole value.
     PointerPressed,
+    /// The keyboard focus may have left a field (a press, or Tab in a
+    /// panel): the field it left applies what was typed.
+    FocusMoved,
     /// Toggle the inline color picker dropdown open/closed.
     ColorPickerToggle,
     /// A Properties dropdown toggle and whether Quick Properties sent it.

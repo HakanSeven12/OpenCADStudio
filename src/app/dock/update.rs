@@ -114,6 +114,17 @@ impl OpenCADStudio {
                 }
             }
             DockMsg::FloatRaise(id) => self.dock_ui.dock.raise_float(id),
+            DockMsg::PanelPressed(id) => {
+                // A pallet in a window of its own gets its keys there.
+                if !self.dock_ui.dock.is_separate(id) {
+                    self.windows.keyboard_panel = Some(id);
+                }
+            }
+            DockMsg::PanelTab {
+                panel,
+                forward,
+                focus,
+            } => return self.on_panel_tab(panel, forward, focus),
             DockMsg::FloatOut(id) => {
                 // Float beside the edge it was docked on, near the top, with
                 // its title bar on that side.
@@ -969,6 +980,9 @@ impl OpenCADStudio {
             self.dock_ui.dock_peek = None;
         }
         self.panel_list_release_keys(id);
+        if self.windows.keyboard_panel == Some(id) {
+            self.windows.keyboard_panel = None;
+        }
     }
 
     /// Whether `id` is currently rendered (not closed, not on the start screen /

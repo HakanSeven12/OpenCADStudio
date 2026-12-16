@@ -561,6 +561,7 @@ impl OpenCADStudio {
                 | Message::CommandInput(_)
         ) {
             self.windows.keyboard_tool = None;
+            self.windows.keyboard_panel = None;
         }
         match self.windows.keyboard_tool {
             Some(kind)
@@ -994,6 +995,17 @@ impl OpenCADStudio {
                     && self.dock_ui.dock_drag.and_then(|drag| drag.own_window()) == Some(id) =>
             {
                 self.dock_drag_cancel()
+            }
+            // No drawing takes Tab in a pallet's own window: it always steps
+            // through the pallet's fields.
+            Some(Detached::Panel(panel)) if matches!(key.as_str(), "TAB" | "SHIFT+TAB") => {
+                let forward = key == "TAB";
+                if panel == crate::ui::dock::PanelId::Properties {
+                    if let Some(task) = self.prop_tab(forward) {
+                        return task;
+                    }
+                }
+                self.panel_focus_step(panel, forward)
             }
             Some(Detached::Panel(crate::ui::dock::PanelId::ExternalReferences)) => {
                 let arrow = match key.as_str() {

@@ -576,6 +576,8 @@ impl<'a> RenderSceneGraph<'a> {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };
+            #[cfg(test)]
+            BLOCK_MEMBER_VISITS.with(|visits| visits.set(visits.get() + 1));
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 self.document,
                 source,
@@ -884,6 +886,12 @@ pub fn any_block_definition_holds(
                 .iter()
                 .any(|&handle| document.get_entity(handle).is_some_and(&is_kind))
         })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many block members this thread's walks looked at.
+    pub(crate) static BLOCK_MEMBER_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether the block, or a block it nests, holds a WIPEOUT mask.

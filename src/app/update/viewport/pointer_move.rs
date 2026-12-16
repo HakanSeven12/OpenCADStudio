@@ -6,6 +6,41 @@ impl OpenCADStudio {
         self.with_entered_viewport_snap_clip(|app| app.move_viewport_pointer(p))
     }
 
+    /// The end that stays put while a plain line's other end is stretched by
+    /// its grip alone: where the line's perpendicular and tangent feet drop
+    /// from. `None` for any other grip edit.
+    fn stretched_line_fixed_end(
+        &self,
+        grip: &crate::scene::pick::grip::GripEdit,
+    ) -> Option<glam::DVec3> {
+        let [target] = grip.targets.as_slice() else {
+            return None;
+        };
+        if grip.mode != crate::scene::pick::grip::GripEditMode::Stretch || target.is_translate {
+            return None;
+        }
+        // The line as it was before the drag: the document copy follows the
+        // cursor.
+        let Some((_, document::EntityType::Line(line))) = self
+            .grip_edit
+            .grip_originals
+            .iter()
+            .find(|(handle, _)| *handle == grip.handle)
+        else {
+            return None;
+        };
+        let start = glam::DVec3::new(line.start.x, line.start.y, line.start.z);
+        let end = glam::DVec3::new(line.end.x, line.end.y, line.end.z);
+        let tolerance = 1e-9 * (1.0 + start.distance(end));
+        if grip.origin_world.distance(start) <= tolerance {
+            Some(end)
+        } else if grip.origin_world.distance(end) <= tolerance {
+            Some(start)
+        } else {
+            None
+        }
+    }
+
     fn move_viewport_pointer(&mut self, p: Point) -> Task<Message> {
         crate::perf::note_pointer_move();
         // A ribbon dropdown is open over the viewport. Its backdrop
@@ -811,8 +846,12 @@ impl OpenCADStudio {
             }
             // The engaged grip is the rubber-band origin. Perpendicular
             // snapping must drop its foot from this point, including when a
-            // hot-grip set is moved by the same drag vector.
-            self.snapper.from_point = Some(grip.origin_world);
+            // hot-grip set is moved by the same drag vector. A line's end
+            // stretched on its own is the exception: the foot drops from its
+            // fixed end, so the edited line itself lands perpendicular (or
+            // tangent) to the object snapped to.
+            self.snapper.from_point =
+                Some(self.stretched_line_fixed_end(&grip).unwrap_or(grip.origin_world));
             let (go, gr) = self.drafting_grid_basis(i);
             let base = grip.origin_world;
             let construction_ray =

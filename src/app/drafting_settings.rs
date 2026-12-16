@@ -40,6 +40,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         quick_props_on: app.prefs.quick_properties,
         quick_props_float: app.prefs.quick_properties_float,
         selection_cycling_on: app.selection_ui.selection_cycling > 0,
+        selection_cycling_list: app.selection_ui.selection_cycling.abs() != 1,
     };
     state.show_spacing(&app.drafting_settings.spacing);
     state
@@ -187,6 +188,13 @@ impl OpenCADStudio {
         self.prefs.quick_properties = state.quick_props_on;
         self.prefs.quick_properties_float = state.quick_props_float;
         self.toggle_selection_cycling(state.selection_cycling_on);
+        // SELECTIONCYCLING 2 shows the list box, 1 only the badge (and
+        // Shift+Space); a negative mode keeps its kind while off.
+        let mode = self.selection_ui.selection_cycling;
+        if mode != 0 {
+            let kind = if state.selection_cycling_list { 2 } else { 1 };
+            self.set_selection_cycling(kind * mode.signum());
+        }
         self.sync_vport_display(self.active_tab);
         true
     }
@@ -235,6 +243,7 @@ mod tests {
             quick_props_on: false,
             quick_props_float: false,
             selection_cycling_on: false,
+            selection_cycling_list: true,
         };
         let mut state2 = state1.clone();
         assert!(!state2.is_dirty(&state1));
@@ -287,6 +296,7 @@ mod tests {
             quick_props_on: false,
             quick_props_float: false,
             selection_cycling_on: false,
+            selection_cycling_list: true,
         };
 
         let mut modded = base.clone();

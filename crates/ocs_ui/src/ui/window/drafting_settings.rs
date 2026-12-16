@@ -74,6 +74,9 @@ pub struct DraftingSettingsState {
     pub quick_props_float: bool,
     // Selection Cycling
     pub selection_cycling_on: bool,
+    /// Show the list box of the overlapping objects on a click (mode 2),
+    /// rather than only the badge (mode 1).
+    pub selection_cycling_list: bool,
 }
 
 impl DraftingSettingsState {
@@ -108,6 +111,7 @@ impl DraftingSettingsState {
             || self.quick_props_on != saved.quick_props_on
             || self.quick_props_float != saved.quick_props_float
             || self.selection_cycling_on != saved.selection_cycling_on
+            || self.selection_cycling_list != saved.selection_cycling_list
     }
 }
 
@@ -742,20 +746,16 @@ pub fn view_window<'a>(
 
         let cycling_group = group(
             crate::t!("Display Selection Cycling List Box"),
-            column![
-                row![
-                    checkbox(true).size(14),
-                    text(crate::t!("Show cycling badge when objects overlap")).size(11),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
-                row![
-                    checkbox(true).size(14),
-                    text(crate::t!("Display selection candidate list box on click")).size(11),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
+            column![row![
+                checkbox(state.selection_cycling_list)
+                    .size(14)
+                    .on_toggle_maybe(state.selection_cycling_on.then_some(|_| {
+                        Message::Drafting(DraftingMsg::SettingsToggleSelCyclingList)
+                    })),
+                text(crate::t!("Display selection candidate list box on click")).size(11),
             ]
+            .spacing(7)
+            .align_y(iced::Center),]
             .spacing(6),
         );
 
@@ -850,6 +850,7 @@ pub enum DraftingMsg {
     /// Quick Properties palette location: floating (true) or by the cursor.
     SettingsQuickPropsFloat(bool),
     SettingsToggleSelCycling,
+    SettingsToggleSelCyclingList,
     SettingsApply,
     SettingsOk,
     SettingsClose,
@@ -909,6 +910,7 @@ impl DraftingSettingsState {
             | DraftingMsg::SettingsToggleQuickProps
             | DraftingMsg::SettingsQuickPropsFloat(..)
             | DraftingMsg::SettingsToggleSelCycling
+            | DraftingMsg::SettingsToggleSelCyclingList
         )
     }
 
@@ -1019,6 +1021,9 @@ impl DraftingSettingsState {
             }
             DraftingMsg::SettingsToggleSelCycling => {
             self.selection_cycling_on = !self.selection_cycling_on;
+            }
+            DraftingMsg::SettingsToggleSelCyclingList => {
+                self.selection_cycling_list = !self.selection_cycling_list;
             }
             _ => {}
         }

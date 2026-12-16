@@ -1642,6 +1642,9 @@ pub(crate) struct StatusUi {
     /// pointer leaves the root for the opened menu.
     status_menu_tooltip_hidden: bool,
     cycle_badge: Option<(u64, Point)>,
+    /// The overlapping objects under the badge, top first: what Shift+Space
+    /// cycles through.
+    cycle_hits: Vec<document::Handle>,
     /// Which status-bar pills the user has chosen to show (persisted).
     statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
@@ -2156,6 +2159,9 @@ pub(crate) struct SelectionUi {
     /// gathered so far rather than subtract one thing. (#596)
     select_remove_mode: bool,
     cycle_candidates: Option<SelectionCycle>,
+    /// The object Shift+Space lit among those under the cursor (tab, cursor
+    /// point, object): a click there picks it.
+    space_cycle: Option<(u64, Point, document::Handle)>,
     /// Drawing defaults captured by ADDSELECTED before it adopts the template
     /// object's properties, restored when the launched draw command ends so
     /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
@@ -3258,6 +3264,7 @@ impl OpenCADStudio {
                 status_menu_tooltip_hidden: false,
                 statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
                 cycle_badge: None,
+                cycle_hits: Vec::new(),
                 perf_hud: false,
                 modemacro: String::new(),
             },
@@ -3503,6 +3510,7 @@ impl OpenCADStudio {
                 selection_revision_by_tab: rustc_hash::FxHashMap::default(),
                 select_remove_mode: false,
                 cycle_candidates: None,
+                space_cycle: None,
                 add_selected_restore: None,
                 transparent_select: None,
             },

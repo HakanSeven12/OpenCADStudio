@@ -2497,7 +2497,25 @@ properties={:.1}ms picked={}",
                         // Gated behind the toggle, so default picking is
                         // unchanged when off.
                         let mut handled_by_cycling = false;
-                        if self.selection_ui.selection_cycling == 2 {
+                        // Shift+Space lit one of the overlapping objects
+                        // under the cursor: the click picks that one.
+                        let space_lit = self
+                            .selection_ui
+                            .space_cycle
+                            .take()
+                            .filter(|&(tab, point, _)| tab == self.tabs[i].id && point == p_full)
+                            .map(|(_, _, handle)| handle);
+                        if let Some(handle) = space_lit {
+                            self.tabs[i].scene.set_hover_highlight(None);
+                            selection_just_completed = self.commit_point_selection(
+                                i,
+                                handle,
+                                self.keys.shift_down,
+                                self.selection_ui.select_remove_mode,
+                            );
+                            handled_by_cycling = true;
+                        }
+                        if !handled_by_cycling && self.selection_ui.selection_cycling == 2 {
                             let cands: Vec<Handle> = scene::pick::hit_test::click_hits_all(
                                 p,
                                 &click_candidates,

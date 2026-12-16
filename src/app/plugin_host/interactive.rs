@@ -262,6 +262,11 @@ impl crate::command::PluginCommand for PluginInteractiveAdapter {
         })
         .unwrap_or_default()
     }
+    fn drafting_base(&self) -> Option<glam::DVec3> {
+        crate::plugin::guard("InteractiveCommand::drafting_base", || self.inner.drafting_base())
+            .flatten()
+            .map(glam::DVec3::from_array)
+    }
 }
 
 /// Bridges an out-of-process plugin's interactive command to the host's
@@ -277,6 +282,7 @@ pub(crate) struct PluginProcessInteractiveAdapter {
     is_selection_gathering: Option<bool>,
     accepts_drag_selection: Option<bool>,
     selection_rejects_locked_layers: Option<bool>,
+    drafting_base: Option<[f64; 3]>,
     is_done: bool,
     /// The event of the step the host runs next (`CmdResult::PluginStep`).
     pending: Option<ocs_plugin_api::ipc::protocol::InteractiveEvent>,
@@ -294,6 +300,7 @@ impl PluginProcessInteractiveAdapter {
         let accepts_drag_selection = process.accepts_drag_selection(command_id).ok();
         let selection_rejects_locked_layers =
             process.selection_rejects_locked_layers(command_id).ok();
+        let drafting_base = process.get_drafting_base(command_id).ok().flatten();
         Self {
             process,
             command_id,
@@ -303,6 +310,7 @@ impl PluginProcessInteractiveAdapter {
             is_selection_gathering,
             accepts_drag_selection,
             selection_rejects_locked_layers,
+            drafting_base,
             is_done: false,
             pending: None,
         }
@@ -348,6 +356,7 @@ impl PluginProcessInteractiveAdapter {
             .process
             .selection_rejects_locked_layers(self.command_id)
             .ok();
+        self.drafting_base = self.process.get_drafting_base(self.command_id).ok().flatten();
     }
 
     fn cancel(&mut self) {
@@ -573,6 +582,9 @@ impl crate::command::PluginCommand for PluginProcessInteractiveAdapter {
     }
     fn plugin_command_id(&self) -> Option<u64> {
         Some(self.command_id)
+    }
+    fn drafting_base(&self) -> Option<glam::DVec3> {
+        self.drafting_base.map(glam::DVec3::from_array)
     }
     fn run_step(&mut self, host: &mut dyn ocs_plugin_api::host::HostApi) -> crate::command::CmdResult {
         let Some(event) = self.pending.take() else {

@@ -427,7 +427,13 @@
 /// `PluginGripBased`: a custom grip names the point ortho, polar tracking
 /// and the Shift axis lock measure its drag from, such as the other end of
 /// the element it stretches. A plugin that sends it declares v70.
-pub const API_VERSION: u32 = 70;
+/// v71 appends `InteractiveCommand::drafting_base` with
+/// `HostRequest::GetDraftingBase` (request tag 27) and
+/// `HostResponse::DraftingBase` (response tag 18): an interactive command
+/// names the point ortho and polar tracking measure its next point from, so
+/// a command restarted after each written segment keeps drawing straight.
+/// The host asks only plugins declaring v71.
+pub const API_VERSION: u32 = 71;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

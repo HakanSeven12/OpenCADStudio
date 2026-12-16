@@ -99,6 +99,7 @@ impl HostApi for HostSession<'_> {
         let dialog = command.modal_dialog();
         self.app.tabs[self.tab].active_cmd =
             Some(Box::new(PluginInteractiveAdapter { inner: command }));
+        self.app.sync_plugin_drafting_base(self.tab);
         if let Some(def) = dialog {
             self.app.open_plugin_dialog_on_tab(self.tab, def, None);
         }

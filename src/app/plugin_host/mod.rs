@@ -70,6 +70,7 @@ impl Drop for PluginRequest<'_, '_> {
 
 mod classes;
 mod commands;
+mod drafting_base;
 pub(in crate::app) mod context_menu;
 pub(in crate::app) mod double_click;
 mod entities;

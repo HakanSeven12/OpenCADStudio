@@ -214,6 +214,13 @@ pub enum HostRequest {
         out: (u32, u32),
         pixels: String,
     },
+    /// V71 (additive): the point an interactive step's ortho and polar
+    /// tracking measure from (`InteractiveCommand::drafting_base`). The
+    /// runner answers with [`HostResponse::DraftingBase`]; sent only to
+    /// plugins declaring v71.
+    GetDraftingBase {
+        command_id: u64,
+    },
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.
@@ -250,6 +257,8 @@ pub enum HostResponse {
     Declarations(Option<String>),
     /// V66 (additive): answer to [`HostRequest::RegionInfo`].
     RegionInfo(Option<crate::host::RegionRasterInfo>),
+    /// V71 (additive): answer to [`HostRequest::GetDraftingBase`].
+    DraftingBase(Option<[f64; 3]>),
 }
 
 /// Requests the plugin runner sends to the host.
@@ -895,6 +904,18 @@ mod tests {
         assert_eq!(
             discriminant(&InteractiveInputKind::Number(crate::host::NumberKind::Real)),
             3
+        );
+    }
+
+    #[test]
+    fn drafting_base_request_and_answer_append_without_shifting() {
+        assert_eq!(
+            discriminant_of(&HostRequest::GetDraftingBase { command_id: 1 }),
+            27
+        );
+        assert_eq!(
+            discriminant_of(&HostResponse::DraftingBase(Some([1.0, 2.0, 0.0]))),
+            18
         );
     }
 

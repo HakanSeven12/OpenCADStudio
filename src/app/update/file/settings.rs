@@ -398,13 +398,6 @@ impl OpenCADStudio {
             crate::app::settings::clamp_commandline_fade_ms(s.commandline_fade_ms);
         self.command_line
             .set_commandline_fade_ms(self.prefs.commandline_fade_ms.clamp(0, 60000) as u32);
-        self.prefs.snap_spacing_x = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_x);
-        self.prefs.snap_spacing_y = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_y);
-        self.snapper.snap_spacing_x = self.prefs.snap_spacing_x;
-        self.snapper.snap_spacing_y = self.prefs.snap_spacing_y;
-        self.prefs.grid_spacing_x = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_x);
-        self.prefs.grid_spacing_y = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_y);
-        self.prefs.grid_major_every = crate::app::settings::sanitize_grid_major(s.grid_major_every);
         // Block usage: clone but cap to sane sizes (MRU 20, freq map 200)
         self.prefs.block_mru = s.block_mru.iter().take(20).cloned().collect();
         self.prefs.block_freq = s

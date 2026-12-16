@@ -138,6 +138,8 @@ impl OpenCADStudio {
             }
         }
 
+        // Grid and spacing follow the drawing that shows now, as at a switch.
+        self.adopt_view_display(self.active_tab);
         self.ribbon
             .set_block_testing(self.tabs[self.active_tab].block_test.is_some());
         self.ribbon

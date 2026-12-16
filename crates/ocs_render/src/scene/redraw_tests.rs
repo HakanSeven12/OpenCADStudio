@@ -14,6 +14,7 @@ fn tile_inst(idx: usize, active: bool) -> ViewportInstance {
         render_mode: document::entities::ViewportRenderMode::Wireframe2D,
         active,
         grid_on: false,
+        spacing: ViewSpacing::default(),
         paper_sheet: false,
         sheet_over: false,
     }

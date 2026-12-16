@@ -1351,7 +1351,7 @@ impl OpenCADStudio {
             let t_params = crate::perf::enabled().then(iced::time::Instant::now);
             let grid: Vec<crate::ui::overlay::GridParams> = views
                 .into_iter()
-                .map(|(bounds, cam, handle)| {
+                .map(|(bounds, cam, handle, spacing)| {
                     let (origin, mut axes): (glam::DVec3, _) = if is_paper {
                         match tab.ucs_from_viewport(handle) {
                             Some(u) => {
@@ -1381,8 +1381,8 @@ impl OpenCADStudio {
                     // (hardcoded 1.0 base). It now resizes from the DSettings
                     // grid spacing, and honors "Display grid beyond Limits".
                     let (step_x, step_y) = crate::ui::overlay::compute_grid_steps(
-                        self.prefs.grid_spacing_x,
-                        self.prefs.grid_spacing_y,
+                        spacing.grid[0] as f32,
+                        spacing.grid[1] as f32,
                         cam.distance,
                         cam.fov_y,
                         bounds,
@@ -1399,7 +1399,7 @@ impl OpenCADStudio {
                         bounds,
                         step_x,
                         step_y,
-                        major_every: self.prefs.grid_major_every,
+                        major_every: spacing.major_every,
                         origin,
                         axes,
                         limits,

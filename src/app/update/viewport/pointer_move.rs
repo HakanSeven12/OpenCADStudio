@@ -1573,7 +1573,8 @@ impl OpenCADStudio {
                 height: vp_size.1,
             };
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
+            let [gx, gy] = self.drafting_settings.spacing.grid.map(|step| step as f32);
+            let adaptive = self.prefs.grid_adaptive;
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -2020,7 +2021,8 @@ impl OpenCADStudio {
             // content), so snap / hit-test / preview run exactly like the
             // main model view — no paper projection, tracks pan/zoom/twist.
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
+            let [gx, gy] = self.drafting_settings.spacing.grid.map(|step| step as f32);
+            let adaptive = self.prefs.grid_adaptive;
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,

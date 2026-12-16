@@ -4237,11 +4237,14 @@ fn setvar_view_grid(
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
         // A prompt default, so the prompt helper: every place, and the
         // inches kept whatever DIMZIN says (`<1'-0",6">`).
-        _ => format!(
-            "{},{}",
-            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_x)),
-            crate::entities::prompt_values::length(f64::from(app.prefs.grid_spacing_y)),
-        ),
+        _ => {
+            let [x, y] = app.tabs[i].scene.active_view_spacing().grid;
+            format!(
+                "{},{}",
+                crate::entities::prompt_values::length(x),
+                crate::entities::prompt_values::length(y),
+            )
+        }
     };
     let Some(value) = value else {
         app.command_line
@@ -4287,10 +4290,9 @@ fn setvar_view_grid(
                 );
                 return Some(Task::none());
             };
-            app.prefs.grid_spacing_x = x;
-            app.prefs.grid_spacing_y = y;
-            app.sync_vport_display(i);
-            app.persist_settings_if_changed();
+            let mut spacing = app.tabs[i].scene.active_view_spacing();
+            spacing.grid = [x, y];
+            app.set_view_spacing(i, spacing);
         }
         _ => app
             .command_line

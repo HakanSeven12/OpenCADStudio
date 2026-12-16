@@ -1196,6 +1196,7 @@ impl OpenCADStudio {
                 ),
             );
         }
+        self.follow_view_spacing();
         // `$name`, `ans` and `getvar(...)` in typed values read QuickCalc and the
         // drawing through these lookups.
         self.refresh_entry_lookups();

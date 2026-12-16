@@ -81,6 +81,18 @@ impl OpenCADStudio {
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
             }
+            // `<` after a typed distance moves on to the angle field, so
+            // `@100<45` Enter commits the point in one go. Typed before any
+            // value it stays an angle override.
+            if s == "<"
+                && self.prefs.dyn_input
+                && self.command_line.input.is_empty()
+                && self.dyn_angle_advance()
+            {
+                self.command_line.reset_autocomplete();
+                self.refresh_active_cmd_preview(i);
+                return self.focus_cmd_input();
+            }
             // In dynamic point entry, `@` and `#` are coordinate-mode
             // switches rather than command-line text. Consuming them
             // here keeps the prefix out of the command buffer while

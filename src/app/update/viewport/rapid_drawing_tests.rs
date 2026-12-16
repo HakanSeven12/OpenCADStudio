@@ -1211,3 +1211,30 @@ fn ortho_holds_for_a_second_typed_distance_without_a_mouse_move() {
         assert!((point.y - start.y - 10.0 * f64::from(step)).abs() < 1e-9, "step {step}: {point:?}");
     }
 }
+
+/// #5086: `@100<45` then one Enter places the point: `<` after a typed
+/// distance moves on to the angle box instead of becoming an angle override
+/// that waits for another Enter.
+#[test]
+fn polar_entry_typed_with_dynamic_input_takes_one_enter() {
+    let mut app = drawing_app("LINE");
+    app.prefs.dyn_input = true;
+    let at = screen(&app, glam::DVec3::ZERO);
+    move_to(&mut app, at);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    let start = app.point_input.last_point.unwrap();
+    let off = screen(&app, glam::DVec3::new(30.0, 10.0, 0.0));
+    move_to(&mut app, off);
+    for c in "@100<45".chars() {
+        let _ = app.update(Message::CommandLine(
+            crate::ui::command_line::CommandLineMsg::AppendChar(c.to_string()),
+        ));
+    }
+    let _ = app.update(Message::CommandLine(
+        crate::ui::command_line::CommandLineMsg::Submit,
+    ));
+    let point = app.point_input.last_point.unwrap();
+    let want = start + glam::DVec3::new(1.0, 1.0, 0.0).normalize() * 100.0;
+    assert!(point.distance(want) < 1e-6, "{point:?}, want {want:?}");
+}

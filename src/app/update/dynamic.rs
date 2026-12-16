@@ -731,6 +731,49 @@ impl OpenCADStudio {
         }
     }
 
+    /// `<` after a typed distance: the polar pair, with the typed value as
+    /// the distance and the angle box next, so `@100<45` Enter places the
+    /// point at once (#5086). False when no distance was typed: `<45` alone
+    /// stays an angle override.
+    pub(in crate::app) fn dyn_angle_advance(&mut self) -> bool {
+        use crate::app::tab_document::{DynComponent, DynFieldEntry};
+        let i = self.active_tab;
+        if self.tabs[i].dyn_fields.is_empty() {
+            return false;
+        }
+        let active = self.tabs[i]
+            .dyn_active
+            .min(self.tabs[i].dyn_fields.len() - 1);
+        let Some(typed) = self.tabs[i].dyn_fields[active].buffer.clone() else {
+            return false;
+        };
+        let comps: Vec<DynComponent> = self.tabs[i]
+            .dyn_fields
+            .iter()
+            .map(|f| f.component)
+            .collect();
+        let rest_untyped = self.tabs[i].dyn_fields[1..]
+            .iter()
+            .all(|f| f.buffer.is_none());
+        match (comps.as_slice(), active) {
+            ([DynComponent::Distance, DynComponent::Angle], 0) => {
+                self.tabs[i].dyn_active = 1;
+            }
+            ([DynComponent::X, DynComponent::Y], 0)
+            | ([DynComponent::X, DynComponent::Y, DynComponent::Z], 0)
+                if rest_untyped =>
+            {
+                let mut distance = DynFieldEntry::new(DynComponent::Distance);
+                distance.buffer = Some(typed);
+                self.tabs[i].dyn_fields = vec![distance, DynFieldEntry::new(DynComponent::Angle)];
+                self.tabs[i].dyn_active = 1;
+            }
+            _ => return false,
+        }
+        self.dyn_ui.dyn_user_reshaped = true;
+        true
+    }
+
     /// DYNPIVIS 0: a pointer input tooltip stays hidden until a coordinate is
     /// typed. Pointer input is a coordinate set, or the polar pair standing
     /// in for dimension input when that is off.

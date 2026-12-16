@@ -2570,7 +2570,12 @@ impl Scene {
                 }
 
                 if context.is_instanced() {
-                    return true;
+                    return crate::scene::render_graph::member_leads_to_kind(
+                        document,
+                        entity,
+                        &mut hatch_block_memo,
+                        &|entity| matches!(entity, EntityType::Hatch(_)),
+                    );
                 }
                 if (self.session.visibility.object_isolation.hides(common.handle)
                     && (plot_only || !self.session.is_revealed(common.handle)))
@@ -2808,7 +2813,12 @@ impl Scene {
                     return false;
                 }
                 if context.is_instanced() {
-                    return true;
+                    return crate::scene::render_graph::member_leads_to_kind(
+                        &self.session.document,
+                        entity,
+                        &mut wipeout_block_memo,
+                        &|entity| matches!(entity, EntityType::Wipeout(_)),
+                    );
                 }
                 if self.entity_temporarily_hidden(common.handle)
                     || (plot_only

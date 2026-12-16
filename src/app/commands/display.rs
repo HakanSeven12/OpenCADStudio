@@ -840,6 +840,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     // A regen is a field evaluation event (FIELDEVAL bit 16).
     app.tabs[i].scene.update_fields(16, None);
+    app.tabs[i].scene.populate_hatches_from_document();
     app.tabs[i].scene.populate_meshes_from_document();
     // Temporary graphics do not survive it; an open Traverse Editor draws
     // its labels again (measured).

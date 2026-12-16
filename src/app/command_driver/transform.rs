@@ -742,6 +742,8 @@ impl OpenCADStudio {
                     self.tabs[i].scene.record_undo_before(*handle, Some(before));
                 }
                 self.tabs[i].scene.mark_entity_dirty(*handle);
+                // A hatch or solid draws from its own fill model.
+                self.tabs[i].scene.refresh_fill_model(*handle);
                 changed_handles.push(*handle);
                 count += 1;
             }

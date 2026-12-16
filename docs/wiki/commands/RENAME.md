@@ -18,6 +18,7 @@ related: LAYER, BLOCK, DIMSTYLE, PURGE
 You can also give everything on one line: `RENAME <type> <old> <new>`, for example `RENAME LAYER Old New`.
 
 ## Notes
+- After a click in one of the dialog's two lists, Up and Down select the row above or below in that list. They stop at the first and the last row. After you type a name, click in a list again to use them.
 - The dialog does not list names that cannot be renamed: layer `0` and `Defpoints`, `ByLayer`, `ByBlock` and `Continuous`, layout and anonymous blocks, and names from external references.
 - If the rename is refused, the dialog stays open.
 - The rename can be undone.

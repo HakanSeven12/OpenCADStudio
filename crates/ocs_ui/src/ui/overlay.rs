@@ -5469,6 +5469,7 @@ fn draw_ucs_icon(
 // ── Dynamic Input overlay ─────────────────────────────────────────────────
 
 use crate::command::{DynGuide, DynRole};
+use crate::ui::command_line::CursorRow;
 
 const DYN_OFFSET_X: f32 = 14.0;
 const DYN_PAD: f32 = 4.0;
@@ -5476,6 +5477,10 @@ const DYN_GAP: f32 = 6.0;
 const DYN_FONT: f32 = 11.0;
 const DYN_CHAR_W: f32 = DYN_FONT * 0.62;
 const DYN_BOX_H: f32 = DYN_FONT + DYN_PAD * 2.0;
+/// How near the list at the cursor the pointer must stay for the list to hold
+/// its place: the gap from the crosshairs to the list, so the pointer can
+/// cross it, and a pixel for rounding.
+const DYN_LIST_HOLD: f32 = DYN_OFFSET_X + 1.0;
 /// Shaping for Dynamic Input text. The web (WebGL) backend draws all-ASCII
 /// text only with Advanced shaping (#117), while NVIDIA's desktop OpenGL
 /// driver drew none of the Advanced-shaped box text but kept the Auto-shaped
@@ -5538,6 +5543,7 @@ pub fn dynamic_input_overlay<'a>(
         inline_completion: None,
         suggestions: Vec::new(),
         highlighted: 0,
+        bottom_inset: 0.0,
     })
     .width(Length::Fill)
     .height(Length::Fill)
@@ -5545,13 +5551,16 @@ pub fn dynamic_input_overlay<'a>(
 }
 
 /// A prompt at the cursor with what is typed, and under it the first
-/// command matches, `highlighted` the one Enter takes (DYNPROMPT).
+/// command matches, `highlighted` the one Enter takes (DYNPROMPT). A click
+/// picks a match. The list keeps clear of the `bottom_inset` pixels the
+/// command line covers.
 pub fn dynamic_prompt_overlay<'a>(
     cursor_screen: Point,
     prompt: String,
     inline_completion: Option<String>,
-    suggestions: Vec<(Option<&'static [u8]>, String)>,
+    suggestions: Vec<CursorRow>,
     highlighted: usize,
+    bottom_inset: f32,
 ) -> Element<'a, Message> {
     canvas(DynInputCanvas {
         outline_text: outline_dynamic_text(),
@@ -5566,6 +5575,7 @@ pub fn dynamic_prompt_overlay<'a>(
         inline_completion,
         suggestions,
         highlighted,
+        bottom_inset,
     })
     .width(Length::Fill)
     .height(Length::Fill)
@@ -5592,8 +5602,26 @@ struct DynInputCanvas {
     inline_completion: Option<String>,
     /// Command matches listed under the prompt, each with its icon, and the
     /// highlighted one.
-    suggestions: Vec<(Option<&'static [u8]>, String)>,
+    suggestions: Vec<CursorRow>,
     highlighted: usize,
+    /// Height at the bottom that the command line covers.
+    bottom_inset: f32,
+}
+
+/// Where the pointer stands with the list at the cursor.
+#[derive(Default)]
+struct CursorListState {
+    /// The crosshair position the list holds its place for while the pointer
+    /// is on it or near it. `None`: the list follows the pointer.
+    held: Option<Point>,
+    /// The pointer as of the last event: iced gives every event of one batch
+    /// the batch's final cursor, and a press must see the move before it.
+    pointer: Option<Point>,
+    /// A left press that began on the list, and the row it was on.
+    pressed: Option<Option<usize>>,
+    /// A button went down in the drawing: until it comes up, the drag owns
+    /// the pointer, over the list too.
+    drawing_drag: bool,
 }
 
 impl DynInputCanvas {
@@ -5808,22 +5836,79 @@ impl DynInputCanvas {
         }
     }
 
-    /// The command matches, one row each, from `pos` down.
-    fn draw_suggestions(&self, frame: &mut canvas::Frame, pos: Point, theme: &Theme) {
+    /// The width of a suggestion's icon and the gap after it, as the command
+    /// line's list draws them (#4897). None has an icon: no slot.
+    fn icon_slot(&self) -> f32 {
+        if self.suggestions.iter().any(|row| row.icon.is_some()) {
+            DYN_BOX_H - 4.0 + DYN_PAD
+        } else {
+            0.0
+        }
+    }
+
+    /// The prompt pill and the list under it, beside the crosshairs at
+    /// `anchor`. Where they do not fit, they go to the other side.
+    fn prompt_block(&self, anchor: Point, bounds: Size) -> iced::Rectangle {
+        let font = iced::Font::default();
+        let slot = self.icon_slot();
+        let width = self
+            .suggestions
+            .iter()
+            .map(|row| {
+                slot + crate::ui::ribbon::text_width(&row.label, DYN_FONT, font) + DYN_PAD * 2.0
+            })
+            .fold(self.prompt_width(), f32::max);
+        let height = DYN_BOX_H * (1 + self.suggestions.len()) as f32;
+        // Every row of the list must be in reach of the pointer.
+        let bottom = if self.suggestions.is_empty() {
+            bounds.height
+        } else {
+            bounds.height - self.bottom_inset
+        };
+        let mut x = anchor.x + DYN_OFFSET_X;
+        let mut y = anchor.y + DYN_OFFSET_X;
+        if x + width > bounds.width {
+            x = (anchor.x - width - 4.0).max(0.0);
+        }
+        if y + height > bottom {
+            y = (anchor.y - height - 4.0).max(0.0);
+        }
+        iced::Rectangle {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// The prompt and the list where they stand now, when a list is open.
+    fn open_list(&self, state: &CursorListState, bounds: Size) -> Option<iced::Rectangle> {
+        (self.boxes.is_empty() && !self.prompt.is_empty() && !self.suggestions.is_empty())
+            .then(|| self.prompt_block(state.held.unwrap_or(self.cursor_screen), bounds))
+    }
+
+    /// The suggestion at `pos`; none on the prompt above them.
+    fn row_at(&self, block: iced::Rectangle, pos: Point) -> Option<usize> {
+        let row = ((pos.y - block.y) / DYN_BOX_H).floor() as usize;
+        (block.contains(pos) && row > 0 && row <= self.suggestions.len()).then(|| row - 1)
+    }
+
+    /// The command matches, one row each, from `pos` down, `hovered` the one
+    /// under the pointer.
+    fn draw_suggestions(
+        &self,
+        frame: &mut canvas::Frame,
+        pos: Point,
+        width: f32,
+        hovered: Option<usize>,
+        theme: &Theme,
+    ) {
         if self.suggestions.is_empty() {
             return;
         }
         let palette = theme.palette();
-        let font = iced::Font::default();
-        // The icon slot, as the command line's list draws them (#4897).
         let icon = DYN_BOX_H - 4.0;
-        let slot = if self.suggestions.iter().any(|(bytes, _)| bytes.is_some()) { icon + DYN_PAD } else { 0.0 };
-        let width = self
-            .suggestions
-            .iter()
-            .map(|(_, s)| slot + crate::ui::ribbon::text_width(s, DYN_FONT, font))
-            .fold(self.prompt_width() - DYN_PAD * 2.0, f32::max)
-            + DYN_PAD * 2.0;
+        let slot = self.icon_slot();
         let list = canvas::Path::rectangle(
             pos,
             Size {
@@ -5838,17 +5923,33 @@ impl DynInputCanvas {
                 .with_color(palette.background.strong.color)
                 .with_width(1.0),
         );
-        for (row, (bytes, name)) in self.suggestions.iter().enumerate() {
+        for (
+            row,
+            CursorRow {
+                icon: bytes, label, ..
+            },
+        ) in self.suggestions.iter().enumerate()
+        {
             let y = pos.y + DYN_BOX_H * row as f32;
             let lit = row == self.highlighted;
-            if lit {
+            let (fill, text) = if lit {
+                (Some(palette.primary.weak.color), palette.primary.weak.text)
+            } else if hovered == Some(row) {
+                (
+                    Some(crate::ui::style::chrome::hover(theme)),
+                    crate::ui::style::chrome::strong(theme),
+                )
+            } else {
+                (None, palette.background.base.text)
+            };
+            if let Some(fill) = fill {
                 frame.fill_rectangle(
                     Point { x: pos.x, y },
                     Size {
                         width,
                         height: DYN_BOX_H,
                     },
-                    palette.primary.weak.color,
+                    fill,
                 );
             }
             if let Some(bytes) = bytes {
@@ -5862,16 +5963,12 @@ impl DynInputCanvas {
             }
             self.draw_text(
                 frame,
-                name.clone(),
+                label.clone(),
                 Point {
                     x: pos.x + DYN_PAD + slot,
                     y: y + DYN_PAD,
                 },
-                if lit {
-                    palette.primary.weak.text
-                } else {
-                    palette.background.base.text
-                },
+                text,
             );
         }
     }
@@ -6269,39 +6366,129 @@ impl DynInputCanvas {
 }
 
 impl canvas::Program<Message> for DynInputCanvas {
-    type State = ();
+    type State = CursorListState;
+
+    /// The open list takes the pointer while it is on the list: the events it
+    /// captures do not reach the drawing. All others pass through.
+    fn update(
+        &self,
+        state: &mut CursorListState,
+        event: &iced::Event,
+        bounds: iced::Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        use iced::touch::Event as Touch;
+        use mouse::{Button, Event as Mouse};
+        match event {
+            iced::Event::Mouse(Mouse::CursorMoved { position })
+            | iced::Event::Touch(
+                Touch::FingerPressed { position, .. }
+                | Touch::FingerMoved { position, .. }
+                | Touch::FingerLifted { position, .. },
+            ) => state.pointer = Some(*position),
+            iced::Event::Mouse(Mouse::CursorLeft) => state.pointer = None,
+            _ => {}
+        }
+        // A menu or panel above the list owns the pointer while it is on it.
+        let local = state
+            .pointer
+            .or_else(|| cursor.position())
+            .filter(|at| bounds.contains(*at) && !cursor.is_levitating())
+            .map(|at| Point::new(at.x - bounds.x, at.y - bounds.y));
+        let block = self.open_list(state, bounds.size());
+        let on_list = block.zip(local).filter(|(block, at)| block.contains(*at));
+        match event {
+            iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))
+            | iced::Event::Touch(Touch::FingerLifted { .. } | Touch::FingerLost { .. })
+                if state.pressed.is_some() =>
+            {
+                let pressed = state.pressed.take().flatten();
+                let picked = on_list
+                    .and_then(|(block, at)| self.row_at(block, at))
+                    .filter(|row| {
+                        pressed == Some(*row)
+                            && !matches!(event, iced::Event::Touch(Touch::FingerLost { .. }))
+                    });
+                Some(match picked {
+                    Some(row) => canvas::Action::publish(Message::CommandLine(
+                        self.suggestions[row].pick.clone(),
+                    ))
+                    .and_capture(),
+                    None => canvas::Action::capture(),
+                })
+            }
+            iced::Event::Mouse(Mouse::ButtonReleased(_)) => {
+                state.drawing_drag = false;
+                None
+            }
+            iced::Event::Mouse(Mouse::ButtonPressed(Button::Left))
+            | iced::Event::Touch(Touch::FingerPressed { .. })
+                if on_list.is_some() && !state.drawing_drag =>
+            {
+                state.pressed = on_list.map(|(block, at)| self.row_at(block, at));
+                Some(canvas::Action::capture())
+            }
+            iced::Event::Mouse(Mouse::ButtonPressed(_)) => {
+                state.drawing_drag = on_list.is_none();
+                None
+            }
+            iced::Event::Mouse(Mouse::CursorMoved { .. })
+            | iced::Event::Touch(Touch::FingerMoved { .. })
+                if block.is_some() && !state.drawing_drag =>
+            {
+                let near = block
+                    .zip(local)
+                    .is_some_and(|(block, at)| block.expand(DYN_LIST_HOLD).contains(at));
+                state.held = near.then(|| state.held.unwrap_or(self.cursor_screen));
+                on_list.map(|_| canvas::Action::request_redraw().and_capture())
+            }
+            _ => {
+                if block.is_none() || state.drawing_drag {
+                    state.held = None;
+                }
+                None
+            }
+        }
+    }
 
     fn mouse_interaction(
         &self,
-        _state: &(),
-        _bounds: iced::Rectangle,
-        _cursor: mouse::Cursor,
+        state: &CursorListState,
+        bounds: iced::Rectangle,
+        cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        mouse::Interaction::None
+        // Any other answer than `None` takes the pointer from the layers
+        // below, the crosshairs included.
+        let Some((block, at)) = self
+            .open_list(state, bounds.size())
+            .zip(cursor.position_in(bounds))
+            .filter(|(block, at)| block.contains(*at) && !state.drawing_drag)
+        else {
+            return mouse::Interaction::None;
+        };
+        match self.row_at(block, at) {
+            Some(_) => mouse::Interaction::Pointer,
+            None => mouse::Interaction::Idle,
+        }
     }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &CursorListState,
         renderer: &iced::Renderer,
         theme: &Theme,
         bounds: iced::Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
 
         // No boxes — just the prompt pill near the cursor.
         if self.boxes.is_empty() {
             if !self.prompt.is_empty() {
-                let pw = self.prompt_width();
-                let mut px = self.cursor_screen.x + DYN_OFFSET_X;
-                let mut py = self.cursor_screen.y + DYN_OFFSET_X;
-                if px + pw > bounds.width {
-                    px = (self.cursor_screen.x - pw - 4.0).max(0.0);
-                }
-                if py + DYN_BOX_H > bounds.height {
-                    py = (self.cursor_screen.y - DYN_BOX_H - 4.0).max(0.0);
-                }
+                let block = self
+                    .open_list(state, bounds.size())
+                    .unwrap_or_else(|| self.prompt_block(self.cursor_screen, bounds.size()));
+                let (px, py) = (block.x, block.y);
                 self.draw_prompt(&mut frame, Point { x: px, y: py }, theme);
 
                 if self.tracking_hint.is_some() {
@@ -6309,7 +6496,20 @@ impl canvas::Program<Message> for DynInputCanvas {
 
                     self.draw_tracking_hint(&mut frame, Point { x: px, y: hint_y }, theme);
                 }
-                self.draw_suggestions(&mut frame, Point { x: px, y: py + DYN_BOX_H }, theme);
+                let hovered = cursor
+                    .position_in(bounds)
+                    .filter(|_| !state.drawing_drag)
+                    .and_then(|at| self.row_at(block, at));
+                self.draw_suggestions(
+                    &mut frame,
+                    Point {
+                        x: px,
+                        y: py + DYN_BOX_H,
+                    },
+                    block.width,
+                    hovered,
+                    theme,
+                );
             }
             return vec![frame.into_geometry()];
         }
@@ -6361,11 +6561,18 @@ mod dyn_guide_tests {
             inline_completion: None,
             suggestions: Vec::new(),
             highlighted: 0,
+            bottom_inset: 0.0,
         };
         let size = Size::new(160, 88);
         let bounds = iced::Rectangle::with_size(Size::new(160.0, 88.0));
         iced::advanced::Renderer::reset(&mut renderer, bounds);
-        for layer in input.draw(&(), &renderer, &Theme::Dark, bounds, mouse::Cursor::Unavailable) {
+        for layer in input.draw(
+            &Default::default(),
+            &renderer,
+            &Theme::Dark,
+            bounds,
+            mouse::Cursor::Unavailable,
+        ) {
             renderer.draw_geometry(layer);
         }
         let rgba = renderer.screenshot(size, 1.0, Color::WHITE);

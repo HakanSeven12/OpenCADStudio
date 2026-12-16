@@ -5,6 +5,7 @@ use iced::widget::{
 };
 use iced::{Element, Fill};
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,7 @@ pub enum Action {
     Current(Target, String),
     Mode(Target),
     Select(usize),
+    ListScrolled(ListView),
     Name(String),
     NewVisibility(NewVisibility),
     New,
@@ -53,6 +55,13 @@ pub struct State {
     pub error: Option<String>,
     /// A dialog cannot overwrite changes made by another entry point.
     pub epoch: u64,
+    /// Up and Down in the state list.
+    pub list_keys: ListKeys,
+}
+
+/// The id of the state list, to scroll it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("block-visibility-list")
 }
 
 impl State {
@@ -110,10 +119,16 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     container(
         column![
             row![
-                container(scrollable(states))
-                    .width(Fill)
-                    .height(Fill)
-                    .style(container::bordered_box),
+                container(
+                    scrollable(states)
+                        .id(list_id())
+                        .on_scroll(move |viewport| send(Action::ListScrolled(
+                            ListView::from_viewport(viewport)
+                        )))
+                )
+                .width(Fill)
+                .height(Fill)
+                .style(container::bordered_box),
                 column![
                     control(
                         "Set Current",

@@ -2434,6 +2434,8 @@ pub(crate) struct AttributeEditor {
     attr_editor_asking: bool,
     /// The field last typed in, checked when the cursor leaves it.
     attr_editor_editing: Option<crate::ui::window::attribute_editor::AttrField>,
+    /// Up and Down in the attribute list.
+    attr_editor_list_keys: crate::ui::list_keys::ListKeys,
 }
 
 
@@ -3578,6 +3580,7 @@ impl OpenCADStudio {
                 attr_editor_error: None,
                 attr_editor_asking: false,
                 attr_editor_editing: None,
+                attr_editor_list_keys: Default::default(),
             },
             linetype_manager: LinetypeManager::default(),
             shortcut_editor: ShortcutEditor::default(),

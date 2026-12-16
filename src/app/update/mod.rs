@@ -210,6 +210,7 @@ fn reorder_insertion_index(from: usize, to: usize, after: bool, len: usize) -> O
     (insertion != from).then_some(insertion)
 }
 
+mod block_list_keys;
 #[cfg(test)]
 mod block_ops_tests;
 #[cfg(test)]
@@ -1128,6 +1129,15 @@ impl OpenCADStudio {
             (super::ModalKind::LinetypeManager, ArrowKey::Down, false) => {
                 Some(self.linetype_list_step(true))
             }
+            (
+                super::ModalKind::AttMan
+                | super::ModalKind::AttributeEditor
+                | super::ModalKind::BlockCycleOrder
+                | super::ModalKind::BlockVisibility
+                | super::ModalKind::BlockEditPicker,
+                ArrowKey::Up | ArrowKey::Down,
+                false,
+            ) => Some(self.block_list_step(direction)),
             (super::ModalKind::PointStyle, direction, false) => {
                 Some(self.point_style_arrow(direction))
             }

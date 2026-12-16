@@ -566,6 +566,12 @@ fn header<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
     .into()
 }
 
+/// The id of the attribute list, to scroll it to the row an arrow key
+/// reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("attribute-editor-list")
+}
+
 /// Attribute tab: the list and the selected row's value. `list_height` is
 /// Fill once the window has its frame, so the list follows a resize (#4518).
 fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<'a, Message> {
@@ -626,7 +632,15 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>, list_height: Length) -> Element<
                 }),
         );
     }
-    let list = container(scrollable(list).height(list_height))
+    let list = scrollable(list)
+        .id(list_id())
+        .on_scroll(|viewport| {
+            Message::Attr(AttrMsg::EditorListScrolled(
+                crate::ui::list_keys::ListView::from_viewport(viewport),
+            ))
+        })
+        .height(list_height);
+    let list = container(list)
         .padding(4)
         .width(Fill)
         .height(list_height)
@@ -1025,6 +1039,7 @@ pub enum AttrMsg {
     EditorTab(AttrTab),
     /// Select the row the Text Options / Properties tabs act on.
     EditorSelect(usize),
+    EditorListScrolled(crate::ui::list_keys::ListView),
     /// Live edit of the attribute value at row `idx` (Attribute tab).
     EditorInput {
         idx: usize,
@@ -1070,4 +1085,21 @@ pub enum AttrMsg {
     EditorAnnotative(bool),
     /// A colour chosen in the colour window.
     EditorColorValue(document::types::Color),
+}
+
+impl AttrMsg {
+    /// Typing in one of the window's text fields. A caret move is not
+    /// typing: the value field also reports one when another row shows in it.
+    pub fn is_typing(&self) -> bool {
+        matches!(
+            self,
+            AttrMsg::EditorInput { .. }
+                | AttrMsg::EditorTemplate { .. }
+                | AttrMsg::EditorHeight(_)
+                | AttrMsg::EditorRotation(_)
+                | AttrMsg::EditorWidth(_)
+                | AttrMsg::EditorOblique(_)
+                | AttrMsg::EditorBoundary(_)
+        )
+    }
 }

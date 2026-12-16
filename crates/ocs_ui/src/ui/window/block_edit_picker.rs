@@ -13,6 +13,23 @@ pub struct State {
     pub preview: Vec<WireModel>,
     pub description: String,
     pub error: Option<String>,
+    /// Up and Down in the block list.
+    pub list_keys: crate::ui::list_keys::ListKeys,
+}
+
+impl State {
+    /// The row the list shows as selected: the block the name field names.
+    pub fn selected(&self) -> Option<usize> {
+        let name = self.name.trim();
+        self.existing_names
+            .iter()
+            .position(|listed| listed.eq_ignore_ascii_case(name))
+    }
+}
+
+/// The id of the block list, to scroll it to the row an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("block-edit-picker-list")
 }
 
 fn list_item_style(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
@@ -37,11 +54,13 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         .on_submit_maybe(can_apply.then_some(Message::BlockEdit(BlockEditMsg::PickerApply)))
         .style(crate::ui::style::form::field_style);
 
+    let selected = state.selected();
     let list_items: Vec<Element<'_, Message>> = state
         .existing_names
         .iter()
-        .map(|name| {
-            let is_sel = name.eq_ignore_ascii_case(state.name.trim());
+        .enumerate()
+        .map(|(index, name)| {
+            let is_sel = selected == Some(index);
             button(text(name.clone()).size(12))
                 .on_press(Message::BlockEdit(BlockEditMsg::PickerSelect(name.clone())))
                 .style(list_item_style(is_sel))
@@ -51,7 +70,15 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         })
         .collect();
 
-    let list_scrollable = container(scrollable(column(list_items).spacing(2)).height(Fill))
+    let list = scrollable(column(list_items).spacing(2))
+        .id(list_id())
+        .on_scroll(|viewport| {
+            Message::BlockEdit(BlockEditMsg::PickerListScrolled(
+                crate::ui::list_keys::ListView::from_viewport(viewport),
+            ))
+        })
+        .height(Fill);
+    let list_scrollable = container(list)
         .style(container::bordered_box)
         .padding(2)
         .height(Fill);

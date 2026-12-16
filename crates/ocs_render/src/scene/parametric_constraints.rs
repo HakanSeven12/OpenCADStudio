@@ -4,8 +4,8 @@
 //! drawing.
 
 pub use ocs_session::parametric_constraints::*;
-use ocs_session::named_parameters::DrivingValue;
 use document::types::{Handle, Vector3};
+use ocs_session::named_parameters::{DrivingValue, ParameterKinds, UnitTable};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -534,29 +534,74 @@ impl super::Scene {
         self.update_entity(*entity);
     }
 
-    /// True when an angular constraint drives with the parameter `name`.
-    pub fn parameter_is_angular(&self, name: &str) -> bool {
-        self.session.parametric_constraints
+    /// The drawing's parameters that a dimensional constraint or an object's
+    /// property reads directly, each with the kind of value it takes there.
+    pub fn driven_parameter_kinds(&self) -> Vec<(String, UnitTable)> {
+        let constraints = self
+            .session
+            .parametric_constraints
             .iter()
+            // A block with parameters of its own does not read the drawing's.
+            .filter(|set| set.local_parameters.is_empty())
             .flat_map(|set| set.constraints.iter())
-            .any(|constraint| {
-                matches!(constraint.kind, ConstraintKind::Angle | ConstraintKind::Angle3Point)
-                    && matches!(&constraint.driving_param, Some(DrivingValue::Named(used)) if used == name)
-            })
+            .filter_map(|constraint| {
+                let Some(DrivingValue::Named(name)) = &constraint.driving_param else {
+                    return None;
+                };
+                let kind = match constraint.kind {
+                    ConstraintKind::Angle | ConstraintKind::Angle3Point => UnitTable::Angle,
+                    ConstraintKind::Distance
+                    | ConstraintKind::DistanceX
+                    | ConstraintKind::DistanceY
+                    | ConstraintKind::DistanceDirected
+                    | ConstraintKind::Radius
+                    | ConstraintKind::Diameter => UnitTable::Length,
+                    _ => return None,
+                };
+                Some((name.clone(), kind))
+            });
+        // Every property that takes a parameter is a size (a text height).
+        let properties = crate::entities::property_link::drawing_links(&self.session.document)
+            .map(|(_, link)| (link.name.to_string(), UnitTable::Length));
+        constraints.chain(properties).collect()
     }
 
-    /// A parameter's value as -PARAMETERS prints it: an angle at angular
-    /// precision within one turn, anything else with four decimals.
+    /// Which of the drawing's parameters are lengths and which are angles.
+    pub fn parameter_kinds(&self) -> ParameterKinds {
+        self.session
+            .named_parameters
+            .kinds(self.driven_parameter_kinds())
+    }
+
+    /// A parameter's value as Properties and the Named Parameters dialog show
+    /// it: a length or an angle in the drawing's units, a value of no known
+    /// kind with four decimals. An angle value is in degrees.
+    pub fn parameter_value_display(&self, value: f64, kind: Option<UnitTable>) -> String {
+        use crate::entities::common::{format_angle, format_length, unit_context};
+        match kind {
+            Some(UnitTable::Length) => format_length(value),
+            Some(UnitTable::Angle) => {
+                let degrees = normalize_angle_display(value);
+                // Decimal degrees keep the precision the dimension shows.
+                if unit_context().aunits == 0 {
+                    let decimals = angle_decimals(&self.session.document, None);
+                    format!("{degrees:.decimals$}")
+                } else {
+                    format_angle(degrees.to_radians())
+                }
+            }
+            None => format!("{value:.4}"),
+        }
+    }
+
+    /// One parameter's value as -PARAMETERS prints it, with every decimal
+    /// place (`100.0000`), or `**` when its formula has no value.
     pub fn parameter_value_text(&self, name: &str) -> String {
         let Ok(value) = self.session.named_parameters.resolve(name) else {
             return "**".to_string();
         };
-        if self.parameter_is_angular(name) {
-            let decimals = angle_decimals(&self.session.document, None);
-            format!("{:.decimals$}", normalize_angle_display(value))
-        } else {
-            format!("{value:.4}")
-        }
+        let kind = self.parameter_kinds().get(name).copied();
+        crate::entities::common::with_all_places(|| self.parameter_value_display(value, kind))
     }
 
     /// True for a dynamic dimension of a dimensional constraint (not an

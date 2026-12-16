@@ -3015,6 +3015,7 @@ impl OpenCADStudio {
                                         self.prefs.show_constraint_values,
                                     ),
                                 }];
+                                let kinds = scene.parameter_kinds();
                                 props.extend(scene.named_parameters().iter().enumerate().map(
                                     |(index, parameter)| {
                                         Property {
@@ -3027,6 +3028,13 @@ impl OpenCADStudio {
                                                 resolved: scene
                                                     .named_parameters()
                                                     .resolve(&parameter.name)
+                                                    .map(|value| {
+                                                        let kind = kinds.get(&parameter.name);
+                                                        scene.parameter_value_display(
+                                                            value,
+                                                            kind.copied(),
+                                                        )
+                                                    })
                                                     .map_err(|error| error.to_string()),
                                             },
                                         }
@@ -6003,9 +6011,15 @@ fn dynamic_dimension_sections(
                 "dyn_constraint_value",
                 // An angle's value reads at the angular precision, as on the
                 // dimension and in -PARAMETERS.
-                PropValue::ReadOnly(match &constraint.driving_param {
-                    Some(DrivingValue::Named(name)) if set.local_parameters.is_empty() => {
-                        scene.parameter_value_text(name)
+                PropValue::ReadOnly(match (&constraint.driving_param, value) {
+                    (Some(DrivingValue::Named(name)), Some(value))
+                        if set.local_parameters.is_empty() =>
+                    {
+                        let kinds = scene.parameter_kinds();
+                        scene.parameter_value_display(value, kinds.get(name).copied())
+                    }
+                    (Some(DrivingValue::Named(_)), None) if set.local_parameters.is_empty() => {
+                        "**".to_string()
                     }
                     _ => value.map(|v| format!("{v:.4}")).unwrap_or_default(),
                 }),

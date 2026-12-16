@@ -147,14 +147,14 @@ pub enum PropValue {
     /// position in `ParameterTable::iter()` order — stable across edits to
     /// other rows, used to route `PropParamInput`/`PropParamCommit`/
     /// `PropParamDelete` back to the right parameter without re-keying on a
-    /// name that might itself be mid-edit. `resolved` is the live value or
-    /// error, recomputed fresh every render (same "cheap enough to rebuild"
+    /// name that might itself be mid-edit. `resolved` is the live value, as
+    /// shown, or the error, recomputed fresh every render (same "cheap enough to rebuild"
     /// approach the old modal's preview column already used).
     ParamRow {
         index: usize,
         name: String,
         formula: String,
-        resolved: Result<f64, String>,
+        resolved: Result<String, String>,
     },
     /// The trailing "+ Add parameter" row in the Parameters section.
     ParamAddRow,

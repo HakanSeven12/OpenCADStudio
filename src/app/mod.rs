@@ -173,6 +173,8 @@ pub mod plugin_host;
 /// the web runtime has no plugin host, so the store stays empty there and
 /// panels render exactly their legacy bodies.
 pub mod panel_surfaces;
+#[cfg(test)]
+mod parameter_units_tests;
 mod ifc_inspection;
 mod presspull_ops;
 pub(crate) mod properties;

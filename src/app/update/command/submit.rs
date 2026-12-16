@@ -179,6 +179,14 @@ impl OpenCADStudio {
                     self.start_mtp_modifier(i);
                     return self.focus_cmd_input();
                 }
+                // `END`, `MID`, `NON`, ... while a grip is hot: a one-shot
+                // object snap for its placement, as at a command's point
+                // prompt.
+                if let Some(kind) = crate::snap::parse_snap_override(raw) {
+                    self.command_line.input.clear();
+                    self.apply_snap_override(kind);
+                    return self.focus_cmd_input();
+                }
             }
             let point_override = self.grip_edit.grip_point_override.take();
 

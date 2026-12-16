@@ -48,7 +48,7 @@ Double-click a dimensional constraint to change its value. A value can be a numb
 
 ## The Parameters Manager
 
-<img src="images/icons/constrain/parameters.svg" width="20" alt=""> `PARAMETERS` lists every dimensional constraint and user parameter of the drawing with its expression and value. Edit the expressions here, add your own parameters, and rename them. An expression takes units (`width = 2m`), and the values of lengths and angles are shown in the drawing's units.
+<img src="images/icons/constrain/parameters.svg" width="20" alt=""> `PARAMETERS` lists every dimensional constraint and user parameter of the drawing with its expression and value. Edit the expressions here, add your own parameters, and rename them, then click **Save**; **Cancel** discards the edits. An expression takes units (`width = 2m`), and the values of lengths and angles are shown in the drawing's units.
 
 ## Removing constraints
 

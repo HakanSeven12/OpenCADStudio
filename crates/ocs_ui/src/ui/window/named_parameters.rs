@@ -1,7 +1,7 @@
 //! Named-parameter table editor using buffered `(name, formula)` rows.
 //! edited in a working buffer (`OpenCADStudio::named_parameter_editor_rows`)
-//! and committed to `Scene::named_parameters` only on Apply — matching the
-//! alias editor's "closing discards unapplied edits" convention, which
+//! and committed to `Scene::named_parameters` only on Apply or Save — matching
+//! the alias editor's "closing discards unapplied edits" convention, which
 //! suits a formula table even better: `ParameterTable::set` validates (and
 //! can reject) a formula immediately, so typing a not-yet-finished name or
 //! formula must not touch the live table on every keystroke.
@@ -18,6 +18,7 @@ use crate::scene::named_parameters::{ParameterKinds, ParameterTable, UnitTable};
 use crate::scene::Scene;
 use crate::t;
 use crate::ui::style::common::muted_style;
+use crate::ui::style::form::dialog_button;
 use document::EntityType;
 use document::types::Handle;
 use iced::widget::tooltip::Position as TipPos;
@@ -136,9 +137,8 @@ fn danger_style(theme: &Theme) -> iced::widget::text::Style {
 /// non-blank row — `ParameterTable::set` upserts by name, so two rows typed
 /// with the same name would otherwise silently collapse into "whichever one
 /// happens to `set` last wins," discarding the other's formula with no
-/// indication anything was lost. Both `preview` and the real Apply
-/// (`OpenCADStudio::apply_named_parameter_editor_rows`) check this first and
-/// refuse every row in a name collision rather than guessing which one the
+/// indication anything was lost. Every row in a name collision is an error
+/// ([`BufferedParameters::row_result`]) rather than a guess at which one the
 /// user meant.
 pub fn duplicate_name_rows(rows: &[ParamEditorRow]) -> std::collections::HashSet<usize> {
     let mut by_name: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
@@ -164,6 +164,47 @@ pub struct BufferedParameters {
     pub errors: Vec<Option<String>>,
     /// Renames of rows that were accepted; a rejected row renames nothing.
     pub renames: Vec<(String, String)>,
+}
+
+impl BufferedParameters {
+    /// What the dialog shows for `row`, the row `idx` of the buffer: its value
+    /// or its error. `None` for a blank row.
+    fn row_result(&self, idx: usize, row: &ParamEditorRow) -> Option<Result<f64, String>> {
+        if row.is_blank() {
+            return None;
+        }
+        let name = row.name.trim();
+        if self.duplicates.contains(&idx) {
+            return Some(Err(format!("duplicate name '{name}'")));
+        }
+        if let Some(error) = &self.errors[idx] {
+            return Some(Err(error.clone()));
+        }
+        Some(self.table.resolve(name).map_err(|e| e.to_string()))
+    }
+
+    /// The rows that stop Apply and Save, with the error each one shows.
+    pub fn blocking_errors<'a>(
+        &self,
+        rows: &'a [ParamEditorRow],
+        previous: &ParameterTable,
+    ) -> Vec<(&'a str, String)> {
+        rows.iter()
+            .enumerate()
+            .filter_map(|(idx, row)| {
+                let error = self.row_result(idx, row)?.err()?;
+                // A drawing can come with a parameter that has no value, for
+                // example one that reads a name nothing defines. It is not the
+                // fault of these edits, so it must not stop them.
+                let refused = self.duplicates.contains(&idx) || self.errors[idx].is_some();
+                let had_a_value = match row.original_name.as_deref() {
+                    Some(name) => previous.resolve(name).is_ok(),
+                    None => true,
+                };
+                (refused || had_a_value).then(|| (row.name.trim(), error))
+            })
+            .collect()
+    }
 }
 
 pub fn buffered_parameters(
@@ -219,7 +260,7 @@ fn build_table(
     let mut errors = vec![None; rows.len()];
     for (idx, row) in rows.iter().enumerate() {
         let name = row.name.trim();
-        if name.is_empty() || duplicates.contains(&idx) {
+        if row.is_blank() || duplicates.contains(&idx) {
             continue;
         }
         let formula = row.formula.trim();
@@ -250,6 +291,11 @@ fn build_table(
 }
 
 impl ParamEditorRow {
+    /// No name and no formula: a row that was added and not filled in.
+    fn is_blank(&self) -> bool {
+        self.name.trim().is_empty() && self.formula.trim().is_empty()
+    }
+
     pub fn rename(&self) -> Option<(&str, &str)> {
         let old = self.original_name.as_deref()?;
         let new = self.name.trim();
@@ -265,33 +311,16 @@ fn preview(
     previous: &ParameterTable,
     driven: Vec<(String, UnitTable)>,
 ) -> (Vec<Option<Result<f64, String>>>, ParameterKinds) {
-    let BufferedParameters {
-        table,
-        duplicates,
-        errors: set_errors,
-        renames,
-    } = buffered_parameters(rows, previous, &previous.kinds(driven.iter().cloned()));
+    let buffered = buffered_parameters(rows, previous, &previous.kinds(driven.iter().cloned()));
     // A renamed parameter keeps its readers.
-    let kinds = table.kinds(driven.into_iter().map(|(name, kind)| {
-        let new = renames.iter().find(|(old, _)| *old == name);
+    let kinds = buffered.table.kinds(driven.into_iter().map(|(name, kind)| {
+        let new = buffered.renames.iter().find(|(old, _)| *old == name);
         (new.map_or(name, |(_, new)| new.clone()), kind)
     }));
     let results = rows
         .iter()
         .enumerate()
-        .map(|(idx, row)| {
-            let name = row.name.trim();
-            if name.is_empty() {
-                return None;
-            }
-            if duplicates.contains(&idx) {
-                return Some(Err(format!("duplicate name '{name}'")));
-            }
-            if let Some(err) = &set_errors[idx] {
-                return Some(Err(err.clone()));
-            }
-            Some(table.resolve(name).map_err(|e| e.to_string()))
-        })
+        .map(|(idx, row)| buffered.row_result(idx, row))
         .collect();
     (results, kinds)
 }
@@ -301,7 +330,7 @@ fn preview(
 /// *live*, already-applied constraint set (`Scene::parameter_usage`) —
 /// unapplied edits to a row's name in the buffer don't retroactively
 /// relabel what's shown, same as the rest of this editor only takes effect
-/// on Apply.
+/// on Apply or Save.
 pub fn view_window<'a>(
     rows: &'a [ParamEditorRow],
     apply_error: Option<&'a str>,
@@ -405,10 +434,23 @@ pub fn view_window<'a>(
         .padding([4, 10])
         .style(button::secondary);
 
-    let apply = button(text(t!("Apply")).size(12))
-        .on_press(Message::NamedParameters(NamedParametersMsg::Apply))
-        .padding([4, 16])
-        .style(button::primary);
+    let footer = row![
+        add,
+        Space::new().width(sizing.width),
+        dialog_button(
+            t!("Apply"),
+            Message::NamedParameters(NamedParametersMsg::Apply),
+            false
+        ),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        dialog_button(
+            t!("Save"),
+            Message::NamedParameters(NamedParametersMsg::Save),
+            true
+        ),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
 
     container(
         column![
@@ -418,7 +460,7 @@ pub fn view_window<'a>(
             head,
             scrollable(container(list).padding(gutter)).height(sizing.height),
             Space::new().height(6),
-            row![add, Space::new().width(sizing.width), apply].align_y(iced::Center),
+            footer,
         ]
         .spacing(6)
         .width(sizing.width)
@@ -454,8 +496,10 @@ pub enum NamedParametersMsg {
     Remove(usize),
     /// Commit the edited rows to `Scene::named_parameters` (Apply button)
     /// and re-solve every constraint that reads a named parameter; stays
-    /// open.
+    /// open. Changes nothing when a row has an error.
     Apply,
+    /// Apply, then close the dialog. It stays open when a row has an error.
+    Save,
 }
 
 #[cfg(test)]
@@ -607,5 +651,71 @@ mod tests {
         let scene = Scene::new();
         let label = entity_label(&scene, document::types::Handle::new(999));
         assert!(label.starts_with("(erased "), "got {label}");
+    }
+
+    #[test]
+    fn every_error_row_stops_apply_but_not_one_that_had_no_value() {
+        let mut previous = ParameterTable::new();
+        previous.set("open", "missing").unwrap();
+        previous.set("width", "10").unwrap();
+        let existing = |original: &str, name: &str, formula: &str| ParamEditorRow {
+            original_name: Some(original.to_string()),
+            ..row(name, formula)
+        };
+        let stopped_by = |rows: &[ParamEditorRow]| -> Vec<String> {
+            buffered_parameters(rows, &previous, &ParameterKinds::default())
+                .blocking_errors(rows, &previous)
+                .into_iter()
+                .map(|(name, _)| name.to_string())
+                .collect()
+        };
+        let open = || existing("open", "open", "missing");
+        let width = || existing("width", "width", "10");
+        let none: [&str; 0] = [];
+        assert_eq!(stopped_by(&[open(), width(), row("", " ")]), none);
+        // A new row and a row that had a value, now without one.
+        assert_eq!(
+            stopped_by(&[open(), width(), row("new", "missing")]),
+            ["new"]
+        );
+        assert_eq!(
+            stopped_by(&[open(), existing("width", "width", "missing")]),
+            ["width"]
+        );
+        // Refused rows stop it also when the parameter had no value.
+        assert_eq!(
+            stopped_by(&[existing("open", "open", "1 +"), width()]),
+            ["open"]
+        );
+        assert_eq!(
+            stopped_by(&[existing("open", "width", "missing"), width()]),
+            ["width", "width"]
+        );
+        assert_eq!(stopped_by(&[open(), existing("width", "", "10")]), [""]);
+        // A duplicated name has no value, so a row that reads it has none.
+        let twice = [row("x", "1"), row("x", "2"), row("y", "x")];
+        assert_eq!(stopped_by(&twice), ["x", "x", "y"]);
+    }
+
+    #[test]
+    fn the_footer_sends_apply_cancel_and_save() {
+        use iced_test::Simulator;
+        let scene = Scene::new();
+        let rows = [row("width", "10")];
+        let sent = |label: std::borrow::Cow<'static, str>| {
+            let view = view_window(&rows, None, &scene, crate::ui::modal::ModalSizing::FILL);
+            let mut ui = Simulator::with_size(iced::Settings::default(), (820., 520.), view);
+            ui.click(label.as_ref()).expect("the button");
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        assert!(matches!(
+            sent(t!("Apply"))[..],
+            [Message::NamedParameters(NamedParametersMsg::Apply)]
+        ));
+        assert!(matches!(sent(t!("Cancel"))[..], [Message::CloseModal]));
+        assert!(matches!(
+            sent(t!("Save"))[..],
+            [Message::NamedParameters(NamedParametersMsg::Save)]
+        ));
     }
 }

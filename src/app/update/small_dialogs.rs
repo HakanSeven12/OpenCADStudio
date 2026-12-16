@@ -433,6 +433,12 @@ impl OpenCADStudio {
                 self.apply_named_parameter_editor_rows();
                 Task::none()
             }
+            NamedParametersMsg::Save => {
+                if self.apply_named_parameter_editor_rows() {
+                    self.close_active_modal();
+                }
+                Task::none()
+            }
         }
     }
 }

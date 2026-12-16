@@ -2099,6 +2099,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::Overkill => "OVERKILL",
         ModalKind::ArrayClassic => "ARRAYCLASSIC",
         ModalKind::ConformSurface => "CONFORMSURFACE",
+        ModalKind::CompositeSurface => "CREATECOMPOSITESURFACE",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",
         ModalKind::McExport => "MCEXPORT",

@@ -345,6 +345,8 @@ pub enum ModalKind {
     ArrayClassic,
     /// CONFORMSURFACE: the surface conformance report's settings.
     ConformSurface,
+    /// CREATECOMPOSITESURFACE: a composite surface's sources and method.
+    CompositeSurface,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.

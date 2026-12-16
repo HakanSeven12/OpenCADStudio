@@ -1363,6 +1363,9 @@ impl Scene {
             let refreshed = self.refresh_associative_surfaces(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("surfaces");
+            let refreshed = self.refresh_composite_surfaces(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            bump_mark("composite-surfaces");
             let refreshed = self.refresh_surface_intersections(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("surface-intersections");
@@ -1414,6 +1417,8 @@ impl Scene {
                     let followed = self.refresh_associative_sweeps(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_surfaces(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_composite_surfaces(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_surface_intersections(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);

@@ -10,6 +10,7 @@ mod vector;
 pub mod analysis;
 pub mod build;
 mod cells;
+pub mod composite;
 mod contour;
 pub mod cut;
 pub mod daylight;
@@ -21,6 +22,7 @@ pub mod stored;
 pub mod triangulate;
 pub mod volume;
 
+pub use composite::{extreme_surface, Extreme};
 pub use cut::{cut_triangles, SectionPoint, TriangleCut};
 pub use daylight::{batter_daylight, Batter, BatterOutcome, BatterSide, Daylight};
 pub use intersect::{intersect_triangles, SurfaceCrossing, SurfaceIntersection};

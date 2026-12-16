@@ -6,7 +6,7 @@ ribbon: Annotate tab › Dimensions panel
 
 ## Usage
 1. Run `DIMSTYLE`. The Dimension Style Manager opens.
-2. Pick a style in the list on the left. A preview and the style settings show on the right.
+2. Pick a style in the list on the left. A preview and the style settings show on the right. After a click in the list, the Up and Down arrow keys select the style above or below; they stop at the first and the last style.
 3. Change settings on the tabs: **Lines**, **Symbols and Arrows**, **Text**, **Fit**, **Primary Units**, **Alternate Units** and **Tolerances**.
 4. Click **Apply** to save the changes.
 

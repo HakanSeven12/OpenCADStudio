@@ -77,7 +77,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 
 | Key | Action |
 |---|---|
-| Tab, Shift+Tab | Next and previous text field, in the order of the layout. After the last field, Tab goes to the first. Fields that you cannot edit are passed over in the Dimension Style Manager. |
+| Tab, Shift+Tab | Next and previous text field, in the order of the layout. After the last field, Tab goes to the first. Fields that you cannot edit are passed over. |
 | Esc | Close the dialog |
 
 ## Mouse

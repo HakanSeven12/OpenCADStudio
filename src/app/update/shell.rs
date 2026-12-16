@@ -899,31 +899,37 @@ impl OpenCADStudio {
                 // Walk the widget tree for the focused text input's visible
                 // text. iced calls `text_input` then `focusable` back-to-back
                 // on the same widget, so remembering the last text seen pairs
-                // it with the focus check. (An empty field reports its
+                // it with the focus check. A disabled input has no
+                // `focusable` call, so the bounds say whether the call is
+                // the same widget's. (An empty field reports its
                 // placeholder — that's iced's "visible text" contract.)
                 use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
                 use iced::advanced::widget::{Id, Operation};
                 #[derive(Default)]
                 struct FocusedText {
-                    last_text: Option<String>,
+                    last_text: Option<(String, iced::Rectangle)>,
                     found: Option<String>,
                 }
                 impl Operation<Option<String>> for FocusedText {
                     fn text_input(
                         &mut self,
                         _id: Option<&Id>,
-                        _bounds: iced::Rectangle,
+                        bounds: iced::Rectangle,
                         state: &mut dyn TextInput,
                     ) {
-                        self.last_text = Some(state.text().to_owned());
+                        self.last_text = Some((state.text().to_owned(), bounds));
                     }
                     fn focusable(
                         &mut self,
                         _id: Option<&Id>,
-                        _bounds: iced::Rectangle,
+                        bounds: iced::Rectangle,
                         state: &mut dyn Focusable,
                     ) {
-                        let text = self.last_text.take();
+                        let text = self
+                            .last_text
+                            .take()
+                            .filter(|(_, at)| *at == bounds)
+                            .map(|(text, _)| text);
                         if state.is_focused() && self.found.is_none() {
                             self.found = text;
                         }

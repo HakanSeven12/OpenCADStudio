@@ -1,5 +1,5 @@
-//! The Dimension Style Manager's fields that cannot be edited are in a skip
-//! container, so Tab passes over them; the fields that can be edited are not.
+//! The Dimension Style Manager's fields that cannot be edited are no stop
+//! for Tab; the fields that can be edited are.
 
 use super::*;
 
@@ -15,15 +15,18 @@ fn edit() -> Edit {
     }
 }
 
-/// Whether `element` has a container that Tab passes over.
+/// Whether Tab passes over `element`: it has no field that can take the
+/// keyboard focus.
 fn skipped(element: Element<'_, Message>) -> bool {
     let mut ui = iced_test::simulator::Simulator::with_size(
         iced::Settings::default(),
         (300.0, 60.0),
         element,
     );
-    ui.find(iced::widget::Id::new(crate::ui::modal::TAB_SKIP_ID))
-        .is_ok()
+    ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        matches!(candidate, iced_test::selector::Candidate::Focusable { .. }).then_some(())
+    })
+    .is_err()
 }
 
 #[test]

@@ -1001,12 +1001,16 @@ impl Primitive {
             let clip_size = placement.size;
             inner.viewport = Some(placement);
             inner.ensure_depth_texture(device, clip_size);
-            let viewcube_side = (crate::scene::VIEWCUBE_RENDER_PX.ceil() * scale)
-                .ceil()
-                .max(1.0) as u32;
-            inner
-                .viewcube
-                .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
+            if vp.show_viewcube {
+                let viewcube_side = (crate::scene::VIEWCUBE_RENDER_PX.ceil() * scale)
+                    .ceil()
+                    .max(1.0) as u32;
+                inner
+                    .viewcube
+                    .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
+            } else {
+                inner.viewcube.release_targets();
+            }
             inner.upload_blit_uv(queue, placement.uv_offset, placement.uv_scale);
             // The halo stays behind other objects only where the frame is
             // cleared to a known plain colour.

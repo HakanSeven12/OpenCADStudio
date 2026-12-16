@@ -1,6 +1,8 @@
 //! Viewport overlay widgets.
 
 pub mod authoring;
+#[cfg(test)]
+mod cursor_list_tests;
 
 use std::cell::RefCell;
 

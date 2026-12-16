@@ -16,9 +16,11 @@ use crate::ui::messages::ScriptMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["SHADEMODE", "VSCURRENT"]));
 
 impl OpenCADStudio {
-    /// The drawing templates (.dwt) in the default template's folder.
+    /// The drawing templates (.dwt) in the template folder
+    /// ([`Self::template_dir`]): the default template's folder, else the
+    /// templates folder Options › Files lists (#5066).
     pub(in crate::app) fn template_folder_files(&self) -> Vec<std::path::PathBuf> {
-        let Some(dir) = std::path::Path::new(self.prefs.qnew_template.trim()).parent() else {
+        let Some(dir) = self.template_dir() else {
             return Vec::new();
         };
         let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
@@ -1582,6 +1584,12 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.start_page.start_templates = None;
+    // No template anywhere (a fresh profile): start a blank drawing, as
+    // QNEW does, instead of a picker over an empty folder (#5066).
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.template_folder_files().is_empty() {
+        return Some(Task::done(Message::Tab(TabMsg::New)));
+    }
     let template_dir = app.template_dir();
     Some(Task::perform(
         async move {

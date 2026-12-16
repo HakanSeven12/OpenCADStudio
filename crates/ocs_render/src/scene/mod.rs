@@ -5395,6 +5395,11 @@ impl Scene {
         // none, every viewport scale shares one cache instead of rebuilding
         // all definitions per scale (~120 ms each new MVIEW scale).
         let annotation_scale_handle = annotation_scale_handle.filter(|_| self.blocks_hold_annotative());
+        // Showing every annotative object or not (on in Model, off on a sheet
+        // by default) reaches a definition the same way: with none, Model and
+        // the sheets share one cache instead of rebuilding every definition
+        // on the first switch between them.
+        let all_visible = all_visible || !self.blocks_hold_annotative();
         let bg = self.current_bg();
         // Everything but the scale: caches of one family differ only in their
         // annotative members.
@@ -12289,6 +12294,67 @@ impl Scene {
         }
     }
 
+    /// Takes the parked memo as the live one, none being live, when it was
+    /// parked under background `bg` and the journal can bring it up to date.
+    /// Returns the guard parts it stands at.
+    fn adopt_parked_memo(&self, bg: u64) -> Option<(u64, u64, u64)> {
+        let t = &self.tessellation;
+        let parked = t.parked_resident_memo.borrow_mut().take()?;
+        if parked.parts.2 != bg || parked.drops != t.resident_memo_drops.get() {
+            *t.parked_resident_memo.borrow_mut() = Some(parked);
+            return None;
+        }
+        let changes = if parked.epoch == self.epochs.geometry_epoch {
+            Vec::new()
+        } else {
+            match self.replay_since(parked.epoch) {
+                Some(changes) => changes,
+                None => {
+                    *t.parked_resident_memo.borrow_mut() = Some(parked);
+                    return None;
+                }
+            }
+        };
+        Some(self.install_unparked_memo(*parked, &changes))
+    }
+
+    /// Makes `parked` the live memo, less the runs `changes` and the dirty
+    /// dependants reach. Returns the guard parts it stands at.
+    fn install_unparked_memo(
+        &self,
+        mut parked: ParkedMemo,
+        changes: &[(Handle, ChangeKind)],
+    ) -> (u64, u64, u64) {
+        let t = &self.tessellation;
+        for (handle, _) in changes {
+            parked.memo.remove(handle);
+        }
+        for handle in self.caches.dependency_dirty.borrow().iter() {
+            parked.memo.remove(handle);
+        }
+        // `InSet` runs are read back only from the content they were parked
+        // over: a set patched since may have moved them.
+        let current_gen = t
+            .resident_wire_sets
+            .try_borrow()
+            .ok()
+            .and_then(|sets| backing_gen(&sets, &parked.backing));
+        if parked.backing_gen.is_none() || current_gen != parked.backing_gen {
+            parked.backing = MemoBacking::default();
+        }
+        crate::perf_record!(
+            "[perf] memo-unpark runs={} changes={} backing={}",
+            parked.memo.len(),
+            changes.len(),
+            parked.backing.set.strong_count() > 0
+        );
+        *t.resident_tess_memo.borrow_mut() = parked.memo;
+        *t.resident_memo_backing.borrow_mut() = parked.backing;
+        t.resident_tess_atlas.set(parked.atlas);
+        t.resident_tess_complex_lt.set(parked.complex_lt);
+        parked.parts
+    }
+
     /// The background a resident build tessellates under moved: park the live
     /// memo, and take back the one parked under the new background when the
     /// journal can still bring it up to date. Returns the guard parts the live
@@ -12327,34 +12393,11 @@ impl Scene {
             epoch: self.epochs.geometry_epoch,
             drops,
         };
+        drop(sets);
         let parts = match unparked {
-            Some((mut parked, changes)) => {
-                for (handle, _) in &changes {
-                    parked.memo.remove(handle);
-                }
-                for handle in self.caches.dependency_dirty.borrow().iter() {
-                    parked.memo.remove(handle);
-                }
-                // `InSet` runs are read back only from the content they were
-                // parked over: a set patched since may have moved them.
-                if parked.backing_gen.is_none() || gen_of(&parked.backing) != parked.backing_gen {
-                    parked.backing = MemoBacking::default();
-                }
-                crate::perf_record!(
-                    "[perf] memo-unpark runs={} changes={} backing={}",
-                    parked.memo.len(),
-                    changes.len(),
-                    parked.backing.set.strong_count() > 0
-                );
-                *t.resident_tess_memo.borrow_mut() = parked.memo;
-                *t.resident_memo_backing.borrow_mut() = parked.backing;
-                t.resident_tess_atlas.set(parked.atlas);
-                t.resident_tess_complex_lt.set(parked.complex_lt);
-                parked.parts
-            }
+            Some((parked, changes)) => self.install_unparked_memo(*parked, &changes),
             None => current,
         };
-        drop(sets);
         *t.parked_resident_memo.borrow_mut() = Some(Box::new(live));
         parts
     }
@@ -14321,6 +14364,11 @@ impl Scene {
                 };
                 if let Some(current) = previous.filter(|previous| resident && previous.2 != parts.2) {
                     previous = Some(self.swap_resident_memo_for_bg(parts.2, current));
+                } else if resident && previous.is_none() && memo_cell.borrow().is_empty() {
+                    // Nothing live: an open that drew the sheets on a worker
+                    // parked the memo of the model they show. Model's first
+                    // build starts from it instead of every entity.
+                    previous = self.adopt_parked_memo(parts.2);
                 }
                 match previous {
                     Some(previous) if previous.0 == parts.0 => {

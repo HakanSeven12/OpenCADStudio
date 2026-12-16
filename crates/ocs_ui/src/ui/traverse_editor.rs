@@ -11,7 +11,9 @@ use crate::modules::civil::traverse::{self as trv, AngleFormat, Cell, Row, RowEr
 use crate::t;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::kit;
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
+use crate::ui::messages::ArrowKey;
 use crate::ui::style::{chrome, kit_metrics as km};
 
 /// What drawing the traverse draws.
@@ -109,6 +111,8 @@ pub enum TraverseMsg {
     Zoom(ZoomMode),
     Arcs(bool),
     Select(usize),
+    /// Up or Down after a click on a row, with no cell open.
+    Step(ArrowKey),
     /// Select a row and open one of its cells for editing, its text selected.
     Focus(usize, Cell),
     Edit(usize, Cell, String),
@@ -128,6 +132,8 @@ pub enum TraverseMsg {
     BalancePath(Option<std::path::PathBuf>),
     /// The rows scrolled sideways to this offset: the headings follow.
     GridScrolled(f32),
+    /// The rows scrolled: sideways to this offset, and up or down.
+    RowsScrolled(f32, ListView),
     /// Scroll the rows sideways to this offset, as dragging their bar does.
     ScrollGrid(f32),
 }
@@ -196,6 +202,8 @@ pub struct TraverseEditor {
     pub pending: Option<Pending>,
     /// The drawing tab what was drawn belongs to.
     pub tab: Option<u64>,
+    /// Up and Down in the rows.
+    pub list_keys: ListKeys,
 }
 
 impl Default for TraverseEditor {
@@ -221,6 +229,7 @@ impl Default for TraverseEditor {
             polylines: Vec::new(),
             pending: None,
             tab: None,
+            list_keys: ListKeys::default(),
         }
     }
 }
@@ -778,7 +787,14 @@ pub fn view(state: &TraverseEditor, width: f32, chrome_: Chrome) -> Element<'_, 
         scrollable(rows.width(Length::Fixed(wide)))
             .id(iced::widget::Id::new(ROWS_SCROLL))
             .direction(scrollable::Direction::Both { vertical: scrollable::Scrollbar::new(), horizontal: scrollable::Scrollbar::new() })
-            .on_scroll(|v| msg(TraverseMsg::GridScrolled(v.absolute_offset().x)))
+            .on_scroll(move |v| {
+                // The room over the sideways bar, where a row is in full view.
+                let view = ListView {
+                    height: v.bounds().height - bar,
+                    ..ListView::from_viewport(v)
+                };
+                msg(TraverseMsg::RowsScrolled(v.absolute_offset().x, view))
+            })
             // The sideways bar floats over the scroller's foot, below the rows.
             .height(Length::Fixed(room + bar))
     });

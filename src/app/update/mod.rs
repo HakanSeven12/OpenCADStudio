@@ -228,6 +228,7 @@ mod interface_settings;
 mod layout_list_keys;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
+mod panel_list_keys;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
 #[cfg(not(target_arch = "wasm32"))]
@@ -910,6 +911,7 @@ impl OpenCADStudio {
             }
             self.xref_ui.xref_manager.keys_active = false;
             self.palettes.files_palette.keys_active = false;
+            self.panel_lists_release_keys();
         }
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
@@ -930,7 +932,9 @@ impl OpenCADStudio {
                 self.outline_switch_key(),
             )
         });
+        let list_before = self.panel_list_with_keys();
         let mut task = self.update_message(msg);
+        self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
         // A selection or a refresh in the Xref Manager asked for a preview:
@@ -1433,6 +1437,9 @@ impl OpenCADStudio {
                 return task;
             }
             if let Some(task) = self.xref_manager_arrow(*direction) {
+                return task;
+            }
+            if let Some(task) = self.panel_lists_arrow(*direction) {
                 return task;
             }
         }
@@ -2154,6 +2161,8 @@ mod autosnap_magnet_tests;
 
 #[cfg(test)]
 mod dock_visibility_tests;
+#[cfg(test)]
+mod panel_list_keys_tests;
 
 #[cfg(test)]
 mod free_text_entry_tests;

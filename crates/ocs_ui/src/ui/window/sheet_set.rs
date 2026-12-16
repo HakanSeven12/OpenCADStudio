@@ -9,6 +9,7 @@ use crate::t;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::kit::menu::{self, Item};
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, field_style};
 use crate::ui::style::{chrome, kit_metrics as km, text as text_size};
@@ -68,6 +69,8 @@ pub struct SheetSetManager {
     pub collapsed: HashSet<String>,
     /// Highlighted component id.
     pub selected: Option<String>,
+    /// Up and Down in the Sheet List tree.
+    pub list_keys: ListKeys,
     /// SSFOUND: the `.dst` the last opened sheet drawing named, when found.
     pub found: String,
     /// The open dialog (shown in the `SheetSet` modal).
@@ -261,6 +264,8 @@ pub enum SheetSetMsg {
     Tab(SsmTab),
     Expand(String),
     Select(String),
+    /// The palette's list scrolled.
+    ListScrolled(ListView),
     /// Double-click: open the sheet's drawing at its layout.
     Activate(String),
     Menu(String, MenuAction),
@@ -783,16 +788,36 @@ fn mi(label: &str, m: Option<Message>) -> Mi {
     }
 }
 
+/// The id of the palette's list, to scroll it to the row an arrow key
+/// reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("sheet-set-list")
+}
+
+/// A row of the Sheet List tree: the component, its level, and whether it is
+/// open when it folds.
+pub struct SheetRow<'a> {
+    pub el: &'a SsElement,
+    pub depth: u16,
+    pub fold: Option<bool>,
+}
+
 fn tree_row<'a>(
     state: &SheetSetManager,
-    el: &SsElement,
-    depth: u16,
-    icon: &'static [u8],
-    label: String,
-    fold: Option<bool>,
+    db: &SheetSetDatabase,
+    row: SheetRow,
 ) -> Element<'a, Message> {
+    let SheetRow { el, depth, fold } = row;
     let id = el.id().to_string();
     let kind = ComponentKind::of(el).unwrap_or(ComponentKind::Sheet);
+    let (icon, label) = match kind {
+        ComponentKind::SheetSet => (SET_ICON, db.name().to_string()),
+        ComponentKind::Subset => (
+            crate::ui::icons::FOLDER_OPEN,
+            el.prop("Name").unwrap_or("").to_string(),
+        ),
+        ComponentKind::Sheet => (crate::ui::icons::DOC, ss::number_and_title(el)),
+    };
     let selected = state.selected.as_deref() == Some(id.as_str());
     let status = state.status.get(&id).copied();
     let mut item = kit::tree_row(label)
@@ -821,40 +846,54 @@ fn tree_row<'a>(
     iced_aw::ContextMenu::new(area, move || row_menu(id.clone(), kind, empty)).into()
 }
 
-fn push_tree<'a>(
-    state: &SheetSetManager,
-    el: &SsElement,
+/// Adds the rows under `el`, without what is folded away.
+fn push_rows<'a>(
+    collapsed: &HashSet<String>,
+    el: &'a SsElement,
     depth: u16,
-    out: &mut Vec<Element<'a, Message>>,
+    out: &mut Vec<SheetRow<'a>>,
 ) {
-    for c in &el.children {
-        match ComponentKind::of(c) {
+    for el in &el.children {
+        match ComponentKind::of(el) {
             Some(ComponentKind::Subset) => {
-                let open = !state.collapsed.contains(c.id());
-                out.push(tree_row(
-                    state,
-                    c,
+                let open = !collapsed.contains(el.id());
+                out.push(SheetRow {
+                    el,
                     depth,
-                    crate::ui::icons::FOLDER_OPEN,
-                    c.prop("Name").unwrap_or("").to_string(),
-                    Some(open),
-                ));
+                    fold: Some(open),
+                });
                 if open {
-                    push_tree(state, c, depth + 1, out);
+                    push_rows(collapsed, el, depth + 1, out);
                 }
             }
-            Some(ComponentKind::Sheet) => {
-                out.push(tree_row(
-                    state,
-                    c,
-                    depth,
-                    crate::ui::icons::DOC,
-                    ss::number_and_title(c),
-                    None,
-                ));
-            }
+            Some(ComponentKind::Sheet) => out.push(SheetRow {
+                el,
+                depth,
+                fold: None,
+            }),
             _ => {}
         }
+    }
+}
+
+impl SheetSetManager {
+    /// The rows of the Sheet List tree, in the order shown: the set, then
+    /// its subsets and sheets.
+    pub fn sheet_rows(&self) -> Vec<SheetRow<'_>> {
+        let Some(db) = self.db() else {
+            return Vec::new();
+        };
+        let set = db.sheet_set();
+        let open = !self.collapsed.contains(set.id());
+        let mut rows = vec![SheetRow {
+            el: set,
+            depth: 0,
+            fold: Some(open),
+        }];
+        if open {
+            push_rows(&self.collapsed, set, 1, &mut rows);
+        }
+        rows
     }
 }
 
@@ -1149,19 +1188,11 @@ pub fn view<'a>(
                 )],
             ),
             (Some(db), SsmTab::SheetList) => {
-                let set = db.sheet_set();
-                let open = !state.collapsed.contains(set.id());
-                let mut rows = vec![tree_row(
-                    state,
-                    set,
-                    0,
-                    SET_ICON,
-                    db.name().to_string(),
-                    Some(open),
-                )];
-                if open {
-                    push_tree(state, set, 1, &mut rows);
-                }
+                let rows = state
+                    .sheet_rows()
+                    .into_iter()
+                    .map(|row| tree_row(state, db, row))
+                    .collect();
                 (heading("Sheets", vec![refresh()]), rows)
             }
             (Some(db), SsmTab::SheetViews) => {
@@ -1214,7 +1245,11 @@ pub fn view<'a>(
         column![
             kit::band(combo),
             tabs,
-            kit::scroll_area(column![header, iced::widget::Column::with_children(rows)]),
+            kit::scroll_area_with_id(
+                column![header, iced::widget::Column::with_children(rows)],
+                list_id(),
+                |viewport| msg(SheetSetMsg::ListScrolled(ListView::from_viewport(viewport))),
+            ),
             hint,
         ],
         width,

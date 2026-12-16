@@ -1,6 +1,7 @@
 //! DESIGN CENTER: browse the named content of an open or saved drawing
 //! and add the picked items to the current drawing.
 
+use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use crate::ui::style::form::hdivider;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
@@ -21,6 +22,10 @@ pub const KINDS: &[&str] = &[
 pub enum DesignCenterMsg {
     Source(usize),
     Kind(usize),
+    /// The list of drawings scrolled.
+    SourceListScrolled(ListView),
+    /// The list of kinds scrolled.
+    KindListScrolled(ListView),
     Toggle(String),
     SelectAll,
     Browse,
@@ -44,6 +49,29 @@ pub struct State {
     pub items: Vec<String>,
     pub picked: std::collections::BTreeSet<String>,
     pub pending_load: u64,
+    /// Up and Down in the list of drawings. The keys belong to the list
+    /// clicked last, so one of the two at most is active. The items have no
+    /// keys: a click there picks or unpicks, and selects no single row.
+    pub source_keys: ListKeys,
+    /// Up and Down in the list of kinds.
+    pub kind_keys: ListKeys,
+}
+
+impl State {
+    /// Neither list has the arrow keys.
+    pub fn release_keys(&mut self) {
+        self.source_keys.active = false;
+        self.kind_keys.active = false;
+    }
+}
+
+/// The ids of the lists the arrow keys scroll to the row they reach.
+pub fn source_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("design-center-drawings")
+}
+
+pub fn kind_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("design-center-kinds")
 }
 
 fn kind_label(kind: &str) -> String {
@@ -68,8 +96,25 @@ fn list_item_style(selected: bool) -> impl Fn(&Theme, button::Status) -> button:
     }
 }
 
-fn list<'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    container(scrollable(column(rows).spacing(2)).height(Fill))
+fn rows_area<'a>(
+    rows: Vec<Element<'a, Message>>,
+) -> iced::widget::scrollable::Scrollable<'a, Message> {
+    scrollable(column(rows).spacing(2)).height(Fill)
+}
+
+/// [`rows_area`] for a list with arrow keys.
+fn keyed_rows<'a>(
+    rows: Vec<Element<'a, Message>>,
+    id: iced::widget::Id,
+    scrolled: fn(ListView) -> DesignCenterMsg,
+) -> iced::widget::scrollable::Scrollable<'a, Message> {
+    rows_area(rows).id(id).on_scroll(move |viewport| {
+        Message::DesignCenter(scrolled(ListView::from_viewport(viewport)))
+    })
+}
+
+fn list<'a>(rows: iced::widget::scrollable::Scrollable<'a, Message>) -> Element<'a, Message> {
+    container(rows)
         .style(container::bordered_box)
         .padding(2)
         .height(Fill)
@@ -128,9 +173,21 @@ pub fn view(state: &State, width: f32, chrome: crate::ui::dock::Chrome) -> Eleme
             .height(Length::FillPortion(portion))
     };
     let lists = column![
-        section(crate::tr!("design-center", "drawings"), sources, 2),
-        section(crate::tr!("rename-dialog", "named-objects"), kinds, 2),
-        section(crate::tr!("rename-dialog", "items"), items, 3),
+        section(
+            crate::tr!("design-center", "drawings"),
+            keyed_rows(
+                sources,
+                source_list_id(),
+                DesignCenterMsg::SourceListScrolled
+            ),
+            2,
+        ),
+        section(
+            crate::tr!("rename-dialog", "named-objects"),
+            keyed_rows(kinds, kind_list_id(), DesignCenterMsg::KindListScrolled),
+            2,
+        ),
+        section(crate::tr!("rename-dialog", "items"), rows_area(items), 3),
     ]
     .spacing(8)
     .height(Fill);

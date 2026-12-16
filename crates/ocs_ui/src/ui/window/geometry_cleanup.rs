@@ -383,6 +383,8 @@ pub struct GeometryCleanupPalette {
     /// The list's scroll offset and the height of its viewport, as it last
     /// reported them: only the lines in view are built.
     pub scroll: (f32, f32),
+    /// A click on an error gave the list Up and Down.
+    pub keys_active: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -572,6 +574,32 @@ pub fn shown_lines(lines: &[Line], offset: f32, height: f32) -> Shown {
     }
 }
 
+/// The id of the list, to scroll it to the error an arrow key reaches.
+pub fn list_id() -> iced::widget::Id {
+    iced::widget::Id::new("geometry-cleanup-list")
+}
+
+/// The offset that brings `line` fully into view in a viewport `height`
+/// tall, scrolled `offset` down, moving as little as possible. `None` when
+/// it is in view, or before the list has reported its height.
+pub fn offset_to_show(lines: &[Line], line: Line, offset: f32, height: f32) -> Option<f32> {
+    if height <= 0.0 {
+        return None;
+    }
+    let at = lines.iter().position(|l| *l == line)?;
+    let tall = |lines: &[Line]| lines.iter().map(|line| line.height()).sum::<f32>();
+    let offset = offset.clamp(0.0, (tall(lines) - height).max(0.0));
+    let top = tall(&lines[..at]);
+    let bottom = top + line.height();
+    if top < offset {
+        Some(top)
+    } else if bottom > offset + height {
+        Some(bottom - height)
+    } else {
+        None
+    }
+}
+
 fn msg(m: GeometryCleanupMsg) -> Message {
     Message::GeometryCleanup(m)
 }
@@ -648,7 +676,7 @@ pub fn view<'a>(
         );
     };
 
-    let list = kit::scroll_area_reporting(list_view(palette, scan), |viewport| {
+    let list = kit::scroll_area_with_id(list_view(palette, scan), list_id(), |viewport| {
         msg(GeometryCleanupMsg::Scrolled {
             offset: viewport.absolute_offset().y,
             height: viewport.bounds().height,

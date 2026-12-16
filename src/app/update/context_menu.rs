@@ -92,6 +92,21 @@ impl OpenCADStudio {
                         .dynamic_definition_for_insert(*handle)
                         .is_some()
                 }),
+            single_xref: tab.scene.session.selection_set.selected.len() == 1
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
+                    match tab.scene.session.document.get_entity(*handle) {
+                        Some(document::EntityType::Insert(insert)) => tab
+                            .scene
+                            .session
+                            .document
+                            .block_records
+                            .get(&insert.block_name)
+                            .is_some_and(|record| {
+                                record.flags.is_xref || record.flags.is_xref_overlay
+                            }),
+                        _ => false,
+                    }
+                }),
             single_ole: tab.scene.session.selection_set.selected.len() == 1
                 && tab.scene.session.selection_set.selected.iter().all(|handle| {
                     matches!(

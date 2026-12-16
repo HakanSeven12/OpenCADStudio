@@ -467,6 +467,9 @@ pub enum MenuContext {
         /// Exactly one block reference is selected: its block rows are
         /// offered; `Some(true)` when it is a dynamic block (Reset Block).
         single_block: Option<bool>,
+        /// That block reference is an external reference: its xref rows
+        /// are offered instead of the block ones.
+        single_xref: bool,
         /// Exactly one OLE object carrying an extractable document or table is selected.
         single_ole: bool,
         selected_constraint: Option<ConstraintId>,
@@ -497,6 +500,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             single_hatch,
             single_mleader,
             single_block,
+            single_xref,
             single_ole,
             selected_constraint,
             isolation_active,
@@ -511,6 +515,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             *single_hatch,
             *single_mleader,
             *single_block,
+            *single_xref,
             *single_ole,
             *selected_constraint,
             *isolation_active,
@@ -729,6 +734,7 @@ fn idle_rows(
     single_hatch: bool,
     single_mleader: bool,
     single_block: Option<bool>,
+    single_xref: bool,
     single_ole: bool,
     selected_constraint: Option<ConstraintId>,
     isolation_active: bool,
@@ -833,7 +839,13 @@ fn idle_rows(
                 "AIMLEADEREDITREMOVE",
             )));
         }
-        if let Some(dynamic) = single_block {
+        if single_block.is_some() && single_xref {
+            rows.push(MenuRow::Item(cmd(
+                t!("Edit Xref In-place").into_owned(),
+                "REFEDIT",
+            )));
+            rows.push(MenuRow::Item(cmd(t!("Open Xref").into_owned(), "XOPEN")));
+        } else if let Some(dynamic) = single_block {
             rows.push(MenuRow::Item(cmd(
                 t!("Block Editor").into_owned(),
                 "BEDIT",
@@ -1225,6 +1237,7 @@ mod tests {
             single_hatch: false,
             single_mleader: false,
             single_block: None,
+            single_xref: false,
             single_ole: false,
             selected_constraint: None,
             isolation_active: false,
@@ -1657,6 +1670,7 @@ mod customization_tests {
             single_hatch: false,
             single_mleader: false,
             single_block: None,
+            single_xref: false,
             single_ole: false,
             selected_constraint: None,
             isolation_active: false,

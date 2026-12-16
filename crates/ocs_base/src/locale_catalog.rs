@@ -6146,6 +6146,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Donut" => Some(("common", "menu-donut")),
         "Drawing Limits" => Some(("common", "menu-drawing-limits")),
         "Edit Block In-place" => Some(("common", "menu-edit-block-in-place")),
+        "Edit Xref In-place" => Some(("common", "menu-edit-xref-in-place")),
+        "Open Xref" => Some(("common", "menu-open-xref")),
         "Edit Hatch" => Some(("common", "menu-edit-hatch")),
         "Edit Polyline" => Some(("common", "menu-edit-polyline")),
         "Edit Spline" => Some(("common", "menu-edit-spline")),

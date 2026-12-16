@@ -1599,7 +1599,10 @@ fn native_ifc_source_binding_materializes_the_picture_and_is_isolated_per_tab() 
     );
     assert_eq!(infos[0].status, crate::io::xref::XrefStatus::Loaded);
     assert_eq!(picture(doc, *block), first);
-    let packet = storage::read_snapshot(doc, *block).unwrap();
+    let packet = continuity::wire::encode_packet(
+        &storage::read_snapshot(doc, *block).unwrap().unwrap(),
+    )
+    .unwrap();
     session
         .bind_external_source_bytes(*block, name, name.into(), Arc::new(b"invalid IFC".to_vec()))
         .unwrap();
@@ -1615,7 +1618,11 @@ fn native_ifc_source_binding_materializes_the_picture_and_is_isolated_per_tab() 
         first,
         "failed source leaves the accepted picture intact"
     );
-    assert_eq!(storage::read_snapshot(doc, *block).unwrap(), packet);
+    assert_eq!(
+        continuity::wire::encode_packet(&storage::read_snapshot(doc, *block).unwrap().unwrap())
+            .unwrap(),
+        packet
+    );
     assert!(
         crate::io::xref::registered_bytes(name).is_none(),
         "native binding must not populate the process-global filename registry"

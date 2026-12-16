@@ -717,6 +717,9 @@ impl OpenCADStudio {
             }
             AttrMsg::EditorSelect(idx) => {
                 if idx < self.attribute_editor.attr_editor_rows.len() {
+                    if idx != self.attribute_editor.attr_editor_selected {
+                        self.attribute_editor.attr_editor_caret = None;
+                    }
                     self.attribute_editor.attr_editor_selected = idx;
                 }
                 Task::none()
@@ -724,12 +727,31 @@ impl OpenCADStudio {
             AttrMsg::EditorInput { idx, value } => {
                 if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(idx) {
                     r.value = value;
-                    // Retyping a picked field drops it.
+                    // Retyping the whole value drops its fields.
                     if r.field.take().is_some() {
-                        r.field_changed = false;
+                        r.field_changed = true;
                     }
                 }
                 self.attr_editor_preview();
+                Task::none()
+            }
+            AttrMsg::EditorTemplate { idx, template } => {
+                if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(idx) {
+                    if let Some(fields) = r.field.as_mut() {
+                        fields.template = template;
+                        r.value = fields.render(|f| f.value.clone());
+                        r.field_changed = true;
+                        // The last field taken out leaves plain text.
+                        if fields.is_empty() {
+                            r.field = None;
+                        }
+                    }
+                }
+                self.attr_editor_preview();
+                Task::none()
+            }
+            AttrMsg::EditorCaret(at) => {
+                self.attribute_editor.attr_editor_caret = Some(at);
                 Task::none()
             }
             AttrMsg::EditorTextStyle(s) => {

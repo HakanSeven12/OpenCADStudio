@@ -2423,6 +2423,9 @@ pub(crate) struct AttributeEditor {
     attr_editor_tab: crate::ui::window::attribute_editor::AttrTab,
     /// Highlighted attribute row driving the Text Options / Properties tabs.
     attr_editor_selected: usize,
+    /// Where the next field goes in the selected value's template; its end
+    /// when unknown.
+    attr_editor_caret: Option<usize>,
     /// The editing session: what was last applied, for Cancel and Apply.
     attr_editor_session: Option<attr_editor::AttrEditorSession>,
     /// A refused value, shown in the window.
@@ -3570,6 +3573,7 @@ impl OpenCADStudio {
                 attr_editor_rows: Vec::new(),
                 attr_editor_tab: crate::ui::window::attribute_editor::AttrTab::Attribute,
                 attr_editor_selected: 0,
+                attr_editor_caret: None,
                 attr_editor_session: None,
                 attr_editor_error: None,
                 attr_editor_asking: false,

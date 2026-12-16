@@ -54,13 +54,13 @@ pub fn operand_spans(formula: &str) -> Vec<Range<usize>> {
 /// operands show, in order.
 pub fn formula_input<'a, Message>(
     value: &'a str,
-    labels: &'a [String],
+    labels: impl Into<std::borrow::Cow<'a, [String]>>,
     placeholder: &'a str,
     on_change: impl Fn(String) -> Message + 'a,
 ) -> FormulaInput<'a, Message> {
     FormulaInput {
         value,
-        labels,
+        labels: labels.into(),
         placeholder,
         size: 12.0,
         on_change: Box::new(on_change),
@@ -71,7 +71,7 @@ pub fn formula_input<'a, Message>(
 
 pub struct FormulaInput<'a, Message> {
     value: &'a str,
-    labels: &'a [String],
+    labels: std::borrow::Cow<'a, [String]>,
     placeholder: &'a str,
     size: f32,
     on_change: Box<dyn Fn(String) -> Message + 'a>,

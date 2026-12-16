@@ -90,6 +90,8 @@ pub struct PointGroupWindow {
     pub modify_query: bool,
     pub rows: Vec<Row>,
     pub row: Option<usize>,
+    /// Up and Down in the Query Builder's rows.
+    pub row_keys: crate::ui::list_keys::ListKeys,
     /// Overrides: raw description, elevation (each with its value), point
     /// style, point label style.
     pub override_raw: (bool, String),
@@ -172,6 +174,8 @@ pub enum PointGroupMsg {
     InsertRow,
     DeleteRow,
     SelectRow(usize),
+    /// The Query Builder's rows scrolled.
+    RowsScrolled(crate::ui::list_keys::ListView),
     RowJoint(usize, Joint),
     RowOpen(usize, u8),
     RowAttr(usize, Attr),
@@ -185,6 +189,8 @@ pub enum PointGroupMsg {
     ListSort(ListCol),
     ListSwitch(ListSwitch),
     ListPick(u32),
+    /// The Point List scrolled.
+    ListScrolled(crate::ui::list_keys::ListView),
     /// Select the point (or, with none, the listed points) in the drawing.
     ListShow(Option<u32>),
     DismissError,
@@ -195,6 +201,28 @@ pub enum PointGroupMsg {
 
 fn msg(m: PointGroupMsg) -> Message {
     Message::PointGroup(m)
+}
+
+/// The id of the Query Builder's rows, to scroll them to the row an arrow
+/// key reaches.
+pub fn rows_id() -> iced::widget::Id {
+    iced::widget::Id::new("point-group-query-rows")
+}
+
+/// The id of the Point List, to scroll it to the point an arrow key reaches.
+pub fn point_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("point-group-points")
+}
+
+/// A list that tells where it is scrolled.
+fn list_scroll<'a>(
+    list: iced::widget::Column<'a, Message>,
+    id: iced::widget::Id,
+    on: fn(crate::ui::list_keys::ListView) -> PointGroupMsg,
+) -> iced::widget::Scrollable<'a, Message> {
+    scrollable(list)
+        .id(id)
+        .on_scroll(move |viewport| msg(on(crate::ui::list_keys::ListView::from_viewport(viewport))))
 }
 
 fn small(s: impl Into<String>) -> iced::widget::Text<'static> {
@@ -347,7 +375,7 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     }
     let body: Element<'a, Message> = if state.modify_query {
         column![
-            scrollable(list).height(Length::Fixed(200.0)),
+            list_scroll(list, rows_id(), PointGroupMsg::RowsScrolled).height(Length::Fixed(200.0)),
             row![
                 button(small(t!("Insert Row"))).on_press_maybe(on.then(|| msg(PointGroupMsg::InsertRow))).style(button_style(false)).padding([4, 10]),
                 button(small(t!("Delete Row")))
@@ -557,6 +585,8 @@ pub struct PointListView {
     /// The column switches are open under the toolbar.
     pub columns_open: bool,
     pub picked: Option<u32>,
+    /// Up and Down in the list.
+    pub list_keys: crate::ui::list_keys::ListKeys,
 }
 
 impl Default for PointListView {
@@ -572,6 +602,7 @@ impl Default for PointListView {
             styles: false,
             columns_open: false,
             picked: None,
+            list_keys: Default::default(),
         }
     }
 }
@@ -706,8 +737,14 @@ fn point_list<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     // Columns past the window's width scroll sideways; the header moves
     // with them.
     let total: f32 = cols.iter().map(|c| c.width()).sum::<f32>() + 16.0;
-    let wide = scrollable(column![header, scrollable(list).height(Fill)].width(Length::Fixed(total)).height(Fill))
-        .direction(iced::widget::scrollable::Direction::Horizontal(iced::widget::scrollable::Scrollbar::default()))
+    let list = list_scroll(list, point_list_id(), PointGroupMsg::ListScrolled).height(Fill);
+    let content = column![header, list]
+        .width(Length::Fixed(total))
+        .height(Fill);
+    let wide = scrollable(content)
+        .direction(iced::widget::scrollable::Direction::Horizontal(
+            iced::widget::scrollable::Scrollbar::default(),
+        ))
         .height(Fill);
     let table = container(wide).height(Fill).width(Fill).style(well_style);
     let note = small(t!("Click a title to sort; double-click a row to select its point in the drawing.")).style(muted_style);

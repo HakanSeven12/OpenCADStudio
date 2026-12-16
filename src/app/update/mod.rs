@@ -1170,6 +1170,16 @@ impl OpenCADStudio {
             (super::ModalKind::Plotstyle, ArrowKey::Up | ArrowKey::Down, false) => {
                 Some(self.plotstyle_list_step(direction))
             }
+            (
+                kind @ (super::ModalKind::FindReplace
+                | super::ModalKind::PluginManager
+                | super::ModalKind::PointGroup
+                | super::ModalKind::RibbonCustomize
+                | super::ModalKind::Spell
+                | super::ModalKind::SurfaceList),
+                ArrowKey::Up | ArrowKey::Down,
+                false,
+            ) => Some(self.tool_list_step(kind, direction)),
             (super::ModalKind::AnnoObjectScale, ArrowKey::Up | ArrowKey::Down, shift) => {
                 Some(self.anno_object_arrow(direction, shift))
             }
@@ -1780,6 +1790,7 @@ mod prop;
 mod shell;
 mod small_dialogs;
 mod styles;
+mod tool_list_keys;
 
 impl OpenCADStudio {
     /// Tell plugins the active tab's command when it changed since they
@@ -2255,6 +2266,8 @@ mod style_list_keys_tests;
 
 #[cfg(test)]
 mod shortcut_suggestion_tests;
+#[cfg(test)]
+mod tool_list_keys_tests;
 
 #[cfg(test)]
 mod typed_numbers_tests;

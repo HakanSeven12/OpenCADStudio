@@ -315,6 +315,7 @@ impl OpenCADStudio {
                 picked: picked.and_then(|h| clouds.iter().position(|c| c.0 == h)).unwrap_or(0),
                 names: clouds.iter().map(|c| c.1.clone()).collect(),
                 clouds: Some(clouds.iter().map(|c| c.0).collect()),
+                list_keys: Default::default(),
             });
             self.active_modal = Some(ModalKind::SurfaceList);
             return;

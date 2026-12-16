@@ -1645,6 +1645,16 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_shortcut(&mut self, msg: ShortcutMsg) -> Task<Message> {
+        // Typing on the Keyboard shortcuts page takes Up and Down back from
+        // its list.
+        if matches!(
+            msg,
+            ShortcutMsg::EditorInput { .. } | ShortcutMsg::EditorFilter(_)
+        ) {
+            if let Some(window) = self.menus.ribbon_customize.as_mut() {
+                window.keys_off();
+            }
+        }
         let task = self.update_shortcut_effect(msg);
         self.autosave_cui_keys();
         task

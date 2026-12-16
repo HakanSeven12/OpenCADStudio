@@ -9,7 +9,7 @@ use iced::widget::{column, container, row, text, text_editor, Space};
 use iced::{Alignment, Element, Font, Length};
 
 use super::cui_look as t;
-use super::ribbon_customize::{side_list, Msg as WindowMsg};
+use super::ribbon_customize::{side_list, List, Msg as WindowMsg};
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
@@ -94,6 +94,13 @@ fn error_line<'a>(error: Option<String>) -> Element<'a, Message> {
     .into()
 }
 
+/// The commands the search `filter` shows, in the order of the list.
+pub fn shown(commands: &[UserCommand], filter: &str) -> Vec<usize> {
+    (0..commands.len())
+        .filter(|&index| matches(&commands[index], filter))
+        .collect()
+}
+
 /// Whether `command` shows for the search `filter`: by name or label.
 fn matches(command: &UserCommand, filter: &str) -> bool {
     let filter = filter.trim().to_lowercase();
@@ -116,10 +123,9 @@ pub(super) fn list<'a>(
 ) -> Element<'a, Message> {
     let count = commands.len();
     let picked = state.selected.filter(|index| *index < count);
-    let list = commands
-        .iter()
-        .enumerate()
-        .filter(|(_, command)| matches(command, &state.filter))
+    let list = shown(commands, &state.filter)
+        .into_iter()
+        .map(|index| (index, &commands[index]))
         .fold(column![].spacing(2), |col, (index, command)| {
             let name = match taken.get(index) {
                 Some(Some(_)) => format!("⚠ {}", command.name),
@@ -142,7 +148,7 @@ pub(super) fn list<'a>(
             &state.filter,
             |typed| msg(Msg::Filter(typed)),
         )),
-        list.into(),
+        (list.into(), List::MyCommands),
         vec![
             t::tool_button(
                 t::art::COPY,

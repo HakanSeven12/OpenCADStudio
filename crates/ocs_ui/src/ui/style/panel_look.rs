@@ -308,10 +308,12 @@ pub fn list_well<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M
     )
 }
 
-/// [`list_well`] whose scrolling can be driven from outside.
+/// [`list_well`] whose scrolling can be driven from outside; it tells
+/// `on_scroll` where it is scrolled.
 pub fn list_well_id<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     id: &'static str,
+    on_scroll: impl Fn(iced::widget::scrollable::Viewport) -> M + 'a,
 ) -> Element<'a, M> {
     well(
         iced::widget::scrollable(container(content).padding(iced::Padding {
@@ -319,6 +321,7 @@ pub fn list_well_id<'a, M: 'a>(
             ..Default::default()
         }))
         .id(iced::widget::Id::new(id))
+        .on_scroll(on_scroll)
         .direction(iced::widget::scrollable::Direction::Vertical(thin_bar()))
         .style(scroll_style)
         .height(Length::Fill),

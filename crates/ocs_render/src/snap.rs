@@ -4850,11 +4850,12 @@ fn ray_segment_intersect_3d(
     let ey = b0.y - ray_origin.y;
 
     let t = (ex * d2y - ey * d2x) / cross;
-    let s = (ex * d1y - ey * d1x) / cross;
+    let s = on_segment_param((ex * d1y - ey * d1x) / cross)?;
 
-    if t < 0.0 || s < 0.0 || s > 1.0 {
+    if t < -SEGMENT_PARAM_EPS {
         return None;
     }
+    let t = t.max(0.0);
 
     let za = ray_origin.z + t * (ray_through.z - ray_origin.z);
     let zb = b0.z + s * (b1.z - b0.z);
@@ -5360,6 +5361,19 @@ pub fn exact_curve_intersections(
     Some(points)
 }
 
+/// How far outside `[0, 1]` a segment parameter may fall from rounding alone.
+/// A line drawn to end on another one (a T junction) meets it at exactly 0 or
+/// 1, but the division can land a few ulps outside and reject the crossing.
+const SEGMENT_PARAM_EPS: f64 = 1e-9;
+
+/// A segment parameter inside `[0, 1]` up to rounding, clamped onto the
+/// segment; `None` when it is truly off it.
+fn on_segment_param(t: f64) -> Option<f64> {
+    (-SEGMENT_PARAM_EPS..=1.0 + SEGMENT_PARAM_EPS)
+        .contains(&t)
+        .then(|| t.clamp(0.0, 1.0))
+}
+
 /// Two segments of the same polyline that merely meet at a shared endpoint
 /// are neighbours, not a self-intersection.
 ///
@@ -5396,11 +5410,8 @@ fn seg_intersect_3d(
     } // parallel in plan
     let ex = b0.x - a0.x;
     let ey = b0.y - a0.y;
-    let t = (ex * d2y - ey * d2x) / cross;
-    let s = (ex * d1y - ey * d1x) / cross;
-    if t < 0.0 || t > 1.0 || s < 0.0 || s > 1.0 {
-        return None;
-    }
+    let t = on_segment_param((ex * d2y - ey * d2x) / cross)?;
+    let s = on_segment_param((ex * d1y - ey * d1x) / cross)?;
     // The plans cross; the segments truly meet only if they are at the same
     // height at that crossing. Different Z ⇒ they merely overlap in plan, which
     // is an apparent (view-dependent) intersection, not a real one.
@@ -6585,6 +6596,45 @@ mod ext_tests {
             "z should be the true height, got {}",
             hi.z
         );
+    }
+
+    #[test]
+    fn a_line_ending_on_another_meets_it_despite_rounding() {
+        use glam::DVec3;
+        // From a user's drawing: the stem was drawn to end on the bar, but the
+        // division puts that end at -5.5e-16 along the stem, just off it.
+        let end = DVec3::new(157.54754873438347, 132.08415947461552, 0.0);
+        let stem = (end, DVec3::new(172.74547468328393, 200.61662721025945, 0.0));
+        let bar = (
+            DVec3::new(214.81979311756214, 119.38332791517972, 0.0),
+            DVec3::new(53.475566542064456, 155.16341418371616, 0.0),
+        );
+        for (a, b) in [(stem, bar), (bar, stem)] {
+            let hit =
+                seg_intersect_3d(a.0, a.1, b.0, b.1).expect("a T junction is an Intersection");
+            assert!(hit.distance(end) < 1e-9, "snapped to {hit:?}, not the stem's end");
+        }
+        // A ray along the bar (an XLINE over it) meets the stem's end too.
+        let hit = ray_segment_intersect_3d(bar.0, bar.1, stem.0, stem.1)
+            .expect("the ray meets the stem at its end");
+        assert!(hit.distance(end) < 1e-9);
+    }
+
+    #[test]
+    fn segments_that_stop_short_do_not_meet() {
+        use glam::DVec3;
+        // A gap of a millionth of the length is real, not rounding.
+        let bar = (DVec3::new(-1.0, 0.0, 0.0), DVec3::new(1.0, 0.0, 0.0));
+        let stem = (DVec3::new(0.0, 1e-6, 0.0), DVec3::new(0.0, 1.0, 0.0));
+        assert!(seg_intersect_3d(stem.0, stem.1, bar.0, bar.1).is_none());
+        assert!(seg_intersect_3d(bar.0, bar.1, stem.0, stem.1).is_none());
+        // Nor does a ray along the bar (an XLINE over it) meet the stem.
+        assert!(ray_segment_intersect_3d(bar.0, bar.1, stem.0, stem.1).is_none());
+        assert_eq!(on_segment_param(-1e-12), Some(0.0));
+        assert_eq!(on_segment_param(1.0 + 1e-12), Some(1.0));
+        assert_eq!(on_segment_param(0.5), Some(0.5));
+        assert_eq!(on_segment_param(-1e-6), None);
+        assert_eq!(on_segment_param(1.0 + 1e-6), None);
     }
 
     #[test]

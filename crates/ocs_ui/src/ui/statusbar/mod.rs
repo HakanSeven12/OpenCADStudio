@@ -831,8 +831,11 @@ impl StatusBar {
                 t!("Clean Screen\nHide ribbon and panels"),
             ));
         }
-        // Customization handle: opens the pill show/hide menu.
-        pills.push(status_menu::menu_bar(
+        // Customization handle: opens the pill show/hide menu. It sits
+        // beside the pills, not among them: a pill shown or hidden from this
+        // menu shifted its place in the list, which handed the open menu's
+        // state to another widget and closed it after every click (#5089).
+        let customize = status_menu::menu_bar(
             menu_tip(
                 customize_btn(),
                 t!("Customization\nShow or hide status-bar items"),
@@ -840,13 +843,16 @@ impl StatusBar {
             ),
             statusbar_menu::customization_entries(config),
             200.0,
-        ));
-        let right_status = iced::widget::Row::with_children(pills)
+        );
+        let pills = iced::widget::Row::with_children(pills)
             .spacing(2.0)
             .align_y(iced::Center)
             .wrap()
             .vertical_spacing(0.0)
             .align_x(iced::alignment::Horizontal::Right);
+        let right_status = iced::widget::row![pills, customize]
+            .spacing(2.0)
+            .align_y(iced::Center);
 
         // Left area: hamburger menu + Model/layout tabs in a flex-wrap flow, so
         // they spill onto lower rows when narrow (no scroll arrows). The pills

@@ -572,3 +572,6 @@ mod box_preview_schedule_tests;
 
 #[cfg(test)]
 mod intersection_at_line_end_tests;
+
+#[cfg(test)]
+mod snap_marker_flicker_tests;

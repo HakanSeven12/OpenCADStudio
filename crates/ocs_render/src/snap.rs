@@ -4493,6 +4493,87 @@ pub fn pulling_snap(
     })
 }
 
+/// A fixed point that only the settled pass finds: the live pass never
+/// evaluates these kinds, and the point does not follow the cursor (a deferred
+/// pick's does, so it is left out).
+fn settled_only(hit: &SnapResult) -> bool {
+    hit.deferred.is_none()
+        && matches!(
+            hit.snap_type,
+            SnapType::ApparentIntersection | SnapType::Perpendicular | SnapType::Tangent
+        )
+}
+
+/// A discrete point offered from beyond the aperture by the object under the
+/// cursor (#1914): only the settled pass makes that offer.
+fn hover_offer(hit: &SnapResult, cursor: Point, radius_px: f32) -> bool {
+    matches!(
+        hit.snap_type,
+        SnapType::Endpoint
+            | SnapType::Midpoint
+            | SnapType::Center
+            | SnapType::GeometricCenter
+            | SnapType::Node
+            | SnapType::Quadrant
+            | SnapType::Insertion
+            | SnapType::Vertex
+            | SnapType::EdgeMidpoint
+            | SnapType::FaceCenter
+            | SnapType::Knot
+    ) && dist2(hit.screen, cursor) >= radius_px * radius_px
+}
+
+/// The live pass's snap, keeping a settled pass's marker the live pass cannot
+/// produce: an Apparent Intersection, PER or TAN while it stays in the
+/// aperture, and the hovered object's offer while `still_hovered` says the
+/// cursor is still on that object. Dropping them, every moved pixel blanked
+/// the marker until the cursor rested again, and it blinked. The two then
+/// rank as in a full pick. `previous` and `cursor` share one frame.
+pub fn keep_settled_only(
+    live: Option<SnapResult>,
+    previous: Option<SnapResult>,
+    cursor: Point,
+    radius_px: f32,
+    still_hovered: impl FnOnce(&SnapResult) -> bool,
+) -> Option<SnapResult> {
+    let kept = previous.filter(|hit| {
+        if settled_only(hit) {
+            dist2(hit.screen, cursor) <= radius_px * radius_px
+        } else {
+            hover_offer(hit, cursor, radius_px) && still_hovered(hit)
+        }
+    });
+    merge_snap(live, kept, cursor)
+}
+
+/// Whether the object `hit` came from still passes within the aperture of
+/// the cursor, judged as the settled pass judges a hovered object (#1914).
+#[allow(clippy::too_many_arguments)]
+pub fn hovers_source<W: WireSource + ?Sized>(
+    hit: &SnapResult,
+    wires: &W,
+    cursor_world: DVec3,
+    cursor_screen: Point,
+    view_rot: Mat4,
+    eye: DVec3,
+    bounds: Rectangle,
+    radius_px: f32,
+) -> bool {
+    let Some(handle) = hit.source.map(|source| source.handle) else {
+        return false;
+    };
+    let radius2 = radius_px * radius_px;
+    wires
+        .iter()
+        .filter(|wire| wire_source(wire).is_some_and(|source| source.handle == handle))
+        .any(|wire| {
+            (1..wire.points.len()).any(|i| {
+                let foot = nearest_on_segment(cursor_world, wp_f64(wire, i - 1), wp_f64(wire, i));
+                dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen) < radius2
+            })
+        })
+}
+
 /// Merge two live feature passes while retaining a snap confirmed by either
 /// pass under the same hysteresis rule used by a full pick.
 pub fn merge_stable_preview(
@@ -6692,6 +6773,61 @@ mod ext_tests {
             Some(endpoint), Some(crossing), between, Some(crossing),
         );
         assert_eq!(stable.unwrap().snap_type, SnapType::Intersection);
+    }
+
+    #[test]
+    fn a_settled_only_marker_survives_the_live_pass_in_the_aperture() {
+        let hit = |x: f32, snap_type| SnapResult {
+            world: DVec3::new(x as f64, 0.0, 0.0),
+            screen: Point::new(x, 0.0),
+            snap_type,
+            tangent_obj: None,
+            extension_base: None,
+            extension_base2: None,
+            extension_origin: None,
+            extension_dir: None,
+            viewport: None,
+            source: None,
+            secondary_source: None,
+            model_point: None,
+            deferred: None,
+        };
+        let kind = |snap: Option<SnapResult>| snap.map(|s| s.snap_type);
+        let cursor = Point::new(1.0, 0.0);
+        // The live pass finds nothing: Apparent, PER and TAN stay.
+        for settled in [
+            SnapType::ApparentIntersection,
+            SnapType::Perpendicular,
+            SnapType::Tangent,
+        ] {
+            let kept = keep_settled_only(None, Some(hit(0.0, settled)), cursor, 25.0, |_| false);
+            assert_eq!(kind(kept), Some(settled));
+        }
+        // Out of the aperture it goes.
+        let far = Point::new(40.0, 0.0);
+        let apparent = hit(0.0, SnapType::ApparentIntersection);
+        assert!(keep_settled_only(None, Some(apparent), far, 25.0, |_| true).is_none());
+        // Kinds the live pass evaluates, or that follow the cursor, are its own call.
+        for live_kind in [SnapType::Endpoint, SnapType::Intersection, SnapType::Extension] {
+            assert!(keep_settled_only(None, Some(hit(0.0, live_kind)), cursor, 25.0, |_| true).is_none());
+        }
+        // A live point still ranks against it as in a full pick: an Endpoint
+        // on the same spot outranks it, a Nearest does not.
+        let endpoint = Some(hit(0.0, SnapType::Endpoint));
+        let kept = keep_settled_only(endpoint, Some(apparent), cursor, 25.0, |_| false);
+        assert_eq!(kind(kept), Some(SnapType::Endpoint));
+        let nearest = Some(hit(1.0, SnapType::Nearest));
+        let kept = keep_settled_only(nearest, Some(apparent), cursor, 25.0, |_| false);
+        assert_eq!(kind(kept), Some(SnapType::ApparentIntersection));
+        // The hovered object's offer from beyond the aperture (#1914) stays
+        // while the cursor is still on that object, and goes once it is not.
+        let offer = Some(hit(60.0, SnapType::Endpoint));
+        assert_eq!(kind(keep_settled_only(None, offer, cursor, 25.0, |_| true)), Some(SnapType::Endpoint));
+        assert!(keep_settled_only(None, offer, cursor, 25.0, |_| false).is_none());
+        // A point the live pass finds in the aperture beats it, as at rest.
+        let midpoint = Some(hit(5.0, SnapType::Midpoint));
+        let kept = keep_settled_only(midpoint, offer, cursor, 25.0, |_| true);
+        assert_eq!(kind(kept), Some(SnapType::Midpoint));
     }
 
     #[test]

@@ -166,6 +166,10 @@ impl OpenCADStudio {
         {
             let i = self.active_tab;
 
+            // A grip mode's keyword typed while a grip is hot.
+            if let Some(task) = self.grip_mode_keyword() {
+                return task;
+            }
             // MTP / M2P while a grip is hot (no command runs a grip edit):
             // pick the two points, and their midpoint places the grip.
             if self.grip_point_prompt(i) {

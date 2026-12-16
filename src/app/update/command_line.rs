@@ -358,6 +358,10 @@ impl OpenCADStudio {
                                 }
                             }
                         }
+                        // Space at a hot grip steps to its next mode.
+                        if let Some(task) = self.grip_mode_space() {
+                            return task;
+                        }
                         self.update(Message::CommandLine(CommandLineMsg::Finalize))
                     }
                 }

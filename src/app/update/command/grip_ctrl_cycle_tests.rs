@@ -172,3 +172,58 @@ fn ctrl_leaves_other_grips_alone() {
         Some(0)
     );
 }
+
+fn app_with_line() -> (OpenCADStudio, usize, Handle) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let line = document::entities::Line::from_points(
+        document::types::Vector3::new(0.0, 0.0, 0.0),
+        document::types::Vector3::new(10.0, 0.0, 0.0),
+    );
+    let handle = app.tabs[i].scene.add_entity(EntityType::Line(line));
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
+    app.refresh_selected_grips();
+    (app, i, handle)
+}
+
+fn command_name(app: &OpenCADStudio, i: usize) -> Option<&'static str> {
+    app.tabs[i].active_cmd.as_ref().map(|cmd| cmd.name())
+}
+
+#[test]
+fn space_steps_a_hot_grip_through_its_modes_and_back_to_stretch() {
+    use crate::ui::command_line::CommandLineMsg;
+    let (mut app, i, handle) = app_with_line();
+    let before = app.tabs[i].scene.session.document.get_entity(handle).cloned();
+    pick_up(&mut app, i, handle, 0, DVec3::ZERO);
+    for expected in ["MOVE", "ROTATE", "SCALE", "MIRROR"] {
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+        assert_eq!(command_name(&app, i), Some(expected));
+        assert!(app.tabs[i].active_grip.is_none());
+    }
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+    assert_eq!(command_name(&app, i), None);
+    assert!(app.tabs[i].active_grip.is_some(), "Stretch makes the grip hot again");
+    assert_eq!(
+        app.tabs[i].scene.session.document.get_entity(handle).cloned(),
+        before,
+        "a full turn changes nothing"
+    );
+}
+
+#[test]
+fn typed_keywords_and_ctrl_at_a_hot_grip() {
+    use crate::ui::command_line::CommandLineMsg;
+    let (mut app, i, handle) = app_with_line();
+    pick_up(&mut app, i, handle, 0, DVec3::ZERO);
+    app.command_line.input = "c".into();
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    assert!(app.tabs[i].grip_copy, "C turns Copy on");
+    assert_eq!(command_name(&app, i), None, "C is not CIRCLE here");
+    press_ctrl(&mut app);
+    assert!(!app.tabs[i].grip_copy, "Ctrl turns it off again");
+    app.command_line.input = "ro".into();
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    assert_eq!(command_name(&app, i), Some("ROTATE"));
+}

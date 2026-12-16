@@ -427,6 +427,8 @@ impl OpenCADStudio {
     }
 
     pub(super) fn dispatch_command(&mut self, cmd: &str) -> Task<Message> {
+        // A command started from a grip mode is set up again after this.
+        self.grip_edit.grip_mode_cycle = None;
         // A Text Editor tool works on the open editor, which stays open.
         if let Some(task) = self.dispatch_text_editor_tool(cmd) {
             return task;

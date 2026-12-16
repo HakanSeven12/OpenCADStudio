@@ -438,6 +438,17 @@ pub struct GripCtrlCycle {
     pub one_shot: Option<crate::scene::model::object::GripMenuAction>,
 }
 
+/// A grip mode Space switched to: Move, Rotate, Scale and Mirror run their
+/// command from the grip, which comes back hot when Space reaches Stretch.
+#[derive(Clone, Debug)]
+pub struct GripModeCycle {
+    pub grip: crate::scene::pick::grip::GripEdit,
+    pub mode: crate::ui::popup::context_menu::GripMenuCmd,
+    pub copy: bool,
+    /// The running command's name, so a later command is not taken for it.
+    pub command: &'static str,
+}
+
 /// Open multi-functional-grip popup state.
 #[derive(Clone, Debug)]
 pub struct GripPopup {
@@ -2327,6 +2338,9 @@ pub(crate) struct GripEditing {
     /// Ctrl cycle of a hot polyline grip (Stretch, Add Vertex, and Remove
     /// Vertex or Convert to Arc/Line).
     grip_ctrl_cycle: Option<GripCtrlCycle>,
+    /// Space stepping a hot grip through Stretch, Move, Rotate, Scale and
+    /// Mirror: the grip it started from and the mode whose command runs.
+    grip_mode_cycle: Option<GripModeCycle>,
     /// Handles hidden from the base tessellation during an in-progress grip
     /// drag. The edited entities are shown in the overlay until commit.
     grip_preview_handles: Vec<document::Handle>,
@@ -3553,6 +3567,7 @@ impl OpenCADStudio {
                 grip_pending: None,
                 grip_add_provisional: None,
                 grip_ctrl_cycle: None,
+                grip_mode_cycle: None,
                 grip_preview_handles: Vec::new(),
                 grip_originals: Vec::new(),
                 grip_history_originals: Vec::new(),

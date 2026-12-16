@@ -804,6 +804,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 self.palettes.geometry_cleanup.picked = Some(index);
+                self.palettes.geometry_cleanup.keys_active = true;
                 self.palettes.geometry_cleanup.review = true;
                 self.geometry_cleanup_show(i, finding.0, finding.1);
                 self.geometry_cleanup_review_display(i);

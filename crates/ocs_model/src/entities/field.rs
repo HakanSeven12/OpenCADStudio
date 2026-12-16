@@ -7,13 +7,43 @@
 //! and platform-neutral, so the one genuinely system-specific bit (reading the
 //! clock / OS user) lives here in the app instead.
 
+use std::collections::{BTreeSet, HashMap, HashSet};
+
 use document::fields::FieldContext;
 use document::types::Handle;
 use document::Document;
 
 /// OCS's environment provider for field evaluation. With the document at
 /// hand it also answers the system variables the engine asks the host for.
-struct OcsFieldContext<'a>(Option<&'a Document>);
+struct OcsFieldContext<'a> {
+    document: Option<&'a Document>,
+    ctab: Ctab<'a>,
+}
+
+impl<'a> OcsFieldContext<'a> {
+    fn new(document: Option<&'a Document>) -> Self {
+        Self {
+            document,
+            ctab: Ctab::Current,
+        }
+    }
+}
+
+/// The layout a field that reads CTAB names. The engine asks for CTAB
+/// without the text it evaluates, so the caller states it here.
+#[derive(Clone, Copy)]
+enum Ctab<'a> {
+    /// The drawing's current tab.
+    Current,
+    /// The layout that holds this text; the current tab for a text in a
+    /// block definition.
+    Host(Handle),
+    /// This layout.
+    Named(&'a str),
+    /// No answer, so the field keeps its text until a pass that knows its
+    /// layout.
+    Deferred,
+}
 
 impl FieldContext for OcsFieldContext<'_> {
     fn now_julian(&self) -> f64 {
@@ -24,7 +54,7 @@ impl FieldContext for OcsFieldContext<'_> {
     fn file_times(&self) -> Option<(f64, f64)> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let meta = std::fs::metadata(self.0?.source_path.as_deref()?).ok()?;
+            let meta = std::fs::metadata(self.document?.source_path.as_deref()?).ok()?;
             let julian = |t: std::time::SystemTime| -> Option<f64> {
                 let secs = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
                 Some(secs / 86_400.0 + 2_440_587.5 + utc_offset_days())
@@ -57,13 +87,26 @@ impl FieldContext for OcsFieldContext<'_> {
     }
 
     fn getvar(&self, name: &str) -> Option<String> {
-        self.0.and_then(|document| sysvar(document, name))
+        if name.trim().eq_ignore_ascii_case("ctab") {
+            match self.ctab {
+                Ctab::Current => {}
+                Ctab::Host(host) => {
+                    let document = self.document?;
+                    if let Some(layout) = host_layouts(document, &BTreeSet::from([host])).remove(&host) {
+                        return Some(layout.to_string());
+                    }
+                }
+                Ctab::Named(layout) => return Some(layout.to_string()),
+                Ctab::Deferred => return None,
+            }
+        }
+        self.document.and_then(|document| sysvar(document, name))
     }
 
     fn file_size(&self) -> Option<u64> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let path = self.0?.source_path.as_deref()?;
+            let path = self.document?.source_path.as_deref()?;
             std::fs::metadata(path).ok().map(|m| m.len())
         }
         #[cfg(target_arch = "wasm32")]
@@ -118,7 +161,11 @@ pub fn sheet_sets_one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 /// Re-evaluate the field hosted by entity `host` (usually an MTEXT), or `None`
 /// to keep the cached text. Thin wrapper over the library engine.
 pub fn resolve(document: &Document, host: Handle) -> Option<String> {
-    document::fields::resolve(document, host, &OcsFieldContext(Some(document)))
+    let context = OcsFieldContext {
+        document: Some(document),
+        ctab: Ctab::Host(host),
+    };
+    document::fields::resolve(document, host, &context)
 }
 
 /// FIELDEVAL of the drawing (kept in its variable dictionary; default 31):
@@ -149,7 +196,6 @@ pub fn update_fields(
         return (Vec::new(), 0);
     }
     let snapshot = document.clone();
-    let context = OcsFieldContext(Some(&snapshot));
     if let (32, Some(hosts)) = (event, hosts) {
         let (mut tables, text_hosts): (Vec<_>, Vec<_>) =
             hosts.iter().copied().partition(|handle| {
@@ -160,8 +206,13 @@ pub fn update_fields(
             });
         tables.sort_unstable();
         tables.dedup();
-        let (mut changed, mut found) = document.update_fields(&context, event, Some(&text_hosts));
+        let (mut changed, mut found) =
+            update_fields_on_layouts(document, &snapshot, event, Some(&text_hosts), false);
         for table in tables {
+            let context = OcsFieldContext {
+                document: Some(&snapshot),
+                ctab: Ctab::Host(table),
+            };
             let (updated, count) = document.update_table_cell_fields(&context, table);
             found += count;
             if updated {
@@ -170,7 +221,110 @@ pub fn update_fields(
         }
         return (changed, found);
     }
-    document.update_fields(&context, event, hosts)
+    update_fields_on_layouts(document, &snapshot, event, hosts, false)
+}
+
+/// [`Document::update_fields`], where a field that reads CTAB names the
+/// layout its text is on: the name it shows while its sheet is the open tab,
+/// which a regen or save on another tab must not replace. A field in a block
+/// definition reads the current tab.
+fn update_fields_on_layouts(
+    document: &mut Document,
+    snapshot: &Document,
+    event: i32,
+    hosts: Option<&[Handle]>,
+    plotting: bool,
+) -> (Vec<Handle>, usize) {
+    let update = |document: &mut Document, ctab, hosts: Option<&[Handle]>| {
+        let context = OcsFieldContext {
+            document: Some(snapshot),
+            ctab,
+        };
+        if plotting {
+            document.update_fields(&PlotContext(context), event, hosts)
+        } else {
+            document.update_fields(&context, event, hosts)
+        }
+    };
+    let groups = ctab_hosts_by_layout(snapshot, hosts);
+    if groups.is_empty() {
+        return update(document, Ctab::Current, hosts);
+    }
+    let (mut changed, found) = update(document, Ctab::Deferred, hosts);
+    for (layout, group) in &groups {
+        let ctab = layout.map_or(Ctab::Current, Ctab::Named);
+        changed.extend(update(document, ctab, Some(group)).0);
+    }
+    let mut seen = HashSet::new();
+    changed.retain(|host| seen.insert(*host));
+    (changed, found)
+}
+
+/// Whether a field code reads CTAB (`\AcVar ctab`, `$(getvar,ctab)`).
+fn reads_ctab(code: &str) -> bool {
+    code.to_ascii_lowercase().contains("ctab")
+}
+
+/// The hosts of the fields that read CTAB (only those in `only`, when
+/// given), grouped by the layout each is on; `None` groups the hosts in
+/// block definitions.
+fn ctab_hosts_by_layout<'a>(
+    document: &'a Document,
+    only: Option<&[Handle]>,
+) -> Vec<(Option<&'a str>, Vec<Handle>)> {
+    let hosts: BTreeSet<Handle> = document
+        .fields
+        .values()
+        .filter(|field| reads_ctab(&field.code))
+        .filter_map(|field| field_host(document, field.handle))
+        .filter(|host| only.is_none_or(|only| only.contains(host)))
+        .collect();
+    if hosts.is_empty() {
+        return Vec::new();
+    }
+    let layouts = host_layouts(document, &hosts);
+    let mut groups: Vec<(Option<&str>, Vec<Handle>)> = Vec::new();
+    for host in hosts {
+        let layout = layouts.get(&host).copied();
+        match groups.iter_mut().find(|(name, _)| *name == layout) {
+            Some((_, group)) => group.push(host),
+            None => groups.push((layout, vec![host])),
+        }
+    }
+    groups
+}
+
+/// The layout each of `hosts` is on. An attribute is on its block
+/// reference's layout; a host in a block definition is on none.
+fn host_layouts<'a>(document: &'a Document, hosts: &BTreeSet<Handle>) -> HashMap<Handle, &'a str> {
+    let layouts: HashMap<Handle, &str> = document
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            document::objects::ObjectType::Layout(layout) => {
+                Some((layout.block_record, layout.name.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut found = HashMap::new();
+    for entity in document.entities() {
+        let common = entity.common();
+        let Some(&layout) = layouts.get(&common.owner_handle) else {
+            continue;
+        };
+        if hosts.contains(&common.handle) {
+            found.insert(common.handle, layout);
+        }
+        if let document::EntityType::Insert(insert) = entity {
+            for attribute in &insert.attributes {
+                if hosts.contains(&attribute.common.handle) {
+                    found.insert(attribute.common.handle, layout);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Evaluate the fields of a reference's drawing the way its host shows them:
@@ -180,7 +334,7 @@ pub fn update_xref_fields(xref: &mut Document, host: &Document) -> Vec<Handle> {
     if xref.fields.is_empty() || fieldeval(host) & 1 == 0 {
         return Vec::new();
     }
-    xref.update_fields(&OcsFieldContext(Some(host)), 1, None).0
+    xref.update_fields(&OcsFieldContext::new(Some(host)), 1, None).0
 }
 
 /// Recompute a table's cell formulas into its block after the table changed;
@@ -200,13 +354,21 @@ pub fn refresh_table_formulas(document: &mut Document, table: Handle) -> Vec<Han
         return Vec::new();
     }
     let snapshot = document.clone();
-    document.refresh_table_formulas(&OcsFieldContext(Some(&snapshot)), table)
+    let context = OcsFieldContext {
+        document: Some(&snapshot),
+        ctab: Ctab::Host(table),
+    };
+    document.refresh_table_formulas(&context, table)
 }
 
 /// The text a table cell shows for its field: a formula is evaluated live
 /// (it reads other cells), any other field shows its stored value.
 pub fn cell_text(document: &Document, field: Handle, table: Handle) -> Option<String> {
-    document::fields::cell_field_text(document, field, table, &OcsFieldContext(Some(document)))
+    let context = OcsFieldContext {
+        document: Some(document),
+        ctab: Ctab::Host(table),
+    };
+    document::fields::cell_field_text(document, field, table, &context)
 }
 
 /// Evaluate one field code (`\AcVar Date \f "yyyy-MM-dd"`, or the `%<…>%`
@@ -217,13 +379,11 @@ pub fn evaluate(
     objects: &[Handle],
     host: Option<Handle>,
 ) -> Option<String> {
-    document::fields::evaluate_code(
-        document,
-        code,
-        objects,
-        host,
-        &OcsFieldContext(Some(document)),
-    )
+    let context = OcsFieldContext {
+        document: Some(document),
+        ctab: host.map_or(Ctab::Current, Ctab::Host),
+    };
+    document::fields::evaluate_code(document, code, objects, host, &context)
 }
 
 /// The system variables the Field dialog lists, in its order (lower case).
@@ -236,6 +396,7 @@ pub const SYSVARS: &[&str] = &[
     "chamferc",
     "chamferd",
     "clayer",
+    "ctab",
     "dimscale",
     "dimtxt",
     "dwgname",
@@ -309,6 +470,10 @@ pub fn sysvar(document: &Document, name: &str) -> Option<String> {
         "chamferc" => num(h.chamfer_length),
         "chamferd" => num(h.chamfer_angle),
         "clayer" => h.current_layer_name.clone(),
+        // A new drawing records no CTAB until its first tab change; it is
+        // in Model until then.
+        "ctab" => crate::entities::drawing_vars::saved_active_layout(document)
+            .unwrap_or_else(|| "Model".to_string()),
         "dimscale" => num(h.dim_scale),
         "dimtxt" => num(h.dim_text_height),
         "dwgname" => {
@@ -721,15 +886,14 @@ fn display_name() -> Option<String> {
 /// new block reference (block placeholders resolve against the reference).
 /// Returns the attributes that received a field.
 pub fn attach_attribute_fields(document: &mut Document, insert: Handle) -> Vec<Handle> {
-    let context = OcsFieldContext(None);
-    document.attach_attribute_fields(insert, &context)
+    attach_attribute_fields_mapped(document, insert, &|code: &str| code.to_string())
 }
 
 /// Store fresh values for the sheet set fields (after a sheet set changed)
 /// and return the hosts whose text changed. A field no open sheet set
 /// resolves (`####`: its set was closed or not found) keeps its stored value.
 pub fn refresh_sheet_set_fields(document: &mut Document) -> Vec<Handle> {
-    let context = OcsFieldContext(None);
+    let context = OcsFieldContext::new(None);
     let unresolved: Vec<(Handle, String)> = document
         .fields
         .values()
@@ -812,7 +976,15 @@ pub fn attach_attribute_fields_mapped(
     insert: Handle,
     map: &dyn Fn(&str) -> String,
 ) -> Vec<Handle> {
-    let context = OcsFieldContext(None);
+    // The attributes are on the reference's layout, which their CTAB
+    // fields name.
+    let layout = host_layouts(document, &BTreeSet::from([insert]))
+        .remove(&insert)
+        .map(str::to_string);
+    let context = OcsFieldContext {
+        document: None,
+        ctab: layout.as_deref().map_or(Ctab::Current, Ctab::Named),
+    };
     document.attach_attribute_fields_mapped(insert, &context, map)
 }
 
@@ -848,8 +1020,7 @@ pub fn stamp_plot_fields(document: &mut Document) -> Vec<Handle> {
         return Vec::new();
     }
     let snapshot = document.clone();
-    let context = PlotContext(OcsFieldContext(Some(&snapshot)), None);
-    document.stamp_plot_fields(&context)
+    update_fields_on_layouts(document, &snapshot, 4, None, true).0
 }
 
 /// Update the plot-time fields of one sheet as the sheet is plotted, as the
@@ -865,11 +1036,8 @@ pub fn stamp_layout_plot_fields(
 ) -> Vec<Handle> {
     // Only a field that reads CTAB depends on which sheet is plotting; skip
     // the snapshot below for every other drawing.
-    let reads_ctab = document
-        .fields
-        .values()
-        .any(|field| field.code.to_ascii_lowercase().contains("ctab"));
-    if !reads_ctab || fieldeval(document) & 4 == 0 {
+    let any_reads_ctab = document.fields.values().any(|field| reads_ctab(&field.code));
+    if !any_reads_ctab || fieldeval(document) & 4 == 0 {
         return Vec::new();
     }
     // The sheet's own entities, the attributes of its inserts and, as the
@@ -899,13 +1067,15 @@ pub fn stamp_layout_plot_fields(
         return Vec::new();
     }
     let snapshot = document.clone();
-    let context = PlotContext(OcsFieldContext(Some(&snapshot)), Some(layout));
+    let context = PlotContext(OcsFieldContext {
+        document: Some(&snapshot),
+        ctab: Ctab::Named(layout),
+    });
     document.update_fields(&context, 4, Some(&hosts)).0
 }
 
-/// The app context while a plot is produced; the layout, when given, is the
-/// sheet being plotted and answers `CTAB`.
-struct PlotContext<'a>(OcsFieldContext<'a>, Option<&'a str>);
+/// The app context while a plot is produced.
+struct PlotContext<'a>(OcsFieldContext<'a>);
 
 impl FieldContext for PlotContext<'_> {
     fn now_julian(&self) -> f64 {
@@ -921,10 +1091,7 @@ impl FieldContext for PlotContext<'_> {
         self.0.login()
     }
     fn getvar(&self, name: &str) -> Option<String> {
-        match self.1 {
-            Some(layout) if name.trim().eq_ignore_ascii_case("ctab") => Some(layout.to_string()),
-            _ => self.0.getvar(name),
-        }
+        self.0.getvar(name)
     }
     fn file_size(&self) -> Option<u64> {
         self.0.file_size()
@@ -1099,6 +1266,160 @@ mod tests {
             Some(EntityType::Text(t)) => assert_eq!(t.value, "06"),
             other => panic!("expected the Text, got {other:?}"),
         }
+    }
+
+    /// Every variable the Field dialog lists gives a value, so no field the
+    /// dialog inserts shows `----`.
+    #[test]
+    fn every_listed_system_variable_has_a_value() {
+        let document = Document::new();
+        for name in SYSVARS {
+            assert!(sysvar(&document, name).is_some(), "{name}");
+        }
+    }
+
+    /// A field without a text (the Field dialog's preview) reads the current
+    /// tab, from a SystemVariable field and from DIESEL alike.
+    #[test]
+    fn ctab_reads_the_current_tab_in_a_system_variable_and_a_diesel_field() {
+        let mut document = Document::new();
+        assert_eq!(evaluate(&document, r"\AcVar ctab", &[], None).as_deref(), Some("Model"));
+        document.add_layout("Sheet 3").unwrap();
+        crate::entities::drawing_vars::set_saved_active_layout(&mut document, "Sheet 3");
+        for (code, value) in [
+            (r"\AcVar ctab", "Sheet 3"),
+            (r"%<\AcVar ctab>%", "Sheet 3"),
+            (r"\AcDiesel $(getvar,ctab)", "Sheet 3"),
+            (r"\AcDiesel $(substr,$(getvar,ctab),7)", "3"),
+        ] {
+            assert_eq!(evaluate(&document, code, &[], None).as_deref(), Some(value), "{code}");
+        }
+    }
+
+    /// A regen updates every field of the drawing, but each sheet's CTAB
+    /// field shows its own sheet, as each sheet of the reference does. A
+    /// text in model space shows Model, and a text in a block definition the
+    /// current tab.
+    #[test]
+    fn a_regen_shows_each_sheet_its_own_name() {
+        use document::entities::Text;
+        use document::types::Vector3;
+        let mut document = Document::new();
+        document.add_layout("1").unwrap();
+        document.add_layout("2").unwrap();
+        crate::entities::drawing_vars::set_saved_active_layout(&mut document, "2");
+        let mut hosts = Vec::new();
+        for (layout, code) in [
+            ("1", r"\AcVar ctab"),
+            ("1", r"\AcDiesel $(getvar,ctab)"),
+            ("2", r"\AcVar ctab"),
+        ] {
+            let host = document
+                .add_entity_to_layout(EntityType::MText(Box::new(MText::new())), layout)
+                .unwrap();
+            set_text_field(&mut document, host, Some((code.into(), vec![])), "old");
+            hosts.push(host);
+        }
+        let model = document
+            .add_entity(EntityType::MText(Box::new(MText::new())))
+            .unwrap();
+        set_text_field(&mut document, model, Some((r"\AcVar ctab".into(), vec![])), "old");
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "STAMP",
+            Vector3::new(0.0, 0.0, 0.0),
+            &[EntityType::Text(Text::new())],
+        );
+        let in_block = document
+            .entities_in_block("STAMP")
+            .find_map(|entity| match entity {
+                EntityType::Text(t) => Some(t.common.handle),
+                _ => None,
+            })
+            .expect("block text");
+        set_text_field(&mut document, in_block, Some((r"\AcVar ctab".into(), vec![])), "old");
+
+        let (changed, _) = update_fields(&mut document, 16, None);
+        assert_eq!(changed.len(), 5);
+        assert_eq!(shown(&document, hosts[0]), "1");
+        assert_eq!(shown(&document, hosts[1]), "1");
+        assert_eq!(shown(&document, hosts[2]), "2");
+        assert_eq!(shown(&document, model), "Model");
+        match document.get_entity(in_block) {
+            Some(EntityType::Text(t)) => assert_eq!(t.value, "2"),
+            other => panic!("expected the Text, got {other:?}"),
+        }
+    }
+
+    /// A title block's sheet attribute names the sheet the block is inserted
+    /// on at once, and keeps it when a regen runs on another tab.
+    #[test]
+    fn a_title_block_attribute_names_its_sheet() {
+        use document::entities::{AttributeDefinition, AttributeEntity, Insert};
+        use document::types::Vector3;
+        let mut document = Document::new();
+        document.add_layout("06").unwrap();
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut document,
+            "TB",
+            Vector3::new(0.0, 0.0, 0.0),
+            &[EntityType::AttributeDefinition(AttributeDefinition::new(
+                "SHEET".into(),
+                String::new(),
+                String::new(),
+            ))],
+        );
+        let definition = document
+            .entities_in_block("TB")
+            .find_map(|entity| match entity {
+                EntityType::AttributeDefinition(d) => Some(d.common.handle),
+                _ => None,
+            })
+            .expect("attribute definition");
+        set_text_field(
+            &mut document,
+            definition,
+            Some((r"\AcVar ctab".into(), vec![])),
+            "Model",
+        );
+        let mut insert = Insert::new("TB", Vector3::new(0.0, 0.0, 0.0));
+        insert
+            .attributes
+            .push(AttributeEntity::new("SHEET".into(), "Model".into()));
+        let insert = document
+            .add_entity_to_layout(EntityType::Insert(insert), "06")
+            .unwrap();
+        let sheet = |document: &Document| match document.get_entity(insert) {
+            Some(EntityType::Insert(i)) => i.attributes[0].value.clone(),
+            other => panic!("expected the Insert, got {other:?}"),
+        };
+
+        assert_eq!(attach_attribute_fields(&mut document, insert).len(), 1);
+        assert_eq!(sheet(&document), "06");
+        update_fields(&mut document, 16, None);
+        assert_eq!(sheet(&document), "06");
+    }
+
+    /// The plot-time stamp before a Print All updates the fields of every
+    /// sheet, and leaves each CTAB field its own sheet's name rather than
+    /// the tab that was open.
+    #[test]
+    fn a_plot_stamp_leaves_each_sheet_its_own_name() {
+        let mut document = Document::new();
+        document.add_layout("06").unwrap();
+        document.add_layout("07").unwrap();
+        crate::entities::drawing_vars::set_saved_active_layout(&mut document, "07");
+        let mut hosts = Vec::new();
+        for layout in ["06", "07"] {
+            let host = document
+                .add_entity_to_layout(EntityType::MText(Box::new(MText::new())), layout)
+                .unwrap();
+            set_text_field(&mut document, host, Some((r"\AcVar ctab".into(), vec![])), "old");
+            hosts.push(host);
+        }
+        stamp_plot_fields(&mut document);
+        assert_eq!(shown(&document, hosts[0]), "06");
+        assert_eq!(shown(&document, hosts[1]), "07");
     }
 
     /// Existing behavior: `\AcVar <Name>` keeps resolving summary fields.

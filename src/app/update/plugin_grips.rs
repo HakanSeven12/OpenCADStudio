@@ -32,9 +32,12 @@ use crate::plugin::grip_points::{self, ActivePluginGrip, GripCandidate};
 use ocs_plugin_api::host::Ramp;
 use crate::ui::messages::PluginMsg;
 
-/// Poll slice for an outstanding delivery (kept tiny: the pump reschedules
-/// itself, so the app loop never waits on plugin latency).
-const MOVE_POLL_SLICE: Duration = Duration::from_millis(8);
+/// Poll slice for an outstanding delivery from the pump: nothing, it only
+/// takes what has landed. The pump wakes when an answer arrives, so waiting
+/// here only stalled every cursor move by the slice (#5087).
+const MOVE_POLL_SLICE: Duration = Duration::ZERO;
+/// Poll slice while the settle drains outstanding moves.
+const DRAIN_POLL_SLICE: Duration = Duration::from_millis(8);
 /// How long the settle waits for outstanding moves before issuing (the
 /// CursorMove floor): a plugin slower than this is treated as unresponsive
 /// for the drag, and the settle is still delivered.
@@ -483,7 +486,7 @@ impl OpenCADStudio {
             if remaining.is_zero() {
                 break;
             }
-            match grip_points::poll_grip_event(self, tab, &plugin, remaining.min(MOVE_POLL_SLICE)) {
+            match grip_points::poll_grip_event(self, tab, &plugin, remaining.min(DRAIN_POLL_SLICE)) {
                 Some((id, response)) => {
                     if let Some(phase) = self.plugins.plugin_grip_deliveries.resolve(id) {
                         self.plugins.plugin_grip_deliveries.push_landed(phase, response);
@@ -713,6 +716,11 @@ impl OpenCADStudio {
         let drag_alive = self.active_plugin_grip().is_some();
         let settling = self.is_plugin_grip_settling();
         if drag_alive || settling || self.plugins.plugin_grip_deliveries.is_busy() {
+            // One pass waiting is enough: every cursor move pumps, and each
+            // used to start a chain of its own.
+            if std::mem::replace(&mut self.plugins.plugin_grip_pump_armed, true) {
+                return Task::none();
+            }
             let cadence = if settling {
                 SETTLING_CADENCE
             } else {
@@ -1506,12 +1514,17 @@ pub(in crate::app) fn solve_by_bisection(
 /// A future that resolves after the pump cadence (the same thread+oneshot
 /// shape the dock hover delay uses — `iced::time::sleep` is not available in
 /// this iced version).
+///
+/// The pass comes early when the plugin's answer lands: a Move answer is
+/// drawn as soon as it arrives instead of on the next tick, so the preview
+/// keeps up with the cursor (#5087).
 fn grip_pump_delay(cadence: Duration) -> impl std::future::Future<Output = ()> {
     #[cfg(not(target_arch = "wasm32"))]
     let rx = {
+        let seen = ocs_plugin_api::process::background_work_count();
         let (tx, rx) = iced::futures::channel::oneshot::channel::<()>();
         std::thread::spawn(move || {
-            std::thread::sleep(cadence);
+            ocs_plugin_api::process::wait_background_work(seen, cadence);
             let _ = tx.send(());
         });
         rx

@@ -63,7 +63,10 @@ impl OpenCADStudio {
             // channel flowing without ever blocking the app loop on plugin
             // latency.
             #[cfg(not(target_arch = "wasm32"))]
-            PluginMsg::GripPump => self.pump_plugin_grips(),
+            PluginMsg::GripPump => {
+                self.plugins.plugin_grip_pump_armed = false;
+                self.pump_plugin_grips()
+            }
             PluginMsg::FrameDrawn => {
                 self.on_plugin_frame_drawn();
                 Task::none()

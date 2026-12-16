@@ -2660,6 +2660,9 @@ pub(crate) struct PluginHost {
     /// at pump ticks — the UI loop never blocks on plugin answers.
     #[cfg(not(target_arch = "wasm32"))]
     plugin_grip_deliveries: crate::plugin::grip_points::PluginGripDeliveries,
+    /// A timed grip pump pass is already on its way.
+    #[cfg(not(target_arch = "wasm32"))]
+    plugin_grip_pump_armed: bool,
     /// The visual-only live-geometry phase of the active custom-grip drag
     /// (API v12): stashed originals of the entities the plugin's move
     /// answers are swapping in; restored byte-identically before the settle
@@ -3740,6 +3743,8 @@ impl OpenCADStudio {
                 plugin_grip_hover: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_grip_deliveries: Default::default(),
+                #[cfg(not(target_arch = "wasm32"))]
+                plugin_grip_pump_armed: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_grip_live_originals: Vec::new(),
                 #[cfg(not(target_arch = "wasm32"))]

@@ -725,8 +725,30 @@ static HOST_LANGUAGE: Mutex<String> = Mutex::new(String::new());
 // pumps set this after enqueueing; a burst needs only one host update.
 static BACKGROUND_WORK: AtomicBool = AtomicBool::new(false);
 
+/// Counts every [`note_background_work`], so a waiter can sleep until the
+/// next frame from any runner instead of polling on a timer.
+static WORK_ARRIVALS: (std::sync::Mutex<u64>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
 pub(crate) fn note_background_work() {
     BACKGROUND_WORK.store(true, Ordering::Release);
+    let (count, arrived) = &WORK_ARRIVALS;
+    *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    arrived.notify_all();
+}
+
+/// How many times runner work has arrived so far: pass it to
+/// [`wait_background_work`].
+pub fn background_work_count() -> u64 {
+    *WORK_ARRIVALS.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Block (off the UI thread) until runner work arrives after `seen` (a
+/// [`background_work_count`]) or `timeout` passes.
+pub fn wait_background_work(seen: u64, timeout: std::time::Duration) {
+    let (count, arrived) = &WORK_ARRIVALS;
+    let guard = count.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = arrived.wait_timeout_while(guard, timeout, |count| *count == seen);
 }
 
 /// Take the signal that a runner has queued work or disconnected. The desktop

@@ -2693,4 +2693,97 @@ mod typed_unit_tests {
         assert_eq!(factor("=100/4"), Some(25.0));
         assert_eq!(factor("2m"), None);
     }
+
+    /// Architectural lengths to 1/4", angles in gradians.
+    fn architectural() -> crate::entities::common::UnitContext {
+        crate::entities::common::UnitContext {
+            lunits: 4,
+            luprec: 2,
+            aunits: 2,
+            auprec: 0,
+            dimzin: 0,
+            ..crate::entities::common::unit_context()
+        }
+    }
+
+    /// -STYLE offers the height as a length, the width as a plain factor and
+    /// the obliquing angle in the drawing's angle unit. Enter keeps the
+    /// stored values, whatever the prompts show.
+    #[test]
+    fn style_defaults_follow_the_drawing_units() {
+        use crate::command::CadCommand;
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(architectural());
+        let mut command = ScriptPromptCommand::new(
+            "-STYLE",
+            style_flow(StyleFlowContext {
+                current: "NOTES".into(),
+                styles: vec![StyleDefaults {
+                    name: "NOTES".into(),
+                    font: "txt".into(),
+                    height: 18.0,
+                    width: 1.5,
+                    oblique: 9.0,
+                    annotative: false,
+                    orientation: false,
+                    true_type: false,
+                }],
+                fonts: vec!["txt".into()],
+            }),
+        );
+        command.on_enter();
+        command.on_enter();
+        let mut prompts = Vec::new();
+        for _ in 0..3 {
+            prompts.push(command.prompt());
+            command.on_enter();
+        }
+        command.on_enter();
+        command.on_enter();
+        let last = command.on_enter();
+        crate::entities::common::set_unit_context(saved);
+        assert_eq!(
+            prompts,
+            [
+                "-STYLE  Specify height of text or [Annotative] <1'-6\">:",
+                "-STYLE  Specify width factor <1.50>:",
+                "-STYLE  Specify obliquing angle <10g>:",
+            ]
+        );
+        let crate::command::CmdResult::Dispatch(line) = last else {
+            panic!("the last answer runs -STYLE");
+        };
+        assert!(
+            line.starts_with(r#"-STYLE ["NOTES","txt","18","1.5","9"#),
+            "{line}"
+        );
+    }
+
+    /// The `?` list shows a style's values the way the prompts do.
+    #[test]
+    fn the_style_list_follows_the_drawing_units() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let style = doc.text_styles.get_mut("Standard").expect("Standard");
+        style.height = 18.0;
+        style.width_factor = 1.5;
+        style.oblique_angle = 9f64.to_radians();
+        let saved = crate::entities::common::unit_context();
+        crate::entities::common::set_unit_context(architectural());
+        app.list_text_styles(i, "Standard", 0);
+        crate::entities::common::set_unit_context(saved);
+        assert!(
+            app.command_line.history.iter().any(|entry| entry
+                .text
+                .contains("Height: 1'-6\"  Width factor: 1.50  Obliquing angle: 10g")),
+            "{:?}",
+            app.command_line
+                .history
+                .iter()
+                .map(|entry| entry.text.as_str())
+                .collect::<Vec<_>>()
+        );
+    }
 }

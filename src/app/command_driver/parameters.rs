@@ -489,44 +489,35 @@ impl OpenCADStudio {
     }
 
     /// Rebuilds the active tab's `Scene::named_parameters` from the
-    /// editor's working buffer and re-solves dependent constraints.
-    pub(in crate::app) fn apply_named_parameter_editor_rows(&mut self) {
+    /// editor's working buffer and re-solves dependent constraints. All rows
+    /// or none: the buffer is the whole table, so leaving out a row with an
+    /// error would delete its parameter from the drawing. Returns whether the
+    /// rows were applied.
+    pub(in crate::app) fn apply_named_parameter_editor_rows(&mut self) -> bool {
         let i = self.active_tab;
-        // A name shared by more than one row can't be resolved by picking
-        // one arbitrarily (`ParameterTable::set` would just let the last
-        // one silently win) -- refuse every row sharing that name up front,
-        // same as `named_parameters::preview`'s live check.
-        use crate::ui::window::named_parameters::{
-            buffered_parameters, BufferedParameters,
-        };
-        let BufferedParameters {
-            table,
-            duplicates,
-            errors,
-            renames: owned_renames,
-        } = buffered_parameters(
+        use crate::ui::window::named_parameters::{buffered_parameters, BufferedParameters};
+        let previous = self.tabs[i].scene.named_parameters();
+        let buffered = buffered_parameters(
             &self.named_parameter_editor_rows,
-            self.tabs[i].scene.named_parameters(),
+            previous,
             &self.tabs[i].scene.parameter_kinds(),
         );
-        let mut failed = 0usize;
-        for (row, error) in self.named_parameter_editor_rows.iter().zip(errors) {
-            if let Some(error) = error {
+        let errors = buffered.blocking_errors(&self.named_parameter_editor_rows, previous);
+        if !errors.is_empty() {
+            for (name, error) in errors {
                 self.command_line
-                    .push_error(&format!("Parameter '{}': {error}", row.name));
-                failed += 1;
+                    .push_error(&format!("Parameter '{name}': {error}"));
             }
-        }
-        if !duplicates.is_empty() {
-            self.command_line.push_error(
-                crate::tf!(
-                    "{} row(s) skipped: duplicate parameter name.",
-                    duplicates.len()
-                )
-                .as_ref(),
+            self.named_parameter_editor_error = Some(
+                crate::t!("Nothing was applied. Correct the rows that show an error.").into_owned(),
             );
-            failed += duplicates.len();
+            return false;
         }
+        let BufferedParameters {
+            table,
+            renames: owned_renames,
+            ..
+        } = buffered;
         let renames: Vec<_> = owned_renames
             .iter()
             .map(|(a, b)| (a.as_str(), b.as_str()))
@@ -536,10 +527,19 @@ impl OpenCADStudio {
             Err(error) => {
                 self.command_line.push_error(&error);
                 self.named_parameter_editor_error = Some(error);
-                return;
+                return false;
             }
         };
-        let param_count = table.len();
+        let applied = crate::tf!("{} parameter(s) applied.", table.len());
+        // Save also closes a dialog with no edits: no undo step for that, and
+        // the drawing is not modified.
+        if renames.is_empty()
+            && updates.is_empty()
+            && table == *self.tabs[i].scene.named_parameters()
+        {
+            self.command_line.push_info(applied.as_ref());
+            return true;
+        }
 
         // The whole table just changed, not one isolated value, so there is
         // no cheaper "which handles actually moved" test worth doing here —
@@ -618,10 +618,8 @@ impl OpenCADStudio {
             self.commit_undo_delta(i, pd);
         }
         self.refresh_properties();
-        if failed == 0 {
-            self.command_line
-                .push_info(crate::tf!("{} parameter(s) applied.", param_count).as_ref());
-        }
+        self.command_line.push_info(applied.as_ref());
+        true
     }
 
     /// Re-solves every entity touched by an enabled constraint driven by

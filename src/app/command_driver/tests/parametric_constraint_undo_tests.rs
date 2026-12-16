@@ -1421,11 +1421,9 @@ mod parametric_constraint_undo_tests {
 
     /// A row that fails to validate (here, a formula that doesn't parse)
     /// must not silently vanish or corrupt the table: it's reported as an
-    /// error and simply isn't added, while a valid row alongside it still
-    /// commits — the same isolate-the-failure treatment
-    /// `ParameterTable::resolve_all` already gives a bad reference.
+    /// error, and no row is applied until it is corrected.
     #[test]
-    fn applying_a_row_with_a_malformed_formula_reports_an_error_and_keeps_the_good_row() {
+    fn applying_a_row_with_a_malformed_formula_reports_an_error_and_applies_no_row() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
 
@@ -1443,22 +1441,10 @@ mod parametric_constraint_undo_tests {
                 formula: "1 +".to_string(),
             },
         ];
-        app.apply_named_parameter_editor_rows();
+        assert!(!app.apply_named_parameter_editor_rows());
 
-        assert_eq!(
-            app.tabs[app.active_tab]
-                .scene
-                .named_parameters()
-                .resolve("good"),
-            Ok(10.0)
-        );
-        assert!(
-            !app.tabs[app.active_tab]
-                .scene
-                .named_parameters()
-                .contains("bad"),
-            "a malformed row must not be added"
-        );
+        let parameters = app.tabs[app.active_tab].scene.named_parameters();
+        assert!(parameters.is_empty());
         assert!(
             app.command_line
                 .history
@@ -1469,10 +1455,10 @@ mod parametric_constraint_undo_tests {
     }
 
     /// Two rows typed with the same name must not silently collapse into
-    /// "whichever `set` call happens last wins" — both are refused, and an
-    /// unrelated row still commits normally.
+    /// "whichever `set` call happens last wins" — both are refused, and no
+    /// other row is applied.
     #[test]
-    fn applying_rows_with_a_duplicate_name_refuses_both_and_keeps_the_unrelated_row() {
+    fn applying_rows_with_a_duplicate_name_reports_an_error_and_applies_no_row() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
 
@@ -1496,22 +1482,10 @@ mod parametric_constraint_undo_tests {
                 formula: "3".to_string(),
             },
         ];
-        app.apply_named_parameter_editor_rows();
+        assert!(!app.apply_named_parameter_editor_rows());
 
-        assert!(
-            !app.tabs[app.active_tab]
-                .scene
-                .named_parameters()
-                .contains("x"),
-            "a duplicated name must not be added at all"
-        );
-        assert_eq!(
-            app.tabs[app.active_tab]
-                .scene
-                .named_parameters()
-                .resolve("y"),
-            Ok(3.0)
-        );
+        let parameters = app.tabs[app.active_tab].scene.named_parameters();
+        assert!(parameters.is_empty());
         assert!(app
             .command_line
             .history

@@ -8545,7 +8545,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{command}: aligned {} object(s)." => Some(("common", "aligned-object-s")),
         "{}  Select annotative objects:" => Some(("common", "select-annotative-objects")),
         "{} parameter(s) applied." => Some(("common", "parameter-s-applied")),
-        "{} row(s) skipped: duplicate parameter name." => Some(("common", "row-s-skipped-duplicate-parameter-name")),
+        "Nothing was applied. Correct the rows that show an error." => Some(("common", "nothing-was-applied-correct-the-rows-that-show-an-error")),
         "{} surface(s) cannot be thickened because the offset intersects itself." => Some(("common", "surface-s-cannot-be-thickened-because-the-offset-intersects-itself")),
         "⚠ {parametric_conflicts} conflicting" => Some(("common", "conflicting")),
         "PLINE  Specify starting width <%{w}>:" => Some(("draw", "pline-specify-starting-width")),

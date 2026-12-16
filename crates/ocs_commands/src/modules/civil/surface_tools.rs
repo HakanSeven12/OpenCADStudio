@@ -8,6 +8,8 @@
 //! back for the application to drape on the surfaces. SURFACEADDPOINT,
 //! SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE hand an edit back
 //! for the application to record in the surface's definition.
+//! SURFACEBOUNDEDVOLUME reports the cut and fill of a volume surface
+//! inside a closed polyline.
 
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdResult, CommitPreferences, InputKind};
@@ -24,6 +26,9 @@ pub const DRAPE: &str = "_SURFACEDRAPE";
 /// `D x y` (delete the point there), `W x y` (swap the edge nearest) or
 /// `R d` (raise by `d`).
 pub const EDIT: &str = "_SURFACEEDIT";
+/// What a bounded volume answers: `_SURFACEVOLUME x y <outline handle>`
+/// (the point picked on the volume surface).
+pub const VOLUME: &str = "_SURFACEVOLUME";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -41,9 +46,10 @@ pub enum Kind {
     DeletePoint,
     SwapEdge,
     Raise,
+    BoundedVolume,
 }
 
-const NAMES: [(&str, Kind); 14] = [
+const NAMES: [(&str, Kind); 15] = [
     ("SURFACESMOOTH", Kind::Smooth),
     ("SURFACESIMPLIFY", Kind::Simplify),
     ("SURFACEWATERSHEDS", Kind::Watersheds),
@@ -58,6 +64,7 @@ const NAMES: [(&str, Kind); 14] = [
     ("SURFACEDELETEPOINT", Kind::DeletePoint),
     ("SURFACESWAPEDGE", Kind::SwapEdge),
     ("SURFACERAISE", Kind::Raise),
+    ("SURFACEBOUNDEDVOLUME", Kind::BoundedVolume),
 ];
 
 /// The slope band breaks Enter takes, in percent.
@@ -70,7 +77,7 @@ impl Kind {
 
     /// Whether the command asks a value after the surface.
     fn asks_value(self) -> bool {
-        !matches!(self, Kind::Watersheds | Kind::Catchment | Kind::Drape | Kind::DeletePoint | Kind::SwapEdge)
+        !matches!(self, Kind::Watersheds | Kind::Catchment | Kind::Drape | Kind::DeletePoint | Kind::SwapEdge | Kind::BoundedVolume)
     }
 
     /// The value Enter takes.
@@ -126,6 +133,43 @@ pub fn drape(document: &document::Document, handle: Handle) -> Option<Vec<Entity
         .find(|runs| runs.iter().any(|r| r.len() >= 2))
         .unwrap_or_default();
     Some(runs.into_iter().filter_map(|run| polyline(run, false, None)).collect())
+}
+
+/// The cut, fill and net volume of the volume surface under `at` inside
+/// the closed polyline `outline`, its cut and fill factors applied, as the
+/// line the command reports; `Err` the reason when there is none.
+pub fn bounded_volume_report(document: &document::Document, at: [f64; 2], outline: Handle) -> Result<String, String> {
+    use document::classes::civil::TinOperation;
+    let no_volume = || crate::tr!("surface-tools", "no-volume-surface");
+    let no_outline = || crate::tr!("surface-tools", "no-outline");
+    let mut volumes = document.model_space_entities().filter_map(|e| {
+        let EntityType::Extended(x) = e else { return None };
+        let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+        let (definitions, _) = a.tin_definitions()?;
+        let d = definitions.into_iter().find(|d| matches!(d.operation, TinOperation::TinVolume { .. } | TinOperation::GridVolume { .. }))?;
+        let factors = match d.operation {
+            TinOperation::TinVolume { cut_factor, fill_factor } | TinOperation::GridVolume { cut_factor, fill_factor, .. } => (cut_factor, fill_factor),
+            _ => (1.0, 1.0),
+        };
+        Some((e.common().handle, d.sources, factors))
+    });
+    let (_, sources, (cut_factor, fill_factor)) = volumes
+        .find(|(h, _, _)| crate::entities::civil::engine_tin(document, *h).is_some_and(|t| t.elevations().at(at[0], at[1]).is_some()))
+        .ok_or_else(no_volume)?;
+    // The comparison surface first, then the base (the definition's order).
+    let drawn = |h: Option<&u64>| h.and_then(|h| crate::entities::civil::engine_tin(document, Handle::new(*h))).map(|t| t.drawn_triangles()).ok_or_else(no_volume);
+    let (comparison, base) = (drawn(sources.first())?, drawn(sources.get(1))?);
+    let mut path = document.get_entity(outline).and_then(|e| super::quick_profile::object_path(document, e)).ok_or_else(no_outline)?;
+    if path.len() > 3 && path.first() == path.last() {
+        path.pop();
+    }
+    if path.len() < 3 {
+        return Err(no_outline());
+    }
+    let outline: Vec<ocs_tin::Vector3> = path.iter().map(|p| ocs_tin::Vector3::new(p[0], p[1], 0.0)).collect();
+    let r = ocs_tin::volume::bounded_volume(&base, &comparison, crate::entities::civil::metres_per_unit(document), &outline).map_err(|e| e.0)?;
+    let (cut, fill) = (r.cut * cut_factor, r.fill * fill_factor);
+    Ok(crate::tr!("surface-tools", "volume-report", cut = format!("{cut:.3}"), fill = format!("{fill:.3}"), net = format!("{:.3}", fill - cut), area = format!("{:.3}", r.area)))
 }
 
 impl SurfaceToolCommand {
@@ -266,6 +310,8 @@ impl CadCommand for SurfaceToolCommand {
         match (self.picked, self.kind) {
             (None, Kind::Drape) => crate::tr!("surface-tools", "pick-object"),
             (None, Kind::Catchment) => crate::tr!("surface-tools", "pick-catchment"),
+            (None, Kind::BoundedVolume) => crate::tr!("surface-tools", "pick-volume"),
+            (Some(_), Kind::BoundedVolume) => crate::tr!("surface-tools", "pick-outline"),
             (None, _) => crate::tr!("surface-tools", "pick"),
             (Some(_), Kind::Smooth) => crate::tr!("surface-tools", "passes"),
             (Some(_), Kind::Simplify) => crate::tr!("surface-tools", "tolerance"),
@@ -287,14 +333,17 @@ impl CadCommand for SurfaceToolCommand {
     }
 
     fn needs_entity_pick(&self) -> bool {
-        self.kind == Kind::Drape
+        self.kind == Kind::Drape || (self.kind == Kind::BoundedVolume && self.picked.is_some())
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle == Handle::NULL {
-            return CmdResult::ReportError(crate::tr!("surface-tools", "pick-object"));
+            return CmdResult::ReportError(self.prompt());
         }
-        CmdResult::Dispatch(format!("{DRAPE} {:X}", handle.value()))
+        match self.kind {
+            Kind::BoundedVolume => CmdResult::Dispatch(format!("{VOLUME} {} {} {:X}", self.at.x, self.at.y, handle.value())),
+            _ => CmdResult::Dispatch(format!("{DRAPE} {:X}", handle.value())),
+        }
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
@@ -305,6 +354,11 @@ impl CadCommand for SurfaceToolCommand {
             return CmdResult::ReportError(crate::tr!("surface-tools", "off-surface"));
         };
         if self.kind.asks_value() {
+            self.picked = Some(k);
+            self.at = pt;
+            return CmdResult::NeedPoint;
+        }
+        if self.kind == Kind::BoundedVolume {
             self.picked = Some(k);
             self.at = pt;
             return CmdResult::NeedPoint;
@@ -336,7 +390,7 @@ impl CadCommand for SurfaceToolCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEELEVATIONBANDS", "SURFACEASPECTS", "SURFACEDRAPE", "SURFACEADDPOINT", "SURFACEDELETEPOINT", "SURFACESWAPEDGE", "SURFACERAISE"]
+    names: &["SURFACESMOOTH", "SURFACESIMPLIFY", "SURFACEWATERSHEDS", "SURFACECATCHMENT", "SURFACEEXTRACT", "SURFACESLOPEBANDS", "SURFACESLOPEARROWS", "SURFACEELEVATIONBANDS", "SURFACEASPECTS", "SURFACEDRAPE", "SURFACEADDPOINT", "SURFACEDELETEPOINT", "SURFACESWAPEDGE", "SURFACERAISE", "SURFACEBOUNDEDVOLUME"]
 });
 
 #[cfg(test)]
@@ -426,6 +480,32 @@ mod tests {
         assert_eq!(dispatch(c.on_text_input("-1.5").unwrap()), format!("{EDIT} 2A R -1.5"));
         assert_eq!(dispatch(command(Kind::DeletePoint).on_point(DVec3::new(3.2, 2.9, 0.0))), format!("{EDIT} 2A D 3 3"));
         assert_eq!(dispatch(command(Kind::SwapEdge).on_point(DVec3::new(3.5, 3.5, 0.0))), format!("{EDIT} 2A W 3.5 3.5"));
+    }
+
+    /// A base plane at 100 and a comparison whose depth over it is
+    /// (x - 50) / 10: inside the rectangle x 20..70, y 20..60 the cut is
+    /// 30 x 40 x 1.5 = 1,800 and the fill 20 x 40 x 1 = 800.
+    #[test]
+    fn a_bounded_volume_is_reported_inside_the_outline() {
+        use document::classes::civil::{add_tin_surface_from_triangles, add_tin_volume_surface, SurfaceProperties};
+        use document::types::Vector3;
+        crate::entities::civil::use_surface_engine();
+        let mut doc = document::Document::new();
+        let base = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)].map(|(x, y)| Vector3::new(x, y, 100.0));
+        let base = add_tin_surface_from_triangles(&mut doc, "B", &base, &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap();
+        let comparison = [(-20.0, -20.0), (80.0, -20.0), (80.0, 120.0), (-20.0, 120.0), (30.0, 37.0)].map(|(x, y)| Vector3::new(x, y, 100.0 + (x - 50.0) / 10.0));
+        let comparison = add_tin_surface_from_triangles(&mut doc, "C", &comparison, &[[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]], &[false; 4], None).unwrap();
+        let props = SurfaceProperties { name: "V".into(), description: String::new(), ..SurfaceProperties::default() };
+        add_tin_volume_surface(&mut doc, &props, base, comparison, (1.0, 1.0)).unwrap();
+        let mut line = document::entities::LwPolyline::new();
+        line.is_closed = true;
+        for (x, y) in [(20.0, 20.0), (20.0, 60.0), (70.0, 60.0), (70.0, 20.0)] {
+            line.vertices.push(document::entities::LwVertex::from_coords(x, y));
+        }
+        let outline = doc.add_entity(EntityType::LwPolyline(line)).unwrap();
+        let report = bounded_volume_report(&doc, [40.0, 40.0], outline).unwrap();
+        assert!(report.contains("1800.000") && report.contains("800.000") && report.contains("-1000.000") && report.contains("2000.000"), "{report}");
+        assert!(bounded_volume_report(&doc, [500.0, 500.0], outline).is_err());
     }
 
     #[test]

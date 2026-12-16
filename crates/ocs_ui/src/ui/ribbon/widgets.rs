@@ -944,7 +944,7 @@ fn small_button<'a>(
                         .map(|(_, _, ik)| *ik)
                 })
                 .or_else(|| items.first().map(|(_, _, ik)| *ik))
-                .unwrap_or(*icon);
+                .map_or(*icon, |item| drawn_or(item, *icon));
 
             let cur_label = last_cmd
                 .get(id)
@@ -1035,7 +1035,7 @@ fn small_button<'a>(
                         .map(|(_, _, item_icon)| *item_icon)
                 })
                 .or_else(|| items.first().filter(|_| follows).map(|(_, _, item_icon)| *item_icon))
-                .unwrap_or(*icon);
+                .map_or(*icon, |item| drawn_or(item, *icon));
             let localized_label = if label.is_empty() {
                 items
                     .iter()
@@ -1165,7 +1165,7 @@ pub(super) fn render_large_dropdown<'a>(
                 .map(|(_, _, ik)| *ik)
         })
         .or_else(|| items.first().map(|(_, _, ik)| *ik))
-        .unwrap_or(icon);
+        .map_or(icon, |item| drawn_or(item, icon));
     let cur_label = last_cmd
         .get(id)
         .copied()
@@ -2112,3 +2112,12 @@ pub(super) fn top_hist_btn_style(
 // crate compiles.
 const _: () = assert!(3.0 + LARGE_ICON + 2.0 + LARGE_LABEL_LINES * LARGE_LABEL_LINE <= LARGE_H);
 
+
+/// An item's icon on a dropdown's face, or the dropdown's own when the item
+/// has no artwork (an empty glyph): the face never shows a blank (#5070).
+fn drawn_or(item: IconKind, own: IconKind) -> IconKind {
+    match item {
+        IconKind::Glyph(glyph) if glyph.trim().is_empty() => own,
+        item => item,
+    }
+}

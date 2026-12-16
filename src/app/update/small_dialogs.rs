@@ -1186,6 +1186,30 @@ impl OpenCADStudio {
                 } else if !self.copied.clipboard.is_empty() {
                     self.update(Message::Command("PASTECLIP".to_string()))
                 } else if focus == PasteFocus::CommandLine
+                    && self.tabs[self.active_tab].active_cmd.is_none()
+                    && !self.dyn_capturing()
+                {
+                    // The empty command line took the whole paste natively:
+                    // with no command running, it is text for the drawing
+                    // (#5070). Typed before it, it stays command input.
+                    let typed = self.command_line.input.clone();
+                    #[cfg(target_arch = "wasm32")]
+                    return Task::perform(crate::sys::read_clipboard_text(), move |text| match text {
+                        Some(text) if !text.is_empty() && text == typed => Message::Clipboard(
+                            ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(text)),
+                        ),
+                        _ => Message::Noop,
+                    });
+                    #[cfg(not(target_arch = "wasm32"))]
+                    iced::clipboard::read_text().map(move |text| match text.ok() {
+                        Some(text) if !text.is_empty() && *text == typed => Message::Clipboard(
+                            ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(
+                                (*text).clone(),
+                            )),
+                        ),
+                        _ => Message::Noop,
+                    })
+                } else if focus == PasteFocus::CommandLine
                     && !(self.dyn_capturing()
                         && self.text_inline.is_none()
                         && !self.mtext_editor.as_ref().is_some_and(|e| e.show_preview))
@@ -1234,6 +1258,23 @@ impl OpenCADStudio {
                         if text.trim_start().starts_with('<') && text.contains("<svg") =>
                     {
                         self.paste_svg_text(self.active_tab, text)
+                    }
+                    Text::Text(text)
+                        if self.tabs[self.active_tab].active_cmd.is_none()
+                            && (self.command_line.input.trim().is_empty()
+                                || self.command_line.input == text) =>
+                    {
+                        self.command_line.input.clear();
+                        // No command running: another program's text comes
+                        // in as MTEXT at a picked point, as PASTESPEC Text
+                        // places it (#5070).
+                        let i = self.active_tab;
+                        let mut command = self.paste_special_command(i, Some(&text), None, None);
+                        let _ = command.on_text_input("T");
+                        self.command_line.push_info(&command.prompt());
+                        self.tabs[i].active_cmd = Some(command);
+                        self.push_ucs_to_cmd(i);
+                        Task::none()
                     }
                     Text::Text(text) => {
                         // As if typed: rows submit one after another.

@@ -1760,3 +1760,7 @@ mod tests {
         assert!(!message.contains("UnknownIssuer"));
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_manager_keys_tests.rs"]
+mod plugin_manager_keys_tests;

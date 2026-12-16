@@ -2976,6 +2976,12 @@ pub trait PointStepDetails {
     fn wants_raw_point(&self) -> bool {
         false
     }
+    /// The step picks the base point of an edit: nothing is drawn to it, so
+    /// Ortho/Polar must not line it up with the last point, which is a corner
+    /// of the selection window. Object snap still applies. Default `false`.
+    fn picks_base_point(&self) -> bool {
+        false
+    }
     /// The step picks the opposite corner of an axis-aligned rectangle
     /// (REVCLOUD Rectangular): Ortho/Polar would pin it to an axis through
     /// the first corner and flatten the rectangle, so the host skips them.

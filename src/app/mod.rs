@@ -69,6 +69,8 @@ mod hatch_imperial_tests;
 mod hatch_tab_tests;
 #[cfg(test)]
 mod measurement_setvar_tests;
+#[cfg(test)]
+mod base_point_tests;
 pub(crate) use crate::modules::annotate::extraction_catalog;
 mod attr_editor;
 mod insert_attributes;

@@ -120,9 +120,12 @@ impl OpenCADStudio {
         if !ortho && !self.prefs.polar {
             return None;
         }
-        // A rectangle's opposite corner stays free, or it flattens (#4280).
+        // A rectangle's opposite corner stays free, or it flattens (#4280),
+        // and so does a base point, which nothing is drawn to.
         if self.tabs[tab].active_cmd.as_ref().is_some_and(|command| {
-            command.point_step_details().is_some_and(|c| c.picks_rectangle_corner())
+            command
+                .point_step_details()
+                .is_some_and(|c| c.picks_rectangle_corner() || c.picks_base_point())
         }) {
             return None;
         }

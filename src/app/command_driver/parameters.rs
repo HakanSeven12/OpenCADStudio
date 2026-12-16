@@ -129,6 +129,9 @@ impl OpenCADStudio {
         handle: Handle,
     ) -> Option<crate::modules::parametric::DimensionValueCommand> {
         use crate::scene::named_parameters::DrivingValue;
+        use crate::scene::parametric_constraints::{
+            angle_decimals, constraint_angle_text, constraint_length_text, ConstraintKind,
+        };
         let scene = &self.tabs[i].scene;
         for set in &scene.session.parametric_constraints {
             let Some((id, _)) = set
@@ -147,10 +150,20 @@ impl OpenCADStudio {
             } else {
                 &set.local_parameters
             };
-            let current = table
-                .get(name)
-                .map(|parameter| parameter.source.trim().to_string())
-                .unwrap_or_default();
+            let source = table.get(name).map(|parameter| parameter.source.trim());
+            // A formula as it is; a plain number as the drawing shows it.
+            let angular = matches!(
+                constraint.kind,
+                ConstraintKind::Angle | ConstraintKind::Angle3Point
+            );
+            let current = match source.map(|source| (source, source.parse::<f64>())) {
+                Some((_, Ok(degrees))) if angular => {
+                    constraint_angle_text(degrees, angle_decimals(&scene.session.document, None))
+                }
+                Some((_, Ok(length))) => constraint_length_text(length),
+                Some((formula, Err(_))) => formula.to_string(),
+                None => String::new(),
+            };
             return Some(crate::modules::parametric::DimensionValueCommand::new(
                 name.clone(),
                 current,

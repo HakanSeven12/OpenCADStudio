@@ -271,7 +271,12 @@ impl super::Scene {
     /// reading `constraint_name_format` selects, and moves its extension
     /// origins to where the solve left the constraint points.
     pub fn refresh_dynamic_dimension_texts(&mut self) {
+        use crate::entities::common::{set_unit_context, unit_context, UnitContext};
         let format = self.parametrics.constraint_name_format;
+        // The text is stored in this drawing, so it takes this drawing's
+        // units, also when another drawing is the one on screen.
+        let thread_units = unit_context();
+        set_unit_context(UnitContext::from_header(&self.session.document.header));
         let mut updates: Vec<(
             Handle,
             String,
@@ -390,6 +395,7 @@ impl super::Scene {
                 ));
             }
         }
+        set_unit_context(thread_units);
         for (name, measured) in followed {
             let source = measured_expression(measured);
             if self.session.named_parameters.get(&name).map(|p| p.source.as_str()) != Some(source.as_str())
@@ -534,6 +540,13 @@ impl super::Scene {
         self.update_entity(*entity);
     }
 
+    /// The drawing's unit format or precision changed: the constraints' texts
+    /// and the constraint marks are written in it.
+    pub fn unit_format_changed(&mut self) {
+        self.refresh_dynamic_dimension_texts();
+        self.bump_constraints_epoch();
+    }
+
     /// The drawing's parameters that a dimensional constraint or an object's
     /// property reads directly, each with the kind of value it takes there.
     pub fn driven_parameter_kinds(&self) -> Vec<(String, UnitTable)> {
@@ -577,18 +590,10 @@ impl super::Scene {
     /// it: a length or an angle in the drawing's units, a value of no known
     /// kind with four decimals. An angle value is in degrees.
     pub fn parameter_value_display(&self, value: f64, kind: Option<UnitTable>) -> String {
-        use crate::entities::common::{format_angle, format_length, unit_context};
         match kind {
-            Some(UnitTable::Length) => format_length(value),
+            Some(UnitTable::Length) => crate::entities::common::format_length(value),
             Some(UnitTable::Angle) => {
-                let degrees = normalize_angle_display(value);
-                // Decimal degrees keep the precision the dimension shows.
-                if unit_context().aunits == 0 {
-                    let decimals = angle_decimals(&self.session.document, None);
-                    format!("{degrees:.decimals$}")
-                } else {
-                    format_angle(degrees.to_radians())
-                }
+                constraint_angle_text(value, angle_decimals(&self.session.document, None))
             }
             None => format!("{value:.4}"),
         }

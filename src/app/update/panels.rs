@@ -625,6 +625,7 @@ impl OpenCADStudio {
                 // is written down.
                 self.push_undo_snapshot(i, "LUNITS");
                 self.tabs[i].scene.session.document.header.linear_unit_format = code;
+                self.tabs[i].scene.unit_format_changed();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 self.refresh_properties();

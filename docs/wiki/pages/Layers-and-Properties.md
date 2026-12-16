@@ -40,7 +40,7 @@ The tree on the left of the Layer Manager narrows the list:
 
 ### Layer states
 
-<img src="images/icons/layers/laycur.svg" width="20" alt=""> `LAYERSTATE` saves the on, freeze, lock, plot, colour and other settings of every layer under a name, so you can switch between, say, a "Furniture plan" and an "Electrical plan" of the same drawing. Layer states are saved in the drawing and can be exported to and imported from other drawings.
+<img src="images/icons/layers/laystate.svg" width="20" alt=""> `LAYERSTATE` saves the on, freeze, lock, plot, colour and other settings of every layer under a name, so you can switch between, say, a "Furniture plan" and an "Electrical plan" of the same drawing. Layer states are saved in the drawing and can be exported to and imported from other drawings.
 
 ### Importing layers
 
@@ -66,6 +66,7 @@ The **Layers** panel on the Draw tab works on the layers of objects you pick, wi
 | <img src="images/icons/layers/layulk.svg" width="20" alt=""> | Unlock | `LAYULK` | Unlocks the layer of an object. |
 | <img src="images/icons/layers/layvpfrz.svg" width="20" alt=""> | Freeze in Viewport | `VPLAYER` | Freezes layers in the current layout viewport only. |
 | <img src="images/icons/layers/laywalk.svg" width="20" alt=""> | Layer Walk | `LAYWALK` | Shows the layers one at a time (or a few at a time) to see what is on each. |
+| <img src="images/icons/layers/laystate.svg" width="20" alt=""> | Layer States | `LAYERSTATE` | Opens the Layer State Manager. Saved layer states are also listed under the layer list, where one click restores a state. |
 
 ## Colour
 

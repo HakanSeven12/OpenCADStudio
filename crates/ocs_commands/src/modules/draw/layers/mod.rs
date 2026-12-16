@@ -3,6 +3,7 @@ pub(super) mod layfrz;
 pub(super) mod layiso;
 pub(super) mod laylck;
 pub mod laymrg;
+pub(super) mod laystate;
 pub mod layoff;
 pub(super) mod layon;
 pub(super) mod laythw;

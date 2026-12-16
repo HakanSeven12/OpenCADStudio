@@ -427,6 +427,7 @@ const CODES: &[(&str, &str, &str)] = &[
     ("draw", "LAYULK", "UL"),
     ("draw", "LAYMATCH", "LM"),
     ("draw", "LAYUNISO", "LU"),
+    ("draw", "LAYERSTATE", "LT"),
     ("draw", "Block", "BK"),
     ("draw", "BLOCK", "BC"),
     ("draw", "BEDIT", "BE"),

@@ -619,11 +619,15 @@ pub(super) fn layer_combo_face<'a>(
     let lf = info.map(|l| l.frozen).unwrap_or(false);
     let ll = info.map(|l| l.locked).unwrap_or(false);
 
-    let vis_icon = icons::tool(icons::layer_visible(lv), SMALL_ICON);
-    let freeze_icon = icons::tool(icons::layer_freeze(lf), SMALL_ICON);
-    let lock_icon = icons::tool(icons::layer_lock(ll), SMALL_ICON);
+    // Each state icon and the swatch sit in a cell as wide as the layer
+    // list's buttons, so the closed combo's columns line up with the list's
+    // (#5080).
+    let cell = |icon: Element<'a, Message>| container(icon).padding([0, 4]);
+    let vis_icon = cell(icons::tool(icons::layer_visible(lv), SMALL_ICON).into());
+    let freeze_icon = cell(icons::tool(icons::layer_freeze(lf), SMALL_ICON).into());
+    let lock_icon = cell(icons::tool(icons::layer_lock(ll), SMALL_ICON).into());
     let swatch = button(
-        container(text(""))
+        container(container(text(""))
             .style(move |theme: &Theme| container::Style {
                 background: Some(Background::Color(lc)),
                 border: Border {
@@ -634,13 +638,15 @@ pub(super) fn layer_combo_face<'a>(
                 ..Default::default()
             })
             .width(12)
-            .height(12),
+            .height(12))
+        .center(Length::Fixed(SMALL_ICON)),
     )
-    .padding(0)
+    .padding([0, 4])
     .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(format!("LAYER_COLOR:{id}"))))
     .style(button::text);
 
-    const FIXED_COMBO_W: f32 = 14.0 * 3.0 + 12.0 + 9.0 + 4.0 * 4.0 + 8.0 * 2.0;
+    // Four cells, the arrow, the two gaps around the name and the padding.
+    const FIXED_COMBO_W: f32 = (SMALL_ICON + 8.0) * 4.0 + 9.0 + 4.0 * 2.0 + 4.0 * 2.0;
     let name_w = (width - FIXED_COMBO_W).max(24.0);
     // The closed label is cut where the name box ends, in the middle so
     // names that differ only at the end still read apart; the dropdown
@@ -656,10 +662,7 @@ pub(super) fn layer_combo_face<'a>(
 
     let combo_btn = button(
         row![
-            vis_icon,
-            freeze_icon,
-            lock_icon,
-            swatch,
+            row![vis_icon, freeze_icon, lock_icon, swatch].align_y(iced::Center),
             container(label).width(name_w).clip(true),
             icons::dropdown_arrow(),
         ]
@@ -668,7 +671,7 @@ pub(super) fn layer_combo_face<'a>(
     )
     .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
     .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 3.0))
-    .padding([0, 8])
+    .padding([0, 4])
     .height(metrics::COMBO_H)
     .width(Length::Fixed(width));
     PosReport::new(id, combo_btn).into()
@@ -687,7 +690,7 @@ mod layer_color_tests {
                 (260., 40.),
                 face,
             );
-            ui.point_at(iced::Point::new(68., metrics::COMBO_H / 2.));
+            ui.point_at(iced::Point::new(88., metrics::COMBO_H / 2.));
             ui.simulate([
                 iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
                 iced::Event::Mouse(iced::mouse::Event::ButtonReleased(

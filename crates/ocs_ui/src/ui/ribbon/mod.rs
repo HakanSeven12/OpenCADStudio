@@ -77,7 +77,6 @@ pub use qat::{list_source as qat_list_source, QAT_SWITCH_ID};
 pub use qat::{QatMsg, QatOutcome, QAT_PICKER_INPUT};
 pub use ribbon_menu::{MenuTarget, RibbonMenuMsg, Submenu};
 pub use search::{results_scroll_id, SearchMsg, SearchOutcome, SEARCH_INPUT_ID};
-use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::HistoryMsg;
@@ -2648,13 +2647,15 @@ impl Ribbon {
                 .padding([4, 4]);
 
             let row_el: Element<'_, Message> = container(
-                row![checkmark, vis, freeze]
-                    .push(vp_freeze)
-                    .push(lock)
-                    .push(color)
-                    .push(select)
-                    .spacing(5)
-                    .align_y(iced::Center),
+                // The tick sits after the name, so the state icons line up
+                // with the closed combo's (#5080).
+                row![
+                    row![vis, freeze].push(vp_freeze).push(lock).push(color).align_y(iced::Center),
+                    select,
+                    checkmark
+                ]
+                .spacing(5)
+                .align_y(iced::Center),
             )
             .padding([0, 4])
             .into();
@@ -2678,27 +2679,6 @@ impl Ribbon {
             .selected(initial_selected)
             .query(self.layer_filter.clone())
             .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let footer_row = |label: String, msg: Message| {
-            button(
-                row![
-                    crate::ui::icons::themed_arrow_right(9.0),
-                    text(label).size(ui_text::UI),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
-            )
-            .on_press(msg)
-            .style(crate::ui::kit::dropdown_row_style)
-            .width(Fill)
-            .padding([6, 10])
-        };
-        let state_manager = column![
-            footer_row(format!("{}…", t!("Layer Manager")), Message::MenuCommand("LAYERS".into())),
-            footer_row(
-                t!("Layer State Manager…").into_owned(),
-                Message::LayerState(LayerStateMsg::ManagerOpen),
-            ),
-        ];
         // Saved layer states restore with one click, as the manager's
         // Restore does.
         let states = column(self.layer_states.iter().map(|name| {
@@ -2714,17 +2694,6 @@ impl Ribbon {
                 container(search).padding([4, 4]),
                 list,
                 states,
-                container(state_manager)
-                    .width(Fill)
-                    .padding([3, 4])
-                    .style(|theme: &Theme| container::Style {
-                        border: Border {
-                            color: chrome::border(theme),
-                            width: crate::ui::icons::hairline(),
-                            radius: 0.0.into(),
-                        },
-                        ..Default::default()
-                    }),
             ]
             .spacing(2),
         )

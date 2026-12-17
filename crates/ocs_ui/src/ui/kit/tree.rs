@@ -116,6 +116,8 @@ impl<'a> TreeRow<'a> {
             cells = cells.push(
                 button(container(caret).center(Length::Fill))
                     .on_press(toggle)
+                    // Tab passes over the parts of a row.
+                    .focusable(false)
                     .width(Length::Fixed(km::INDENT))
                     .height(Length::Fixed(km::ROW_H))
                     .padding(0)

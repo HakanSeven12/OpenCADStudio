@@ -133,6 +133,8 @@ fn key<'a>(label: Label, msg: QuickCalcMsg, look: Look, height: f32) -> Element<
         .height(height)
         .padding(0)
         .on_press(m(msg))
+        // The keyboard types these in the input, so Tab passes over the keys.
+        .focusable(false)
         .style(key_style(look))
         .into()
 }
@@ -147,6 +149,7 @@ fn backspace<'a>(height: f32) -> Element<'a, Message> {
         .height(height)
         .padding(0)
         .on_press(m(QuickCalcMsg::Key(Key::Back)))
+        .focusable(false)
         .style(key_style(Look::Function))
         .into()
 }

@@ -198,8 +198,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -219,22 +219,25 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a
 # over its own button opens on the other side, or below, instead.
 # Fork-only (#4843): a text input that cannot be edited (no `on_input`) is no
 # stop for a focus step, so Tab in a dialog passes over it.
+# Fork-only (#4843): buttons, check boxes, radio buttons and togglers take
+# the keyboard focus, work with Space (a button with Enter too) and draw a
+# ring while they have it. `Button::focusable(false)` takes a list row out.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "332be2a648809f7f9066f82c4591ffd01820d587" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "ae2d0657cde580d89aa49d0183876eea901802c3" }
 
 # iced's winit plus a fork-only Android change (#4331): a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger.

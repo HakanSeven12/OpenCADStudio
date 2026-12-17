@@ -1049,6 +1049,8 @@ impl XrefManagerPanel {
             header_row = header_row.push(
                 button(container(cell).clip(true))
                     .on_press(Message::Xref(XrefMsg::Sort(i)))
+                    // Tab passes over the column titles.
+                    .focusable(false)
                     .style(|theme: &Theme, status| button::Style {
                         background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                             .then(|| Background::Color(chrome::hover(theme))),
@@ -1683,6 +1685,8 @@ fn xref_row<'a>(
             .center(Length::Fill),
         )
         .on_press(Message::Xref(XrefMsg::ManagerToggleExpand(key)))
+        // Tab passes over the parts of a row.
+        .focusable(false)
         .style(kit::cell_button_style)
         .width(Length::Fixed(km::INDENT))
         .height(Length::Fixed(ROW_H))
@@ -1807,6 +1811,8 @@ fn tree_row(
             .center(Length::Fill),
         )
         .on_press(Message::Xref(XrefMsg::ManagerToggleExpand(key)))
+        // Tab passes over the parts of a row.
+        .focusable(false)
         .style(kit::cell_button_style)
         .width(Length::Fixed(km::INDENT))
         .height(Length::Fixed(ROW_H))

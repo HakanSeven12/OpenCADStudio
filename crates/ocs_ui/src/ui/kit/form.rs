@@ -227,6 +227,7 @@ fn check_style(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
             radius: 0.0.into(),
         },
         text_color: None,
+        focus_ring: None,
     }
 }
 

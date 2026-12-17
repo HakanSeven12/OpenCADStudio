@@ -1116,6 +1116,8 @@ fn color_bar<'a>(
         .center(Length::Fill),
     )
     .on_press(picker_msg(on_press))
+    // The arrow keys walk the colours; Tab passes over them.
+    .focusable(false)
     .padding(0)
     .width(Length::Fill)
     .style(move |theme: &Theme, status| swatch_button_style(theme, status, fill, selected))
@@ -1170,6 +1172,8 @@ fn swatch<'a>(
 ) -> Element<'a, Message> {
     button(Space::new())
         .on_press(picker_msg(on_press))
+        // The arrow keys walk the colours; Tab passes over them.
+        .focusable(false)
         .padding(0)
         .width(width)
         .height(height)

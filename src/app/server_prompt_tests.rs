@@ -597,3 +597,206 @@ fn allow_all_servers_is_off_at_first_and_is_kept() {
     app.prefs.allow_all_servers = true;
     assert!(app.current_settings().allow_all_servers);
 }
+
+/// A sheet set file in `folder` whose sheets are in a folder on `server_path`.
+fn set_naming(folder: &std::path::Path, server_path: &str) -> PathBuf {
+    let mut set = ss::SheetSetDatabase::new("Plans", "");
+    let mut resource = ss::Element::new("AcSmFileReference");
+    resource.children.push(ss::prop("FileName", 8, server_path));
+    set.sheet_set_mut().children.push(resource);
+    let file = folder.join("plans.dst");
+    std::fs::write(&file, set.to_bytes()).unwrap();
+    file
+}
+
+fn open_set(app: &mut OpenCADStudio, file: &std::path::Path) {
+    use crate::ui::window::sheet_set::SheetSetMsg;
+    let task = app.update(Message::SheetSet(SheetSetMsg::OpenPicked(Some(
+        file.into(),
+    ))));
+    app.drive_headless_task(task).unwrap();
+}
+
+#[test]
+fn a_sheet_set_that_the_user_opens_asks_for_the_servers_it_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = set_naming(folder.path(), "https://sheets.invalid/plans");
+    let mut app = OpenCADStudio::new_for_test();
+    open_set(&mut app, &file);
+    assert_eq!(asked(&app), ["sheets.invalid"]);
+    assert!(app.sheet_sets.sheet_set.sets.is_empty());
+    answer(&mut app, ServerMsg::Refuse);
+    assert!(app.sheet_sets.sheet_set.sets.is_empty(), "it stays closed");
+    assert!(app
+        .command_line
+        .history
+        .iter()
+        .any(|line| line.text.contains("sheets.invalid")));
+    // The user opens it again: that is a new question.
+    open_set(&mut app, &file);
+    assert_eq!(asked(&app), ["sheets.invalid"]);
+    answer(&mut app, ServerMsg::Allow);
+    assert_eq!(app.sheet_sets.sheet_set.sets.len(), 1);
+    assert_eq!(app.sheet_sets.sheet_set.current, Some(0));
+    assert!(asked(&app).is_empty());
+}
+
+/// Another person can change the file of a set that is open. The set stays in
+/// its place as it was: a dialog can hold its index.
+#[test]
+fn an_open_sheet_set_that_gets_a_new_server_asks_too() {
+    use crate::ui::window::sheet_set::SheetSetMsg;
+    let (folder, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let file = set_naming(folder.path(), "sheets");
+    let shown = set_naming(other.path(), "sheets");
+    let mut app = OpenCADStudio::new_for_test();
+    open_set(&mut app, &file);
+    open_set(&mut app, &shown);
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Poll));
+    assert!(asked(&app).is_empty(), "local sheets need no question");
+    let names_server = |app: &OpenCADStudio| {
+        let set = &app.sheet_sets.sheet_set.sets[0];
+        assert_eq!(set.path.as_deref(), file.to_str());
+        format!("{:?}", set.root).contains("changed.invalid")
+    };
+    set_naming(folder.path(), "https://changed.invalid/plans");
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Poll));
+    assert_eq!(asked(&app), ["changed.invalid"]);
+    assert_eq!(app.sheet_sets.sheet_set.sets.len(), 2);
+    assert!(!names_server(&app), "the change is not used before Allow");
+    answer(&mut app, ServerMsg::Refuse);
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Poll));
+    assert!(asked(&app).is_empty(), "one change asks once");
+    let _ = app.update(Message::SheetSet(SheetSetMsg::PickSet(Some(0))));
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Refresh));
+    assert_eq!(asked(&app), ["changed.invalid"]);
+    assert!(!names_server(&app));
+    answer(&mut app, ServerMsg::Allow);
+    assert_eq!(app.sheet_sets.sheet_set.sets.len(), 2);
+    assert!(names_server(&app));
+}
+
+/// A script learns at once that the set did not open.
+#[test]
+fn a_sheet_set_does_not_wait_when_nobody_can_answer() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = set_naming(folder.path(), "https://script-set.invalid/plans");
+    let mut app = OpenCADStudio::new_for_test();
+    app.lifecycle.headless = true;
+    let error = app.open_sheet_set(&file, true).unwrap_err();
+    assert!(error.contains("script-set.invalid"), "{error}");
+    assert!(app.sheet_sets.sheet_set.sets.is_empty());
+}
+
+#[test]
+fn a_sheet_set_opened_by_a_typed_path_uses_that_server_without_a_question() {
+    let folder = tempfile::tempdir().unwrap();
+    let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+        return;
+    };
+    set_naming(folder.path(), &share.path("sheets"));
+    let mut app = OpenCADStudio::new_for_test();
+    open_set(&mut app, std::path::Path::new(&share.path("plans.dst")));
+    assert!(asked(&app).is_empty());
+    assert_eq!(app.sheet_sets.sheet_set.sets.len(), 1);
+}
+
+/// Nobody sees a question that opens while a graph runs: the Escape that ends
+/// the command of a node would answer it.
+#[test]
+fn no_question_opens_while_a_node_graph_runs() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut app = OpenCADStudio::new_for_test();
+    let file = set_naming(folder.path(), "https://graph-runs.invalid/plans");
+    app.check_servers_of(crate::app::server_prompt::Subject::SheetSet(file));
+    app.graph_undo_open = true;
+    let _ = app.update(Message::Noop);
+    assert!(asked(&app).is_empty());
+    app.graph_undo_open = false;
+    let _ = app.update(Message::Noop);
+    assert_eq!(asked(&app), ["graph-runs.invalid"]);
+}
+
+/// A folder that the user types is the user's own choice, here and in the
+/// tests below.
+#[test]
+fn a_folder_that_the_user_types_for_a_sheet_set_needs_no_question() {
+    use crate::ui::window::sheet_set::{MenuAction, RowKey, SheetSetMsg, SsDialog};
+    let folder = tempfile::tempdir().unwrap();
+    let file = set_naming(folder.path(), "sheets");
+    let mut app = OpenCADStudio::new_for_test();
+    open_set(&mut app, &file);
+    let id = app.sheet_set_target("set").unwrap();
+    let properties = || Message::SheetSet(SheetSetMsg::Menu(id.clone(), MenuAction::Properties));
+    let _ = app.update(properties());
+    let Some(SsDialog::Properties(p)) = &mut app.sheet_sets.sheet_set.dialog else {
+        panic!("the properties are open");
+    };
+    let row = p
+        .rows
+        .iter_mut()
+        .find(|row| row.key == RowKey::Folder("NewSheetLocation"))
+        .expect("the folder of new sheets");
+    row.value = "https://typed.invalid/sheets".into();
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Ok));
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Refresh));
+    assert!(asked(&app).is_empty());
+    // A folder that the user did not change allows nothing again.
+    crate::servers::forget("typed.invalid");
+    let _ = app.update(properties());
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Ok));
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Refresh));
+    assert_eq!(asked(&app), ["typed.invalid"]);
+}
+
+#[test]
+fn a_typed_folder_for_a_new_subset_needs_no_question() {
+    use crate::ui::window::sheet_set::{MenuAction, SheetSetMsg, SsDialog};
+    let folder = tempfile::tempdir().unwrap();
+    let file = set_naming(folder.path(), "sheets");
+    let mut app = OpenCADStudio::new_for_test();
+    open_set(&mut app, &file);
+    let id = app.sheet_set_target("set").unwrap();
+    let new_subset = |id| Message::SheetSet(SheetSetMsg::Menu(id, MenuAction::NewSubset));
+    let _ = app.update(new_subset(id));
+    let Some(SsDialog::Form(form)) = &mut app.sheet_sets.sheet_set.dialog else {
+        panic!("the form is open");
+    };
+    form.title = "Details".into();
+    form.folder = "https://subset.invalid/sheets".into();
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Ok));
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Refresh));
+    assert!(asked(&app).is_empty());
+    // The folder that the form starts with allows nothing again.
+    crate::servers::forget("subset.invalid");
+    let _ = app.update(new_subset(app.sheet_set_target("Details").unwrap()));
+    let Some(SsDialog::Form(form)) = &mut app.sheet_sets.sheet_set.dialog else {
+        panic!("the form is open");
+    };
+    assert_eq!(form.folder, "https://subset.invalid/sheets");
+    form.title = "More".into();
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Ok));
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Refresh));
+    assert_eq!(asked(&app), ["subset.invalid"]);
+}
+
+#[test]
+fn a_new_sheet_set_in_a_typed_folder_needs_no_question() {
+    use crate::ui::window::sheet_set::{SheetSetMsg, SsDialog};
+    let folder = tempfile::tempdir().unwrap();
+    let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+        return;
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.dispatch_command("NEWSHEETSET");
+    let Some(SsDialog::Wizard(wizard)) = &mut app.sheet_sets.sheet_set.dialog else {
+        panic!("the wizard is open");
+    };
+    wizard.folder = share.path("");
+    wizard.name = "Plans".into();
+    let _ = app.update(Message::SheetSet(SheetSetMsg::Ok));
+    assert!(folder.path().join("Plans.dst").is_file());
+    assert!(asked(&app).is_empty());
+    assert_eq!(app.sheet_sets.sheet_set.sets.len(), 1, "it is open");
+}

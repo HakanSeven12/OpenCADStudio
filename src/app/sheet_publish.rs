@@ -629,6 +629,145 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The list asks before it uses a server. After Don't allow, the other
+    /// sheets are still published.
+    #[test]
+    fn a_sheet_list_asks_before_it_uses_a_server() {
+        use crate::app::{Message, ModalKind};
+        use crate::ui::window::server_prompt::ServerMsg;
+        let folder = tempfile::tempdir().unwrap();
+        let own = tempfile::tempdir().unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        drawing(&folder.path().join("remote.dxf"));
+        let local = own.path().join("local.dxf");
+        drawing(&local);
+        let (list, out) = (own.path().join("set.dsd"), own.path().join("set.pdf"));
+        let text = [
+            "[DWF6Version]\nVer=1\n".to_string(),
+            sheet("Local", &local, "Model"),
+            sheet("Remote", Path::new(&share.path("remote.dxf")), "Model"),
+            format!("[Target]\nType=6\nDWF={}\n", out.display()),
+            "[PdfOptions]\nCreateBookmarks=TRUE\n".to_string(),
+        ]
+        .concat();
+        std::fs::write(&list, text).unwrap();
+        let publish = |answer: ServerMsg| {
+            let _ = std::fs::remove_file(&out);
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+            app.drive_headless_task(task).unwrap();
+            let _ = app.update(Message::Noop);
+            assert_eq!(app.active_modal, Some(ModalKind::ServerPrompt));
+            assert!(!out.exists(), "nothing is published before the answer");
+            let task = app.update(Message::Server(answer));
+            app.drive_headless_task(task).unwrap();
+            bookmarks(&out)
+                .into_iter()
+                .map(|(title, _)| title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(publish(ServerMsg::Refuse), ["Local"]);
+        assert_eq!(publish(ServerMsg::Allow), ["Local", "Remote"]);
+    }
+
+    /// The output can name a server too: after Don't allow, nothing is
+    /// written there.
+    #[test]
+    fn a_sheet_list_writes_nothing_to_a_refused_server() {
+        use crate::app::Message;
+        use crate::ui::window::server_prompt::ServerMsg;
+        let (own, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let Some(share) = crate::servers::for_tests::Share::of(out.path()) else {
+            return;
+        };
+        let local = own.path().join("local.dxf");
+        drawing(&local);
+        let list = own.path().join("set.dsd");
+        for target in [
+            format!("Type=6\nDWF={}", share.path("set.pdf")),
+            format!("Type=5\nOUT={}", share.path("")),
+        ] {
+            let text = format!(
+                "[DWF6Version]\nVer=1\n{}[Target]\n{target}\n",
+                sheet("Local", &local, "Model")
+            );
+            std::fs::write(&list, text).unwrap();
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+            app.drive_headless_task(task).unwrap();
+            let _ = app.update(Message::Noop);
+            assert!(app.server_prompt.asked().is_some(), "{target}");
+            let task = app.update(Message::Server(ServerMsg::Refuse));
+            app.drive_headless_task(task).unwrap();
+            let written = std::fs::read_dir(out.path()).unwrap().count();
+            assert_eq!(written, 0, "{target}");
+        }
+    }
+
+    /// With nobody to answer, the list is published in the same step, without
+    /// the sheets on the server.
+    #[test]
+    fn a_sheet_list_does_not_wait_when_nobody_can_answer() {
+        let (own, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let Some(share) = crate::servers::for_tests::Share::of(other.path()) else {
+            return;
+        };
+        drawing(&other.path().join("remote.dxf"));
+        let local = own.path().join("local.dxf");
+        drawing(&local);
+        let (list, out) = (own.path().join("set.dsd"), own.path().join("set.pdf"));
+        let text = format!(
+            "[DWF6Version]\nVer=1\n{}{}[Target]\nType=6\nDWF={}\n[PdfOptions]\nCreateBookmarks=TRUE\n",
+            sheet("Local", &local, "Model"),
+            sheet("Remote", Path::new(&share.path("remote.dxf")), "Model"),
+            out.display()
+        );
+        std::fs::write(&list, text).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.lifecycle.headless = true;
+        let task = app.start_sheet_publish(&list);
+        app.drive_headless_task(task).unwrap();
+        assert!(app.server_prompt.asked().is_none());
+        let titles: Vec<String> = bookmarks(&out)
+            .into_iter()
+            .map(|(title, _)| title)
+            .collect();
+        assert_eq!(titles, ["Local"]);
+    }
+
+    /// A page setup can name the drawing that it comes from. A server in it
+    /// is not contacted to compare the two.
+    #[test]
+    fn a_page_setup_on_a_refused_server_is_not_looked_up() {
+        let folder = tempfile::tempdir().unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let local = folder.path().join("local.dxf");
+        drawing(&local);
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let sheet = crate::io::dsd::Sheet {
+            name: "A".into(),
+            drawing: local,
+            layout: "Model".into(),
+            setup: Some(format!("Plan|{}", share.path("local.dxf"))),
+        };
+        // The two are one file: the app knows only when it looks.
+        let error = app.sheet_page(&sheet).err().expect("no such page setup");
+        assert!(error.contains("comes from another drawing"), "{error}");
+        share.allow();
+        if cfg!(unix) {
+            let error = app.sheet_page(&sheet).err().expect("no such page setup");
+            assert!(error.contains("has no page setup"), "{error}");
+        }
+    }
+
     /// Typed at the command line: a drawing that is already open is
     /// published as it is and stays open; single-sheet output writes a PDF
     /// per sheet named after it.

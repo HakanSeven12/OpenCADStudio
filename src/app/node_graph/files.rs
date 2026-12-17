@@ -318,6 +318,107 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    #[test]
+    fn a_node_reads_a_file_on_a_server_only_after_allow() {
+        use crate::app::ModalKind;
+        use crate::ui::window::server_prompt::ServerMsg;
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("a.csv"), "x\n1\n2\n").unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let mut app = new_app();
+        let path = PathBuf::from(share.path("a.csv"));
+        let (id, task) = read_csv(&mut app, &path);
+        app.drive_headless_task(task).expect("the run");
+        assert_eq!(column(&app, id), Value::Null);
+        let i = app.active_tab;
+        assert!(!app.graph_path_allowed(i, &path));
+        app.control.automation_seen = false;
+        let _ = app.update(Message::Noop);
+        assert_eq!(app.active_modal, Some(ModalKind::ServerPrompt));
+        let task = app.update(Message::Server(ServerMsg::Allow));
+        app.drive_headless_task(task).expect("the run after Allow");
+        assert_eq!(column(&app, id), json!([1.0, 2.0]));
+    }
+
+    /// A graph makes its objects in the active drawing, so the graph of
+    /// another drawing runs after Allow when the user goes there.
+    #[test]
+    fn allow_does_not_run_the_graph_of_another_drawing() {
+        use crate::ui::messages::TabMsg;
+        use crate::ui::window::server_prompt::ServerMsg;
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("a.csv"), "x\n1\n2\n").unwrap();
+        let Some(share) = crate::servers::for_tests::Share::of(folder.path()) else {
+            return;
+        };
+        let mut app = new_app();
+        let first = app.active_tab;
+        let (id, task) = read_csv(&mut app, &PathBuf::from(share.path("a.csv")));
+        app.drive_headless_task(task).expect("the run");
+        let _ = app.update(Message::Tab(TabMsg::New));
+        assert_ne!(app.active_tab, first);
+        app.control.automation_seen = false;
+        let _ = app.update(Message::Noop);
+        assert!(app.server_prompt.asked().is_some());
+        let column = |app: &OpenCADStudio| {
+            let node = app.tabs[first].graph.engine.node(id).unwrap();
+            node.outputs.get("column 1").cloned()
+        };
+        let task = app.update(Message::Server(ServerMsg::Allow));
+        app.drive_headless_task(task).expect("the answer");
+        assert_eq!(column(&app), Some(Value::Null), "it did not run");
+        let task = app.update(Message::Tab(TabMsg::Switch(first)));
+        app.drive_headless_task(task).expect("the run");
+        assert_eq!(column(&app), Some(json!([1.0, 2.0])));
+    }
+
+    /// Only an Allow for a server that the graph needs makes it run again, and
+    /// each run counts as that run.
+    #[test]
+    fn a_graph_runs_again_only_for_its_own_server() {
+        let mut files = GraphFiles::default();
+        files.refused.insert("own-graph.invalid".into());
+        files.run_after_allow();
+        assert!(!files.take_run(), "another server was allowed");
+        crate::servers::allow(["own-graph.invalid".to_string()]);
+        files.run_after_allow();
+        assert!(files.take_run());
+        files.run_after_allow();
+        files.begin_run();
+        assert!(!files.take_run());
+    }
+
+    /// A run forgets the servers of nodes that no longer name them.
+    #[test]
+    fn a_graph_without_the_server_asks_no_more() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let path = PathBuf::from("https://gone.invalid/a.csv");
+        assert!(!app.graph_path_allowed(i, &path));
+        assert_eq!(app.tabs[i].graph_files.refused_servers(), ["gone.invalid"]);
+        let _ = app.graph_run(i);
+        assert!(app.tabs[i].graph_files.refused_servers().is_empty());
+    }
+
+    /// A path that the user types in a node is the user's own choice.
+    #[test]
+    fn a_typed_path_in_a_node_needs_no_question() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let (node, _) = read_csv(&mut app, std::path::Path::new("a.csv"));
+        let port = Port {
+            node,
+            field: "path".to_string(),
+        };
+        let path = "https://node-typed.invalid/a.csv";
+        app.tabs[i].graph.drafts.insert(port.clone(), path.into());
+        let _ = app.on_graph(GraphMsg::Commit(port));
+        assert!(crate::servers::allowed(path));
+        assert!(app.tabs[i].graph_files.refused_servers().is_empty());
+    }
+
     /// A file that did not change is not read again: the next run gives
     /// its columns at once. A changed file is read again.
     #[test]

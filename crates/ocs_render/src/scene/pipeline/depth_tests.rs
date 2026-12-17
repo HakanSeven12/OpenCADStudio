@@ -1045,3 +1045,67 @@ fn a_highlight_shows_over_its_own_edge_but_not_over_one_in_front() {
         );
     }
 }
+
+/// In the 2-D wireframe the order alone sets the depth, over the whole range
+/// the draw order takes: `Scene::draw_depth_map` hands out orders from 0 to 2,
+/// and a drawing read from a file spreads a block's members over all of it.
+/// A wipeout late in a block's order hides what is drawn before it and none of
+/// what is drawn after it, as one early in the order does.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn wireframe_2d_wipeout_keeps_draw_order_late_in_a_block() {
+    use crate::scene::Scene;
+    use document::{entities::Wipeout, types::Vector2, EntityType};
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    let (device, queue) =
+        block_on(adapter.request_device(&Default::default())).expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    pipeline.set_draw_order_share(&queue, [1.0, 1.0]);
+    let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+    let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+    uniforms.view_rot = glam::Mat4::IDENTITY;
+    uniforms.eye_high = [0.; 3];
+    uniforms.eye_low = [0.; 3];
+    let mut scene = Scene::new();
+    scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
+        &[
+            Vector2::new(-0.7, -0.7),
+            Vector2::new(0.7, -0.7),
+            Vector2::new(0.7, 0.7),
+            Vector2::new(-0.7, 0.7),
+        ],
+        0.5,
+    )));
+    let wires: Vec<_> = [(-0.3, 1), (0.3, 2)]
+        .into_iter()
+        .map(|(x, id)| {
+            let mut wire = WireModel::solid(id.to_string(), Vec::new(), [1.; 4], false);
+            wire.points = vec![[x, -0.65, 0.5], [x, 0.65, 0.5]].into();
+            wire
+        })
+        .collect();
+    // The orders of a title block read from a file: a wipeout, the line drawn
+    // before it and the one drawn after it. Early in the order too.
+    for (mask, before, after) in [(1.5903, 1.5880, 1.5926), (0.4, 0.38, 0.42)] {
+        let mut masks = scene.wipeout_models_arc().as_ref().clone();
+        masks[0].color = [0., 0., 0., 1.];
+        masks[0].draw_depth = mask;
+        pipeline.upload_wipeouts(&device, &queue, &masks);
+        let depths = [(1, [before, 0.]), (2, [after, 0.])].into_iter().collect();
+        let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &wires, &depths);
+        assert_eq!(
+            color_at(&bytes, -0.3),
+            [0; 3],
+            "a wipeout at order {mask} must cover the line drawn before it"
+        );
+        assert_ne!(
+            color_at(&bytes, 0.3),
+            [0; 3],
+            "a wipeout at order {mask} erased the line drawn after it"
+        );
+    }
+    assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
+}

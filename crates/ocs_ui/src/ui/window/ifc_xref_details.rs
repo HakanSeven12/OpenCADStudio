@@ -30,6 +30,7 @@ pub struct IfcDetailsState {
     pub row: XrefRowId,
     pub generation: u64,
     pub loading: bool,
+    pub applying: bool,
     pub legacy: bool,
     pub selected: Option<DrawingMethod>,
     pub remembered: Option<DrawingMethod>,
@@ -111,7 +112,9 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
             rows = rows.push(body(crate::tr!("ifc-xref", "check-boundaries")));
         }
     }
-    if state.loading {
+    if state.applying {
+        rows = rows.push(body(crate::tr!("ifc-xref", "applying")));
+    } else if state.loading {
         // The saved method and the person's draft choice are already known.
         // Only source diagnostics and applying the choice await inspection.
         rows = rows.push(body(crate::tr!("ifc-xref", "checking")));
@@ -283,6 +286,7 @@ mod tests {
             row: XrefRowId::of(7, "building.ifc"),
             generation: 1,
             loading: false,
+            applying: false,
             legacy: true,
             selected: Some(DrawingMethod::Current),
             remembered: None,

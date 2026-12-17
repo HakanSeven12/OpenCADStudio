@@ -3,6 +3,9 @@
 /// Describes a single external reference found in a document.
 #[derive(Debug, Clone)]
 pub struct XrefInfo {
+    /// Transient receipt from a successful IFC merge. Never serialized.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub ifc_receipt: Option<std::sync::Arc<IfcMergeReceipt>>,
     /// Block name (e.g. the filename stem).
     pub name: String,
     /// Resolved file path (or raw path if not found).
@@ -32,4 +35,20 @@ pub enum XrefStatus {
     /// XRef is marked Unloaded in the host DWG — opening honors that and
     /// skips resolving the external file. The user can re-load via UI.
     Unloaded,
+}
+
+/// Keeps no entity alive and contains no second copy of the projection.
+/// The consumer must recheck the snapshot, source and live entity identities.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct IfcMergeReceipt {
+    pub block: document::Handle,
+    pub token: String,
+    pub project: String,
+    pub storey: String,
+    pub cut: f64,
+    pub depth: f64,
+    pub checksum: String,
+    pub source_digest: String,
+    pub copies: std::sync::Arc<[(document::Handle, std::sync::Weak<document::EntityType>)]>,
 }

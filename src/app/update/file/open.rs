@@ -603,6 +603,12 @@ impl OpenCADStudio {
         i: usize,
         mut caches: crate::scene::DerivedCaches,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tab = &mut self.tabs[i];
+            tab.ifc_reload_cache = Default::default();
+            tab.ifc_reload_cache.remember(&tab.scene.session.document, &caches.xrefs);
+        }
         self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
         self.tabs[i].scene.display_settings.local_center = caches.local_center;
         self.tabs[i].scene.models.hatches = caches.hatches;

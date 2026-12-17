@@ -4059,6 +4059,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Loading discussions…" => Some(("common", "loading-discussions")),
         "Loading plugin catalog…" => Some(("plugins", "loading-plugin-catalog")),
         "Loading references…" => Some(("ui", "loading-references")),
+        "Saved IFC projection" => Some(("ui", "saved-ifc-projection")),
         "Loading videos…" => Some(("common", "loading-videos")),
         "Load…" => Some(("common", "load")),
         "Lock" => Some(("layers", "lock")),

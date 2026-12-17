@@ -2594,10 +2594,7 @@ pub enum SelectionEditMsg {
 pub enum DocumentFileMsg {
     /// A file was dragged from the desktop and dropped on the window (#344).
     FileDropped(std::path::PathBuf),
-    FileOpened(
-        u64,
-        Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
-    ),
+    FileOpened(u64, crate::loader::OpenDrawingResult),
     /// NEW: the picked template a new drawing starts from (`None` = cancelled).
     NewFromTemplate(Option<std::path::PathBuf>),
     /// Drop every entity from the active drawing.

@@ -644,6 +644,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) hatch_ui: HatchUi,
     /// The External References palette and attach (`XrefUi`).
     pub(crate) xref_ui: Box<XrefUi>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) ifc_work: Option<commands::ifc_work::Work>,
     pub(crate) ifc_review_scope: Option<(u64,u64,u64)>,
     ifc_inspections:ifc_inspection::InspectionQueue<(u64,u64,u64,crate::ui::window::xref_manager::XrefRowId)>,
     /// What Clean Screen hid, to show it again (`CleanScreenSaved`).
@@ -3339,6 +3341,8 @@ impl OpenCADStudio {
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            ifc_work: None,
             ifc_review_scope: None,
             ifc_inspections:Default::default(),
             xref_ui: Box::new(XrefUi {

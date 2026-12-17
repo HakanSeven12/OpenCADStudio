@@ -287,7 +287,9 @@ fn contributor(v: &Value) -> Result<ComparisonContributor, String> {
     })
 }
 fn jline(l: &ComparisonLine) -> Value {
-    json!({"ends":l.ends_metres,"role":match l.role{ProjectionRole::Cut=>"cut",ProjectionRole::Projected=>"projected"},"contributors":l.contributors.iter().map(jcontributor).collect::<Vec<_>>(),"presentation":jpresentation(&l.presentation),"eligibility":jeligibility(&l.eligibility)})
+    let mut value = json!({"ends":l.ends_metres,"role":match l.role{ProjectionRole::Cut=>"cut",ProjectionRole::Projected=>"projected"},"contributors":null,"presentation":jpresentation(&l.presentation),"eligibility":jeligibility(&l.eligibility)});
+    value["contributors"] = Value::Array(l.contributors.iter().map(jcontributor).collect());
+    value
 }
 fn line(v: &Value) -> Result<ComparisonLine, String> {
     fields(
@@ -382,7 +384,9 @@ fn context(v: &Value) -> Result<ComparisonContext, String> {
     })
 }
 fn jview(v: &ComparisonView) -> Value {
-    json!({"snapshot_contract_version":v.snapshot_contract_version,"result_id":jid(&v.result_id),"context":jcontext(&v.context),"sources":v.sources.iter().map(|s|json!({"identity":jid(&s.identity),"revision":s.revision})).collect::<Vec<_>>(),"objects":v.objects.iter().map(|o|json!({"key":jkey(&o.key),"eligibility":jeligibility(&o.eligibility),"cut":jwork(o.cut),"projection":jwork(o.projection),"occlusion":jwork(o.occlusion)})).collect::<Vec<_>>(),"lines":v.lines.iter().map(jline).collect::<Vec<_>>(),"completion":match v.completion{Completion::Complete=>"complete",Completion::Partial=>"partial"},"preparation":match v.preparation{PreparationQualification::Qualified=>"qualified",PreparationQualification::UnlocalizedFailure=>"unlocalized-failure"}})
+    let mut value = json!({"snapshot_contract_version":v.snapshot_contract_version,"result_id":jid(&v.result_id),"context":jcontext(&v.context),"sources":v.sources.iter().map(|s|json!({"identity":jid(&s.identity),"revision":s.revision})).collect::<Vec<_>>(),"objects":v.objects.iter().map(|o|json!({"key":jkey(&o.key),"eligibility":jeligibility(&o.eligibility),"cut":jwork(o.cut),"projection":jwork(o.projection),"occlusion":jwork(o.occlusion)})).collect::<Vec<_>>(),"lines":null,"completion":match v.completion{Completion::Complete=>"complete",Completion::Partial=>"partial"},"preparation":match v.preparation{PreparationQualification::Qualified=>"qualified",PreparationQualification::UnlocalizedFailure=>"unlocalized-failure"}});
+    value["lines"] = Value::Array(v.lines.iter().map(jline).collect());
+    value
 }
 fn view(v: &Value) -> Result<ComparisonView, String> {
     fields(
@@ -497,7 +501,7 @@ fn features(v: &Value) -> Result<FeatureEvidenceSet, String> {
     })
 }
 
-fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
+pub(super) fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
     if ![1, 2, 3, 4].contains(&p.schema)
         || (p.schema == 1 && p.features.is_some())
         || (p.schema < 3 && p.diagnostics.is_some())
@@ -581,7 +585,8 @@ fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
 }
 pub fn encode_packet(p: &SavedIfcXrefSnapshotV1) -> Result<Vec<u8>, String> {
     validate(p)?;
-    let mut payload = json!({"schema":p.schema,"token":p.token,"view":jview(&p.view),"source_handles":p.source_handles.iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),"issued_handles":p.issued_handles.iter().map(|h|format!("{h:X}")).collect::<Vec<_>>(),"source_digest":p.source_digest,"policy":jrevision(&p.policy)});
+    let mut payload = json!({"schema":p.schema,"token":p.token,"view":null,"source_handles":p.source_handles.iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),"issued_handles":p.issued_handles.iter().map(|h|format!("{h:X}")).collect::<Vec<_>>(),"source_digest":p.source_digest,"policy":jrevision(&p.policy)});
+    payload["view"] = jview(&p.view);
     if p.schema >= 2 {
         payload["features"] = p.features.as_ref().map(jfeatures).unwrap_or(Value::Null);
     }

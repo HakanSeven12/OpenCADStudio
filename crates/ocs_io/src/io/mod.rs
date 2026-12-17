@@ -99,6 +99,9 @@ pub const OPEN_PHASE_XREF: u8 = 2;
 pub const OPEN_PHASE_CACHING: u8 = 3;
 pub const OPEN_PHASE_FINALIZING: u8 = 4;
 
+/// Normalized line endpoints for the open overlay's IFC preview.
+pub type SavedIfcPreview = Box<[[[f32; 2]; 2]]>;
+
 /// Thread-safe state shared by the native loader and the open overlay.
 ///
 /// `basis_points` is monotonic in 0..=10000. `completed/total` describe the
@@ -110,6 +113,7 @@ pub struct OpenProgressState {
     pub basis_points: AtomicU16,
     pub completed: AtomicU32,
     pub total: AtomicU32,
+    pub saved_ifc_preview: std::sync::OnceLock<SavedIfcPreview>,
 }
 
 impl OpenProgressState {
@@ -119,6 +123,7 @@ impl OpenProgressState {
             basis_points: AtomicU16::new(0),
             completed: AtomicU32::new(0),
             total: AtomicU32::new(1),
+            saved_ifc_preview: std::sync::OnceLock::new(),
         }
     }
 

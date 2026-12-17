@@ -401,7 +401,7 @@ mod tests {
     }
 }
 
-fn projection_options(profile: ProjectionProfile) -> ProjectionOptions {
+pub(super) fn projection_options(profile: ProjectionProfile) -> ProjectionOptions {
     let (absolute_bias_metres, pixel_bias) = match profile {
         ProjectionProfile::Current => (0.001, 0.),
         _ => (0.02, 4.),

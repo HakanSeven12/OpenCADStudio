@@ -540,21 +540,25 @@ impl OpenCADStudio {
             &stem,
             read,
         );
-        if tracked {
-            let doc=&self.tabs[i].scene.session.document;
-            let installed=doc.block_records.get(&name).ok_or_else(||"Missing IFC reference definition".to_owned())
-                .and_then(|b|crate::io::xref::ifc_slice::continuity::storage::read_snapshot(doc,b.handle))
-                .and_then(|p|p.ok_or_else(||"IFC reference projection could not be installed".to_owned()));
-            if let Err(error)=installed {
-                crate::io::xref::ifc_slice::continuity::transaction::commit_candidate(&mut self.tabs[i].scene.session.document,before.expect("IFC pre-placement state"));
-                self.discard_last_undo_entry(i);
-                self.command_line.push_error(&error);
-                self.tabs[i].active_cmd=None;
-                self.tabs[i].scene.clear_preview_wire();
-                self.restore_pre_cmd_tangent();
-                return;
+        let verified = if tracked {
+            let doc = &self.tabs[i].scene.session.document;
+            let installed = doc.block_records.get(&name).ok_or_else(||"Missing IFC reference definition".to_owned())
+                .and_then(|b|crate::io::xref::ifc_slice::continuity::storage::verify_installation(doc,b.handle));
+            match installed {
+                Ok(snapshot) => Some(snapshot),
+                Err(error) => {
+                    crate::io::xref::ifc_slice::continuity::transaction::commit_candidate(&mut self.tabs[i].scene.session.document,before.expect("IFC pre-placement state"));
+                    self.discard_last_undo_entry(i);
+                    self.command_line.push_error(&error);
+                    self.tabs[i].active_cmd=None;
+                    self.tabs[i].scene.clear_preview_wire();
+                    self.restore_pre_cmd_tangent();
+                    return;
+                }
             }
-        }
+        } else {
+            None
+        };
         if host.is_none() && request.path_type == Pathtype::Relative {
             self.tabs[i].xref_relative_on_save.insert(name.clone());
         }
@@ -604,6 +608,13 @@ impl OpenCADStudio {
         // them into the Layers panel and ribbon dropdowns now (#407).
         self.refresh_layer_panel();
         let _ = self.commit_entity_handle_with_units(entity, !ignore_units);
+        #[cfg(target_arch = "wasm32")]
+        drop(verified);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(verified), Some(base)) = (verified, host.as_deref().and_then(|p| p.parent())) {
+            let tab = &mut self.tabs[i];
+            tab.ifc_reload_cache.remember_attached(&tab.scene.session.document, base, verified);
+        }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;

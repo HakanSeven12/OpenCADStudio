@@ -1095,10 +1095,13 @@ impl DocumentTab {
         crate::modules::annotate::text::forget_place_of(self.id);
         // So is the viewport VPMAX maximized in it.
         self.vpmax_state = None;
+        // The 2D locks and the plan views they remember belonged to it too.
+        self.plan_lock = Default::default();
+        for tile in self.scene.view_state.model_tiles.borrow_mut().iter_mut() {
+            tile.plan_lock = Default::default();
+        }
         self.saved_review = None;
         self.pending_review = None;
-        // The 2D lock and the plan view it remembers belonged to it too.
-        self.plan_lock = Default::default();
         self.ifccad_alpha_acknowledged = false;
         self.document_generation = self.document_generation.wrapping_add(1);
         self.ifccad_session = ifccad_session;

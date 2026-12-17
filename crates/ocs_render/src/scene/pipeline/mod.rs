@@ -3083,14 +3083,24 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_point_clouds.set_view(queue, light, clip);
     }
 
-    /// Draw the text `owner` uploaded: the same document text and block text
-    /// in another viewport, so the vertex buffers and the glyph atlas are
-    /// shared instead of uploaded once per viewport.
-    pub(in crate::scene) fn share_text_from(&mut self, owner: &Pipeline) {
-        self.text_atlas_gpu = owner.text_atlas_gpu.clone();
-        self.text_atlas_revision = owner.text_atlas_revision;
-        self.text_gpu = owner.text_gpu.clone();
-        self.block_text_gpu = owner.block_text_gpu.clone();
+    /// The text this slot draws, for another slot showing the same document
+    /// text and block text to draw as well (see [`Self::share_text`]).
+    pub(in crate::scene) fn text_buffers(&self) -> SharedText {
+        SharedText {
+            atlas: self.text_atlas_gpu.clone(),
+            atlas_revision: self.text_atlas_revision,
+            text: self.text_gpu.clone(),
+            block_text: self.block_text_gpu.clone(),
+        }
+    }
+
+    /// Draw the text another slot uploaded, so the vertex buffers and the
+    /// glyph atlas are shared instead of uploaded once per viewport.
+    pub(in crate::scene) fn share_text(&mut self, shared: SharedText) {
+        self.text_atlas_gpu = shared.atlas;
+        self.text_atlas_revision = shared.atlas_revision;
+        self.text_gpu = shared.text;
+        self.block_text_gpu = shared.block_text;
     }
 
     /// (Re)build the GPU glyph atlas from the shared CPU atlas when it changed
@@ -3119,12 +3129,16 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// Upload the frame's SDF text-quad vertices, and (re)build the GPU glyph
     /// atlas from the shared CPU atlas when it grew (new glyphs baked by the
     /// text collector). `verts` empty (flag off) leaves nothing to draw.
+    ///
+    /// `hidden`: objects of `wires` whose block text is not drawn (those a
+    /// viewport freezing layers hides of the shared base).
     pub fn upload_text(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         verts: &[text_gpu::TextVertex],
         wires: &[WireModel],
+        hidden: Option<&rustc_hash::FxHashSet<document::Handle>>,
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
@@ -3132,7 +3146,19 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         let atlas_ms = perf_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
         self.text_gpu = text_gpu::upload_vertices(device, queue, verts);
         let plain_ms = perf_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
-        self.block_text_gpu = text_gpu::upload_block_vertices(device, queue, wires, depth_map);
+        self.block_text_gpu = match hidden {
+            Some(hidden) => {
+                let shown: Vec<&WireModel> = wires
+                    .iter()
+                    .filter(|wire| {
+                        crate::scene::Scene::handle_from_wire_name(&wire.name)
+                            .is_none_or(|handle| !hidden.contains(&handle))
+                    })
+                    .collect();
+                text_gpu::upload_block_vertex_refs(device, queue, &shown, depth_map, None)
+            }
+            None => text_gpu::upload_block_vertices(device, queue, wires, depth_map),
+        };
         if let Some(started) = perf_started {
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
             if elapsed_ms >= 1.0 {
@@ -5598,6 +5624,16 @@ fn aabb_below_pixel(
         }
     }
     (max_px - min_px).max(max_py - min_py) < threshold_px
+}
+
+/// The text buffers one slot draws, shared with another slot showing the
+/// same text (see [`Pipeline::text_buffers`]).
+#[derive(Clone)]
+pub(in crate::scene) struct SharedText {
+    atlas: Option<std::sync::Arc<text_gpu::TextAtlasGpu>>,
+    atlas_revision: u64,
+    text: Vec<text_gpu::TextGpu>,
+    block_text: Vec<text_gpu::BlockTextGpu>,
 }
 
 /// Logical sizes of live resources held by viewport slots and shared caches.

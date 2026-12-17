@@ -957,6 +957,33 @@ impl Primitive {
                     owner.is_some_and(|owner| target.share_hatches_from(device, queue, owner))
                 })
             };
+            // Another viewport of this frame uploaded this very text over this
+            // arena, though not the one whose arena this view draws: viewports
+            // freezing the same layers show the same text, whichever layers
+            // the first viewport freezes.
+            let text_donor = {
+                let target = &pipeline.inners[slots[i]];
+                let stale = target.cached_arena_id != arena_content
+                    || target
+                        .cached_text_source
+                        .as_ref()
+                        .is_none_or(|source| !Arc::ptr_eq(source, &vp.text_verts));
+                stale
+                    .then(|| {
+                        slots[..i].iter().copied().find(|&other| {
+                            let donor = &pipeline.inners[other];
+                            other != slots[i]
+                                && Some(other) != owner_slot
+                                && donor.cached_arena_id == arena_content
+                                && donor
+                                    .cached_text_source
+                                    .as_ref()
+                                    .is_some_and(|source| Arc::ptr_eq(source, &vp.text_verts))
+                        })
+                    })
+                    .flatten()
+                    .map(|donor| pipeline.inners[donor].text_buffers())
+            };
             let (inner, arena_owner) = slot_and_owner(&mut pipeline.inners, slots[i], owner_slot);
             // A slot that drew a borrowed arena last frame and owns its content
             // now holds no arena of its own: build one.
@@ -1329,24 +1356,26 @@ impl Primitive {
             if text_source_changed || text_wire_changed {
                 // The viewport whose arena this one draws uploaded the same
                 // text this frame (same document text, same wire set).
-                let shared = arena_owner.filter(|owner| {
-                    owner.cached_arena_id == arena_content
-                        && owner
-                            .cached_text_source
-                            .as_ref()
-                            .is_some_and(|source| Arc::ptr_eq(source, &vp.text_verts))
-                });
+                let shared = arena_owner
+                    .filter(|owner| {
+                        owner.cached_arena_id == arena_content
+                            && owner
+                                .cached_text_source
+                                .as_ref()
+                                .is_some_and(|source| Arc::ptr_eq(source, &vp.text_verts))
+                    })
+                    .map(crate::scene::pipeline::Pipeline::text_buffers)
+                    .or(text_donor);
                 match shared {
-                    Some(owner) => inner.share_text_from(owner),
+                    Some(text) => inner.share_text(text),
+                    // A view freezing layers draws the base's block text
+                    // without the objects it hides, as its plain text.
                     None => inner.upload_text(
                         device,
                         queue,
                         &vp.text_verts[..],
-                        if base_wires.as_ref().is_some_and(|(base, _)| base.hidden.is_some()) {
-                            &vp_wires[..]
-                        } else {
-                            &arena_wires[..]
-                        },
+                        &arena_wires[..],
+                        base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref()),
                         &draw_depths,
                     ),
                 }
@@ -5618,11 +5647,33 @@ impl Scene {
         source_key: u64,
         depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
+        self.gather_shown_text_verts(wires, wire_content_id, source_key, None, depth_map)
+    }
+
+    /// The text sets a frame gathers: the shared base's, those of the views
+    /// freezing layers and each view's overlay, kept for every viewport of the
+    /// frame. Emptied midway, a view gathered its set again, and the copy was
+    /// uploaded apart from the one the views before it share.
+    fn text_cache_limit(&self) -> usize {
+        (2 * self.frame_wire_set_count() + 2).max(8)
+    }
+
+    /// [`Self::gather_text_verts`] without the glyphs of the `hidden`
+    /// objects (keyed apart by the caller).
+    pub(in crate::scene) fn gather_shown_text_verts(
+        &self,
+        wires: &[WireModel],
+        wire_content_id: u64,
+        source_key: u64,
+        hidden: Option<&rustc_hash::FxHashSet<Handle>>,
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         use std::sync::Arc;
+        let limit = self.text_cache_limit();
         let remember_content = |vertices: &Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>| {
             let mut cache = self.memos.sdf_text_cache.borrow_mut();
             // Both newly gathered and reused vertices create a content key.
-            if cache.len() >= 8 {
+            if cache.len() >= limit {
                 cache.clear();
             }
             cache.insert(wire_content_id, Arc::clone(vertices));
@@ -5669,7 +5720,12 @@ impl Scene {
             wires
                 .par_iter()
                 .filter(|w| {
-                    w.display_visible && w.render_instance.is_none() && !w.text_verts.is_empty()
+                    w.display_visible
+                        && w.render_instance.is_none()
+                        && !w.text_verts.is_empty()
+                        && hidden.is_none_or(|hidden| {
+                            Scene::handle_from_wire_name(&w.name).is_none_or(|handle| !hidden.contains(&handle))
+                        })
                 })
                 .flat_map_iter(|w| {
                     // Bake the host wire's draw-order depth into its glyphs so
@@ -5699,7 +5755,7 @@ impl Scene {
         remember_content(&verts);
         {
             let mut last = self.tessellation.last_sdf_text.borrow_mut();
-            if last.len() > 8 {
+            if last.len() > limit {
                 last.clear();
             }
             last.insert(source_key, (self.epochs.geometry_epoch, verts.clone()));
@@ -7137,13 +7193,11 @@ impl Scene {
         let draw_depths = self.draw_depth_map();
         vp_mark("meshes-depths");
         // Over a shared base, the base's glyphs (shared by every view of it)
-        // and the overlay's apart.
+        // and the overlay's apart. A view freezing layers draws the base's
+        // without those of the objects it hides, as its arena does: one set
+        // for every view hiding the same objects.
         let mut arena_base = arena_base;
-        let text_verts = match arena_base
-            .as_mut()
-            .filter(|base| base.hidden.is_none())
-            .and_then(|base| Some((base.wires.upgrade()?, base)))
-        {
+        let text_verts = match arena_base.as_mut().and_then(|base| Some((base.wires.upgrade()?, base))) {
             Some((base_wires, base)) => {
                 base.overlay_text = self.gather_text_verts(
                     &base.overlay,
@@ -7151,7 +7205,24 @@ impl Scene {
                     0x6000_0000_0000_0000 | (base.overlay_id >> 4),
                     &draw_depths,
                 );
-                self.gather_text_verts(&base_wires, base.content_id, 0x5000_0000_0000_0000, &draw_depths)
+                match base.hidden.as_deref() {
+                    Some(hidden) => {
+                        let content = {
+                            use std::hash::{Hash, Hasher};
+                            let mut hasher = rustc_hash::FxHasher::default();
+                            (base.content_id, base.hidden_sig).hash(&mut hasher);
+                            hasher.finish()
+                        };
+                        self.gather_shown_text_verts(
+                            &base_wires,
+                            content,
+                            0x7000_0000_0000_0000 | (base.hidden_sig >> 4),
+                            Some(hidden),
+                            &draw_depths,
+                        )
+                    }
+                    None => self.gather_text_verts(&base_wires, base.content_id, 0x5000_0000_0000_0000, &draw_depths),
+                }
             }
             None => self.gather_text_verts(&all_wires, wire_content_id, text_source_key, &draw_depths),
         };

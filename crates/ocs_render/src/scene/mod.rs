@@ -173,6 +173,8 @@ mod base_walk_tests;
 #[cfg(test)]
 mod shared_overlay_tests;
 #[cfg(test)]
+mod frozen_view_text_tests;
+#[cfg(test)]
 mod frozen_fill_tests;
 #[cfg(test)]
 mod layout_switch_reuse_tests;

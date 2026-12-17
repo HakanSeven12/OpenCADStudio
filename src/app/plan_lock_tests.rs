@@ -4,7 +4,7 @@ use super::*;
 use crate::app::settings::{NavAction, NavButtons};
 use crate::input::spacemouse::NavigationMode;
 use crate::ui::command_line::CommandLineMsg;
-use crate::ui::messages::{SpaceMouseMsg, ViewCubeMsg};
+use crate::ui::messages::{PaneMsg, SpaceMouseMsg, ViewCubeMsg};
 
 fn fresh_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -129,18 +129,19 @@ fn an_orbit_gesture_pans_while_locked() {
     assert_eq!(app.nav_drag_action(i), NavAction::Pan);
 }
 
+fn rotates(app: &OpenCADStudio) -> bool {
+    app.sync_spacemouse();
+    app.space_mouse
+        .spacemouse
+        .test_view()
+        .expect("the driver can describe the view")
+        .rotate
+}
+
 #[test]
 fn the_spacemouse_does_not_rotate_while_locked() {
     let mut app = fresh_app();
     app.prefs.spacemouse.mode = NavigationMode::ThreeD;
-    let rotates = |app: &OpenCADStudio| {
-        app.sync_spacemouse();
-        app.space_mouse
-            .spacemouse
-            .test_view()
-            .expect("the driver can describe the view")
-            .rotate
-    };
     assert!(rotates(&app));
     type_line(&mut app, "PLANLOCK 1");
     assert!(!rotates(&app));
@@ -387,4 +388,153 @@ fn esc_puts_back_the_view_as_it_was() {
         after.rotation.angle_between(before.rotation) < 1e-6,
         "the roll is kept"
     );
+}
+
+/// Two model views side by side; the first one is active.
+fn split_app() -> OpenCADStudio {
+    let mut app = fresh_app();
+    split(&mut app);
+    app
+}
+
+fn split(app: &mut OpenCADStudio) {
+    let scene = &mut app.tabs[app.active_tab].scene;
+    scene.split_active_pane(false);
+    scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    scene.sync_tiles_from_panes(800.0, 600.0);
+    assert_eq!(scene.view_state.model_tiles.borrow().len(), 2);
+    assert_eq!(scene.view_state.active_model_tile.get(), 0);
+}
+
+/// The cursor enters a view, which makes it the active one.
+fn move_into(app: &mut OpenCADStudio, pane: usize) {
+    let position = iced::Point::new(40.0, 40.0);
+    let _ = app.update(Message::Pane(PaneMsg::Move(pane, position)));
+    let scene = &app.tabs[app.active_tab].scene;
+    assert_eq!(scene.view_state.active_model_tile.get(), pane);
+}
+
+#[test]
+fn a_lock_in_one_view_of_a_split_leaves_the_other_view_tilted() {
+    let mut app = split_app();
+    move_into(&mut app, 1);
+    type_line(&mut app, "VIEW SWISO");
+    move_into(&mut app, 0);
+    type_line(&mut app, "PLANLOCK 1");
+    assert!(locked(&app) && !rotates(&app));
+    move_into(&mut app, 1);
+    assert!(!prompt_open(&app), "moving the cursor does not ask");
+    assert!(!locked(&app) && !on_plane(&app) && rotates(&app));
+    move_into(&mut app, 0);
+    assert!(locked(&app) && on_plane(&app));
+}
+
+#[test]
+fn a_new_view_starts_with_the_lock_of_the_view_it_came_from() {
+    let mut app = fresh_app();
+    type_line(&mut app, "PLANLOCK 1");
+    split(&mut app);
+    move_into(&mut app, 1);
+    assert!(locked(&app));
+    type_line(&mut app, "PLANLOCK 0");
+    type_line(&mut app, "VIEW SWISO");
+    assert!(!prompt_open(&app) && !on_plane(&app));
+    move_into(&mut app, 0);
+    assert!(locked(&app) && on_plane(&app), "its lock is its own");
+}
+
+#[test]
+fn a_viewport_arrangement_keeps_the_lock_in_each_view() {
+    use iced::widget::pane_grid::{Axis, Configuration};
+    let mut app = fresh_app();
+    type_line(&mut app, "PLANLOCK 1");
+    let i = app.active_tab;
+    app.tabs[i].scene.set_model_panes(Configuration::Split {
+        axis: Axis::Vertical,
+        ratio: 0.5,
+        a: Box::new(Configuration::Pane(0)),
+        b: Box::new(Configuration::Pane(1)),
+    });
+    assert!(locked(&app));
+    move_into(&mut app, 1);
+    assert!(locked(&app));
+}
+
+#[test]
+fn allow_once_is_for_the_view_that_asked() {
+    let mut app = fresh_app();
+    type_line(&mut app, "PLANLOCK 1");
+    split(&mut app);
+    type_line(&mut app, "VIEW SWISO");
+    assert!(prompt_open(&app));
+    // The cursor leaves the view before the answer.
+    move_into(&mut app, 1);
+    type_line(&mut app, "");
+    assert!(
+        on_plane(&app) && !rotates(&app),
+        "the other view is untouched"
+    );
+    type_line(&mut app, "VIEW SEISO");
+    assert!(prompt_open(&app), "it asks for itself");
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+    move_into(&mut app, 0);
+    assert!(!on_plane(&app) && !prompt_open(&app) && rotates(&app));
+    assert!(locked(&app));
+}
+
+#[test]
+fn unlock_is_for_the_view_that_asked() {
+    let mut app = fresh_app();
+    type_line(&mut app, "PLANLOCK 1");
+    split(&mut app);
+    type_line(&mut app, "VIEW SWISO");
+    move_into(&mut app, 1);
+    type_line(&mut app, "U");
+    assert!(locked(&app) && on_plane(&app));
+    move_into(&mut app, 0);
+    assert!(!locked(&app) && !on_plane(&app));
+}
+
+#[test]
+fn the_locks_of_a_split_survive_a_visit_to_a_layout() {
+    let mut app = split_app();
+    type_line(&mut app, "PLANLOCK 1");
+    move_into(&mut app, 1);
+    type_line(&mut app, "VIEW SWISO");
+    let _ = app.on_layout_switch("Layout1".into());
+    let _ = app.on_layout_switch("Model".into());
+    // The active view comes back as the first one.
+    let scene = &app.tabs[app.active_tab].scene;
+    assert_eq!(scene.view_state.active_model_tile.get(), 0);
+    assert!(!locked(&app) && !on_plane(&app) && !prompt_open(&app));
+    move_into(&mut app, 1);
+    assert!(locked(&app) && on_plane(&app));
+}
+
+#[test]
+fn closing_a_view_leaves_the_lock_of_the_other_one() {
+    let mut app = split_app();
+    move_into(&mut app, 1);
+    type_line(&mut app, "PLANLOCK 1");
+    move_into(&mut app, 0);
+    type_line(&mut app, "VIEW SWISO");
+    app.tabs[app.active_tab].scene.close_active_pane();
+    assert!(locked(&app) && on_plane(&app));
+}
+
+#[test]
+fn the_option_locks_every_view_of_a_drawing_that_opens() {
+    let mut app = fresh_app();
+    app.prefs.plan_lock = true;
+    app.automation_op(r#"{"op":"new"}"#);
+    let scene = &mut app.tabs[app.active_tab].scene;
+    scene.split_active_pane(false);
+    for tile in scene.view_state.model_tiles.borrow_mut().iter_mut() {
+        tile.plan_lock = Default::default();
+    }
+    app.enforce_plan_lock();
+    app.prefs.plan_lock = false;
+    assert!(locked(&app));
+    move_into(&mut app, 1);
+    assert!(locked(&app));
 }

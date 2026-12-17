@@ -274,6 +274,14 @@ impl<'a> HostSession<'a> {
                 triangles,
                 hidden,
             } => self.civil_tin_surface_create(&name, &layer, &vertices, &triangles, hidden),
+            TableOperation::CivilAlignmentCreate {
+                name,
+                layer,
+                start_station,
+                vertices,
+                first_arc,
+                curves,
+            } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves),
             TableOperation::LayerViewportColor {
                 layers,
                 layout,
@@ -1157,6 +1165,111 @@ impl<'a> HostSession<'a> {
                     error => error.to_string(),
                 });
             }
+        };
+        self.app.tabs[self.tab].dirty = true;
+        self.app.tabs[self.tab]
+            .scene
+            .bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+        self.publish_document_view();
+        Ok(handle)
+    }
+
+    /// `TableOperation::CivilAlignmentCreate`: the alignment LANDXMLIMPORT
+    /// makes of a file's geometry, in one undo step. Everything the request
+    /// itself can get wrong is checked before anything is written.
+    fn civil_alignment_create(
+        &mut self,
+        name: String,
+        layer: &str,
+        start_station: f64,
+        vertices: Vec<[f64; 2]>,
+        first_arc: Option<[f64; 2]>,
+        curves: &[ocs_plugin_api::host::CivilAlignmentCurve],
+    ) -> Result<Handle, String> {
+        use ocs_plugin_api::host::CivilAlignmentCurve as Curve;
+        use ocs_survey::alignment_in::{Alignment, Corner};
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err("an alignment needs a name".to_owned());
+        }
+        if !self.document().layers.contains(layer) {
+            return Err(format!("layer {layer:?} does not exist"));
+        }
+        if vertices.len() < 2 {
+            return Err("an alignment needs at least two vertices".to_owned());
+        }
+        if curves.len() != vertices.len() - 2 {
+            return Err(format!(
+                "{} curve(s) for {} vertices: give one per inner vertex, {}",
+                curves.len(),
+                vertices.len(),
+                vertices.len() - 2
+            ));
+        }
+        if !start_station.is_finite() {
+            return Err("start_station is not a finite number".to_owned());
+        }
+        let finite = |p: &[f64; 2]| p.iter().all(|c| c.is_finite());
+        if let Some(i) = vertices.iter().position(|p| !finite(p)) {
+            return Err(format!("vertex {i} is not a finite point"));
+        }
+        if first_arc.is_some_and(|p| !finite(&p)) {
+            return Err("first_arc is not a finite point".to_owned());
+        }
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        let mut corners = Vec::with_capacity(curves.len());
+        for (i, curve) in curves.iter().enumerate() {
+            corners.push(match *curve {
+                Curve::None => Corner::Sharp,
+                Curve::Arc { radius } if positive(radius) => Corner::Arc(radius),
+                Curve::SpiralCurveSpiral {
+                    spiral_in,
+                    radius,
+                    spiral_out,
+                } if positive(spiral_in) && positive(radius) && positive(spiral_out) => Corner::Spiral {
+                    spiral_in,
+                    radius,
+                    spiral_out,
+                },
+                Curve::FixedArc { mid } if finite(&mid) => Corner::ArcToNext { mid },
+                Curve::FixedArc { .. } => {
+                    return Err(format!("curve {i}: mid is not a finite point"))
+                }
+                _ => {
+                    return Err(format!(
+                        "curve {i}: a radius and a spiral length must be greater than 0"
+                    ))
+                }
+            });
+        }
+        let alignment = Alignment {
+            name,
+            start_chainage: start_station,
+            equations: Vec::new(),
+            vertices,
+            first_arc,
+            corners,
+            profiles: Vec::new(),
+        };
+        let own_scope = !self.undo_group_open();
+        self.push_undo("Create alignment");
+        let doc = &mut self.app.tabs[self.tab].scene.session.document;
+        let mut errors = Vec::new();
+        let made = crate::app::commands::alignment_import::add_all(
+            doc,
+            std::slice::from_ref(&alignment),
+            |_| layer.to_owned(),
+            &mut errors,
+        );
+        let Some(handle) = made.handles.first().copied() else {
+            if own_scope {
+                self.app.discard_last_undo_entry(self.tab);
+            }
+            return Err(if errors.is_empty() {
+                "the alignment could not be created".to_owned()
+            } else {
+                errors.join("; ")
+            });
         };
         self.app.tabs[self.tab].dirty = true;
         self.app.tabs[self.tab]

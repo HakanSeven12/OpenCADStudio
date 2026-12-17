@@ -819,7 +819,8 @@ impl OpenCADStudio {
                         points.push(p);
                     }
                 }
-                if points.len() < 3 {
+                // Standard breaklines add their own vertices, so strings alone make a surface.
+                if points.len() < 3 && req.objects[1].is_empty() {
                     return Err(crate::t!("A surface needs three or more points apart in plan.").into_owned());
                 }
                 let count = points.len();
@@ -841,7 +842,10 @@ impl OpenCADStudio {
                     weeding_distance: 0.0,
                     weeding_angle: 0.0,
                 };
-                let mut definitions = vec![definition(c3d::TinOperation::AddPoints(points), &[], &[])];
+                let mut definitions = Vec::new();
+                if !points.is_empty() {
+                    definitions.push(definition(c3d::TinOperation::AddPoints(points), &[], &[]));
+                }
                 if let breaklines @ [_, ..] = req.objects[1].as_slice() {
                     let operation = c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines));
                     definitions.push(definition(operation, &["Breaklines"], breaklines));
@@ -854,7 +858,10 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, name);
                 let h = c3d::add_tin_surface_with(&mut self.tabs[i].scene.session.document, &surface, &definitions, false, layer).map_err(refused)?;
                 changes.push((h, ChangeKind::Added));
-                crate::tf!("Surface {} created from {} point(s).", surface, count).into_owned()
+                match req.objects[1].len() {
+                    0 => crate::tf!("Surface {} created from {} point(s).", surface, count).into_owned(),
+                    lines => crate::tf!("Surface {} created from {} point(s) and {} breakline(s).", surface, count, lines).into_owned(),
+                }
             }
             "CREATEPROFILE" => {
                 let alignment = *req.objects[0].first().ok_or("no alignment")?;

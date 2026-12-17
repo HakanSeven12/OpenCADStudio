@@ -320,3 +320,35 @@ mod corner_tests {
         assert!(p_top > c_top + VIEWCUBE_REGION_PX);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a click in the lock's corner of the cube sends.
+    fn click_on_the_lock(viewport: Option<document::Handle>, lock: Option<bool>) -> Vec<bool> {
+        let size = VIEWCUBE_REGION_PX;
+        let mut simulator = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(size, size),
+            viewcube_nav_controls(viewport, lock),
+        );
+        simulator.point_at(iced::Point::new(size - 11.0, size - 11.0));
+        let _ = simulator.simulate(iced_test::simulator::click());
+        simulator
+            .into_messages()
+            .filter_map(|message| match message {
+                Message::ViewCube(ViewCubeMsg::PlanLock(on)) => Some(on),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_cube_has_a_lock_in_model_space_and_none_in_a_viewport() {
+        assert_eq!(click_on_the_lock(None, Some(false)), [true]);
+        assert_eq!(click_on_the_lock(None, Some(true)), [false]);
+        let viewport = Some(document::Handle::from(0x2A));
+        assert!(click_on_the_lock(viewport, None).is_empty());
+    }
+}

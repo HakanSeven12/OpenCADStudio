@@ -4210,6 +4210,10 @@ impl Scene {
         // and named parameters into the fresh one.
         self.session.parametric_constraints.clear();
         self.session.named_parameters = crate::scene::named_parameters::ParameterTable::new();
+        // Nor its never-opened layouts: a layout of the next drawing with the
+        // same name would be fitted to its page on its first showing, losing
+        // the view it was saved with.
+        self.layout_setup.unopened_layouts.clear();
         self.bump_constraints_epoch();
         self.bump_geometry();
         self.bump_layout_epoch();

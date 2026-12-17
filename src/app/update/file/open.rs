@@ -842,6 +842,10 @@ impl OpenCADStudio {
         self.install_native_edit_guard(i, &path, opened_fingerprint);
         self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.session.document = doc;
+        // The tab may be the starting drawing's, whose layouts were never
+        // opened. The opened file's layouts show as it saved them: one with
+        // the same name is not fitted to its page on its first showing.
+        self.tabs[i].scene.layout_setup.unopened_layouts.clear();
         self.tabs[i].xref_unloaded =
             crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
         self.tabs[i].ifccad_alpha_acknowledged = false;

@@ -772,6 +772,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Create Surface from DEM" => Some(("civil-cmd", "create-surface-from-dem")),
         "Create Surface from Point Cloud" => Some(("civil-cmd", "create-surface-from-point-cloud")),
         "Create Surface from TIN" => Some(("civil-cmd", "create-surface-from-tin")),
+        "Create Surface from Points and Breaklines" => Some(("civil-cmd", "create-surface-from-points-and-breaklines")),
         "Create Surface from GIS Data" => Some(("civil-cmd", "create-surface-from-gis")),
         "Create Surface from Grading" => Some(("civil-cmd", "create-surface-from-grading")),
         "Create Surface from Corridor" => Some(("civil-cmd", "create-surface-from-corridor")),

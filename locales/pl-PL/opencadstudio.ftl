@@ -11225,6 +11225,7 @@ civil-cmd =
     .create-surface-from-dem = Create Surface from DEM
     .create-surface-from-point-cloud = Create Surface from Point Cloud
     .create-surface-from-tin = Create Surface from TIN
+    .create-surface-from-points-and-breaklines = Create Surface from Points and Breaklines
     .create-surface-from-gis = Create Surface from GIS Data
     .create-surface-from-grading = Create Surface from Grading
     .create-surface-from-corridor = Create Surface from Corridor

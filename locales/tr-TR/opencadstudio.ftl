@@ -11135,6 +11135,7 @@ civil-cmd =
     .create-surface-from-dem = DEM'den Yüzey Oluştur
     .create-surface-from-point-cloud = Nokta Bulutundan Yüzey Oluştur
     .create-surface-from-tin = TIN'den Yüzey Oluştur
+    .create-surface-from-points-and-breaklines = Noktalardan ve Kırık Çizgilerden Yüzey Oluştur
     .create-surface-from-gis = CBS Verisinden Yüzey Oluştur
     .create-surface-from-grading = Derecelendirmeden Yüzey Oluştur
     .create-surface-from-corridor = Koridordan Yüzey Oluştur

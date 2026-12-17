@@ -4419,16 +4419,18 @@ bg={bg_ms:.1}ms n={view_count}"
                         &self.gpu.gpu_status,
                         (self.space_mouse.spacemouse.visible()
                             || self.prefs.spacemouse.mode
-                                != crate::input::spacemouse::NavigationMode::Auto)
-                            .then(|| {
-                                crate::ui::statusbar::spacemouse::view(
-                                    self.prefs.spacemouse,
-                                    self.space_mouse.spacemouse.status(),
-                                    self.space_mouse.spacemouse_paused,
-                                    self.spacemouse_label(),
-                                    self.spacemouse_sheet(),
-                                )
-                            }),
+                                != crate::input::spacemouse::NavigationMode::default())
+                        .then(|| {
+                            crate::ui::statusbar::spacemouse::view(
+                                self.prefs.spacemouse,
+                                self.space_mouse.spacemouse.status(),
+                                self.space_mouse.spacemouse_paused,
+                                self.spacemouse_label(),
+                                self.spacemouse_mode(),
+                                self.spacemouse_sheet(),
+                                self.plan_locked(self.active_tab),
+                            )
+                        }),
                     )
                 })
             };

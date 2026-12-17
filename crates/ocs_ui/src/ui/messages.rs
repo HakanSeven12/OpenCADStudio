@@ -1185,6 +1185,7 @@ pub enum SpaceMouseMsg {
     Focus(iced::window::Id, bool),
     Enabled(bool),
     Mode(crate::input::spacemouse::NavigationMode),
+    Zoom(bool),
     PanSpeed(u16),
     PanReversed(bool),
     Pause,

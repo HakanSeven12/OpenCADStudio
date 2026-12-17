@@ -955,6 +955,42 @@ mod tests {
         }
     }
 
+    /// The texts of the two SpaceMouse modes are translated in every catalog,
+    /// and keep the mode names that the menu shows.
+    #[test]
+    fn the_spacemouse_mode_texts_are_translated_in_every_locale() {
+        let texts = [
+            ("2D (paper)", "2D"),
+            ("2D (locked)", "2D"),
+            ("Zoom with lift and press in 2D", "2D"),
+            ("Paper sheets keep rotation locked.", ""),
+            ("The 2D lock is on. Pick 3D to turn it off.", "3D"),
+            ("2D lock turned off.", "2D"),
+            (
+                "Push or tilt to pan. Twist is ignored and rotation stays fixed.",
+                "",
+            ),
+            (
+                "Pan, zoom, and orbit model views. Paper sheets keep rotation locked.",
+                "",
+            ),
+            ("Open drawings with the 2D lock on", "2D"),
+        ];
+        for language in Language::ALL
+            .into_iter()
+            .filter(|language| !matches!(language, Language::System | Language::EnUs))
+        {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).expect("Fluent resources must parse");
+            for (source, name) in texts {
+                let (message, attribute) = catalog_ids(source).expect(source);
+                let text = loader.get_attr(message, attribute);
+                assert_ne!(text, source, "{language:?}");
+                assert!(text.contains(name), "{language:?}: {text}");
+            }
+        }
+    }
+
     /// The messages of the DWF export are in every catalog: the dialog's
     /// title and the web notice name the format, the usage line keeps the
     /// command's own words, and the result line takes its five values.

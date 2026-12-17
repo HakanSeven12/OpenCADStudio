@@ -461,6 +461,7 @@ impl OpenCADStudio {
                             self.space_mouse.spacemouse.status(),
                             self.space_mouse.spacemouse_paused,
                             self.space_mouse.spacemouse_details,
+                            self.plan_locked(self.active_tab),
                         ),
                         {
                             #[cfg(not(target_arch = "wasm32"))]

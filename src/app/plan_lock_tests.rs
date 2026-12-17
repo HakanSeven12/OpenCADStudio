@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::app::settings::{NavAction, NavButtons};
+use crate::input::spacemouse::NavigationMode;
 use crate::ui::command_line::CommandLineMsg;
-use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::{SpaceMouseMsg, ViewCubeMsg};
 
 fn fresh_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -128,22 +129,52 @@ fn an_orbit_gesture_pans_while_locked() {
     assert_eq!(app.nav_drag_action(i), NavAction::Pan);
 }
 
-fn rotates(app: &OpenCADStudio) -> bool {
-    app.sync_spacemouse();
-    app.space_mouse
-        .spacemouse
-        .test_view()
-        .expect("the driver can describe the view")
-        .rotate
-}
-
 #[test]
 fn the_spacemouse_does_not_rotate_while_locked() {
     let mut app = fresh_app();
-    app.prefs.spacemouse.mode = crate::input::spacemouse::NavigationMode::Full3D;
+    app.prefs.spacemouse.mode = NavigationMode::ThreeD;
+    let rotates = |app: &OpenCADStudio| {
+        app.sync_spacemouse();
+        app.space_mouse
+            .spacemouse
+            .test_view()
+            .expect("the driver can describe the view")
+            .rotate
+    };
     assert!(rotates(&app));
     type_line(&mut app, "PLANLOCK 1");
     assert!(!rotates(&app));
+}
+
+fn pick(app: &mut OpenCADStudio, mode: NavigationMode) {
+    let _ = app.update(Message::SpaceMouse(SpaceMouseMsg::Mode(mode)));
+}
+
+/// The mode the menu marks, and the status bar text.
+fn shown(app: &OpenCADStudio) -> (NavigationMode, String) {
+    (app.spacemouse_mode(), app.spacemouse_label())
+}
+
+#[test]
+fn the_spacemouse_menu_and_the_status_bar_show_what_the_device_does() {
+    use NavigationMode::{ThreeD, TwoD};
+    let mut app = fresh_app();
+    assert_eq!(shown(&app), (ThreeD, "3D".into()));
+    type_line(&mut app, "PLANLOCK 1");
+    assert_eq!(shown(&app), (TwoD, "2D (locked)".into()));
+    // "Allow once" frees the device until the view is in plan again.
+    type_line(&mut app, "VIEW SWISO");
+    type_line(&mut app, "");
+    assert_eq!(shown(&app), (ThreeD, "3D".into()));
+    // The mode from before the lock comes back with the unlock.
+    type_line(&mut app, "PLANLOCK 1");
+    type_line(&mut app, "PLANLOCK 0");
+    assert_eq!(shown(&app), (ThreeD, "3D".into()));
+    let i = app.active_tab;
+    app.tabs[i].scene.session.current_layout = "Layout1".into();
+    assert_eq!(shown(&app), (TwoD, "2D (paper)".into()));
+    pick(&mut app, TwoD);
+    assert_eq!(shown(&app), (TwoD, "2D".into()));
 }
 
 /// Model space only: a viewport's view belongs to the sheet.
@@ -163,10 +194,12 @@ fn inside_a_viewport_the_lock_does_nothing() {
     };
     app.keys.shift_down = true;
     assert_eq!(app.nav_drag_action(i), NavAction::Orbit);
-    assert!(rotates(&app));
+    assert_eq!(shown(&app), (NavigationMode::ThreeD, "3D".into()));
+    pick(&mut app, NavigationMode::ThreeD);
+    assert!(locked(&app), "3D already works here");
     app.tabs[i].scene.session.active_viewport = None;
     app.tabs[i].scene.session.current_layout = "Model".into();
-    assert!(!rotates(&app), "the lock is still on in model space");
+    assert_eq!(shown(&app), (NavigationMode::TwoD, "2D (locked)".into()));
 }
 
 #[test]
@@ -248,6 +281,72 @@ fn the_start_page_has_no_lock() {
     app.tabs[i].plan_lock = Default::default();
     app.tabs[i].is_start = true;
     assert!(!locked(&app));
+    assert_eq!(shown(&app), (NavigationMode::ThreeD, "3D".into()));
+}
+
+#[test]
+fn a_2d_mode_picked_under_the_lock_stays_after_it() {
+    let mut app = fresh_app();
+    type_line(&mut app, "PLANLOCK 1");
+    pick(&mut app, NavigationMode::TwoD);
+    assert!(locked(&app), "2D leaves the lock alone");
+    type_line(&mut app, "PLANLOCK 0");
+    assert_eq!(shown(&app), (NavigationMode::TwoD, "2D".into()));
+}
+
+#[test]
+fn picking_3d_turns_the_lock_off_and_says_so() {
+    let said = |app: &OpenCADStudio| {
+        app.command_line
+            .history
+            .iter()
+            .filter(|line| line.text.contains("2D lock turned off"))
+            .count()
+    };
+    let mut app = fresh_app();
+    type_line(&mut app, "PLANLOCK 1");
+    pick(&mut app, NavigationMode::ThreeD);
+    assert!(!locked(&app));
+    assert_eq!(shown(&app), (NavigationMode::ThreeD, "3D".into()));
+    assert_eq!(said(&app), 1);
+    pick(&mut app, NavigationMode::ThreeD);
+    assert_eq!(said(&app), 1, "nothing to turn off");
+    // A new lock keeps the choice for when it is released again.
+    type_line(&mut app, "PLANLOCK 1");
+    assert_eq!(shown(&app), (NavigationMode::TwoD, "2D (locked)".into()));
+    type_line(&mut app, "PLANLOCK 0");
+    assert_eq!(shown(&app), (NavigationMode::ThreeD, "3D".into()));
+}
+
+#[test]
+fn the_older_mode_commands_pick_the_mode_and_the_zoom() {
+    use NavigationMode::{ThreeD, TwoD};
+    let mut app = fresh_app();
+    for (command, mode, zoom) in [
+        ("SPACEMOUSEPAN", TwoD, false),
+        ("SPACEMOUSE3D", ThreeD, false),
+        ("SPACEMOUSEPANZOOM", TwoD, true),
+        ("SPACEMOUSEAUTO", ThreeD, true),
+    ] {
+        type_line(&mut app, command);
+        let prefs = app.prefs.spacemouse;
+        assert_eq!((prefs.mode, prefs.zoom), (mode, zoom), "{command}");
+    }
+}
+
+#[test]
+fn the_zoom_switch_acts_only_while_the_device_is_in_2d() {
+    let zooms = |app: &OpenCADStudio| {
+        app.sync_spacemouse();
+        app.space_mouse.spacemouse.test_view().unwrap().zoom
+    };
+    let mut app = fresh_app();
+    let _ = app.update(Message::SpaceMouse(SpaceMouseMsg::Zoom(false)));
+    assert!(zooms(&app), "3D always zooms");
+    type_line(&mut app, "PLANLOCK 1");
+    assert!(!zooms(&app));
+    let _ = app.update(Message::SpaceMouse(SpaceMouseMsg::Zoom(true)));
+    assert!(zooms(&app));
 }
 
 #[test]

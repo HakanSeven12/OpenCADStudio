@@ -5625,6 +5625,8 @@ pub(super) fn doc_tab_bar<'a>(
             mouse_area(tab_element)
                 .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
                 .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
+                // A middle click closes the tab, as in a browser.
+                .on_middle_press(Message::Tab(TabMsg::Close(tab.id)))
                 .into(),
         );
     }

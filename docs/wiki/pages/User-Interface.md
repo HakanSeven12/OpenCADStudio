@@ -83,7 +83,7 @@ The bar also shows Model/Paper Space, the annotation scale and its options, the 
 
 Palettes are panels that stay open beside the drawing. Dock them on any side or stack them as tabs. **Detach palette** on a docked palette's title bar (or a double-click on it) makes it float over the drawing. Drag a palette past the edge of the main window and it becomes a window of its own (on a second monitor, say); drag that window back over a dock edge to dock it again, with the usual preview. On Windows such a window snaps to the screen's edges like any other. Hold Ctrl while dragging to keep a palette from docking. A palette opens where it was last.
 
-After a click in a palette, **Tab** moves to its next text field and **Shift+Tab** to the previous one. While a command runs, Tab does this only when the cursor is in a field of the palette; otherwise it goes to the next dynamic input field.
+After a click in a palette, **Tab** moves to its next control (a text field, check box, button or drop-down list) and **Shift+Tab** to the previous one. A ring shows the control that has the focus, and **Space** works it, as a click does. In Properties, Tab in a text field goes to the next text field. While a command runs, Tab does this only when a control of the palette has the focus; otherwise it goes to the next dynamic input field.
 
 | Palette | Command |
 |---|---|
@@ -104,7 +104,7 @@ After a click in a palette, **Tab** moves to its next text field and **Shift+Tab
 
 Dialogs never block the drawing: while one is open you can still zoom, select objects and type commands, and several dialogs can be open at once. On the desktop each dialog is a window of its own that you can move anywhere. In the web app dialogs float inside the page.
 
-In a dialog, **Tab** moves to the next text field and **Shift+Tab** to the previous one. Tab stays in the dialog that you work in; it does not go to other open dialogs or to the command line.
+In a dialog, **Tab** moves to the next control (a text field, check box, option button, switch, button or drop-down list) and **Shift+Tab** to the previous one. **Space** then works the control, as a click does. Tab stays in the dialog that you work in; it does not go to other open dialogs or to the command line.
 
 ## Right-click menus and the Quad
 

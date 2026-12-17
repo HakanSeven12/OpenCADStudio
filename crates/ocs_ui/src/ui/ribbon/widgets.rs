@@ -578,6 +578,7 @@ pub(super) fn split_part_style(
         },
         shadow: iced::Shadow::default(),
         snap: false,
+        focus_ring: None,
     }
 }
 
@@ -2108,6 +2109,7 @@ pub(super) fn top_hist_btn_style(
         },
         shadow: iced::Shadow::default(),
         snap: false,
+        focus_ring: None,
     }
 }
 

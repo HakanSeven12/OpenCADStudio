@@ -1246,6 +1246,8 @@ struct PickListState<P: text::Paragraph> {
     hovered_option: Option<usize>,
     options: Vec<paragraph::Plain<P>>,
     placeholder: paragraph::Plain<P>,
+    /// The drop-down has the keyboard focus (Tab put it there).
+    is_focused: bool,
 }
 
 impl<P: text::Paragraph> PickListState<P> {
@@ -1257,13 +1259,99 @@ impl<P: text::Paragraph> PickListState<P> {
             hovered_option: None,
             options: Vec::new(),
             placeholder: paragraph::Plain::default(),
+            is_focused: false,
         }
     }
+}
+
+impl<P: text::Paragraph> operation::Focusable for PickListState<P> {
+    fn is_focused(&self) -> bool {
+        self.is_focused
+    }
+
+    fn focus(&mut self) {
+        self.is_focused = true;
+    }
+
+    fn unfocus(&mut self) {
+        self.is_focused = false;
+    }
+}
+
+/// The width of the ring a focused drop-down draws, as the iced fork draws
+/// it on buttons and check boxes.
+const FOCUS_RING_WIDTH: f32 = 2.0;
+
+/// The ring of a focused drop-down, as the iced fork's focused controls draw
+/// it: inside `bounds`, in the text colour, so it stands out where the text
+/// does. `None` when the drop-down does not have the focus.
+fn focus_ring(is_focused: bool, bounds: Rectangle, style: &Style) -> Option<renderer::Quad> {
+    is_focused.then(|| renderer::Quad {
+        bounds,
+        border: iced::Border {
+            color: style.text_color,
+            width: FOCUS_RING_WIDTH,
+            radius: style.border.radius,
+        },
+        ..renderer::Quad::default()
+    })
 }
 
 impl<P: text::Paragraph> Default for PickListState<P> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl<'a, T, L, V, Message, Theme, Renderer> PickList<'a, T, L, V, Message, Theme, Renderer>
+where
+    T: Clone + PartialEq + 'a,
+    L: Borrow<[T]>,
+    V: Borrow<T>,
+    Message: Clone + 'a,
+    Theme: Catalog + 'a,
+    Renderer: text::Renderer + 'a,
+{
+    /// A left press: closes an open list, or opens it when on the drop-down.
+    fn press(
+        &self,
+        state: &mut PickListState<Renderer::Paragraph>,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        if state.is_open {
+            state.is_open = false;
+            state.menu.type_ahead.clear();
+
+            if let Some(on_close) = &self.on_close {
+                shell.publish(on_close.clone());
+            }
+
+            shell.capture_event();
+        } else if cursor.is_over(layout.bounds()) {
+            self.open(state, shell);
+        }
+    }
+
+    /// Opens the list with the selected option (or the first) highlighted.
+    fn open(&self, state: &mut PickListState<Renderer::Paragraph>, shell: &mut Shell<'_, Message>) {
+        let selected = self.selected.as_ref().map(Borrow::borrow);
+        let options = self.options.borrow();
+
+        state.is_open = true;
+        state.hovered_option = options
+            .iter()
+            .position(|option| Some(option) == selected)
+            .or_else(|| (!options.is_empty()).then_some(0));
+        state.menu.last_scrolled_option = None;
+        state.menu.type_ahead.clear();
+
+        if let Some(on_open) = &self.on_open {
+            shell.publish(on_open.clone());
+        }
+
+        shell.capture_event();
     }
 }
 
@@ -1373,6 +1461,21 @@ where
         layout::Node::new(size)
     }
 
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let state = tree
+            .state
+            .downcast_mut::<PickListState<Renderer::Paragraph>>();
+        if self.on_select.is_some() || state.is_focused {
+            operation.focusable(None, layout.bounds(), state);
+        }
+    }
+
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -1395,35 +1498,33 @@ where
             Event::Touch(touch::Event::FingerPressed { .. }) => cfg!(target_arch = "wasm32"),
             _ => false,
         };
+        // A press anywhere ends keyboard use, as on the iced fork's buttons:
+        // the ring goes. The press still does what it does below.
+        if state.is_focused
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(_))
+                    | Event::Touch(touch::Event::FingerPressed { .. })
+            )
+        {
+            state.is_focused = false;
+            shell.request_redraw();
+        }
         match event {
-            _ if pressed => {
-                if state.is_open {
-                    state.is_open = false;
-                    state.menu.type_ahead.clear();
-
-                    if let Some(on_close) = &self.on_close {
-                        shell.publish(on_close.clone());
-                    }
-
-                    shell.capture_event();
-                } else if cursor.is_over(layout.bounds()) {
-                    let selected = self.selected.as_ref().map(Borrow::borrow);
-                    let options = self.options.borrow();
-
-                    state.is_open = true;
-                    state.hovered_option = options
-                        .iter()
-                        .position(|option| Some(option) == selected)
-                        .or_else(|| (!options.is_empty()).then_some(0));
-                    state.menu.last_scrolled_option = None;
-                    state.menu.type_ahead.clear();
-
-                    if let Some(on_open) = &self.on_open {
-                        shell.publish(on_open.clone());
-                    }
-
-                    shell.capture_event();
-                }
+            _ if pressed => self.press(state, layout, cursor, shell),
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(Named::Space | Named::Enter),
+                modifiers,
+                repeat: false,
+                ..
+            }) if state.is_focused
+                && !state.is_open
+                && self.on_select.is_some()
+                && !shell.is_event_captured()
+                && !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
+            {
+                // Space or Enter opens the list, as a click does.
+                self.open(state, shell);
             }
             Event::Mouse(mouse::Event::WheelScrolled {
                 delta: mouse::ScrollDelta::Lines { y, .. },
@@ -1651,6 +1752,10 @@ where
                 },
                 *viewport,
             );
+        }
+
+        if let Some(ring) = focus_ring(state.is_focused, bounds, &style) {
+            renderer.fill_quad(ring, iced::Background::Color(iced::Color::TRANSPARENT));
         }
     }
 
@@ -3496,3 +3601,7 @@ mod tests {
         assert_eq!(list.prev_selectable(Some(1)), Some(4));
     }
 }
+
+#[cfg(test)]
+#[path = "dropdown_list_focus_tests.rs"]
+mod dropdown_list_focus_tests;

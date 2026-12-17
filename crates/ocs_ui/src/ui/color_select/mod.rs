@@ -220,12 +220,15 @@ fn color_selector_with_indicator<'a>(
         .height(ROW_H)
         .width(Length::Fill);
     if extras.flat {
-        head = head.style(|theme: &Theme, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Background::Color(chrome::hover(theme))),
-            text_color: chrome::text(theme),
-            ..Default::default()
-        });
+        // A cell of a table row: Tab passes over it.
+        head = head
+            .focusable(false)
+            .style(|theme: &Theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| Background::Color(chrome::hover(theme))),
+                text_color: chrome::text(theme),
+                ..Default::default()
+            });
     }
 
     if !open {

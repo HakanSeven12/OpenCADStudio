@@ -1116,6 +1116,8 @@ fn color_bar<'a>(
         .center(Length::Fill),
     )
     .on_press(picker_msg(on_press))
+    // The arrow keys walk the colours; Tab passes over them.
+    .focusable(false)
     .padding(0)
     .width(Length::Fill)
     .style(move |theme: &Theme, status| swatch_button_style(theme, status, fill, selected))
@@ -1170,6 +1172,8 @@ fn swatch<'a>(
 ) -> Element<'a, Message> {
     button(Space::new())
         .on_press(picker_msg(on_press))
+        // The arrow keys walk the colours; Tab passes over them.
+        .focusable(false)
         .padding(0)
         .width(width)
         .height(height)
@@ -1405,6 +1409,25 @@ mod tests {
         p.update(ColorPickerMsg::Tab(ColorPickerTab::Index));
         p.update(ColorPickerMsg::Arrow(ArrowKey::Right));
         assert_eq!(p.pending(), AcadColor::Index(150));
+    }
+
+    /// Tab stops on the panel's buttons and fields, not on each of the 255
+    /// colours of the Index tab; a click still picks one.
+    #[test]
+    fn tab_passes_over_the_colours() {
+        let mut p = picker(AcadColor::Index(140));
+        p.update(ColorPickerMsg::Tab(ColorPickerTab::Index));
+        let mut ui = simulator(&p);
+        let mut stops = 0;
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            stops += usize::from(matches!(
+                candidate,
+                iced_test::selector::Candidate::Focusable { .. }
+            ));
+            None::<()>
+        });
+        assert!(stops > 4, "the tabs, Cancel and OK are stops: {stops}");
+        assert!(stops < 30, "the colours are not: {stops}");
     }
 
     #[test]

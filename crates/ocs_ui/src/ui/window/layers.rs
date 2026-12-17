@@ -977,6 +977,7 @@ impl LayerPanel {
                         crate::ui::icons::themed_secondary(crate::ui::icons::EYE, km::BAR_ICON)
                     })
                     .on_press(Message::Layer(LayerMsg::NodeEye(node.clone())))
+                    .focusable(false)
                     .style(button::text)
                     .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0);
                     // Shown while on, or under the pointer: the tree stays
@@ -1975,6 +1976,8 @@ fn sortable_header<'a>(
     // Cut at the column: a long translated label ran into the next one.
     button(container(content).clip(true))
         .on_press(Message::Layer(LayerMsg::Sort(col)))
+        // Tab passes over the column titles.
+        .focusable(false)
         .style(|theme: &Theme, status| button::Style {
             background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                 .then(|| Background::Color(chrome::hover(theme))),
@@ -2155,6 +2158,9 @@ fn layer_row<'a>(
     let svg_btn = |bytes: &'static [u8], on_press: Message| -> Element<'a, Message> {
         button(crate::ui::icons::semantic(bytes, ICON_SZ))
             .on_press(on_press)
+            // Every layer has these buttons, so Tab passes over them and
+            // stops only on the fields of a row.
+            .focusable(false)
             .style(kit::cell_button_style)
             .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
             .height(Length::Fixed(ROW_H))
@@ -2178,6 +2184,7 @@ fn layer_row<'a>(
 
     let plot_btn: Element<'_, Message> = button(plot_icon)
         .on_press(Message::Layer(LayerMsg::TogglePlot(lname.clone())))
+        .focusable(false)
         .style(kit::cell_button_style)
         .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
         .height(Length::Fixed(ROW_H))
@@ -2395,6 +2402,7 @@ fn layer_row<'a>(
         crate::ui::icons::themed_disabled(crate::ui::icons::EYE, km::BAR_ICON)
     })
     .on_press(Message::Layer(LayerMsg::Eye(lname.clone())))
+    .focusable(false)
     .width(km::BAR_BUTTON)
     .height(km::BAR_BUTTON)
     .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0)
@@ -2474,6 +2482,7 @@ fn layer_row<'a>(
             crate::ui::messages::ColorPickTarget::LayerViewport(lname.clone(), vp_col.handle),
             shown,
         )))
+        .focusable(false)
         .padding(km::LINE * 2.0)
         .style(button::text);
         let mut group = row![

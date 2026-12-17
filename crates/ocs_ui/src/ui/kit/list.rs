@@ -89,7 +89,8 @@ pub fn column_divider<'a>(on_resize: Option<Message>) -> Element<'a, Message> {
 }
 
 /// The header row: column titles on `surface_raised`, 11 px semibold, a sort
-/// arrow on the sorted column, 1 px palette-body lines between columns.
+/// arrow on the sorted column, 1 px palette-body lines between columns. Tab
+/// passes over the titles.
 pub fn column_header<'a>(columns: Vec<Column>) -> Element<'a, Message> {
     let count = columns.len();
     let cells = columns.into_iter().enumerate().map(|(i, c)| {
@@ -118,6 +119,7 @@ pub fn column_header<'a>(columns: Vec<Column>) -> Element<'a, Message> {
         let title: Element<'a, Message> = match c.on_press {
             Some(m) => button(title)
                 .on_press(m)
+                .focusable(false)
                 .padding(0)
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -267,13 +269,15 @@ pub fn number_cell<'a>(value: impl Into<String>) -> Element<'a, Message> {
 }
 
 /// A toggle cell (on / freeze / lock / plot): `icon` in a square button the
-/// height of a row, flat until hovered.
+/// height of a row, flat until hovered. Every row has some, so Tab passes
+/// over them.
 pub fn toggle_cell<'a>(
     icon: impl Into<Element<'a, Message>>,
     message: Option<Message>,
 ) -> Element<'a, Message> {
     button(container(icon).center(Length::Fill))
         .on_press_maybe(message)
+        .focusable(false)
         .width(Length::Fixed(km::ROW_H))
         .height(Length::Fixed(km::ROW_H))
         .padding(0)

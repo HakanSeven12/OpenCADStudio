@@ -588,13 +588,28 @@ pub fn view_settings(state: &AdjustSettingsWindow, sizing: crate::ui::modal::Mod
                 let on = s.extend_tangents;
                 let dim = move |th: &Theme| Color { a: if off { 0.45 } else { 1.0 }, ..crate::ui::style::chrome::muted(th) };
                 row![
-                    iced::widget::checkbox(on).on_toggle_maybe((!off).then_some(move |v: bool| m(AdjustSettingsMsg::ExtendTangents(v)))).size(14).style(move |th: &Theme, _| iced::widget::checkbox::Style {
-                        background: Background::Color(Color::TRANSPARENT),
-                        icon_color: dim(th),
-                        border: Border { width: 1.0, radius: 2.0.into(), color: dim(th) },
-                        text_color: None,
-                    }),
-                    text(t!("Extend tangents to PI").into_owned()).size(12).style(move |th: &Theme| iced::widget::text::Style { color: Some(dim(th)) }),
+                    iced::widget::checkbox(on)
+                        .on_toggle_maybe(
+                            (!off)
+                                .then_some(move |v: bool| m(AdjustSettingsMsg::ExtendTangents(v)))
+                        )
+                        .size(14)
+                        .style(move |th: &Theme, _| iced::widget::checkbox::Style {
+                            background: Background::Color(Color::TRANSPARENT),
+                            icon_color: dim(th),
+                            border: Border {
+                                width: 1.0,
+                                radius: 2.0.into(),
+                                color: dim(th)
+                            },
+                            text_color: None,
+                            focus_ring: None,
+                        }),
+                    text(t!("Extend tangents to PI").into_owned())
+                        .size(12)
+                        .style(move |th: &Theme| iced::widget::text::Style {
+                            color: Some(dim(th))
+                        }),
                 ]
                 .spacing(6)
                 .align_y(iced::Center)

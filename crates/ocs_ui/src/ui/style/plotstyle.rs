@@ -323,6 +323,9 @@ pub fn view_window<'a>(
                 .align_y(iced::Center),
             )
             .on_press(Message::Plot(PlotMsg::StylePanelSelectAci(aci)))
+            // 255 rows, and after a click Up and Down walk them: Tab passes
+            // over them to the fields.
+            .focusable(false)
             .style(move |theme: &Theme, st| {
                 let palette = theme.palette();
                 let pair = match (is_sel, st) {

@@ -1742,7 +1742,8 @@ pub fn title_bar_with<'a>(
 const TITLE_PAD_R: f32 = 2.0;
 
 /// The square button every title-bar control is: `icon` centred in a
-/// `TITLE_BUTTON` square, lit by `chrome::hover` while hovered.
+/// `TITLE_BUTTON` square, lit by `chrome::hover` while hovered. Tab passes
+/// over it: the first stop in a panel is in its content.
 pub fn title_button<'a>(
     icon: Element<'a, Message>,
     message: Message,
@@ -1750,6 +1751,7 @@ pub fn title_button<'a>(
     use crate::ui::style::{chrome as tokens, kit_metrics as km};
     button(container(icon).center(Length::Fill))
         .on_press(message)
+        .focusable(false)
         .width(Length::Fixed(km::TITLE_BUTTON))
         .height(Length::Fixed(km::TITLE_BUTTON))
         .padding(0)

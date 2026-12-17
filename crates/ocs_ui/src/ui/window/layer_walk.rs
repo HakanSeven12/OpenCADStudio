@@ -863,6 +863,8 @@ fn view_content<'a>(
         }
         let head: Element<'_, Message> = button(container(content).clip(true).center_y(Fill))
             .on_press(msg(LayerWalkMsg::Sort(col)))
+            // Tab passes over the column titles.
+            .focusable(false)
             .style(|theme: &Theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                     .then(|| Background::Color(chrome::hover(theme))),

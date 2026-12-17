@@ -9,7 +9,7 @@ The Linux desktop app reads the [spacenavd](https://spacenav.sourceforge.net/)
 daemon socket (`$SPNAV_SOCKET`, `$XDG_RUNTIME_DIR/spnav.sock`, `/run/spnav.sock`
 or `/var/run/spnav.sock`). Install and start `spacenavd`; the app connects and
 reconnects on its own. Linux has no driver settings UI, so the app maps all six
-axes itself: push pans, lift or press zooms, and in 3D navigation tilting
+axes itself: push pans, lift or press zooms, and in 3D tilting
 forward/back pitches and twisting turns the view about the pivot. Button 1 fits
 the view and button 2 returns to the top view. Axis sensitivity, inversion and
 dead zones are set in spacenavd (`spnavcfg` or `/etc/spnavrc`).
@@ -30,25 +30,27 @@ Open **Options → User Preferences → SpaceMouse**, or enter `SPACEMOUSE`.
 
 | Mode | Behavior |
 | --- | --- |
-| Follow context | Pan and zoom on a paper sheet; pan, zoom, and orbit in model views. |
-| Pan only | Push or tilt the puck to pan in the current screen plane. Twist and vertical pressure are ignored. Scale, depth, and orientation stay fixed, including in perspective. |
-| Pan and zoom | Uses the same push/tilt panning as Pan only. Lift or press the puck to zoom about the view center. Twist is ignored and orientation stays fixed. |
-| 3D navigation | Pan, zoom, and orbit in model views. Paper sheets keep orientation fixed. |
+| 3D | Pan, zoom, and orbit in model views. The default. |
+| 2D | Push or tilt the puck to pan in the current screen plane. Lift or press it to zoom about the view center, unless **Zoom with lift and press in 2D** is off. Twist is ignored and orientation stays fixed, including in perspective. |
 
-For a flat drawing, choose **Pan only** to use the puck as a panning joystick.
+The puck works in 2D whatever the mode while the view cannot turn: on a paper
+sheet, and in model space while the 2D lock (`PLANLOCK`) of the drawing is on. The picked mode stays saved and
+returns after that. Picking 3D turns the 2D lock off.
+
+For a flat drawing, choose **2D** to use the puck as a panning joystick.
 Push or tilt right/left to move the drawing right/left; push or tilt away/toward
 you to move it up/down. Pushing and tilting together does not double the speed.
 Enable **Reverse pan direction** if you prefer moving the viewpoint in the same
-direction as the puck. **Reverse pan direction** and **Pan speed** apply to both
-flat-navigation modes, including paper sheets in Follow context. A small dead zone
+direction as the puck. **Reverse pan direction** and **Pan speed** apply whenever
+the puck works in 2D. A small dead zone
 filters incidental forces, and releasing the puck stops movement.
 The app does not infer that a model-space file is 2D from its extension or from
 the current camera angle. These preferences belong to the user and persist
 across drawings and sessions.
 
-The status bar shows the effective mode after a device connects, and keeps the
-control available after disconnection. An explicitly selected navigation mode
-also makes it visible. Its menu provides mode selection, Pause/Resume, preferences,
+The status bar and its menu show the effective mode after a device connects, and
+keep the control available after disconnection. Picking 2D also makes it
+visible. Its menu provides mode selection, the zoom switch, Pause/Resume, preferences,
 and a shortcut to 3Dconnexion settings. Status-bar customization can hide it.
 
 Only the focused drawing receives input. Dialogs suspend navigation. The
@@ -60,19 +62,14 @@ The active model tile receives navigation in a split view. Moving the puck
 preserves an unfinished drawing command, refreshes its preview at a stationary
 pointer, and keeps an active selection-box anchor attached to the drawing.
 
-![SpaceMouse menu with Pan only selected](images/spacemouse-menu.png)
-
-![SpaceMouse settings in User Preferences](images/spacemouse-preferences.png)
-
 ## Buttons and radial menus
 
 Use **Open 3Dconnexion settings…** to assign buttons and radial-menu entries.
 The app exports registered CAD command IDs and reuses ribbon labels and icons
 where available. Speed, axis inversion, dominant-axis filtering, and radial-menu
-layout for SDK navigation remain in the driver settings. Pan only and Pan and zoom
-share the app's push/tilt mapping and Pan speed control. On macOS, driver axis
-remappings apply to these flat-navigation modes too; on Windows they do not.
-Button assignments continue to work in all modes.
+layout for SDK navigation remain in the driver settings. In 2D the app maps push
+and tilt and has its own Pan speed. On macOS, driver axis remappings apply in 2D
+too; on Windows they do not. Button assignments continue to work in all modes.
 
 On macOS, add the app bundle `OpenCADStudio.app` as the application in the driver
 settings. A profile made from the executable inside it has no bundle identifier
@@ -96,10 +93,10 @@ Useful actions include Undo, Redo, Cancel, Fit view, Top view, and these command
 | --- | --- |
 | `SPACEMOUSE` | Open SpaceMouse preferences |
 | `SPACEMOUSEPAUSE` | Pause/resume puck navigation for this session |
-| `SPACEMOUSEAUTO` | Follow context |
-| `SPACEMOUSEPAN` | Pan only |
-| `SPACEMOUSEPANZOOM` | Pan and zoom |
-| `SPACEMOUSE3D` | 3D navigation |
+| `SPACEMOUSEAUTO` | 3D |
+| `SPACEMOUSEPAN` | 2D, zoom off |
+| `SPACEMOUSEPANZOOM` | 2D, zoom on |
+| `SPACEMOUSE3D` | 3D |
 
 Fit view (`SPACEMOUSEFIT`) and Top view (`SPACEMOUSETOP`) are also available as
 button/keyboard actions. Button actions share the keyboard dispatcher: for

@@ -68,6 +68,8 @@ mod ucsicon_roundtrip_tests;
 #[cfg(test)]
 mod attribute_over_wipeout_tests;
 #[cfg(test)]
+mod sheet_frozen_layer_tests;
+#[cfg(test)]
 mod block_solid_fill_tests;
 mod boundary;
 mod camera_ops;
